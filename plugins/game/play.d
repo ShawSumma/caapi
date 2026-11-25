@@ -5,7 +5,6 @@ import plugins.api.content : Content;
 enum string BROKE = "broke";
 enum string PLACED = "placed";
 enum string CRAFTED = "crafted";
-enum string WOKE = "woke";
 
 struct Play {
     void* host;

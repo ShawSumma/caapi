@@ -1,13 +1,13 @@
 module plugins.pharmacology.player;
 
-import core.stdc.math : fabsf, roundf;
+import core.stdc.math : fabsf, floorf, roundf;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
 import base.flags : Readiness;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
@@ -27,11 +27,11 @@ import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Sorting, Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
-import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, Screen, Work;
+import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, LEAST_HOLD, NOTE_CAPACITY, Screen, Work;
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.breeding : crossed, expressionIn, isLiving, isPlant, productOf;
-import plugins.pharmacology.drives : felt;
+import plugins.pharmacology.drives : felt, feltThrough;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
 import plugins.pharmacology.kinetics : Body, Route;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
@@ -44,7 +44,7 @@ import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesized;
 import plugins.pharmacology.wild : FIRST_ENZYME_GENE, cellGenes, enzymeFromSeed, speciesGenes;
 
-enum uint MOST_SCANNED_RECEPTORS = 16;
+enum uint MOST_SCANNED_RECEPTORS = 21;
 enum Ratio PLANT_DOSE = Ratio(1);
 enum uint CELL_HASH_SHIFT = 40;
 enum Time MOST_COLLECTED_SECONDS = Time(120);
@@ -66,6 +66,10 @@ enum string CONSONANTS = "bdfgklmnprstvz";
 enum string VOWELS = "aeiou";
 enum ulong MOLECULE_NAME_SALT = 0x4E_A3E5;
 enum string DOSED = "dosed";
+enum uint LIFT_SIGNAL = 2;
+enum uint HISTORY_SAMPLES = 240;
+enum Time HISTORY_EVERY = Time(0.25f);
+enum float MOST_HOLD_DOUBLINGS = 4;
 
 enum RecordTag COLLECTOR_RECORD = RecordTag(1);
 enum RecordTag PLANTED_RECORD = RecordTag(2);
@@ -184,6 +188,24 @@ struct Pharma {
     uint doses;
     Sight sight;
     Bite bite;
+    Ratio[SIGNAL_COUNT][HISTORY_SAMPLES] history;
+    uint historyCount;
+    Time historyOwed;
+
+    void remember(Time dt) {
+        historyOwed = historyOwed + dt;
+        while (historyOwed >= HISTORY_EVERY) {
+            historyOwed = historyOwed - HISTORY_EVERY;
+            if (historyCount == HISTORY_SAMPLES) {
+                foreach (sample; 1 .. HISTORY_SAMPLES) {
+                    history[sample - 1] = history[sample];
+                }
+                historyCount -= 1;
+            }
+            history[historyCount] = organism.signaling.signals();
+            historyCount += 1;
+        }
+    }
 }
 
 __gshared uint guest;
@@ -266,6 +288,7 @@ void startOver(ref Game game) {
     own.organism.release();
     own.organism = Organism.make(starterGenome());
     own.doses = 0;
+    own.historyCount = 0;
 }
 
 void bite(ref Game game) {
@@ -280,6 +303,7 @@ void step(ref Game game, Time dt) {
     Pharma* own = &pharma(game);
     own.sight = Sight.nothing;
     own.organism.advance(dt);
+    own.remember(dt);
     if (own.bite != Bite.none && game.screen == Screen.none) {
         chew(game, dt);
         own.bite = Bite.held;
@@ -309,8 +333,9 @@ void toggleCatalogConjugation(ref Game game, uint index) {
 }
 
 Perception feel(ref const Game game, Perception base) {
-    Ratio[SIGNAL_COUNT] signals = pharma(game).organism.signaling.signals();
-    return felt(base, signals[]);
+    const(Organism)* body = &pharma(game).organism;
+    Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
+    return feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice());
 }
 
 void gained(ref Game game, ref const Stack stack) {
@@ -324,8 +349,11 @@ void upgraded(ref Game game) {
     sortLiving(game);
 }
 
-void woke(ref Game game) {
-    pharma(game).eating = Maybe!Eating.init;
+Time holdFor(ref const Game game) {
+    Ratio[SIGNAL_COUNT] signals = pharma(game).organism.signaling.signals();
+    float lifted = clamped(signals[LIFT_SIGNAL].value, 0.0f, 1.0f);
+    uint doublings = cast(uint) floorf(lifted * MOST_HOLD_DOUBLINGS + 0.5f);
+    return Time(LEAST_HOLD.value * (1u << doublings));
 }
 
 bool hasAssay(ref const Game game) {
@@ -1035,7 +1063,7 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     }
 }
 
-immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &gained, &upgraded, &woke);
+immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &gained, &upgraded, &holdFor);
 
 immutable Extra EAT = Extra("eat", ActionInfo("eat what you hold (hold)", "f", Rules.survival), &bite, &letGo);
 immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);

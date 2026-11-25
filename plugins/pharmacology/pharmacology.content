@@ -231,6 +231,18 @@ insight pharmacology:rumor-ember {
     noticed-reading -> game:pamphlet
 }
 
+insight pharmacology:rumor-decoy {
+    title: "a rumor: the decoy"
+    notice: "The gut ruins much of what is swallowed before the blood sees it. Swallow it with something the same gut works on, and the gut is too busy to ruin both. Breathed in, it skips the gut altogether."
+    noticed-reading -> game:pamphlet
+}
+
+insight pharmacology:rumor-pairs {
+    title: "a rumor: the pairs"
+    notice: "Each lock in the body is two halves pressed together. A key for one pair can turn a pair no one meant it for, and every pair moves something different: the walk, the weight, the colors, the fog, the shape of things."
+    noticed-reading -> game:pamphlet
+}
+
 recipe pharmacology:make-press {
     seconds: 2
     at -> game:workbench-station
@@ -463,7 +475,7 @@ dose-route pharmacology:inject {
 }
 
 starter-body pharmacology:starter {
-    halves -> [pharmacology:receptor-a pharmacology:receptor-b pharmacology:receptor-c]
+    halves -> [pharmacology:receptor-a pharmacology:receptor-b pharmacology:receptor-c pharmacology:receptor-d pharmacology:receptor-e pharmacology:receptor-f]
     enzymes -> [pharmacology:oxidase pharmacology:conjugase]
     doses -> [pharmacology:swallowed-dose pharmacology:inhaled-dose pharmacology:injected-dose]
 }
@@ -481,6 +493,21 @@ receptor-half pharmacology:receptor-c {
     expression: 0.5
 }
 
+receptor-half pharmacology:receptor-d {
+    cells: "wall open-polar+charged wall trigger-1 open-bulky wall wall open-polar wall trigger-0 open-charged wall wall"
+    expression: 0.5
+}
+
+receptor-half pharmacology:receptor-e {
+    cells: "wall wall open-bulky trigger-0 open-charged+polar wall open-bulky wall trigger-1 wall open-polar wall wall"
+    expression: 0.5
+}
+
+receptor-half pharmacology:receptor-f {
+    cells: "open-charged wall wall trigger-1 open-bulky+polar wall wall open-charged wall wall trigger-0 open-bulky wall"
+    expression: 0.5
+}
+
 enzyme pharmacology:oxidase { operation: oxidize, wants: "bulky+charged" }
 enzyme pharmacology:conjugase { operation: conjugate, wants: "polar+charged" }
 
@@ -495,7 +522,7 @@ starter-dose pharmacology:inhaled-dose { half -> pharmacology:receptor-b, skips:
 starter-dose pharmacology:injected-dose { half -> pharmacology:receptor-c, skips: trigger, route: injected, amount: 2 }
 
 signal-drive pharmacology:mist-reveals { signal: mist, gain: 2, drives -> base:mist }
-signal-drive pharmacology:tide-shows { signal: mist, gain: -2, drives -> base:tide }
+signal-drive pharmacology:tide-shows { signal: mist, gain: -2.2, drives -> base:tide }
 signal-drive pharmacology:ember-shows { signal: mist, also: lift, gain: 1, drives -> base:ember }
 signal-drive pharmacology:mist-turns { signal: mist, gain: 1.2, drives -> engine:color-turn-0 }
 signal-drive pharmacology:sway-warps { signal: sway, gain: 0.15, drives -> engine:warp }
@@ -503,3 +530,25 @@ signal-drive pharmacology:sway-widens { signal: sway, gain: 0.6, drives -> engin
 signal-drive pharmacology:sway-lingers { signal: sway, gain: 1, drives -> engine:afterimage }
 signal-drive pharmacology:lift-lightens { signal: lift, gain: -0.8, drives -> engine:gravity }
 signal-drive pharmacology:lift-raises { signal: lift, gain: 0.8, drives -> engine:jump-height }
+receptor-drive pharmacology:ab-widens { first -> pharmacology:receptor-a, second -> pharmacology:receptor-b, gain: 0.8, drives -> engine:field-of-view }
+receptor-drive pharmacology:ac-branches { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:fine-detail }
+receptor-drive pharmacology:bc-presses { first -> pharmacology:receptor-b, second -> pharmacology:receptor-c, gain: -1.2, drives -> engine:coarse-detail }
+receptor-drive pharmacology:bb-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 1.5, drives -> engine:coarse-detail }
+receptor-drive pharmacology:aa-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-a, gain: 1, drives -> engine:color-turn-1 }
+receptor-drive pharmacology:cc-fogs { first -> pharmacology:receptor-c, second -> pharmacology:receptor-c, gain: 1, drives -> engine:fog }
+receptor-drive pharmacology:ff-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-f, gain: 1, drives -> engine:color-turn-0 }
+receptor-drive pharmacology:ad-hurries { first -> pharmacology:receptor-a, second -> pharmacology:receptor-d, gain: 0.6, drives -> engine:walk-speed }
+receptor-drive pharmacology:bd-slows { first -> pharmacology:receptor-b, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:walk-speed }
+receptor-drive pharmacology:ae-lifts-eye { first -> pharmacology:receptor-a, second -> pharmacology:receptor-e, gain: 1.5, drives -> engine:eye-offset }
+receptor-drive pharmacology:be-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-2 }
+receptor-drive pharmacology:ce-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-3 }
+receptor-drive pharmacology:dd-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-d, gain: 1, drives -> engine:color-turn-4 }
+receptor-drive pharmacology:ee-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-5 }
+receptor-drive pharmacology:de-sees-ore { first -> pharmacology:receptor-d, second -> pharmacology:receptor-e, gain: 1.5, drives -> engine:ore-sight }
+receptor-drive pharmacology:af-weighs { first -> pharmacology:receptor-a, second -> pharmacology:receptor-f, gain: 0.6, drives -> engine:gravity }
+receptor-drive pharmacology:bf-grounds { first -> pharmacology:receptor-b, second -> pharmacology:receptor-f, gain: -0.6, drives -> engine:jump-height }
+receptor-drive pharmacology:cf-lingers { first -> pharmacology:receptor-c, second -> pharmacology:receptor-f, gain: 1, drives -> engine:afterimage }
+receptor-drive pharmacology:df-warps { first -> pharmacology:receptor-d, second -> pharmacology:receptor-f, gain: 0.1, drives -> engine:warp }
+receptor-drive pharmacology:ef-smooths { first -> pharmacology:receptor-e, second -> pharmacology:receptor-f, gain: -1.5, drives -> engine:fine-detail }
+receptor-drive pharmacology:cd-narrows { first -> pharmacology:receptor-c, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:field-of-view }
+signal-drive pharmacology:ore-shows { signal: lift, also: sway, gain: 1.5, drives -> engine:ore-sight }

@@ -1187,12 +1187,21 @@ perception-preset base:mist-sight {
     sets -> base:mist { level: 1 }
 }
 
+perception-preset base:ore-sight {
+    sets -> engine:ore-sight { level: 1 }
+}
+
 perception-preset base:afterimage {
     sets -> engine:afterimage { level: 1 }
 }
 
 perception-preset base:sharp {
     sets -> engine:fine-detail { level: 0.9 }
+}
+
+perception-preset base:fractal {
+    sets -> engine:fine-detail { level: 2.5 }
+    sets -> engine:coarse-detail { level: 2 }
 }
 
 perception-preset base:soft {

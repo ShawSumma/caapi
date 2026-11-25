@@ -356,7 +356,6 @@ struct Renderer {
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
         fog.draw(commands, voxels.commonSet);
         vkCmdEndRenderPass(commands);
-        post.recordReduce(commands);
         post.beginComposite(commands, imageIndex, swapchain.extent, settings);
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
         crosshair.draw(commands, cast(float) swapchain.extent.width / cast(float) swapchain.extent.height);

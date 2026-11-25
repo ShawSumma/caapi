@@ -12,7 +12,7 @@ import common.worldgen.lineage : LINEAGE_SEEDS, Lineage, mutated;
 import plugins.api.api : Material;
 import plugins.api.content : ContentRef, Holder;
 import plugins.pharmacology.molecule : Molecule;
-import plugins.pharmacology.organism : complementOf, halfNamed;
+import plugins.pharmacology.organism : halfNamed, keyFor;
 import plugins.pharmacology.pocket : HalfPocket, Pocket, PocketKind, joined;
 import plugins.pharmacology.wild : productFrom;
 
@@ -101,7 +101,7 @@ Maybe!Molecule coreOf(ref ContentGraph graph, uint material) {
             }
             Pocket pocket = joined(halves[0], far);
             PocketKind skipped = traitOf!PocketKind(graph, chemistry.value, "skips");
-            return Maybe!Molecule.of(complementOf(pocket, skipped));
+            return Maybe!Molecule.of(keyFor(pocket, skipped, halves[0 .. count]));
         }
     }
 }

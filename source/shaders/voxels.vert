@@ -13,11 +13,22 @@ const uint BITS_PER_WORD = 32u;
 const uint WINDOWS_PER_SIDE = 16u;
 const float SHADE_FACING_SUN = 1.0;
 const float SHADE_AWAY = 0.5;
+const float AXIS_SEED = 0.37;
+const float PI = 3.14159265;
+const int SHAPE_BANDS = 4;
+const int COARSE_BANDS = 2;
+const float SHAPE_AMPLITUDE = 0.035;
+const float SHAPE_RATE = 0.35;
+const float BAND_PHASE = 1.7;
+const float FLATTEST = 0.85;
 
 STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) out float brightness;
 STAGE_LINK(2) flat out float glowing;
 STAGE_LINK(3) flat out vec3 tint;
+STAGE_LINK(4) flat out vec4 sight_seed;
+STAGE_LINK(5) out vec2 face_uv;
+STAGE_LINK(6) flat out float detail_gain;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -104,6 +115,37 @@ float facing_sun(vec4 point, vec4 along, vec4 across) {
     return clamp(dot(plane, sun) * sqrt(point_norm / plane_norm) / toward, -1.0, 1.0);
 }
 
+vec3 band_field(vec3 cube, float frequency) {
+    vec3 along = sin(frequency * cube);
+    vec3 across = cos(frequency * cube);
+    return vec3(along.x * across.y * across.z, across.x * along.y * across.z, across.x * across.y * along.z);
+}
+
+float band_gain(int band) {
+    if (band < COARSE_BANDS) {
+        return max(shape_coarse, 0.0);
+    } else {
+        return max(shape_fine, 0.0);
+    }
+}
+
+vec3 shape_offset(vec3 cube) {
+    vec3 offset = vec3(0.0);
+    for (int band = 0; band < SHAPE_BANDS; band++) {
+        float frequency = PI * exp2(float(band + 1));
+        float swing = sin(warp_seconds * SHAPE_RATE * float(band + 1) + float(band) * BAND_PHASE);
+        offset += band_gain(band) * SHAPE_AMPLITUDE * exp2(-float(band)) * swing * band_field(cube, frequency);
+    }
+    return offset;
+}
+
+vec4 flattened(vec4 seen) {
+    float flat_share = min(max(-min(shape_fine, shape_coarse), 0.0), 1.0) * FLATTEST;
+    vec3 up = vec3(up_x, up_y, up_z);
+    vec3 klein = seen.xyz / seen.w;
+    return vec4((klein - up * (dot(klein, up) * flat_share)) * seen.w, seen.w);
+}
+
 void main() {
     uint vertex_index = uint(VERTEX_INDEX);
     Face face = load_face(vertex_index / VERTICES_PER_FACE);
@@ -120,19 +162,24 @@ void main() {
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     tint = material_tints[material].rgb;
     uvec3 grid = face_position(face);
+    sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
+    face_uv = vec2(corner);
+    detail_gain = max(shape_fine, -1.0);
     grid[(axis + 1u) % 3u] += corner.x;
     grid[(axis + 2u) % 3u] += corner.y;
     vec3 cube = vec3(grid) / float(dimension);
     if (cell_ratio != 1.0) {
         cube = (1.0 - pow(vec3(cell_ratio), vec3(grid))) / (1.0 - pow(cell_ratio, float(dimension)));
     }
+    float occlusion = face_occlusion(face, corner);
+    cube += shape_offset(cube);
     vec4 point = draw.transform * vec4(cube, 1.0);
     float shade = mix(SHADE_AWAY, SHADE_FACING_SUN, 0.5 + 0.5 * facing_sun(point, draw.transform[(axis + 1u) % 3u], draw.transform[(axis + 2u) % 3u]));
-    brightness = face_occlusion(face, corner) * shade;
+    brightness = occlusion * shade;
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     if (((unseen_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) != 0u) {
         place_clip(UNSEEN_CLIP);
     } else {
-        place_clip(projection * warped(camera_inverse * point));
+        place_clip(projection * warped(flattened(camera_inverse * point)));
     }
 }

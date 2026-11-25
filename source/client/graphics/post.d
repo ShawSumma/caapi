@@ -1,26 +1,19 @@
 module client.graphics.post;
 
 import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_DEPENDENCY_BY_REGION_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_SUBPASS_CONTENTS_INLINE, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkExtent2D, VkFramebuffer, VkFramebufferCreateInfo, VkImage, VkImageView, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkRenderPassCreateInfo, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubpassDependency, VkSubpassDescription, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdEndRenderPass, vkCmdPushConstants, vkCmdSetScissor, vkCmdSetViewport, vkCreateDescriptorPool, vkCreateFramebuffer, vkCreateRenderPass, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyFramebuffer, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyRenderPass, vkDestroySampler, vkDestroyShaderModule, vkFreeMemory, vkUpdateDescriptorSets;
-import base.numbers : higherOf;
 import client.graphics.base : MAX_SWAPCHAIN_IMAGES, SCENE_FORMAT, SwapchainState, createImage, createImageView;
 import client.graphics.fog : FULLSCREEN_TRIANGLE_VERTICES, FULLSCREEN_VERT_SPV;
 import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, SUBPASS_EXTERNAL, bindDeviceLocalImage, createGraphicsPipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, imageWrite, layoutBinding;
 import client.graphics.renderer : imageBarrier;
 import client.graphics.uniforms : PostSettings;
-import common.perception : BAND_COUNT;
 
-enum string REDUCE_FRAG_SPV = import("reduce.frag.spv");
 enum string POST_FRAG_SPV = import("post.frag.spv");
-enum uint PYRAMID_LEVELS = BAND_COUNT;
 enum uint HISTORY_COUNT = 2;
-enum uint FINER_BINDING = 0;
 enum uint SCENE_BINDING = 0;
 enum uint PREVIOUS_BINDING = 1;
-enum uint FIRST_LEVEL_BINDING = 2;
-enum uint POST_SAMPLERS = FIRST_LEVEL_BINDING + PYRAMID_LEVELS;
-enum uint SAMPLER_DESCRIPTORS = PYRAMID_LEVELS + HISTORY_COUNT * POST_SAMPLERS;
-enum uint POST_SETS = PYRAMID_LEVELS + HISTORY_COUNT;
-enum uint REDUCE_DEPENDENCIES = 2;
+enum uint POST_SAMPLERS = 2;
+enum uint SAMPLER_DESCRIPTORS = HISTORY_COUNT * POST_SAMPLERS;
+enum uint POST_SETS = HISTORY_COUNT;
 enum uint PRESENTING_COMPOSITE_DEPENDENCIES = 3;
 enum uint OFFSCREEN_COMPOSITE_DEPENDENCIES = 4;
 
@@ -53,20 +46,13 @@ struct Target {
 }
 
 struct PostChain {
-    Target[PYRAMID_LEVELS] levels;
     Target[HISTORY_COUNT] histories;
-    VkFramebuffer[PYRAMID_LEVELS] levelFramebuffers;
     VkFramebuffer[MAX_SWAPCHAIN_IMAGES * HISTORY_COUNT] compositeFramebuffers;
-    VkDescriptorSet[PYRAMID_LEVELS] reduceSets;
     VkDescriptorSet[HISTORY_COUNT] postSets;
-    VkRenderPass reducePass;
     VkRenderPass compositePass;
-    VkDescriptorSetLayout reduceLayout;
     VkDescriptorSetLayout postLayout;
     VkDescriptorPool pool;
-    VkPipelineLayout reducePipelineLayout;
     VkPipelineLayout postPipelineLayout;
-    VkPipeline reducePipeline;
     VkPipeline postPipeline;
     VkSampler sampler;
     uint current;
@@ -74,22 +60,13 @@ struct PostChain {
 
     void setup(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
         createSampler(device);
-        VkDescriptorSetLayoutBinding[1] reduceBindings = [
-            layoutBinding(FINER_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT),
-        ];
-        reduceLayout = createSetLayout(device, reduceBindings[]);
         VkDescriptorSetLayoutBinding[POST_SAMPLERS] postBindings;
         foreach (binding; 0 .. POST_SAMPLERS) {
             postBindings[binding] = layoutBinding(binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT);
         }
         postLayout = createSetLayout(device, postBindings[]);
         allocateSets(device);
-        reducePass = createReducePass(device);
         compositePass = createCompositePass(device, swapchain);
-        VkDescriptorSetLayout[1] reduceLayouts = [
-            reduceLayout,
-        ];
-        reducePipelineLayout = createPipelineLayout(device, reduceLayouts[], null);
         VkDescriptorSetLayout[1] postLayouts = [
             postLayout,
         ];
@@ -97,7 +74,6 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof),
         ];
         postPipelineLayout = createPipelineLayout(device, postLayouts[], pushConstants[]);
-        reducePipeline = fullscreenPipeline(device, reducePipelineLayout, reducePass, REDUCE_FRAG_SPV, Outputs.color);
         postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, Outputs.colorAndHistory);
         rebuild(physicalDevice, device, swapchain);
     }
@@ -124,22 +100,13 @@ struct PostChain {
         poolInfo.poolSizeCount = sizes.length;
         poolInfo.pPoolSizes = sizes.ptr;
         expectSuccess(vkCreateDescriptorPool(device, &poolInfo, null, &pool));
-        VkDescriptorSetLayout[POST_SETS] setLayouts;
-        foreach (level; 0 .. PYRAMID_LEVELS) {
-            setLayouts[level] = reduceLayout;
-        }
-        foreach (index; 0 .. HISTORY_COUNT) {
-            setLayouts[PYRAMID_LEVELS + index] = postLayout;
-        }
+        VkDescriptorSetLayout[POST_SETS] setLayouts = postLayout;
         VkDescriptorSetAllocateInfo allocateInfo;
         allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         allocateInfo.descriptorPool = pool;
         allocateInfo.descriptorSetCount = setLayouts.length;
         allocateInfo.pSetLayouts = setLayouts.ptr;
-        VkDescriptorSet[POST_SETS] allocated;
-        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, allocated.ptr));
-        reduceSets = allocated[0 .. PYRAMID_LEVELS];
-        postSets = allocated[PYRAMID_LEVELS .. POST_SETS];
+        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, postSets.ptr));
     }
 
     void rebuild(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
@@ -150,15 +117,6 @@ struct PostChain {
     }
 
     void createSized(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
-        VkExtent2D extent = swapchain.extent;
-        foreach (level; 0 .. PYRAMID_LEVELS) {
-            extent = VkExtent2D(higherOf(extent.width / 2, 1u), higherOf(extent.height / 2, 1u));
-            levels[level] = Target.make(physicalDevice, device, extent);
-            VkImageView[1] attachments = [
-                levels[level].view,
-            ];
-            levelFramebuffers[level] = framebufferOf(device, reducePass, attachments[], extent);
-        }
         foreach (index; 0 .. HISTORY_COUNT) {
             histories[index] = Target.make(physicalDevice, device, swapchain.extent);
         }
@@ -184,14 +142,6 @@ struct PostChain {
         VkDescriptorImageInfo[SAMPLER_DESCRIPTORS] infos;
         VkWriteDescriptorSet[SAMPLER_DESCRIPTORS] writes;
         uint count = 0;
-        foreach (level; 0 .. PYRAMID_LEVELS) {
-            infos[count] = sampled(sceneView);
-            if (level > 0) {
-                infos[count] = sampled(levels[level - 1].view);
-            }
-            writes[count] = imageWrite(reduceSets[level], FINER_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[count]);
-            count += 1;
-        }
         foreach (index; 0 .. HISTORY_COUNT) {
             foreach (binding; 0 .. POST_SAMPLERS) {
                 infos[count] = sampled(postInput(binding, index, sceneView));
@@ -205,20 +155,8 @@ struct PostChain {
     VkImageView postInput(uint binding, uint index, VkImageView sceneView) {
         if (binding == SCENE_BINDING) {
             return sceneView;
-        } else if (binding == PREVIOUS_BINDING) {
-            return histories[(index + 1) % HISTORY_COUNT].view;
         } else {
-            return levels[binding - FIRST_LEVEL_BINDING].view;
-        }
-    }
-
-    void recordReduce(VkCommandBuffer commands) {
-        foreach (level; 0 .. PYRAMID_LEVELS) {
-            beginPass(commands, reducePass, levelFramebuffers[level], levels[level].extent);
-            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, reducePipeline);
-            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, reducePipelineLayout, 0, 1, &reduceSets[level], 0, null);
-            vkCmdDraw(commands, FULLSCREEN_TRIANGLE_VERTICES, 1, 0, 0);
-            vkCmdEndRenderPass(commands);
+            return histories[(index + 1) % HISTORY_COUNT].view;
         }
     }
 
@@ -241,16 +179,9 @@ struct PostChain {
     }
 
     void destroySized(VkDevice device) {
-        foreach (ref framebuffer; levelFramebuffers) {
-            vkDestroyFramebuffer(device, framebuffer, null);
-            framebuffer = null;
-        }
         foreach (ref framebuffer; compositeFramebuffers) {
             vkDestroyFramebuffer(device, framebuffer, null);
             framebuffer = null;
-        }
-        foreach (ref level; levels) {
-            level.destroy(device);
         }
         foreach (ref kept; histories) {
             kept.destroy(device);
@@ -260,14 +191,10 @@ struct PostChain {
     void cleanup(VkDevice device) {
         destroySized(device);
         vkDestroyPipeline(device, postPipeline, null);
-        vkDestroyPipeline(device, reducePipeline, null);
         vkDestroyPipelineLayout(device, postPipelineLayout, null);
-        vkDestroyPipelineLayout(device, reducePipelineLayout, null);
         vkDestroyDescriptorPool(device, pool, null);
         vkDestroyDescriptorSetLayout(device, postLayout, null);
-        vkDestroyDescriptorSetLayout(device, reduceLayout, null);
         vkDestroyRenderPass(device, compositePass, null);
-        vkDestroyRenderPass(device, reducePass, null);
         vkDestroySampler(device, sampler, null);
     }
 }
@@ -349,35 +276,6 @@ VkSubpassDependency afterSampling() {
     dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     return dependency;
-}
-
-VkRenderPass createReducePass(VkDevice device) {
-    VkAttachmentDescription described;
-    described.format = SCENE_FORMAT;
-    described.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    VkAttachmentDescription[1] attachments = [
-        sampledTarget(described),
-    ];
-    VkAttachmentReference color = VkAttachmentReference(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    VkSubpassDescription subpass;
-    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-    subpass.colorAttachmentCount = 1;
-    subpass.pColorAttachments = &color;
-    VkSubpassDependency[REDUCE_DEPENDENCIES] dependencies = [
-        afterSampling(),
-        writtenForSampling(0),
-    ];
-    VkRenderPassCreateInfo info;
-    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    info.attachmentCount = attachments.length;
-    info.pAttachments = attachments.ptr;
-    info.subpassCount = 1;
-    info.pSubpasses = &subpass;
-    info.dependencyCount = dependencies.length;
-    info.pDependencies = dependencies.ptr;
-    VkRenderPass made;
-    expectSuccess(vkCreateRenderPass(device, &info, null, &made));
-    return made;
 }
 
 uint compositeDependencyCount(ref const SwapchainState swapchain) {

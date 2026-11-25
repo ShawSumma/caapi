@@ -23,7 +23,7 @@ import plugins.game.game : Click, Key, RouteWaypoint, Screen, UiAction, UiKind;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, sheetNamed;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
 import plugins.pharmacology.organism : starterDoses;
-import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, acting;
+import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHEET, acting;
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
@@ -34,7 +34,6 @@ enum double COLLECTOR_WAIT_SECONDS = 40;
 enum double MINING_WAIT_SECONDS = 0.4;
 enum uint STATION_SLOT = HOTBAR_SLOTS - 1;
 enum uint FIRST_PACK_SLOT = HOTBAR_SLOTS;
-enum uint THREAD_BEADS_SHOWN = 1024;
 enum uint MOST_FLOOR_TRIES = 256;
 enum float FLORA_RISE = 0.1f;
 enum float FLORA_BACK = 0.5f;
@@ -355,16 +354,55 @@ immutable NamedScript[] VIEWS = [
     NamedScript("libraryvoid", &libraryVoid),
     NamedScript("terracesrising", &terracesRising),
     NamedScript("wellbottom", &wellBottom),
-    NamedScript("thread", &threadView),
+    NamedScript("route", &routeView),
+    NamedScript("oresight", &oreSightView),
+    NamedScript("microscope", &microscopeView),
+    NamedScript("fractal", &shaped!("base:fractal")),
+    NamedScript("flattened", &shaped!("base:soft")),
+    NamedScript("unshaped", &shaped!("plain")),
 ];
 
-void threadView(ref Script view) {
+void microscopeView(ref Script view) {
     view.plane(degrees(0));
-    view.game.thread.most = THREAD_BEADS_SHOWN;
+    walk.spawn(view);
+    organism(view.game).dose(starterDoses.ptr[0]);
+    view.wait(6);
+    organism(view.game).dose(starterDoses.ptr[1]);
+    view.wait(8);
+    view.open(Screen.character);
+    view.game.sheet = sheetNamed(MICROSCOPE_SHEET);
+    view.step();
+}
+
+void shaped(string preset)(ref Script view) {
+    view.terrain();
+    walk.spawn(view);
+    view.perceive(preset);
+    view.mode(MovementMode.noclip);
+    noclip(view, 0.4f, Key.up);
+    view.look(degrees(0), degrees(15));
+    view.wait(2);
+}
+
+void oreSightView(ref Script view) {
+    view.terrain();
+    walk.spawn(view);
+    view.perceive("base:ore-sight");
+    view.mode(MovementMode.noclip);
+    noclip(view, 0.8f, Key.down);
+    view.look(degrees(0), degrees(20));
+    view.wait(1);
+}
+
+void routeView(ref Script view) {
+    view.terrain();
+    walk.spawn(view);
     view.press(3, Key.forward);
+    view.game.toggleMark();
     view.look(degrees(90), degrees(0));
-    view.press(2, Key.forward);
-    view.look(degrees(150), degrees(25));
+    view.press(6, Key.forward);
+    view.game.leadToNextMark();
+    view.look(degrees(150), degrees(10));
     view.step();
 }
 

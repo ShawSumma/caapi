@@ -10,10 +10,13 @@ import plugins.connector.connector : Connection;
 import plugins.horospheres.horospheres : Kinds, WILD_LOOK, WILD_TAG, addKinds, resolveHorospheres;
 import lattice = plugins.lattice.lattice;
 import palace = plugins.palace.palace;
+import plugins.planet.finds : finds, resolveFinds, ruins;
 import plugins.planet.grove : grove, resolveGrove, stairEntrance, stairRoute;
-import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, upright;
+import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, upright;
 
 enum ulong LAYER_SALT = 0x4C41_5952;
+enum ulong REGION_SALT = 0x5245_4749;
+enum double REGION_SHARE = 0.5;
 enum ulong TOWER_SALT = 0x544F_5752;
 enum ulong TRAIL_SALT = 0x5452_4149;
 enum int TRAIL_STEPS = 3;
@@ -649,14 +652,42 @@ void voids(Turtle start, Lie lie, double abyss) {
     while (index + 1 < layers.length && !(below < layers[index].until + shift)) {
         index += 1;
     }
-    paintVoid(start, lie, abyss, layers[index].world);
+    paintVoid(start, lie, abyss, regionalWorld(start, layers[index]));
     paintVoid(start, lie, abyss, layers[index].over);
     paintVoid(start, lie, abyss, voidLayers.everywhere);
+}
+
+Named regionalWorld(Turtle start, ref const VoidLayer layer) {
+    if (layer.region.tag != NO_VOID && roll(strongestAround(start), REGION_SALT) < REGION_SHARE) {
+        return layer.region;
+    } else {
+        return layer.world;
+    }
 }
 
 void paintVoid(Turtle start, Lie lie, double abyss, Named world) {
     if (world.tag != NO_VOID && !start.api.paintVoid(start.api, world.tag, start.site, lie.near, lie.far, abyss)) {
         start.fail("a void layer names a void world that no plugin registered");
+    }
+}
+
+void findsBelow(Turtle start, Lie lie) {
+    double edge = start.edgeCells();
+    if (fabs(lie.far - lie.near + edge) < SHELTER_SLACK) {
+        findsUnder(start.pitchUp().pitchUp(), lie.near, edge);
+    } else if (fabs(lie.near - lie.far + edge) < SHELTER_SLACK) {
+        findsUnder(start.forward(1), lie.far, edge);
+    }
+}
+
+void findsUnder(Turtle post, double height, double edge) {
+    double levels = -height / edge;
+    int depth = cast(int) floor(levels + 0.5);
+    if (depth >= 0 && fabs(levels - depth) * edge < SHELTER_SLACK) {
+        Turtle ground = post.forward(depth).rollLeft().pitchDown();
+        Turtle edgeCorner = post.rollLeft().pitchDown();
+        finds(ground, edgeCorner, depth);
+        ruins(ground, edgeCorner, depth);
     }
 }
 
@@ -666,6 +697,7 @@ void underground(const(Api)* api, Site site, const(Risen)* risen, const(void)* d
     if (risen.tag != KindTag.of(LIBRARY_TAG)) {
         voids(start, lie, abyssUnder(*risen));
         caves.tile(api, site, risen, data);
+        findsBelow(start, lie);
     } else {
         lattice.bookVoid(start, lie, tuning.shelfLayer, abyssUnder(*risen));
     }
@@ -755,6 +787,7 @@ struct VoidLayer {
     double until;
     Named world;
     Named over;
+    Named region;
     Text look;
     double fog;
 }
@@ -783,7 +816,8 @@ void resolve(const(Content)* content) {
     lattice.resolveLattice(content);
     palace.resolvePalace(content);
     resolveGrove(content);
-    tuning = content.settingsOf!Tuning("planet");
+    resolveFinds(content);
+    tuning =content.settingsOf!Tuning("planet");
     fixtures = content.bound!Fixtures("planet:fixtures");
     voidLayers = content.bound!Voids("planet:voids");
     groundRules = content.bound!GroundRules("planet:grounds");

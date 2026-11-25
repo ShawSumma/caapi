@@ -13,7 +13,6 @@ import common.color : ColorTurn, Seen, seenOf, spectrumOf, turned;
 import common.look : Color;
 import common.material : BITS_PER_WORD, ByteColor, MATERIAL_WORDS, MaterialSet, hidden, materialColors, materialCount, without;
 import common.node : ChunkLayout;
-import common.perception : BAND_COUNT;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
@@ -53,10 +52,13 @@ struct CommonUniforms {
     float cullSinhRadius;
     float warpStrength;
     float warpSeconds;
+    float sight;
+    float shapeFine;
+    float shapeCoarse;
+    Vec3!float up;
 }
 
 struct PostSettings {
-    float[BAND_COUNT] bandGains;
     float afterimage = 0;
 }
 
@@ -88,14 +90,15 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         sinhf(CUBE_RADIUS),
         world.view.warpStrength.value,
         world.view.warpSeconds.value,
+        world.view.oreSight.value,
+        world.view.shapeFine.value,
+        world.view.shapeCoarse.value,
+        world.cameraUp,
     );
 }
 
 PostSettings postSettings(ref const LocalWorld world, Time frame) {
     PostSettings settings;
-    foreach (band; 0 .. BAND_COUNT) {
-        settings.bandGains[band] = world.view.bandGains[band].value;
-    }
     if (world.view.afterimageTime.value > 0) {
         settings.afterimage = expf(-frame.value / world.view.afterimageTime.value);
     }
@@ -140,7 +143,8 @@ MaterialSet unseenMaterials(ref const LocalWorld world) {
 LinearColor perceivedFog(ref const LocalWorld world) {
     LinearColor plain = linearOf(world.fogColor);
     Seen seen = seenOf(turned(spectrumOf([plain.red, plain.green, plain.blue]), world.view.colorTurn));
-    return LinearColor(seen[0], seen[1], seen[2], 1);
+    float kept = 1 - world.view.oreSight.value;
+    return LinearColor(seen[0] * kept, seen[1] * kept, seen[2] * kept, 1);
 }
 
 LinearColor[TINT_SLOTS] materialTints(ColorTurn turn) {

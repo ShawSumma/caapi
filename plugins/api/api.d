@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_40";
+enum string ENTRY = "caapi_plugin_41";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -264,6 +264,7 @@ struct Api {
     bool function(const(Api)* api, uint world, Site edge, double near, double far, double abyss) paintVoid;
     void function(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size) foot;
     void function(const(Api)* api, Tile tile, const(void)* data, size_t size) tileVertices;
+    double function(const(Api)* api, Site site) probeBottom;
 }
 
 enum Part : ubyte {

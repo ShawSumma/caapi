@@ -530,6 +530,10 @@ struct Turtle {
         return api.probeRelief(api, site);
     }
 
+    double probeBottom() const {
+        return api.probeBottom(api, site);
+    }
+
     bool build(const(char)* world) const {
         return api.build(api, world, site);
     }

@@ -664,8 +664,6 @@ struct Session {
         }
         game = Game.make(arguments.worldgen, config.reach);
         game.comfort = config.comfort;
-        game.thread.spacing = config.threadSpacing;
-        game.thread.most = config.threadBeads;
         game.rules = rules;
         game.world.graph.bindView();
         current = pickOf(arguments.worldgen);

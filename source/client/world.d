@@ -117,6 +117,7 @@ struct LocalWorld {
     Point!float pendingPoint;
     Point!float trackedCamera;
     Vec3!float sunward = Vec3!float(0, 1, 0);
+    Vec3!float cameraUp = Vec3!float(0, 1, 0);
     Color fogColor = SKY_SRGB;
     ViewEffects view;
     uint trackedVersion;
@@ -545,8 +546,16 @@ struct LocalWorld {
     }
 
     Maybe!GraphCastHit castCenterRay() const {
+        return castViewRay(tanhReach);
+    }
+
+    Maybe!GraphCastHit castViewRay(float tanhDistance) const {
+        return castRayFrom(cameraPosition, tanhDistance);
+    }
+
+    Maybe!GraphCastHit castRayFrom(Position eye, float tanhDistance) const {
         Ray ray = Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
-        return graph.rayCast(cameraPosition, ray, tanhReach, view.visible);
+        return graph.rayCast(eye, ray, tanhDistance, view.visible);
     }
 
     bool isEmptyAt(Placement placement) const {
@@ -555,8 +564,7 @@ struct LocalWorld {
     }
 
     bool isClearAhead(float distance) const {
-        Ray ray = Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
-        return !graph.rayCast(cameraPosition, ray, tanhf(distance), view.visible).exists;
+        return !castViewRay(tanhf(distance)).exists;
     }
 
     Maybe!Material targetMaterial() const {

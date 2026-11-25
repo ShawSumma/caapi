@@ -68,6 +68,7 @@ immutable Maybe!Key[ACTION_COUNT] HELD_KEYS = [
     Action.lookUp: Maybe!Key.of(Key.pitchUp),
     Action.lookDown: Maybe!Key.of(Key.pitchDown),
     Action.mine: Maybe!Key.of(Key.mine),
+    Action.zoom: Maybe!Key.of(Key.zoom),
 ];
 
 Maybe!Key heldKeyOf(Action action) {
@@ -150,6 +151,7 @@ struct Controls {
             case Action.lookUp:
             case Action.lookDown:
             case Action.mine:
+            case Action.zoom:
                 return Request.nothing;
             case Action.slot1:
             case Action.slot2:
@@ -199,6 +201,19 @@ struct Controls {
                 return Request.nothing;
             case Action.nextPreset:
                 game.nextPreset();
+                return Request.nothing;
+            case Action.mark:
+                game.toggleMark();
+                return Request.nothing;
+            case Action.nextMark:
+                game.leadToNextMark();
+                return Request.nothing;
+            case Action.record:
+                if (held.has(Key.down)) {
+                    game.dropNewestEcho();
+                } else {
+                    game.toggleRecording();
+                }
                 return Request.nothing;
         }
     }

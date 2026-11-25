@@ -4,13 +4,16 @@ import core.stdc.math : expf;
 import base.maybe : Maybe;
 import base.units : Rate, Ratio, Time;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Species;
-import plugins.pharmacology.molecule : Fragment, GRID_SIDE, GridPoint, Molecule, Property, ROTATION_COUNT, cellOf, conjugated, fragmentAt, propertyBit, rotated, withFragment;
+import plugins.pharmacology.molecule : Fragment, GRID_SIDE, GridPoint, Molecule, Property, ROTATION_COUNT, cellOf, fragmentAt, isConjugated, propertyBit, rotated;
+import plugins.pharmacology.tape : DECREASE_BYTE, FLAG_CELL, INCREASE_BYTE, LOOP_BYTE, LOOP_END_BYTE, Program, RIGHT_BYTE, reworkedBy;
 
 enum uint MOTIF_SIDE = 2;
 enum uint MOTIF_CELLS = MOTIF_SIDE * MOTIF_SIDE * MOTIF_SIDE;
 enum uint MOTIF_PLACES = GRID_SIDE - MOTIF_SIDE + 1;
 enum uint SITE_CELL = 0;
-enum Rate ENZYME_RATE = Rate(0.1f);
+enum Rate GUT_ENZYME_RATE = Rate(1.0f);
+enum Rate BLOOD_ENZYME_RATE = Rate(0.1f);
+enum Ratio ENZYME_CAPACITY = Ratio(0.5f);
 
 enum Operation : ubyte {
     cleave,
@@ -68,7 +71,8 @@ Maybe!Molecule productOf(Enzyme enzyme, Molecule molecule) {
                 foreach (x; 0 .. MOTIF_PLACES) {
                     GridPoint corner = GridPoint(x - 1, y - 1, z - 1);
                     if (enzyme.isMotifAt(turned, corner)) {
-                        Molecule changed = enzyme.applied(turned, cellOf(motifPoint(SITE_CELL, corner)));
+                        Program program = programOf(enzyme, turned, cellOf(motifPoint(SITE_CELL, corner)));
+                        Molecule changed = reworkedBy(program, turned);
                         if (changed != turned) {
                             return Maybe!Molecule.of(changed);
                         }
@@ -80,40 +84,67 @@ Maybe!Molecule productOf(Enzyme enzyme, Molecule molecule) {
     return Maybe!Molecule.init;
 }
 
-Molecule applied(Enzyme enzyme, Molecule molecule, uint site) {
+Program programOf(Enzyme enzyme, Molecule molecule, uint site) {
+    Program program;
     Fragment at = molecule.fragmentAt(site);
     final switch (enzyme.operation) {
         case Operation.cleave:
-            return molecule.withFragment(site, Fragment.init);
+            program.add(RIGHT_BYTE, site);
+            program.add(LOOP_BYTE, 1);
+            program.add(DECREASE_BYTE, 1);
+            program.add(LOOP_END_BYTE, 1);
+            break;
         case Operation.attach:
-            if (at.isPresent) {
-                return molecule;
-            } else {
-                return molecule.withFragment(site, enzyme.attached);
+            program.add(RIGHT_BYTE, site);
+            if (!at.isPresent) {
+                program.add(INCREASE_BYTE, enzyme.attached.bits);
             }
+            break;
         case Operation.oxidize:
-            if (at.isPresent) {
-                return molecule.withFragment(site, Fragment.of(cast(ubyte)(at.properties ^ propertyBit(Property.polar))));
-            } else {
-                return molecule;
+            program.add(RIGHT_BYTE, site);
+            if (at.isPresent && at.has(Property.polar)) {
+                program.add(DECREASE_BYTE, propertyBit(Property.polar));
+            } else if (at.isPresent) {
+                program.add(INCREASE_BYTE, propertyBit(Property.polar));
             }
+            break;
         case Operation.conjugate:
-            return molecule.conjugated();
+            program.add(RIGHT_BYTE, FLAG_CELL);
+            if (!molecule.isConjugated) {
+                program.add(INCREASE_BYTE, 1);
+            }
+            break;
     }
+    return program;
+}
+
+float convertedOver(Rate rate, Ratio load, Time step) {
+    float free = ENZYME_CAPACITY.value / (ENZYME_CAPACITY.value + load.value);
+    return 1 - expf(-(rate * step).value * free);
 }
 
 void metabolize(ref Body body, const(Enzyme)[] enzymes, Time step) {
-    float converted = 1 - expf(-(ENZYME_RATE * step).value);
     uint existing = body.count;
     foreach (enzyme; enzymes) {
+        Maybe!Molecule[MOST_SPECIES] products;
+        Ratio gutLoad = Ratio(0);
+        Ratio bloodLoad = Ratio(0);
         foreach (index; 0 .. existing) {
-            Maybe!Molecule product = enzyme.productOf(body.species[index].molecule);
-            if (product.exists && body.hasRoomFor(product.value)) {
-                Ratio gut = body.species[index].gut * converted;
-                Ratio blood = body.species[index].blood * converted;
+            products[index] = enzyme.productOf(body.species[index].molecule);
+            if (products[index].exists) {
+                gutLoad = gutLoad + body.species[index].gut;
+                bloodLoad = bloodLoad + body.species[index].blood;
+            }
+        }
+        float inGut = convertedOver(GUT_ENZYME_RATE, gutLoad, step);
+        float inBlood = convertedOver(BLOOD_ENZYME_RATE, bloodLoad, step);
+        foreach (index; 0 .. existing) {
+            if (products[index].exists && body.hasRoomFor(products[index].value)) {
+                Ratio gut = body.species[index].gut * inGut;
+                Ratio blood = body.species[index].blood * inBlood;
                 body.species[index].gut = body.species[index].gut - gut;
                 body.species[index].blood = body.species[index].blood - blood;
-                Species* made = body.speciesFor(product.value);
+                Species* made = body.speciesFor(products[index].value);
                 made.gut = made.gut + gut;
                 made.blood = made.blood + blood;
             }

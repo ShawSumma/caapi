@@ -99,6 +99,30 @@ material game:anvil {
     mining-tier: 1
 }
 
+material game:sieve {
+    red: 170
+    green: 140
+    blue: 100
+    grain: 0.2
+}
+
+material game:fine-sieve {
+    red: 190
+    green: 125
+    blue: 80
+    grain: 0.18
+    mining-tier: 1
+}
+
+material game:spool {
+    red: 190
+    green: 150
+    blue: 255
+    glows: 1
+    break-seconds: 0.3
+    fills -> game:spool-role
+}
+
 material game:pamphlet {
     red: 232
     green: 224
@@ -119,6 +143,13 @@ ware game:iron-bar {
     blue: 180
 }
 
+ware game:lens {
+    red: 190
+    green: 225
+    blue: 240
+    fills -> game:lens-role
+}
+
 ware game:charcoal {
     red: 45
     green: 40
@@ -135,6 +166,34 @@ station game:furnace-station {
 
 station game:anvil-station {
     placed-as -> game:anvil
+}
+
+station game:sieve-station {
+    placed-as -> game:sieve
+}
+
+station game:fine-sieve-station {
+    placed-as -> game:fine-sieve
+}
+
+group game:copper-hosts {
+    label: "marble or slate"
+    member -> [base:marble base:slate]
+}
+
+group game:iron-hosts {
+    label: "granite, diorite or andesite"
+    member -> [base:granite base:diorite base:andesite]
+}
+
+group game:deep-iron-hosts {
+    label: "gabbro, basalt or olivine"
+    member -> [base:gabbro base:basalt base:olivine]
+}
+
+group game:sulfur-hosts {
+    label: "limestone, dolomite, shale or sandstone"
+    member -> [base:limestone base:dolomite base:shale base:sandstone base:red-sandstone]
 }
 
 group game:woods {
@@ -244,6 +303,12 @@ insight game:salvage {
     title: "salvage"
     notice: "What others built can be taken apart: masonry stacks into a furnace, cloth chars, lamps keep their glass and steel gives back its iron."
     noticed-breaking -> game:built-materials
+}
+
+insight game:sieving {
+    title: "sieving"
+    notice: "Every stone holds a little of the ore that veins in it: crushed through a sieve, nine of a host rock give up one ore, and the deepest rocks give more iron than the rocks above them. A vein gives one ore for every block."
+    noticed-working -> game:sieve-station
 }
 
 insight game:rumor-quarter-turn {
@@ -461,6 +526,136 @@ recipe game:melt-steel {
     at -> game:anvil-station
     produces -> game:iron-bar { yield: 3 }
     consumes -> base:steel
+}
+
+recipe game:grind-lens {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> game:lens { yield: 3 }
+    consumes -> base:glass
+}
+
+recipe game:lens-beacon {
+    seconds: 2
+    at -> game:anvil-station
+    produces -> game:beacon
+    consumes -> game:lens
+    consumes -> game:copper-bar
+}
+
+recipe game:make-spool {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> game:spool { yield: 3 }
+    consumes -> base:wood-planks
+    consumes -> game:lens
+}
+
+insight game:rumor-spool {
+    title: "a rumor: spools"
+    notice: "A spool remembers a walk. Wind one while you work and set it down: someone who is not there walks it again from that spot, over and over, and may set down spools of their own."
+    noticed-reading -> game:pamphlet
+}
+
+recipe game:spool-beacon {
+    seconds: 2
+    at -> game:anvil-station
+    produces -> game:beacon
+    consumes -> game:spool
+    consumes -> game:copper-bar
+}
+
+recipe game:unwind-spool {
+    seconds: 0.5
+    at -> crafting:hand
+    produces -> base:wood-planks
+    consumes -> game:spool
+}
+
+recipe game:crush-stone {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:gravel
+    consumes -> game:stones
+}
+
+recipe game:make-sieve {
+    seconds: 1.5
+    at -> game:workbench-station
+    produces -> game:sieve
+    consumes -> base:wood-planks { count: 9 }
+}
+
+recipe game:make-fine-sieve {
+    seconds: 3
+    at -> game:anvil-station
+    produces -> game:fine-sieve
+    consumes -> game:sieve
+    consumes -> game:copper-bar { count: 3 }
+}
+
+recipe game:sieve-copper {
+    seconds: 3
+    at -> game:sieve-station
+    produces -> base:copper-ore
+    consumes -> game:copper-hosts { count: 9 }
+}
+
+recipe game:sieve-iron {
+    seconds: 3
+    at -> game:sieve-station
+    produces -> base:iron-ore
+    consumes -> game:iron-hosts { count: 9 }
+}
+
+recipe game:sieve-deep-iron {
+    seconds: 3
+    at -> game:sieve-station
+    produces -> base:iron-ore { yield: 2 }
+    consumes -> game:deep-iron-hosts { count: 9 }
+}
+
+recipe game:sieve-sulfur {
+    seconds: 3
+    at -> game:sieve-station
+    produces -> base:sulfur
+    consumes -> game:sulfur-hosts { count: 9 }
+}
+
+recipe game:fine-sieve-copper {
+    seconds: 3
+    at -> game:fine-sieve-station
+    produces -> base:copper-ore { yield: 3 }
+    consumes -> game:copper-hosts { count: 9 }
+}
+
+recipe game:fine-sieve-iron {
+    seconds: 3
+    at -> game:fine-sieve-station
+    produces -> base:iron-ore { yield: 3 }
+    consumes -> game:iron-hosts { count: 9 }
+}
+
+recipe game:fine-sieve-deep-iron {
+    seconds: 3
+    at -> game:fine-sieve-station
+    produces -> base:iron-ore { yield: 6 }
+    consumes -> game:deep-iron-hosts { count: 9 }
+}
+
+recipe game:fine-sieve-sulfur {
+    seconds: 3
+    at -> game:fine-sieve-station
+    produces -> base:sulfur { yield: 3 }
+    consumes -> game:sulfur-hosts { count: 9 }
+}
+
+recipe game:forge-steel {
+    seconds: 4
+    at -> game:anvil-station
+    produces -> base:steel
+    consumes -> game:iron-bar { count: 3 }
+    consumes -> game:charcoal
 }
 
 recipe game:steel-anvil {

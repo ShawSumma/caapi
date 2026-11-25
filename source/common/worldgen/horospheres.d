@@ -66,6 +66,8 @@ enum float THIN_SHIELD = -0.1f;
 enum float THICK_SHIELD = 0.1f;
 enum float CLEAR_SLACK = 2 * CUBE_GRID_RADIUS - NODE_RADIUS;
 enum float REACH_MARGIN = 0.25f;
+enum float BOTTOM_SWING = 0.3f;
+enum float BOTTOM_GAP = 8.0f;
 
 enum Fill : ubyte {
     none,
@@ -124,6 +126,7 @@ enum Thickness : ubyte {
 struct Crust {
     float thick = float.infinity;
     Maybe!float thin;
+    Maybe!float bottom;
 
     bool isBottomless() const {
         return !thin.exists && thick == float.infinity;
@@ -245,6 +248,22 @@ float crustAt(Crust crust, float shield) {
 
 float undersideOf(Crust crust, Climate climate) {
     return crustAt(crust, climate.shield) + UNDERSIDE_SWING * climate.relief;
+}
+
+float bottomAt(Crust crust, float relief) {
+    if (!crust.bottom.exists) {
+        return float.infinity;
+    } else {
+        return crust.bottom.value + BOTTOM_SWING * relief;
+    }
+}
+
+float bottomOf(Crust crust, Climate climate) {
+    return bottomAt(crust, climate.relief);
+}
+
+bool isHollowAt(Crust crust, Climate climate, float altitude) {
+    return !(altitude > -undersideOf(crust, climate)) && altitude > -bottomOf(crust, climate);
 }
 
 struct FlatLines {
@@ -495,11 +514,15 @@ struct Horospheres {
     }
 
     Crust crustOf(HorosphereId id) const {
-        if (id == ROOT) {
-            return rootCrust;
-        } else {
-            return kinds.ptr[horosphere(id).kind].crust;
+        Crust crust = rootCrust;
+        if (id != ROOT) {
+            crust = kinds.ptr[horosphere(id).kind].crust;
         }
+        Maybe!float abyss = abyssOf(id);
+        if (abyss.exists) {
+            crust.bottom = Maybe!float.of(abyss.value + BOTTOM_GAP);
+        }
+        return crust;
     }
 
     Maybe!float abyssOf(HorosphereId id) const {
@@ -519,9 +542,9 @@ struct Horospheres {
         }
     }
 
-    bool isWhollyBelowAbyss(ref const HorosphereRef near) const {
-        Maybe!float abyss = abyssOf(near.horosphere);
-        return !isUpright(near.horosphere) && abyss.exists && near.plane.height < -(abyss.value + NODE_RADIUS);
+    bool isWhollyBelowBottom(ref const HorosphereRef near) const {
+        Maybe!float bottom = crustOf(near.horosphere).bottom;
+        return !isUpright(near.horosphere) && bottom.exists && near.plane.height < -(bottom.value + BOTTOM_SWING * reliefBound() + NODE_RADIUS);
     }
 
     HorosphereForm formOf(HorosphereId id) const {
@@ -1304,13 +1327,6 @@ const(Under)* underAt(ref const Graph graph, Position position) {
     }
 }
 
-bool isBelowAbyss(ref const Graph graph, Position position) {
-    uint slot = graph.slotOf(position.node).value;
-    NearGround nearest = graph.nearestGround(slot, position.local * Point!float.origin());
-    Maybe!float abyss = graph.horospheres.abyssOf(nearest.horosphere);
-    return abyss.exists && nearest.altitude < -abyss.value;
-}
-
 bool isBelowUnderside(ref const Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     Point!float point = position.local * Point!float.origin();
@@ -1320,12 +1336,12 @@ bool isBelowUnderside(ref const Graph graph, Position position) {
 
 bool probeBelowBottom(ref GraphView view, uint slot) {
     HorosphereRef root = HorosphereRef(view.ensureState(slot).surface, EdgeLine.init, ROOT);
-    if (!view.horospheres.isWhollyBelowAbyss(root)) {
+    if (!view.horospheres.isWhollyBelowBottom(root)) {
         return false;
     } else {
         const(HorosphereRef)[] near = view.ensureHorospheresAt(slot);
         size_t index = 0;
-        while (index < near.length && view.horospheres.isWhollyBelowAbyss(near[index])) {
+        while (index < near.length && view.horospheres.isWhollyBelowBottom(near[index])) {
             index += 1;
         }
         return index == near.length;
@@ -1585,6 +1601,8 @@ bool isInBand(Plane plane, Fill fill, Climate climate, Crust crust) {
         return false;
     } else if (isInSurfaceBand(plane, fill, relief)) {
         return true;
+    } else if (altitude - NODE_RADIUS < -bottomAt(crust, relief - slack)) {
+        return true;
     } else {
         return altitude - NODE_RADIUS < -shallowest && altitude + NODE_RADIUS > -deepest;
     }
@@ -1724,6 +1742,11 @@ float ensureHorosphereHeight(ref GraphView view, HorosphereId horosphere, Positi
 
 float ensurePlaneHeight(ref GraphView view, HorosphereId horosphere, Position position) {
     return view.ensurePlaneIn(horosphere, view.slotOf(position.node).value).distanceTo(position.local * Point!float.origin());
+}
+
+float ensureBottomAt(ref GraphView view, HorosphereId horosphere, Position position) {
+    uint slot = view.slotOf(position.node).value;
+    return bottomOf(view.horospheres.crustOf(horosphere), view.ensureClimate(slot, position.local * Point!float.origin()));
 }
 
 float ensureUndersideAt(ref GraphView view, HorosphereId horosphere, Position position) {

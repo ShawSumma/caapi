@@ -1,11 +1,11 @@
 module plugins.game.game;
 
-import core.stdc.math : acoshf, atan2f, atanhf, ceilf, coshf, fabs, fabsf, floorf, sinhf, sqrt, tanhf;
+import core.stdc.math : acoshf, asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, sinhf, sqrt, tanhf;
 import base.array : Array;
 import base.flags : Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Acceleration, Angle, AngularSpeed, Blocks, Length, Rate, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, plus, rejectAlong, scaled;
@@ -19,8 +19,9 @@ import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph, NodeId;
-import common.material : MaterialSet, families, fluids, has, isEmpty, isHidden, joined, materialCount, materialNames, plainSolid, within;
-import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
+import common.material : MaterialSet, families, fluids, has, including, isEmpty, isHidden, joined, materialCount, materialNames, plainSolid, within;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
+import common.worldgen.palette : oreFor;
 import common.perception : Channel, Perception, Reveal, effectiveFor, leveled, presets, viewOf;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
@@ -28,7 +29,7 @@ import common.settings : CHUNK_DIMENSION, CharacterConfig;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.blueprint : RouteStop;
 import common.worldgen.generation : NodeState, Worldgen;
-import common.worldgen.horospheres : Gravity, ensureGravityAt, ensureGravityKnown, gravityAt, isBelowAbyss, isBelowUnderside, isGravityKnown;
+import common.worldgen.horospheres : ChunkPoint, Gravity, chunkPointOf, ensureGravityAt, ensureGravityKnown, gravityAt, isGravityKnown;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.spawn : collectChunksNear, findSpawnPosition;
 import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, nodeToNode, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
@@ -40,14 +41,14 @@ import plugins.api.binding : settingsOf;
 import plugins.api.content : Happening;
 import plugins.api.flags : Flags;
 import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, Shortfall, Station, Step, Taken, Trigger, Upgrade, canCraft, insights, jobFor, planRecipe, recipes, stationOf, stations, takeIngredients, upgrades;
-import plugins.crafting.inventory : Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, isAmong, isSameKind, sectionOf;
+import plugins.crafting.inventory : Inventory, SLOT_COUNT, STACK_LIMIT, Section, Sorting, Stack, isAmong, isSameKind, sectionOf;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
 import plugins.game.bindings : Rules;
-import plugins.game.config : ClientConfig, DEFAULT_THREAD_BEADS, THREAD_SPACING, pitchSign;
+import plugins.game.config : ClientConfig, pitchSign;
 import plugins.game.mining : breakSeconds, miningTiers, toolTiers;
-import plugins.game.play : BROKE, CRAFTED, PLACED, Play, WOKE;
+import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
 import plugins.game.plugin : NAME;
-import plugins.game.roles : beaconBlock;
+import plugins.game.roles : beaconBlock, lensItem, spoolItem;
 
 enum uint MOST_BODY_SECTIONS = 64;
 enum float SUN_ELEVATION_COSINE = 0.82f;
@@ -65,7 +66,6 @@ enum size_t MOST_NOTES = 4;
 enum Time NOTE_SECONDS = Time(5);
 enum Time CREATIVE_BREAK = Time(0.15f);
 enum Time HAND_BREAK = Time(1.5f);
-enum uint MOST_FOOTHOLDS = 9;
 enum size_t NOTE_CAPACITY = 128;
 enum size_t MOST_GUESTS = 4;
 enum uint FEW_CRAFTS = 3;
@@ -84,8 +84,17 @@ enum NoteKind : ubyte {
     upgradeQueued,
     learned,
     told,
-    woke,
     written,
+    marked,
+    unmarked,
+    marksFull,
+    leading,
+    needsLens,
+    taping,
+    echoed,
+    echoesFull,
+    spooled,
+    echoDropped,
 }
 
 struct Note {
@@ -128,6 +137,19 @@ CharacterConfig characterOf(BodySettings body) {
 }
 
 enum Length STATION_REACH = Length(0.6f);
+enum Length MARK_REACH = Length(0.2f);
+enum Ratio LEAST_ZOOM = Ratio(0.08f);
+enum Rate ZOOM_RATE = Rate(1.5f);
+enum Length ZOOM_REACH = Length(6.0f);
+enum Speed GLIDE_SPEED = Speed(2.5f);
+enum Length GLIDE_DONE = Length(1e-3f);
+enum float GLIDE_BLOCKED = 0.5f;
+enum uint MOST_ECHOES = 9;
+enum Time LEAST_HOLD = Time(8);
+enum uint MOST_SOUGHT = 729;
+enum Length SIGHT_REACH = Length(1.2f);
+enum Time SIGHT_REFRESH = Time(0.5f);
+enum uint MOST_MARKS = 27;
 enum float MINING_SPEEDUP = 0.4f;
 
 enum size_t MOST_STATIONS = 32;
@@ -221,6 +243,10 @@ Station stationOf(ref const Crafting crafting) {
     }
 }
 
+bool isSameCraft(ref const Crafting a, ref const Crafting b) {
+    return a.kind == b.kind && a.work is b.work && a.index == b.index && a.payload == b.payload && a.held.item == b.held.item;
+}
+
 Time timeOf(ref const Crafting crafting) {
     final switch (crafting.kind) {
         case CraftKind.recipe:
@@ -242,7 +268,7 @@ struct Extension {
     void function(ref Game game, ref const GraphCastHit hit, Material target) aim;
     void function(ref Game game, ref const Stack gained) gained;
     void function(ref Game game) upgraded;
-    void function(ref Game game) woke;
+    Time function(ref const Game game) holdFor;
 }
 
 __gshared Array!Extension extensions;
@@ -418,6 +444,7 @@ enum Key : ubyte {
     pitchUp,
     pitchDown,
     mine,
+    zoom,
 }
 
 enum uint KEY_COUNT = Key.max + 1;
@@ -504,6 +531,47 @@ struct SolidProbe {
     }
 }
 
+struct SoughtCells {
+    MaterialSet ores;
+    Array!Position found;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame, ChunkSlot slot, CellRange range) {
+        const(Chunk)* chunk = graph.chunks.at(slot);
+        if (chunk.state == ChunkState.populated && !chunk.voxels.isUniform()) {
+            ubyte dimension = graph.layout.dimension;
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        if (found.length < MOST_SOUGHT && ores.has(chunk.voxels.at(cellIndex(dimension, x, y, z)))) {
+                            Vec3!float cube = graph.layout.cellCenter(Vec3!int(x, y, z));
+                            Point!float inNode = (slot.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+                            found.append(Position(graph.idAt(slot.slot), Motion!float.shiftTo(inNode)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+Vec3!float levelMoveOf(ref const Camera camera, float moveX, float moveZ) {
+    return camera.heading.rotate(Vec3!float(1, 0, 0)).scaled(moveX).plus(camera.heading.rotate(Vec3!float(0, 0, 1)).scaled(moveZ));
+}
+
+MaterialSet oreMaterials() {
+    MaterialSet ores;
+    foreach (id; 1 .. materialCount()) {
+        Material ore = oreFor(Material(cast(ubyte) id));
+        if (ore != Material.none) {
+            ores = ores.including(ore);
+        }
+    }
+    return ores;
+}
+
 enum ThrownMotion : ubyte {
     flying,
     resting,
@@ -569,62 +637,7 @@ struct Beacon {
 }
 
 enum RecordTag BEACON_RECORD = RecordTag(0);
-
-struct Footholds {
-    Position[MOST_FOOTHOLDS] places;
-    uint count;
-}
-
-struct Thread {
-    Array!Position beads;
-    Length spacing = THREAD_SPACING;
-    Length due;
-    uint most = DEFAULT_THREAD_BEADS;
-
-    void lay(Position at, Length traveled) {
-        if (most > 0 && !(traveled < due)) {
-            MaybeIndex!uint back = rewoundTo(at);
-            if (back.exists) {
-                beads.length = back.value + 1;
-            } else {
-                if (beads.length >= most) {
-                    thin();
-                }
-                if (beads.length < most) {
-                    beads.append(at);
-                }
-            }
-            due = traveled + spacing;
-        }
-    }
-
-    MaybeIndex!uint rewoundTo(Position at) const {
-        Point!float here = at.local * Point!float.origin();
-        float coshReach = coshf(spacing.value);
-        uint index = 0;
-        while (index + 1 < beads.length && !(beads.ptr[index].node == at.node && !(here.coshDistance(beads.ptr[index].local * Point!float.origin()) > coshReach))) {
-            index += 1;
-        }
-        if (index + 1 < beads.length) {
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    void thin() {
-        size_t kept = (beads.length + 1) / 2;
-        foreach (index; 0 .. kept) {
-            beads.ptr[index] = beads.ptr[2 * index];
-        }
-        beads.length = kept;
-    }
-
-    void restart(Length traveled) {
-        beads.clear();
-        due = traveled;
-    }
-}
+enum RecordTag SPOOL_RECORD = RecordTag(4);
 
 struct Aim {
     Material material;
@@ -644,6 +657,65 @@ enum Mineable : ubyte {
 struct BeaconSighting {
     Vec3!float direction;
     Length distance;
+}
+
+struct EchoFrame {
+    Time dt;
+    Angle yaw;
+    Angle pitch;
+    Flags!Key held;
+    Material placed;
+    MaybeIndex!uint placedTape;
+}
+
+struct Echo {
+    CharacterState start;
+    Camera startCamera;
+    CharacterState state;
+    Camera camera;
+    Array!EchoFrame frames;
+    uint frame;
+    Maybe!Mining mining;
+    Flags!Key lastHeld;
+    CharacterConfig body;
+    Maybe!Beacon spool;
+
+    static Echo from(CharacterState state, Camera camera, CharacterConfig body) {
+        Echo made;
+        made.body = body;
+        made.start = state;
+        made.startCamera = camera;
+        made.state = state;
+        made.camera = camera;
+        return made;
+    }
+
+    void restart() {
+        state = start;
+        camera = startCamera;
+        frame = 0;
+        mining = Maybe!Mining.init;
+        lastHeld = Flags!Key.init;
+    }
+}
+
+enum Taping : ubyte {
+    idle,
+    taping,
+}
+
+enum DollyStage : ubyte {
+    idle,
+    zooming,
+    gliding,
+}
+
+struct Dolly {
+    Ratio zoom = Ratio(1);
+    Length left;
+    Length toTarget;
+    float held = 0;
+    DollyStage stage;
 }
 
 struct RouteWaypoint {
@@ -674,8 +746,19 @@ struct Game {
     Array!Job jobs;
     uint lastJob;
     uint lastQueued;
-    Thread thread;
-    Footholds footholds;
+    Array!Position marks;
+    Maybe!Position home;
+    uint led;
+    Dolly dolly;
+    Array!Position sought;
+    Time soughtAge;
+    Array!Echo echoes;
+    Echo tape;
+    Taping taping;
+    Time tapeLeft;
+    Material pendingPlace;
+    MaybeIndex!uint pendingTape;
+    Array!Echo tapes;
     HashMap!(NodeId, Present) explored;
     Aim aim;
     Inventory inventory;
@@ -789,6 +872,7 @@ struct Game {
         }
         updateView();
         resetCompass();
+        keepHome(characterState.position);
         world.settleFogColor();
     }
 
@@ -949,8 +1033,10 @@ struct Game {
         uint epoch = world.epoch;
         thrown.clear();
         beacons.clear();
-        thread.restart(traveled);
-        footholds = Footholds.init;
+        marks.clear();
+        home = Maybe!Position.init;
+        led = 0;
+        releaseEchoes();
         explored.clear();
         usedStations[] = Maybe!Beacon.init;
         closeScreen();
@@ -986,7 +1072,9 @@ struct Game {
         notes.release();
         crafts.release();
         jobs.release();
-        thread.beads.release();
+        marks.release();
+        sought.release();
+        releaseEchoes();
         explored.release();
         world.release();
     }
@@ -1217,6 +1305,43 @@ struct Game {
                     break;
             }
         }
+    }
+
+    uint cancelsFor(Click click) const {
+        final switch (click) {
+            case Click.primary:
+                return 1;
+            case Click.secondary:
+                return FEW_CRAFTS;
+            case Click.quick:
+                return cast(uint) crafts.length;
+        }
+    }
+
+    MaybeIndex!uint lastLike(ref const Crafting like) const {
+        size_t index = crafts.length;
+        while (index > 0 && !isSameCraft(crafts.ptr[index - 1], like)) {
+            index -= 1;
+        }
+        if (index > 0) {
+            return MaybeIndex!uint.of(cast(uint) index - 1);
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
+
+    uint cancelSeveral(uint index, uint wanted) {
+        uint cancelled = 0;
+        if (index < crafts.length) {
+            Crafting like = crafts.ptr[index];
+            MaybeIndex!uint next = MaybeIndex!uint.of(index);
+            while (cancelled < wanted && next.exists) {
+                cancelCraft(next.value);
+                cancelled += 1;
+                next = lastLike(like);
+            }
+        }
+        return cancelled;
     }
 
     Maybe!Material materialAt(ChunkId chunk, uint cell) const {
@@ -1451,8 +1576,7 @@ struct Game {
         machineScreen = chosen;
     }
 
-    void layThread() {
-        thread.lay(characterState.position, traveled);
+    void markExplored() {
         if (explored.find(characterState.position.node) is null) {
             explored.insert(characterState.position.node, Present.init);
         }
@@ -1464,77 +1588,6 @@ struct Game {
 
     Length blockLength() const {
         return Length(edgeLength(world.graph.layout).value / edgeCells(world.graph.layout.dimension));
-    }
-
-    void keepFoothold(Position at) {
-        if (footholds.count == MOST_FOOTHOLDS) {
-            world.graph.unreference(world.graph.slotOf(footholds.places[MOST_FOOTHOLDS - 1].node).value);
-            footholds.count -= 1;
-        }
-        foreach_reverse (index; 0 .. footholds.count) {
-            footholds.places[index + 1] = footholds.places[index];
-        }
-        footholds.places[0] = at;
-        footholds.count += 1;
-        world.graph.reference(world.graph.slotOf(at.node).value);
-    }
-
-    void dropNewestFoothold() {
-        world.graph.unreference(world.graph.slotOf(footholds.places[0].node).value);
-        foreach (index; 1 .. footholds.count) {
-            footholds.places[index - 1] = footholds.places[index];
-        }
-        footholds.count -= 1;
-    }
-
-    bool isApartFromFootholds(Position at) const {
-        if (footholds.count == 0) {
-            return true;
-        } else {
-            Position newest = footholds.places[0];
-            Motion!float toNewest = world.graph.ownView.nodeToNode(world.graph.slotOf(at.node).value, world.graph.slotOf(newest.node).value);
-            Point!float here = toNewest * at.local * Point!float.origin();
-            return here.coshDistance(newest.local * Point!float.origin()) >= coshf(blockLength().value);
-        }
-    }
-
-    void markFoothold() {
-        Position here = characterState.position;
-        if (mode == MovementMode.walk && characterState.isOnGround && reveal.touchable.isEmpty && !world.graph.isBelowUnderside(here) && isApartFromFootholds(here)) {
-            keepFoothold(here);
-        }
-    }
-
-    void wake() {
-        closeScreen();
-        mining = Maybe!Mining.init;
-        foreach (ref extension; extensions.slice()) {
-            extension.woke(this);
-        }
-        Footing landed = Footing.airborne;
-        while (landed == Footing.airborne && footholds.count > 0) {
-            placeAt(footholds.places[0], Length(0));
-            landed = settleStep();
-            if (landed == Footing.airborne) {
-                dropNewestFoothold();
-            }
-        }
-        if (landed == Footing.airborne) {
-            placeAtSpawn();
-        }
-        uint lost = 0;
-        final switch (rules) {
-            case Rules.survival:
-                lost = inventory.loseShare();
-                break;
-            case Rules.creative:
-                break;
-        }
-        Note made = {kind: NoteKind.woke, amount: lost};
-        post(made);
-        happen(WOKE, world.graph.worldgen.structureName());
-        world.settleFogColor();
-        updateView();
     }
 
     void happen(const(char)[] event, const(char)[] subject) {
@@ -1579,7 +1632,12 @@ struct Game {
                     yielded += 1;
                 }
             }
-            if (yielded == 0) {
+            BlockRecord* record = world.graph.edits.recordAt(hit.value.chunk, cell);
+            if (yielded == 0 && record !is null && record.tag == SPOOL_RECORD) {
+                store(Stack.ofLiving(itemOf(broken.value), 1, record.lineage, Sorting.sorted));
+                world.graph.edits.dropRecord(hit.value.chunk, cell);
+                dropEchoesFrom(hit.value.chunk, cell);
+            } else if (yielded == 0) {
                 store(Stack(itemOf(broken.value), 1));
             }
             noticeBreaking(broken.value);
@@ -1663,7 +1721,7 @@ struct Game {
                 craftSeveral(action.index, craftsFor(click));
                 break;
             case UiKind.cancelCraft:
-                cancelCraft(action.index);
+                cancelSeveral(action.index, cancelsFor(click));
                 break;
             case UiKind.sheet:
                 sheet = action.index;
@@ -1729,6 +1787,79 @@ struct Game {
         return BeaconSighting(inBody.spatial(), Length(acoshf(inBody.c[3])));
     }
 
+    BeaconSighting sightingOfPlace(Position place) const {
+        uint slot = world.graph.slotOf(place.node).value;
+        uint bodySlot = world.graph.slotOf(characterState.position.node).value;
+        Vec4!float inBody = (characterState.position.local.inverse() * world.graph.ownView.nodeToNode(slot, bodySlot) * place.local * Point!float.origin()).v;
+        return BeaconSighting(inBody.spatial(), Length(acoshf(inBody.c[3])));
+    }
+
+    Maybe!Position ledTo() const {
+        if (led == 0) {
+            return home;
+        } else {
+            return Maybe!Position.of(marks.ptr[led - 1]);
+        }
+    }
+
+    Maybe!BeaconSighting route() const {
+        Maybe!Position target = ledTo();
+        if (!target.exists) {
+            return Maybe!BeaconSighting.init;
+        } else {
+            return Maybe!BeaconSighting.of(sightingOfPlace(target.value));
+        }
+    }
+
+    MaybeIndex!uint markWithin(Length reach) const {
+        uint index = 0;
+        while (index < marks.length && sightingOfPlace(marks.ptr[index]).distance > reach) {
+            index += 1;
+        }
+        if (index < marks.length) {
+            return MaybeIndex!uint.of(index);
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
+
+    void toggleMark() {
+        MaybeIndex!uint near = markWithin(MARK_REACH);
+        if (near.exists) {
+            world.graph.unreference(world.graph.slotOf(marks.ptr[near.value].node).value);
+            foreach (later; near.value + 1 .. marks.length) {
+                marks.ptr[later - 1] = marks.ptr[later];
+            }
+            marks.length -= 1;
+            led = 0;
+            Note made = {kind: NoteKind.unmarked, amount: near.value + 1};
+            post(made);
+        } else if (marks.length < MOST_MARKS) {
+            Position here = characterState.position;
+            world.graph.reference(world.graph.slotOf(here.node).value);
+            marks.append(here);
+            Note made = {kind: NoteKind.marked, amount: marks.length};
+            post(made);
+        } else {
+            Note made = {kind: NoteKind.marksFull, amount: MOST_MARKS};
+            post(made);
+        }
+    }
+
+    void leadToNextMark() {
+        led = (led + 1) % cast(uint)(marks.length + 1);
+        Note made = {kind: NoteKind.leading, amount: led};
+        post(made);
+    }
+
+    void keepHome(Position at) {
+        if (home.exists) {
+            world.graph.unreference(world.graph.slotOf(home.value.node).value);
+        }
+        world.graph.reference(world.graph.slotOf(at.node).value);
+        home = Maybe!Position.of(at);
+    }
+
     bool placeBlock() {
         Maybe!Placement placement = world.placementTarget();
         Stack stack = inventory.slots[inventory.selected];
@@ -1737,6 +1868,13 @@ struct Game {
             bool done = world.setVoxel(placement.value.chunk, placement.value.coords, held);
             if (done) {
                 inventory.spendHeld();
+                pendingPlace = held;
+                pendingTape = tapeOf(stack);
+                if (pendingTape.exists) {
+                    uint spot = cast(uint) cellIndex(world.graph.layout.dimension, placement.value.coords.x, placement.value.coords.y, placement.value.coords.z);
+                    world.graph.edits.keepRecord(placement.value.chunk, BlockRecord(stack.genes.value, time, spot, SPOOL_RECORD));
+                    playTapeAt(pendingTape.value, placement.value.chunk, placement.value.coords);
+                }
                 Cell coords = placement.value.coords;
                 uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
                 if (held == beaconBlock) {
@@ -1773,7 +1911,313 @@ struct Game {
     void updateView() {
         world.cameraPosition = camera.orientedPosition();
         world.sunward = camera.orientation.inverted().rotate(sunInBody());
+        world.cameraUp = camera.orientation.inverted().rotate(characterState.up);
         world.view = viewOf(perception, time, reveal.revealed, comfort);
+        world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
+    }
+
+    Time holdFor() const {
+        Time most = LEAST_HOLD;
+        foreach (ref extension; extensions.slice()) {
+            most = Time(higherOf(most.value, extension.holdFor(this).value));
+        }
+        return most;
+    }
+
+    Position onCellCenter(Position at) const {
+        ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
+        ubyte dimension = world.graph.layout.dimension;
+        Vec3!int cell;
+        foreach (axis; 0 .. 3) {
+            cell[axis] = clamped(cast(int) floorf(world.graph.layout.cubeToGrid(inChunk.coords[axis])), 0, dimension - 1);
+        }
+        Vec3!float cube = world.graph.layout.cellCenter(cell);
+        Point!float inNode = (inChunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+        return Position(at.node, Motion!float.shiftTo(inNode));
+    }
+
+    void snapToCell() {
+        Camera kept = camera;
+        placeAt(world.graph.ensureNormalized(onCellCenter(characterState.position)), Length(0));
+        camera = kept;
+        followBody();
+        updateView();
+    }
+
+    void toggleRecording() {
+        final switch (taping) {
+            case Taping.idle:
+                snapToCell();
+                CharacterConfig body = character.effectiveFor(perception);
+                body.solid = bodySolid();
+                tape = Echo.from(characterState, camera, body);
+                taping = Taping.taping;
+                tapeLeft = holdFor();
+                Note made = {kind: NoteKind.taping, amount: tapeLeft.value};
+                post(made);
+                break;
+            case Taping.taping:
+                finishTape();
+                break;
+        }
+    }
+
+    Stack writtenSpool(uint index) const {
+        Lineage marked;
+        marked.seeds[0] = index;
+        return Stack.ofLiving(spoolItem, 1, marked, Sorting.sorted);
+    }
+
+    void finishTape() {
+        taping = Taping.idle;
+        if (tape.frames.length == 0) {
+            tape.frames.release();
+        } else if (inventory.countOfKind(Stack(spoolItem, 1)) > 0) {
+            inventory.spendKind(Stack(spoolItem, 1));
+            tapes.append(tape);
+            store(writtenSpool(cast(uint) tapes.length - 1));
+            Note made = {kind: NoteKind.spooled, amount: tapes.length};
+            post(made);
+        } else if (echoes.length < MOST_ECHOES) {
+            keepEcho(tape);
+            Note made = {kind: NoteKind.echoed, amount: echoes.length};
+            post(made);
+        } else {
+            tape.frames.release();
+            Note made = {kind: NoteKind.echoesFull, amount: MOST_ECHOES};
+            post(made);
+        }
+        tape = Echo.init;
+    }
+
+    void tapeFrame(FrameInput input, Time dt) {
+        if (taping == Taping.taping) {
+            tape.frames.append(EchoFrame(dt, input.yaw, input.pitch, input.held, pendingPlace, pendingTape));
+            tapeLeft = tapeLeft - dt;
+            if (tapeLeft <= Time(0)) {
+                finishTape();
+            }
+        }
+        pendingPlace = Material.none;
+        pendingTape = MaybeIndex!uint.init;
+    }
+
+    void playTapeAt(uint index, ChunkId chunk, Cell coords) {
+        if (index < tapes.length && echoes.length < MOST_ECHOES) {
+            const(Echo)* written = &tapes.ptr[index];
+            ubyte dimension = world.graph.layout.dimension;
+            Vec3!float cube = world.graph.layout.cellCenter(Vec3!int(coords.x, coords.y, coords.z));
+            Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+            Position on = world.graph.ensureNormalized(Position(chunk.node, Motion!float.shiftTo(inNode)));
+            Vec3!float up = world.graph.ensureGravityAt(on).up;
+            Position stood = world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(blockLength().value + bodyExtent().value))).orthonormalized()));
+            Echo played = Echo.from(CharacterState(stood, ZERO_VECTOR, up, up, up), written.startCamera, written.body);
+            played.frames.appendAll(written.frames.slice());
+            played.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
+            keepEcho(played);
+            Note made = {kind: NoteKind.echoed, amount: echoes.length};
+            post(made);
+        }
+    }
+
+    MaybeIndex!uint tapeOf(Stack stack) const {
+        if (stack.item == spoolItem && stack.genes.exists) {
+            return MaybeIndex!uint.of(cast(uint) stack.genes.value.seeds[0]);
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
+
+    void stepEchoes() {
+        foreach (ref echo; echoes.slice()) {
+            if (world.graph.slotOf(echo.state.position.node).exists) {
+                stepEcho(echo);
+            }
+        }
+    }
+
+    void keepEcho(Echo echo) {
+        world.graph.reference(world.graph.slotOf(echo.start.position.node).value);
+        echoes.append(echo);
+    }
+
+    void stepEcho(ref Echo echo) {
+        if (echo.frame == echo.frames.length) {
+            echo.restart();
+        }
+        EchoFrame at = echo.frames.ptr[echo.frame];
+        echo.camera.turn(-at.yaw, -at.pitch);
+        float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
+        float moveZ = axisValue(at.held, Key.back) - axisValue(at.held, Key.forward);
+        Jump jump = Jump.none;
+        if (at.held.has(Key.up) && !echo.lastHeld.has(Key.up)) {
+            jump = Jump.pressed;
+        }
+        CharacterState trial = echo.state;
+        Stepped stepped = trial.runStep(echo.body, world.graph, CharacterInput(levelMoveOf(echo.camera, moveX, moveZ), MovementMode.walk, jump), at.dt);
+        if (!stepped.isStalled) {
+            echo.state = trial;
+        }
+        echo.camera.follow(echo.state.position, Motion!float.shift(echo.state.up.scaled(echo.camera.eyeOffset.value)), echo.state.up);
+        echoDeeds(echo, at);
+        echo.lastHeld = at.held;
+        echo.frame += 1;
+    }
+
+    void echoDeeds(ref Echo echo, EchoFrame at) {
+        Maybe!GraphCastHit hit = world.castRayFrom(echo.camera.orientedPosition(), world.tanhReach);
+        if (!hit.exists || !at.held.has(Key.mine)) {
+            echo.mining = Maybe!Mining.init;
+        } else {
+            echoMine(echo, hit.value, at.dt);
+        }
+        if (hit.exists && at.placed != Material.none) {
+            echoPlace(hit.value, at.placed, at.placedTape);
+        }
+    }
+
+    void echoMine(ref Echo echo, GraphCastHit hit, Time dt) {
+        uint cell = cast(uint) cellIndex(world.graph.layout.dimension, hit.voxelCoords.x, hit.voxelCoords.y, hit.voxelCoords.z);
+        Maybe!Material target = materialAt(hit.chunk, cell);
+        if (!target.exists || target.value == Material.none) {
+            echo.mining = Maybe!Mining.init;
+        } else if (!(echo.mining.exists && echo.mining.value.chunk == hit.chunk && echo.mining.value.cell == hit.voxelCoords)) {
+            echo.mining = Maybe!Mining.of(Mining(hit.chunk, hit.voxelCoords, Time(0)));
+        } else if (mineableOf(target.value) == Mineable.yes) {
+            echo.mining.value.spent = echo.mining.value.spent + dt;
+            if (echo.mining.value.spent >= breakTimeOf(target.value) && world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
+                store(Stack(itemOf(target.value), 1));
+                happen(BROKE, materialNames.ptr[target.value.id]);
+                echo.mining = Maybe!Mining.init;
+            }
+        }
+    }
+
+    void echoPlace(GraphCastHit hit, Material placed, MaybeIndex!uint placedTape) {
+        Maybe!Placement spot = world.placementBeside(hit);
+        Stack kind = Stack(itemOf(placed), 1);
+        if (placedTape.exists) {
+            kind = writtenSpool(placedTape.value);
+        }
+        if (spot.exists && world.isEmptyAt(spot.value) && inventory.countOfKind(kind) > 0 && world.setVoxel(spot.value.chunk, spot.value.coords, placed)) {
+            inventory.spendKind(kind);
+            happen(PLACED, materialNames.ptr[placed.id]);
+            if (placedTape.exists) {
+                playTapeAt(placedTape.value, spot.value.chunk, spot.value.coords);
+            }
+        }
+    }
+
+    void dropEcho(size_t index) {
+        world.graph.unreference(world.graph.slotOf(echoes.ptr[index].start.position.node).value);
+        echoes.ptr[index].frames.release();
+        foreach (later; index + 1 .. echoes.length) {
+            echoes.ptr[later - 1] = echoes.ptr[later];
+        }
+        echoes.length -= 1;
+    }
+
+    void dropNewestEcho() {
+        if (echoes.length > 0) {
+            dropEcho(echoes.length - 1);
+            Note made = {kind: NoteKind.echoDropped, amount: echoes.length};
+            post(made);
+        }
+    }
+
+    void dropEchoesFrom(ChunkId chunk, uint cell) {
+        size_t index = echoes.length;
+        while (index > 0) {
+            index -= 1;
+            Maybe!Beacon from = echoes.ptr[index].spool;
+            if (from.exists && from.value.chunk == chunk && from.value.cell == cell) {
+                dropEcho(index);
+            }
+        }
+    }
+
+    void releaseEchoes() {
+        foreach (ref echo; echoes.slice()) {
+            echo.frames.release();
+        }
+        echoes.release();
+        foreach (ref written; tapes.slice()) {
+            written.frames.release();
+        }
+        tapes.release();
+        tape.frames.release();
+        tape = Echo.init;
+        taping = Taping.idle;
+    }
+
+    void seekOres(Time dt) {
+        if (!(world.view.oreSight.value > 0)) {
+            sought.clear();
+            soughtAge = SIGHT_REFRESH;
+        } else {
+            soughtAge = soughtAge + dt;
+            if (soughtAge >= SIGHT_REFRESH) {
+                SoughtCells cells = SoughtCells(oreMaterials());
+                visitCells(world.graph, characterState.position, SIGHT_REACH, cells);
+                sought.release();
+                sought = cells.found;
+                soughtAge = Time(0);
+            }
+        }
+    }
+
+    bool hasLens() const {
+        return rules == Rules.creative || inventory.countOf(lensItem) > 0;
+    }
+
+    void zoomWith(Flags!Key held, Time dt) {
+        final switch (dolly.stage) {
+            case DollyStage.idle:
+                if (held.has(Key.zoom)) {
+                    dolly.stage = DollyStage.zooming;
+                }
+                break;
+            case DollyStage.zooming:
+                if (held.has(Key.zoom)) {
+                    dolly.zoom = Ratio(higherOf(LEAST_ZOOM.value, dolly.zoom.value * expf(-ZOOM_RATE.value * dt.value)));
+                } else {
+                    startGlide();
+                }
+                break;
+            case DollyStage.gliding:
+                break;
+        }
+    }
+
+    void startGlide() {
+        Maybe!GraphCastHit hit = world.castViewRay(tanhf(ZOOM_REACH.value));
+        if (!hit.exists || !(dolly.zoom.value < 1)) {
+            dolly = Dolly.init;
+        } else if (!hasLens()) {
+            dolly = Dolly.init;
+            post(NoteKind.needsLens);
+        } else {
+            if (rules == Rules.survival) {
+                inventory.spend(lensItem, 1);
+            }
+            float toTarget = atanhf(hit.value.tanhDistance);
+            float held = sinhf(toTarget) * dolly.zoom.value;
+            dolly = Dolly(dolly.zoom, Length(toTarget - asinhf(held)), Length(toTarget), held, DollyStage.gliding);
+        }
+    }
+
+    Stepped glide(CharacterConfig effective, Time dt) {
+        CharacterConfig gliding = effective;
+        float wanted = lowerOf(GLIDE_SPEED.value * dt.value, dolly.left.value);
+        gliding.flySpeed = Speed(wanted / dt.value);
+        Stepped stepped = runCharacter(gliding, CharacterInput(camera.orientation.rotate(CAMERA_FORWARD), MovementMode.fly), dt);
+        dolly.left = dolly.left - stepped.traveled;
+        dolly.toTarget = dolly.toTarget - stepped.traveled;
+        dolly.zoom = Ratio(lowerOf(1.0f, dolly.held / sinhf(dolly.toTarget.value)));
+        if (!(dolly.left > GLIDE_DONE) || stepped.traveled.value < GLIDE_BLOCKED * wanted) {
+            dolly = Dolly.init;
+        }
+        return stepped;
     }
 
     MaterialSet bodySolid() const {
@@ -1841,6 +2285,7 @@ struct Game {
             input = FrameInput.init;
         }
         look(input.yaw, input.pitch);
+        tapeFrame(input, dt);
         float moveX = axisValue(input.held, Key.right) - axisValue(input.held, Key.left);
         float moveY = axisValue(input.held, Key.up) - axisValue(input.held, Key.down);
         float moveZ = axisValue(input.held, Key.back) - axisValue(input.held, Key.forward);
@@ -1851,21 +2296,24 @@ struct Game {
         settleReveal();
         CharacterConfig effective = character.effectiveFor(perception);
         effective.solid = bodySolid();
-        Stepped stepped = runCharacter(effective, characterInput(moveX, moveY, moveZ, jumpFrom(input.held)), dt);
+        Stepped stepped;
+        if (dolly.stage == DollyStage.gliding) {
+            stepped = glide(effective, dt);
+        } else {
+            stepped = runCharacter(effective, characterInput(moveX, moveY, moveZ, jumpFrom(input.held)), dt);
+            zoomWith(input.held, dt);
+        }
         lastHeld = input.held;
         traveled = traveled + stepped.traveled;
         world.graph.ensureGravityKnown(characterState.position);
-        if (mode == MovementMode.walk && world.graph.isBelowAbyss(characterState.position)) {
-            wake();
-        } else {
-            markFoothold();
-        }
-        layThread();
+        markExplored();
         altitude = ensureAltitude();
         followBody();
         levelCompass();
         updateView();
         stepThrown(dt);
+        stepEchoes();
+        seekOres(dt);
         updateAim();
         if (input.held.has(Key.mine)) {
             mine(dt);
@@ -1958,7 +2406,7 @@ struct Game {
     }
 
     Vec3!float levelMove(float moveX, float moveZ) const {
-        return camera.heading.rotate(Vec3!float(1, 0, 0)).scaled(moveX).plus(camera.heading.rotate(Vec3!float(0, 0, 1)).scaled(moveZ));
+        return levelMoveOf(camera, moveX, moveZ);
     }
 
     void trackCameraAcceleration(Length newCameraAltitude, Time dt) {

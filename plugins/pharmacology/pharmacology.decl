@@ -45,6 +45,13 @@ kind signal-drive {
     drives: one -> channel | hidden-family
 }
 
+kind receptor-drive {
+    first: one -> receptor-half
+    second: one -> receptor-half
+    gain: number
+    drives: one -> channel | hidden-family
+}
+
 kind synthesis {
     title: text
     operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach"

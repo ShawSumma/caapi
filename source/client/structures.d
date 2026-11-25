@@ -19,7 +19,7 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Below, BlueprintBuilder, CellBox, Cover, PaintOwner, PaintResult, Rhythm, Under;
 import common.worldgen.generation : StructureWorld, Worldgen;
-import common.worldgen.horospheres : Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, edgeOf, ensureClimate, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.horospheres : Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, edgeOf, ensureClimate, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
 import common.worldgen.plane : Plane;
 import common.worldgen.store : AheadPass, Grower, TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm;
@@ -321,6 +321,16 @@ double probeCrust(ref GraphView view, Site site, HorosphereId over) {
         SiteFrame frame = frameOf(site);
         Position at = view.ensureNormalized(Position(view.idAt(frame.node), sitePlacement(frame, view.layout)));
         return view.ensureUndersideAt(over, at) / view.edgeOf();
+    }
+}
+
+double probeBottom(ref GraphView view, Site site, HorosphereId over) {
+    if (!view.horospheres.crustOf(over).bottom.exists) {
+        return double.infinity;
+    } else {
+        SiteFrame frame = frameOf(site);
+        Position at = view.ensureNormalized(Position(view.idAt(frame.node), sitePlacement(frame, view.layout)));
+        return view.ensureBottomAt(over, at) / view.edgeOf();
     }
 }
 
@@ -742,6 +752,10 @@ struct StructureHost {
         return builder.graph.view.probeRelief(site, ROOT);
     }
 
+    double probeBottomAt(Site site) {
+        return builder.graph.view.probeBottom(site, ROOT);
+    }
+
     void abyss(KindTag ground, double edges) {
         Horospheres* horospheres = &builder.graph.horospheres;
         float units = cast(float)(edges * edgeLength(builder.graph.layout).value);
@@ -983,6 +997,7 @@ Api mainApi(StructureHost* host) {
     api.paintVoid = &apiVoid;
     api.foot = &mainFoot;
     api.tileVertices = &mainTileVertices;
+    api.probeBottom = &apiBottom!mainHost;
     return api;
 }
 
@@ -1267,6 +1282,10 @@ double apiCrust(alias hostOf)(const(Api)* api, Site site) {
 
 double apiRelief(alias hostOf)(const(Api)* api, Site site) {
     return hostOf(api).probeReliefAt(site);
+}
+
+double apiBottom(alias hostOf)(const(Api)* api, Site site) {
+    return hostOf(api).probeBottomAt(site);
 }
 
 bool mainLandmark(const(Api)* api, uint index, Site site) {

@@ -1,21 +1,26 @@
 module plugins.pharmacology.organism;
 
+import core.stdc.math : expf, fabsf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.names : enumNamed;
 import base.stdio : printed;
-import base.units : Ratio, Time;
+import base.units : Rate, Ratio, Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import plugins.api.content : ContentRef, Holder;
-import plugins.pharmacology.genome : Gene, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, receptorGene;
-import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
+import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
+import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, metabolize;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, propertyBit, withFragment;
 import plugins.pharmacology.occupancy : occupanciesOf;
-import plugins.pharmacology.pocket : Binding, BindingCache, HALF_CELLS, HalfPocket, Pocket, PocketCell, PocketKind, TRANSDUCER_COUNT, joined;
+import plugins.pharmacology.pocket : Binding, BindingCache, HALF_CELLS, HalfPocket, Pocket, PocketCell, PocketKind, TRANSDUCER_COUNT, bindingOf, joined;
 import plugins.pharmacology.signaling : Signaling;
 
 enum Time BIOLOGY_TICK = Time(0.05f);
+enum Rate REWRITE_RATE = Rate(0.1f);
+enum uint KEY_PASSES = 3;
+enum uint DOSE_ROOM = 4;
+enum uint KEY_CHOICES = 9;
 enum ubyte BULKY = 1 << Property.bulky;
 enum ubyte CHARGED = 1 << Property.charged;
 enum ubyte POLAR = 1 << Property.polar;
@@ -52,6 +57,7 @@ enum char WORD_GAP = ' ';
 
 __gshared Genome starter;
 __gshared Array!Dose starterDoses;
+__gshared Array!uint halfNodes;
 
 Genome starterGenome() {
     return starter;
@@ -151,6 +157,7 @@ void readBody(ref ContentGraph graph, uint body) {
             Maybe!HalfPocket half = halfNamed(graph, to);
             if (half.exists) {
                 addGene(graph, body, receptorGene(half.value, Ratio(graph.number(at, "expression"))));
+                halfNodes.append(to);
             }
         }
     }
@@ -174,7 +181,8 @@ void readBody(ref ContentGraph graph, uint body) {
             if (half.exists) {
                 Pocket pocket = joined(half.value, half.value);
                 PocketKind skipped = enumNamed!PocketKind(graph.textAt(at, "skips")).value;
-                starterDoses.append(Dose(complementOf(pocket, skipped), Ratio(graph.number(at, "amount")), enumNamed!Route(graph.textAt(at, "route")).value));
+                HalfPocket[1] targets = [half.value];
+                starterDoses.append(Dose(keyFor(pocket, skipped, targets[]), Ratio(graph.number(at, "amount")), enumNamed!Route(graph.textAt(at, "route")).value));
             }
         }
     }
@@ -183,6 +191,7 @@ void readBody(ref ContentGraph graph, uint body) {
 void buildOrganism(ref ContentGraph graph) {
     starter = Genome.init;
     starterDoses.clear();
+    halfNodes.clear();
     uint bodies = 0;
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, BODY_KIND)) {
@@ -196,6 +205,108 @@ void buildOrganism(ref ContentGraph graph) {
         char[PROBLEM_CAPACITY] buffer;
         graph.report(graph.owner, printed(buffer[], "the mods define %u starter bodies, and the body reads exactly one", bodies));
     }
+}
+
+uint transducersOf(const(HalfPocket)[] targets) {
+    uint fed = 0;
+    foreach (ref half; targets) {
+        foreach (cell; half.cells) {
+            if (cell.kind == PocketKind.trigger) {
+                fed |= 1u << cell.transducer;
+            }
+        }
+    }
+    return fed;
+}
+
+bool isFed(uint fed, size_t transducer) {
+    return ((fed >> transducer) & 1) != 0;
+}
+
+float openingWorth(const(Pocket)[] pockets, Molecule molecule, uint fed) {
+    float worth = 0;
+    foreach (ref pocket; pockets) {
+        foreach (transducer, efficacy; bindingOf(pocket, molecule).efficacy) {
+            if (isFed(fed, transducer)) {
+                worth += efficacy.value;
+            } else {
+                worth -= fabsf(efficacy.value);
+            }
+        }
+    }
+    return worth;
+}
+
+float blockingWorth(const(Pocket)[] pockets, Molecule molecule) {
+    float worth = 0;
+    foreach (ref pocket; pockets) {
+        foreach (efficacy; bindingOf(pocket, molecule).efficacy) {
+            worth -= efficacy.value;
+        }
+    }
+    return worth;
+}
+
+float keyWorth(const(Pocket)[] pockets, Molecule molecule, PocketKind skipped, uint fed) {
+    final switch (skipped) {
+        case PocketKind.trigger:
+            return blockingWorth(pockets, molecule);
+        case PocketKind.wall:
+        case PocketKind.open:
+        case PocketKind.brake:
+            return openingWorth(pockets, molecule, fed);
+    }
+}
+
+Fragment keyChoice(uint choice) {
+    if (choice == 0) {
+        return Fragment.init;
+    } else {
+        return Fragment.of(cast(ubyte)(choice - 1));
+    }
+}
+
+bool isFreeKeyCell(PocketCell cell) {
+    return cell.kind == PocketKind.trigger || cell.kind == PocketKind.brake;
+}
+
+bool isAmongHalves(HalfPocket half, const(HalfPocket)[] targets) {
+    size_t index = 0;
+    while (index < targets.length && targets[index] != half) {
+        index += 1;
+    }
+    return index < targets.length;
+}
+
+Molecule keyFor(ref const Pocket pocket, PocketKind skipped, const(HalfPocket)[] targets) {
+    Array!Pocket pockets;
+    pockets.append(pocket);
+    foreach (first, ref one; starter.slice()) {
+        foreach (ref other; starter.slice()[first .. $]) {
+            if (one.kind == GeneKind.receptorHalf && other.kind == GeneKind.receptorHalf && (isAmongHalves(halfOf(one), targets) || isAmongHalves(halfOf(other), targets))) {
+                pockets.append(joined(halfOf(one), halfOf(other)));
+            }
+        }
+    }
+    uint fed = transducersOf(targets);
+    Molecule key = complementOf(pocket, skipped);
+    float best = keyWorth(pockets.slice(), key, skipped, fed);
+    foreach (pass; 0 .. KEY_PASSES) {
+        foreach (cell; 0 .. GRID_CELLS) {
+            if (isFreeKeyCell(pocket.cells[cell])) {
+                foreach (choice; 0 .. KEY_CHOICES) {
+                    Molecule tried = key.withFragment(cell, keyChoice(choice));
+                    float worth = keyWorth(pockets.slice(), tried, skipped, fed);
+                    if (worth > best) {
+                        best = worth;
+                        key = tried;
+                    }
+                }
+            }
+        }
+    }
+    pockets.release();
+    return key;
 }
 
 Molecule complementOf(ref const Pocket pocket, PocketKind skipped) {
@@ -221,6 +332,7 @@ struct Organism {
     Array!Receptor receptors;
     Array!Enzyme enzymes;
     Array!Ratio occupancy;
+    Array!Ratio activity;
     Array!(Ratio[MOST_SPECIES]) bound;
     Body body;
     Signaling signaling;
@@ -234,6 +346,7 @@ struct Organism {
         assembleReceptors(organism.genome, organism.receptors);
         enzymesOf(organism.genome, organism.enzymes);
         organism.occupancy.resize(organism.receptors.length);
+        organism.activity.resize(organism.receptors.length);
         organism.bound.resize(organism.receptors.length);
         organism.signaling = Signaling.atRest();
         return organism;
@@ -269,13 +382,17 @@ struct Organism {
             }
             occupanciesOf(concentrations[0 .. body.count], affinities[0 .. body.count], occupied[0 .. body.count]);
             float total = 0;
+            float turned = 0;
             foreach (held; 0 .. body.count) {
                 total += occupied[held].value;
+                turned += receptor.amount.value * occupied[held].value * bindings[held].turn.value;
                 foreach (transducer; 0 .. TRANSDUCER_COUNT) {
-                    activation[transducer] = activation[transducer] + Ratio(receptor.amount.value * occupied[held].value * bindings[held].efficacy[transducer].value);
+                    float driven = receptor.amount.value * occupied[held].value * bindings[held].efficacy[transducer].value;
+                    activation[transducer] = activation[transducer] + Ratio(driven);
                 }
             }
             occupancy.ptr[index] = Ratio(total);
+            activity.ptr[index] = Ratio(turned);
             foreach (held; 0 .. MOST_SPECIES) {
                 bound.ptr[index][held] = Ratio(0);
                 if (held < body.count) {
@@ -284,12 +401,35 @@ struct Organism {
             }
         }
         signaling.advance(activation, step);
+        rewrite(step);
+    }
+
+    bool hasRoomForProduct(Molecule product) const {
+        return body.indexOf(product) < body.count || body.count < MOST_SPECIES - DOSE_ROOM;
+    }
+
+    void rewrite(Time step) {
+        uint existing = body.count;
+        foreach (index, ref receptor; receptors.slice()) {
+            foreach (held; 0 .. existing) {
+                Binding binding = cache.bindingOf(receptor.pocket, body.species[held].molecule);
+                float fullness = bound.ptr[index][held].value;
+                if (binding.product.exists && fullness > 0 && hasRoomForProduct(binding.product.value)) {
+                    float share = 1 - expf(-(REWRITE_RATE * step).value * receptor.amount.value * fullness);
+                    Ratio moved = body.species[held].blood * share;
+                    body.species[held].blood = body.species[held].blood - moved;
+                    Species* made = body.speciesFor(binding.product.value);
+                    made.blood = made.blood + moved;
+                }
+            }
+        }
     }
 
     void release() {
         receptors.release();
         enzymes.release();
         occupancy.release();
+        activity.release();
         bound.release();
         cache.release();
     }

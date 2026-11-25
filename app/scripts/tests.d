@@ -1,7 +1,7 @@
 module app.scripts.tests;
 
 import core.math : sqrt;
-import core.stdc.math : acos, atan2, ceil, exp, fabs, fmod, roundf, sin;
+import core.stdc.math : acos, atan2, atanhf, ceil, exp, fabs, floor, fmod, log2, roundf, sin, sinhf, tanhf;
 import app.caves : CaveCount, UPPER_CAVES, countCaves;
 import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed, upgradeNamed;
 import app.scripts.claims : Measure, Topic, claim, link;
@@ -16,7 +16,7 @@ import base.units : AngularSpeed, Length, Ratio, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude, minus, rejectAlong;
 import client.camera : CAMERA_FORWARD;
 import client.plugins : sceneCount, sceneNameAt, worldCount;
-import client.structures : StructureProblem;
+import client.structures : StructureProblem, probeBottom;
 import client.tiles : Census, FootprintCount, footprintCensus, footprintTotal;
 import client.world : Placement;
 import common.character.controller : MovementMode;
@@ -25,13 +25,15 @@ import common.content.content : hooks;
 import common.graph : Graph, NodeId;
 import common.material : has, nameHashOf;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.perception : Perception, REVEAL_ON_LEVEL, effectiveFor, levelOf, senseNamed;
+import common.perception : CHANNEL_COUNT, Channel, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, senseNamed;
 import common.position : Position;
+import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
 import common.worldgen.generation : Worldgen;
-import common.worldgen.horospheres : CornerKey, Horosphere, HorosphereId, HorosphereStage, Horospheres, ROOT, edgeOf, ensureGravityAt, ensurePlaneHeight, ensureUndersideAt, isBelowAbyss;
+import common.worldgen.climate : reliefBound;
+import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, CornerKey, Horosphere, HorosphereId, HorosphereStage, Horospheres, ROOT, bottomOf, edgeOf, ensureGravityAt, ensurePlaneHeight, ensureUndersideAt, loadedClimateAt;
 import common.worldgen.lineage : LINEAGE_SEEDS, Lineage;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeSitesOf, ensureSiteHash, forwarded, moveToLevel, nodeToNode, rootSite, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeSitesOf, ensureSiteHash, forwarded, moveToLevel, nodeToNode, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.cube : Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
@@ -42,25 +44,27 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_L
 import plugins.crafting.items : Item, itemOf;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, FEW_CRAFTS, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
+import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, DollyStage, FEW_CRAFTS, LEAST_HOLD, SIGHT_REFRESH, ZOOM_REACH, oreMaterials, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
 import plugins.game.hud : FrameMeter, Growth, Hud;
 import plugins.game.input : Controls, ESCAPE_KEY, Request;
 import plugins.game.play : BROKE, Play;
 import plugins.game.restart : placeStructure, restartGame, worldgenOf;
+import plugins.game.roles : lensItem, spoolItem;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
 import plugins.game.screens : CATALOG_SHEET, INVENTORY_SHEET, sheetNamed;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
 import plugins.pharmacology.breeding : expressionIn, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
-import plugins.pharmacology.drives : felt;
-import plugins.pharmacology.kinetics : Body, Route;
+import plugins.pharmacology.drives : felt, feltThrough, receptorDrives;
+import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, ROTATION_COUNT, conjugated, rotated, withFragment;
-import plugins.pharmacology.organism : Dose, starterDoses;
+import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism, starterDoses;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, actBreathe, actCross, actPress, actSplice, actSynthesize, actTakeDose, acting;
 import plugins.pharmacology.player : COLLECTION_RATE, EAT, GROWN_SECONDS, MOST_EXTRA_YIELD, PLANT_DOSE, Ripeness, SEALED_GAIN, Sight, Told, benchScreen, breatheMachine, catalogScreen, choose, chooseCompound, chosen, chosenCompound, collectorScreen, compoundIndexOf, compounds, crossChosen, hasAssay, isKnownProduct, keepCompound, mutationOddsAt, organism, pharma, pressLiving, sealedGainAt, spliceChosen, synthesize, takeDose;
-import plugins.pharmacology.pocket : TRANSDUCER_COUNT;
+import plugins.pharmacology.pocket : Binding, TRANSDUCER_COUNT, efficacyOf;
 import plugins.pharmacology.signaling : REST_TICK, SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, doseRoutes, syntheses, synthesized;
+import plugins.pharmacology.tape : Run, ran;
 import plugins.pharmacology.wild : cellGenes, speciesGenes;
 
 immutable NamedScript[] TESTS = [
@@ -77,6 +81,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/queue", &flatQueue),
     NamedScript("flat/refund", &flatRefund),
     NamedScript("flat/several", &flatSeveral),
+    NamedScript("flat/cancel", &flatCancel),
+    NamedScript("flat/sieve", &flatSieve),
     NamedScript("flat/tiers", &flatTiers),
     NamedScript("flat/jump", &flatJump),
     NamedScript("flat/place", &flatPlace),
@@ -91,6 +97,14 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/tide", &biologyTide),
     NamedScript("biology/rebound", &biologyRebound),
     NamedScript("biology/ember", &biologyEmber),
+    NamedScript("biology/heteromer", &biologyHeteromer),
+    NamedScript("biology/route", &biologyRoute),
+    NamedScript("biology/shield", &biologyShield),
+    NamedScript("structure/regions", &structureRegions),
+    NamedScript("structure/ruins", &structureRuins),
+    NamedScript("biology/every-effect", &biologyEveryEffect),
+    NamedScript("biology/tape", &biologyTape),
+    NamedScript("biology/keys", &biologyKeys),
     NamedScript("biology/wild-tide", &biologyWildTide),
     NamedScript("biology/wild-mist", &biologyWildMist),
     NamedScript("biology/wild-ember", &biologyWildEmber),
@@ -238,17 +252,20 @@ immutable NamedScript[] TESTS = [
     NamedScript("gene/catalog", &catalogShelf),
     NamedScript("structure/hiddenvaultsclimb", &structureHiddenVaultsClimb),
     NamedScript("content/hooks", &contentHooks),
-    NamedScript("lost/thread-off", &lostThreadOff),
-    NamedScript("lost/thread", &lostThread),
-    NamedScript("lost/thread-full", &lostThreadFull),
-    NamedScript("falls/wake", &fallsWake),
-    NamedScript("falls/loss", &fallsLoss),
-    NamedScript("falls/creative", &fallsCreative),
-    NamedScript("falls/unmarked", &fallsUnmarked),
-    NamedScript("falls/gone", &fallsGone),
-    NamedScript("falls/nowhere", &fallsNowhere),
-    NamedScript("falls/fly", &fallsFly),
+    NamedScript("move/dolly", &moveDolly),
+    NamedScript("perception/ore-sight", &sightOre),
+    NamedScript("structure/finds", &structureFinds),
+    NamedScript("echo/walk", &echoWalk),
+    NamedScript("echo/mine", &echoMine),
+    NamedScript("echo/hold", &echoHold),
+    NamedScript("echo/spool", &echoSpool),
+    NamedScript("lost/route", &lostRoute),
+    NamedScript("lost/marks", &lostMarks),
+    NamedScript("falls/bottom", &fallsBottom),
     NamedScript("falls/planet", &fallsPlanet),
+    NamedScript("falls/terraces", &fallsSky!("terraces")),
+    NamedScript("falls/garden", &fallsSky!("garden")),
+    NamedScript("falls/trellis", &fallsSky!("trellis")),
 ];
 
 enum string WAY_DOWN_WOOD = "base:spruce-wood";
@@ -634,6 +651,205 @@ void biologyEmber(ref Script world) {
     float weakEmber = levelUnder(EMBER_FAMILY, WEAK_DRIVE);
     float fullEmber = levelUnder(EMBER_FAMILY, 1);
     world.link(Topic.body, Topic.perception, "Ember asks more of a compound than mist does: with the first trigger driven part way the mist family passes the line where a family is revealed and ember does not, and with it driven fully ember passes too.", weakMist > REVEAL_ON_LEVEL && weakEmber < REVEAL_ON_LEVEL && fullEmber > REVEAL_ON_LEVEL, Measure.of("first trigger driven at", WEAK_DRIVE), Measure.of("mist level", weakMist), Measure.of("ember level", weakEmber), Measure.of("ember level driven fully", fullEmber), Measure.of("revealed above", REVEAL_ON_LEVEL));
+}
+
+enum double ROUTE_WATCH = 6;
+enum uint OXIDIZED_CELL = 13;
+enum ubyte OXIDIZED_FRAGMENT = 3;
+
+float reworkedAfter(ref Script world, Molecule molecule, Route route) {
+    world.game.startOver();
+    organism(world.game).dose(Dose(molecule, PLANT_DOSE, route));
+    world.wait(ROUTE_WATCH);
+    const(Body)* body = &organism(world.game).body;
+    float reworked = 0;
+    foreach (held; 0 .. body.count) {
+        if (body.species[held].molecule != molecule) {
+            reworked += body.species[held].gut.value + body.species[held].lung.value + body.species[held].blood.value;
+        }
+    }
+    return reworked;
+}
+
+void biologyRoute(ref Script world) {
+    world.plane(degrees(0));
+    Molecule molecule = Molecule.init.withFragment(OXIDIZED_CELL, Fragment.of(OXIDIZED_FRAGMENT));
+    float swallowed = reworkedAfter(world, molecule, Route.ingested);
+    float breathed = reworkedAfter(world, molecule, Route.inhaled);
+    world.claim(Topic.body, "The route matters to what reaches you: the body's enzymes rework a compound in the gut and the blood but not in the lungs, so the same dose swallowed comes out more reworked than breathed in.", swallowed > breathed, Measure.of("seconds watched", ROUTE_WATCH), Measure.of("reworked when swallowed", swallowed), Measure.of("reworked when breathed in", breathed));
+}
+
+enum uint SHIELD_CELL = 26;
+
+float keptAfter(ref Script world, Molecule molecule, Maybe!Molecule shield) {
+    world.game.startOver();
+    organism(world.game).dose(Dose(molecule, PLANT_DOSE, Route.ingested));
+    if (shield.exists) {
+        organism(world.game).dose(Dose(shield.value, PLANT_DOSE * SHIELD_DOSES, Route.ingested));
+    }
+    world.wait(ROUTE_WATCH);
+    const(Species)* held = &organism(world.game).body.species[organism(world.game).body.indexOf(molecule)];
+    return held.gut.value + held.blood.value;
+}
+
+enum uint SHIELD_DOSES = 3;
+
+void biologyShield(ref Script world) {
+    world.plane(degrees(0));
+    Molecule molecule = Molecule.init.withFragment(OXIDIZED_CELL, Fragment.of(OXIDIZED_FRAGMENT));
+    Molecule shield = molecule.withFragment(SHIELD_CELL, Fragment.of(OXIDIZED_FRAGMENT));
+    float shieldReworked = reworkedAfter(world, shield, Route.ingested);
+    float alone = keptAfter(world, molecule, Maybe!Molecule.init);
+    float shielded = keptAfter(world, molecule, Maybe!Molecule.of(shield));
+    world.claim(Topic.body, "The body's enzymes can be filled: a compound swallowed with three doses of another that the same enzyme reworks comes through less reworked than swallowed alone, because the enzyme is busy with the other.", shieldReworked > 0 && shielded > alone, Measure.of("seconds watched", ROUTE_WATCH), Measure.of("the other compound reworked alone", shieldReworked), Measure.of("first compound left unreworked alone", alone), Measure.of("with the other", shielded));
+}
+
+enum float HETEROMER_AGREES = 1e-4f;
+
+void biologyHeteromer(ref Script world) {
+    world.plane(degrees(0));
+    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    world.wait(DOSE_ONSET);
+    const(Organism)* body = &organism(world.game);
+    Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
+    Perception bySignals = felt(Perception.init, signals[]);
+    Perception both = feltThrough(bySignals, body.receptors.slice(), body.activity.slice());
+    Sense view = Sense.of(Channel.fieldOfView);
+    float added = both.levelOf(view).value - bySignals.levelOf(view).value;
+    float predicted = 0;
+    uint widening = 0;
+    uint narrowing = 0;
+    foreach (ref drive; receptorDrives.slice()) {
+        if (drive.sense == view && drive.gain > 0) {
+            widening += 1;
+        }
+        if (drive.sense == view && drive.gain < 0) {
+            narrowing += 1;
+        }
+        foreach (index, ref receptor; body.receptors.slice()) {
+            if (drive.sense == view && drive.isOn(receptor)) {
+                predicted += body.activity.ptr[index].value * drive.gain;
+            }
+        }
+    }
+    world.link(Topic.body, Topic.perception, "A receptor made of two different halves can do what neither half's own pair does, and a parametric effect has receptors that push it each way: the field of view is widened by one heteromer and narrowed by another, each by its drive's gain times how hard it is turned, on top of what the three signals do.", widening > 0 && narrowing > 0 && predicted != 0 && fabs(added - predicted) < HETEROMER_AGREES, Measure.of("receptors that widen the view", widening), Measure.of("that narrow it", narrowing), Measure.of("predicted from the receptors", predicted), Measure.of("view changed by", added));
+}
+
+enum float TURN_AGREES = 1e-5f;
+
+void biologyTape(ref Script world) {
+    world.plane(degrees(0));
+    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    world.wait(DOSE_ONSET);
+    Organism* body = &organism(world.game);
+    uint turning = 0;
+    uint rewriting = 0;
+    float worst = 0;
+    float[TRANSDUCER_COUNT] signalled = 0;
+    foreach (index, ref receptor; body.receptors.slice()) {
+        float predicted = 0;
+        foreach (held; 0 .. body.body.count) {
+            Molecule molecule = body.body.species[held].molecule;
+            Binding binding = body.cache.bindingOf(receptor.pocket, molecule);
+            Run run = ran(receptor.pocket, molecule.rotated(binding.pose));
+            float share = receptor.amount.value * body.bound.ptr[index][held].value;
+            predicted += share * run.turn.value;
+            foreach (transducer, efficacy; efficacyOf(receptor.pocket, run)) {
+                signalled[transducer] += share * efficacy.value;
+            }
+            if (run.rewritten > 0 && body.bound.ptr[index][held].value > 0) {
+                rewriting += 1;
+            }
+        }
+        worst = higherOf(worst, cast(float) fabs(predicted - body.activity.ptr[index].value));
+        if (body.activity.ptr[index].value > 0) {
+            turning += 1;
+        }
+    }
+    float signalGap = 0;
+    foreach (transducer; 0 .. TRANSDUCER_COUNT) {
+        signalGap = higherOf(signalGap, cast(float) fabs(signalled[transducer] - body.activation[transducer].value));
+    }
+    world.claim(Topic.body, "Everything a receptor does is what its pair of halves and the compound in it do when joined into one tape and run as a program whose code and data are the same bytes: it turns by its amount times how full it is times the share of its pocket the run rewrote, and it drives each signal's transducer by the share of that transducer's trigger cells the run rewrote, less the brakes it rewrote.", worst < TURN_AGREES && signalGap < TURN_AGREES && turning > 0, Measure.of("receptors turning", turning), Measure.of("pairs whose run rewrote the pocket", rewriting), Measure.of("largest gap in turning from the runs", worst), Measure.of("largest gap in the signals' drive from the runs", signalGap));
+    uint written = 0;
+    uint found = 0;
+    foreach (index, ref receptor; body.receptors.slice()) {
+        foreach (held; 0 .. body.body.count) {
+            Molecule molecule = body.body.species[held].molecule;
+            Maybe!Molecule product = body.cache.bindingOf(receptor.pocket, molecule).product;
+            if (product.exists && body.bound.ptr[index][held].value > 0) {
+                written += 1;
+                if (body.body.indexOf(product.value) < body.body.count) {
+                    found += 1;
+                }
+            }
+        }
+    }
+    world.claim(Topic.body, "The same run rewrites the compound: the half of the tape that held it comes out as a new compound, and the body turns some of what a receptor holds into it, so compounds are made from compounds by the receptors they sit in, until products fill all but the room the body keeps for doses.", written > 0 && found > 0 && (found == written || body.body.count == MOST_SPECIES - DOSE_ROOM) && body.body.count <= MOST_SPECIES - DOSE_ROOM, Measure.of("held pairs whose run wrote a new compound", written), Measure.of("of those products in the blood", found), Measure.of("compounds in the body", body.body.count), Measure.of("room kept for doses", DOSE_ROOM));
+}
+
+enum float LEAST_KEY_DRIVE = 0.5f;
+
+void biologyKeys(ref Script world) {
+    world.plane(degrees(0));
+    Organism* body = &organism(world.game);
+    Measure[MOST_KEY_MEASURES] measures;
+    uint count = 0;
+    uint opened = 0;
+    foreach (dose; 0 .. starterDoses.length) {
+        Molecule key = starterDoses.ptr[dose].molecule;
+        float most = 0;
+        foreach (ref receptor; body.receptors.slice()) {
+            foreach (efficacy; body.cache.bindingOf(receptor.pocket, key).efficacy) {
+                most = higherOf(most, cast(float) fabs(efficacy.value));
+            }
+        }
+        if (most >= LEAST_KEY_DRIVE) {
+            opened += 1;
+        }
+        measures[count] = Measure.of("starter dose", cast(uint) dose);
+        measures[count + 1] = Measure.of("strongest drive of a transducer", most);
+        count += 2;
+    }
+    world.claim(Topic.body, "The starter doses are keys found by the machine: run against the receptors, each drives some receptor's transducer at least half way, by what its run rewrites in the trigger or brake cells.", opened == starterDoses.length, measures[0 .. count]);
+}
+
+enum uint MOST_KEY_MEASURES = 8;
+enum uint MOST_DRIVES_PER_RECEPTOR = 1;
+
+void biologyEveryEffect(ref Script world) {
+    world.plane(degrees(0));
+    uint unheard = 0;
+    uint driven = 0;
+    foreach (channel; 0 .. CHANNEL_COUNT) {
+        uint count = 0;
+        foreach (ref drive; receptorDrives.slice()) {
+            if (drive.sense == Sense.of(cast(Channel) channel)) {
+                count += 1;
+            }
+        }
+        if (count == 0) {
+            unheard += 1;
+        } else {
+            driven += 1;
+        }
+    }
+    const(Organism)* body = &organism(world.game);
+    uint doubled = 0;
+    foreach (ref receptor; body.receptors.slice()) {
+        uint count = 0;
+        foreach (ref drive; receptorDrives.slice()) {
+            if (drive.isOn(receptor)) {
+                count += 1;
+            }
+        }
+        if (count > MOST_DRIVES_PER_RECEPTOR) {
+            doubled += 1;
+        }
+    }
+    world.claim(Topic.body, "Every effect the engine reads has a receptor of its own in the starter body: each perception channel is driven by at least one receptor type, and no receptor type drives two.", unheard == 0 && doubled == 0, Measure.of("channels", CHANNEL_COUNT), Measure.of("driven by a receptor", driven), Measure.of("receptor types in the body", body.receptors.length), Measure.of("receptors driving more than one", doubled));
 }
 
 enum uint WILD_FLOWERS = 9;
@@ -1336,69 +1552,10 @@ void structureHiddenVaultsClimb(ref Script world) {
 }
 
 enum string ABYSS_RIG = "abyss";
-enum float FOOTHOLD_HOP = 0.5f;
 enum float DIVE_EDGES = 1.5f;
-enum float BELOW_ABYSS_EDGES = 3.5f;
-enum float PLANET_PAST_BOTTOM_EDGES = 0.5f;
+enum float PLANET_PAST_BOTTOM_EDGES = 1.5f;
 enum double MOST_FALL_SECONDS = 10;
-enum double HOVER_SECONDS = 3;
-enum float WAKE_TOLERANCE = 1e-3f;
-enum float HOLE_RADIUS = 0.06f;
-enum float HOLE_DEPTH = 0.2f;
-enum uint LOST_THIRD = 3;
-enum string STRAINED = "base:flower";
-immutable string[5] FALL_KINDS = ["base:granite", "base:dirt", "base:sand", "base:glass", "base:wood-planks"];
-immutable uint[5] FALL_COUNTS = [1, 2, 3, 8, 81];
-immutable Lineage[2] FALL_STRAINS = [Lineage([81, 82, 83, 84]), Lineage([91, 92, 93, 94])];
-immutable uint[2] STRAIN_COUNTS = [4, 2];
-immutable string[2] STRAIN_NAMES = ["base:flower, first strain", "base:flower, second strain"];
-
-struct Hollow {
-    Vec3!float up;
-    Array!ChunkSlot slots;
-    Array!Cell cells;
-
-    void visitMissingNode(uint, Face) {
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        foreach (x; range.low.x .. range.high.x + 1) {
-            foreach (y; range.low.y .. range.high.y + 1) {
-                foreach (z; range.low.z .. range.high.z + 1) {
-                    Vec3!float center = frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).center();
-                    float below = -center.dot(up);
-                    if (below > 0 && below < HOLE_DEPTH && center.rejectAlong(up).magnitude < HOLE_RADIUS) {
-                        slots.append(slot);
-                        cells.append(Cell(cast(ubyte) x, cast(ubyte) y, cast(ubyte) z));
-                    }
-                }
-            }
-        }
-    }
-
-    void release() {
-        slots.release();
-        cells.release();
-    }
-}
-
-uint hollowUnder(ref Script world, Position at) {
-    Graph* graph = &world.game.world.graph;
-    world.game.generateWithin(at, Length(HOLE_DEPTH));
-    Hollow hollow = Hollow((*graph).ensureGravityAt(at).up);
-    visitCells(*graph, at, Length(HOLE_DEPTH), hollow);
-    uint removed = 0;
-    foreach (index, slot; hollow.slots.slice()) {
-        Cell cell = hollow.cells.ptr[index];
-        ChunkId chunk = ChunkId(graph.idAt(slot.slot), slot.corner);
-        Maybe!Material held = world.game.materialAt(chunk, cast(uint) cellIndex(graph.layout.dimension, cell.x, cell.y, cell.z));
-        if (held.exists && held.value != Material.none && world.game.world.setVoxel(chunk, cell, Material.none)) {
-            removed += 1;
-        }
-    }
-    hollow.release();
-    return removed;
-}
+enum float LANDED_SLACK = 0.3f;
 
 float apartOn(ref Script world, Position from, Position to) {
     const(Graph)* graph = &world.game.world.graph;
@@ -1418,209 +1575,503 @@ void dive(ref Script world, float edges) {
     world.press(edges * world.game.world.graph.view.edgeOf() / walk.NOCLIP_SPEED, Key.down);
 }
 
-bool fallUntilWoken(ref Script world) {
-    Time since = world.time();
+float bottomHere(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    Position at = world.game.characterState.position;
+    uint slot = graph.slotOf(at.node).value;
+    return bottomOf(graph.horospheres.crustOf(ROOT), (*graph).loadedClimateAt(slot, at.local * Point!float.origin()));
+}
+
+double fallUntilLanded(ref Script world) {
     world.mode(MovementMode.walk);
+    world.step();
     double fallen = 0;
-    while (!world.isFailed && !notedSince(world, NoteKind.woke, since) && fallen < MOST_FALL_SECONDS) {
+    while (!world.isFailed && !world.isOnGround() && fallen < MOST_FALL_SECONDS) {
         world.step();
         fallen += world.timestep.value;
     }
-    return notedSince(world, NoteKind.woke, since);
+    return fallen;
 }
 
-Inventory fallStock() {
-    Inventory stock;
-    foreach (index, name; FALL_KINDS) {
-        stock.gain(Stack(named(name), FALL_COUNTS[index]));
-    }
-    foreach (index, genes; FALL_STRAINS) {
-        stock.gain(Stack.ofLiving(named(STRAINED), STRAIN_COUNTS[index], genes, Sorting.unsorted));
-    }
-    return stock;
-}
-
-void fallsWake(ref Script world) {
+void fallsBottom(ref Script world) {
     world.structure(ABYSS_RIG);
     walk.spawn(world);
-    standAfter(world, FOOTHOLD_HOP);
-    standAfter(world, FOOTHOLD_HOP);
-    Position stood = world.game.characterState.position;
-    Position marked = world.game.footholds.places[0];
-    float behind = apartOn(world, marked, stood);
-    float block = world.game.blockLength().value;
-    dive(world, DIVE_EDGES);
-    bool woke = fallUntilWoken(world);
-    float apart = apartOn(world, world.game.characterState.position, marked);
-    world.claim(Topic.falls, "A body that falls past the bottom of the world wakes standing within a block of the last place it stood before it went under the ground.", woke && world.isOnGround() && apart < WAKE_TOLERANCE && behind < block, Measure.of("let go this many edges below the ground", DIVE_EDGES), Measure.of("woke this far from the place marked", apart), Measure.of("that place was this far from where it last stood", behind), Measure.of("a block", block));
-}
-
-void fallsLoss(ref Script world) {
-    world.structure(ABYSS_RIG);
-    walk.spawn(world);
-    world.game.inventory = fallStock();
-    dive(world, DIVE_EDGES);
-    bool woke = fallUntilWoken(world);
-    world.check(woke, "the body let go under the ground did not wake");
-    uint predictedLost = 0;
-    foreach (index, name; FALL_KINDS) {
-        uint held = FALL_COUNTS[index];
-        uint predicted = held - held / LOST_THIRD;
-        uint kept = world.game.inventory.countOf(named(name));
-        predictedLost += held / LOST_THIRD;
-        world.claim(Topic.falls, "A fall keeps every kind of thing the body held one or two of and loses a third, rounded down, of every kind it held three or more of.", woke && kept == predicted, Measure.of("kind", name), Measure.of("held", held), Measure.of("kept", kept), Measure.of("predicted", predicted));
-    }
-    foreach (index, genes; FALL_STRAINS) {
-        uint held = STRAIN_COUNTS[index];
-        uint predicted = held - held / LOST_THIRD;
-        uint kept = world.game.inventory.countOfKind(Stack.ofLiving(named(STRAINED), 1, genes, Sorting.unsorted));
-        predictedLost += held / LOST_THIRD;
-        world.claim(Topic.falls, "A fall keeps every kind of thing the body held one or two of and loses a third, rounded down, of every kind it held three or more of.", woke && kept == predicted, Measure.of("kind", STRAIN_NAMES[index]), Measure.of("held", held), Measure.of("kept", kept), Measure.of("predicted", predicted));
-    }
-    const(Note)* said = &world.game.notes.ptr[world.game.notes.length - 1];
-    world.check(said.kind == NoteKind.woke && said.amount == predictedLost, "the note after the fall says %.0f things were lost, not %u", cast(double) said.amount, predictedLost);
-}
-
-void fallsCreative(ref Script world) {
-    world.structure(ABYSS_RIG);
-    walk.spawn(world);
-    world.game.rules = Rules.creative;
-    world.game.inventory = fallStock();
     Inventory before = world.game.inventory;
-    dive(world, DIVE_EDGES);
-    bool woke = fallUntilWoken(world);
-    uint held = 0;
-    foreach (ref stack; before.slots) {
-        held += stack.count;
-    }
-    uint kept = 0;
-    foreach (ref stack; world.game.inventory.slots) {
-        kept += stack.count;
-    }
-    world.claim(Topic.falls, "Under creative rules a fall loses nothing.", woke && world.game.inventory == before, Measure.of("things held", held), Measure.of("things kept", kept));
-}
-
-void fallsUnmarked(ref Script world) {
-    world.structure(ABYSS_RIG);
-    walk.spawn(world);
     Position spawned = world.game.characterState.position;
     dive(world, DIVE_EDGES);
-    uint marked = world.game.footholds.count;
-    bool woke = fallUntilWoken(world);
-    float apart = apartOn(world, world.game.characterState.position, spawned);
-    world.claim(Topic.falls, "A body that has not stood anywhere since the world began wakes at the world's spawn.", woke && marked == 0 && world.isOnGround() && apart < WAKE_TOLERANCE, Measure.of("places it had stood", marked), Measure.of("woke this far from spawn", apart));
+    float start = world.altitude().value;
+    double fallen = fallUntilLanded(world);
+    float landed = world.altitude().value;
+    float bottom = bottomHere(world);
+    float away = apartOn(world, world.game.characterState.position, spawned);
+    world.claim(Topic.falls, "A world's ground does not hang over nothing: a body let go in the open under the crust falls, lands on rock where the world's bottom is, and keeps everything it held.", world.isOnGround() && landed < start && fabs(-landed - bottom) < LANDED_SLACK && world.game.inventory == before, Measure.of("let go this far under the ground", -start), Measure.of("landed this far under it", -landed), Measure.of("the bottom", bottom), Measure.of("seconds falling", fallen), Measure.of("landed this far from spawn", away));
 }
 
-uint hollowUnderNewest(ref Script world, uint count) {
-    uint removed = 0;
-    foreach (index; 0 .. count) {
-        removed += hollowUnder(world, world.game.footholds.places[index]);
-    }
-    return removed;
-}
+enum float SKY_GROUND_EDGES = 1;
 
-void fallsGone(ref Script world) {
-    world.structure(ABYSS_RIG);
+void fallsSky(string name)(ref Script world) {
+    world.structure(name);
     walk.spawn(world);
-    standAfter(world, FOOTHOLD_HOP);
-    uint first = world.game.footholds.count;
-    Position earlier = world.game.footholds.places[0];
-    standAfter(world, FOOTHOLD_HOP);
-    uint marked = world.game.footholds.count;
-    uint removed = hollowUnderNewest(world, marked - first);
-    world.check(first > 0 && marked > first && removed > 0, "standing in two places marked %u and then %u, and %u cells were removed", first, marked, removed);
-    dive(world, DIVE_EDGES);
-    bool woke = fallUntilWoken(world);
-    float apart = apartOn(world, world.game.characterState.position, earlier);
-    world.claim(Topic.falls, "When the ground is gone under the last places the body stood, it wakes on the latest place it stood that still has ground under it.", woke && world.isOnGround() && apart < WAKE_TOLERANCE && world.game.footholds.count == first, Measure.of("places whose ground was removed", marked - first), Measure.of("cells removed under them", removed), Measure.of("woke this far from the latest place left", apart));
-}
-
-void fallsNowhere(ref Script world) {
-    world.structure(ABYSS_RIG);
-    walk.spawn(world);
-    Position spawned = world.game.characterState.position;
-    standAfter(world, FOOTHOLD_HOP);
-    standAfter(world, FOOTHOLD_HOP);
-    uint marked = world.game.footholds.count;
-    uint removed = hollowUnderNewest(world, marked);
-    world.check(marked > 0 && removed > 0, "standing in two places marked %u, and %u cells were removed", marked, removed);
-    dive(world, DIVE_EDGES);
-    bool woke = fallUntilWoken(world);
-    float apart = apartOn(world, world.game.characterState.position, spawned);
-    world.claim(Topic.falls, "When the ground is gone under every place the body stood, it wakes at the world's spawn.", woke && world.isOnGround() && apart < WAKE_TOLERANCE && world.game.footholds.count == 0, Measure.of("places whose ground was removed", marked), Measure.of("cells removed under them", removed), Measure.of("woke this far from spawn", apart));
+    dive(world, SKY_GROUND_EDGES);
+    uint solid = solidCellsAt(world, world.game.characterState.position);
+    world.claim(Topic.falls, "The abstract worlds' floors are not sheets over nothing: an edge under the floor there is rock.", solid > 0, Measure.of("world", name), Measure.of("solid cells an edge under the floor", solid));
 }
 
 void fallsPlanet(ref Script world) {
     world.terrain();
     walk.spawn(world);
-    Position spawned = world.game.characterState.position;
     Maybe!float abyss = world.game.world.graph.horospheres.abyssOf(ROOT);
     world.check(abyss.exists, "the default world names no bottom under its root");
     if (!world.isFailed) {
-        float bottom = abyss.value / world.game.world.graph.view.edgeOf();
-        float depth = bottom + PLANET_PAST_BOTTOM_EDGES;
+        float edge = world.game.world.graph.view.edgeOf();
+        float depth = (abyss.value + BOTTOM_GAP + BOTTOM_SWING * reliefBound()) / edge + PLANET_PAST_BOTTOM_EDGES;
         dive(world, depth);
-        bool woke = fallUntilWoken(world);
-        float apart = apartOn(world, world.game.characterState.position, spawned);
-        world.claim(Topic.falls, "The default world has a bottom: a body let go below it wakes, and with nowhere stood yet it wakes at the world's spawn.", woke && world.isOnGround() && apart < WAKE_TOLERANCE, Measure.of("bottom (edges down)", bottom), Measure.of("let go this many edges below the ground", depth), Measure.of("woke this far from spawn", apart));
+        uint solid = solidCellsAt(world, world.game.characterState.position);
+        world.claim(Topic.falls, "The open under the default world's crust is bounded below: past its deepest bottom the world is solid rock again.", solid > 0, Measure.of("bottom (edges down)", abyss.value / edge), Measure.of("placed this many edges below the ground", depth), Measure.of("solid cells where the body is", solid));
     }
 }
 
-void fallsFly(ref Script world) {
-    world.structure(ABYSS_RIG);
-    walk.spawn(world);
-    dive(world, BELOW_ABYSS_EDGES);
-    world.mode(MovementMode.fly);
-    Time since = world.time();
-    world.wait(HOVER_SECONDS);
-    bool below = world.game.world.graph.isBelowAbyss(world.game.characterState.position);
-    world.claim(Topic.falls, "In fly mode a body below the bottom of the world never wakes.", below && !notedSince(world, NoteKind.woke, since), Measure.of("let go this many edges below the ground", BELOW_ABYSS_EDGES), Measure.of("seconds flying there", HOVER_SECONDS));
-}
+enum double ECHO_WALK_SECONDS = 1.5;
+enum float ECHO_AGREES = 1e-3f;
 
-enum double THREAD_WALK_SECONDS = 4;
-enum uint FEW_BEADS = 8;
-enum uint MANY_BEADS = 1024;
-enum size_t REWOUND_SLACK = 2;
-
-void lostThreadOff(ref Script world) {
+void echoWalk(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.press(THREAD_WALK_SECONDS, Key.forward);
-    world.claim(Topic.navigation, "The thread lays nothing unless it is turned on.", world.game.thread.beads.length == 0, Measure.of("beads laid", world.game.thread.beads.length));
-}
-
-void lostThread(ref Script world) {
-    world.plane(degrees(0));
-    world.game.thread.most = MANY_BEADS;
-    walk.spawn(world);
-    float spacing = world.game.thread.spacing.value;
-    world.press(THREAD_WALK_SECONDS, Key.forward);
-    float walked = world.traveled().value;
-    size_t laid = world.game.thread.beads.length;
-    size_t expected = cast(size_t)(walked / spacing) + 1;
-    world.claim(Topic.navigation, "With the thread on, a bead is laid for every spacing walked.", laid + 1 >= expected && laid <= expected + 1, Measure.of("walked", walked), Measure.of("spacing", spacing), Measure.of("beads laid", laid), Measure.of("predicted", expected));
-    world.check(world.game.isExplored(world.game.characterState.position.node), "the node underfoot is not marked explored");
-    world.turn(degrees(180), degrees(0), walk.TURN_SECONDS);
-    world.press(THREAD_WALK_SECONDS, Key.forward);
-    float back = world.traveled().value - walked;
-    size_t left = world.game.thread.beads.length;
-    size_t rewound = cast(size_t)(fabs(walked - back) / spacing) + REWOUND_SLACK;
-    world.claim(Topic.navigation, "Walking back along the thread winds it up again.", left <= rewound, Measure.of("walked out", walked), Measure.of("walked back", back), Measure.of("beads left", left));
-}
-
-void lostThreadFull(ref Script world) {
-    world.plane(degrees(0));
-    walk.spawn(world);
-    world.game.thread.most = FEW_BEADS;
+    world.game.toggleRecording();
+    Position start = world.game.characterState.position;
+    float offGrid = apartOn(world, world.game.onCellCenter(start), start);
+    world.claim(Topic.echoes, "Taping starts on the voxel grid: the body is set on the center of the cell it stood in, so every echo begins on a cell.", offGrid < ECHO_AGREES, Measure.of("start this far from its cell's center", offGrid));
+    world.hold(Key.forward);
     world.step();
-    world.check(world.game.thread.beads.length == 1, "standing still laid %zu thread beads, not one", world.game.thread.beads.length);
-    Position first = world.game.thread.beads.ptr[0];
-    world.press(THREAD_WALK_SECONDS, Key.forward);
-    size_t held = world.game.thread.beads.length;
-    Position kept = world.game.thread.beads.ptr[0];
-    world.check(held <= FEW_BEADS && held > FEW_BEADS / 2, "a thread of at most %u beads holds %zu after walking %.3f", FEW_BEADS, held, world.traveled().value);
-    float apart = (kept.local * Point!float.origin()).distance(first.local * Point!float.origin());
-    world.check(kept.node == first.node && apart < SAVE_PLACE_TOLERANCE, "the full thread's first bead moved %.5f, so it no longer leads back to where it began", apart);
+    Position firstFrame = world.game.characterState.position;
+    world.wait(ECHO_WALK_SECONDS);
+    world.release(Key.forward);
+    Position walked = world.game.characterState.position;
+    world.game.toggleRecording();
+    size_t frames = world.game.echoes.ptr[0].frames.length;
+    foreach (_; 0 .. frames) {
+        world.step();
+    }
+    float apart = apartOn(world, world.game.echoes.ptr[0].state.position, walked);
+    world.step();
+    float back = apartOn(world, world.game.echoes.ptr[0].state.position, firstFrame);
+    world.claim(Topic.echoes, "An echo does what was taped, through the same physics: at the end of its loop it stands where the player stood when the tape stopped, and then it starts over where the tape began, its first frame taking it where the player's first frame took the player.", world.game.echoes.length == 1 && apart < ECHO_AGREES && back < ECHO_AGREES, Measure.of("frames taped", frames), Measure.of("echo this far from where the player ended", apart), Measure.of("after starting over, this far from the player's first frame", back));
+}
+
+void echoMine(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory = Inventory.init;
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.step();
+    Item ground = itemOf(world.targetMaterial().value);
+    double needed = world.game.breakTimeOf(ground.block).value;
+    world.game.toggleRecording();
+    world.press(needed + MINING_SLACK_SECONDS, Key.mine);
+    world.game.toggleRecording();
+    uint mined = world.game.inventory.countOf(ground);
+    world.wait(needed + MINING_SLACK_SECONDS);
+    uint after = world.game.inventory.countOf(ground);
+    world.claim(Topic.echoes, "An echo mines as it was taped: in its loop it breaks the block its eye rests on, and the block comes to the player.", mined == 1 && after == 2, Measure.of("broken by the player", mined), Measure.of("held after one loop of the echo", after));
+}
+
+enum uint SPOOL_SLOT = 0;
+enum double SPOOL_WALK_SECONDS = 0.5;
+enum double SPOOL_TURN_SECONDS = 0.1;
+
+void tapeOntoSpool(ref Script world, double seconds) {
+    world.game.toggleRecording();
+    world.press(seconds, Key.forward);
+    world.game.toggleRecording();
+}
+
+bool placeSpool(ref Script world, Stack spool) {
+    world.game.inventory.slots[SPOOL_SLOT] = spool;
+    world.material(SPOOL_SLOT + 1);
+    world.turn(degrees(0), degrees(AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    bool placed = world.placeBlock();
+    world.step();
+    world.turn(degrees(0), degrees(-AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    return placed;
+}
+
+uint spoolFramesOf(ref Script world, uint index) {
+    uint count = 0;
+    foreach (ref frame; world.game.tapes.ptr[index].frames.slice()) {
+        if (frame.placedTape.exists) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+void echoSpool(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory.gain(Stack(spoolItem, 2));
+    tapeOntoSpool(world, SPOOL_WALK_SECONDS);
+    size_t written = world.game.tapes.length;
+    size_t idle = world.game.echoes.length;
+    bool placed = placeSpool(world, world.game.writtenSpool(0));
+    size_t playing = world.game.echoes.length;
+    world.claim(Topic.echoes, "A tape can be kept on a spool: taping while holding a blank spool writes the tape onto it and starts no echo, and setting the written spool down plays its tape from there.", written == 1 && idle == 0 && placed && playing == 1, Measure.of("tapes written", written), Measure.of("echoes before the spool was set down", idle), Measure.of("after", playing));
+    uint held = world.game.inventory.countOfKind(world.game.writtenSpool(0));
+    size_t running = world.game.echoes.length;
+    world.turn(degrees(0), degrees(AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    bool broke = world.breakBlock();
+    world.turn(degrees(0), degrees(-AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    uint kept = world.game.inventory.countOfKind(world.game.writtenSpool(0));
+    world.claim(Topic.echoes, "Picking a written spool up again stops its echo and keeps its tape: breaking one that was set down ends the echo it started and gives back the written spool, not a blank one.", broke && kept == held + 1 && world.game.echoes.length + 1 == running, Measure.of("written spools in hand before", held), Measure.of("after breaking it", kept), Measure.of("echoes before", running), Measure.of("after", world.game.echoes.length));
+    world.game.toggleRecording();
+    placeSpool(world, world.game.writtenSpool(0));
+    world.step();
+    world.game.toggleRecording();
+    world.check(world.game.tapes.length == 2, "the second tape was not written onto a spool: %zu tapes", world.game.tapes.length);
+    if (world.isFailed) {
+        return;
+    }
+    size_t before = world.game.echoes.length;
+    world.game.inventory.gain(world.game.writtenSpool(0));
+    walk.spawn(world);
+    uint copies = world.game.inventory.countOfKind(world.game.writtenSpool(0));
+    bool second = placeSpool(world, world.game.writtenSpool(1));
+    world.wait(world.game.tapes.ptr[1].frames.length * world.timestep.value);
+    size_t after = world.game.echoes.length;
+    uint spent = copies - world.game.inventory.countOfKind(world.game.writtenSpool(0));
+    world.claim(Topic.echoes, "Tapes are things echoes can use: an echo whose tape sets down a written spool starts that spool's tape, so a tape can make echoes that make echoes; each spool it sets down starts one more echo.", world.game.tapes.length == 2 && second && spent > 0 && after == before + 1 + spent, Measure.of("echoes before", before), Measure.of("after the second spool's echo set down the first spool", after), Measure.of("copies of the first spool left", world.game.inventory.countOfKind(world.game.writtenSpool(0))), Measure.of("frames of the second tape that set a spool down", spoolFramesOf(world, 1)));
+}
+
+enum double LIFT_ONSET = 4;
+
+void echoHold(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    double sober = world.game.holdFor().value;
+    organism(world.game).dose(starterDoses.ptr[0]);
+    organism(world.game).dose(starterDoses.ptr[1]);
+    world.wait(LIFT_ONSET);
+    double lifted = world.game.holdFor().value;
+    double doublings = log2(lifted / sober);
+    world.link(Topic.body, Topic.echoes, "How long an echo can be taped is set by the body when taping starts: eight seconds sober, and twice as long for each step of lift, in powers of two.", sober == LEAST_HOLD.value && lifted > sober && doublings == floor(doublings), Measure.of("seconds sober", sober), Measure.of("seconds lifted", lifted), Measure.of("doublings", doublings));
+}
+
+enum uint MOST_FIND_SITES = 400;
+enum int FIND_SPAN_EDGES = 2;
+
+void structureFinds(ref Script world) {
+    world.terrain();
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[MOST_FIND_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    while (next < count && !world.isFailed) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        world.game.generateWithin(walk.columnPosition(world, site, 0, 0, 0), Length(FIND_SPAN_EDGES * graph.view.edgeOf()));
+        if (count + 3 <= MOST_FIND_SITES) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    size_t crystal = loadedCellsOf(world, materialNamed("planet:crystal"));
+    size_t sieves = loadedCellsOf(world, materialNamed("game:sieve"));
+    size_t labs = loadedCellsOf(world, materialNamed("pharmacology:lab"));
+    size_t spools = loadedCellsOf(world, materialNamed("game:spool"));
+    world.claim(Topic.structures, "Under the default world there are things to dig into near spawn: around the ground vertices nearest spawn lie crystal geodes, bunkers holding a sieve and a spool to tape onto, and labs.", crystal > 0 && sieves > 0 && spools > 0 && labs > 0, Measure.of("ground vertices searched", next), Measure.of("crystal cells", crystal), Measure.of("sieves", sieves), Measure.of("spools", spools), Measure.of("labs", labs));
+}
+
+enum uint MOST_REGION_SITES = 64;
+enum float REGION_REACH = 0.6f;
+enum float REGION_SPOT_REACH = 0.02f;
+enum int REGION_STEP_CELLS = 2;
+immutable float[3] REGION_SPOTS = [-8, 0, 8];
+enum uint REGION_DOMINANCE = 9;
+enum float REGION_LEAST_DEPTH_EDGES = 1;
+enum float REGION_MOST_DEPTH_EDGES = 2.5f;
+enum int REGION_DEEPEST_EDGES = 16;
+
+struct RegionCells {
+    Material limb;
+    Material pole;
+    Material girder;
+    uint limbs;
+    uint lattice;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        if (graph.chunks.at(slot).state == ChunkState.populated) {
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        Material held = graph.chunks.at(slot).voxels.at(cellIndex(graph.layout.dimension, x, y, z));
+                        if (held == limb) {
+                            limbs += 1;
+                        } else if (held == pole || held == girder) {
+                            lattice += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool isInLatticeLayer(ref Script world, Position at) {
+    Graph* graph = &world.game.world.graph;
+    float edge = graph.view.edgeOf();
+    float under = -graph.view.ensurePlaneHeight(ROOT, at) - graph.view.ensureUndersideAt(ROOT, at);
+    return under > REGION_LEAST_DEPTH_EDGES * edge && under < REGION_MOST_DEPTH_EDGES * edge;
+}
+
+RegionCells regionCellsUnder(ref Script world, SiteFrame site) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
+    int cells = edgeCells(graph.layout.dimension);
+    RegionCells counted = RegionCells(materialNamed("base:marble"), materialNamed("base:steel"), materialNamed("base:concrete"));
+    int z = -REGION_STEP_CELLS;
+    bool generated = false;
+    while (z > -REGION_DEEPEST_EDGES * cells) {
+        foreach (x; REGION_SPOTS) {
+            foreach (y; REGION_SPOTS) {
+                Position at = walk.columnPosition(world, up, x, y, z);
+                if (isInLatticeLayer(world, at)) {
+                    if (!generated) {
+                        world.game.generateWithin(at, Length(REGION_REACH));
+                        generated = true;
+                    }
+                    visitCells(*graph, at, Length(REGION_SPOT_REACH), counted);
+                }
+            }
+        }
+        z -= REGION_STEP_CELLS;
+    }
+    return counted;
+}
+
+void structureRegions(ref Script world) {
+    world.terrain();
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[MOST_REGION_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    uint latticeSites = 0;
+    uint limbSites = 0;
+    uint sampled = 0;
+    uint limbCells = 0;
+    uint latticeCells = 0;
+    while (next < count && !world.isFailed) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        RegionCells cells = regionCellsUnder(world, site);
+        if (cells.limbs + cells.lattice > 0) {
+            sampled += 1;
+            limbCells += cells.limbs;
+            latticeCells += cells.lattice;
+            if (cells.lattice > REGION_DOMINANCE * cells.limbs) {
+                latticeSites += 1;
+            } else if (cells.limbs > REGION_DOMINANCE * cells.lattice) {
+                limbSites += 1;
+            }
+        }
+        if (count + 3 <= MOST_REGION_SITES) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    world.claim(Topic.structures, "The void under the default world changes going sideways, not only going down: in its first layer some places are filled almost wholly by the hanging lattice's steel and concrete and others almost wholly by the marble limbs of the branching void, which fills that layer in half the regions.", latticeSites > 0 && limbSites > 0, Measure.of("places where the first layer holds either", sampled), Measure.of("ninefold more lattice than limb", latticeSites), Measure.of("ninefold more limb than lattice", limbSites), Measure.of("lattice cells", latticeCells), Measure.of("limb cells", limbCells));
+}
+
+enum uint MOST_RUIN_SITES = 160;
+enum float RUIN_REACH = 0.25f;
+enum float RUIN_LIFT_CELLS = 3;
+
+struct RuinCells {
+    Material wall;
+    Material crystal;
+    uint walls;
+    uint crystals;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        if (graph.chunks.at(slot).state == ChunkState.populated) {
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        Material held = graph.chunks.at(slot).voxels.at(cellIndex(graph.layout.dimension, x, y, z));
+                        if (held == wall) {
+                            walls += 1;
+                        } else if (held == crystal) {
+                            crystals += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void structureRuins(ref Script world) {
+    world.terrain();
+    Graph* graph = &world.game.world.graph;
+    int cells = edgeCells(graph.layout.dimension);
+    SiteFrame[MOST_RUIN_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    uint ruins = 0;
+    uint crystals = 0;
+    while (next < count && !world.isFailed) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        double bottom = graph.view.probeBottom(siteOf(site), ROOT);
+        int whole = cast(int) floor(bottom);
+        SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
+        Position above = walk.columnPosition(world, lower, 0, 0, cast(float)((bottom - whole) * cells - RUIN_LIFT_CELLS));
+        world.game.generateWithin(above, Length(RUIN_REACH));
+        RuinCells found = RuinCells(materialNamed("base:concrete"), materialNamed("planet:crystal"));
+        visitCells(*graph, above, Length(RUIN_REACH), found);
+        if (found.walls > 0 && found.crystals > 0) {
+            ruins += 1;
+            crystals += found.crystals;
+        }
+        if (count + 3 <= MOST_RUIN_SITES) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    world.claim(Topic.structures, "Below the void there is something to find: on the rock at the bottom, under some of the ground vertices near spawn, stand ruins of concrete with crystal at their heart.", ruins > 0, Measure.of("ground vertices searched", next), Measure.of("ruins found on the bottom rock", ruins), Measure.of("crystal cells in them", crystals));
+}
+
+enum uint ORE_RINGS = 6;
+enum string SOUGHT_ORE = "base:sulfur";
+enum float ORE_LIFT = 0.3f;
+enum float ORE_DIVE = 0.8f;
+
+void sightOre(ref Script world) {
+    world.terrain();
+    walk.spawn(world);
+    world.mode(MovementMode.noclip);
+    world.press(ORE_DIVE / walk.NOCLIP_SPEED, Key.down);
+    Maybe!Position vein = walk.ensureNearest(world, world.game.characterState.position, materialNamed(SOUGHT_ORE), ORE_RINGS);
+    world.check(vein.exists, "no sulfur lies within %u hops under spawn", ORE_RINGS);
+    if (!world.isFailed) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(vein.value, Length(ORE_LIFT));
+        world.step();
+        size_t blind = world.game.sought.length;
+        world.perceive("base:ore-sight");
+        world.wait(SIGHT_REFRESH.value);
+        uint ores = 0;
+        foreach (place; world.game.sought.slice()) {
+            Maybe!Material held = walk.generatedAt(world, place);
+            if (held.exists && oreMaterials().has(held.value)) {
+                ores += 1;
+            }
+        }
+        size_t seen = world.game.sought.length;
+        world.claim(Topic.perception, "Ore sight finds ore through rock: with it, the ore cells within reach are sought, every one of them is ore, and without it none are.", blind == 0 && seen > 0 && ores == seen, Measure.of("sought without it", blind), Measure.of("sought with it", seen), Measure.of("of them ore", ores));
+    }
+}
+
+enum uint DOLLY_WALL_BLOCKS = 2;
+enum double DOLLY_ZOOM_SECONDS = 1;
+enum double DOLLY_MOST_SECONDS = 10;
+enum float DOLLY_AGREES = 0.05f;
+
+float viewDistance(ref Script world) {
+    Maybe!GraphCastHit hit = world.game.world.castViewRay(tanhf(ZOOM_REACH.value));
+    if (hit.exists) {
+        return atanhf(hit.value.tanhDistance);
+    } else {
+        return float.infinity;
+    }
+}
+
+void moveDolly(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    walk.buildWall(world, DOLLY_WALL_BLOCKS);
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(Stack(lensItem, 1));
+    world.look(degrees(0), degrees(0));
+    world.step();
+    float before = viewDistance(world);
+    world.press(DOLLY_ZOOM_SECONDS, Key.zoom);
+    float zoom = world.game.dolly.zoom.value;
+    world.step();
+    double glided = 0;
+    while (world.game.dolly.stage == DollyStage.gliding && glided < DOLLY_MOST_SECONDS && !world.isFailed) {
+        world.step();
+        glided += world.timestep.value;
+    }
+    float after = viewDistance(world);
+    float seenBefore = sinhf(before) * zoom;
+    float seenAfter = sinhf(after) * world.game.dolly.zoom.value;
+    world.claim(Topic.movement, "Zooming in and letting go with a lens carries the body forward while the view widens, so what was zoomed on keeps its size: the sinh of the distance to it times the zoom is the same before and after, the zoom ends at one, and the lens is spent.", fabs(seenAfter - seenBefore) < DOLLY_AGREES * seenBefore && world.game.dolly.zoom.value == 1 && after < before && world.game.inventory.countOf(lensItem) == 0, Measure.of("distance before", before), Measure.of("zoom", zoom), Measure.of("distance after", after), Measure.of("size before", seenBefore), Measure.of("size after", seenAfter), Measure.of("seconds gliding", glided));
+}
+
+enum double ROUTE_LEG_SECONDS = 8;
+enum double ROUTE_MOST_SECONDS = 40;
+enum double ROUTE_TICK = 0.25;
+enum float ROUTE_ARRIVED = 0.15f;
+enum float ROUTE_AGREES = 0.01f;
+
+float followRoute(ref Script world) {
+    double followed = 0;
+    while (world.game.route().value.distance.value > ROUTE_ARRIVED && followed < ROUTE_MOST_SECONDS && !world.isFailed) {
+        world.look(-world.game.yawToward(world.game.route().value.direction), degrees(0));
+        world.press(ROUTE_TICK, Key.forward);
+        followed += ROUTE_TICK;
+    }
+    return cast(float) followed;
+}
+
+void lostRoute(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Position start = world.game.characterState.position;
+    world.press(ROUTE_LEG_SECONDS, Key.forward);
+    world.turn(degrees(90), degrees(0), walk.TURN_SECONDS);
+    world.press(ROUTE_LEG_SECONDS, Key.forward);
+    float away = apartOn(world, world.game.characterState.position, start);
+    float said = world.game.route().value.distance.value;
+    world.claim(Topic.navigation, "With no mark chosen the map leads to where the player started, and the distance it shows is the true distance there.", world.game.led == 0 && fabs(said - away) < ROUTE_AGREES, Measure.of("away", away), Measure.of("shown", said));
+    float followed = followRoute(world);
+    float home = apartOn(world, world.game.characterState.position, start);
+    world.claim(Topic.navigation, "The route is worked out from where things are, not from where the player walked: a body two legs out at a right angle that walks only where the route points goes straight back to where it started, in about the time a straight line takes.", home < ROUTE_ARRIVED * 2 && followed * walk.SPEED < away * 1.25f + ROUTE_ARRIVED, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("seconds a straight line takes", away / walk.SPEED), Measure.of("ended this far from the start", home));
+}
+
+void lostMarks(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.press(ROUTE_LEG_SECONDS, Key.forward);
+    Position marked = world.game.characterState.position;
+    world.game.toggleMark();
+    world.check(world.game.marks.length == 1, "pressing mark left %zu marks", world.game.marks.length);
+    world.turn(degrees(120), degrees(0), walk.TURN_SECONDS);
+    world.press(ROUTE_LEG_SECONDS, Key.forward);
+    world.game.leadToNextMark();
+    float away = apartOn(world, world.game.characterState.position, marked);
+    float followed = followRoute(world);
+    float there = apartOn(world, world.game.characterState.position, marked);
+    world.claim(Topic.navigation, "A place the player marks can be led to: with the mark chosen, a body that walks only where the route points arrives at it.", world.game.led == 1 && there < ROUTE_ARRIVED * 2, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("ended this far from the mark", there));
+    world.game.toggleMark();
+    world.claim(Topic.navigation, "Marking again while standing on a mark takes it away, and the map leads to where the player started again.", world.game.marks.length == 0 && world.game.led == 0, Measure.of("marks left", world.game.marks.length));
 }
 
 enum string HOOK_GIFT = "game:charcoal";
@@ -2031,6 +2482,50 @@ enum string SIFTING = "game:sifting";
 enum string CHARRING = "game:charring";
 enum string PRESS_DOSE = "pharmacology:press-dose";
 enum string PRESS_EXTRACT = "pharmacology:press-extract";
+
+enum string SIEVE = "game:sieve";
+enum string SIEVE_STATION = "game:sieve-station";
+enum uint SIEVED_ROCK = 9;
+
+void flatSieve(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(Stack(named("base:marble"), SIEVED_ROCK));
+    world.game.inventory.gain(Stack(named("base:gabbro"), SIEVED_ROCK));
+    world.game.inventory.slots[STATION_SLOT] = Stack(named(SIEVE), 1);
+    world.material(STATION_SLOT + 1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.check(world.placeBlock() && walk.isMaterial(world.targetMaterial(), SIEVE), "could not place the sieve");
+    world.interact();
+    world.check(world.game.screen == Screen.station && world.game.workstation == stationNamed(SIEVE_STATION), "using the sieve did not open it");
+    bool queued = world.game.craft(recipeNamed("game:sieve-copper")) && world.game.craft(recipeNamed("game:sieve-deep-iron"));
+    world.wait(secondsOf("game:sieve-copper") + secondsOf("game:sieve-deep-iron") + MINING_SLACK_SECONDS);
+    uint copper = world.game.inventory.countOf(named("base:copper-ore"));
+    uint iron = world.game.inventory.countOf(named("base:iron-ore"));
+    world.claim(Topic.crafting, "Ore comes from the stone around the player: a sieve turns nine of an ore's host rock into one of that ore, and nine of the deepest rocks into two iron.", queued && copper == 1 && iron == 2, Measure.of("marble sieved", SIEVED_ROCK), Measure.of("copper ore", copper), Measure.of("gabbro sieved", SIEVED_ROCK), Measure.of("iron ore", iron));
+    world.check(world.game.noticed.has(insightNamed("game:sieving").id), "working the sieve did not teach sieving");
+}
+
+enum uint CANCEL_QUEUED = 9;
+enum string CANCEL_WOOD = "base:oak-wood";
+
+void flatCancel(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Item wood = named(CANCEL_WOOD);
+    uint before = world.game.inventory.countOf(wood);
+    uint queued = world.game.craftSeveral(recipeNamed(PLANKS_RECIPE), CANCEL_QUEUED);
+    UiAction cancel = {kind: UiKind.cancelCraft, index: cast(uint) world.game.crafts.length - 1};
+    world.game.apply(cancel, Click.primary);
+    size_t afterOne = world.game.crafts.length;
+    cancel.index = 0;
+    world.game.apply(cancel, Click.secondary);
+    size_t afterFew = world.game.crafts.length;
+    world.game.apply(cancel, Click.quick);
+    uint after = world.game.inventory.countOf(wood);
+    world.claim(Topic.crafting, "A queued craft is cancelled one at a click, three at a right click and every one like it at a crouch click, and what the cancelled crafts took comes back.", queued == CANCEL_QUEUED && afterOne == CANCEL_QUEUED - 1 && afterFew == CANCEL_QUEUED - 1 - FEW_CRAFTS && world.game.crafts.length == 0 && after == before, Measure.of("queued", queued), Measure.of("left after a click", afterOne), Measure.of("after a right click", afterFew), Measure.of("after a crouch click", world.game.crafts.length), Measure.of("wood before", before), Measure.of("wood after", after));
+}
 
 double secondsOf(const(char)[] recipe) {
     return recipes()[recipeNamed(recipe)].time.value;
@@ -2917,6 +3412,11 @@ void saveRoundTrip(ref Script world) {
     world.check(world.placeBlock(), "placed a block to save");
     world.dose();
     world.wait(1);
+    world.game.toggleMark();
+    world.game.leadToNextMark();
+    world.game.toggleRecording();
+    world.press(SAVE_STROLL_SECONDS, Key.forward);
+    world.game.toggleRecording();
     Molecule desk = conjugated(Molecule.init).withFragment(SHELF_CELLS[1], Fragment.of(SHELF_FRAGMENTS[1]));
     world.game.pharma.catalog.molecule = desk;
     Writer writer;
@@ -2940,14 +3440,18 @@ void saveRoundTrip(ref Script world) {
         Position there = copy.characterState.position;
         float apart = (here.local * Point!float.origin()).distance(there.local * Point!float.origin());
         world.claim(Topic.saves, "A save keeps where the player stands.", here.node == there.node && apart < SAVE_PLACE_TOLERANCE, Measure.of("came back this far away", apart));
-        uint kept = world.game.footholds.count;
-        uint matched = 0;
-        float farthestApart = 0;
-        while (matched < kept && copy.footholds.places[matched].node == world.game.footholds.places[matched].node) {
-            farthestApart = higherOf(farthestApart, (copy.footholds.places[matched].local * Point!float.origin()).distance(world.game.footholds.places[matched].local * Point!float.origin()));
-            matched += 1;
+        float markApart = float.infinity;
+        if (copy.marks.length == 1 && copy.marks.ptr[0].node == world.game.marks.ptr[0].node) {
+            markApart = (copy.marks.ptr[0].local * Point!float.origin()).distance(world.game.marks.ptr[0].local * Point!float.origin());
         }
-        world.link(Topic.saves, Topic.falls, "A save keeps every place the player would wake on after a fall.", kept > 1 && copy.footholds.count == kept && matched == kept && farthestApart < SAVE_PLACE_TOLERANCE, Measure.of("places saved", kept), Measure.of("places loaded back", copy.footholds.count), Measure.of("farthest any came back from where it was", farthestApart));
+        size_t framesKept = 0;
+        float startApart = float.infinity;
+        if (copy.echoes.length == 1) {
+            framesKept = copy.echoes.ptr[0].frames.length;
+            startApart = apartOn(world, world.game.echoes.ptr[0].start.position, Position(copy.echoes.ptr[0].start.position.node, copy.echoes.ptr[0].start.position.local));
+        }
+        world.link(Topic.saves, Topic.echoes, "A save keeps every echo: where it starts and every frame of its tape.", copy.echoes.length == world.game.echoes.length && framesKept == world.game.echoes.ptr[0].frames.length && startApart < SAVE_PLACE_TOLERANCE, Measure.of("echoes loaded back", copy.echoes.length), Measure.of("frames", framesKept), Measure.of("start came back this far", startApart));
+        world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led));
     }
     Game other = Game.make(Worldgen.makeTerrain(), config.reach);
     SaveData refused;

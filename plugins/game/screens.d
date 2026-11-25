@@ -12,8 +12,8 @@ import plugins.crafting.crafting : HAND, Recipe, Station, Taken, canCraft, insig
 import plugins.crafting.inventory : HOTBAR_SLOTS, PACK_ROWS, Stack;
 import plugins.crafting.items : Item, itemCount;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
-import plugins.game.game : Crafting, Deleting, FEW_CRAFTS, Game, PickKind, RecipePlan, Saving, Screen, UiAction, UiKind, WorldPick, isCatalogued, stationOf, timeOf, toolFor;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, SOLID, STRIP_CELLS, WHITE, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, lineEnd, nextLineStart, stackName, stationName, strainColor;
+import plugins.game.game : Crafting, Deleting, FEW_CRAFTS, Game, PickKind, RecipePlan, Saving, Screen, UiAction, UiKind, WorldPick, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
+import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, SOLID, STRIP_CELLS, WHITE, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, stackName, stationName, strainColor;
 import plugins.game.input : Controls, keyLabel;
 
 enum float LEAST_CELL_LINES = 1.4f;
@@ -32,6 +32,7 @@ enum string SURROUNDINGS_SHEET = "surroundings";
 enum string CATALOG_SHEET = "catalog";
 enum uint SHEETS_AFTER_EXTRA = 2;
 enum uint RUN_COUNT_COLUMNS = 4;
+enum string CANCEL_HINT = "click cancels one, right click three, crouch click every one like it";
 
 alias SheetBuild = void function(ref Hud hud, ref const Game game, Box content);
 alias MachineBuild = void function(ref Hud hud, ref const Game game, Box area);
@@ -336,16 +337,6 @@ void buildCharacter(ref Hud hud, ref const Game game, ref const FrameMeter meter
     }
 }
 
-void wrappedRows(ref Hud hud, ref Panel panel, const(char)[] text, uint color) {
-    size_t room = hud.charactersIn(panel.width);
-    size_t start = 0;
-    while (start < text.length) {
-        size_t end = lineEnd(text, start, room);
-        hud.row(panel, text[start .. end], color);
-        start = nextLineStart(text, end);
-    }
-}
-
 void buildJournal(ref Hud hud, ref const Game game, Box area) {
     char[LINE_CAPACITY] buffer;
     UiAction closing = {kind: UiKind.close};
@@ -356,7 +347,7 @@ void buildJournal(ref Hud hud, ref const Game game, Box area) {
     foreach (index, ref rule; insights()) {
         if (game.noticed.has(cast(uint) index)) {
             hud.row(panel, rule.title, CYAN);
-            wrappedRows(hud, panel, rule.notice, WHITE);
+            hud.row(panel, rule.notice, WHITE);
         } else {
             unknown += 1;
         }
@@ -621,10 +612,6 @@ struct Run {
     }
 }
 
-bool isSameCraft(ref const Crafting a, ref const Crafting b) {
-    return a.kind == b.kind && a.work is b.work && a.index == b.index && a.payload == b.payload && a.held.item == b.held.item;
-}
-
 uint runLength(ref const Game game, uint first) {
     uint end = first + 1;
     while (end < game.crafts.length && isSameCraft(game.crafts.ptr[first], game.crafts.ptr[end])) {
@@ -671,11 +658,11 @@ void queueTooltip(ref Hud hud, ref const Game game, Run run, MaybeIndex!uint act
     char[NAME_CAPACITY] place;
     const(char)[] where = stationName(station, place[]);
     if (run.holds(active)) {
-        tooltip(hud, printed(buffer[], "making %.*s; click to cancel one", cast(int) name.length, name.ptr));
+        tooltip(hud, printed(buffer[], "making %.*s; %s", cast(int) name.length, name.ptr, CANCEL_HINT.ptr));
     } else if (!game.isStationReady(station)) {
-        tooltip(hud, printed(buffer[], "%.*s waits for you at a %.*s; click to cancel one", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr));
+        tooltip(hud, printed(buffer[], "%.*s waits for you at a %.*s; %s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr, CANCEL_HINT.ptr));
     } else {
-        tooltip(hud, printed(buffer[], "%.*s waits for the steps before it; click to cancel one", cast(int) name.length, name.ptr));
+        tooltip(hud, printed(buffer[], "%.*s waits for the steps before it; %s", cast(int) name.length, name.ptr, CANCEL_HINT.ptr));
     }
 }
 

@@ -19,6 +19,12 @@ BOUND(0, 0) uniform Common {
     float cull_sinh_radius;
     float warp_strength;
     float warp_seconds;
+    float sight;
+    float shape_fine;
+    float shape_coarse;
+    float up_x;
+    float up_y;
+    float up_z;
 };
 
 #endif

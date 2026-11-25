@@ -15,7 +15,7 @@ import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, groundAt, openAt, underAt, uniformRock;
-import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, reliefShareAway, undersideOf;
+import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, reliefShareAway;
 import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
@@ -301,7 +301,15 @@ struct ChunkParams {
     }
 
     bool isBelowCrust(uint index) const {
-        return altitudes(index).high < -(thickestCrust(index) + UNDERSIDE_SWING * climate.highest.relief);
+        return altitudes(index).high < -(thickestCrust(index) + UNDERSIDE_SWING * climate.highest.relief) && altitudes(index).low > -bottomAt(ground(index).crust, climate.lowest.relief);
+    }
+
+    bool isBelowBottom(uint index) const {
+        return altitudes(index).high < -bottomAt(ground(index).crust, climate.highest.relief);
+    }
+
+    bool isSolidBand(uint index) const {
+        return isWithinCrust(index) || isBelowBottom(index);
     }
 
     bool isWithinCrust(uint index) const {
@@ -318,9 +326,9 @@ struct ChunkParams {
             case Fill.none:
                 return false;
             case Fill.flat:
-                return highest < 0 && isWithinCrust(index);
+                return highest < 0 && isSolidBand(index);
             case Fill.terrain:
-                return isProvenBelowTerrain(highest) && rivalsOf(index) == 0 && isWithinCrust(index);
+                return isProvenBelowTerrain(highest) && rivalsOf(index) == 0 && isSolidBand(index);
         }
     }
 
@@ -499,7 +507,7 @@ struct TerrainGenerator {
         if (altitudes.low <= params.terrainCeiling(ground) && !params.isBelowCrust(ground)) {
             Maybe!Material rock = params.provenUniformRock(altitudes);
             uint rivals = params.rivalsOf(ground);
-            bool whole = params.isWithinCrust(ground);
+            bool whole = params.isSolidBand(ground);
             if (rock.exists && rivals == 0 && whole) {
                 fillEmpty(rock.value);
             } else if (params.materials == MaterialPass.deferring && !params.hasStructure && params.strokes.length == 0 && rivals == 0 && whole && params.isProvenBelowTerrain(altitudes.high)) {
@@ -576,7 +584,7 @@ struct TerrainGenerator {
         ubyte dimension = params.dimension;
         ValueRange range = params.groundRange(ground);
         Maybe!Material rock = uniformRock(-range.high, -range.low, params.climate.lowest, params.climate.highest);
-        bool buried = range.high < 0 && params.isWithinCrust(ground);
+        bool buried = range.high < 0 && params.isSolidBand(ground);
         if (buried && -range.low < palette.shape.soilDepth) {
             fillEmpty(palette.flatFill);
         } else if (buried && rock.exists) {
@@ -593,7 +601,7 @@ struct TerrainGenerator {
                         float altitude = surfaces[ground].distanceTo(point);
                         float level = params.levelFrom(ground, altitude, point);
                         Climate here = climateOfCell(Vec3!uint(x, y, z));
-                        if (level < 0 && altitude > -undersideOf(params.ground(ground).crust, here)) {
+                        if (level < 0 && !isHollowAt(params.ground(ground).crust, here, altitude)) {
                             setIfEmpty(Vec3!int(x, y, z), underAt(-level, here));
                         }
                     }
@@ -689,7 +697,7 @@ struct TerrainGenerator {
         Climate here = climateOfCell(cell);
         float depth = here.relief - altitude;
         Material material;
-        if (!(altitude > -undersideOf(params.ground(ground).crust, here))) {
+        if (isHollowAt(params.ground(ground).crust, here, altitude)) {
             material = Material.none;
         } else if (depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth) {
             material = groundAt(depth, riserAt(ground, cell, depth), here);

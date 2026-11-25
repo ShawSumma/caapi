@@ -2,6 +2,7 @@ kind planet-void {
     until: number
     world: text
     over: text?
+    region: text?
     look: text?
     fog: number 0.. = 3.5
 }
@@ -25,6 +26,24 @@ kind planet-fixtures {
     watch-fire: one -> material
     trail: one -> material
     cairn: one -> material
+}
+
+kind finds-materials {
+    wall: one -> material
+    floor: one -> material
+    lamp: one -> material
+    sieve: one -> material
+    pamphlet: one -> material
+    lab-wall: one -> material
+    pane: one -> material
+    lab: one -> material
+    catalog: one -> material
+    crystal: one -> material
+    spool: one -> material
+    bunker-odds: number 0..1
+    lab-odds: number 0..1
+    geode-odds: number 0..1
+    ruin-odds: number 0..1
 }
 
 kind grove-materials {

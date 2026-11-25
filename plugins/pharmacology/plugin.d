@@ -11,10 +11,10 @@ import game = plugins.game.plugin;
 import plugins.game.save : sections;
 import plugins.game.screens : Sheet, addMachineScreen, extraSheets;
 import plugins.pharmacology.breeding : buildHabits;
-import plugins.pharmacology.drives : buildDrives;
+import plugins.pharmacology.drives : buildDrives, buildReceptorDrives;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
-import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector;
+import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
 import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, catalogScreen, collectorScreen, guest;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : buildRoutes, buildSyntheses;
@@ -26,6 +26,7 @@ void resolve(const(Content)* content) {
     buildOrganism(*graph);
     buildHabits(*graph);
     buildDrives(*graph);
+    buildReceptorDrives(*graph);
     buildSyntheses(*graph);
     buildRoutes(*graph);
     buildMachines(*graph);
@@ -40,6 +41,7 @@ void plugin(const(Registry)* registry) {
     displays.append(DISPLAY);
     extraSheets.append(Sheet(BODY_SHEET, &buildBody));
     extraSheets.append(Sheet(CHEMISTRY_SHEET, &buildChemistry));
+    extraSheets.append(Sheet(MICROSCOPE_SHEET, &buildMicroscope));
     benchScreen = addMachineScreen(&buildBench);
     collectorScreen = addMachineScreen(&buildCollector);
     catalogScreen = addMachineScreen(&buildCatalog);

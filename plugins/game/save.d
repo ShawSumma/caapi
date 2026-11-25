@@ -5,6 +5,8 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.flags : Readiness;
 import base.units : Length, Time;
+import base.vector3 : Vec3, ZERO_VECTOR;
+import common.character.controller : CharacterState;
 import common.edits : BlockRecord, CellEdit, ChunkEdits;
 import common.graph : Graph, NodeId, ParentList, ROOT_NODE;
 import common.node : ChunkId;
@@ -15,11 +17,13 @@ import plugins.api.api : ENTRY, Material;
 import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, recipes, upgrades;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
-import plugins.game.game : Beacon, CraftKind, Crafting, Game, MOST_FOOTHOLDS;
+import plugins.game.game : Beacon, CraftKind, Crafting, Echo, EchoFrame, Game, MOST_ECHOES, MOST_MARKS;
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 13;
+enum uint SAVE_FORMAT = 16;
+enum uint MOST_TAPE_FRAMES = 1 << 16;
+enum uint MOST_SAVED_TAPES = 1 << 12;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 4;
@@ -48,7 +52,7 @@ struct SavedBeacon {
     Corner corner;
 }
 
-struct SavedFoothold {
+struct SavedPlace {
     uint faces;
     Motion!float local;
 }
@@ -289,8 +293,14 @@ struct SaveData {
     Array!BlockRecord records;
     Array!SavedBeacon beacons;
     Array!Face beaconPaths;
-    Array!SavedFoothold footholds;
-    Array!Face footholdPaths;
+    Array!SavedPlace marks;
+    Array!Face markPaths;
+    uint led;
+    Array!Echo tapes;
+    Array!Echo echoes;
+    Array!SavedPlace echoStarts;
+    Array!Face echoPaths;
+    Array!(Vec3!float) echoUps;
     Array!ubyte extra;
 
     void release() {
@@ -305,8 +315,19 @@ struct SaveData {
         records.release();
         beacons.release();
         beaconPaths.release();
-        footholds.release();
-        footholdPaths.release();
+        marks.release();
+        markPaths.release();
+        foreach (ref tape; tapes.slice()) {
+            tape.frames.release();
+        }
+        tapes.release();
+        foreach (ref echo; echoes.slice()) {
+            echo.frames.release();
+        }
+        echoes.release();
+        echoStarts.release();
+        echoPaths.release();
+        echoUps.release();
     }
 }
 
@@ -447,6 +468,97 @@ void applySections(ref Game game, ref const SaveData data) {
     }
 }
 
+void putPlaces(ref Writer writer, ref const Graph graph, const(Position)[] places) {
+    uint count = cast(uint) places.length;
+    writer.put(count);
+    Array!Face path;
+    foreach (place; places) {
+        pathFromRoot(graph, graph.slotOf(place.node).value, path);
+        SavedPlace saved = SavedPlace(cast(uint) path.length, place.local);
+        writer.put(saved);
+        writer.putAll(path.slice());
+    }
+    path.release();
+}
+
+bool readPlaces(ref Reader reader, uint most, ref Array!SavedPlace places, ref Array!Face paths) {
+    uint count;
+    bool counted = reader.take(count) && count <= most;
+    if (counted) {
+        foreach (_; 0 .. count) {
+            SavedPlace saved;
+            if (!reader.take(saved) || saved.faces > MOST_PATH_FACES) {
+                return false;
+            }
+            places.append(saved);
+            foreach (face; 0 .. saved.faces) {
+                Face along;
+                if (!reader.take(along)) {
+                    return false;
+                }
+                paths.append(along);
+            }
+        }
+    }
+    return counted;
+}
+
+void putTape(ref Writer writer, ref const Echo tape) {
+    writer.put(tape.startCamera);
+    writer.put(tape.body);
+    uint count = cast(uint) tape.frames.length;
+    writer.put(count);
+    writer.putAll(tape.frames.slice());
+}
+
+bool takeTape(ref Reader reader, ref Echo tape) {
+    uint count;
+    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(count) || count > MOST_TAPE_FRAMES) {
+        return false;
+    } else {
+        foreach (_; 0 .. count) {
+            EchoFrame frame;
+            if (!reader.take(frame)) {
+                return false;
+            }
+            tape.frames.append(frame);
+        }
+        return true;
+    }
+}
+
+bool readTapes(ref Reader reader, ref SaveData data) {
+    uint count;
+    if (!reader.take(count) || count > MOST_SAVED_TAPES) {
+        return false;
+    } else {
+        foreach (_; 0 .. count) {
+            data.tapes.append(Echo.init);
+            if (!reader.takeTape(data.tapes.ptr[data.tapes.length - 1])) {
+                return false;
+            }
+        }
+        if (!readPlaces(reader, MOST_ECHOES, data.echoStarts, data.echoPaths)) {
+            return false;
+        }
+        foreach (_; 0 .. data.echoStarts.length) {
+            Vec3!float up;
+            data.echoes.append(Echo.init);
+            if (!reader.take(up) || !reader.takeTape(data.echoes.ptr[data.echoes.length - 1])) {
+                return false;
+            }
+            data.echoUps.append(up);
+        }
+        return true;
+    }
+}
+
+void remapFrames(ref Echo tape, ref const Remap remap) {
+    foreach (ref frame; tape.frames.slice()) {
+        frame.placed = remap.material(frame.placed);
+    }
+}
+
 void writeGame(ref const Game game, ref Writer writer) {
     SaveHeader header = headerFor(game);
     writer.put(header);
@@ -487,16 +599,23 @@ void writeGame(ref const Game game, ref Writer writer) {
         writer.putAll(beaconPath.slice());
     }
     beaconPath.release();
-    uint footholdCount = game.footholds.count;
-    writer.put(footholdCount);
-    Array!Face footholdPath;
-    foreach (place; game.footholds.places[0 .. game.footholds.count]) {
-        pathFromRoot(game.world.graph, game.world.graph.slotOf(place.node).value, footholdPath);
-        SavedFoothold saved = SavedFoothold(cast(uint) footholdPath.length, place.local);
-        writer.put(saved);
-        writer.putAll(footholdPath.slice());
+    writer.putPlaces(game.world.graph, game.marks.slice());
+    writer.put(game.led);
+    uint tapeCount = cast(uint) game.tapes.length;
+    writer.put(tapeCount);
+    foreach (ref tape; game.tapes.slice()) {
+        writer.putTape(tape);
     }
-    footholdPath.release();
+    Array!Position starts;
+    foreach (ref echo; game.echoes.slice()) {
+        starts.append(echo.start.position);
+    }
+    writer.putPlaces(game.world.graph, starts.slice());
+    starts.release();
+    foreach (ref echo; game.echoes.slice()) {
+        writer.put(echo.start.up);
+        writer.putTape(echo);
+    }
     writer.putSections(game);
 }
 
@@ -535,8 +654,10 @@ const(char)* readBody(ref Reader reader, ref SaveData data) {
         return "is cut short in the edits";
     } else if (!readBeacons(reader, data)) {
         return "is cut short in the beacons";
-    } else if (!readFootholds(reader, data)) {
-        return "is cut short in the places to wake";
+    } else if (!readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) || !reader.take(data.led) || data.led > data.marks.length) {
+        return "is cut short in the marks";
+    } else if (!readTapes(reader, data)) {
+        return "is cut short in the echoes";
     } else if (!readSections(reader, data)) {
         return "is cut short in what the mods saved";
     } else {
@@ -603,28 +724,6 @@ bool readBeacons(ref Reader reader, ref SaveData data) {
                     return false;
                 }
                 data.beaconPaths.append(along);
-            }
-        }
-    }
-    return counted;
-}
-
-bool readFootholds(ref Reader reader, ref SaveData data) {
-    uint count;
-    bool counted = reader.take(count) && count <= MOST_FOOTHOLDS;
-    if (counted) {
-        foreach (_; 0 .. count) {
-            SavedFoothold saved;
-            if (!reader.take(saved) || saved.faces > MOST_PATH_FACES) {
-                return false;
-            }
-            data.footholds.append(saved);
-            foreach (face; 0 .. saved.faces) {
-                Face along;
-                if (!reader.take(along)) {
-                    return false;
-                }
-                data.footholdPaths.append(along);
             }
         }
     }
@@ -806,13 +905,30 @@ void applyState(ref Game game, ref const SaveData data) {
         game.world.graph.reference(beaconSlot);
         game.beacons.append(Beacon(ChunkId(game.world.graph.idAt(beaconSlot), saved.corner), saved.cell));
     }
-    size_t start = 0;
-    foreach (saved; data.footholds.slice()) {
-        uint footholdSlot = replayed(game.world.graph, data.footholdPaths.slice()[start .. start + saved.faces]);
-        start += saved.faces;
-        game.world.graph.reference(footholdSlot);
-        game.footholds.places[game.footholds.count] = Position(game.world.graph.idAt(footholdSlot), saved.local);
-        game.footholds.count += 1;
+    size_t along = 0;
+    foreach (saved; data.marks.slice()) {
+        uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
+        along += saved.faces;
+        game.world.graph.reference(markSlot);
+        game.marks.append(Position(game.world.graph.idAt(markSlot), saved.local));
+    }
+    game.led = data.led;
+    foreach (ref saved; data.tapes.slice()) {
+        Echo tape = Echo.from(CharacterState.init, saved.startCamera, saved.body);
+        tape.frames.appendAll(saved.frames.slice());
+        tape.remapFrames(data.remap);
+        game.tapes.append(tape);
+    }
+    size_t walked = 0;
+    foreach (index, saved; data.echoStarts.slice()) {
+        uint echoSlot = replayed(game.world.graph, data.echoPaths.slice()[walked .. walked + saved.faces]);
+        walked += saved.faces;
+        Vec3!float up = data.echoUps.ptr[index];
+        const(Echo)* kept = &data.echoes.ptr[index];
+        Echo echo = Echo.from(CharacterState(Position(game.world.graph.idAt(echoSlot), saved.local), ZERO_VECTOR, up, up, up), kept.startCamera, kept.body);
+        echo.frames.appendAll(kept.frames.slice());
+        echo.remapFrames(data.remap);
+        game.keepEcho(echo);
     }
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));

@@ -2,10 +2,12 @@ module plugins.pharmacology.pocket;
 
 import core.stdc.math : expf;
 import base.hashmap : HashMap;
+import base.maybe : Maybe;
 import base.murmur : Hash128, murmurHash3;
-import base.numbers : clamped;
+import base.numbers : clamped, lowerOf;
 import base.units : Ratio;
 import plugins.pharmacology.molecule : CENTER_CELL, Fragment, GRID_CELLS, GridPoint, Molecule, PROPERTY_COUNT, ROTATION_COUNT, cellOf, fragmentAt, inverted, pointOf, rotated;
+import plugins.pharmacology.tape : Run, isRewritten, productOf, ran;
 
 enum uint TRANSDUCER_COUNT = 2;
 enum uint HALF_CELLS = 13;
@@ -16,6 +18,7 @@ enum float EMPTY_PENALTY = 1;
 enum float BINDING_SCALE = 0.7f;
 enum float REFERENCE_SCORE = 2.5f;
 enum Ratio EFFICACY_LIMIT = Ratio(1);
+enum float CELLS_TO_FIRE = 1.5f;
 
 enum PocketKind : ubyte {
     wall,
@@ -78,6 +81,8 @@ struct Binding {
     Ratio[TRANSDUCER_COUNT] efficacy;
     float score;
     ubyte pose;
+    Ratio turn;
+    Maybe!Molecule product;
 }
 
 uint matchedBits(ubyte wanted, ubyte cares, ubyte properties) {
@@ -117,14 +122,14 @@ float poseScore(ref const Pocket pocket, Molecule pose) {
     return score;
 }
 
-Ratio[TRANSDUCER_COUNT] efficacyOf(ref const Pocket pocket, Molecule pose) {
+Ratio[TRANSDUCER_COUNT] efficacyOf(ref const Pocket pocket, ref const Run run) {
     uint[TRANSDUCER_COUNT] triggers;
     uint[TRANSDUCER_COUNT] touched;
     uint brakes = 0;
     uint braked = 0;
     foreach (cell; 0 .. GRID_CELLS) {
         PocketCell place = pocket.cells[cell];
-        bool filled = pose.fragmentAt(cell).isPresent;
+        bool filled = run.isRewritten(cell);
         if (place.kind == PocketKind.trigger) {
             triggers[place.transducer] += 1;
             if (filled) {
@@ -139,13 +144,13 @@ Ratio[TRANSDUCER_COUNT] efficacyOf(ref const Pocket pocket, Molecule pose) {
     }
     float brake = 0;
     if (brakes > 0) {
-        brake = cast(float) braked / brakes;
+        brake = lowerOf(braked / lowerOf(cast(float) brakes, CELLS_TO_FIRE), 1.0f);
     }
     Ratio[TRANSDUCER_COUNT] efficacy;
     foreach (transducer; 0 .. TRANSDUCER_COUNT) {
         float driven = 0;
         if (triggers[transducer] > 0) {
-            driven = cast(float) touched[transducer] / triggers[transducer];
+            driven = lowerOf(touched[transducer] / lowerOf(cast(float) triggers[transducer], CELLS_TO_FIRE), 1.0f);
         }
         efficacy[transducer] = Ratio(clamped(driven - brake, -EFFICACY_LIMIT.value, EFFICACY_LIMIT.value));
     }
@@ -167,7 +172,8 @@ Binding bindingOf(ref const Pocket pocket, Molecule molecule) {
         }
     }
     Molecule pose = molecule.rotated(best);
-    return Binding(affinityOfScore(bestScore), efficacyOf(pocket, pose), bestScore, cast(ubyte) best);
+    Run run = ran(pocket, pose);
+    return Binding(affinityOfScore(bestScore), efficacyOf(pocket, run), bestScore, cast(ubyte) best, run.turn, run.productOf(pose));
 }
 
 struct BindingKey {

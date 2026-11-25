@@ -4,14 +4,14 @@ import core.stdc.math : asinhf, cosf, fabsf, floorf, sinf, sqrtf;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : ENUM_NAMES;
+import base.names : ENUM_NAMES, textFor;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed, snprintf;
 import base.units : Ratio, Time;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, dot, magnitude;
 import geometry.honeycomb : FACE_COUNT, Face;
-import geometry.lorentz : Motion, Vec4;
+import geometry.lorentz : Motion, Point, Vec4;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.material : ByteColor, families, materialNames;
@@ -20,6 +20,7 @@ import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.lineage : Lineage;
+import common.worldgen.structure : nodeToNode;
 import client.camera : Quaternion;
 import client.drawing : HudVertex, MOST_VERTICES, Marker, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
@@ -59,7 +60,9 @@ enum float NEEDLE_THICKNESS = 1.5f;
 enum float LINK_THICKNESS = 0.7f;
 enum float BLOCK_HALF = 0.02f;
 enum float TRAIL_HALF = 0.005f;
-enum float THREAD_HALF = 0.003f;
+enum float MARK_HALF = 0.03f;
+enum float ROUTE_CORRIDOR = 0.06f;
+enum float ROUTE_DOT = 2;
 enum double STATUS_INTERVAL_SECONDS = 1.0;
 enum size_t STATUS_CAPACITY = 256;
 enum Time NOTE_FADE = Time(1);
@@ -86,6 +89,10 @@ enum uint RED = rgba(240, 110, 90, 255);
 enum uint DIM = rgba(170, 175, 185, 255);
 enum uint THROWN_COLOR = rgba(255, 120, 50, 255);
 enum uint TRAIL_COLOR = rgba(255, 215, 110, 255);
+enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
+enum uint SOUGHT_COLOR = rgba(255, 255, 255, 127);
+enum uint ECHO_COLOR = rgba(190, 150, 255, 255);
+enum float ECHO_HALF = 0.05f;
 
 struct Display {
     Ratio function(ref const Game game) busy;
@@ -281,8 +288,30 @@ const(char)[] describe(ref const Note note, char[] buffer) {
             return note.written();
         case NoteKind.told:
             return printed(buffer, "%.*s", labelLength, note.label.ptr);
-        case NoteKind.woke:
-            return printed(buffer, "you fell past the bottom of the world and woke again, %.0f things lost", cast(double) note.amount);
+        case NoteKind.marked:
+            return printed(buffer, "marked this place, mark %.0f", cast(double) note.amount);
+        case NoteKind.unmarked:
+            return printed(buffer, "took away mark %.0f", cast(double) note.amount);
+        case NoteKind.marksFull:
+            return printed(buffer, "%.0f marks is all you can keep; stand on one and unmark it", cast(double) note.amount);
+        case NoteKind.taping:
+            return printed(buffer, "taping an echo, %.0f seconds at most; press again to let it loop", cast(double) note.amount);
+        case NoteKind.echoed:
+            return printed(buffer, "echo %.0f loops what you did from where you began", cast(double) note.amount);
+        case NoteKind.spooled:
+            return printed(buffer, "taped onto a spool; set it down and the tape plays from there");
+        case NoteKind.echoDropped:
+            return printed(buffer, "the newest echo is gone, %.0f left", cast(double) note.amount);
+        case NoteKind.echoesFull:
+            return printed(buffer, "%.0f echoes is all there can be", cast(double) note.amount);
+        case NoteKind.needsLens:
+            return printed(buffer, "a lens would carry you to what you zoomed in on");
+        case NoteKind.leading:
+            if (note.amount == 0) {
+                return printed(buffer, "the map leads to where you started");
+            } else {
+                return printed(buffer, "the map leads to mark %.0f", cast(double) note.amount);
+            }
     }
 }
 
@@ -307,8 +336,9 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.colorTurn4: ["colors shifted", "colors shifted"],
     Channel.colorTurn5: ["colors shifted", "colors shifted"],
     Channel.afterimage: ["trails", "trails"],
-    Channel.fineDetail: ["sharper", "blurred"],
-    Channel.coarseDetail: ["stark", "washed out"],
+    Channel.fineDetail: ["fine fractals", "flattened"],
+    Channel.coarseDetail: ["swelling", "flattened"],
+    Channel.oreSight: ["seeing ore", "seeing ore"],
 ];
 
 uint effectsOf(ref const Game game, Effect[] effects) {
@@ -720,8 +750,12 @@ struct Hud {
         return cast(uint) higherOf(floorf(free / rowHeight()), 0.0f);
     }
 
+    float panelWidth(float wanted) const {
+        return lowerOf(wanted, columnLimit() - 2 * padding());
+    }
+
     Panel openPanel(Anchor anchor, float wanted, uint rows) {
-        float w = lowerOf(wanted, columnLimit() - 2 * padding());
+        float w = panelWidth(wanted);
         uint shown = lowerOf(rows, rowsFree(anchor));
         float h = shown * rowHeight() + padding();
         ScreenPoint at = place(anchor, w + 2 * padding(), h);
@@ -729,10 +763,27 @@ struct Hud {
         return Panel(at.x + padding(), at.y + padding(), rowHeight(), w, shown);
     }
 
+    uint linesIn(const(char)[] shown, float room) const {
+        size_t characters = charactersIn(room);
+        uint count = 0;
+        size_t start = 0;
+        while (start < shown.length) {
+            start = nextLineStart(shown, lineEnd(shown, start, characters));
+            count += 1;
+        }
+        return count;
+    }
+
     void row(ref Panel panel, const(char)[] shown, uint color) {
-        if (panel.takes(1)) {
-            put(panel, 0, shown, color);
-            panel.advance();
+        size_t characters = charactersIn(panel.width);
+        size_t start = 0;
+        while (start < shown.length) {
+            size_t end = lineEnd(shown, start, characters);
+            if (panel.takes(1)) {
+                put(panel, 0, shown[start .. end], color);
+                panel.advance();
+            }
+            start = nextLineStart(shown, end);
         }
     }
 
@@ -830,8 +881,19 @@ struct Hud {
                 addMarker(game, nearby, point, TRAIL_HALF, TRAIL_COLOR);
             }
         }
-        foreach (ref point; game.thread.beads.slice()) {
-            addMarker(game, nearby, point, THREAD_HALF, GOLD);
+        foreach (ref echo; game.echoes.slice()) {
+            addMarker(game, nearby, echo.state.position, ECHO_HALF, ECHO_COLOR);
+        }
+        float cellHalf = game.blockLength().value / 2;
+        foreach (ref place; game.sought.slice()) {
+            addMarker(game, nearby, place, cellHalf, SOUGHT_COLOR);
+        }
+        foreach (index, ref place; game.marks.slice()) {
+            uint color = GOLD;
+            if (game.led == index + 1) {
+                color = ROUTE_COLOR;
+            }
+            addMarker(game, nearby, place, MARK_HALF, color);
         }
     }
 
@@ -900,7 +962,7 @@ struct Hud {
             const(char)[] preset = presets.ptr[game.preset].name;
             const(char)[] world = worldNameOf(game.world.graph.worldgen);
             const(char)[] line = printed(buffer[], "creative: %.*s, %.*s, %.*s", cast(int) world.length, world.ptr, cast(int) mode.length, mode.ptr, cast(int) preset.length, preset.ptr);
-            Panel panel = openPanel(Anchor.topLeft, textWidth(line), 1);
+            Panel panel = openPanel(Anchor.topLeft, textWidth(line), linesIn(line, panelWidth(textWidth(line))));
             row(panel, line, DIM);
         }
     }
@@ -957,15 +1019,11 @@ struct Hud {
     }
 
     void targetLines(const(char)[] name, const(char)[] hint) {
-        uint rows = 1;
-        if (hint.length > 0) {
-            rows = 2;
-        }
-        Panel panel = openPanel(Anchor.topRight, higherOf(textWidth(name), textWidth(hint)), rows);
+        float wanted = higherOf(textWidth(name), textWidth(hint));
+        float w = panelWidth(wanted);
+        Panel panel = openPanel(Anchor.topRight, wanted, linesIn(name, w) + linesIn(hint, w));
         row(panel, name, WHITE);
-        if (hint.length > 0) {
-            row(panel, hint, DIM);
-        }
+        row(panel, hint, DIM);
     }
 
     void buildCrafting(ref const Game game) {
@@ -1115,6 +1173,19 @@ struct Hud {
         line(center, ahead, scale, faded(WHITE, 0.45f));
         ScreenPoint tip = ScreenPoint(center.x - sinf(off) * radius * 0.92f, center.y - cosf(off) * radius * 0.92f);
         line(center, tip, NEEDLE_THICKNESS * scale, GOLD);
+        Maybe!BeaconSighting route = game.route();
+        if (route.exists) {
+            float toward = game.yawToward(route.value.direction).value;
+            ScreenPoint end = ScreenPoint(center.x - sinf(toward) * radius * BEACON_NEEDLE_SHARE, center.y - cosf(toward) * radius * BEACON_NEEDLE_SHARE);
+            line(center, end, NEEDLE_THICKNESS * scale, ROUTE_COLOR);
+            char[LINE_CAPACITY] buffer;
+            float rise = route.value.direction.dot(game.characterState.up) / route.value.direction.magnitude * route.value.distance.value;
+            const(char)[] label = printed(buffer[], "%.1f away, %.1f %s", cast(double) route.value.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up", "down"));
+            float wide = textWidth(label) + 2 * padding();
+            ScreenPoint at = place(Anchor.bottomRight, wide, atlas.lineHeight);
+            rect(center.x + radius - wide, at.y, wide, atlas.lineHeight, PANEL);
+            text(center.x + radius - wide + padding(), at.y, label, ROUTE_COLOR);
+        }
         Maybe!float nearest;
         foreach (beacon; game.beacons.slice()) {
             BeaconSighting sighting = game.sightingOf(beacon);
@@ -1143,6 +1214,7 @@ struct Hud {
         if (game.world.cameraNearbyIndex().exists) {
             growth.update(game.world);
             drawDiskNodes(game, center, radius);
+            drawRoute(game, center, radius);
         }
         line(center, ScreenPoint(center.x, center.y - 4 * scale), NEEDLE_THICKNESS * scale, GOLD);
         rect(center.x - scale, center.y - scale, 2 * scale, 2 * scale, WHITE);
@@ -1152,7 +1224,7 @@ struct Hud {
         const(LocalWorld)* world = &game.world;
         const(Graph)* graph = &world.graph;
         const(NearbyScratch)* nearby = &world.nearby[world.published];
-        Motion!float level = Quaternion.fromAxisAngle(Vec3!float(1, 0, 0), game.camera.pitch.value).toMotion() * world.cameraInNearbyFrame().inverse();
+        Motion!float level = diskLevel(game);
         const(uint)[] nearest = growth.queue.slice()[0 .. lowerOf(growth.queue.length, MOST_DISK_NODES)];
         disk.resize(nearest.length);
         foreach (index, slot; nearest) {
@@ -1173,6 +1245,33 @@ struct Hud {
                     }
                 }
             }
+        }
+    }
+
+    Motion!float diskLevel(ref const Game game) const {
+        return Quaternion.fromAxisAngle(Vec3!float(1, 0, 0), game.camera.pitch.value).toMotion() * game.world.cameraInNearbyFrame().inverse();
+    }
+
+    void drawRoute(ref const Game game, ScreenPoint center, float radius) {
+        Maybe!Position target = game.ledTo();
+        const(LocalWorld)* world = &game.world;
+        const(NearbyScratch)* nearby = &world.nearby[world.published];
+        MaybeIndex!uint camera = world.cameraNearbyIndex();
+        if (target.exists) {
+            uint cameraSlot = nearby.nodes.ptr[camera.value].slot;
+            uint targetSlot = world.graph.slotOf(target.value.node).value;
+            Vec4!float inFrame = (nearby.nodes.ptr[camera.value].transform * world.graph.ownView.nodeToNode(targetSlot, cameraSlot) * target.value.local * Point!float.origin()).v;
+            ScreenPoint end = diskOf(diskLevel(game) * inFrame);
+            foreach (index; 0 .. disk.length) {
+                DiskPoint node = disk.ptr[index];
+                if (node.share > 0 && apartFromRoute(node.at, end) < ROUTE_CORRIDOR) {
+                    ScreenPoint at = placed(center, radius, node.at);
+                    rect(at.x - ROUTE_DOT * scale, at.y - ROUTE_DOT * scale, 2 * ROUTE_DOT * scale, 2 * ROUTE_DOT * scale, faded(ROUTE_COLOR, node.share));
+                }
+            }
+            ScreenPoint tip = placed(center, radius, end);
+            line(center, tip, NEEDLE_THICKNESS * scale, ROUTE_COLOR);
+            rect(tip.x - 2 * ROUTE_DOT * scale, tip.y - 2 * ROUTE_DOT * scale, 4 * ROUTE_DOT * scale, 4 * ROUTE_DOT * scale, ROUTE_COLOR);
         }
     }
 
@@ -1237,14 +1336,29 @@ ScreenPoint placed(ScreenPoint center, float radius, ScreenPoint at) {
     return ScreenPoint(center.x + at.x * radius, center.y + at.y * radius);
 }
 
+ScreenPoint diskOf(Vec4!float point) {
+    float foot = sqrtf(1 + point.c[1] * point.c[1]);
+    float over = 1 / (foot + point.c[3]);
+    return ScreenPoint(point.c[0] * over, point.c[2] * over);
+}
+
 DiskPoint onDisk(Vec4!float point) {
     float height = asinhf(point.c[1]);
     float share = 1 - height * height / (DISK_BAND * DISK_BAND);
     if (!(point.c[3] < DISK_FARTHEST_W) || !(share > 0)) {
         return DiskPoint(ScreenPoint(0, 0), 0);
     } else {
-        float foot = sqrtf(1 + point.c[1] * point.c[1]);
-        float over = 1 / (foot + point.c[3]);
-        return DiskPoint(ScreenPoint(point.c[0] * over, point.c[2] * over), share);
+        return DiskPoint(diskOf(point), share);
     }
+}
+
+float apartFromRoute(ScreenPoint point, ScreenPoint end) {
+    float length = end.x * end.x + end.y * end.y;
+    float along = 0;
+    if (length > 0) {
+        along = clamped((point.x * end.x + point.y * end.y) / length, 0.0f, 1.0f);
+    }
+    float dx = point.x - along * end.x;
+    float dy = point.y - along * end.y;
+    return sqrtf(dx * dx + dy * dy);
 }

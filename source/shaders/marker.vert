@@ -6,6 +6,11 @@
 #include "warp.h"
 
 const float SRGB_POWER = 2.2;
+const uint SOUGHT_ALPHA = 127u;
+const float HUE_SPREAD = 4.0;
+const float HUE_RATE = 0.3;
+const float FULL_TURN = 6.2831853;
+const vec3 HUE_PHASES = vec3(0.0, 0.33, 0.67);
 
 const vec3 CORNERS[8] = vec3[](
     vec3(-1, -1, -1), vec3(1, -1, -1), vec3(-1, 1, -1), vec3(1, 1, -1),
@@ -22,6 +27,8 @@ const int TRIANGLES[36] = int[](
 );
 
 STAGE_LINK(0) out vec3 shade;
+STAGE_LINK(1) flat out float sought;
+STAGE_LINK(2) out vec3 local;
 
 PUSH_BEGIN
     PUSHED mat4 model;
@@ -41,7 +48,21 @@ PUSH_END
     }
 #endif
 
+vec3 rainbow(float turn) {
+    return 0.5 + 0.5 * cos(FULL_TURN * (turn + HUE_PHASES));
+}
+
 void main() {
+    vec3 corner = CORNERS[TRIANGLES[VERTEX_INDEX]];
+    local = corner;
+    sought = float((marker_color >> 24u) == SOUGHT_ALPHA);
+    vec4 placed = model * vec4(corner * half_side, 1.0);
     shade = pow(written_color(), vec3(SRGB_POWER));
-    place_clip(projection * warped(camera_inverse * model * vec4(CORNERS[TRIANGLES[VERTEX_INDEX]] * half_side, 1.0)));
+    vec4 clip = projection * warped(camera_inverse * placed);
+    if (sought > 0.5) {
+        vec3 center = model[3].xyz / model[3].w;
+        shade = rainbow(dot(center, vec3(HUE_SPREAD)) + warp_seconds * HUE_RATE);
+        clip.z = clip.w;
+    }
+    place_clip(clip);
 }

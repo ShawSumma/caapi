@@ -1,6 +1,6 @@
 module plugins.skies.plugin;
 
-import plugins.api.api : Api, Box, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed, typedTile;
+import plugins.api.api : Api, Box, HorosphereForm, KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed, typedTile;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import blocks = plugins.blocks.blocks;
@@ -91,6 +91,8 @@ struct Tuning {
     double deckShare;
     double stairOdds;
     double lanternOdds;
+    double crust;
+    double abyss;
 }
 
 __gshared Tuning tuning;
@@ -361,8 +363,10 @@ void trellis(const(Api)* api, Site site, ref const Risen risen, ref const Root r
 void world(alias tile, uint tag, string look)(const(Api)* api, Site site, const(void)* data) {
     Turtle at = Turtle(api, site);
     Root root = Root(at.probeHash(SitePart.face));
-    KindId kind = api.horosphere(api, 0, HorosphereForm.bare, tag, &typedTile!(tile, Root), &root, Root.sizeof);
+    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, tag, &typedTile!(tile, Root), &root, Root.sizeof);
     api.rooted(api, kind);
+    api.crust(api, KindTag.init, tuning.crust);
+    api.abyss(api, KindTag.init, tuning.abyss);
     api.look(api, kind, look);
     api.worldLook(api, look);
     api.fog(api, tuning.fog);
@@ -377,10 +381,10 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.add(registry, "terraces", &world!(terraces, TERRACES_TAG, TERRACES_LOOK));
     registry.add(registry, "garden", &world!(garden, GARDEN_TAG, GARDEN_LOOK));
     registry.add(registry, "trellis", &world!(trellis, TRELLIS_TAG, TRELLIS_LOOK));
-    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.bare, TERRACES_TAG, &typedTile!(terraces, Root), &RISING, Root.sizeof, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.solid, TERRACES_TAG, &typedTile!(terraces, Root), &RISING, Root.sizeof, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
     registry.addKind(registry, "zenith-terraces", &risingTerraces);
-    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.bare, GARDEN_TAG, &typedTile!(garden, Root), &RISING, Root.sizeof, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.solid, GARDEN_TAG, &typedTile!(garden, Root), &RISING, Root.sizeof, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
     registry.addKind(registry, "zenith-garden", &risingGarden);
-    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.bare, TRELLIS_TAG, &typedTile!(trellis, Root), &RISING, Root.sizeof, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.solid, TRELLIS_TAG, &typedTile!(trellis, Root), &RISING, Root.sizeof, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
     registry.addKind(registry, "zenith-trellis", &risingTrellis);
 }

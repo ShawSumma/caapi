@@ -10,7 +10,7 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
-import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, Refusing, UNBOUNDED_PAINT, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeCrust, probePort, probeRelief, unitNormal;
+import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, Refusing, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
 import common.view : GraphView;
@@ -680,6 +680,7 @@ struct TileHost {
     PlanOutputs plan;
     SiteMemo crusts;
     SiteMemo reliefs;
+    SiteMemo bottoms;
     GraphView* view;
     const(TileCalls)* calls;
     Api api;
@@ -726,6 +727,7 @@ struct TileHost {
         painter.begin(index, task.pass, task.horosphere, reach);
         crusts.known.clear();
         reliefs.known.clear();
+        bottoms.known.clear();
         random = SplitMix(task.key.node.spice() ^ task.key.feature);
         horosphere = task.horosphere;
         segment = task.segment;
@@ -893,6 +895,15 @@ struct TileHost {
         }
     }
 
+    double probeBottomAt(Site site) {
+        MaybeIndex!uint known = bottoms.find(site, horosphere);
+        if (known.exists) {
+            return bottoms.value(known.value);
+        } else {
+            return bottoms.keep(site, horosphere, (*view).probeBottom(site, horosphere));
+        }
+    }
+
     double probeReliefAt(Site site) {
         MaybeIndex!uint known = reliefs.find(site, horosphere);
         if (known.exists) {
@@ -968,6 +979,7 @@ struct TileHost {
         plan.release();
         crusts.known.release();
         reliefs.known.release();
+        bottoms.known.release();
     }
 }
 
@@ -1038,6 +1050,7 @@ Api tileApi(TileHost* host) {
     api.paintVoid = &apiVoid;
     api.foot = &tileFoot;
     api.tileVertices = &tileTileVertices;
+    api.probeBottom = &apiBottom!tileHost;
     return api;
 }
 

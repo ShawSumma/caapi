@@ -17,9 +17,8 @@ import plugins.api.content : ContentRef, Holder;
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum float MOST_WARP_STRENGTH = 0.15f;
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
-enum float MOST_BAND_GAIN = 4;
-enum uint BAND_COUNT = 4;
-enum uint FINE_BANDS = 2;
+enum float LEAST_SHAPE = -1;
+enum float MOST_SHAPE = 3;
 enum float REVEAL_ON_LEVEL = 0.6f;
 enum float REVEAL_OFF_LEVEL = 0.4f;
 
@@ -40,6 +39,7 @@ enum Channel : ubyte {
     afterimage,
     fineDetail,
     coarseDetail,
+    oreSight,
 }
 
 static assert(Channel.colorTurn5 - Channel.colorTurn0 + 1 == TURN_PLANES);
@@ -88,9 +88,11 @@ struct ViewEffects {
     Ratio warpStrength;
     Time warpSeconds;
     Time afterimageTime;
-    Ratio[BAND_COUNT] bandGains = Ratio(1);
     ColorTurn colorTurn;
     MaterialSet visible;
+    Ratio oreSight;
+    Ratio shapeFine;
+    Ratio shapeCoarse;
 }
 
 struct Reveal {
@@ -234,22 +236,16 @@ ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revea
         Ratio(clamped(perception.level[Channel.warp].value, 0.0f, MOST_WARP_STRENGTH * comfort.value)),
         time,
         MOST_AFTERIMAGE_TIME * (clamped(perception.level[Channel.afterimage].value, 0.0f, 1.0f) * comfort.value),
-        perception.bandGainsOf(),
         perception.colorTurnOf(),
         plainSolid.joined(revealed),
+        Ratio(clamped(perception.level[Channel.oreSight].value, 0.0f, 1.0f)),
+        perception.shapeOf(Channel.fineDetail),
+        perception.shapeOf(Channel.coarseDetail),
     );
 }
 
-Ratio[BAND_COUNT] bandGainsOf(ref const Perception perception) {
-    Ratio[BAND_COUNT] gains;
-    foreach (band; 0 .. BAND_COUNT) {
-        Channel channel = Channel.coarseDetail;
-        if (band < FINE_BANDS) {
-            channel = Channel.fineDetail;
-        }
-        gains[band] = Ratio(lowerOf(perception.scaleOf(channel).value, MOST_BAND_GAIN));
-    }
-    return gains;
+Ratio shapeOf(ref const Perception perception, Channel channel) {
+    return Ratio(clamped(perception.level[channel].value, LEAST_SHAPE, MOST_SHAPE));
 }
 
 ColorTurn colorTurnOf(ref const Perception perception) {

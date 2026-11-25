@@ -155,8 +155,6 @@ struct Session {
         current = WorldPick(storedWorld(), PickKind.world);
         game = Game.make(worldgenOf(current), config.reach);
         game.comfort = config.comfort;
-        game.thread.spacing = config.threadSpacing;
-        game.thread.most = config.threadBeads;
         game.rules = rules;
         game.world.graph.bindView();
         game.world.renderRadius = renderRadius;
