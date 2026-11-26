@@ -243,8 +243,10 @@ void compoundList(ref Hud hud, ref const Game game, ref Panel panel) {
             const(char)[] name = moleculeName(compound.molecule, storage[]);
             hud.put(panel, 0, printed(buffer[], "%-8.*s extract %4.1f  doses %.0f", cast(int) name.length, name.ptr, cast(double) compound.raw, cast(double) compound.doses), CYAN);
             hud.hotspot(line, acting(&chooseCompound, cast(uint) index));
-            if (picked || hud.isUnderCursor(line)) {
+            if (picked) {
                 hud.outline(line, hud.scale, GOLD);
+            } else if (hud.isUnderCursor(line)) {
+                hud.outline(line, hud.scale, WHITE);
             }
             panel.advance();
         }
@@ -654,7 +656,7 @@ void plantRow(ref Hud hud, ref const Game game, Box line, uint slot, float cell)
     }
     hud.hotspot(line, acting(&choose, slot));
     if (hud.isUnderCursor(line)) {
-        hud.outline(line, hud.scale, GOLD);
+        hud.outline(line, hud.scale, WHITE);
     }
 }
 

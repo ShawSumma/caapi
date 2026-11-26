@@ -645,8 +645,8 @@ immutable Manifest MANIFEST = Manifest("vaults", FIRST_VERSION, NEEDS[], null, &
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "vaults", &world);
-    registry.addDebug(registry, "risenvaults", &risenVaults);
+    registry.add(registry, "vaults", "Vaults", &world);
+    registry.addDebug(registry, "risenvaults", "Risen vaults", &risenVaults);
     RisingKind rising = RisingKind(RISING_SHARE, HorosphereForm.solid, VAULT_TAG, &hall, null, 0, LOOK, 0, &portShare, &portAt, TOP + 1, CRYPT_BELOW, &footTile, null, 0);
     registry.addKind(registry, "vaults", &rising);
 }

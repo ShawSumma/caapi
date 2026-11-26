@@ -48,7 +48,7 @@ struct FrameRecord {
         } else {
             fprintf(report, " first frame");
         }
-        fprintf(report, " dt %.2fms step %.2fms render %.2fms (fence %.2f update %.2f present %.2f, gpu %.2f) input %+.0f %+.0f", dtMs, stepMs, render.totalMs, render.fenceMs, render.updateMs, render.presentMs, render.gpuMs, dx, dy);
+        fprintf(report, " dt %.2fms waited for an image %.2fms (fence %.2f) step %.2fms render %.2fms (update %.2f present %.2f, gpu %.2f) input %+.0f %+.0f", dtMs, render.fenceMs + render.acquireMs, render.fenceMs, stepMs, render.totalMs, render.updateMs, render.presentMs, render.gpuMs, dx, dy);
         if (step.exists) {
             fprintf(report, " turned %.5f moved %.5f", step.value.turned, step.value.moved);
         } else {
@@ -159,7 +159,7 @@ struct FrameSummary {
             fprintf(report, "frames: %u, interval avg %.2fms worst %.2fms, %u over %.0fms, %u over %.0fms\n", frames, intervalTotalMs / frames, worstIntervalMs, late[0], LATE_INTERVALS_MS[0], late[1], LATE_INTERVALS_MS[1]);
             fprintf(report, "frames: stepped dt against the wall interval, avg off %.2fms, worst off %.2fms\n", stepErrorTotalMs / frames, worstStepErrorMs);
         }
-        fprintf(report, "frames: avg/worst ms step %.2f/%.2f render %.2f/%.2f (fence %.2f/%.2f update %.2f/%.2f present %.2f/%.2f of which acquire %.2f/%.2f, gpu %.2f/%.2f)\n", step.averageMs(), step.worstMs, render.averageMs(), render.worstMs, fence.averageMs(), fence.worstMs, update.averageMs(), update.worstMs, present.averageMs(), present.worstMs, acquire.averageMs(), acquire.worstMs, gpu.averageMs(), gpu.worstMs);
+        fprintf(report, "frames: avg/worst ms waited for the fence %.2f/%.2f and an image %.2f/%.2f, then step %.2f/%.2f render %.2f/%.2f (update %.2f/%.2f present %.2f/%.2f, gpu %.2f/%.2f)\n", fence.averageMs(), fence.worstMs, acquire.averageMs(), acquire.worstMs, step.averageMs(), step.worstMs, render.averageMs(), render.worstMs, update.averageMs(), update.worstMs, present.averageMs(), present.worstMs, gpu.averageMs(), gpu.worstMs);
         fprintf(report, "frames: turned %.5f radians in all for %.0f mouse counts\n", turnedTotal, countsTotal);
         if (moving > 0) {
             fprintf(report, "frames: camera speed over wall time in %u moving frames, avg %.4f slowest %.4f fastest %.4f units/s\n", moving, speedTotal / moving, slowestSpeed, fastestSpeed);

@@ -26,5 +26,5 @@ immutable Manifest MANIFEST = Manifest("backrooms", FIRST_VERSION, NEEDS[], null
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "backrooms", &world);
+    registry.add(registry, "backrooms", "Backrooms", &world);
 }

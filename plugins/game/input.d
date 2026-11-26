@@ -203,7 +203,7 @@ struct Controls {
                 game.nextPreset();
                 return Request.nothing;
             case Action.mark:
-                game.toggleMark();
+                game.toggle(Screen.map);
                 return Request.nothing;
             case Action.nextMark:
                 game.leadToNextMark();
@@ -214,6 +214,9 @@ struct Controls {
                 } else {
                     game.toggleRecording();
                 }
+                return Request.nothing;
+            case Action.cheats:
+                game.toggle(Screen.cheats);
                 return Request.nothing;
         }
     }

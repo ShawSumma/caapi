@@ -1,9 +1,10 @@
 module app.scripts.views;
 
 import core.stdc.math : ceil;
-import base.maybe : Maybe;
+import core.stdc.string : memcpy;
+import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
-import base.units : Length;
+import base.units : Length, Time;
 import base.vector3 : Vec3;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
@@ -19,7 +20,7 @@ import plugins.api.api : KindTag, Material, Turn, tagNamed;
 import plugins.crafting.crafting : Insight, Upgrade;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Sorting, Stack;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Click, Key, RouteWaypoint, Screen, UiAction, UiKind;
+import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, sheetNamed;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
 import plugins.pharmacology.organism : starterDoses;
@@ -271,8 +272,10 @@ immutable NamedScript[] VIEWS = [
     NamedScript("slope", &slope),
     NamedScript("sheetbody", &sheetBody),
     NamedScript("controls", &screen!(Screen.controls)),
-    NamedScript("menu", &screen!(Screen.menu)),
-    NamedScript("menuscenes", &menuScenes),
+    NamedScript("menu", &menuView),
+    NamedScript("newworld", &newWorldView),
+    NamedScript("cheats", &cheatsView),
+    NamedScript("map", &mapView),
     NamedScript("sheetsurroundings", &sheet!(SURROUNDINGS_SHEET)),
     NamedScript("collector", &collectorView),
     NamedScript("crafting", &craftingView),
@@ -406,13 +409,53 @@ void routeView(ref Script view) {
     view.step();
 }
 
-void menuScenes(ref Script view) {
+void newWorldView(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.rules = Rules.creative;
-    view.open(Screen.menu);
+    view.game.openScreen(Screen.newWorld);
+    UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
+    view.game.apply(creative, Click.primary);
     UiAction pick = {kind: UiKind.pickScene, index: 0};
     view.game.apply(pick, Click.primary);
+}
+
+void mapView(ref Script view) {
+    view.terrain();
+    walk.spawn(view);
+    view.press(3, Key.forward);
+    view.game.toggleMark();
+    view.look(degrees(90), degrees(0));
+    view.press(6, Key.forward);
+    view.game.toggleMark();
+    view.look(degrees(150), degrees(0));
+    view.press(2, Key.forward);
+    view.game.leadToNextMark();
+    view.game.openScreen(Screen.map);
+    view.step();
+}
+
+void cheatsView(ref Script view) {
+    view.game.rules = Rules.creative;
+    view.game.toggleMark();
+    screen!(Screen.cheats)(view);
+}
+
+SaveEntry listedSave(string name, string world, float seconds, Rules rules, SaveState state) {
+    SaveEntry made = SaveEntry(SaveName.of(name));
+    made.world[] = 0;
+    memcpy(made.world.ptr, world.ptr, world.length);
+    made.time = Time(seconds);
+    made.rules = rules;
+    made.state = state;
+    return made;
+}
+
+void menuView(ref Script view) {
+    view.game.worlds.saves.append(listedSave("terrain-1", "terrain", 754, Rules.survival, SaveState.playable));
+    view.game.worlds.saves.append(listedSave("city-1", "city", 5210, Rules.creative, SaveState.playable));
+    view.game.worlds.saves.append(listedSave("terrain-survival.16.4", "terrain", 0, Rules.survival, SaveState.otherVersion));
+    view.game.worlds.current = MaybeIndex!uint.of(0);
+    screen!(Screen.menu)(view);
 }
 
 void noclip(ref Script view, float distance, Key key) {

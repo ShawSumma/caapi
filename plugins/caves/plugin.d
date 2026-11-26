@@ -111,14 +111,14 @@ immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, ON_BASE[], null, &re
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "caves", &world);
-    registry.addDebug(registry, "underground", &underground);
-    registry.addDebug(registry, "inlay", &inlay);
-    registry.addDebug(registry, "wellstair", &wellStair);
-    registry.addDebug(registry, "everyport", &everyPort);
-    registry.addDebug(registry, "rolledport", &rolledPort);
-    registry.addDebug(registry, "facedport", &facedPort);
-    registry.addDebug(registry, "overreach", &overreach);
-    registry.addDebug(registry, "twoedges", &twoEdges);
-    registry.addDebug(registry, "vertexmarks", &vertexMarks);
+    registry.add(registry, "caves", "Caves", &world);
+    registry.addDebug(registry, "underground", "Caves under a plain", &underground);
+    registry.addDebug(registry, "inlay", "Stair inlaid in rock", &inlay);
+    registry.addDebug(registry, "wellstair", "Well stair", &wellStair);
+    registry.addDebug(registry, "everyport", "A well at every vertex", &everyPort);
+    registry.addDebug(registry, "rolledport", "Wells by chance", &rolledPort);
+    registry.addDebug(registry, "facedport", "Wells by face", &facedPort);
+    registry.addDebug(registry, "overreach", "Masts past their reach", &overreach);
+    registry.addDebug(registry, "twoedges", "Two edge tiles", &twoEdges);
+    registry.addDebug(registry, "vertexmarks", "Vertex marks", &vertexMarks);
 }

@@ -1,19 +1,25 @@
 module plugins.game.screens;
 
-import core.stdc.math : ceilf, floorf;
+import core.stdc.math : ceilf, fabsf, floorf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
+import base.units : Length, Time;
+import client.drawing : ScreenPoint;
+import client.plugins : sceneCount, sceneTitleAt, worldCount, worldTitleAt;
+import common.character.controller : MovementMode;
+import common.perception : presets;
+import common.position : Position;
 import common.worldgen.climate : Climate;
 import common.worldgen.structure : edgeCells, edgeLength;
-import client.plugins : sceneCount, sceneNameAt, worldCount, worldNameAt;
-import plugins.crafting.crafting : HAND, Recipe, Station, Taken, canCraft, insights, recipes;
-import plugins.crafting.inventory : HOTBAR_SLOTS, PACK_ROWS, Stack;
+import plugins.crafting.crafting : HAND, Insight, Recipe, Station, Taken, canCraft, insights, recipes, upgrades;
+import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, PACK_ROWS, Stack;
 import plugins.crafting.items : Item, itemCount;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
-import plugins.game.game : Crafting, Deleting, FEW_CRAFTS, Game, PickKind, RecipePlan, Saving, Screen, UiAction, UiKind, WorldPick, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, SOLID, STRIP_CELLS, WHITE, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, stackName, stationName, strainColor;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, FEW_CRAFTS, Game, MARK_REACH, MOST_MARKS, Note, NoteKind, PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, extensions, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
+import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, riseOf, shownName, stackName, stationName, strainColor;
 import plugins.game.input : Controls, keyLabel;
 
 enum float LEAST_CELL_LINES = 1.4f;
@@ -26,7 +32,13 @@ enum float WARM = 0.3f;
 enum float WET = 0.3f;
 enum uint MENU_FIXED_ROWS = 3;
 enum uint WORLDS_FIRST_ROW = 1;
-enum char SCENE_MARK = '~';
+enum uint NEW_WORLD_FIRST_ROW = 2;
+enum float SECONDS_PER_MINUTE = 60;
+enum float SECONDS_PER_HOUR = 3600;
+enum uint CHEAT_LABEL_COLUMNS = 7;
+enum uint LEAD_COLUMNS = 10;
+enum uint REMOVE_COLUMNS = 8;
+enum Time FINISHING_TIME = Time(1e6f);
 enum string INVENTORY_SHEET = "inventory";
 enum string SURROUNDINGS_SHEET = "surroundings";
 enum string CATALOG_SHEET = "catalog";
@@ -36,14 +48,218 @@ enum string CANCEL_HINT = "click cancels one, right click three, crouch click ev
 
 alias SheetBuild = void function(ref Hud hud, ref const Game game, Box content);
 alias MachineBuild = void function(ref Hud hud, ref const Game game, Box area);
+alias NameAt = const(char)[] function(uint index, char[] buffer);
 
 struct Sheet {
     string name;
     SheetBuild build;
 }
 
+struct Cheat {
+    string label;
+    void function(ref Game game) act;
+}
+
 __gshared Array!Sheet extraSheets;
 __gshared Array!MachineBuild machineScreens;
+__gshared Array!Cheat cheats;
+
+immutable Cheat[5] BUILT_IN_CHEATS = [
+    Cheat("fill the inventory", &fillInventory),
+    Cheat("empty the inventory", &emptyInventory),
+    Cheat("finish the crafting queue", &finishCrafting),
+    Cheat("notice everything", &noticeEverything),
+    Cheat("own every upgrade", &ownEverything),
+];
+
+void fillInventory(ref Game game) {
+    game.inventory = creativeInventory();
+}
+
+void emptyInventory(ref Game game) {
+    game.inventory = Inventory.init;
+}
+
+void finishCrafting(ref Game game) {
+    game.advanceCrafting(FINISHING_TIME);
+}
+
+void noticeEverything(ref Game game) {
+    foreach (index; 0 .. insights().length) {
+        game.learn(Insight(cast(ubyte) index));
+    }
+}
+
+void ownEverything(ref Game game) {
+    foreach (index; 0 .. upgrades().length) {
+        game.owned.set(cast(uint) index);
+    }
+    foreach (ref extension; extensions.slice()) {
+        extension.upgraded(game);
+    }
+}
+
+const(Cheat)* cheatAt(uint index) {
+    if (index < BUILT_IN_CHEATS.length) {
+        return &BUILT_IN_CHEATS[index];
+    } else {
+        return &cheats.ptr[index - BUILT_IN_CHEATS.length];
+    }
+}
+
+const(char)[] cheatName(uint index, char[] buffer) {
+    return cheatAt(index).label;
+}
+
+const(char)[] modeName(uint index, char[] buffer) {
+    return ENUM_NAMES!MovementMode[index];
+}
+
+const(char)[] presetName(uint index, char[] buffer) {
+    return displayName(presets.ptr[index].name, buffer);
+}
+
+const(char)[] placeName(uint index, char[] buffer) {
+    if (index == 0) {
+        return "home";
+    } else {
+        return printed(buffer, "mark %u", index);
+    }
+}
+
+void runCheat(ref Game game, uint index) {
+    cheatAt(index).act(game);
+}
+
+void chooseMode(ref Game game, uint index) {
+    game.mode = cast(MovementMode) index;
+}
+
+void choosePreset(ref Game game, uint index) {
+    game.perceive(index);
+}
+
+void goToPlace(ref Game game, uint index) {
+    Maybe!Position target = game.placeOf(index);
+    if (target.exists) {
+        game.placeAt(target.value, Length(0));
+    }
+}
+
+void leadTo(ref Game game, uint index) {
+    game.led = index;
+    Note made = {kind: NoteKind.leading, amount: index};
+    game.post(made);
+}
+
+void removePlace(ref Game game, uint index) {
+    game.removeMark(index - 1);
+}
+
+void markHere(ref Game game, uint index) {
+    game.toggleMark();
+}
+
+void placeRow(ref Hud hud, ref const Game game, ref Panel panel, uint index, Position target) {
+    char[LINE_CAPACITY] buffer;
+    char[LINE_CAPACITY] named;
+    float pad = hud.padding();
+    BeaconSighting seen = game.sightingOfPlace(target);
+    float rise = riseOf(game, seen);
+    const(char)[] name = placeName(index, named[]);
+    const(char)[] label = printed(buffer[], "%.*s  %.1f away, %.1f %s", cast(int) name.length, name.ptr, cast(double) seen.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up".ptr, "down".ptr));
+    uint color = WHITE;
+    if (game.led == index) {
+        color = ROUTE_COLOR;
+    }
+    float leadWidth = hud.columns(LEAD_COLUMNS);
+    float removeWidth = hud.columns(REMOVE_COLUMNS);
+    hud.clippedText(panel.x, panel.y, panel.width - leadWidth - removeWidth - 2 * pad, label, color);
+    Box lead = Box(panel.x + panel.width - leadWidth - removeWidth - pad, panel.y, leadWidth, panel.row - hud.scale);
+    if (game.led == index) {
+        hud.button(lead, "led here", Maybe!UiAction.init);
+    } else {
+        hud.button(lead, "lead here", Maybe!UiAction.of(actOn(&leadTo, index)));
+    }
+    if (index > 0) {
+        hud.button(Box(panel.x + panel.width - removeWidth, panel.y, removeWidth, panel.row - hud.scale), "remove", Maybe!UiAction.of(actOn(&removePlace, index)));
+    }
+    panel.advance();
+}
+
+void buildMap(ref Hud hud, ref const Game game, Box area) {
+    char[LINE_CAPACITY] buffer;
+    float pad = hud.padding();
+    UiAction closing = {kind: UiKind.close};
+    Box content = titled(hud, area, "map and marks", "close", closing);
+    float side = lowerOf(content.h, content.w / 2);
+    float radius = side / 2;
+    hud.drawDisk(game, ScreenPoint(content.x + radius, content.y + radius), radius);
+    Box list = Box(content.x + side + pad, content.y, content.w - side - pad, content.h);
+    Panel panel = hud.scrollPanel(list, Column.first);
+    MaybeIndex!uint near = game.markWithin(MARK_REACH);
+    if (near.exists) {
+        buttonRow(hud, panel, printed(buffer[], "unmark mark %u, where you stand", near.value + 1), Maybe!UiAction.of(actOn(&markHere, 0)));
+    } else if (game.marks.length < MOST_MARKS) {
+        buttonRow(hud, panel, "mark this place", Maybe!UiAction.of(actOn(&markHere, 0)));
+    } else {
+        buttonRow(hud, panel, printed(buffer[], "%u marks is all you can keep", MOST_MARKS), Maybe!UiAction.init);
+    }
+    heading(hud, panel, "places; the green one is where the route leads");
+    foreach (index; 0 .. cast(uint) game.marks.length + 1) {
+        Maybe!Position target = game.placeOf(index);
+        if (target.exists && panel.takes(1)) {
+            placeRow(hud, game, panel, index, target.value);
+        }
+    }
+    hud.closeScroll(panel, list, Column.first);
+}
+
+UiAction actOn(Act act, uint index) {
+    UiAction made = {kind: UiKind.act, index: index, act: act};
+    return made;
+}
+
+void choiceRows(ref Hud hud, ref Panel panel, const(char)[] label, uint count, NameAt nameAt, MaybeIndex!uint chosen, Act act) {
+    char[LINE_CAPACITY] buffer;
+    float pad = hud.padding();
+    float labelWidth = hud.columns(CHEAT_LABEL_COLUMNS);
+    size_t longest = 0;
+    foreach (index; 0 .. count) {
+        longest = higherOf(longest, nameAt(index, buffer[]).length);
+    }
+    float room = panel.width - labelWidth;
+    uint across = higherOf(cast(uint) floorf((room + pad) / (hud.columns(cast(uint) longest + 2) + pad)), 1u);
+    float width = (room - (across - 1) * pad) / across;
+    uint first = 0;
+    while (first < count) {
+        if (panel.takes(1)) {
+            if (first == 0) {
+                hud.put(panel, 0, label, GOLD);
+            }
+            foreach (index; first .. lowerOf(first + across, count)) {
+                Box cell = Box(panel.x + labelWidth + (index - first) * (width + pad), panel.y, width, panel.row - hud.scale);
+                hud.button(cell, nameAt(index, buffer[]), Maybe!UiAction.of(actOn(act, index)));
+                if (chosen == MaybeIndex!uint.of(index)) {
+                    hud.outline(cell, 2 * hud.scale, GOLD);
+                }
+            }
+            panel.advance();
+        }
+        first += across;
+    }
+}
+
+void buildCheats(ref Hud hud, ref const Game game, Box area) {
+    UiAction closing = {kind: UiKind.close};
+    Box content = titled(hud, area, "cheats", "close", closing);
+    Panel panel = hud.scrollPanel(content, Column.first);
+    choiceRows(hud, panel, "move", MovementMode.max + 1, &modeName, MaybeIndex!uint.of(game.mode), &chooseMode);
+    choiceRows(hud, panel, "see", cast(uint) presets.length, &presetName, MaybeIndex!uint.of(game.preset), &choosePreset);
+    choiceRows(hud, panel, "go to", cast(uint) game.marks.length + 1, &placeName, MaybeIndex!uint.init, &goToPlace);
+    choiceRows(hud, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + cheats.length), &cheatName, MaybeIndex!uint.init, &runCheat);
+    hud.closeScroll(panel, content, Column.first);
+}
 
 uint addMachineScreen(MachineBuild build) {
     machineScreens.append(build);
@@ -82,12 +298,12 @@ uint sheetNamed(const(char)[] name) {
     return sheet;
 }
 
-void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, ref const FrameMeter meter, Box area) {
+void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
     final switch (game.screen) {
         case Screen.none:
             break;
         case Screen.character:
-            buildCharacter(hud, game, meter, area);
+            buildCharacter(hud, game, area);
             break;
         case Screen.journal:
             buildJournal(hud, game, area);
@@ -97,6 +313,15 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             break;
         case Screen.controls:
             buildControls(hud, game, controls, area);
+            break;
+        case Screen.newWorld:
+            buildNewWorld(hud, game, area);
+            break;
+        case Screen.cheats:
+            buildCheats(hud, game, area);
+            break;
+        case Screen.map:
+            buildMap(hud, game, area);
             break;
         case Screen.machine:
             machineScreens.ptr[game.machineScreen](hud, game, area);
@@ -209,12 +434,56 @@ uint listedScenes(Rules rules) {
     }
 }
 
-const(char)[] pickName(WorldPick pick) {
+const(char)[] pickTitle(WorldPick pick) {
     final switch (pick.kind) {
         case PickKind.world:
-            return worldNameAt(pick.index);
+            return worldTitleAt(pick.index);
         case PickKind.scene:
-            return sceneNameAt(pick.index);
+            return sceneTitleAt(pick.index);
+    }
+}
+
+const(char)[] durationText(Time played, char[] buffer) {
+    float seconds = played.value;
+    if (seconds < SECONDS_PER_MINUTE) {
+        return printed(buffer, "%.0fs", cast(double) seconds);
+    } else if (seconds < SECONDS_PER_HOUR) {
+        return printed(buffer, "%.0f min", cast(double)(seconds / SECONDS_PER_MINUTE));
+    } else {
+        return printed(buffer, "%.1f h", cast(double)(seconds / SECONDS_PER_HOUR));
+    }
+}
+
+const(char)[] saveLabel(ref const Game game, uint index, char[] buffer) {
+    const(SaveEntry)* entry = &game.worlds.saves.ptr[index];
+    char[NAME_CAPACITY] named;
+    const(char)[] name = shownName(entry.name.slice(), named[]);
+    final switch (entry.state) {
+        case SaveState.otherVersion:
+            return printed(buffer, "%.*s  from another version", cast(int) name.length, name.ptr);
+        case SaveState.playable:
+            char[NAME_CAPACITY] played;
+            const(char)[] duration = durationText(entry.time, played[]);
+            string mode = ENUM_NAMES!Rules[entry.rules];
+            string here = "";
+            if (game.worlds.current == MaybeIndex!uint.of(index)) {
+                here = " (you are here)";
+            }
+            return printed(buffer, "%.*s  %.*s, %.*s%.*s", cast(int) name.length, name.ptr, cast(int) mode.length, mode.ptr, cast(int) duration.length, duration.ptr, cast(int) here.length, here.ptr);
+    }
+}
+
+void savingLine(ref Hud hud, ref const Game game, Box content) {
+    final switch (game.worlds.saving) {
+        case Saving.enabled:
+            hud.clippedText(content.x, content.y, content.w, "your worlds, the newest first", DIM);
+            break;
+        case Saving.refused:
+            hud.clippedText(content.x, content.y, content.w, "this world's save is from another version or mode: nothing is saved until you delete it", RED);
+            break;
+        case Saving.scene:
+            hud.clippedText(content.x, content.y, content.w, "you are in a scene: one structure alone, and nothing is saved", DIM);
+            break;
     }
 }
 
@@ -229,88 +498,170 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
     UiAction controls = {kind: UiKind.open, index: Screen.controls};
     float beside = titleButton(hud, "resume", content.w + 2 * pad);
     float wide = titleButton(hud, "controls", content.w + 2 * pad);
-    hud.button(Box(content.x + content.w - beside - pad - wide, content.y - row - 2 * pad, wide, row), "controls", Maybe!UiAction.of(controls));
-    final switch (game.worlds.saving) {
-        case Saving.enabled:
-            if (listedScenes(game.rules) > 0) {
-                hud.clippedText(content.x, content.y + (WORLDS_FIRST_ROW - 1) * row, content.w, "worlds: * has a save, ~ is a scene, the one you are in is outlined", DIM);
-            } else {
-                hud.clippedText(content.x, content.y + (WORLDS_FIRST_ROW - 1) * row, content.w, "worlds: * has a save, the one you are in is outlined", DIM);
-            }
-            break;
-        case Saving.refused:
-            hud.clippedText(content.x, content.y + (WORLDS_FIRST_ROW - 1) * row, content.w, "this world's save is from another version: nothing is saved until you delete it", RED);
-            break;
-        case Saving.scene:
-            hud.clippedText(content.x, content.y + (WORLDS_FIRST_ROW - 1) * row, content.w, "you are in a scene (~): one structure alone, and nothing is saved", DIM);
-            break;
+    float controlsLeft = content.x + content.w - beside - pad - wide;
+    hud.button(Box(controlsLeft, content.y - row - 2 * pad, wide, row), "controls", Maybe!UiAction.of(controls));
+    if (game.rules == Rules.creative) {
+        UiAction cheating = {kind: UiKind.open, index: Screen.cheats};
+        float cheatsWide = titleButton(hud, "cheats", content.w + 2 * pad);
+        hud.button(Box(controlsLeft - pad - cheatsWide, content.y - row - 2 * pad, cheatsWide, row), "cheats", Maybe!UiAction.of(cheating));
     }
-    uint worlds = worldCount();
-    uint count = worlds + listedScenes(game.rules);
+    savingLine(hud, game, content);
+    uint count = cast(uint) game.worlds.saves.length;
+    if (count == 0) {
+        hud.clippedText(content.x, content.y + WORLDS_FIRST_ROW * row, content.w, "no saved worlds yet; start a new one", WHITE);
+    }
     uint rows = cast(uint) higherOf(floorf(content.h / row), MENU_FIXED_ROWS + 1.0f) - MENU_FIXED_ROWS;
     uint columnCount = higherOf(cast(uint) ceilf(cast(float) count / rows), 1u);
     float columnWidth = (content.w - (columnCount - 1) * pad) / columnCount;
     foreach (index; 0 .. count) {
-        WorldPick listed = WorldPick(index, PickKind.world);
-        UiAction pick = {kind: UiKind.pickWorld, index: index};
-        char mark = ' ';
-        if (index >= worlds) {
-            listed = WorldPick(index - worlds, PickKind.scene);
-            pick = UiAction(index - worlds, UiKind.pickScene);
-            mark = SCENE_MARK;
-        } else if (game.worlds.saved.has(index)) {
-            mark = '*';
-        }
-        const(char)[] name = pickName(listed);
         Box cell = Box(content.x + (index / rows) * (columnWidth + pad), content.y + (WORLDS_FIRST_ROW + index % rows) * row, columnWidth, row - hud.scale);
-        hud.button(cell, printed(buffer[], "%c %.*s", mark, cast(int) name.length, name.ptr), Maybe!UiAction.of(pick));
-        if (game.worlds.picked == Maybe!WorldPick.of(listed)) {
+        UiAction pick = {kind: UiKind.pickSave, index: index};
+        hud.button(cell, saveLabel(game, index, buffer[]), Maybe!UiAction.of(pick));
+        if (game.worlds.pickedSave == MaybeIndex!uint.of(index)) {
             hud.outline(cell, 2 * hud.scale, GOLD);
-        } else if (listed == game.worlds.current) {
-            hud.outline(cell, hud.scale, CYAN);
         }
     }
     Maybe!UiAction play;
     Maybe!UiAction remove;
-    const(char)[] playLabel = "pick a world to play";
+    const(char)[] playLabel = "pick a world to continue";
     const(char)[] deleteLabel = "pick a world to delete";
-    if (game.worlds.picked.exists && game.worlds.picked.value.kind == PickKind.scene) {
-        WorldPick picked = game.worlds.picked.value;
-        const(char)[] name = pickName(picked);
-        playLabel = printed(playBuffer[], "you are in the scene %.*s", cast(int) name.length, name.ptr);
-        deleteLabel = "a scene is never saved";
-        if (picked != game.worlds.current) {
-            UiAction made = {kind: UiKind.playScene, index: picked.index};
+    if (game.worlds.pickedSave.exists) {
+        uint picked = game.worlds.pickedSave.value;
+        const(SaveEntry)* entry = &game.worlds.saves.ptr[picked];
+        char[NAME_CAPACITY] named;
+        const(char)[] name = shownName(entry.name.slice(), named[]);
+        if (entry.state == SaveState.otherVersion) {
+            playLabel = printed(playBuffer[], "%.*s is from another version", cast(int) name.length, name.ptr);
+        } else if (game.worlds.current == game.worlds.pickedSave) {
+            playLabel = printed(playBuffer[], "you are in %.*s", cast(int) name.length, name.ptr);
+        } else {
+            UiAction made = {kind: UiKind.continueSave, index: picked};
             play = Maybe!UiAction.of(made);
-            playLabel = printed(playBuffer[], "look at %.*s alone", cast(int) name.length, name.ptr);
+            playLabel = printed(playBuffer[], "continue %.*s", cast(int) name.length, name.ptr);
         }
-    } else if (game.worlds.picked.exists) {
-        uint picked = game.worlds.picked.value.index;
-        const(char)[] name = worldNameAt(picked);
-        playLabel = printed(playBuffer[], "you are in %.*s", cast(int) name.length, name.ptr);
-        deleteLabel = printed(deleteBuffer[], "%.*s has no save", cast(int) name.length, name.ptr);
-        if (game.worlds.picked.value != game.worlds.current) {
-            UiAction made = {kind: UiKind.playWorld, index: picked};
-            play = Maybe!UiAction.of(made);
-            playLabel = printed(playBuffer[], "play %.*s", cast(int) name.length, name.ptr);
-        }
-        if (game.worlds.saved.has(picked) && game.worlds.deleting == Deleting.asked) {
-            UiAction made = {kind: UiKind.deleteWorld, index: picked};
+        if (game.worlds.deleting == Deleting.asked) {
+            UiAction made = {kind: UiKind.deleteSave, index: picked};
             remove = Maybe!UiAction.of(made);
             deleteLabel = printed(deleteBuffer[], "click again: %.*s is lost for good", cast(int) name.length, name.ptr);
-        } else if (game.worlds.saved.has(picked)) {
+        } else {
             UiAction made = {kind: UiKind.askDelete, index: picked};
             remove = Maybe!UiAction.of(made);
-            deleteLabel = printed(deleteBuffer[], "delete %.*s and start it over", cast(int) name.length, name.ptr);
+            deleteLabel = printed(deleteBuffer[], "delete %.*s", cast(int) name.length, name.ptr);
         }
     }
-    float half = (content.w - pad) / 2;
+    float third = (content.w - 2 * pad) / 3;
     float bottom = content.y + content.h - row;
-    hud.button(Box(content.x, bottom, half, row - hud.scale), playLabel, play);
-    hud.button(Box(content.x + half + pad, bottom, half, row - hud.scale), deleteLabel, remove);
+    UiAction fresh = {kind: UiKind.open, index: Screen.newWorld};
+    hud.button(Box(content.x, bottom, third, row - hud.scale), playLabel, play);
+    hud.button(Box(content.x + third + pad, bottom, third, row - hud.scale), deleteLabel, remove);
+    hud.button(Box(content.x + 2 * (third + pad), bottom, third, row - hud.scale), "new world", Maybe!UiAction.of(fresh));
 }
 
-void buildCharacter(ref Hud hud, ref const Game game, ref const FrameMeter meter, Box area) {
+string rulesHint(Rules rules) {
+    final switch (rules) {
+        case Rules.survival:
+            return "survival: gather, craft and build";
+        case Rules.creative:
+            return "creative: every block, flying, and scenes to look at";
+    }
+}
+
+uint pickCount(PickKind kind) {
+    final switch (kind) {
+        case PickKind.world:
+            return worldCount();
+        case PickKind.scene:
+            return sceneCount();
+    }
+}
+
+UiKind pickingOf(PickKind kind) {
+    final switch (kind) {
+        case PickKind.world:
+            return UiKind.pickWorld;
+        case PickKind.scene:
+            return UiKind.pickScene;
+    }
+}
+
+void pickGrid(ref Hud hud, ref const Game game, Box box, Column column, PickKind kind) {
+    float pad = hud.padding();
+    uint count = pickCount(kind);
+    size_t longest = 0;
+    foreach (index; 0 .. count) {
+        longest = higherOf(longest, pickTitle(WorldPick(index, kind)).length);
+    }
+    Panel panel = hud.scrollPanel(box, column);
+    float wanted = hud.columns(cast(uint) longest + 2);
+    uint across = higherOf(cast(uint) floorf((panel.width + pad) / (wanted + pad)), 1u);
+    float width = (panel.width - (across - 1) * pad) / across;
+    uint first = 0;
+    while (first < count) {
+        if (panel.takes(1)) {
+            foreach (index; first .. lowerOf(first + across, count)) {
+                WorldPick listed = WorldPick(index, kind);
+                Box cell = Box(panel.x + (index - first) * (width + pad), panel.y, width, panel.row - hud.scale);
+                UiAction pick = {kind: pickingOf(kind), index: index};
+                hud.button(cell, pickTitle(listed), Maybe!UiAction.of(pick));
+                if (game.worlds.picked == Maybe!WorldPick.of(listed)) {
+                    hud.outline(cell, 2 * hud.scale, GOLD);
+                }
+            }
+            panel.advance();
+        }
+        first += across;
+    }
+    hud.closeScroll(panel, box, column);
+}
+
+void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
+    char[LINE_CAPACITY] buffer;
+    float pad = hud.padding();
+    float row = hud.rowHeight();
+    UiAction back = {kind: UiKind.open, index: Screen.menu};
+    Box content = titled(hud, area, "new world", "back", back);
+    float half = (content.w - pad) / 2;
+    foreach (index, name; ENUM_NAMES!Rules) {
+        Box mode = Box(content.x + index * (half + pad), content.y, half, row - hud.scale);
+        UiAction choose = {kind: UiKind.pickRules, index: cast(uint) index};
+        hud.button(mode, name, Maybe!UiAction.of(choose));
+        if (game.worlds.newRules == index) {
+            hud.outline(mode, 2 * hud.scale, GOLD);
+        }
+    }
+    hud.clippedText(content.x, content.y + row, content.w, rulesHint(game.worlds.newRules), DIM);
+    float top = content.y + NEW_WORLD_FIRST_ROW * row;
+    Box lists = Box(content.x, top + row, content.w, content.y + content.h - row - pad - (top + row));
+    if (listedScenes(game.worlds.newRules) > 0) {
+        float third = (lists.w - pad) / 3;
+        hud.clippedText(lists.x, top, third, "worlds", GOLD);
+        hud.clippedText(lists.x + third + pad, top, lists.w - third - pad, "scenes: one structure alone, never saved", GOLD);
+        pickGrid(hud, game, Box(lists.x, lists.y, third, lists.h), Column.first, PickKind.world);
+        pickGrid(hud, game, Box(lists.x + third + pad, lists.y, lists.w - third - pad, lists.h), Column.second, PickKind.scene);
+    } else {
+        hud.clippedText(lists.x, top, lists.w, "worlds", GOLD);
+        pickGrid(hud, game, lists, Column.first, PickKind.world);
+    }
+    Maybe!UiAction start;
+    const(char)[] startLabel = "pick a world to start";
+    if (game.worlds.picked.exists) {
+        const(char)[] name = pickTitle(game.worlds.picked.value);
+        string mode = ENUM_NAMES!Rules[game.worlds.newRules];
+        UiAction made = {kind: UiKind.startWorld};
+        start = Maybe!UiAction.of(made);
+        final switch (game.worlds.picked.value.kind) {
+            case PickKind.world:
+                startLabel = printed(buffer[], "start a new %.*s in %.*s", cast(int) name.length, name.ptr, cast(int) mode.length, mode.ptr);
+                break;
+            case PickKind.scene:
+                startLabel = printed(buffer[], "look at the scene %.*s alone", cast(int) name.length, name.ptr);
+                break;
+        }
+    }
+    hud.button(Box(content.x, content.y + content.h - row, content.w, row - hud.scale), startLabel, start);
+}
+
+void buildCharacter(ref Hud hud, ref const Game game, Box area) {
     float pad = hud.padding();
     float row = hud.rowHeight();
     Box box = window(hud, area);
@@ -331,7 +682,7 @@ void buildCharacter(ref Hud hud, ref const Game game, ref const FrameMeter meter
     } else if (game.sheet <= extra) {
         extraSheets.ptr[game.sheet - 1].build(hud, game, content);
     } else if (game.sheet == extra + 1) {
-        buildSurroundings(hud, game, meter, content);
+        buildSurroundings(hud, game, content);
     } else {
         buildCatalog(hud, game, content);
     }
@@ -403,7 +754,7 @@ void buildCatalog(ref Hud hud, ref const Game game, Box content) {
             UiAction take = {kind: UiKind.takeItem, index: id};
             hud.hotspot(box, take);
             if (hud.isUnderCursor(box)) {
-                hud.outline(box, hud.scale, GOLD);
+                hud.outline(box, hud.scale, WHITE);
                 hovered = Maybe!Item.of(item);
             }
             placed += 1;
@@ -568,7 +919,7 @@ Maybe!uint buildRecipes(ref Hud hud, ref const Game game, ref Panel panel, Stati
                 UiAction make = {kind: UiKind.craft, index: cast(uint) index};
                 hud.hotspot(line, make);
                 if (hud.isUnderCursor(line)) {
-                    hud.outline(line, hud.scale, GOLD);
+                    hud.outline(line, hud.scale, WHITE);
                     hovered = Maybe!uint.of(cast(uint) index);
                 }
             }
@@ -640,7 +991,7 @@ void queueSlot(ref Hud hud, ref const Game game, Box slot, Run run, MaybeIndex!u
     UiAction cancel = {kind: UiKind.cancelCraft, index: run.first + run.length - 1};
     hud.hotspot(slot, cancel);
     if (hud.isUnderCursor(slot)) {
-        hud.outline(slot, hud.scale, GOLD);
+        hud.outline(slot, hud.scale, WHITE);
         queueTooltip(hud, game, run, active);
     }
 }
@@ -686,7 +1037,7 @@ string wetnessWord(float wetness) {
     }
 }
 
-void buildSurroundings(ref Hud hud, ref const Game game, ref const FrameMeter meter, Box content) {
+void buildSurroundings(ref Hud hud, ref const Game game, Box content) {
     Panel panel = hud.scrollPanel(content, Column.first);
     char[LINE_CAPACITY] buffer;
     uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
@@ -703,7 +1054,6 @@ void buildSurroundings(ref Hud hud, ref const Game game, ref const FrameMeter me
             display.surroundings(hud, game, panel, slot);
         }
     }
-    hud.row(panel, printed(buffer[], "%u nodes deep, %.0f frames a second", game.world.graph.depthOf(slot), cast(double) meter.fps), DIM);
     hud.closeScroll(panel, content, Column.first);
 }
 

@@ -367,6 +367,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     };
 
     const web_now = () => performance.now();
+    const web_wall = () => Date.now();
     const web_status = (text) => showStatus(cString(text));
     const web_fail = (text) => showFailure(cString(text));
     const web_free_pointer = () => {
@@ -433,6 +434,25 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
     };
 
+    const web_store_names = (prefix, prefixLength, into, capacity) => {
+        const wanted = STORAGE_PREFIX + textAt(prefix, prefixLength);
+        const names = [];
+        try {
+            for (let index = 0; index < localStorage.length; index += 1) {
+                const key = localStorage.key(index);
+                if (key !== null && key.startsWith(wanted)) {
+                    names.push(key.slice(wanted.length));
+                }
+            }
+        } catch (error) {
+            return 0;
+        }
+        const encoded = new TextEncoder().encode(names.join("\n"));
+        refreshViews();
+        bytes.set(encoded.subarray(0, Math.min(encoded.length, capacity)), into);
+        return encoded.length;
+    };
+
     const web_store_remove = (key, keyLength) => {
         const name = STORAGE_PREFIX + textAt(key, keyLength);
         kept.delete(name);
@@ -469,7 +489,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return WASI_ERRNO_SUCCESS;
     };
 
-    const imports = {env: {web_now, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_atlas}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
+    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_atlas}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
     const game = {gl, imports, makeTargets, exports: null};
     game.name = (text) => {
         refreshViews();

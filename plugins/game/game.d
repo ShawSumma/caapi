@@ -1,6 +1,7 @@
 module plugins.game.game;
 
 import core.stdc.math : acoshf, asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, sinhf, sqrt, tanhf;
+import core.stdc.string : memcpy;
 import base.array : Array;
 import base.flags : Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
@@ -95,6 +96,7 @@ enum NoteKind : ubyte {
     echoesFull,
     spooled,
     echoDropped,
+    worldMissing,
 }
 
 struct Note {
@@ -351,11 +353,55 @@ enum Screen : ubyte {
     journal,
     menu,
     controls,
+    newWorld,
+    cheats,
+    map,
 }
 
 enum Deleting : ubyte {
     idle,
     asked,
+}
+
+enum size_t WORLD_NAME_CAPACITY = 64;
+enum size_t SAVE_NAME_CAPACITY = 48;
+
+enum SaveState : ubyte {
+    playable,
+    otherVersion,
+}
+
+struct SaveName {
+    char[SAVE_NAME_CAPACITY] text;
+    ubyte length;
+
+    static SaveName of(const(char)[] name) {
+        SaveName made;
+        made.length = cast(ubyte) lowerOf(name.length, SAVE_NAME_CAPACITY);
+        memcpy(made.text.ptr, name.ptr, made.length);
+        return made;
+    }
+
+    const(char)[] slice() const return {
+        return text[0 .. length];
+    }
+}
+
+struct SaveEntry {
+    SaveName name;
+    char[WORLD_NAME_CAPACITY] world;
+    Time time;
+    double savedAt = 0;
+    Rules rules;
+    SaveState state;
+
+    const(char)[] worldName() const return {
+        size_t length = 0;
+        while (length < world.length && world[length] != 0) {
+            length += 1;
+        }
+        return world[0 .. length];
+    }
 }
 
 enum Saving : ubyte {
@@ -375,9 +421,11 @@ struct WorldPick {
 }
 
 struct WorldMenu {
-    IdSet saved;
+    Array!SaveEntry saves;
+    MaybeIndex!uint current;
+    MaybeIndex!uint pickedSave;
     Maybe!WorldPick picked;
-    WorldPick current;
+    Rules newRules;
     Deleting deleting;
     Saving saving;
 }
@@ -409,12 +457,14 @@ enum UiKind : ubyte {
     resetBindings,
     takeItem,
     open,
-    pickWorld,
+    pickSave,
+    continueSave,
     askDelete,
-    playWorld,
-    deleteWorld,
+    deleteSave,
+    pickWorld,
     pickScene,
-    playScene,
+    pickRules,
+    startWorld,
     act,
 }
 
@@ -1076,6 +1126,7 @@ struct Game {
         sought.release();
         releaseEchoes();
         explored.release();
+        worlds.saves.release();
         world.release();
     }
 
@@ -1525,7 +1576,9 @@ struct Game {
         closeScreen();
         screen = chosen;
         sheet = 0;
+        worlds.pickedSave = MaybeIndex!uint.init;
         worlds.picked = Maybe!WorldPick.init;
+        worlds.newRules = rules;
         worlds.deleting = Deleting.idle;
         mining = Maybe!Mining.init;
     }
@@ -1738,22 +1791,30 @@ struct Game {
             case UiKind.open:
                 openScreen(cast(Screen) action.index);
                 break;
-            case UiKind.pickWorld:
-                worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.world));
-                worlds.deleting = Deleting.idle;
-                break;
-            case UiKind.pickScene:
-                worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.scene));
+            case UiKind.pickSave:
+                worlds.pickedSave = MaybeIndex!uint.of(action.index);
                 worlds.deleting = Deleting.idle;
                 break;
             case UiKind.askDelete:
                 worlds.deleting = Deleting.asked;
                 break;
+            case UiKind.pickWorld:
+                worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.world));
+                break;
+            case UiKind.pickScene:
+                worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.scene));
+                break;
+            case UiKind.pickRules:
+                worlds.newRules = cast(Rules) action.index;
+                if (worlds.newRules == Rules.survival && worlds.picked.exists && worlds.picked.value.kind == PickKind.scene) {
+                    worlds.picked = Maybe!WorldPick.init;
+                }
+                break;
             case UiKind.rebind:
             case UiKind.resetBindings:
-            case UiKind.playWorld:
-            case UiKind.deleteWorld:
-            case UiKind.playScene:
+            case UiKind.continueSave:
+            case UiKind.deleteSave:
+            case UiKind.startWorld:
                 break;
         }
     }
@@ -1794,12 +1855,16 @@ struct Game {
         return BeaconSighting(inBody.spatial(), Length(acoshf(inBody.c[3])));
     }
 
-    Maybe!Position ledTo() const {
-        if (led == 0) {
+    Maybe!Position placeOf(uint index) const {
+        if (index == 0) {
             return home;
         } else {
-            return Maybe!Position.of(marks.ptr[led - 1]);
+            return Maybe!Position.of(marks.ptr[index - 1]);
         }
+    }
+
+    Maybe!Position ledTo() const {
+        return placeOf(led);
     }
 
     Maybe!BeaconSighting route() const {
@@ -1823,17 +1888,25 @@ struct Game {
         }
     }
 
+    void removeMark(uint index) {
+        world.graph.unreference(world.graph.slotOf(marks.ptr[index].node).value);
+        foreach (later; index + 1 .. marks.length) {
+            marks.ptr[later - 1] = marks.ptr[later];
+        }
+        marks.length -= 1;
+        if (led == index + 1) {
+            led = 0;
+        } else if (led > index + 1) {
+            led -= 1;
+        }
+        Note made = {kind: NoteKind.unmarked, amount: index + 1};
+        post(made);
+    }
+
     void toggleMark() {
         MaybeIndex!uint near = markWithin(MARK_REACH);
         if (near.exists) {
-            world.graph.unreference(world.graph.slotOf(marks.ptr[near.value].node).value);
-            foreach (later; near.value + 1 .. marks.length) {
-                marks.ptr[later - 1] = marks.ptr[later];
-            }
-            marks.length -= 1;
-            led = 0;
-            Note made = {kind: NoteKind.unmarked, amount: near.value + 1};
-            post(made);
+            removeMark(near.value);
         } else if (marks.length < MOST_MARKS) {
             Position here = characterState.position;
             world.graph.reference(world.graph.slotOf(here.node).value);

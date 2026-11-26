@@ -672,6 +672,13 @@ void doseNext(ref Game game) {
     }
 }
 
+void clearBody(ref Game game) {
+    Pharma* own = &pharma(game);
+    Genome genome = own.organism.genome;
+    own.organism.release();
+    own.organism = Organism.make(genome);
+}
+
 bool broke(ref Game game, ChunkId chunk, uint cell, Material broken) {
     Maybe!LivingGenes genes = livingGenesAt(game, chunk, cell, broken);
     if (genes.exists) {

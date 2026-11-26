@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_41";
+enum string ENTRY = "caapi_plugin_42";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -283,11 +283,11 @@ struct Form {
 
 struct Registry {
     void* host;
-    void function(const(Registry)* registry, const(char)* name, Structure world) add;
+    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) add;
     void function(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) addKind;
     void function(const(Registry)* registry, const(char)* name, Structure landmark) addLandmark;
     void function(const(Registry)* registry, const(Manifest)* manifest) declare;
-    void function(const(Registry)* registry, const(char)* name, Structure structure) addDebug;
+    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) addDebug;
     void function(const(Registry)* registry, const(char)* name, const(Form)* form) addForm;
     void function(const(Registry)* registry, const(char)* name, VoidEdge edge) addVoid;
 }

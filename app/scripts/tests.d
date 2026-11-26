@@ -12,7 +12,7 @@ import base.flags : Readiness;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.numbers : RADIANS_PER_DEGREE, higherOf, lowerOf;
-import base.units : AngularSpeed, Length, Ratio, Time;
+import base.units : AngularSpeed, Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude, minus, rejectAlong;
 import client.camera : CAMERA_FORWARD;
 import client.plugins : sceneCount, sceneNameAt, worldCount;
@@ -25,7 +25,7 @@ import common.content.content : hooks;
 import common.graph : Graph, NodeId;
 import common.material : has, nameHashOf;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.perception : CHANNEL_COUNT, Channel, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, senseNamed;
+import common.perception : CHANNEL_COUNT, Channel, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, presets, senseNamed;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
@@ -39,19 +39,19 @@ import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
 import plugins.api.api : Material, SitePart, Turn, tagNamed;
 import plugins.api.content : Happening;
-import plugins.crafting.crafting : Insight, Recipe, Station, Upgrade, insights, recipes, stations;
-import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Sorting, Stack, isSameKind;
+import plugins.crafting.crafting : IdSet, Insight, Recipe, Station, Upgrade, insights, recipes, stations;
+import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Sorting, Stack, isSameKind;
 import plugins.crafting.items : Item, itemOf;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, DollyStage, FEW_CRAFTS, LEAST_HOLD, SIGHT_REFRESH, ZOOM_REACH, oreMaterials, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
-import plugins.game.hud : FrameMeter, Growth, Hud;
+import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, DollyStage, FEW_CRAFTS, LEAST_HOLD, SIGHT_REFRESH, ZOOM_REACH, oreMaterials, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
+import plugins.game.hud : Box, Column, FrameMeter, Growth, Hud;
 import plugins.game.input : Controls, ESCAPE_KEY, Request;
 import plugins.game.play : BROKE, Play;
 import plugins.game.restart : placeStructure, restartGame, worldgenOf;
 import plugins.game.roles : lensItem, spoolItem;
-import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
-import plugins.game.screens : CATALOG_SHEET, INVENTORY_SHEET, sheetNamed;
+import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
+import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, sheetNamed;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
 import plugins.pharmacology.breeding : expressionIn, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
@@ -128,6 +128,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("save/round-trip", &saveRoundTrip),
     NamedScript("save/queue", &saveQueue),
     NamedScript("save/lost-recipe", &saveLostRecipe),
+    NamedScript("save/outrun", &saveOutrun),
+    NamedScript("save/list", &saveList),
     NamedScript("perception/body", &perceptionBody),
     NamedScript("plant/collector", &plantCollector),
     NamedScript("plant/eat", &plantEat),
@@ -142,6 +144,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("ui/screen-holds", &uiScreenHolds),
     NamedScript("ui/catalog", &uiCatalog),
     NamedScript("ui/scenes", &uiScenes),
+    NamedScript("ui/cheats", &uiCheats),
     NamedScript("structure/arbor", &climbing!("arbor", 2.5f, SpawnCheck.checked)),
     NamedScript("structure/arborendless", &structureArborEndless),
     NamedScript("structure/arborbench", &structureArborBench),
@@ -267,6 +270,92 @@ immutable NamedScript[] TESTS = [
     NamedScript("falls/garden", &fallsSky!("garden")),
     NamedScript("falls/trellis", &fallsSky!("trellis")),
 ];
+
+enum Speed OUTRUN_SPEED = Speed(3.0f);
+enum double OUTRUN_SECONDS = 4;
+
+float largestDifference(Shift!float a, Shift!float b) {
+    float most = 0;
+    foreach (column; 0 .. 4) {
+        foreach (row; 0 .. 4) {
+            most = higherOf(most, fabs(a.m.c[column][row] - b.m.c[column][row]));
+        }
+    }
+    return most;
+}
+
+void saveOutrun(ref Script world) {
+    world.terrain();
+    world.live();
+    world.mode(MovementMode.noclip);
+    world.game.character.noclipSpeed = OUTRUN_SPEED;
+    world.hold(Key.forward);
+    world.wait(OUTRUN_SECONDS);
+    world.release(Key.forward);
+    Position before = world.game.characterState.position;
+    Writer writer;
+    writeGame(world.game, writer);
+    Worldgen worldgen = world.game.world.graph.worldgen;
+    world.game.rebuildWorld(worldgen);
+    world.game.startOver();
+    SaveData saved;
+    const(char)* problem = readGame(writer.bytes.slice(), world.game, saved);
+    world.check(problem is null, "the save written while outrunning the loading could not be read: it %s", problem);
+    if (problem is null) {
+        applyEdits(world.game, saved);
+        StructureProblem placed = placeStructure(world.game);
+        world.check(!placed.isPresent, "%s", placed.text.ptr);
+        applyState(world.game, saved);
+        Position after = world.game.characterState.position;
+        float apart = largestDifference(before.local, after.local);
+        world.check(after.node == before.node && apart < 1e-4f, "the body came back from the save %s, its frame off by %g", textFor(after.node == before.node, "in its node", "in another node"), cast(double) apart);
+    }
+    saved.release();
+    writer.bytes.release();
+}
+
+enum uint OLDER_SAVE_FORMAT = 16;
+
+void saveList(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.wait(1);
+    Writer writer;
+    writeGame(world.game, writer);
+    Maybe!SaveEntry first = entryOf("plane-1", writer.bytes.slice());
+    world.check(first.exists && first.value.state == SaveState.playable, "a save just written does not list as playable");
+    if (!world.isFailed) {
+        world.check(first.value.worldName() == "plane" && first.value.rules == world.game.rules && first.value.time == world.game.time, "the listed save says %.*s, %s mode, %.2fs played", cast(int) first.value.worldName().length, first.value.worldName().ptr, textFor(first.value.rules == Rules.creative, "creative", "survival"), cast(double) first.value.time.value);
+        Array!SaveEntry saves;
+        saves.append(first.value);
+        SaveName next = freshName(saves.slice(), "plane");
+        world.check(next.slice() == "plane-2", "the next fresh name after plane-1 is %.*s", cast(int) next.length, next.text.ptr);
+        SaveEntry newer = first.value;
+        newer.name = next;
+        newer.savedAt = first.value.savedAt + 1;
+        saves.append(newer);
+        MaybeIndex!uint latest = latestOf(saves.slice(), "plane", world.game.rules);
+        world.check(latest == MaybeIndex!uint.of(1), "the latest plane save is not the newer one");
+        Rules other = Rules.creative;
+        if (world.game.rules == Rules.creative) {
+            other = Rules.survival;
+        }
+        world.check(!latestOf(saves.slice(), "plane", other).exists, "a save of the other mode was taken as the latest");
+        (cast(SaveHeader*) writer.bytes.ptr).format = OLDER_SAVE_FORMAT;
+        Maybe!SaveEntry older = entryOf("plane-old", writer.bytes.slice());
+        world.check(older.exists && older.value.state == SaveState.otherVersion, "a save of an older format does not list as from another version");
+        world.game.worlds.saves.release();
+        world.game.worlds.saves = saves;
+        world.game.openScreen(Screen.menu);
+        Hud hud;
+        Controls controls = Controls.make();
+        hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+        uint listed = hotspotsOf(hud, UiKind.pickSave);
+        world.claim(Topic.screens, "The menu lists every saved world, each as one row to pick.", listed == saves.length, Measure.of("saves", saves.length), Measure.of("rows to pick", listed));
+        hud.release();
+    }
+    writer.bytes.release();
+}
 
 enum string WAY_DOWN_WOOD = "base:spruce-wood";
 enum int WAY_DOWN_DECK_LOW = -6;
@@ -3301,6 +3390,26 @@ uint hotspotsOf(ref const Hud hud, UiKind kind) {
     return count;
 }
 
+uint scenesScrolledThrough(ref Script world, ref Hud hud, ref Controls controls) {
+    IdSet seen;
+    uint count = 0;
+    uint below = 1;
+    while (below > 0) {
+        foreach (ref spot; hud.hotspots.slice()) {
+            if (spot.action.kind == UiKind.pickScene && !seen.has(spot.action.index)) {
+                seen.set(spot.action.index);
+                count += 1;
+            }
+        }
+        below = hud.scrolled[Column.second].below;
+        Box scenes = hud.scrolled[Column.second].box;
+        hud.pointAt(scenes.x + scenes.w / 2, scenes.y + scenes.h / 2);
+        hud.wheel(Cycle.ahead);
+        hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    }
+    return count;
+}
+
 uint sceneNamed(const(char)[] name) {
     uint index = 0;
     while (index < sceneCount() && sceneNameAt(index) != name) {
@@ -3314,28 +3423,52 @@ void uiScenes(ref Script world) {
     walk.spawn(world);
     Hud hud;
     Controls controls = Controls.make();
-    FrameMeter meter;
-    world.open(Screen.menu);
-    hud.build(world.game, controls, meter, MENU_WIDTH, MENU_HEIGHT);
+    world.game.openScreen(Screen.newWorld);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     uint scenesListed = hotspotsOf(hud, UiKind.pickScene);
-    world.claim(Topic.screens, "Under survival rules the world menu lists every world and no scene.", worldsListed == worldCount() && scenesListed == 0, Measure.of("worlds listed", worldsListed), Measure.of("worlds registered", worldCount()), Measure.of("scenes listed", scenesListed));
-    world.game.rules = Rules.creative;
-    hud.build(world.game, controls, meter, MENU_WIDTH, MENU_HEIGHT);
+    world.claim(Topic.screens, "A new world in survival may be any world and no scene.", worldsListed == worldCount() && scenesListed == 0, Measure.of("worlds listed", worldsListed), Measure.of("worlds registered", worldCount()), Measure.of("scenes listed", scenesListed));
+    UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
+    world.game.apply(creative, Click.primary);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     worldsListed = hotspotsOf(hud, UiKind.pickWorld);
-    scenesListed = hotspotsOf(hud, UiKind.pickScene);
-    world.claim(Topic.screens, "Under creative rules the world menu also lists every debug structure as a scene.", worldsListed == worldCount() && scenesListed == sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", sceneCount()));
+    scenesListed = scenesScrolledThrough(world, hud, controls);
+    world.claim(Topic.screens, "A new world in creative may also be any debug structure, as a scene.", worldsListed == worldCount() && scenesListed == sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", sceneCount()));
     uint scene = sceneNamed(SCENE_PICKED);
     world.check(scene < sceneCount(), "no debug structure is named %s", SCENE_PICKED.ptr);
     if (!world.isFailed) {
         UiAction pick = {kind: UiKind.pickScene, index: scene};
         world.game.apply(pick, Click.primary);
-        hud.build(world.game, controls, meter, MENU_WIDTH, MENU_HEIGHT);
-        uint offered = hotspotsOf(hud, UiKind.playScene);
+        hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+        uint offered = hotspotsOf(hud, UiKind.startWorld);
         StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
         const(char)[] entered = world.game.world.graph.worldgen.structureName();
         world.claim(Topic.screens, "Picking a scene offers to start it, and starting it puts the player in that structure alone.", offered == 1 && !problem.isPresent && entered == SCENE_PICKED, Measure.of("buttons that start the scene", offered));
     }
+    hud.release();
+}
+
+enum double CHEAT_WALK_SECONDS = 2;
+enum float CHEAT_HOME_TOLERANCE = 1e-3f;
+
+void uiCheats(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.rules = Rules.creative;
+    Position start = world.game.home.value;
+    world.press(CHEAT_WALK_SECONDS, Key.forward);
+    world.game.toggleMark();
+    world.game.openScreen(Screen.cheats);
+    Hud hud;
+    Controls controls = Controls.make();
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    uint offered = hotspotsOf(hud, UiKind.act);
+    uint expected = cast(uint)(MovementMode.max + 1 + presets.length + 1 + world.game.marks.length + BUILT_IN_CHEATS.length + cheats.length);
+    world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset, home and each mark, and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
+    world.game.apply(actOn(&goToPlace, 0), Click.primary);
+    Position back = world.game.characterState.position;
+    float apart = largestDifference(start.local, back.local);
+    world.claim(Topic.screens, "Going home from the cheats screen puts the body back at home, where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
     hud.release();
 }
 

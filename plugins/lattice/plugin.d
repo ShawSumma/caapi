@@ -28,7 +28,7 @@ immutable Manifest MANIFEST = Manifest("lattice", FIRST_VERSION, ON_BASE[], null
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "lattice", &world);
+    registry.add(registry, "lattice", "Lattice", &world);
     registry.addVoid(registry, "lattice:hang", &voidOf!hang);
     registry.addVoid(registry, "lattice:drift", &voidOf!drift);
     registry.addVoid(registry, "lattice:branch", &voidOf!branch);

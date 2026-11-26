@@ -1,9 +1,12 @@
 module app.main;
 
+import core.atomic : atomicLoad, atomicStore;
 import core.bitop : bsf;
 import core.stdc.math : asinf, coshf, floorf, sinhf, tanf;
 import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fflush, fopen, fprintf, fread, fscanf, fseek, ftell, fwrite, printf, remove, snprintf, stderr;
 import core.stdc.stdlib : free, malloc;
+import core.sys.posix.dirent : DIR, closedir, dirent, opendir, readdir;
+import core.sys.posix.signal : SA_RESETHAND, SIGINT, SIGTERM, sigaction, sigaction_t, sigemptyset;
 import core.sys.posix.sys.stat : mkdir;
 import core.sys.posix.time : nanosleep, timespec;
 import base.array : Array;
@@ -59,11 +62,11 @@ import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Action, Bindings, Bound, Rules, extraOf, isExtra;
 import plugins.game.config : ClientConfig, PitchAxis;
 import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, PickKind, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
+import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
-import plugins.game.restart : pickOf, placeStructure, restartGame, stepped, worldgenOf;
-import plugins.game.save : SAVE_FORMAT, SaveData, WORLDGEN_VERSION, Writer, applyEdits, applyState, readGame, writeGame;
+import plugins.game.restart : pickOf, pickWorldName, placeStructure, restartGame, stepped, worldIndexNamed, worldgenOf;
+import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, latestOf, readGame, sortByRecent, writeGame;
 import app.script : NamedScript, Script, ScriptRecorder, StepHook, named;
 import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
@@ -90,6 +93,7 @@ enum uint BENCH_TIME_LIMIT_SECONDS = 300;
 enum size_t BYTES_PER_MEGABYTE = 1024 * 1024;
 enum string DEFAULT_CONFIG = "caapi.cfg";
 enum string SAVE_DIRECTORY = "saves";
+enum string SAVE_SUFFIX = ".save";
 enum double AUTOSAVE_SECONDS = 30;
 enum string USAGE = "usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
 
@@ -301,6 +305,33 @@ enum SessionMark : ubyte {
 enum PointerGrab : ubyte {
     freed,
     held,
+}
+
+enum Interruption : ubyte {
+    none,
+    asked,
+}
+
+immutable int[2] STOP_SIGNALS = [SIGINT, SIGTERM];
+
+shared Interruption interruption;
+
+extern (C) void askToStop(int signal) nothrow @nogc {
+    atomicStore(interruption, Interruption.asked);
+}
+
+void stopOnSignals() {
+    foreach (signal; STOP_SIGNALS) {
+        sigaction_t action;
+        action.sa_handler = &askToStop;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = SA_RESETHAND;
+        sigaction(signal, &action, null);
+    }
+}
+
+bool isInterrupted() {
+    return atomicLoad(interruption) == Interruption.asked;
 }
 
 struct Arguments {
@@ -545,6 +576,7 @@ struct Session {
     const(char)* configPath;
     const(char)* chosenSave;
     char[PATH_CAPACITY] savePath = 0;
+    SaveName saveName;
     WorldPick current;
     Flags!SessionMark marks;
     MouseCapture mouse;
@@ -669,6 +701,8 @@ struct Session {
         current = pickOf(arguments.worldgen);
         game.world.renderRadius = arguments.renderRadius;
         startInventory();
+        listSaves();
+        chooseSave();
         SaveData saved;
         Saved loaded = loadEdits(saved);
         ExitStatus status = placedStatus(game, arguments);
@@ -676,6 +710,7 @@ struct Session {
             if (loaded == Saved.present) {
                 applyState(game, saved);
             }
+            listSaves();
             runLoop();
             status = grownStatus(game, arguments);
             writeSave();
@@ -692,67 +727,85 @@ struct Session {
         }
     }
 
-    bool isSaved(uint index) const {
-        char[PATH_CAPACITY] path = 0;
-        if (current == WorldPick(index, PickKind.world)) {
-            return isFile(savePath.ptr);
-        } else if (chosenSave !is null) {
-            return false;
-        } else {
-            pathOf(index, path);
-            return isFile(path.ptr);
-        }
-    }
-
-    void pathOf(uint index, ref char[PATH_CAPACITY] path) const {
-        pathNamed(worldNameAt(index), path);
-    }
-
-    void pathNamed(const(char)[] world, ref char[PATH_CAPACITY] path) const {
-        snprintf(path.ptr, path.length, "%s/%.*s-%s.%u.%u.%s.save", SAVE_DIRECTORY.ptr, cast(int) world.length, world.ptr, ENUM_NAMES!Rules[rules].ptr, SAVE_FORMAT, WORLDGEN_VERSION, ENTRY.ptr);
-    }
-
     void openMenu() {
         writeSave();
-        listWorlds();
+        listSaves();
         game.openScreen(Screen.menu);
     }
 
-    void listWorlds() {
-        game.worlds.current = current;
+    void pathFor(SaveName name, ref char[PATH_CAPACITY] path) const {
+        snprintf(path.ptr, path.length, "%s/%.*s%s", SAVE_DIRECTORY.ptr, cast(int) name.length, name.text.ptr, SAVE_SUFFIX.ptr);
+    }
+
+    void listSaves() {
+        game.worlds.saves.clear();
+        DIR* directory = opendir(SAVE_DIRECTORY.ptr);
+        if (directory !is null) {
+            dirent* found = readdir(directory);
+            while (found !is null) {
+                listSave(sliceOf(found.d_name.ptr));
+                found = readdir(directory);
+            }
+            closedir(directory);
+        }
+        sortByRecent(game.worlds.saves.slice());
+        game.worlds.current = MaybeIndex!uint.init;
+        if (chosenSave is null && saving != Saving.scene) {
+            game.worlds.current = indexNamed(game.worlds.saves.slice(), saveName.slice());
+        }
         game.worlds.saving = saving;
-        game.worlds.saved = IdSet.init;
-        foreach (index; 0 .. worldCount()) {
-            if (isSaved(index)) {
-                game.worlds.saved.set(index);
+    }
+
+    void listSave(const(char)[] file) {
+        if (file.length > SAVE_SUFFIX.length && file[$ - SAVE_SUFFIX.length .. $] == SAVE_SUFFIX) {
+            SaveName name = SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]);
+            char[PATH_CAPACITY] path = 0;
+            pathFor(name, path);
+            ubyte[SaveHeader.sizeof] start;
+            size_t length = readStart(path.ptr, start[]);
+            Maybe!SaveEntry entry = entryOf(name.slice(), start[0 .. length]);
+            if (entry.exists) {
+                game.worlds.saves.append(entry.value);
             }
         }
     }
 
-    void deleteWorld(uint index) {
-        char[PATH_CAPACITY] path = 0;
-        if (current == WorldPick(index, PickKind.world)) {
-            remove(savePath.ptr);
-            enter(current);
-        } else {
-            pathOf(index, path);
-            remove(path.ptr);
-        }
-        listWorlds();
+    void useName(SaveName name) {
+        saveName = name;
+        mkdir(SAVE_DIRECTORY.ptr, DIRECTORY_MODE);
+        pathFor(name, savePath);
+        saving = Saving.enabled;
     }
 
-    void chooseSavePath() {
-        if (chosenSave !is null) {
+    void chooseSave() {
+        const(char)[] world = pickWorldName(current);
+        MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
+        if (current.kind == PickKind.scene) {
+            saving = Saving.scene;
+        } else if (chosenSave !is null) {
             snprintf(savePath.ptr, savePath.length, "%s", chosenSave);
+            saving = Saving.enabled;
+        } else if (latest.exists) {
+            useName(game.worlds.saves.ptr[latest.value].name);
         } else {
-            mkdir(SAVE_DIRECTORY.ptr, DIRECTORY_MODE);
-            pathNamed(worldNameOf(game.world.graph.worldgen), savePath);
+            useName(freshName(game.worlds.saves.slice(), world));
         }
+    }
+
+    void deleteSave(uint index) {
+        char[PATH_CAPACITY] path = 0;
+        pathFor(game.worlds.saves.ptr[index].name, path);
+        remove(path.ptr);
+        if (game.worlds.current == MaybeIndex!uint.of(index)) {
+            saving = Saving.enabled;
+            begin();
+        }
+        listSaves();
+        game.worlds.pickedSave = MaybeIndex!uint.init;
     }
 
     Saved loadEdits(ref SaveData saved) {
-        if (current.kind == PickKind.scene) {
-            saving = Saving.scene;
+        if (saving != Saving.enabled) {
             return Saved.absent;
         } else {
             return loadWorldEdits(saved);
@@ -760,8 +813,6 @@ struct Session {
     }
 
     Saved loadWorldEdits(ref SaveData saved) {
-        chooseSavePath();
-        saving = Saving.enabled;
         Maybe!(Array!ubyte) bytes = readFile(savePath.ptr);
         if (!bytes.exists) {
             return Saved.absent;
@@ -1170,14 +1221,14 @@ struct Session {
         } else if (action.value.kind == UiKind.resetBindings) {
             controls.bindings = Bindings.defaults();
             saveConfig();
-        } else if (action.value.kind == UiKind.playWorld) {
+        } else if (action.value.kind == UiKind.continueSave) {
             writeSave();
-            enter(WorldPick(action.value.index, PickKind.world));
-        } else if (action.value.kind == UiKind.playScene) {
+            enterSave(action.value.index);
+        } else if (action.value.kind == UiKind.startWorld) {
             writeSave();
-            enter(WorldPick(action.value.index, PickKind.scene));
-        } else if (action.value.kind == UiKind.deleteWorld) {
-            deleteWorld(action.value.index);
+            enterFresh(game.worlds.picked.value, game.worlds.newRules);
+        } else if (action.value.kind == UiKind.deleteSave) {
+            deleteSave(action.value.index);
         } else {
             game.apply(action.value, clickOf(button, controls));
         }
@@ -1240,12 +1291,40 @@ struct Session {
 
     void switchWorld(WorldStep direction) {
         writeSave();
-        enter(stepped(current, direction));
+        current = stepped(current, direction);
+        chooseSave();
+        begin();
     }
 
-    void enter(WorldPick pick) {
+    void enterSave(uint index) {
+        SaveEntry entry = game.worlds.saves.ptr[index];
+        MaybeIndex!uint world = worldIndexNamed(entry.worldName());
+        if (!world.exists) {
+            game.post(NoteKind.worldMissing);
+        } else {
+            current = WorldPick(world.value, PickKind.world);
+            rules = entry.rules;
+            chosenSave = null;
+            useName(entry.name);
+            begin();
+        }
+    }
+
+    void enterFresh(WorldPick pick, Rules chosen) {
         current = pick;
-        game.rebuildWorld(worldgenOf(pick));
+        rules = chosen;
+        chosenSave = null;
+        if (pick.kind == PickKind.scene) {
+            saving = Saving.scene;
+        } else {
+            useName(freshName(game.worlds.saves.slice(), pickWorldName(pick)));
+        }
+        begin();
+    }
+
+    void begin() {
+        game.rules = rules;
+        game.rebuildWorld(worldgenOf(current));
         game.startOver();
         startInventory();
         SaveData saved;
@@ -1258,6 +1337,8 @@ struct Session {
             applyState(game, saved);
         }
         saved.release();
+        writeSave();
+        listSaves();
         marks.set(SessionMark.titleStale);
     }
 
@@ -1270,6 +1351,7 @@ struct Session {
         while (isRunning) {
             double waitStart = nowSeconds();
             renderer.waitForDisplay();
+            renderer.beginFrame();
             double now = nowSeconds();
             if (renderer.core.isPresentWaitable()) {
                 game.world.paceBy((now - waitStart) * MILLISECONDS_PER_SECOND);
@@ -1279,6 +1361,9 @@ struct Session {
             mouseDx = 0;
             mouseDy = 0;
             pollEvents();
+            if (isInterrupted()) {
+                marks.set(SessionMark.stopped);
+            }
             DriveInput driven;
             if (isDriven && isRunning) {
                 driven = driveFrame();
@@ -1300,7 +1385,7 @@ struct Session {
                     renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage());
                 }
                 hud.buildMarkers(game);
-                hud.build(game, controls, meter, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
+                hud.build(game, controls, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
                 renderer.hudVertices = hud.vertices.slice();
                 renderer.markers = hud.markers.slice();
                 renderer.atlas = &hud.atlas;
@@ -1343,6 +1428,17 @@ bool writeFile(const(char)* path, const(ubyte)[] bytes) {
         size_t written = fwrite(bytes.ptr, 1, bytes.length, file);
         fclose(file);
         return written == bytes.length;
+    }
+}
+
+size_t readStart(const(char)* path, ubyte[] into) {
+    FILE* file = fopen(path, "rb");
+    if (file is null) {
+        return 0;
+    } else {
+        size_t read = fread(into.ptr, 1, into.length, file);
+        fclose(file);
+        return read;
     }
 }
 
@@ -1493,9 +1589,8 @@ struct SettledFrame {
             fprintf(report, "%s\n", grown.text.ptr);
         }
         hud.buildMarkers(*game);
-        FrameMeter unmeasured;
         Controls shown = Controls.make();
-        hud.build(*game, shown, unmeasured, width, height);
+        hud.build(*game, shown, width, height);
         if (hovered.exists) {
             size_t spot = 0;
             while (spot < hud.hotspots.length && !(hud.hotspots.ptr[spot].action.kind == hovered.value.kind && hud.hotspots.ptr[spot].action.index == hovered.value.index)) {
@@ -1504,7 +1599,7 @@ struct SettledFrame {
             if (spot < hud.hotspots.length) {
                 Box over = hud.hotspots.ptr[spot].box;
                 hud.pointAt(over.x + over.w / 2, over.y + over.h / 2);
-                hud.build(*game, shown, unmeasured, width, height);
+                hud.build(*game, shown, width, height);
             } else {
                 fprintf(report, "screenshot: the view hovers over a control that is not on the screen\n");
             }
@@ -1512,10 +1607,12 @@ struct SettledFrame {
         renderer.hudVertices = hud.vertices.slice();
         renderer.markers = hud.markers.slice();
         renderer.atlas = &hud.atlas;
+        renderer.beginFrame();
         renderer.render(game.world);
         frames = 1;
         while (renderer.meshBacklog() > 0) {
             game.world.joinAhead();
+            renderer.beginFrame();
             renderer.render(game.world);
             frames += 1;
         }
@@ -1683,6 +1780,7 @@ void measureLoad(FILE* report, ref Renderer renderer, ref Game game) {
         game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
         stepCpu.add(threadCpuMilliseconds() - cpuStart);
         double stepped = nowSeconds();
+        renderer.beginFrame();
         renderer.render(game.world);
         double rendered = nowSeconds();
         step.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
@@ -1787,6 +1885,7 @@ void measureFlight(FILE* report, ref Renderer renderer, ref Game game) {
 void settleFrame(ref Renderer renderer, ref Game game) {
     double frameStart = nowSeconds();
     game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
+    renderer.beginFrame();
     renderer.render(game.world);
     pauseUntilFrameEnd(game.world, frameStart);
 }
@@ -1958,6 +2057,7 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game) {
         game.step(forward, Time(cast(float) BENCH_FRAME_SECONDS));
         stepCpu.add(threadCpuMilliseconds() - cpuStart);
         double stepped = nowSeconds();
+        renderer.beginFrame();
         renderer.render(game.world);
         double rendered = nowSeconds();
         moving.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
@@ -2410,6 +2510,7 @@ void printGrounds(FILE* report, ref const LocalWorld world, ref const Renderer r
 }
 
 ExitStatus runWindowed(Arguments arguments) {
+    stopOnSignals();
     Session* session = cast(Session*) malloc(Session.sizeof);
     *session = Session.init;
     session.config = ClientConfig.fromFile(arguments.configPath);

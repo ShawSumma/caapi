@@ -48,6 +48,7 @@ enum Action : ubyte {
     nextMark,
     zoom,
     record,
+    cheats,
 }
 
 enum uint ACTION_COUNT = Action.max + 1;
@@ -100,10 +101,11 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.nextWorld: ActionInfo("next world", "bracketright", Rules.creative),
     Action.throwBlock: ActionInfo("throw a block", "t", Rules.creative),
     Action.nextPreset: ActionInfo("next perception preset", "p", Rules.creative),
-    Action.mark: ActionInfo("mark this place, or unmark it", "m", Rules.survival),
+    Action.mark: ActionInfo("map and marks", "m", Rules.survival),
     Action.nextMark: ActionInfo("lead to the next mark", "g", Rules.survival),
     Action.zoom: ActionInfo("zoom in (hold); let go holding a lens to glide there", "z", Rules.survival),
     Action.record: ActionInfo("record an echo, again to let it loop; crouched, drop the newest", "r", Rules.survival),
+    Action.cheats: ActionInfo("cheats", "c", Rules.creative),
 ];
 
 struct Extra {

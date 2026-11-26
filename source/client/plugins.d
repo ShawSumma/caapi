@@ -22,6 +22,8 @@ enum size_t MAX_FORMS = 32;
 enum size_t MAX_VOIDS = 32;
 enum size_t PATH_CAPACITY = 4096;
 enum string PLUGIN_DIRECTORY = "lib";
+enum string TERRAIN_NAME = "terrain";
+enum string TERRAIN_TITLE = "Terrain";
 enum size_t READ_CHUNK = 4096;
 
 uint worldCount() {
@@ -30,9 +32,17 @@ uint worldCount() {
 
 const(char)[] worldNameAt(uint index) {
     if (index == 0) {
-        return "terrain";
+        return TERRAIN_NAME;
     } else {
         return registry().allNames()[index - 1];
+    }
+}
+
+const(char)[] worldTitleAt(uint index) {
+    if (index == 0) {
+        return TERRAIN_TITLE;
+    } else {
+        return registry().structures[index - 1].title;
     }
 }
 
@@ -42,6 +52,15 @@ uint sceneCount() {
 
 const(char)[] sceneNameAt(uint index) {
     return registry().allDebugNames()[index];
+}
+
+const(char)[] sceneTitleAt(uint index) {
+    return registry().debugStructures[index].title;
+}
+
+struct Listed {
+    Structure structure;
+    string title;
 }
 
 struct NamedVoid {
@@ -127,11 +146,11 @@ bool isOrderedAfter(const(char)[] a, const(char)[] b) {
 
 struct Worlds {
     string[MAX_STRUCTURES] names;
-    Structure[MAX_STRUCTURES] structures;
+    Listed[MAX_STRUCTURES] structures;
     uint[MAX_STRUCTURES] structureOwners;
     size_t count;
     string[MAX_STRUCTURES] debugNames;
-    Structure[MAX_STRUCTURES] debugStructures;
+    Listed[MAX_STRUCTURES] debugStructures;
     uint[MAX_STRUCTURES] debugOwners;
     size_t debugCount;
     string[MAX_KINDS] kindNames;
@@ -315,13 +334,13 @@ struct Worlds {
     }
 }
 
-Structure structureNamed(const(string)[] names, const(Structure)[] structures, const(char)[] name) {
+Structure structureNamed(const(string)[] names, const(Listed)[] structures, const(char)[] name) {
     size_t index = 0;
     while (index < names.length && names[index] != name) {
         index += 1;
     }
     if (index < names.length) {
-        return structures[index];
+        return structures[index].structure;
     } else {
         return null;
     }
@@ -340,25 +359,25 @@ size_t keptOf(T)(ref ModOrder order, string[] names, T[] items, uint[] owners) {
     return kept;
 }
 
-void add(const(Registry)* registry, const(char)* name, Structure world) {
+void add(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (worlds.count == MAX_STRUCTURES) {
         fprintf(stderr, "too many worlds, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
     } else {
         worlds.names[worlds.count] = cast(string) name[0 .. strlen(name)];
-        worlds.structures[worlds.count] = world;
+        worlds.structures[worlds.count] = Listed(world, cast(string) title[0 .. strlen(title)]);
         worlds.structureOwners[worlds.count] = worlds.current();
         worlds.count += 1;
     }
 }
 
-void addDebug(const(Registry)* registry, const(char)* name, Structure structure) {
+void addDebug(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (worlds.debugCount == MAX_STRUCTURES) {
         fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
     } else {
         worlds.debugNames[worlds.debugCount] = cast(string) name[0 .. strlen(name)];
-        worlds.debugStructures[worlds.debugCount] = structure;
+        worlds.debugStructures[worlds.debugCount] = Listed(structure, cast(string) title[0 .. strlen(title)]);
         worlds.debugOwners[worlds.debugCount] = worlds.current();
         worlds.debugCount += 1;
     }

@@ -10,6 +10,11 @@ enum uint SMOOTHED_FRAMES = 8;
 
 version (WebAssembly) {
     extern (C) double web_now() nothrow @nogc;
+    extern (C) double web_wall() nothrow @nogc;
+
+    double wallSeconds() {
+        return web_wall() / MILLISECONDS_PER_SECOND;
+    }
 
     double nowSeconds() {
         return web_now() / MILLISECONDS_PER_SECOND;
@@ -32,6 +37,11 @@ version (WebAssembly) {
         extern (C) int clock_gettime(int clock, timespec* time) nothrow @nogc;
     } else {
         import core.sys.posix.time : CLOCK_MONOTONIC, CLOCK_THREAD_CPUTIME_ID, clock_gettime, timespec;
+    }
+    import core.stdc.time : time;
+
+    double wallSeconds() {
+        return cast(double) time(null);
     }
 
     double nowSeconds() {

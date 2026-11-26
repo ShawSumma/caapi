@@ -4,7 +4,7 @@ import core.stdc.string : memcpy;
 import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_ERROR_OUT_OF_DATE_KHR, VK_FORMAT_B8G8R8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_PRESENT_ID_KHR, VkPresentIdKHR, VkImage, VkImageLayout, VkImageMemoryBarrier, VkImageSubresourceRange, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_QUERY_RESULT_64_BIT, VK_QUERY_TYPE_TIMESTAMP, VK_SHADER_STAGE_VERTEX_BIT, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_SUBMIT_INFO, VK_SUBOPTIMAL_KHR, VK_SUBPASS_CONTENTS_INLINE, VK_SUCCESS, VkBufferImageCopy, VkClearValue, VkCommandBuffer, VkCommandBufferBeginInfo, VkDescriptorSet, VkDevice, VkDeviceSize, VkDrawIndirectCommand, VkExtent2D, VkExtent3D, VkImageSubresourceLayers, VkMemoryBarrier, VkPhysicalDevice, VkPhysicalDeviceProperties, VkPipelineStageFlags, VkPresentInfoKHR, VkQueryPool, VkQueryPoolCreateInfo, VkRect2D, VkRenderPassBeginInfo, VkResult, VkSubmitInfo, VkViewport, vkAcquireNextImageKHR, vkBeginCommandBuffer, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdCopyImageToBuffer, vkCmdDrawIndirect, vkCmdEndRenderPass, vkCmdNextSubpass, vkCmdPipelineBarrier, vkCmdPushConstants, vkCmdResetQueryPool, vkCmdSetScissor, vkCmdSetViewport, vkCmdWriteTimestamp, vkCreateQueryPool, vkDestroyQueryPool, vkDeviceWaitIdle, vkEndCommandBuffer, vkGetPhysicalDeviceProperties, vkGetQueryPoolResults, vkQueuePresentKHR, vkQueueSubmit, vkResetCommandBuffer, vkResetFences, vkWaitForFences;
 import base.array : Array;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, nowMilliseconds;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.parallel : ParallelJob;
 import base.units : Time;
@@ -136,6 +136,7 @@ struct Renderer {
     PostChain post;
     Maybe!double previousFrame;
     Maybe!uint worldEpoch;
+    MaybeIndex!uint acquiredImage;
     ubyte dimension;
     uint backlog;
     ulong presentCount;
@@ -211,14 +212,33 @@ struct Renderer {
         cull.bindBuffers(core.device, meshes);
     }
 
-    void render(ref LocalWorld world) {
-        captureMarks.clear(CaptureMark.ready);
+    void beginFrame() {
+        double waitStart = nowMilliseconds();
+        expectSuccess(vkWaitForFences(core.device, 1, &swapchain.inFlightFence, VULKAN_TRUE, NO_TIMEOUT));
+        double acquireStart = nowMilliseconds();
+        frameTimes.fenceWaitMs = acquireStart - waitStart;
         if (swapchain.isMinimized()) {
             recreateSwapchain();
         }
+        if (!swapchain.isOffscreen && !swapchain.isMinimized()) {
+            uint imageIndex;
+            VkResult acquired = vkAcquireNextImageKHR(core.device, swapchain.swapchain, NO_TIMEOUT, swapchain.imageAvailableSemaphore, null, &imageIndex);
+            if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+                recreateSwapchain();
+            } else {
+                expectAcquired(acquired);
+                acquiredImage = MaybeIndex!uint.of(imageIndex);
+            }
+        }
+        frameTimes.acquireMs = nowMilliseconds() - acquireStart;
+    }
+
+    void render(ref LocalWorld world) {
+        captureMarks.clear(CaptureMark.ready);
         if (!swapchain.isMinimized()) {
             renderFrame(world);
         }
+        acquiredImage = MaybeIndex!uint.init;
     }
 
     uint meshBacklog() const {
@@ -229,10 +249,7 @@ struct Renderer {
         layout = world.graph.layout;
         unseen = unseenMaterials(world);
         fogLinear = perceivedFog(world);
-        double waitStart = nowMilliseconds();
-        expectSuccess(vkWaitForFences(core.device, 1, &swapchain.inFlightFence, VULKAN_TRUE, NO_TIMEOUT));
         double updateStart = nowMilliseconds();
-        frameTimes.fenceWaitMs = updateStart - waitStart;
         frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
         if (captureMarks.has(CaptureMark.copying)) {
             takeCopy();
@@ -249,20 +266,12 @@ struct Renderer {
             expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
             recordCommands(OFFSCREEN_IMAGE, target, settings);
             submit(SubmitKind.offscreen);
-        } else {
+        } else if (acquiredImage.exists) {
             double presentStart = nowMilliseconds();
-            uint imageIndex;
-            VkResult acquired = vkAcquireNextImageKHR(core.device, swapchain.swapchain, NO_TIMEOUT, swapchain.imageAvailableSemaphore, null, &imageIndex);
-            if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
-                recreateSwapchain();
-            } else {
-                expectAcquired(acquired);
-                expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
-                frameTimes.acquireMs = nowMilliseconds() - presentStart;
-                recordCommands(imageIndex, target, settings);
-                submit(SubmitKind.presenting);
-                present(imageIndex);
-            }
+            expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
+            recordCommands(acquiredImage.value, target, settings);
+            submit(SubmitKind.presenting);
+            present(acquiredImage.value);
             frameTimes.presentMs = nowMilliseconds() - presentStart;
         }
     }

@@ -102,9 +102,13 @@ const play = async () => {
                 game.exports.web_resize(canvas.width, canvas.height);
             }
         });
-        window.addEventListener("pagehide", () => game.exports.web_save());
+        window.addEventListener("pagehide", () => {
+            if (!failures.failed) {
+                game.exports.web_save();
+            }
+        });
         document.addEventListener("visibilitychange", () => {
-            if (document.hidden) {
+            if (document.hidden && !failures.failed) {
                 game.exports.web_save();
             }
         });

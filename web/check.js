@@ -162,6 +162,32 @@ const check = () => {
         }
     };
 
+    const savedTexts = () => Object.keys(localStorage).filter((key) => key.startsWith(STORAGE_PREFIX + "save:")).map((key) => key + "=" + localStorage.getItem(key));
+
+    const save = () => {
+        const frames = parseInt(parameters.get("frames")) || FLIGHT_SHOTS * FLIGHT_FRAMES_PER_SHOT;
+        runFrames(SETTLE_FRAMES);
+        keyDown("KeyN");
+        keyDown("KeyW");
+        runFrames(frames);
+        keyUp("KeyW");
+        game.exports.web_save();
+        const written = savedTexts();
+        note("flew " + frames + " frames, saved " + written.length + " world(s), " + written.map((text) => text.length).join(", ") + " chars");
+        const again = createGame(document.createElement("canvas"), (text) => {
+            lastStatus = text;
+        }, failures.show, {antialias: false, alpha: false, depth: false, stencil: false});
+        again.attach(new WebAssembly.Instance(module, again.imports));
+        again.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+        for (let frame = 0; frame < SETTLE_FRAMES; frame += 1) {
+            again.exports.web_frame();
+        }
+        again.exports.web_save();
+        const rewritten = savedTexts();
+        note("a second game loaded it and " + (rewritten.join() !== written.join() ? "saved it again, so the save was accepted" : "did not save it again, so the save was refused"));
+        note("failure: " + (failures.failed ? "yes" : "none"));
+    };
+
     const actions = () => {
         const context = makeSheet(13);
         runFrames(SETTLE_FRAMES);
@@ -320,7 +346,7 @@ const check = () => {
         note("memory: " + memoryMegabytes() + "MB, gl error " + game.gl.getError());
     };
 
-    const modes = {tour, flight, actions, run, world, bench};
+    const modes = {tour, flight, save, actions, run, world, bench};
     modes[parameters.get("mode") || "run"]();
 };
 

@@ -3,7 +3,7 @@ module web.main;
 import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.clock : FrameClock, nowMilliseconds, nowSeconds;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.stdio : printed;
 import base.units : Time;
@@ -28,11 +28,11 @@ import crown = plugins.crown.plugin;
 import fixtures = plugins.fixtures.plugin;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, PickKind, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
+import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
 import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
-import plugins.game.restart : placeStructure, stepped, worldgenOf;
-import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
+import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
+import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, latestOf, readGame, sortByRecent, writeGame;
 import horospheres = plugins.horospheres.plugin;
 import lattice = plugins.lattice.plugin;
 import library = plugins.library.plugin;
@@ -80,6 +80,7 @@ enum size_t NAME_CAPACITY = 32;
 enum size_t STORE_KEY_CAPACITY = 128;
 enum string CONFIG_KEY = "config";
 enum string WORLD_KEY = "world";
+enum string SAVE_PREFIX = "save:";
 enum uint RIGHT_BUTTON = 3;
 enum uint WHEEL_BACK = 4;
 enum uint WHEEL_AHEAD = 5;
@@ -102,6 +103,7 @@ extern (C) nothrow @nogc {
     uint web_store_read(const(char)* key, uint keyLength, ubyte* into, uint capacity);
     void web_store_write(const(char)* key, uint keyLength, const(ubyte)* from, uint length);
     void web_store_remove(const(char)* key, uint keyLength);
+    uint web_store_names(const(char)* prefix, uint prefixLength, ubyte* into, uint capacity);
 }
 
 Maybe!(Array!ubyte) readStored(const(char)[] key) {
@@ -134,6 +136,7 @@ struct Session {
     char[NAME_CAPACITY] name = 0;
     char[STORE_KEY_CAPACITY] saveKey = 0;
     size_t saveKeyLength;
+    SaveName saveName;
     WorldPick current;
     Flags!SessionMark marks;
     MouseCapture mouse;
@@ -159,6 +162,8 @@ struct Session {
         game.world.graph.bindView();
         game.world.renderRadius = renderRadius;
         startInventory();
+        listSaves();
+        chooseSave();
         SaveData saved;
         Saved loaded = loadEdits(saved);
         report(game.placeStructure());
@@ -166,6 +171,7 @@ struct Session {
             applyState(game, saved);
         }
         saved.release();
+        listSaves();
         double started = nowSeconds();
         clock = FrameClock.startingAt(started);
         meter = FrameMeter.startingAt(started);
@@ -214,14 +220,65 @@ struct Session {
         text.release();
     }
 
-    const(char)[] saveKeyOf(uint index, char[] key) const {
-        const(char)[] world = worldNameAt(index);
-        return printed(key, "save-%.*s-%s", cast(int) world.length, world.ptr, ENUM_NAMES!Rules[rules].ptr);
+    const(char)[] keyFor(SaveName name, char[] key) const {
+        return printed(key, "%s%.*s", SAVE_PREFIX.ptr, cast(int) name.length, name.text.ptr);
+    }
+
+    void listSaves() {
+        game.worlds.saves.clear();
+        uint length = web_store_names(SAVE_PREFIX.ptr, cast(uint) SAVE_PREFIX.length, null, 0);
+        Array!char names;
+        names.resize(length);
+        web_store_names(SAVE_PREFIX.ptr, cast(uint) SAVE_PREFIX.length, cast(ubyte*) names.ptr, length);
+        size_t start = 0;
+        while (start < length) {
+            size_t end = start;
+            while (end < length && names.ptr[end] != '\n') {
+                end += 1;
+            }
+            listSave(SaveName.of(names.slice()[start .. end]));
+            start = end + 1;
+        }
+        names.release();
+        sortByRecent(game.worlds.saves.slice());
+        game.worlds.current = MaybeIndex!uint.init;
+        if (saving != Saving.scene) {
+            game.worlds.current = indexNamed(game.worlds.saves.slice(), saveName.slice());
+        }
+        game.worlds.saving = saving;
+    }
+
+    void listSave(SaveName name) {
+        char[STORE_KEY_CAPACITY] key;
+        const(char)[] stored = keyFor(name, key[]);
+        ubyte[SaveHeader.sizeof] start;
+        uint length = web_store_read(stored.ptr, cast(uint) stored.length, start.ptr, cast(uint) start.length);
+        Maybe!SaveEntry entry = entryOf(name.slice(), start[0 .. length]);
+        if (entry.exists) {
+            game.worlds.saves.append(entry.value);
+        }
+    }
+
+    void useName(SaveName name) {
+        saveName = name;
+        saveKeyLength = keyFor(name, saveKey[]).length;
+        saving = Saving.enabled;
+    }
+
+    void chooseSave() {
+        const(char)[] world = pickWorldName(current);
+        MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
+        if (current.kind == PickKind.scene) {
+            saving = Saving.scene;
+        } else if (latest.exists) {
+            useName(game.worlds.saves.ptr[latest.value].name);
+        } else {
+            useName(freshName(game.worlds.saves.slice(), world));
+        }
     }
 
     Saved loadEdits(ref SaveData saved) {
-        if (current.kind == PickKind.scene) {
-            saving = Saving.scene;
+        if (saving != Saving.enabled) {
             return Saved.absent;
         } else {
             return loadWorldEdits(saved);
@@ -229,8 +286,6 @@ struct Session {
     }
 
     Saved loadWorldEdits(ref SaveData saved) {
-        saveKeyLength = saveKeyOf(current.index, saveKey[]).length;
-        saving = Saving.enabled;
         Maybe!(Array!ubyte) bytes = readStored(saveKey[0 .. saveKeyLength]);
         if (!bytes.exists) {
             return Saved.absent;
@@ -278,7 +333,7 @@ struct Session {
         mouseDx = 0;
         mouseDy = 0;
         hud.buildMarkers(game);
-        hud.build(game, controls, meter, renderer.width, renderer.height);
+        hud.build(game, controls, renderer.width, renderer.height);
         renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas);
         double deadline = frameStart + FRAME_WORK_MILLISECONDS;
         double least = nowMilliseconds() + LEAST_TASK_MILLISECONDS;
@@ -287,7 +342,7 @@ struct Session {
         }
         game.world.streamer.runTasksUntil(deadline);
         report(growthProblem(game.world.graph));
-        if (now - lastSave > AUTOSAVE_SECONDS) {
+        if (isRunning && now - lastSave > AUTOSAVE_SECONDS) {
             writeSave();
         }
         bool refreshed = meter.tick(now, clock);
@@ -337,34 +392,47 @@ struct Session {
 
     void openMenu() {
         writeSave();
-        listWorlds();
+        listSaves();
         game.openScreen(Screen.menu);
-    }
-
-    void listWorlds() {
-        char[STORE_KEY_CAPACITY] key;
-        game.worlds.current = current;
-        game.worlds.saving = saving;
-        game.worlds.saved = IdSet.init;
-        foreach (index; 0 .. worldCount()) {
-            const(char)[] stored = saveKeyOf(index, key[]);
-            if (web_store_size(stored.ptr, cast(uint) stored.length) > 0) {
-                game.worlds.saved.set(index);
-            }
-        }
     }
 
     void switchWorld(WorldStep direction) {
         writeSave();
-        enter(stepped(current, direction));
+        current = stepped(current, direction);
+        chooseSave();
+        begin();
     }
 
-    void enter(WorldPick pick) {
-        current = pick;
-        if (pick.kind == PickKind.world) {
-            writeStored(WORLD_KEY, cast(const(ubyte)[]) worldNameAt(pick.index));
+    void enterSave(uint index) {
+        SaveEntry entry = game.worlds.saves.ptr[index];
+        MaybeIndex!uint world = worldIndexNamed(entry.worldName());
+        if (!world.exists) {
+            game.post(NoteKind.worldMissing);
+        } else {
+            current = WorldPick(world.value, PickKind.world);
+            rules = entry.rules;
+            useName(entry.name);
+            begin();
         }
-        game.rebuildWorld(worldgenOf(pick));
+    }
+
+    void enterFresh(WorldPick pick, Rules chosen) {
+        current = pick;
+        rules = chosen;
+        if (pick.kind == PickKind.scene) {
+            saving = Saving.scene;
+        } else {
+            useName(freshName(game.worlds.saves.slice(), pickWorldName(pick)));
+        }
+        begin();
+    }
+
+    void begin() {
+        if (current.kind == PickKind.world) {
+            writeStored(WORLD_KEY, cast(const(ubyte)[]) worldNameAt(current.index));
+        }
+        game.rules = rules;
+        game.rebuildWorld(worldgenOf(current));
         game.startOver();
         startInventory();
         SaveData saved;
@@ -374,16 +442,21 @@ struct Session {
             applyState(game, saved);
         }
         saved.release();
+        writeSave();
+        listSaves();
+        marks.set(SessionMark.titleStale);
     }
 
-    void deleteWorld(uint index) {
+    void deleteSave(uint index) {
         char[STORE_KEY_CAPACITY] key;
-        const(char)[] stored = saveKeyOf(index, key[]);
+        const(char)[] stored = keyFor(game.worlds.saves.ptr[index].name, key[]);
         web_store_remove(stored.ptr, cast(uint) stored.length);
-        if (current == WorldPick(index, PickKind.world)) {
-            enter(current);
+        if (game.worlds.current == MaybeIndex!uint.of(index)) {
+            saving = Saving.enabled;
+            begin();
         }
-        listWorlds();
+        listSaves();
+        game.worlds.pickedSave = MaybeIndex!uint.init;
     }
 
     void button(uint pressed, float x, float y) {
@@ -412,14 +485,14 @@ struct Session {
         } else if (action.exists && action.value.kind == UiKind.resetBindings) {
             controls.bindings = Bindings.defaults();
             saveConfig();
-        } else if (action.exists && action.value.kind == UiKind.playWorld) {
+        } else if (action.exists && action.value.kind == UiKind.continueSave) {
             writeSave();
-            enter(WorldPick(action.value.index, PickKind.world));
-        } else if (action.exists && action.value.kind == UiKind.playScene) {
+            enterSave(action.value.index);
+        } else if (action.exists && action.value.kind == UiKind.startWorld) {
             writeSave();
-            enter(WorldPick(action.value.index, PickKind.scene));
-        } else if (action.exists && action.value.kind == UiKind.deleteWorld) {
-            deleteWorld(action.value.index);
+            enterFresh(game.worlds.picked.value, game.worlds.newRules);
+        } else if (action.exists && action.value.kind == UiKind.deleteSave) {
+            deleteSave(action.value.index);
         } else if (!action.exists && game.screen == Screen.menu) {
             game.closeScreen();
         } else if (action.exists) {
@@ -531,5 +604,7 @@ extern (C) void web_blur() {
 }
 
 extern (C) void web_save() {
-    session.writeSave();
+    if (session.isRunning) {
+        session.writeSave();
+    }
 }

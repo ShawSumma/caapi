@@ -1,9 +1,11 @@
 module plugins.game.restart;
 
+import base.maybe : MaybeIndex;
 import client.plugins : registry, sceneCount, sceneNameAt, worldCount;
 import client.structures : StructureProblem, WorldStep, growthProblem, placeWorldStructure, worldgenAt;
 import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
 import plugins.game.game : Game, PickKind, WorldPick;
+import plugins.game.hud : worldNameOf;
 
 StructureProblem placeStructure(ref Game game) {
     StructureProblem problem = placeWorldStructure(game.world.graph);
@@ -45,6 +47,28 @@ WorldPick stepped(WorldPick pick, WorldStep direction) {
         step = 1;
     }
     return WorldPick((pick.index + step) % count, pick.kind);
+}
+
+MaybeIndex!uint worldIndexNamed(const(char)[] name) {
+    uint index = 0;
+    while (index < worldCount() && !isWorldNamed(index, name)) {
+        index += 1;
+    }
+    if (index < worldCount()) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+bool isWorldNamed(uint index, const(char)[] name) {
+    Worldgen worldgen = worldgenAt(index);
+    return worldNameOf(worldgen) == name;
+}
+
+const(char)[] pickWorldName(WorldPick pick) {
+    Worldgen worldgen = worldgenOf(pick);
+    return worldNameOf(worldgen);
 }
 
 uint indexAmong(const(string)[] names, const(char)[] name) {

@@ -1,9 +1,12 @@
 module plugins.game.save;
 
-import core.stdc.string : memcpy, strncpy;
+import core.stdc.string : memcpy;
 import base.array : Array;
+import base.clock : wallSeconds;
 import base.maybe : Maybe, MaybeIndex;
 import base.flags : Readiness;
+import base.numbers : lowerOf;
+import base.stdio : printed;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR;
 import common.character.controller : CharacterState;
@@ -17,26 +20,106 @@ import plugins.api.api : ENTRY, Material;
 import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, recipes, upgrades;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
-import plugins.game.game : Beacon, CraftKind, Crafting, Echo, EchoFrame, Game, MOST_ECHOES, MOST_MARKS;
+import plugins.game.bindings : Rules;
+import plugins.game.game : Beacon, CraftKind, Crafting, Echo, EchoFrame, Game, MOST_ECHOES, MOST_MARKS, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 16;
+enum uint SAVE_FORMAT = 17;
 enum uint MOST_TAPE_FRAMES = 1 << 16;
 enum uint MOST_SAVED_TAPES = 1 << 12;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 4;
 enum size_t ENTRY_CAPACITY = 32;
-enum size_t WORLD_NAME_CAPACITY = 64;
 enum uint MOST_PATH_FACES = 1 << 16;
 
 struct SaveHeader {
     uint magic;
     uint format;
     uint worldgen;
-    char[ENTRY_CAPACITY] entry;
-    char[WORLD_NAME_CAPACITY] world;
+    char[ENTRY_CAPACITY] entry = 0;
+    char[WORLD_NAME_CAPACITY] world = 0;
+    Rules rules;
+    Time time;
+    double savedAt = 0;
+}
+
+Maybe!SaveEntry entryOf(const(char)[] name, const(ubyte)[] bytes) {
+    SaveHeader header;
+    if (bytes.length < SaveHeader.rules.offsetof) {
+        return Maybe!SaveEntry.init;
+    } else {
+        memcpy(&header, bytes.ptr, lowerOf(bytes.length, SaveHeader.sizeof));
+        SaveEntry made = SaveEntry(SaveName.of(name), header.world);
+        if (header.magic != SAVE_MAGIC) {
+            return Maybe!SaveEntry.init;
+        } else if (isCurrentHeader(header, bytes.length)) {
+            made.time = header.time;
+            made.savedAt = header.savedAt;
+            made.rules = header.rules;
+            made.state = SaveState.playable;
+            return Maybe!SaveEntry.of(made);
+        } else {
+            made.state = SaveState.otherVersion;
+            return Maybe!SaveEntry.of(made);
+        }
+    }
+}
+
+bool isCurrentHeader(ref const SaveHeader header, size_t length) {
+    return length >= SaveHeader.sizeof && header.format == SAVE_FORMAT && header.worldgen == WORLDGEN_VERSION && header.entry == entryField();
+}
+
+char[ENTRY_CAPACITY] entryField() {
+    char[ENTRY_CAPACITY] field = 0;
+    memcpy(field.ptr, ENTRY.ptr, lowerOf(ENTRY.length, ENTRY_CAPACITY - 1));
+    return field;
+}
+
+MaybeIndex!uint latestOf(const(SaveEntry)[] saves, const(char)[] world, Rules rules) {
+    MaybeIndex!uint found;
+    foreach (index, ref entry; saves) {
+        if (entry.state == SaveState.playable && entry.worldName() == world && entry.rules == rules && (!found.exists || entry.savedAt > saves[found.value].savedAt)) {
+            found = MaybeIndex!uint.of(cast(uint) index);
+        }
+    }
+    return found;
+}
+
+MaybeIndex!uint indexNamed(const(SaveEntry)[] saves, const(char)[] name) {
+    uint index = 0;
+    while (index < saves.length && saves[index].name.slice() != name) {
+        index += 1;
+    }
+    if (index < saves.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+SaveName freshName(const(SaveEntry)[] saves, const(char)[] world) {
+    char[SAVE_NAME_CAPACITY] buffer;
+    uint number = 1;
+    SaveName made = SaveName.of(printed(buffer[], "%.*s-%u", cast(int) world.length, world.ptr, number));
+    while (indexNamed(saves, made.slice()).exists) {
+        number += 1;
+        made = SaveName.of(printed(buffer[], "%.*s-%u", cast(int) world.length, world.ptr, number));
+    }
+    return made;
+}
+
+void sortByRecent(SaveEntry[] saves) {
+    foreach (index; 1 .. saves.length) {
+        SaveEntry moving = saves[index];
+        size_t at = index;
+        while (at > 0 && saves[at - 1].savedAt < moving.savedAt) {
+            saves[at] = saves[at - 1];
+            at -= 1;
+        }
+        saves[at] = moving;
+    }
 }
 
 struct SavedEdits {
@@ -332,14 +415,12 @@ struct SaveData {
 }
 
 SaveHeader headerFor(ref const Game game) {
-    SaveHeader header = SaveHeader(SAVE_MAGIC, SAVE_FORMAT, WORLDGEN_VERSION);
-    strncpy(header.entry.ptr, ENTRY.ptr, ENTRY_CAPACITY - 1);
+    SaveHeader header = SaveHeader(SAVE_MAGIC, SAVE_FORMAT, WORLDGEN_VERSION, entryField());
     const(char)[] world = worldNameOf(game.world.graph.worldgen);
-    size_t length = world.length;
-    if (length > WORLD_NAME_CAPACITY - 1) {
-        length = WORLD_NAME_CAPACITY - 1;
-    }
-    memcpy(header.world.ptr, world.ptr, length);
+    memcpy(header.world.ptr, world.ptr, lowerOf(world.length, WORLD_NAME_CAPACITY - 1));
+    header.rules = game.rules;
+    header.time = game.time;
+    header.savedAt = wallSeconds();
     return header;
 }
 
@@ -631,6 +712,8 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
         return "was written for another plugin interface version";
     } else if (data.header.world != headerFor(game).world) {
         return "belongs to another world";
+    } else if (data.header.rules != game.rules) {
+        return "was played in the other mode";
     } else {
         const(char)* problem = "is cut short in its names";
         if (reader.takeNameTables(data.remap)) {

@@ -839,7 +839,7 @@ void groveRig(const(Api)* api, Site site, const(void)* data) {
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "planet", &world);
-    registry.addDebug(registry, "grove", &groveRig);
+    registry.add(registry, "planet", "Planet", &world);
+    registry.addDebug(registry, "grove", "Treehouse grove", &groveRig);
     registry.addLandmark(registry, "grove", &groveLandmark);
 }
