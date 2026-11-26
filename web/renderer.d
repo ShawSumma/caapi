@@ -12,7 +12,7 @@ import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, 
 import common.material : MaterialSet, glowing, seeThrough;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
 import client.graphics.voxels.textures : TEXTURE_MIPS, TEXTURE_SIZE, makeTexturePixels, textureLayers;
-import client.drawing : HudVertex, Marker;
+import client.drawing : HudVertex, Marker, firstVertexOf, vertexCountOf;
 import client.meshing : Quad, meshJob;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
@@ -121,7 +121,7 @@ extern (C) nothrow @nogc {
     void web_gl_begin(const(CommonUniforms)* uniforms, uint bytes, float red, float green, float blue);
     void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed);
     void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
-    void web_gl_marker(const(float)* model, float half, uint color);
+    void web_gl_marker(const(float)* model, float half, uint color, uint first, uint count);
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
 }
@@ -284,7 +284,7 @@ struct WebRenderer {
         }
         foreach (ref marker; markers) {
             float[MATRIX_FLOATS] model = flatten(marker.frame.m);
-            web_gl_marker(model.ptr, marker.half, marker.color);
+            web_gl_marker(model.ptr, marker.half, marker.color, firstVertexOf(marker.shape), vertexCountOf(marker.shape));
         }
         web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length);
     }

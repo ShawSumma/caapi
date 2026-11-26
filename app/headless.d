@@ -120,7 +120,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.claims: OptionSpec("claims", "", "run the behavior tests and print every check of a law with what was measured (all, or by test name prefix or topic)"),
     Command.wiki: OptionSpec("wiki", "", "run the behavior tests and write the laws they checked as one Markdown page: a map of the systems, then a linked section for each (all, or by test name prefix or topic)"),
     Command.worldDigest: OptionSpec("world-digest", "", "hash the world around its root, then a column under its entrance down through the crust"),
-    Command.dumpWorld: OptionSpec("dump-world", "", "print the terrain world"),
+    Command.dumpWorld: OptionSpec("dump-world", "", "print the default world"),
     Command.materialCensus: OptionSpec("material-census", "", "count the cells of each material around the world's root"),
     Command.surfaceCensus: OptionSpec("surface-census", "", "count the cells of each material that touch air around the world's root"),
     Command.caveCensus: OptionSpec("cave-census", "", "count the separate air spaces in a band of rock under the root's ground, and how large the largest is"),
@@ -160,6 +160,7 @@ struct HeadlessArguments {
 
     static HeadlessArguments fromArgv(int argc, char** argv) {
         HeadlessArguments arguments;
+        arguments.worldgen = Worldgen.makeDefault();
         arguments.parseOptions!Option(OPTIONS[], argc, argv);
         return arguments;
     }

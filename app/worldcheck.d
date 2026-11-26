@@ -235,7 +235,7 @@ ExitStatus finishWorld(FILE* output, ref Graph graph) {
 }
 
 ExitStatus dumpWorld(FILE* output, float radius, ubyte dimension) {
-    Graph graph = terrainGraph(dimension);
+    Graph graph = defaultGraph(dimension);
     graph.generateWorld(radius);
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         ChunkSlot slot = ChunkSlot.fromIndex(index);
@@ -673,8 +673,8 @@ ulong hashGenerated(ref Graph graph, uint slot) {
     return hash;
 }
 
-Graph terrainGraph(ubyte dimension) {
-    Graph graph = Graph.make(dimension, Worldgen.makeTerrain());
+Graph defaultGraph(ubyte dimension) {
+    Graph graph = Graph.make(dimension, Worldgen.makeDefault());
     StructureProblem problem = graph.placeWorldStructure();
     assert(!problem.isPresent);
     return graph;
@@ -711,7 +711,7 @@ ExitStatus benchGen(FILE* output, float radius, ubyte dimension, Worldgen worldg
 }
 
 void benchMesh(FILE* output, float radius, ubyte dimension) {
-    Graph graph = terrainGraph(dimension);
+    Graph graph = defaultGraph(dimension);
     graph.generateWorld(radius);
     Mesher mesher;
     mesher.setup(dimension);
@@ -780,7 +780,7 @@ ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worl
 }
 
 void benchNearby(FILE* output, float radius, uint iterations, ubyte dimension) {
-    Graph graph = terrainGraph(dimension);
+    Graph graph = defaultGraph(dimension);
     NearbyScratch scratch;
     double coldStart = nowMilliseconds();
     size_t nodeCount = scratch.collectPruned(graph, radius).length;

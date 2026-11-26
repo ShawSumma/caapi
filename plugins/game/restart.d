@@ -85,7 +85,7 @@ WorldPick pickOf(Worldgen worldgen) {
     if (worldgen.kind != WorldgenKind.structure) {
         return WorldPick(0, PickKind.world);
     } else if (indexAmong(worlds, worldgen.structureName()) < worlds.length) {
-        return WorldPick(indexAmong(worlds, worldgen.structureName()) + 1, PickKind.world);
+        return WorldPick(indexAmong(worlds, worldgen.structureName()), PickKind.world);
     } else if (indexAmong(scenes, worldgen.structureName()) < scenes.length) {
         return WorldPick(indexAmong(scenes, worldgen.structureName()), PickKind.scene);
     } else {

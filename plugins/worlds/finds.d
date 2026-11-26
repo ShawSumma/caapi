@@ -1,4 +1,4 @@
-module plugins.planet.finds;
+module plugins.worlds.finds;
 
 import core.stdc.math : floor, sqrt;
 import plugins.api.api : Material, SitePart, Span;
@@ -43,7 +43,7 @@ struct FindsMaterials {
 __gshared FindsMaterials materials;
 
 void resolveFinds(const(Content)* content) {
-    materials = content.bound!FindsMaterials("planet:finds");
+    materials = content.bound!FindsMaterials("worlds:finds");
 }
 
 enum Find : ubyte {

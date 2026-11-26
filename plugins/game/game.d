@@ -45,11 +45,12 @@ import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, S
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, STACK_LIMIT, Section, Sorting, Stack, isAmong, isSameKind, sectionOf;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
 import plugins.game.bindings : Rules;
+import plugins.game.clones : Clone, Tape, Taping, canTradeWith, cloneInView, cloneIndexOf, recordFrame, releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.config : ClientConfig, pitchSign;
 import plugins.game.mining : breakSeconds, miningTiers, toolTiers;
 import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
 import plugins.game.plugin : NAME;
-import plugins.game.roles : beaconBlock, lensItem, spoolItem;
+import plugins.game.roles : beaconBlock, lensItem;
 
 enum uint MOST_BODY_SECTIONS = 64;
 enum float SUN_ELEVATION_COSINE = 0.82f;
@@ -91,11 +92,10 @@ enum NoteKind : ubyte {
     marksFull,
     leading,
     needsLens,
-    taping,
-    echoed,
-    echoesFull,
+    recording,
+    cloned,
     spooled,
-    echoDropped,
+    cloneDeleted,
     worldMissing,
 }
 
@@ -146,8 +146,6 @@ enum Length ZOOM_REACH = Length(6.0f);
 enum Speed GLIDE_SPEED = Speed(2.5f);
 enum Length GLIDE_DONE = Length(1e-3f);
 enum float GLIDE_BLOCKED = 0.5f;
-enum uint MOST_ECHOES = 9;
-enum Time LEAST_HOLD = Time(8);
 enum uint MOST_SOUGHT = 729;
 enum Length SIGHT_REACH = Length(1.2f);
 enum Time SIGHT_REFRESH = Time(0.5f);
@@ -264,13 +262,12 @@ struct Extension {
     void function(ref Game game) startOver;
     void function(ref Game game, Time dt) step;
     Perception function(ref const Game game, Perception felt) feel;
-    bool function(ref Game game, ChunkId chunk, uint cell, Material broken) broke;
+    bool function(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) broke;
     void function(ref Game game, ChunkId chunk, uint cell, Stack placed) placed;
     bool function(ref Game game, Material target) use;
     void function(ref Game game, ref const GraphCastHit hit, Material target) aim;
     void function(ref Game game, ref const Stack gained) gained;
     void function(ref Game game) upgraded;
-    Time function(ref const Game game) holdFor;
 }
 
 __gshared Array!Extension extensions;
@@ -310,6 +307,7 @@ enum AimKind : ubyte {
     block,
     usable,
     readable,
+    clone,
 }
 
 bool isReadIn(uint insight, Item item) {
@@ -356,6 +354,8 @@ enum Screen : ubyte {
     newWorld,
     cheats,
     map,
+    clones,
+    clone,
 }
 
 enum Deleting : ubyte {
@@ -466,6 +466,7 @@ enum UiKind : ubyte {
     pickRules,
     startWorld,
     act,
+    cloneSlot,
 }
 
 alias Act = void function(ref Game game, uint index);
@@ -692,6 +693,48 @@ enum RecordTag SPOOL_RECORD = RecordTag(4);
 struct Aim {
     Material material;
     AimKind kind;
+    uint clone;
+}
+
+enum size_t LABEL_CAPACITY = 24;
+
+struct Label {
+    char[LABEL_CAPACITY] text = 0;
+    ubyte length;
+
+    const(char)[] slice() const return {
+        return text[0 .. length];
+    }
+
+    void append(char added) {
+        if (length < LABEL_CAPACITY) {
+            text[length] = added;
+            length += 1;
+        }
+    }
+
+    void erase() {
+        if (length > 0) {
+            length -= 1;
+            text[length] = 0;
+        }
+    }
+}
+
+struct Mark {
+    Position at;
+    Label name;
+}
+
+enum NameOwner : ubyte {
+    mark,
+    clone,
+}
+
+struct Naming {
+    Label text;
+    uint id;
+    NameOwner owner;
 }
 
 struct RecipePlan {
@@ -707,51 +750,6 @@ enum Mineable : ubyte {
 struct BeaconSighting {
     Vec3!float direction;
     Length distance;
-}
-
-struct EchoFrame {
-    Time dt;
-    Angle yaw;
-    Angle pitch;
-    Flags!Key held;
-    Material placed;
-    MaybeIndex!uint placedTape;
-}
-
-struct Echo {
-    CharacterState start;
-    Camera startCamera;
-    CharacterState state;
-    Camera camera;
-    Array!EchoFrame frames;
-    uint frame;
-    Maybe!Mining mining;
-    Flags!Key lastHeld;
-    CharacterConfig body;
-    Maybe!Beacon spool;
-
-    static Echo from(CharacterState state, Camera camera, CharacterConfig body) {
-        Echo made;
-        made.body = body;
-        made.start = state;
-        made.startCamera = camera;
-        made.state = state;
-        made.camera = camera;
-        return made;
-    }
-
-    void restart() {
-        state = start;
-        camera = startCamera;
-        frame = 0;
-        mining = Maybe!Mining.init;
-        lastHeld = Flags!Key.init;
-    }
-}
-
-enum Taping : ubyte {
-    idle,
-    taping,
 }
 
 enum DollyStage : ubyte {
@@ -796,19 +794,21 @@ struct Game {
     Array!Job jobs;
     uint lastJob;
     uint lastQueued;
-    Array!Position marks;
+    Array!Mark marks;
     Maybe!Position home;
-    uint led;
+    MaybeIndex!uint led;
     Dolly dolly;
     Array!Position sought;
     Time soughtAge;
-    Array!Echo echoes;
-    Echo tape;
+    Array!(Clone*) clones;
+    uint lastClone;
+    uint shownClone;
+    Tape recording;
     Taping taping;
-    Time tapeLeft;
-    Material pendingPlace;
+    Item pendingPlaced;
     MaybeIndex!uint pendingTape;
-    Array!Echo tapes;
+    Array!Tape tapes;
+    Maybe!Naming naming;
     HashMap!(NodeId, Present) explored;
     Aim aim;
     Inventory inventory;
@@ -1085,8 +1085,8 @@ struct Game {
         beacons.clear();
         marks.clear();
         home = Maybe!Position.init;
-        led = 0;
-        releaseEchoes();
+        led = MaybeIndex!uint.init;
+        releaseClones(this);
         explored.clear();
         usedStations[] = Maybe!Beacon.init;
         closeScreen();
@@ -1124,14 +1124,18 @@ struct Game {
         jobs.release();
         marks.release();
         sought.release();
-        releaseEchoes();
+        releaseClones(this);
         explored.release();
         worlds.saves.release();
         world.release();
     }
 
     void store(Stack stack) {
-        uint lost = inventory.gain(stack);
+        storeInto(inventory, stack);
+    }
+
+    void storeInto(ref Inventory into, Stack stack) {
+        uint lost = into.gain(stack);
         if (lost > 0) {
             Note made = {kind: NoteKind.inventoryFull, item: stack.item, amount: lost};
             post(made);
@@ -1524,7 +1528,52 @@ struct Game {
     }
 
     void clickSlot(uint slot, Click click) {
-        Stack* stack = &inventory.slots[slot];
+        MaybeIndex!uint trading = tradingClone();
+        if (click == Click.quick && trading.exists) {
+            moveStack(inventory.slots[slot], clones.ptr[trading.value].inventory);
+        } else {
+            clickStack(inventory.slots[slot], slot, click);
+        }
+    }
+
+    void clickCloneSlot(uint slot, Click click) {
+        MaybeIndex!uint trading = tradingClone();
+        if (!trading.exists) {
+            return;
+        } else if (click == Click.quick) {
+            Stack moving = clones.ptr[trading.value].inventory.slots[slot];
+            moveStack(clones.ptr[trading.value].inventory.slots[slot], inventory);
+            foreach (ref extension; extensions.slice()) {
+                extension.gained(this, moving);
+            }
+        } else {
+            clickStack(clones.ptr[trading.value].inventory.slots[slot], slot, click);
+        }
+    }
+
+    MaybeIndex!uint tradingClone() const {
+        MaybeIndex!uint shown = cloneIndexOf(this, shownClone);
+        if (screen == Screen.clone && shown.exists && canTradeWith(this, *clones.ptr[shown.value])) {
+            return shown;
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
+
+    void moveStack(ref Stack from, ref Inventory into) {
+        Stack moving = from;
+        from = Stack.init;
+        into.pourWithin(0, SLOT_COUNT, moving);
+        from = moving;
+    }
+
+    void openClone(uint id) {
+        openScreen(Screen.clone);
+        shownClone = id;
+    }
+
+    void clickStack(ref Stack clicked, uint slot, Click click) {
+        Stack* stack = &clicked;
         final switch (click) {
             case Click.primary:
                 uint held = carried.count;
@@ -1596,7 +1645,30 @@ struct Game {
             store(carried);
             carried = Stack.init;
         }
+        naming = Maybe!Naming.init;
         screen = Screen.none;
+    }
+
+    void startNaming(NameOwner owner, uint id, Label current) {
+        naming = Maybe!Naming.of(Naming(current, id, owner));
+    }
+
+    void finishNaming() {
+        Naming done = naming.value;
+        final switch (done.owner) {
+            case NameOwner.mark:
+                if (done.id < marks.length) {
+                    marks.ptr[done.id].name = done.text;
+                }
+                break;
+            case NameOwner.clone:
+                MaybeIndex!uint found = cloneIndexOf(this, done.id);
+                if (found.exists) {
+                    clones.ptr[found.value].name = done.text;
+                }
+                break;
+        }
+        naming = Maybe!Naming.init;
     }
 
     void post(Note made) {
@@ -1672,6 +1744,45 @@ struct Game {
         }
     }
 
+    void collectBroken(ref Inventory into, ChunkId chunk, uint cell, Material broken) {
+        uint yielded = 0;
+        foreach (ref extension; extensions.slice()) {
+            if (extension.broke(this, into, chunk, cell, broken)) {
+                yielded += 1;
+            }
+        }
+        BlockRecord* record = world.graph.edits.recordAt(chunk, cell);
+        if (yielded == 0 && record !is null && record.tag == SPOOL_RECORD) {
+            storeInto(into, writtenSpool(cast(uint) record.lineage.seeds[0]));
+            world.graph.edits.dropRecord(chunk, cell);
+            stopClonesFrom(this, chunk, cell);
+        } else if (yielded == 0) {
+            storeInto(into, Stack(itemOf(broken), 1));
+        }
+        noticeBreaking(broken);
+        happen(BROKE, materialNames.ptr[broken.id]);
+        if (broken == beaconBlock) {
+            removeBeacon(chunk, cell);
+        }
+    }
+
+    void settlePlaced(Stack kind, Material held, Placement spot) {
+        uint cell = cast(uint) cellIndex(world.graph.layout.dimension, spot.coords.x, spot.coords.y, spot.coords.z);
+        if (kind.tape.exists) {
+            Lineage written;
+            written.seeds[0] = kind.tape.value;
+            world.graph.edits.keepRecord(spot.chunk, BlockRecord(written, time, cell, SPOOL_RECORD));
+            startCloneOnSpool(this, kind.tape.value, spot.chunk, spot.coords);
+        }
+        if (held == beaconBlock) {
+            addBeacon(spot.chunk, cell);
+        }
+        foreach (ref extension; extensions.slice()) {
+            extension.placed(this, spot.chunk, cell, kind);
+        }
+        happen(PLACED, materialNames.ptr[held.id]);
+    }
+
     bool breakBlock() {
         Maybe!GraphCastHit hit = world.castCenterRay();
         Maybe!Material broken = world.targetMaterial();
@@ -1679,25 +1790,8 @@ struct Game {
         if (done) {
             Cell coords = hit.value.voxelCoords;
             uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
-            uint yielded = 0;
-            foreach (ref extension; extensions.slice()) {
-                if (extension.broke(this, hit.value.chunk, cell, broken.value)) {
-                    yielded += 1;
-                }
-            }
-            BlockRecord* record = world.graph.edits.recordAt(hit.value.chunk, cell);
-            if (yielded == 0 && record !is null && record.tag == SPOOL_RECORD) {
-                store(Stack.ofLiving(itemOf(broken.value), 1, record.lineage, Sorting.sorted));
-                world.graph.edits.dropRecord(hit.value.chunk, cell);
-                dropEchoesFrom(hit.value.chunk, cell);
-            } else if (yielded == 0) {
-                store(Stack(itemOf(broken.value), 1));
-            }
-            noticeBreaking(broken.value);
-            happen(BROKE, materialNames.ptr[broken.value.id]);
-            if (broken.value == beaconBlock) {
-                removeBeacon(hit.value.chunk, cell);
-            }
+            collectBroken(inventory, hit.value.chunk, cell, broken.value);
+            sweepClones(this);
         }
         return done;
     }
@@ -1719,9 +1813,27 @@ struct Game {
                 extension.aim(this, hit.value, target.value);
             }
         }
+        MaybeIndex!uint seen = aimedClone();
+        if (seen.exists) {
+            aim = Aim(aim.material, AimKind.clone, seen.value);
+        }
+    }
+
+    MaybeIndex!uint aimedClone() {
+        Maybe!GraphCastHit hit = world.castCenterRay();
+        float nearest = world.tanhReach;
+        if (hit.exists) {
+            nearest = hit.value.tanhDistance;
+        }
+        return cloneInView(this, nearest);
     }
 
     bool interact() {
+        MaybeIndex!uint seen = aimedClone();
+        if (seen.exists) {
+            openClone(seen.value);
+            return true;
+        }
         Maybe!GraphCastHit hit = world.castCenterRay();
         Maybe!Material target = world.targetMaterial();
         uint used = 0;
@@ -1769,6 +1881,9 @@ struct Game {
         final switch (action.kind) {
             case UiKind.slot:
                 clickSlot(action.index, click);
+                break;
+            case UiKind.cloneSlot:
+                clickCloneSlot(action.index, click);
                 break;
             case UiKind.craft:
                 craftSeveral(action.index, craftsFor(click));
@@ -1859,12 +1974,16 @@ struct Game {
         if (index == 0) {
             return home;
         } else {
-            return Maybe!Position.of(marks.ptr[index - 1]);
+            return Maybe!Position.of(marks.ptr[index - 1].at);
         }
     }
 
     Maybe!Position ledTo() const {
-        return placeOf(led);
+        if (led.exists) {
+            return placeOf(led.value);
+        } else {
+            return Maybe!Position.init;
+        }
     }
 
     Maybe!BeaconSighting route() const {
@@ -1878,7 +1997,7 @@ struct Game {
 
     MaybeIndex!uint markWithin(Length reach) const {
         uint index = 0;
-        while (index < marks.length && sightingOfPlace(marks.ptr[index]).distance > reach) {
+        while (index < marks.length && sightingOfPlace(marks.ptr[index].at).distance > reach) {
             index += 1;
         }
         if (index < marks.length) {
@@ -1889,16 +2008,17 @@ struct Game {
     }
 
     void removeMark(uint index) {
-        world.graph.unreference(world.graph.slotOf(marks.ptr[index].node).value);
+        world.graph.unreference(world.graph.slotOf(marks.ptr[index].at.node).value);
         foreach (later; index + 1 .. marks.length) {
             marks.ptr[later - 1] = marks.ptr[later];
         }
         marks.length -= 1;
-        if (led == index + 1) {
-            led = 0;
-        } else if (led > index + 1) {
-            led -= 1;
+        if (led == MaybeIndex!uint.of(index + 1)) {
+            led = MaybeIndex!uint.init;
+        } else if (led.exists && led.value > index + 1) {
+            led = MaybeIndex!uint.of(led.value - 1);
         }
+        naming = Maybe!Naming.init;
         Note made = {kind: NoteKind.unmarked, amount: index + 1};
         post(made);
     }
@@ -1910,7 +2030,7 @@ struct Game {
         } else if (marks.length < MOST_MARKS) {
             Position here = characterState.position;
             world.graph.reference(world.graph.slotOf(here.node).value);
-            marks.append(here);
+            marks.append(Mark(here));
             Note made = {kind: NoteKind.marked, amount: marks.length};
             post(made);
         } else {
@@ -1920,8 +2040,22 @@ struct Game {
     }
 
     void leadToNextMark() {
-        led = (led + 1) % cast(uint)(marks.length + 1);
-        Note made = {kind: NoteKind.leading, amount: led};
+        if (!led.exists) {
+            leadTo(MaybeIndex!uint.of(0));
+        } else if (led.value < marks.length) {
+            leadTo(MaybeIndex!uint.of(led.value + 1));
+        } else {
+            leadTo(MaybeIndex!uint.init);
+        }
+    }
+
+    void leadTo(MaybeIndex!uint place) {
+        led = place;
+        Note made = {kind: NoteKind.leading};
+        if (place.exists) {
+            made.amount = place.value;
+            made.code = 1;
+        }
         post(made);
     }
 
@@ -1941,22 +2075,9 @@ struct Game {
             bool done = world.setVoxel(placement.value.chunk, placement.value.coords, held);
             if (done) {
                 inventory.spendHeld();
-                pendingPlace = held;
-                pendingTape = tapeOf(stack);
-                if (pendingTape.exists) {
-                    uint spot = cast(uint) cellIndex(world.graph.layout.dimension, placement.value.coords.x, placement.value.coords.y, placement.value.coords.z);
-                    world.graph.edits.keepRecord(placement.value.chunk, BlockRecord(stack.genes.value, time, spot, SPOOL_RECORD));
-                    playTapeAt(pendingTape.value, placement.value.chunk, placement.value.coords);
-                }
-                Cell coords = placement.value.coords;
-                uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
-                if (held == beaconBlock) {
-                    addBeacon(placement.value.chunk, cell);
-                }
-                foreach (ref extension; extensions.slice()) {
-                    extension.placed(this, placement.value.chunk, cell, stack);
-                }
-                happen(PLACED, materialNames.ptr[held.id]);
+                pendingPlaced = stack.item;
+                pendingTape = stack.tape;
+                settlePlaced(stack, held, placement.value);
             }
             return done;
         } else {
@@ -1989,14 +2110,6 @@ struct Game {
         world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
     }
 
-    Time holdFor() const {
-        Time most = LEAST_HOLD;
-        foreach (ref extension; extensions.slice()) {
-            most = Time(higherOf(most.value, extension.holdFor(this).value));
-        }
-        return most;
-    }
-
     Position onCellCenter(Position at) const {
         ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
         ubyte dimension = world.graph.layout.dimension;
@@ -2015,212 +2128,6 @@ struct Game {
         camera = kept;
         followBody();
         updateView();
-    }
-
-    void toggleRecording() {
-        final switch (taping) {
-            case Taping.idle:
-                snapToCell();
-                CharacterConfig body = character.effectiveFor(perception);
-                body.solid = bodySolid();
-                tape = Echo.from(characterState, camera, body);
-                taping = Taping.taping;
-                tapeLeft = holdFor();
-                Note made = {kind: NoteKind.taping, amount: tapeLeft.value};
-                post(made);
-                break;
-            case Taping.taping:
-                finishTape();
-                break;
-        }
-    }
-
-    Stack writtenSpool(uint index) const {
-        Lineage marked;
-        marked.seeds[0] = index;
-        return Stack.ofLiving(spoolItem, 1, marked, Sorting.sorted);
-    }
-
-    void finishTape() {
-        taping = Taping.idle;
-        if (tape.frames.length == 0) {
-            tape.frames.release();
-        } else if (inventory.countOfKind(Stack(spoolItem, 1)) > 0) {
-            inventory.spendKind(Stack(spoolItem, 1));
-            tapes.append(tape);
-            store(writtenSpool(cast(uint) tapes.length - 1));
-            Note made = {kind: NoteKind.spooled, amount: tapes.length};
-            post(made);
-        } else if (echoes.length < MOST_ECHOES) {
-            keepEcho(tape);
-            Note made = {kind: NoteKind.echoed, amount: echoes.length};
-            post(made);
-        } else {
-            tape.frames.release();
-            Note made = {kind: NoteKind.echoesFull, amount: MOST_ECHOES};
-            post(made);
-        }
-        tape = Echo.init;
-    }
-
-    void tapeFrame(FrameInput input, Time dt) {
-        if (taping == Taping.taping) {
-            tape.frames.append(EchoFrame(dt, input.yaw, input.pitch, input.held, pendingPlace, pendingTape));
-            tapeLeft = tapeLeft - dt;
-            if (tapeLeft <= Time(0)) {
-                finishTape();
-            }
-        }
-        pendingPlace = Material.none;
-        pendingTape = MaybeIndex!uint.init;
-    }
-
-    void playTapeAt(uint index, ChunkId chunk, Cell coords) {
-        if (index < tapes.length && echoes.length < MOST_ECHOES) {
-            const(Echo)* written = &tapes.ptr[index];
-            ubyte dimension = world.graph.layout.dimension;
-            Vec3!float cube = world.graph.layout.cellCenter(Vec3!int(coords.x, coords.y, coords.z));
-            Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
-            Position on = world.graph.ensureNormalized(Position(chunk.node, Motion!float.shiftTo(inNode)));
-            Vec3!float up = world.graph.ensureGravityAt(on).up;
-            Position stood = world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(blockLength().value + bodyExtent().value))).orthonormalized()));
-            Echo played = Echo.from(CharacterState(stood, ZERO_VECTOR, up, up, up), written.startCamera, written.body);
-            played.frames.appendAll(written.frames.slice());
-            played.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
-            keepEcho(played);
-            Note made = {kind: NoteKind.echoed, amount: echoes.length};
-            post(made);
-        }
-    }
-
-    MaybeIndex!uint tapeOf(Stack stack) const {
-        if (stack.item == spoolItem && stack.genes.exists) {
-            return MaybeIndex!uint.of(cast(uint) stack.genes.value.seeds[0]);
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    void stepEchoes() {
-        foreach (ref echo; echoes.slice()) {
-            if (world.graph.slotOf(echo.state.position.node).exists) {
-                stepEcho(echo);
-            }
-        }
-    }
-
-    void keepEcho(Echo echo) {
-        world.graph.reference(world.graph.slotOf(echo.start.position.node).value);
-        echoes.append(echo);
-    }
-
-    void stepEcho(ref Echo echo) {
-        if (echo.frame == echo.frames.length) {
-            echo.restart();
-        }
-        EchoFrame at = echo.frames.ptr[echo.frame];
-        echo.camera.turn(-at.yaw, -at.pitch);
-        float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
-        float moveZ = axisValue(at.held, Key.back) - axisValue(at.held, Key.forward);
-        Jump jump = Jump.none;
-        if (at.held.has(Key.up) && !echo.lastHeld.has(Key.up)) {
-            jump = Jump.pressed;
-        }
-        CharacterState trial = echo.state;
-        Stepped stepped = trial.runStep(echo.body, world.graph, CharacterInput(levelMoveOf(echo.camera, moveX, moveZ), MovementMode.walk, jump), at.dt);
-        if (!stepped.isStalled) {
-            echo.state = trial;
-        }
-        echo.camera.follow(echo.state.position, Motion!float.shift(echo.state.up.scaled(echo.camera.eyeOffset.value)), echo.state.up);
-        echoDeeds(echo, at);
-        echo.lastHeld = at.held;
-        echo.frame += 1;
-    }
-
-    void echoDeeds(ref Echo echo, EchoFrame at) {
-        Maybe!GraphCastHit hit = world.castRayFrom(echo.camera.orientedPosition(), world.tanhReach);
-        if (!hit.exists || !at.held.has(Key.mine)) {
-            echo.mining = Maybe!Mining.init;
-        } else {
-            echoMine(echo, hit.value, at.dt);
-        }
-        if (hit.exists && at.placed != Material.none) {
-            echoPlace(hit.value, at.placed, at.placedTape);
-        }
-    }
-
-    void echoMine(ref Echo echo, GraphCastHit hit, Time dt) {
-        uint cell = cast(uint) cellIndex(world.graph.layout.dimension, hit.voxelCoords.x, hit.voxelCoords.y, hit.voxelCoords.z);
-        Maybe!Material target = materialAt(hit.chunk, cell);
-        if (!target.exists || target.value == Material.none) {
-            echo.mining = Maybe!Mining.init;
-        } else if (!(echo.mining.exists && echo.mining.value.chunk == hit.chunk && echo.mining.value.cell == hit.voxelCoords)) {
-            echo.mining = Maybe!Mining.of(Mining(hit.chunk, hit.voxelCoords, Time(0)));
-        } else if (mineableOf(target.value) == Mineable.yes) {
-            echo.mining.value.spent = echo.mining.value.spent + dt;
-            if (echo.mining.value.spent >= breakTimeOf(target.value) && world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
-                store(Stack(itemOf(target.value), 1));
-                happen(BROKE, materialNames.ptr[target.value.id]);
-                echo.mining = Maybe!Mining.init;
-            }
-        }
-    }
-
-    void echoPlace(GraphCastHit hit, Material placed, MaybeIndex!uint placedTape) {
-        Maybe!Placement spot = world.placementBeside(hit);
-        Stack kind = Stack(itemOf(placed), 1);
-        if (placedTape.exists) {
-            kind = writtenSpool(placedTape.value);
-        }
-        if (spot.exists && world.isEmptyAt(spot.value) && inventory.countOfKind(kind) > 0 && world.setVoxel(spot.value.chunk, spot.value.coords, placed)) {
-            inventory.spendKind(kind);
-            happen(PLACED, materialNames.ptr[placed.id]);
-            if (placedTape.exists) {
-                playTapeAt(placedTape.value, spot.value.chunk, spot.value.coords);
-            }
-        }
-    }
-
-    void dropEcho(size_t index) {
-        world.graph.unreference(world.graph.slotOf(echoes.ptr[index].start.position.node).value);
-        echoes.ptr[index].frames.release();
-        foreach (later; index + 1 .. echoes.length) {
-            echoes.ptr[later - 1] = echoes.ptr[later];
-        }
-        echoes.length -= 1;
-    }
-
-    void dropNewestEcho() {
-        if (echoes.length > 0) {
-            dropEcho(echoes.length - 1);
-            Note made = {kind: NoteKind.echoDropped, amount: echoes.length};
-            post(made);
-        }
-    }
-
-    void dropEchoesFrom(ChunkId chunk, uint cell) {
-        size_t index = echoes.length;
-        while (index > 0) {
-            index -= 1;
-            Maybe!Beacon from = echoes.ptr[index].spool;
-            if (from.exists && from.value.chunk == chunk && from.value.cell == cell) {
-                dropEcho(index);
-            }
-        }
-    }
-
-    void releaseEchoes() {
-        foreach (ref echo; echoes.slice()) {
-            echo.frames.release();
-        }
-        echoes.release();
-        foreach (ref written; tapes.slice()) {
-            written.frames.release();
-        }
-        tapes.release();
-        tape.frames.release();
-        tape = Echo.init;
-        taping = Taping.idle;
     }
 
     void seekOres(Time dt) {
@@ -2358,7 +2265,7 @@ struct Game {
             input = FrameInput.init;
         }
         look(input.yaw, input.pitch);
-        tapeFrame(input, dt);
+        recordFrame(this, input.yaw, input.pitch, input.held, dt);
         float moveX = axisValue(input.held, Key.right) - axisValue(input.held, Key.left);
         float moveY = axisValue(input.held, Key.up) - axisValue(input.held, Key.down);
         float moveZ = axisValue(input.held, Key.back) - axisValue(input.held, Key.forward);
@@ -2385,7 +2292,7 @@ struct Game {
         levelCompass();
         updateView();
         stepThrown(dt);
-        stepEchoes();
+        stepClones(this);
         seekOres(dt);
         updateAim();
         if (input.held.has(Key.mine)) {

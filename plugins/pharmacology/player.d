@@ -1,6 +1,6 @@
 module plugins.pharmacology.player;
 
-import core.stdc.math : fabsf, floorf, roundf;
+import core.stdc.math : fabsf, roundf;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
@@ -27,7 +27,7 @@ import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Sorting, Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
-import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, LEAST_HOLD, NOTE_CAPACITY, Screen, Work;
+import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, Screen, Work;
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.breeding : crossed, expressionIn, isLiving, isPlant, productOf;
@@ -66,10 +66,8 @@ enum string CONSONANTS = "bdfgklmnprstvz";
 enum string VOWELS = "aeiou";
 enum ulong MOLECULE_NAME_SALT = 0x4E_A3E5;
 enum string DOSED = "dosed";
-enum uint LIFT_SIGNAL = 2;
 enum uint HISTORY_SAMPLES = 240;
 enum Time HISTORY_EVERY = Time(0.25f);
-enum float MOST_HOLD_DOUBLINGS = 4;
 
 enum RecordTag COLLECTOR_RECORD = RecordTag(1);
 enum RecordTag PLANTED_RECORD = RecordTag(2);
@@ -347,13 +345,6 @@ void gained(ref Game game, ref const Stack stack) {
 void upgraded(ref Game game) {
     assayAll(game);
     sortLiving(game);
-}
-
-Time holdFor(ref const Game game) {
-    Ratio[SIGNAL_COUNT] signals = pharma(game).organism.signaling.signals();
-    float lifted = clamped(signals[LIFT_SIGNAL].value, 0.0f, 1.0f);
-    uint doublings = cast(uint) floorf(lifted * MOST_HOLD_DOUBLINGS + 0.5f);
-    return Time(LEAST_HOLD.value * (1u << doublings));
 }
 
 bool hasAssay(ref const Game game) {
@@ -679,10 +670,10 @@ void clearBody(ref Game game) {
     own.organism = Organism.make(genome);
 }
 
-bool broke(ref Game game, ChunkId chunk, uint cell, Material broken) {
+bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) {
     Maybe!LivingGenes genes = livingGenesAt(game, chunk, cell, broken);
     if (genes.exists) {
-        harvest(game, genes.value, game.world.graph.slotOf(chunk.node).value);
+        harvest(game, into, genes.value, game.world.graph.slotOf(chunk.node).value);
     }
     if (broken == collectorBlock || isLiving(broken)) {
         game.world.graph.edits.dropRecord(chunk, cell);
@@ -690,7 +681,7 @@ bool broke(ref Game game, ChunkId chunk, uint cell, Material broken) {
     return genes.exists;
 }
 
-void harvest(ref Game game, LivingGenes genes, uint slot) {
+void harvest(ref Game game, ref Inventory into, LivingGenes genes, uint slot) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
     const(char)[] name = materialName(genes.species, storage[]);
@@ -706,7 +697,7 @@ void harvest(ref Game game, LivingGenes genes, uint slot) {
             game.write(Told.harvested, printed(buffer[], "the ripe %.*s gave %.0f", cast(int) name.length, name.ptr, cast(double) count));
             break;
     }
-    game.store(Stack.ofLiving(itemOf(genes.species), count, genes.genes, Sorting.unsorted));
+    game.storeInto(into, Stack.ofLiving(itemOf(genes.species), count, genes.genes, Sorting.unsorted));
 }
 
 Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
@@ -1070,7 +1061,7 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     }
 }
 
-immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &gained, &upgraded, &holdFor);
+immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &gained, &upgraded);
 
 immutable Extra EAT = Extra("eat", ActionInfo("eat what you hold (hold)", "f", Rules.survival), &bite, &letGo);
 immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);

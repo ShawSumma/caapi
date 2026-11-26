@@ -15,9 +15,9 @@ enum string NOT_A_NUMBER = "needs a number, got";
 enum string REPORT_UNOPENED = "cannot open the report file";
 
 enum string DEBUG_WORD = "debug";
-immutable string[4] WORLDGEN_WORDS = ["terrain", "plane", "structure", DEBUG_WORD];
+immutable string[3] WORLDGEN_WORDS = ["plane", "structure", DEBUG_WORD];
 
-enum OptionSpec WORLDGEN_OPTION = OptionSpec("--worldgen", "terrain | plane <tilt in degrees> | structure <world> | debug <structure>", "the world to use");
+enum OptionSpec WORLDGEN_OPTION = OptionSpec("--worldgen", "plane <tilt in degrees> | structure <world> | debug <structure>", "the world to use");
 enum OptionSpec OUTPUT_OPTION = OptionSpec("--out", "<file>", "where a tool writes its report (default stdout)");
 enum OptionSpec HELP_OPTION = OptionSpec("--help", "", "show this text");
 enum OptionSpec VERSION_OPTION = OptionSpec("--version", "", "show the version");
@@ -185,9 +185,6 @@ struct WorldgenArgument {
     static WorldgenArgument ofKind(ref ArgumentCursor cursor, WorldgenKind kind) {
         WorldgenArgument parsed = void;
         final switch (kind) {
-            case WorldgenKind.terrain:
-                parsed = WorldgenArgument(StartupError.init, Worldgen.makeTerrain());
-                break;
             case WorldgenKind.plane:
                 parsed = WorldgenArgument.plane(cursor);
                 break;

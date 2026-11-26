@@ -6,9 +6,12 @@ import common.character.controller : MovementMode;
 import plugins.api.flags : Flags;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, extras, isExtra, isSameKey;
-import plugins.game.game : Game, Key, KeyStroke, Screen;
+import plugins.game.clones : toggleRecording;
+import plugins.game.game : Game, Key, KeyStroke, Naming, Screen;
 
 enum string ESCAPE_KEY = "Escape";
+enum string ENTER_KEY = "Return";
+enum string ERASE_KEY = "BackSpace";
 enum size_t BUTTON_NAME_CAPACITY = 12;
 
 enum Request : ubyte {
@@ -91,7 +94,10 @@ struct Controls {
     }
 
     Request keyDown(ref Game game, const(char)[] name, KeyStroke press) {
-        if (awaiting.exists) {
+        if (game.naming.exists) {
+            typeName(game, name);
+            return Request.nothing;
+        } else if (awaiting.exists) {
             if (!isSameKey(name, ESCAPE_KEY)) {
                 bindings.bind(awaiting.value, name);
             }
@@ -209,16 +215,46 @@ struct Controls {
                 game.leadToNextMark();
                 return Request.nothing;
             case Action.record:
-                if (held.has(Key.down)) {
-                    game.dropNewestEcho();
-                } else {
-                    game.toggleRecording();
-                }
+                game.toggleRecording();
+                return Request.nothing;
+            case Action.clones:
+                game.toggle(Screen.clones);
                 return Request.nothing;
             case Action.cheats:
                 game.toggle(Screen.cheats);
                 return Request.nothing;
         }
+    }
+}
+
+struct TypedKey {
+    string name;
+    char typed;
+}
+
+immutable TypedKey[5] TYPED_KEYS = [
+    TypedKey("space", ' '),
+    TypedKey("minus", '-'),
+    TypedKey("period", '.'),
+    TypedKey("comma", ','),
+    TypedKey("apostrophe", '\''),
+];
+
+void typeName(ref Game game, const(char)[] name) {
+    size_t index = 0;
+    while (index < TYPED_KEYS.length && !isSameKey(TYPED_KEYS[index].name, name)) {
+        index += 1;
+    }
+    if (isSameKey(name, ESCAPE_KEY)) {
+        game.naming = Maybe!Naming.init;
+    } else if (isSameKey(name, ENTER_KEY)) {
+        game.finishNaming();
+    } else if (isSameKey(name, ERASE_KEY)) {
+        game.naming.value.text.erase();
+    } else if (index < TYPED_KEYS.length) {
+        game.naming.value.text.append(TYPED_KEYS[index].typed);
+    } else if (name.length == 1) {
+        game.naming.value.text.append(name[0]);
     }
 }
 

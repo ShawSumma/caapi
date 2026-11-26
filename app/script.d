@@ -252,8 +252,8 @@ struct Script {
         }
     }
 
-    void terrain() {
-        worldgen(Worldgen.makeTerrain());
+    void defaultWorld() {
+        worldgen(Worldgen.makeDefault());
     }
 
     void plane(Angle tilt) {

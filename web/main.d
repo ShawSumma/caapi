@@ -37,13 +37,13 @@ import horospheres = plugins.horospheres.plugin;
 import lattice = plugins.lattice.plugin;
 import library = plugins.library.plugin;
 import palace = plugins.palace.plugin;
-import planet = plugins.planet.plugin;
 import road = plugins.road.plugin;
 import rooms = plugins.rooms.plugin;
 import skies = plugins.skies.plugin;
 import tower = plugins.tower.plugin;
 import trail = plugins.trail.plugin;
 import vaults = plugins.vaults.plugin;
+import worlds = plugins.worlds.plugin;
 import web.renderer : WebRenderer;
 
 immutable Linked[23] WORLD_PLUGINS = [
@@ -64,12 +64,12 @@ immutable Linked[23] WORLD_PLUGINS = [
     Linked("lattice", &lattice.plugin),
     Linked("library", &library.plugin),
     Linked("palace", &palace.plugin),
-    Linked("planet", &planet.plugin),
     Linked("road", &road.plugin),
     Linked("skies", &skies.plugin),
     Linked("tower", &tower.plugin),
     Linked("trail", &trail.plugin),
     Linked("vaults", &vaults.plugin),
+    Linked("worlds", &worlds.plugin),
 ];
 immutable Linked[LINKED.length + WORLD_PLUGINS.length] WEB_PLUGINS = LINKED[] ~ WORLD_PLUGINS[];
 

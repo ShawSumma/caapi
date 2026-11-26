@@ -9,7 +9,7 @@ import base.array : Array;
 import common.content.content : USER_SETTINGS;
 import common.content.load : loadContent;
 import common.content.mods : ModOrder, describe, orderMods;
-import common.worldgen.palette : NamedForm;
+import common.worldgen.palette : NamedForm, palette;
 import plugins.api.api : ENTRY, Entry, Form, Registry, RisingKind, Structure, VoidEdge, tagNamed;
 import plugins.api.content : Manifest;
 
@@ -22,28 +22,18 @@ enum size_t MAX_FORMS = 32;
 enum size_t MAX_VOIDS = 32;
 enum size_t PATH_CAPACITY = 4096;
 enum string PLUGIN_DIRECTORY = "lib";
-enum string TERRAIN_NAME = "terrain";
-enum string TERRAIN_TITLE = "Terrain";
 enum size_t READ_CHUNK = 4096;
 
 uint worldCount() {
-    return cast(uint) registry().allNames().length + 1;
+    return cast(uint) registry().allNames().length;
 }
 
 const(char)[] worldNameAt(uint index) {
-    if (index == 0) {
-        return TERRAIN_NAME;
-    } else {
-        return registry().allNames()[index - 1];
-    }
+    return registry().allNames()[index];
 }
 
 const(char)[] worldTitleAt(uint index) {
-    if (index == 0) {
-        return TERRAIN_TITLE;
-    } else {
-        return registry().structures[index - 1].title;
-    }
+    return registry().structures[index].title;
 }
 
 uint sceneCount() {
@@ -144,6 +134,24 @@ bool isOrderedAfter(const(char)[] a, const(char)[] b) {
     }
 }
 
+void moveToFront(T)(const(char)[] name, string[] names, T[] items) {
+    size_t at = 0;
+    while (at < names.length && names[at] != name) {
+        at += 1;
+    }
+    if (at < names.length) {
+        string found = names[at];
+        T item = items[at];
+        while (at > 0) {
+            names[at] = names[at - 1];
+            items[at] = items[at - 1];
+            at -= 1;
+        }
+        names[0] = found;
+        items[0] = item;
+    }
+}
+
 struct Worlds {
     string[MAX_STRUCTURES] names;
     Listed[MAX_STRUCTURES] structures;
@@ -205,6 +213,7 @@ struct Worlds {
 
     void sort() {
         sortByName(names[0 .. count], structures[0 .. count]);
+        moveToFront(palette.world, names[0 .. count], structures[0 .. count]);
         sortByName(debugNames[0 .. debugCount], debugStructures[0 .. debugCount]);
         sortByName(kindNames[0 .. kindCount], risingKinds[0 .. kindCount]);
         sortByName(landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount]);

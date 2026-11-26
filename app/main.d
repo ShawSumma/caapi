@@ -131,7 +131,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.profile: OptionSpec("--profile", "", "sample the threads during the benchmark"),
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
     Option.output: OUTPUT_OPTION,
-    Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<mode>.save"),
+    Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<number>.save"),
     Option.creative: OptionSpec("--creative", "", "creative mode: start with blocks, mine fast, fly, noclip, change worlds, test doses"),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
@@ -358,6 +358,7 @@ struct Arguments {
 
     static Arguments fromArgv(int argc, char** argv) {
         Arguments arguments = Arguments(StartupError.init, argv[0]);
+        arguments.worldgen = Worldgen.makeDefault();
         arguments.parseOptions!Option(OPTIONS[], argc, argv);
         return arguments;
     }

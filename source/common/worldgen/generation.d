@@ -28,7 +28,6 @@ import geometry.lorentz : Mat4, Point, Vec4;
 import plugins.api.api : Material, Part;
 
 enum WorldgenKind : ubyte {
-    terrain,
     plane,
     structure,
 }
@@ -70,8 +69,8 @@ struct Worldgen {
     }
     WorldgenKind kind;
 
-    static Worldgen makeTerrain() {
-        return Worldgen.init;
+    static Worldgen makeDefault() {
+        return Worldgen.fromStructure(StructureWorld.fromName(palette.world));
     }
 
     static Worldgen fromPlane(PlaneWorld plane) {
@@ -88,33 +87,22 @@ struct Worldgen {
         return worldgen;
     }
 
-    bool hasPlaneGround() const {
-        return kind != WorldgenKind.terrain;
-    }
-
     bool hasStructure() const {
-        final switch (kind) {
-            case WorldgenKind.terrain:
-                return palette.world.length > 0;
-            case WorldgenKind.plane:
-                return false;
-            case WorldgenKind.structure:
-                return true;
-        }
+        return kind == WorldgenKind.structure;
     }
 
     const(char)[] structureName() const return {
-        if (kind == WorldgenKind.structure) {
-            return structure.name();
-        } else {
-            return palette.world;
+        final switch (kind) {
+            case WorldgenKind.plane:
+                return palette.world;
+            case WorldgenKind.structure:
+                return structure.name();
         }
     }
 
     float groundTiltRadians() const {
         float tilt = 0;
         final switch (kind) {
-            case WorldgenKind.terrain:
             case WorldgenKind.structure:
                 break;
             case WorldgenKind.plane:

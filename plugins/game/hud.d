@@ -22,7 +22,7 @@ import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.structure : nodeToNode;
 import client.camera : Quaternion;
-import client.drawing : HudVertex, MOST_VERTICES, Marker, ScreenPoint;
+import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerShape, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
 import client.world : LocalWorld;
 import plugins.api.api : Material;
@@ -30,6 +30,7 @@ import plugins.crafting.crafting : Product, Recipe, Station, recipes, stations, 
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
 import plugins.game.bindings : Action, Rules;
+import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
 import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, requiredTierOf, stationOf, timeOf, toolFor;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.screens : buildScreen;
@@ -94,8 +95,7 @@ enum uint THROWN_COLOR = rgba(255, 120, 50, 255);
 enum uint TRAIL_COLOR = rgba(255, 215, 110, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
 enum uint SOUGHT_COLOR = rgba(255, 255, 255, 127);
-enum uint ECHO_COLOR = rgba(190, 150, 255, 255);
-enum float ECHO_HALF = 0.05f;
+enum uint CLONE_COLOR = rgba(175, 140, 235, 255);
 
 struct Display {
     Ratio function(ref const Game game) busy;
@@ -211,7 +211,9 @@ const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
             strain = display.strain(game, stack, strainStorage[]);
         }
     }
-    if (stack.isBundle) {
+    if (stack.tape.exists) {
+        return printed(buffer, "%.*s with a recording", cast(int) name.length, name.ptr);
+    } else if (stack.isBundle) {
         return printed(buffer, "%.*s, a bundle of %u kinds", cast(int) name.length, name.ptr, stack.strainCount);
     } else if (strain.length > 0) {
         return printed(buffer, "%.*s, %.*s", cast(int) name.length, name.ptr, cast(int) strain.length, strain.ptr);
@@ -305,22 +307,22 @@ const(char)[] describe(ref const Note note, char[] buffer) {
             return printed(buffer, "took away mark %.0f", cast(double) note.amount);
         case NoteKind.marksFull:
             return printed(buffer, "%.0f marks is all you can keep; stand on one and unmark it", cast(double) note.amount);
-        case NoteKind.taping:
-            return printed(buffer, "taping an echo, %.0f seconds at most; press again to let it loop", cast(double) note.amount);
-        case NoteKind.echoed:
-            return printed(buffer, "echo %.0f loops what you did from where you began", cast(double) note.amount);
+        case NoteKind.recording:
+            return printed(buffer, "recording a clone");
+        case NoteKind.cloned:
+            return printed(buffer, "clone %.0f set going; it starts with nothing, so give it what it should place", cast(double) note.amount);
         case NoteKind.spooled:
-            return printed(buffer, "taped onto a spool; set it down and the tape plays from there");
-        case NoteKind.echoDropped:
-            return printed(buffer, "the newest echo is gone, %.0f left", cast(double) note.amount);
-        case NoteKind.echoesFull:
-            return printed(buffer, "%.0f echoes is all there can be", cast(double) note.amount);
+            return printed(buffer, "recorded onto a spool; set it down to start a clone there");
+        case NoteKind.cloneDeleted:
+            return printed(buffer, "clone %.0f deleted", cast(double) note.amount);
         case NoteKind.needsLens:
             return printed(buffer, "a lens would carry you to what you zoomed in on");
         case NoteKind.worldMissing:
             return printed(buffer, "that save's world is in no plugin that is loaded");
         case NoteKind.leading:
-            if (note.amount == 0) {
+            if (note.code == 0) {
+                return printed(buffer, "the route is off");
+            } else if (note.amount == 0) {
                 return printed(buffer, "the map leads to where you started");
             } else {
                 return printed(buffer, "the map leads to mark %.0f", cast(double) note.amount);
@@ -395,10 +397,26 @@ const(char)[] effectLabel(ref const Effect effect, char[] buffer) {
     }
 }
 
+const(char)[] placeTitle(ref const Game game, uint index, char[] buffer) {
+    if (index == 0) {
+        return "home";
+    } else if (game.marks.ptr[index - 1].name.length > 0) {
+        return printed(buffer, "%.*s", cast(int) game.marks.ptr[index - 1].name.length, game.marks.ptr[index - 1].name.text.ptr);
+    } else {
+        return printed(buffer, "mark %u", index);
+    }
+}
+
+const(char)[] cloneTitle(ref const Clone clone, char[] buffer) {
+    if (clone.name.length > 0) {
+        return printed(buffer, "%.*s", cast(int) clone.name.length, clone.name.text.ptr);
+    } else {
+        return printed(buffer, "clone %u", clone.id);
+    }
+}
+
 const(char)[] worldNameOf(ref const Worldgen worldgen) {
     final switch (worldgen.kind) {
-        case WorldgenKind.terrain:
-            return "terrain";
         case WorldgenKind.plane:
             return "plane";
         case WorldgenKind.structure:
@@ -902,19 +920,31 @@ struct Hud {
                 addMarker(game, nearby, point, TRAIL_HALF, TRAIL_COLOR);
             }
         }
-        foreach (ref echo; game.echoes.slice()) {
-            addMarker(game, nearby, echo.state.position, ECHO_HALF, ECHO_COLOR);
+        foreach (clone; game.clones.slice()) {
+            addFigure(game, nearby, *clone);
         }
         float cellHalf = game.blockLength().value / 2;
         foreach (ref place; game.sought.slice()) {
             addMarker(game, nearby, place, cellHalf, SOUGHT_COLOR);
         }
-        foreach (index, ref place; game.marks.slice()) {
+        foreach (index, ref mark; game.marks.slice()) {
             uint color = GOLD;
-            if (game.led == index + 1) {
+            if (game.led == MaybeIndex!uint.of(cast(uint) index + 1)) {
                 color = ROUTE_COLOR;
             }
-            addMarker(game, nearby, place, MARK_HALF, color);
+            addMarker(game, nearby, mark.at, MARK_HALF, color);
+        }
+    }
+
+    void addFigure(ref const Game game, const(NearbyScratch)* nearby, ref const Clone clone) {
+        MaybeIndex!uint slot = game.world.graph.slotOf(clone.state.position.node);
+        if (slot.exists) {
+            MaybeIndex!uint index = nearby.indexOf(slot.value);
+            if (index.exists) {
+                Motion!float standing = nearby.nodes.ptr[index.value].transform * clone.state.position.local * figureTurn(clone);
+                float half = clone.tape.body.halfHeight.value + clone.tape.body.radius.value;
+                markers.append(Marker(standing, half, CLONE_COLOR, MarkerShape.figure));
+            }
         }
     }
 
@@ -955,6 +985,7 @@ struct Hud {
             buildMode(game);
             buildEffects(game);
             buildTarget(game, controls);
+            buildRecording(game, controls);
             buildCrafting(game);
             buildNotes(game, MOST_NOTES);
         } else {
@@ -1009,6 +1040,16 @@ struct Hud {
         }
     }
 
+    void buildRecording(ref const Game game, ref const Controls controls) {
+        if (game.taping == Taping.recording) {
+            char[LINE_CAPACITY] buffer;
+            const(char)[] key = keyLabel(controls.bindings.keys[Action.record].slice());
+            const(char)[] line = printed(buffer[], "recording a clone: %.1f seconds, %.*s to finish", cast(double) game.recording.duration().value, cast(int) key.length, key.ptr);
+            Panel panel = openPanel(Anchor.topLeft, textWidth(line), linesIn(line, panelWidth(textWidth(line))));
+            row(panel, line, RED);
+        }
+    }
+
     void buildTarget(ref const Game game, ref const Controls controls) {
         char[NAME_CAPACITY] storage;
         char[LINE_CAPACITY] buffer;
@@ -1016,13 +1057,20 @@ struct Hud {
         const(char)[] use = keyLabel(controls.bindings.keys[Action.use].slice());
         uint drawn = 0;
         foreach (ref display; displays.slice()) {
-            if (game.aim.kind != AimKind.nothing && drawn == 0 && display.target(this, game, controls, name)) {
+            if (game.aim.kind != AimKind.nothing && game.aim.kind != AimKind.clone && drawn == 0 && display.target(this, game, controls, name)) {
                 drawn += 1;
             }
         }
         if (drawn == 0) {
             final switch (game.aim.kind) {
                 case AimKind.nothing:
+                    break;
+                case AimKind.clone:
+                    char[NAME_CAPACITY] named;
+                    MaybeIndex!uint seen = cloneIndexOf(game, game.aim.clone);
+                    if (seen.exists) {
+                        targetLines(cloneTitle(*game.clones.ptr[seen.value], named[]), printed(buffer[], "%.*s: open", cast(int) use.length, use.ptr));
+                    }
                     break;
                 case AimKind.block:
                     if (game.mineableOf(game.aim.material) == Mineable.tooHard) {
@@ -1137,7 +1185,7 @@ struct Hud {
             }
             if (stack.count > 1) {
                 char[COUNT_LABEL_CAPACITY] buffer;
-                const(char)[] label = fitting(printed(buffer[], "%u", stack.count), box.w);
+                const(char)[] label = printed(buffer[], "%u", stack.count);
                 rect(box.x + box.w - textWidth(label), box.y + box.h - atlas.lineHeight, textWidth(label), atlas.lineHeight, PANEL);
                 text(box.x + box.w - textWidth(label), box.y + box.h - atlas.lineHeight, label, WHITE);
             }
@@ -1204,7 +1252,9 @@ struct Hud {
             line(center, end, NEEDLE_THICKNESS * scale, ROUTE_COLOR);
             char[LINE_CAPACITY] buffer;
             float rise = riseOf(game, route.value);
-            const(char)[] label = printed(buffer[], "%.1f away, %.1f %s", cast(double) route.value.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up", "down"));
+            char[NAME_CAPACITY] named;
+            const(char)[] ledName = placeTitle(game, game.led.value, named[]);
+            const(char)[] label = printed(buffer[], "%.*s: %.1f away, %.1f %s", cast(int) ledName.length, ledName.ptr, cast(double) route.value.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up", "down"));
             float wide = textWidth(label) + 2 * padding();
             ScreenPoint at = place(Anchor.bottomRight, wide, atlas.lineHeight);
             rect(center.x + radius - wide, at.y, wide, atlas.lineHeight, PANEL);
@@ -1266,7 +1316,7 @@ struct Hud {
                 if (index == 0) {
                     color = WHITE;
                 }
-                if (game.led == index) {
+                if (game.led == MaybeIndex!uint.of(cast(uint) index)) {
                     color = ROUTE_COLOR;
                 }
                 ScreenPoint at = placed(center, radius, onDiskOf(game, target.value));

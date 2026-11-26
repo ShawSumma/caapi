@@ -1,4 +1,4 @@
-module plugins.planet.plugin;
+module plugins.worlds.plugin;
 
 import core.stdc.math : fabs, floor;
 import plugins.api.api : Api, Box, KindId, KindTag, Material, Registry, Rhythm, Risen, Site, SitePart, Span, Spot, Turn, dataOf, entryOf, tagNamed;
@@ -10,9 +10,9 @@ import plugins.connector.connector : Connection;
 import plugins.horospheres.horospheres : Kinds, WILD_LOOK, WILD_TAG, addKinds, resolveHorospheres;
 import lattice = plugins.lattice.lattice;
 import palace = plugins.palace.palace;
-import plugins.planet.finds : finds, resolveFinds, ruins;
-import plugins.planet.grove : grove, resolveGrove, stairEntrance, stairRoute;
 import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, upright;
+import plugins.worlds.finds : finds, resolveFinds, ruins;
+import plugins.worlds.grove : grove, resolveGrove, stairEntrance, stairRoute;
 
 enum ulong LAYER_SALT = 0x4C41_5952;
 enum ulong REGION_SALT = 0x5245_4749;
@@ -817,13 +817,13 @@ void resolve(const(Content)* content) {
     palace.resolvePalace(content);
     resolveGrove(content);
     resolveFinds(content);
-    tuning =content.settingsOf!Tuning("planet");
-    fixtures = content.bound!Fixtures("planet:fixtures");
-    voidLayers = content.bound!Voids("planet:voids");
-    groundRules = content.bound!GroundRules("planet:grounds");
+    tuning =content.settingsOf!Tuning("worlds");
+    fixtures = content.bound!Fixtures("worlds:fixtures");
+    voidLayers = content.bound!Voids("worlds:voids");
+    groundRules = content.bound!GroundRules("worlds:grounds");
 }
 
-immutable Manifest MANIFEST = Manifest("planet", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/planet/settings.conf"), import("plugins/planet/planet.decl"), import("plugins/planet/planet.content"));
+immutable Manifest MANIFEST = Manifest("worlds", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/worlds/settings.conf"), import("plugins/worlds/worlds.decl"), import("plugins/worlds/worlds.content"));
 
 void groveLandmark(const(Api)* api, Site site, const(void)* data) {
     Turtle at = Turtle(api, site);
@@ -839,7 +839,7 @@ void groveRig(const(Api)* api, Site site, const(void)* data) {
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.add(registry, "planet", "Planet", &world);
+    registry.add(registry, "worlds", "Worlds", &world);
     registry.addDebug(registry, "grove", "Treehouse grove", &groveRig);
     registry.addLandmark(registry, "grove", &groveLandmark);
 }

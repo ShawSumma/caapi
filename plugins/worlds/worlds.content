@@ -1,78 +1,78 @@
 terrain base:terrain {
-    world: "planet"
+    world: "worlds"
 }
 
-planet-grounds planet:grounds {
-    grounds -> [planet:wild-ground planet:city-ground planet:backrooms-ground planet:vaults-ground planet:terraces-ground planet:garden-ground planet:trellis-ground]
+worlds-grounds worlds:grounds {
+    grounds -> [worlds:wild-ground worlds:city-ground worlds:backrooms-ground worlds:vaults-ground worlds:terraces-ground worlds:garden-ground worlds:trellis-ground]
 }
 
-planet-ground planet:wild-ground { tag: "horospheres:wild", under: open, crust: risen }
-planet-ground planet:city-ground { tag: "horospheres:city", under: sealed }
-planet-ground planet:backrooms-ground { tag: "horospheres:backrooms", under: sealed }
-planet-ground planet:vaults-ground { tag: "vaults:vaults", under: sealed, crust: risen }
-planet-ground planet:terraces-ground { tag: "skies:terraces", under: sealed, crust: risen }
-planet-ground planet:garden-ground { tag: "skies:garden", under: sealed, crust: risen }
-planet-ground planet:trellis-ground { tag: "skies:trellis", under: sealed, crust: risen }
+worlds-ground worlds:wild-ground { tag: "horospheres:wild", under: open, crust: risen }
+worlds-ground worlds:city-ground { tag: "horospheres:city", under: sealed }
+worlds-ground worlds:backrooms-ground { tag: "horospheres:backrooms", under: sealed }
+worlds-ground worlds:vaults-ground { tag: "vaults:vaults", under: sealed, crust: risen }
+worlds-ground worlds:terraces-ground { tag: "skies:terraces", under: sealed, crust: risen }
+worlds-ground worlds:garden-ground { tag: "skies:garden", under: sealed, crust: risen }
+worlds-ground worlds:trellis-ground { tag: "skies:trellis", under: sealed, crust: risen }
 
-planet-voids planet:voids {
+worlds-voids worlds:voids {
     everywhere: "lattice:colossus"
-    layers -> [planet:lattice-void planet:drift-void planet:branch-void]
+    layers -> [worlds:lattice-void worlds:drift-void worlds:branch-void]
 }
 
-planet-void planet:lattice-void { until: 3, world: "lattice:hang", region: "lattice:branch", look: "lattice:look", fog: 3.5 }
-planet-void planet:drift-void { until: 5, world: "lattice:drift", region: "lattice:hang", over: "lattice:stars", look: "planet:drift", fog: 3 }
-planet-void planet:branch-void { until: 100, world: "lattice:branch", region: "lattice:drift", over: "lattice:stars", look: "planet:branch", fog: 2.5 }
+worlds-void worlds:lattice-void { until: 3, world: "lattice:hang", region: "lattice:branch", look: "lattice:look", fog: 3.5 }
+worlds-void worlds:drift-void { until: 5, world: "lattice:drift", region: "lattice:hang", over: "lattice:stars", look: "worlds:drift", fog: 3 }
+worlds-void worlds:branch-void { until: 100, world: "lattice:branch", region: "lattice:drift", over: "lattice:stars", look: "worlds:branch", fog: 2.5 }
 
-look planet:drift { red: 0.04, green: 0.05, blue: 0.16, tint: fog }
-look planet:branch { red: 0.13, green: 0.04, blue: 0.06, tint: fog }
+look worlds:drift { red: 0.04, green: 0.05, blue: 0.16, tint: fog }
+look worlds:branch { red: 0.13, green: 0.04, blue: 0.06, tint: fog }
 
-planet-fixtures planet:fixtures {
+worlds-fixtures worlds:fixtures {
     watch-fire -> base:lava
     trail -> base:gravel
     cairn -> base:andesite
 }
 
-material planet:crystal {
+material worlds:crystal {
     red: 190
     green: 120
     blue: 235
     glows: 1
 }
 
-recipe planet:cut-crystal {
+recipe worlds:cut-crystal {
     seconds: 1
     at -> game:workbench-station
     produces -> game:lens { yield: 9 }
-    consumes -> planet:crystal
+    consumes -> worlds:crystal
 }
 
-recipe planet:crystal-lamp {
+recipe worlds:crystal-lamp {
     seconds: 1.5
     at -> game:workbench-station
     produces -> base:light-panel
-    consumes -> planet:crystal
+    consumes -> worlds:crystal
     consumes -> base:glass
 }
 
-insight planet:rumor-geode {
+insight worlds:rumor-geode {
     title: "a rumor: the hollows"
     notice: "A short dig under the hills there are hollows shelled in pale crystal that gives its own light. One cut piece of it makes nine lenses."
     noticed-reading -> game:pamphlet
 }
 
-insight planet:rumor-deep {
+insight worlds:rumor-deep {
     title: "a rumor: the deep"
     notice: "Under the crust hangs the lattice, and under the lattice the drift and the branches, and their kind changes as you go sideways too. Below all of it a maze hangs on nothing, and below the maze is rock again. Nobody falls forever."
     noticed-reading -> game:pamphlet
 }
 
-insight planet:rumor-bunkers {
+insight worlds:rumor-bunkers {
     title: "a rumor: the bunkers"
     notice: "Someone dug in before us. Concrete rooms lie sealed under the land, each with a lamp and a sieve, and a few are labs of plaster and glass with a desk for drawing compounds."
     noticed-reading -> game:pamphlet
 }
 
-finds-materials planet:finds {
+finds-materials worlds:finds {
     wall -> base:concrete
     floor -> base:steel
     lamp -> base:light-panel
@@ -82,7 +82,7 @@ finds-materials planet:finds {
     pane -> base:glass
     lab -> pharmacology:lab
     catalog -> pharmacology:catalog
-    crystal -> planet:crystal
+    crystal -> worlds:crystal
     spool -> game:spool
     bunker-odds: 0.02
     lab-odds: 0.01
@@ -90,7 +90,7 @@ finds-materials planet:finds {
     ruin-odds: 0.05
 }
 
-grove-materials planet:grove {
+grove-materials worlds:grove {
     trunk -> base:oak-wood
     deck -> base:wood-planks
     step -> base:spruce-wood

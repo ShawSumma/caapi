@@ -2,6 +2,8 @@
 
 Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.1: the game, its save files and the plugin interface all still change.
 
+[WIKI.md](WIKI.md) describes everything in the game.
+
 ## Credit
 
 Caapi is largely inspired by and builds on the technical work done by [hypermine](https://github.com/Ralith/hypermine), please check them out!
@@ -15,7 +17,7 @@ Space is hyperbolic 3-space, tiled by right-angled dodecahedra. Every cell is cu
 
 The ground is a hyperbolic plane. Some worlds raise further planes above it and join them with buildings, and gravity follows whichever ground is near. The code calls these planes horospheres, but they are geodesic planes: walk five equal legs with a right turn after each and you are back where you started, which on flat ground takes four.
 
-The terrain world has a climate, soil and rock, trees and plants. The other worlds are built places such as a city, the backrooms, a library, a palace, caves and vaults.
+The game starts in Worlds, which is many worlds in one: a natural land with a climate, soil and rock, trees and plants, caves and a deep under it, and cities, backrooms, libraries, vaults and sky grounds risen above it. Other worlds hold one kind of place each, such as a city, the backrooms, a library, caves or vaults.
 
 ## Building
 
@@ -37,10 +39,10 @@ The world plugins are built into `lib/` first, and the game loads them from ther
 
 `dub run -b release --compiler=ldc2 -- --help` lists the options. Among them:
 
-- `--worldgen terrain | plane <tilt in degrees> | structure <world>` picks the world.
+- `--worldgen structure <world> | debug <structure> | plane <tilt in degrees>` picks a world, a single structure or a flat ground.
 - `--creative` starts creative mode.
 - `--save <file>` and `--config <file>` choose the save and settings files.
-- `--screenshot <png>` and `--film <directory>` render a named view or film offscreen.
+- `--screenshot <png> <view>` and `--film <directory> <film>` render a named view or film offscreen.
 
 The browser build packs the whole game into one page, `caapi.html`:
 
@@ -58,9 +60,12 @@ Default keys:
 - The mouse or the arrow keys look around.
 - Hold the left mouse button to mine. The right button places the block you hold, or uses the block you aim at.
 - 1 to 9, 0, - and = pick one of the twelve hotbar slots, and the mouse wheel steps through them.
-- E opens the inventory: the hotbar plus 36 more slots, 81 to a stack. Its other tabs show your body, the compounds you hold and your surroundings.
+- E opens the inventory: the hotbar plus 36 more slots, 81 to a stack. Its other tabs show your body, the compounds you hold, a microscope on your receptors and your surroundings.
 - J opens the journal of what you have noticed.
-- Esc opens the menu. It lists every world and marks the ones that have a save; pick one to play it, or to delete its save and start it over. The key bindings are behind its controls button. In creative mode it also lists the scenes, marked `~`: each is one structure standing alone, to look at, and nothing in a scene is saved.
+- M opens and closes the map, where you mark places, rename or remove marks, and turn the route on or off. G moves the route on: off, home, each mark and off again.
+- Hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
+- R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.
+- Esc opens the menu. It lists your saved games, which you can continue or delete, and leads to the new-world screen and the key bindings. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
 - Hold F to eat what you hold.
 - In any screen the mouse wheel scrolls a list that is longer than its panel.
 
@@ -71,13 +76,14 @@ What there is to do:
 - **Living blocks** carry genes, and their genes make a compound. A press extracts it and a lab changes it with reagents. A dose can be swallowed, inhaled or injected. What a living block makes is unidentified until you hold that compound or own an assay kit. Unidentified blocks of one species share a stack, each keeping its own genes, and the ones you identify move to a stack of their own. A stack that holds several kinds is a bundle: its slot shows a mark for each kind, and pointing at it lists them by their genes, so you can tell them apart without knowing what any of them makes.
 - **Your body** has receptors, and what a compound does depends on which of them it binds. It can change how fast you walk, how hard gravity pulls, how high you jump and how the world looks, and it can reveal blocks that were not there before.
 - **Plants** grow from what you plant, ripen in a minute, and yield more where the climate suits them. A plant found growing wild gives just one. At a bench you can cross two plants, or splice a plant's enzyme into yourself. A collector fills with the local air, which you can then breathe.
-- **Beacons** mark a place so that you can find it again.
+- **Beacons** and marks keep places so that you can find them again.
+- **Clones** repeat what you did: they walk your path, mine and place, over and over. A recording is as long as you like, and there can be any number of clones. Each has its own inventory, which starts empty: it keeps what it mines and places only what it holds. On its screen you can rename it, delete it, or trade with it while you stand near. A recording can be kept on a spool and set down again.
 
-`--creative` starts you with blocks and mines fast. It also adds these keys: V to switch between walking and flying, N for noclip, [ and ] for the previous and next world, T to throw a block, O to take a test dose and P for the next perception preset.
+`--creative` starts you with blocks and mines fast. It also adds these keys: V to switch between walking and flying, N for noclip, [ and ] for the previous and next world, T to throw a block, O to take a test dose, P for the next perception preset and C for cheats.
 
-The game saves to `saves/<world>-<mode>.save`. Each world has its own save, and a world without one starts you fresh. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so, and deleting it there starts that world over.
+The game saves to `saves/<world>-<number>.save`. A world can have several saves, and starting it continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
 
-In the browser the page opens on the menu: click any empty spot to play, and Esc brings the menu back. The saves are kept in the page's local storage, one for each world, and the page reopens in the world you last entered.
+In the browser the page opens on the menu: click any empty spot to play, and Esc brings the menu back. The saves are kept in the page's local storage, and the page reopens in the world you last started.
 
 Settings are read from `caapi.cfg` in the working directory, one `key = value` per line:
 
@@ -85,7 +91,6 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 - `turn_speed`: radians per second for the arrow keys.
 - `invert_y`: `yes` inverts vertical mouse look.
 - `comfort`: from 0 to 1; lower values tone down the strongest view effects.
-- `thread_beads` and `thread_spacing`: how many beads of thread to lay behind you as you walk, and how far apart. The thread is off at 0, which is the default.
 - `reach`: how far you can reach to mine and place, in units of the space's curvature radius.
 - `bind_<action> = <key>` for each key, such as `bind_inventory = i`.
 
@@ -97,7 +102,7 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
   - What happens in a session is passed to the mods' hooks as two names, an event and its subject. The engine names no event.
 - `plugins/api/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
 - `plugins/base/` is the base content: materials, the terrain, and the tree shapes its trees name (`forms.d`).
-- The world plugins (`planet`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `lib/`.
+- The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `lib/`.
 - The gameplay is three plugins linked into the program, each above the one before:
   - `plugins/crafting/`: items, the inventory, stations, recipes, upgrades, insights and the roles an item can fill.
   - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It names the events it fires (`play.d`) and offers extension points (hooks on the player, queued work, written notes, inventory sheets, machine screens, save sections, key bindings) and names no plugin above it.

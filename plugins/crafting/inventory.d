@@ -37,6 +37,7 @@ struct Stack {
     Strain[MOST_STRAINS] strains;
     uint strainCount;
     Sorting sorting;
+    MaybeIndex!uint tape;
 
     static Stack ofLiving(Item item, uint count, Lineage genes, Sorting sorting) {
         Stack made = Stack(item, count);
@@ -75,7 +76,12 @@ struct Stack {
         if (strainCount > 0) {
             made = Stack.ofLiving(item, 1, strains[0].genes, sorting);
         }
+        made.tape = tape;
         return made;
+    }
+
+    bool isIngredient(const(Item)[] options) const {
+        return !isEmpty && !tape.exists && item.isAmong(options);
     }
 
     MaybeIndex!uint runOf(Lineage wanted) const {
@@ -100,12 +106,12 @@ struct Stack {
     }
 
     bool canJoin(ref const Stack other) const {
-        bool alike = item == other.item && sorting == other.sorting && (strainCount > 0) == (other.strainCount > 0);
+        bool alike = item == other.item && tape == other.tape && sorting == other.sorting && (strainCount > 0) == (other.strainCount > 0);
         return alike && (sorting == Sorting.unsorted || strainCount == 0 || strains[0].genes.seeds == other.strains[0].genes.seeds);
     }
 
     uint countLike(ref const Stack kind) const {
-        if (isEmpty || item != kind.item || (strainCount > 0) != (kind.strainCount > 0)) {
+        if (isEmpty || item != kind.item || tape != kind.tape || (strainCount > 0) != (kind.strainCount > 0)) {
             return 0;
         } else if (strainCount == 0) {
             return count;
@@ -157,6 +163,7 @@ struct Stack {
         uint moved = lowerOf(wanted, count);
         Stack made = Stack(item, 0);
         made.sorting = sorting;
+        made.tape = tape;
         if (strainCount == 0) {
             made.count = moved;
             count -= moved;
@@ -199,7 +206,7 @@ struct Stack {
 }
 
 bool isSameKind(Stack a, Stack b) {
-    return a.item == b.item && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
+    return a.item == b.item && a.tape == b.tape && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
 }
 
 Stack emptied(Stack stack) {
@@ -268,7 +275,7 @@ struct Inventory {
     uint countAmong(const(Item)[] options) const {
         uint total = 0;
         foreach (ref stack; slots) {
-            if (!stack.isEmpty && stack.item.isAmong(options)) {
+            if (stack.isIngredient(options)) {
                 total += stack.count;
             }
         }
@@ -349,7 +356,7 @@ struct Inventory {
         uint slot = SLOT_COUNT;
         while (slot > 0 && left > 0) {
             slot -= 1;
-            if (!slots[slot].isEmpty && slots[slot].item.isAmong(options)) {
+            if (slots[slot].isIngredient(options)) {
                 Stack drawn = slots[slot].draw(left);
                 left -= drawn.count;
                 target.gain(drawn);
@@ -365,7 +372,7 @@ struct Inventory {
             uint slot = SLOT_COUNT;
             while (slot > 0 && left > 0) {
                 slot -= 1;
-                if (!slots[slot].isEmpty && slots[slot].item.isAmong(options)) {
+                if (slots[slot].isIngredient(options)) {
                     left -= slots[slot].draw(left).count;
                 }
             }

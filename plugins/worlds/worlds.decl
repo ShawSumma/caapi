@@ -1,4 +1,4 @@
-kind planet-void {
+kind worlds-void {
     until: number
     world: text
     over: text?
@@ -7,22 +7,22 @@ kind planet-void {
     fog: number 0.. = 3.5
 }
 
-kind planet-voids {
-    layers: some -> planet-void
+kind worlds-voids {
+    layers: some -> worlds-void
     everywhere: text?
 }
 
-kind planet-ground {
+kind worlds-ground {
     tag: text
     under: "open" | "sealed"
     crust: "none" | "risen" = "none"
 }
 
-kind planet-grounds {
-    grounds: some -> planet-ground
+kind worlds-grounds {
+    grounds: some -> worlds-ground
 }
 
-kind planet-fixtures {
+kind worlds-fixtures {
     watch-fire: one -> material
     trail: one -> material
     cairn: one -> material

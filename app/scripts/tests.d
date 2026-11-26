@@ -44,14 +44,15 @@ import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, 
 import plugins.crafting.items : Item, itemOf;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, DollyStage, FEW_CRAFTS, LEAST_HOLD, SIGHT_REFRESH, ZOOM_REACH, oreMaterials, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
-import plugins.game.hud : Box, Column, FrameMeter, Growth, Hud;
+import plugins.game.clones : Taping, deleteClone, toggleRecording, writtenSpool;
+import plugins.game.game : AimKind, BeaconSighting, ChunkSupply, Click, CraftKind, DollyStage, FEW_CRAFTS, LABEL_CAPACITY, SIGHT_REFRESH, ZOOM_REACH, oreMaterials, FrameInput, Game, Key, KeyStroke, Mineable, Note, NoteKind, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, SolidProbe, UiAction, UiKind, UnloadedCount;
+import plugins.game.hud : Box, Column, FrameMeter, Growth, Hud, cloneTitle;
 import plugins.game.input : Controls, ESCAPE_KEY, Request;
 import plugins.game.play : BROKE, Play;
 import plugins.game.restart : placeStructure, restartGame, worldgenOf;
 import plugins.game.roles : lensItem, spoolItem;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
-import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, sheetNamed;
+import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, renameClone, sheetNamed;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
 import plugins.pharmacology.breeding : expressionIn, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
@@ -188,7 +189,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/stackedrooms", &risen!("stackedrooms", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stairs", &climbing!("tower", 2.5f, SpawnCheck.skipped)),
     NamedScript("structure/grove", &climbing!("grove", 0.6f, SpawnCheck.skipped)),
-    NamedScript("structure/planetgrove", &structurePlanetGrove),
+    NamedScript("structure/spawngrove", &structureSpawnGrove),
     NamedScript("structure/tower", &structureTower),
     NamedScript("structure/trail", &structureTrail),
     NamedScript("structure/tripcity", &roundTrip!("tripcity")),
@@ -258,14 +259,18 @@ immutable NamedScript[] TESTS = [
     NamedScript("move/dolly", &moveDolly),
     NamedScript("perception/ore-sight", &sightOre),
     NamedScript("structure/finds", &structureFinds),
-    NamedScript("echo/walk", &echoWalk),
-    NamedScript("echo/mine", &echoMine),
-    NamedScript("echo/hold", &echoHold),
-    NamedScript("echo/spool", &echoSpool),
+    NamedScript("clone/walk", &cloneWalk),
+    NamedScript("clone/unlimited", &cloneUnlimited),
+    NamedScript("clone/mine", &cloneMine),
+    NamedScript("clone/place", &clonePlace),
+    NamedScript("clone/open", &cloneOpen),
+    NamedScript("clone/living", &cloneLiving),
+    NamedScript("clone/spool", &cloneSpool),
+    NamedScript("clone/breaks-spool", &cloneBreaksSpool),
     NamedScript("lost/route", &lostRoute),
     NamedScript("lost/marks", &lostMarks),
     NamedScript("falls/bottom", &fallsBottom),
-    NamedScript("falls/planet", &fallsPlanet),
+    NamedScript("falls/default", &fallsDefault),
     NamedScript("falls/terraces", &fallsSky!("terraces")),
     NamedScript("falls/garden", &fallsSky!("garden")),
     NamedScript("falls/trellis", &fallsSky!("trellis")),
@@ -285,7 +290,7 @@ float largestDifference(Shift!float a, Shift!float b) {
 }
 
 void saveOutrun(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     world.live();
     world.mode(MovementMode.noclip);
     world.game.character.noclipSpeed = OUTRUN_SPEED;
@@ -378,7 +383,7 @@ uint deckCellsAt(ref Script world, SiteFrame up, int z) {
 }
 
 void structureWayDown(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame[walk.MOST_PORT_SITES] sites;
@@ -432,7 +437,7 @@ bool isGalleryEnd(ref Graph graph, Position at) {
 }
 
 void structureGallery(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Maybe!Position deep = walk.ensureUnderGround(world, walk.Beneath.rock);
     world.check(deep.exists, "found no place under the default world's ground still in rock");
     if (!world.isFailed) {
@@ -503,7 +508,7 @@ void structureFootprint(string name)(ref Script world) {
     footprintCensus = Census.counting;
     footprintTotal = FootprintCount.init;
     if (name.length == 0) {
-        world.terrain();
+        world.defaultWorld();
     } else {
         world.structure(name);
     }
@@ -518,7 +523,7 @@ enum float FORCED_ROUTE_SLACK_EDGES = 0.5f;
 enum size_t LEAST_FORCED_STOPS = 3;
 
 void structureForcedRoute(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     float edge = graph.view.edgeOf();
     Array!Position path;
@@ -568,7 +573,7 @@ enum string WATCH_FIRE = "base:lava";
 enum uint WATCH_RINGS = 8;
 
 void structureWatchtower(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     walk.spawn(world);
     Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(WATCH_FIRE), WATCH_RINGS);
     float above = 0;
@@ -941,7 +946,7 @@ void biologyEveryEffect(ref Script world) {
     world.claim(Topic.body, "Every effect the engine reads has a receptor of its own in the starter body: each perception channel is driven by at least one receptor type, and no receptor type drives two.", unheard == 0 && doubled == 0, Measure.of("channels", CHANNEL_COUNT), Measure.of("driven by a receptor", driven), Measure.of("receptor types in the body", body.receptors.length), Measure.of("receptors driving more than one", doubled));
 }
 
-enum uint WILD_FLOWERS = 9;
+enum uint WILD_FLOWERS = 27;
 enum double FLOWER_WATCH = 30;
 enum double FLOWER_TICK = 0.5;
 
@@ -1003,7 +1008,7 @@ void biologyWildEmber(ref Script world) {
     world.step();
     Eaten fern = eatWild(world, "base:fern", EMBER_FAMILY, Route.ingested, 1);
     Eaten flower = eatWild(world, "base:flower", EMBER_FAMILY, Route.ingested, 1);
-    world.link(Topic.body, Topic.perception, "Some wild strains of flower show ember when one is eaten, and no wild fern eaten alone does.", flower.shown > 0 && fern.shown == 0, Measure.of("wild strains tried of each", WILD_FLOWERS), Measure.of("flowers that showed ember", flower.shown), Measure.of("highest ember level from a fern", fern.best), Measure.of("revealed above", REVEAL_ON_LEVEL));
+    world.link(Topic.body, Topic.perception, "Some wild strains of fern show ember when one is eaten, and no wild flower eaten alone does.", fern.shown > 0 && flower.shown == 0, Measure.of("wild strains tried of each", WILD_FLOWERS), Measure.of("ferns that showed ember", fern.shown), Measure.of("highest ember level from a flower", flower.best), Measure.of("revealed above", REVEAL_ON_LEVEL));
 }
 
 enum uint DRIVEN_TICKS = 200;
@@ -1311,8 +1316,8 @@ enum uint GROVE_TREADS = 15;
 enum float TREAD_BELOW = 0.5f;
 enum float TREAD_REACH = 0.1f;
 
-void structurePlanetGrove(ref Script world) {
-    world.terrain();
+void structureSpawnGrove(ref Script world) {
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     Material step = materialNamed(GROVE_STEP);
     size_t stops = graph.structures.blueprint.route.length;
@@ -1476,7 +1481,7 @@ MaybeIndex!uint unsurveyedCity(ref const Horospheres horospheres, const(CornerKe
 }
 
 void structureStreets(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     world.live();
     world.mode(MovementMode.noclip);
     world.wait(STREETS_LOAD_SECONDS);
@@ -1642,7 +1647,7 @@ void structureHiddenVaultsClimb(ref Script world) {
 
 enum string ABYSS_RIG = "abyss";
 enum float DIVE_EDGES = 1.5f;
-enum float PLANET_PAST_BOTTOM_EDGES = 1.5f;
+enum float PAST_BOTTOM_EDGES = 1.5f;
 enum double MOST_FALL_SECONDS = 10;
 enum float LANDED_SLACK = 0.3f;
 
@@ -1706,48 +1711,69 @@ void fallsSky(string name)(ref Script world) {
     world.claim(Topic.falls, "The abstract worlds' floors are not sheets over nothing: an edge under the floor there is rock.", solid > 0, Measure.of("world", name), Measure.of("solid cells an edge under the floor", solid));
 }
 
-void fallsPlanet(ref Script world) {
-    world.terrain();
+void fallsDefault(ref Script world) {
+    world.defaultWorld();
     walk.spawn(world);
     Maybe!float abyss = world.game.world.graph.horospheres.abyssOf(ROOT);
     world.check(abyss.exists, "the default world names no bottom under its root");
     if (!world.isFailed) {
         float edge = world.game.world.graph.view.edgeOf();
-        float depth = (abyss.value + BOTTOM_GAP + BOTTOM_SWING * reliefBound()) / edge + PLANET_PAST_BOTTOM_EDGES;
+        float depth = (abyss.value + BOTTOM_GAP + BOTTOM_SWING * reliefBound()) / edge + PAST_BOTTOM_EDGES;
         dive(world, depth);
         uint solid = solidCellsAt(world, world.game.characterState.position);
         world.claim(Topic.falls, "The open under the default world's crust is bounded below: past its deepest bottom the world is solid rock again.", solid > 0, Measure.of("bottom (edges down)", abyss.value / edge), Measure.of("placed this many edges below the ground", depth), Measure.of("solid cells where the body is", solid));
     }
 }
 
-enum double ECHO_WALK_SECONDS = 1.5;
-enum float ECHO_AGREES = 1e-3f;
+enum double CLONE_WALK_SECONDS = 1.5;
+enum float CLONE_AGREES = 1e-3f;
 
-void echoWalk(ref Script world) {
+void cloneWalk(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.toggleRecording();
     Position start = world.game.characterState.position;
     float offGrid = apartOn(world, world.game.onCellCenter(start), start);
-    world.claim(Topic.echoes, "Taping starts on the voxel grid: the body is set on the center of the cell it stood in, so every echo begins on a cell.", offGrid < ECHO_AGREES, Measure.of("start this far from its cell's center", offGrid));
+    world.claim(Topic.clones, "Recording starts on the voxel grid: the body is set on the center of the cell it stood in, so every clone begins on a cell.", offGrid < CLONE_AGREES, Measure.of("start this far from its cell's center", offGrid));
     world.hold(Key.forward);
     world.step();
     Position firstFrame = world.game.characterState.position;
-    world.wait(ECHO_WALK_SECONDS);
+    world.wait(CLONE_WALK_SECONDS);
     world.release(Key.forward);
     Position walked = world.game.characterState.position;
     world.game.toggleRecording();
-    size_t frames = world.game.echoes.ptr[0].frames.length;
+    size_t frames = world.game.clones.ptr[0].tape.frames.length;
     foreach (_; 0 .. frames) {
         world.step();
     }
-    float apart = apartOn(world, world.game.echoes.ptr[0].state.position, walked);
+    float apart = apartOn(world, world.game.clones.ptr[0].state.position, walked);
     world.step();
-    float back = apartOn(world, world.game.echoes.ptr[0].state.position, firstFrame);
-    world.claim(Topic.echoes, "An echo does what was taped, through the same physics: at the end of its loop it stands where the player stood when the tape stopped, and then it starts over where the tape began, its first frame taking it where the player's first frame took the player.", world.game.echoes.length == 1 && apart < ECHO_AGREES && back < ECHO_AGREES, Measure.of("frames taped", frames), Measure.of("echo this far from where the player ended", apart), Measure.of("after starting over, this far from the player's first frame", back));
+    float back = apartOn(world, world.game.clones.ptr[0].state.position, firstFrame);
+    world.claim(Topic.clones, "A clone does what was recorded, through the same physics: at the end of its loop it stands where the player stood when the recording stopped, and then it starts over where the recording began, its first frame taking it where the player's first frame took the player.", world.game.clones.length == 1 && apart < CLONE_AGREES && back < CLONE_AGREES, Measure.of("frames recorded", frames), Measure.of("clone this far from where the player ended", apart), Measure.of("after starting over, this far from the player's first frame", back));
 }
 
-void echoMine(ref Script world) {
+enum double LONG_RECORDING_SECONDS = 300;
+enum double LONG_RECORDING_SLACK = 0.1;
+enum uint MANY_CLONES = 27;
+
+void cloneUnlimited(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.toggleRecording();
+    world.wait(LONG_RECORDING_SECONDS);
+    Taping still = world.game.taping;
+    world.game.toggleRecording();
+    float lasted = world.game.clones.ptr[0].tape.duration().value;
+    world.claim(Topic.clones, "A recording is as long as the player makes it: it goes on until the record key is pressed again, and the clone's loop is that long.", still == Taping.recording && fabs(lasted - LONG_RECORDING_SECONDS) < LONG_RECORDING_SLACK, Measure.of("seconds recorded", LONG_RECORDING_SECONDS), Measure.of("seconds the clone loops over", lasted));
+    foreach (_; 1 .. MANY_CLONES) {
+        world.game.toggleRecording();
+        world.step();
+        world.game.toggleRecording();
+    }
+    world.claim(Topic.clones, "There is no limit on how many clones there are.", world.game.clones.length == MANY_CLONES, Measure.of("recordings made", MANY_CLONES), Measure.of("clones", world.game.clones.length));
+}
+
+void cloneMine(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
@@ -1761,14 +1787,100 @@ void echoMine(ref Script world) {
     uint mined = world.game.inventory.countOf(ground);
     world.wait(needed + MINING_SLACK_SECONDS);
     uint after = world.game.inventory.countOf(ground);
-    world.claim(Topic.echoes, "An echo mines as it was taped: in its loop it breaks the block its eye rests on, and the block comes to the player.", mined == 1 && after == 2, Measure.of("broken by the player", mined), Measure.of("held after one loop of the echo", after));
+    uint carried = world.game.clones.ptr[0].inventory.countOf(ground);
+    world.claim(Topic.clones, "A clone mines as it was recorded, and keeps what it mines: the block goes into the clone's own inventory and not the player's.", mined == 1 && after == 1 && carried == 1, Measure.of("held by the player after recording", mined), Measure.of("held by the player after one loop", after), Measure.of("held by the clone", carried));
+    world.game.deleteClone(world.game.clones.ptr[0].id);
+    world.claim(Topic.clones, "Deleting a clone hands the player what it held.", world.game.clones.length == 0 && world.game.inventory.countOf(ground) == 2, Measure.of("clones left", world.game.clones.length), Measure.of("held by the player", world.game.inventory.countOf(ground)));
 }
+
+enum uint CLONE_BLOCKS = 5;
+enum uint GIVEN_BLOCKS = 3;
+enum double PLACE_PAUSE_SECONDS = 0.5;
+
+void clonePlace(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Item planks = named("base:wood-planks");
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(Stack(planks, CLONE_BLOCKS));
+    world.material(1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.step();
+    world.game.toggleRecording();
+    world.check(world.placeBlock(), "could not place the block while recording");
+    world.wait(PLACE_PAUSE_SECONDS);
+    world.game.toggleRecording();
+    world.check(world.breakBlock(), "could not take the recorded block back");
+    double loop = world.game.clones.ptr[0].tape.duration().value;
+    world.wait(2 * loop);
+    uint kept = world.game.inventory.countOf(planks);
+    bool empty = !(world.targetMaterial().exists && world.targetMaterial().value == planks.block);
+    world.claim(Topic.clones, "A clone uses nothing of the player's: with nothing of its own to place, it places nothing, however much the player holds.", kept == CLONE_BLOCKS && empty, Measure.of("held by the player before", CLONE_BLOCKS), Measure.of("after two loops", kept));
+    world.game.clones.ptr[0].inventory.gain(Stack(planks, GIVEN_BLOCKS));
+    world.wait(loop);
+    uint left = world.game.clones.ptr[0].inventory.countOf(planks);
+    world.claim(Topic.clones, "A clone places from its own inventory.", left == GIVEN_BLOCKS - 1 && world.game.inventory.countOf(planks) == CLONE_BLOCKS, Measure.of("given to the clone", GIVEN_BLOCKS), Measure.of("left with it", left));
+}
+
+void cloneLiving(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Lineage genes = Lineage([41, 42, 43, 44]);
+    Stack kind = Stack.ofLiving(named("base:oak-leaves"), 1, genes, Sorting.unsorted);
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = kind;
+    world.material(1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.step();
+    world.game.toggleRecording();
+    world.check(world.placeBlock(), "could not place the leaves while recording");
+    world.wait(PLACE_PAUSE_SECONDS);
+    world.game.toggleRecording();
+    world.check(world.breakBlock() && world.game.inventory.countOfKind(kind) == 1, "could not take the leaves back");
+    world.game.inventory = Inventory.init;
+    world.game.clones.ptr[0].inventory.gain(kind);
+    world.wait(world.game.clones.ptr[0].tape.duration().value);
+    uint left = world.game.clones.ptr[0].inventory.countOfKind(kind);
+    bool broke = world.breakBlock();
+    world.link(Topic.plants, Topic.clones, "A clone places living blocks with their genes: what it set down comes back the same strain.", left == 0 && broke && world.game.inventory.countOfKind(kind) == 1, Measure.of("left with the clone", left), Measure.of("of that strain taken back", world.game.inventory.countOfKind(kind)));
+}
+
+void cloneOpen(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.toggleRecording();
+    world.wait(PLACE_PAUSE_SECONDS);
+    world.game.toggleRecording();
+    world.mode(MovementMode.noclip);
+    world.press(walk.WALL_DISTANCE / walk.NOCLIP_SPEED, Key.back);
+    world.look(degrees(0), degrees(0));
+    world.step();
+    AimKind seen = world.game.aim.kind;
+    world.interact();
+    world.claim(Topic.clones, "Aiming at a clone and using it opens it.", seen == AimKind.clone && world.game.screen == Screen.clone && world.game.shownClone == world.game.clones.ptr[0].id);
+    Item filler = world.game.inventory.slots[0].item;
+    uint held = world.game.inventory.slots[0].count;
+    UiAction send = {kind: UiKind.slot, index: 0};
+    world.game.apply(send, Click.quick);
+    world.claim(Topic.clones, "Standing by a clone, the player can hand it things.", world.game.clones.ptr[0].inventory.countOf(filler) == held && world.game.inventory.slots[0].isEmpty, Measure.of("handed over", held));
+    Controls controls = Controls.make();
+    UiAction rename = actOn(&renameClone, world.game.clones.ptr[0].id);
+    world.game.apply(rename, Click.primary);
+    foreach (key; CLONE_NAME_KEYS) {
+        controls.keyDown(world.game, key, KeyStroke.first);
+    }
+    char[LABEL_CAPACITY] buffer;
+    const(char)[] given = cloneTitle(*world.game.clones.ptr[0], buffer[]);
+    world.claim(Topic.screens, "A clone can be named: what is typed after choosing to rename it becomes its name.", given == "dig" && world.game.screen == Screen.clone, Measure.of("name", given));
+}
+
+immutable string[6] CLONE_NAME_KEYS = ["d", "i", "g", "BackSpace", "g", "Return"];
 
 enum uint SPOOL_SLOT = 0;
 enum double SPOOL_WALK_SECONDS = 0.5;
 enum double SPOOL_TURN_SECONDS = 0.1;
 
-void tapeOntoSpool(ref Script world, double seconds) {
+void recordOntoSpool(ref Script world, double seconds) {
     world.game.toggleRecording();
     world.press(seconds, Key.forward);
     world.game.toggleRecording();
@@ -1784,71 +1896,56 @@ bool placeSpool(ref Script world, Stack spool) {
     return placed;
 }
 
-uint spoolFramesOf(ref Script world, uint index) {
-    uint count = 0;
-    foreach (ref frame; world.game.tapes.ptr[index].frames.slice()) {
-        if (frame.placedTape.exists) {
-            count += 1;
-        }
-    }
-    return count;
-}
-
-void echoSpool(ref Script world) {
+void cloneSpool(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.game.inventory.gain(Stack(spoolItem, 2));
-    tapeOntoSpool(world, SPOOL_WALK_SECONDS);
+    world.game.inventory.gain(Stack(spoolItem, 1));
+    recordOntoSpool(world, SPOOL_WALK_SECONDS);
     size_t written = world.game.tapes.length;
-    size_t idle = world.game.echoes.length;
-    bool placed = placeSpool(world, world.game.writtenSpool(0));
-    size_t playing = world.game.echoes.length;
-    world.claim(Topic.echoes, "A tape can be kept on a spool: taping while holding a blank spool writes the tape onto it and starts no echo, and setting the written spool down plays its tape from there.", written == 1 && idle == 0 && placed && playing == 1, Measure.of("tapes written", written), Measure.of("echoes before the spool was set down", idle), Measure.of("after", playing));
-    uint held = world.game.inventory.countOfKind(world.game.writtenSpool(0));
-    size_t running = world.game.echoes.length;
+    size_t idle = world.game.clones.length;
+    bool placed = placeSpool(world, writtenSpool(0));
+    size_t playing = world.game.clones.length;
+    world.claim(Topic.clones, "A recording can be kept on a spool: recording while holding a blank spool writes it onto the spool and starts no clone, and setting that spool down starts a clone there.", written == 1 && idle == 0 && placed && playing == 1, Measure.of("recordings written", written), Measure.of("clones before the spool was set down", idle), Measure.of("after", playing));
+    uint held = world.game.inventory.countOfKind(writtenSpool(0));
     world.turn(degrees(0), degrees(AHEAD_DEGREES), SPOOL_TURN_SECONDS);
     bool broke = world.breakBlock();
     world.turn(degrees(0), degrees(-AHEAD_DEGREES), SPOOL_TURN_SECONDS);
-    uint kept = world.game.inventory.countOfKind(world.game.writtenSpool(0));
-    world.claim(Topic.echoes, "Picking a written spool up again stops its echo and keeps its tape: breaking one that was set down ends the echo it started and gives back the written spool, not a blank one.", broke && kept == held + 1 && world.game.echoes.length + 1 == running, Measure.of("written spools in hand before", held), Measure.of("after breaking it", kept), Measure.of("echoes before", running), Measure.of("after", world.game.echoes.length));
-    world.game.toggleRecording();
-    placeSpool(world, world.game.writtenSpool(0));
-    world.step();
-    world.game.toggleRecording();
-    world.check(world.game.tapes.length == 2, "the second tape was not written onto a spool: %zu tapes", world.game.tapes.length);
-    if (world.isFailed) {
-        return;
-    }
-    size_t before = world.game.echoes.length;
-    world.game.inventory.gain(world.game.writtenSpool(0));
-    walk.spawn(world);
-    uint copies = world.game.inventory.countOfKind(world.game.writtenSpool(0));
-    bool second = placeSpool(world, world.game.writtenSpool(1));
-    world.wait(world.game.tapes.ptr[1].frames.length * world.timestep.value);
-    size_t after = world.game.echoes.length;
-    uint spent = copies - world.game.inventory.countOfKind(world.game.writtenSpool(0));
-    world.claim(Topic.echoes, "Tapes are things echoes can use: an echo whose tape sets down a written spool starts that spool's tape, so a tape can make echoes that make echoes; each spool it sets down starts one more echo.", world.game.tapes.length == 2 && second && spent > 0 && after == before + 1 + spent, Measure.of("echoes before", before), Measure.of("after the second spool's echo set down the first spool", after), Measure.of("copies of the first spool left", world.game.inventory.countOfKind(world.game.writtenSpool(0))), Measure.of("frames of the second tape that set a spool down", spoolFramesOf(world, 1)));
+    uint kept = world.game.inventory.countOfKind(writtenSpool(0));
+    world.claim(Topic.clones, "Picking a recorded spool up again stops its clone and keeps the recording: breaking one that was set down ends the clone it started and gives back the recorded spool, not a blank one.", broke && kept == held + 1 && world.game.clones.length == 0, Measure.of("recorded spools in hand before", held), Measure.of("after breaking it", kept), Measure.of("clones after", world.game.clones.length));
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(writtenSpool(0));
+    uint spools = world.game.inventory.countOfKind(writtenSpool(0));
+    world.claim(Topic.crafting, "A recorded spool is never used up as an ingredient: with only a recorded spool, the recipe that takes a spool cannot be made.", spools > 0 && !world.game.canQueue(recipeNamed(UNSPOOL_RECIPE)), Measure.of("recorded spools held", spools), Measure.of("recipe", UNSPOOL_RECIPE));
 }
 
-enum double LIFT_ONSET = 4;
-
-void echoHold(ref Script world) {
+void cloneBreaksSpool(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    double sober = world.game.holdFor().value;
-    organism(world.game).dose(starterDoses.ptr[0]);
-    organism(world.game).dose(starterDoses.ptr[1]);
-    world.wait(LIFT_ONSET);
-    double lifted = world.game.holdFor().value;
-    double doublings = log2(lifted / sober);
-    world.link(Topic.body, Topic.echoes, "How long an echo can be taped is set by the body when taping starts: eight seconds sober, and twice as long for each step of lift, in powers of two.", sober == LEAST_HOLD.value && lifted > sober && doublings == floor(doublings), Measure.of("seconds sober", sober), Measure.of("seconds lifted", lifted), Measure.of("doublings", doublings));
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(Stack(spoolItem, 1));
+    recordOntoSpool(world, SPOOL_WALK_SECONDS);
+    world.game.snapToCell();
+    world.check(placeSpool(world, writtenSpool(0)) && world.game.clones.length == 1, "could not set the recorded spool down");
+    world.turn(degrees(0), degrees(AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    double needed = world.game.breakTimeOf(spoolItem.block).value;
+    world.game.toggleRecording();
+    world.press(needed + MINING_SLACK_SECONDS, Key.mine);
+    world.game.toggleRecording();
+    world.check(world.game.clones.length == 1 && world.game.inventory.countOfKind(writtenSpool(0)) == 1, "breaking the spool while recording left %zu clones", world.game.clones.length);
+    world.turn(degrees(0), degrees(-AHEAD_DEGREES), SPOOL_TURN_SECONDS);
+    bool placed = placeSpool(world, writtenSpool(0));
+    world.wait(2 * world.game.clones.ptr[0].tape.duration().value);
+    uint carried = world.game.clones.ptr[0].inventory.countOfKind(writtenSpool(0));
+    world.claim(Topic.clones, "A clone that breaks a recorded spool keeps it with its recording, and the clone that spool had started stops, as when the player breaks it.", placed && carried == 1 && world.game.clones.length == 1 && world.game.inventory.countOfKind(writtenSpool(0)) == 0, Measure.of("recorded spools the clone holds", carried), Measure.of("clones left", world.game.clones.length));
 }
+
+enum string UNSPOOL_RECIPE = "game:unwind-spool";
 
 enum uint MOST_FIND_SITES = 400;
 enum int FIND_SPAN_EDGES = 2;
 
 void structureFinds(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     SiteFrame[MOST_FIND_SITES] sites;
     sites[0] = rootSite(graph.anchorSlot);
@@ -1866,7 +1963,7 @@ void structureFinds(ref Script world) {
             count += 3;
         }
     }
-    size_t crystal = loadedCellsOf(world, materialNamed("planet:crystal"));
+    size_t crystal = loadedCellsOf(world, materialNamed("worlds:crystal"));
     size_t sieves = loadedCellsOf(world, materialNamed("game:sieve"));
     size_t labs = loadedCellsOf(world, materialNamed("pharmacology:lab"));
     size_t spools = loadedCellsOf(world, materialNamed("game:spool"));
@@ -1944,7 +2041,7 @@ RegionCells regionCellsUnder(ref Script world, SiteFrame site) {
 }
 
 void structureRegions(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     SiteFrame[MOST_REGION_SITES] sites;
     sites[0] = rootSite(graph.anchorSlot);
@@ -2012,7 +2109,7 @@ struct RuinCells {
 }
 
 void structureRuins(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame[MOST_RUIN_SITES] sites;
@@ -2029,7 +2126,7 @@ void structureRuins(ref Script world) {
         SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
         Position above = walk.columnPosition(world, lower, 0, 0, cast(float)((bottom - whole) * cells - RUIN_LIFT_CELLS));
         world.game.generateWithin(above, Length(RUIN_REACH));
-        RuinCells found = RuinCells(materialNamed("base:concrete"), materialNamed("planet:crystal"));
+        RuinCells found = RuinCells(materialNamed("base:concrete"), materialNamed("worlds:crystal"));
         visitCells(*graph, above, Length(RUIN_REACH), found);
         if (found.walls > 0 && found.crystals > 0) {
             ruins += 1;
@@ -2052,7 +2149,7 @@ enum float ORE_LIFT = 0.3f;
 enum float ORE_DIVE = 0.8f;
 
 void sightOre(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     walk.spawn(world);
     world.mode(MovementMode.noclip);
     world.press(ORE_DIVE / walk.NOCLIP_SPEED, Key.down);
@@ -2138,8 +2235,10 @@ void lostRoute(ref Script world) {
     world.turn(degrees(90), degrees(0), walk.TURN_SECONDS);
     world.press(ROUTE_LEG_SECONDS, Key.forward);
     float away = apartOn(world, world.game.characterState.position, start);
+    world.claim(Topic.navigation, "There is no route until the player asks for one.", !world.game.led.exists && !world.game.route().exists);
+    world.game.leadToNextMark();
     float said = world.game.route().value.distance.value;
-    world.claim(Topic.navigation, "With no mark chosen the map leads to where the player started, and the distance it shows is the true distance there.", world.game.led == 0 && fabs(said - away) < ROUTE_AGREES, Measure.of("away", away), Measure.of("shown", said));
+    world.claim(Topic.navigation, "Asked once, the map leads to where the player started, and the distance it shows is the true distance there.", world.game.led == MaybeIndex!uint.of(0) && fabs(said - away) < ROUTE_AGREES, Measure.of("away", away), Measure.of("shown", said));
     float followed = followRoute(world);
     float home = apartOn(world, world.game.characterState.position, start);
     world.claim(Topic.navigation, "The route is worked out from where things are, not from where the player walked: a body two legs out at a right angle that walks only where the route points goes straight back to where it started, in about the time a straight line takes.", home < ROUTE_ARRIVED * 2 && followed * walk.SPEED < away * 1.25f + ROUTE_ARRIVED, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("seconds a straight line takes", away / walk.SPEED), Measure.of("ended this far from the start", home));
@@ -2155,12 +2254,15 @@ void lostMarks(ref Script world) {
     world.turn(degrees(120), degrees(0), walk.TURN_SECONDS);
     world.press(ROUTE_LEG_SECONDS, Key.forward);
     world.game.leadToNextMark();
+    world.game.leadToNextMark();
     float away = apartOn(world, world.game.characterState.position, marked);
     float followed = followRoute(world);
     float there = apartOn(world, world.game.characterState.position, marked);
-    world.claim(Topic.navigation, "A place the player marks can be led to: with the mark chosen, a body that walks only where the route points arrives at it.", world.game.led == 1 && there < ROUTE_ARRIVED * 2, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("ended this far from the mark", there));
+    world.claim(Topic.navigation, "A place the player marks can be led to: with the mark chosen, a body that walks only where the route points arrives at it.", world.game.led == MaybeIndex!uint.of(1) && there < ROUTE_ARRIVED * 2, Measure.of("out this far", away), Measure.of("seconds following", followed), Measure.of("ended this far from the mark", there));
+    world.game.leadToNextMark();
+    world.claim(Topic.navigation, "Stepping past the last place turns the route off.", !world.game.led.exists && !world.game.route().exists);
     world.game.toggleMark();
-    world.claim(Topic.navigation, "Marking again while standing on a mark takes it away, and the map leads to where the player started again.", world.game.marks.length == 0 && world.game.led == 0, Measure.of("marks left", world.game.marks.length));
+    world.claim(Topic.navigation, "Marking again while standing on a mark takes it away.", world.game.marks.length == 0, Measure.of("marks left", world.game.marks.length));
 }
 
 enum string HOOK_GIFT = "game:charcoal";
@@ -2238,7 +2340,7 @@ void api(ref Script world) {
     world.step(Time(CHOSEN_TIMESTEP.value / 2));
     world.check(fabs(world.time().value - 1 - CHOSEN_TIMESTEP.value / 2) < CLOCK_TOLERANCE, "one half step, clock reads %.4f s", world.time().value);
     if (!world.isFailed) {
-        world.terrain();
+        world.defaultWorld();
         refused = world.takeFailure();
         world.check(refused, "worldgen cannot change after the first step");
     }
@@ -3547,9 +3649,13 @@ void saveRoundTrip(ref Script world) {
     world.wait(1);
     world.game.toggleMark();
     world.game.leadToNextMark();
+    world.game.leadToNextMark();
+    world.game.marks.ptr[0].name.append('a');
     world.game.toggleRecording();
     world.press(SAVE_STROLL_SECONDS, Key.forward);
     world.game.toggleRecording();
+    world.game.clones.ptr[0].inventory.gain(Stack(named("base:wood-planks"), GIVEN_BLOCKS));
+    world.game.clones.ptr[0].name.append('b');
     Molecule desk = conjugated(Molecule.init).withFragment(SHELF_CELLS[1], Fragment.of(SHELF_FRAGMENTS[1]));
     world.game.pharma.catalog.molecule = desk;
     Writer writer;
@@ -3574,19 +3680,21 @@ void saveRoundTrip(ref Script world) {
         float apart = (here.local * Point!float.origin()).distance(there.local * Point!float.origin());
         world.claim(Topic.saves, "A save keeps where the player stands.", here.node == there.node && apart < SAVE_PLACE_TOLERANCE, Measure.of("came back this far away", apart));
         float markApart = float.infinity;
-        if (copy.marks.length == 1 && copy.marks.ptr[0].node == world.game.marks.ptr[0].node) {
-            markApart = (copy.marks.ptr[0].local * Point!float.origin()).distance(world.game.marks.ptr[0].local * Point!float.origin());
+        if (copy.marks.length == 1 && copy.marks.ptr[0].at.node == world.game.marks.ptr[0].at.node && copy.marks.ptr[0].name == world.game.marks.ptr[0].name) {
+            markApart = (copy.marks.ptr[0].at.local * Point!float.origin()).distance(world.game.marks.ptr[0].at.local * Point!float.origin());
         }
         size_t framesKept = 0;
+        uint carried = 0;
         float startApart = float.infinity;
-        if (copy.echoes.length == 1) {
-            framesKept = copy.echoes.ptr[0].frames.length;
-            startApart = apartOn(world, world.game.echoes.ptr[0].start.position, Position(copy.echoes.ptr[0].start.position.node, copy.echoes.ptr[0].start.position.local));
+        if (copy.clones.length == 1 && copy.clones.ptr[0].name == world.game.clones.ptr[0].name) {
+            framesKept = copy.clones.ptr[0].tape.frames.length;
+            carried = copy.clones.ptr[0].inventory.countOf(named("base:wood-planks"));
+            startApart = apartOn(world, world.game.clones.ptr[0].tape.start.position, copy.clones.ptr[0].tape.start.position);
         }
-        world.link(Topic.saves, Topic.echoes, "A save keeps every echo: where it starts and every frame of its tape.", copy.echoes.length == world.game.echoes.length && framesKept == world.game.echoes.ptr[0].frames.length && startApart < SAVE_PLACE_TOLERANCE, Measure.of("echoes loaded back", copy.echoes.length), Measure.of("frames", framesKept), Measure.of("start came back this far", startApart));
-        world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led));
+        world.link(Topic.saves, Topic.clones, "A save keeps every clone: its name, what it holds, where it starts and every frame of its recording.", copy.clones.length == world.game.clones.length && framesKept == world.game.clones.ptr[0].tape.frames.length && carried == GIVEN_BLOCKS && startApart < SAVE_PLACE_TOLERANCE, Measure.of("clones loaded back", copy.clones.length), Measure.of("frames", framesKept), Measure.of("blocks it holds", carried), Measure.of("start came back this far", startApart));
+        world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks, their names and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led.value));
     }
-    Game other = Game.make(Worldgen.makeTerrain(), config.reach);
+    Game other = Game.make(Worldgen.makeDefault(), config.reach);
     SaveData refused;
     world.claim(Topic.saves, "A save made in one world does not load into another.", readGame(writer.bytes.slice(), other, refused) !is null);
     refused.release();
@@ -4555,7 +4663,7 @@ void structureOverreach(ref Script world) {
 }
 
 void structureTreetrunk(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     world.mode(MovementMode.noclip);
     approachBark(world);
     while (!world.isFailed && world.altitude().value < TOP_ALTITUDE) {
@@ -4594,7 +4702,7 @@ enum float SINKHOLE_RISE = 0.1f;
 enum double SINKHOLE_FALL_SECONDS = 6;
 
 void structureSinkhole(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Maybe!Position rim = walk.ensureLastFlat(world);
     world.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
     if (!world.isFailed) {
@@ -4736,7 +4844,7 @@ void wellFlight(string name, string stair)(ref Script world) {
 }
 
 void wildWellFlight(string stair)(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     checkFlight(world, stair);
 }
 
@@ -4848,7 +4956,7 @@ enum int VOID_LOWEST_EDGE = -9;
 enum uint VOID_FLIGHTS = 1;
 
 void structureVoidFlight(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     checkPoleFlights(world, Turn.pitchUp, VOID_LOWEST_EDGE, VOID_HIGHEST_EDGE, VOID_FLIGHTS);
 }
 
@@ -4893,7 +5001,7 @@ float heightOver(ref Script world, HorosphereId maze) {
 }
 
 void structureMaze(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Maybe!HorosphereId maze = walk.ensureMaze(world);
     if (!world.isFailed) {
         Maybe!SiteFrame way = ensureMazeWalk(world, maze.value);
@@ -4937,7 +5045,7 @@ enum float VOID_LEAST_FALL = 0.2f;
 immutable string[11] LATTICE_MATERIALS = ["base:steel", "base:concrete", "base:basalt", "base:wood-planks", "base:red-sandstone", "base:marble", "base:grey-brick", "base:oak-leaves", "base:grass", "base:dirt", "base:andesite"];
 
 void structureVoid(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     world.mode(MovementMode.noclip);
     world.press(VOID_DEPTH / walk.NOCLIP_SPEED, Key.down);
     float start = world.altitude().value;
@@ -4965,7 +5073,7 @@ uint solidCellsAt(ref Script world, Position at) {
 }
 
 void structureWindow(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Maybe!Position window = walk.ensureUnderGround(world, walk.Beneath.open);
     world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
     if (!world.isFailed) {
@@ -4982,7 +5090,7 @@ void structureWindow(ref Script world) {
 }
 
 void structureShield(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     Maybe!Position shield = walk.ensureUnderGround(world, walk.Beneath.rock);
     world.check(shield.exists, "no node %d and a half edges under a ground vertex near spawn is in rock", walk.BENEATH_EDGES);
     if (!world.isFailed) {

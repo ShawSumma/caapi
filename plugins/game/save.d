@@ -21,13 +21,12 @@ import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, re
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Beacon, CraftKind, Crafting, Echo, EchoFrame, Game, MOST_ECHOES, MOST_MARKS, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
+import plugins.game.clones : Clone, CloneFrame, Tape, keepClone;
+import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS, Mark, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 17;
-enum uint MOST_TAPE_FRAMES = 1 << 16;
-enum uint MOST_SAVED_TAPES = 1 << 12;
+enum uint SAVE_FORMAT = 18;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 4;
@@ -138,6 +137,14 @@ struct SavedBeacon {
 struct SavedPlace {
     uint faces;
     Motion!float local;
+}
+
+struct SavedClone {
+    Inventory inventory;
+    Maybe!Beacon spool;
+    Label name;
+    Vec3!float up;
+    uint id;
 }
 
 struct SavedJob {
@@ -340,6 +347,11 @@ void remapData(ref SaveData data) {
     foreach (ref stack; data.inventory.slots) {
         stack = data.remap.stack(stack);
     }
+    foreach (ref clone; data.clones.slice()) {
+        foreach (ref stack; clone.inventory.slots) {
+            stack = data.remap.stack(stack);
+        }
+    }
     data.carried = data.remap.stack(data.carried);
     foreach (ref job; data.jobs.slice()) {
         foreach (ref stack; job.held.slots) {
@@ -378,12 +390,13 @@ struct SaveData {
     Array!Face beaconPaths;
     Array!SavedPlace marks;
     Array!Face markPaths;
-    uint led;
-    Array!Echo tapes;
-    Array!Echo echoes;
-    Array!SavedPlace echoStarts;
-    Array!Face echoPaths;
-    Array!(Vec3!float) echoUps;
+    Array!Label markNames;
+    MaybeIndex!uint led;
+    Array!Tape tapes;
+    Array!SavedClone clones;
+    Array!Tape cloneTapes;
+    Array!SavedPlace cloneStarts;
+    Array!Face clonePaths;
     Array!ubyte extra;
 
     void release() {
@@ -400,17 +413,18 @@ struct SaveData {
         beaconPaths.release();
         marks.release();
         markPaths.release();
+        markNames.release();
         foreach (ref tape; tapes.slice()) {
             tape.frames.release();
         }
         tapes.release();
-        foreach (ref echo; echoes.slice()) {
-            echo.frames.release();
+        foreach (ref tape; cloneTapes.slice()) {
+            tape.frames.release();
         }
-        echoes.release();
-        echoStarts.release();
-        echoPaths.release();
-        echoUps.release();
+        cloneTapes.release();
+        clones.release();
+        cloneStarts.release();
+        clonePaths.release();
     }
 }
 
@@ -584,7 +598,7 @@ bool readPlaces(ref Reader reader, uint most, ref Array!SavedPlace places, ref A
     return counted;
 }
 
-void putTape(ref Writer writer, ref const Echo tape) {
+void putTape(ref Writer writer, ref const Tape tape) {
     writer.put(tape.startCamera);
     writer.put(tape.body);
     uint count = cast(uint) tape.frames.length;
@@ -592,13 +606,13 @@ void putTape(ref Writer writer, ref const Echo tape) {
     writer.putAll(tape.frames.slice());
 }
 
-bool takeTape(ref Reader reader, ref Echo tape) {
+bool takeTape(ref Reader reader, ref Tape tape) {
     uint count;
-    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(count) || count > MOST_TAPE_FRAMES) {
+    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(count)) {
         return false;
     } else {
         foreach (_; 0 .. count) {
-            EchoFrame frame;
+            CloneFrame frame;
             if (!reader.take(frame)) {
                 return false;
             }
@@ -610,34 +624,37 @@ bool takeTape(ref Reader reader, ref Echo tape) {
 
 bool readTapes(ref Reader reader, ref SaveData data) {
     uint count;
-    if (!reader.take(count) || count > MOST_SAVED_TAPES) {
+    if (!reader.take(count)) {
         return false;
     } else {
         foreach (_; 0 .. count) {
-            data.tapes.append(Echo.init);
+            data.tapes.append(Tape.init);
             if (!reader.takeTape(data.tapes.ptr[data.tapes.length - 1])) {
                 return false;
             }
         }
-        if (!readPlaces(reader, MOST_ECHOES, data.echoStarts, data.echoPaths)) {
+        if (!readPlaces(reader, uint.max, data.cloneStarts, data.clonePaths)) {
             return false;
         }
-        foreach (_; 0 .. data.echoStarts.length) {
-            Vec3!float up;
-            data.echoes.append(Echo.init);
-            if (!reader.take(up) || !reader.takeTape(data.echoes.ptr[data.echoes.length - 1])) {
+        foreach (_; 0 .. data.cloneStarts.length) {
+            SavedClone clone;
+            data.cloneTapes.append(Tape.init);
+            if (!reader.take(clone) || !reader.takeTape(data.cloneTapes.ptr[data.cloneTapes.length - 1])) {
                 return false;
             }
-            data.echoUps.append(up);
+            data.clones.append(clone);
         }
         return true;
     }
 }
 
-void remapFrames(ref Echo tape, ref const Remap remap) {
-    foreach (ref frame; tape.frames.slice()) {
-        frame.placed = remap.material(frame.placed);
+Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap) {
+    Tape made = saved.copy();
+    made.start = start;
+    foreach (ref frame; made.frames.slice()) {
+        frame.placed = remap.item(frame.placed);
     }
+    return made;
 }
 
 void writeGame(ref const Game game, ref Writer writer) {
@@ -680,22 +697,30 @@ void writeGame(ref const Game game, ref Writer writer) {
         writer.putAll(beaconPath.slice());
     }
     beaconPath.release();
-    writer.putPlaces(game.world.graph, game.marks.slice());
+    Array!Position places;
+    foreach (ref mark; game.marks.slice()) {
+        places.append(mark.at);
+    }
+    writer.putPlaces(game.world.graph, places.slice());
+    foreach (ref mark; game.marks.slice()) {
+        writer.put(mark.name);
+    }
     writer.put(game.led);
     uint tapeCount = cast(uint) game.tapes.length;
     writer.put(tapeCount);
     foreach (ref tape; game.tapes.slice()) {
         writer.putTape(tape);
     }
-    Array!Position starts;
-    foreach (ref echo; game.echoes.slice()) {
-        starts.append(echo.start.position);
+    places.clear();
+    foreach (clone; game.clones.slice()) {
+        places.append((*clone).tape.start.position);
     }
-    writer.putPlaces(game.world.graph, starts.slice());
-    starts.release();
-    foreach (ref echo; game.echoes.slice()) {
-        writer.put(echo.start.up);
-        writer.putTape(echo);
+    writer.putPlaces(game.world.graph, places.slice());
+    places.release();
+    foreach (clone; game.clones.slice()) {
+        SavedClone saved = SavedClone((*clone).inventory, (*clone).spool, (*clone).name, (*clone).tape.start.up, (*clone).id);
+        writer.put(saved);
+        writer.putTape((*clone).tape);
     }
     writer.putSections(game);
 }
@@ -737,15 +762,26 @@ const(char)* readBody(ref Reader reader, ref SaveData data) {
         return "is cut short in the edits";
     } else if (!readBeacons(reader, data)) {
         return "is cut short in the beacons";
-    } else if (!readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) || !reader.take(data.led) || data.led > data.marks.length) {
+    } else if (!readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) || !readMarkNames(reader, data) || !reader.take(data.led) || (data.led.exists && data.led.value > data.marks.length)) {
         return "is cut short in the marks";
     } else if (!readTapes(reader, data)) {
-        return "is cut short in the echoes";
+        return "is cut short in the clones";
     } else if (!readSections(reader, data)) {
         return "is cut short in what the mods saved";
     } else {
         return null;
     }
+}
+
+bool readMarkNames(ref Reader reader, ref SaveData data) {
+    foreach (_; 0 .. data.marks.length) {
+        Label name;
+        if (!reader.take(name)) {
+            return false;
+        }
+        data.markNames.append(name);
+    }
+    return true;
 }
 
 bool readJobs(ref Reader reader, ref SaveData data) {
@@ -989,29 +1025,26 @@ void applyState(ref Game game, ref const SaveData data) {
         game.beacons.append(Beacon(ChunkId(game.world.graph.idAt(beaconSlot), saved.corner), saved.cell));
     }
     size_t along = 0;
-    foreach (saved; data.marks.slice()) {
+    foreach (index, saved; data.marks.slice()) {
         uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
         along += saved.faces;
         game.world.graph.reference(markSlot);
-        game.marks.append(Position(game.world.graph.idAt(markSlot), saved.local));
+        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index]));
     }
     game.led = data.led;
     foreach (ref saved; data.tapes.slice()) {
-        Echo tape = Echo.from(CharacterState.init, saved.startCamera, saved.body);
-        tape.frames.appendAll(saved.frames.slice());
-        tape.remapFrames(data.remap);
-        game.tapes.append(tape);
+        game.tapes.append(remapped(saved, CharacterState.init, data.remap));
     }
     size_t walked = 0;
-    foreach (index, saved; data.echoStarts.slice()) {
-        uint echoSlot = replayed(game.world.graph, data.echoPaths.slice()[walked .. walked + saved.faces]);
+    foreach (index, saved; data.cloneStarts.slice()) {
+        uint cloneSlot = replayed(game.world.graph, data.clonePaths.slice()[walked .. walked + saved.faces]);
         walked += saved.faces;
-        Vec3!float up = data.echoUps.ptr[index];
-        const(Echo)* kept = &data.echoes.ptr[index];
-        Echo echo = Echo.from(CharacterState(Position(game.world.graph.idAt(echoSlot), saved.local), ZERO_VECTOR, up, up, up), kept.startCamera, kept.body);
-        echo.frames.appendAll(kept.frames.slice());
-        echo.remapFrames(data.remap);
-        game.keepEcho(echo);
+        const(SavedClone)* kept = &data.clones.ptr[index];
+        CharacterState start = CharacterState(Position(game.world.graph.idAt(cloneSlot), saved.local), ZERO_VECTOR, kept.up, kept.up, kept.up);
+        Clone* clone = keepClone(game, remapped(data.cloneTapes.ptr[index], start, data.remap), kept.id);
+        clone.inventory = kept.inventory;
+        clone.spool = kept.spool;
+        clone.name = kept.name;
     }
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));

@@ -1,4 +1,4 @@
-module plugins.planet.grove;
+module plugins.worlds.grove;
 
 import plugins.api.api : Material, Rhythm, SitePart, Span;
 import plugins.api.binding : bound, settingsOf;
@@ -54,8 +54,8 @@ struct Tuning {
 __gshared Tuning tuning;
 
 void resolveGrove(const(Content)* content) {
-    materials = content.bound!Materials("planet:grove");
-    tuning = content.settingsOf!Tuning("planet");
+    materials = content.bound!Materials("worlds:grove");
+    tuning = content.settingsOf!Tuning("worlds");
 }
 
 enum Crown : ubyte {

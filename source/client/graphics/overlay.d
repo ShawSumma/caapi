@@ -5,7 +5,7 @@ import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_B
 import base.maybe : Maybe;
 import client.graphics.matrices : MATRIX_FLOATS, flatten;
 import client.graphics.pipeline : Blend, Culling, Depth, GpuBuffer, Outputs, PipelineSettings, QUEUE_FAMILY_IGNORED, WHOLE_SIZE, bindDeviceLocalImage, bufferWrite, createGraphicsPipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, imageWrite, layoutBinding;
-import client.drawing : HudVertex, MOST_VERTICES, Marker;
+import client.drawing : HudVertex, MOST_VERTICES, Marker, firstVertexOf, vertexCountOf;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 
 enum string HUD_VERT_SPV = import("hud.vert.spv");
@@ -14,7 +14,6 @@ enum string MARKER_VERT_SPV = import("marker.vert.spv");
 enum string MARKER_FRAG_SPV = import("marker.frag.spv");
 enum uint HUD_SUBPASS = 1;
 enum uint MARKER_SUBPASS = 0;
-enum uint CUBE_VERTICES = 36;
 enum uint HUD_VERTICES_BINDING = 0;
 enum uint HUD_ATLAS_BINDING = 1;
 
@@ -223,7 +222,7 @@ struct MarkerPipeline {
             foreach (ref marker; markers) {
                 MarkerPush push = MarkerPush(flatten(marker.frame.m), marker.half, marker.color);
                 vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, MarkerPush.sizeof, &push);
-                vkCmdDraw(commands, CUBE_VERTICES, 1, 0, 0);
+                vkCmdDraw(commands, vertexCountOf(marker.shape), 1, firstVertexOf(marker.shape), 0);
             }
         }
     }

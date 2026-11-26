@@ -18,8 +18,9 @@ import plugins.crafting.crafting : HAND, Insight, Recipe, Station, Taken, canCra
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, PACK_ROWS, Stack;
 import plugins.crafting.items : Item, itemCount;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, FEW_CRAFTS, Game, MARK_REACH, MOST_MARKS, Note, NoteKind, PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, extensions, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, riseOf, shownName, stackName, stationName, strainColor;
+import plugins.game.clones : Clone, canTradeWith, cloneIndexOf, deleteClone;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, FEW_CRAFTS, Game, MARK_REACH, MOST_MARKS, NameOwner, PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, extensions, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
+import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, cloneTitle, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, stackName, stationName, strainColor;
 import plugins.game.input : Controls, keyLabel;
 
 enum float LEAST_CELL_LINES = 1.4f;
@@ -36,7 +37,7 @@ enum uint NEW_WORLD_FIRST_ROW = 2;
 enum float SECONDS_PER_MINUTE = 60;
 enum float SECONDS_PER_HOUR = 3600;
 enum uint CHEAT_LABEL_COLUMNS = 7;
-enum uint LEAD_COLUMNS = 10;
+enum uint LEAD_COLUMNS = 6;
 enum uint REMOVE_COLUMNS = 8;
 enum Time FINISHING_TIME = Time(1e6f);
 enum string INVENTORY_SHEET = "inventory";
@@ -48,7 +49,7 @@ enum string CANCEL_HINT = "click cancels one, right click three, crouch click ev
 
 alias SheetBuild = void function(ref Hud hud, ref const Game game, Box content);
 alias MachineBuild = void function(ref Hud hud, ref const Game game, Box area);
-alias NameAt = const(char)[] function(uint index, char[] buffer);
+alias NameAt = const(char)[] function(ref const Game game, uint index, char[] buffer);
 
 struct Sheet {
     string name;
@@ -107,24 +108,16 @@ const(Cheat)* cheatAt(uint index) {
     }
 }
 
-const(char)[] cheatName(uint index, char[] buffer) {
+const(char)[] cheatName(ref const Game game, uint index, char[] buffer) {
     return cheatAt(index).label;
 }
 
-const(char)[] modeName(uint index, char[] buffer) {
+const(char)[] modeName(ref const Game game, uint index, char[] buffer) {
     return ENUM_NAMES!MovementMode[index];
 }
 
-const(char)[] presetName(uint index, char[] buffer) {
+const(char)[] presetName(ref const Game game, uint index, char[] buffer) {
     return displayName(presets.ptr[index].name, buffer);
-}
-
-const(char)[] placeName(uint index, char[] buffer) {
-    if (index == 0) {
-        return "home";
-    } else {
-        return printed(buffer, "mark %u", index);
-    }
 }
 
 void runCheat(ref Game game, uint index) {
@@ -146,14 +139,46 @@ void goToPlace(ref Game game, uint index) {
     }
 }
 
-void leadTo(ref Game game, uint index) {
-    game.led = index;
-    Note made = {kind: NoteKind.leading, amount: index};
-    game.post(made);
+void chooseLead(ref Game game, uint index) {
+    if (game.led == MaybeIndex!uint.of(index)) {
+        game.leadTo(MaybeIndex!uint.init);
+    } else {
+        game.leadTo(MaybeIndex!uint.of(index));
+    }
 }
 
 void removePlace(ref Game game, uint index) {
     game.removeMark(index - 1);
+}
+
+void renameMark(ref Game game, uint index) {
+    game.startNaming(NameOwner.mark, index - 1, game.marks.ptr[index - 1].name);
+}
+
+void renameClone(ref Game game, uint id) {
+    MaybeIndex!uint found = cloneIndexOf(game, id);
+    if (found.exists) {
+        game.startNaming(NameOwner.clone, id, game.clones.ptr[found.value].name);
+    }
+}
+
+void showClone(ref Game game, uint id) {
+    game.openClone(id);
+}
+
+void removeClone(ref Game game, uint id) {
+    game.deleteClone(id);
+    if (game.screen == Screen.clone) {
+        game.openScreen(Screen.clones);
+    }
+}
+
+bool isNaming(ref const Game game, NameOwner owner, uint id) {
+    return game.naming.exists && game.naming.value.owner == owner && game.naming.value.id == id;
+}
+
+const(char)[] typedName(ref const Game game, char[] buffer) {
+    return printed(buffer, "name: %.*s_  (Enter keeps it, Esc cancels)", cast(int) game.naming.value.text.length, game.naming.value.text.text.ptr);
 }
 
 void markHere(ref Game game, uint index) {
@@ -166,23 +191,29 @@ void placeRow(ref Hud hud, ref const Game game, ref Panel panel, uint index, Pos
     float pad = hud.padding();
     BeaconSighting seen = game.sightingOfPlace(target);
     float rise = riseOf(game, seen);
-    const(char)[] name = placeName(index, named[]);
+    const(char)[] name = placeTitle(game, index, named[]);
     const(char)[] label = printed(buffer[], "%.*s  %.1f away, %.1f %s", cast(int) name.length, name.ptr, cast(double) seen.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up".ptr, "down".ptr));
+    char[LINE_CAPACITY] typing;
+    if (index > 0 && isNaming(game, NameOwner.mark, index - 1)) {
+        label = typedName(game, typing[]);
+    }
     uint color = WHITE;
-    if (game.led == index) {
+    string leading = "lead";
+    if (game.led == MaybeIndex!uint.of(index)) {
         color = ROUTE_COLOR;
+        leading = "stop";
     }
     float leadWidth = hud.columns(LEAD_COLUMNS);
-    float removeWidth = hud.columns(REMOVE_COLUMNS);
-    hud.clippedText(panel.x, panel.y, panel.width - leadWidth - removeWidth - 2 * pad, label, color);
-    Box lead = Box(panel.x + panel.width - leadWidth - removeWidth - pad, panel.y, leadWidth, panel.row - hud.scale);
-    if (game.led == index) {
-        hud.button(lead, "led here", Maybe!UiAction.init);
-    } else {
-        hud.button(lead, "lead here", Maybe!UiAction.of(actOn(&leadTo, index)));
-    }
+    float otherWidth = hud.columns(REMOVE_COLUMNS);
+    float buttons = leadWidth + 2 * (otherWidth + pad);
+    hud.clippedText(panel.x, panel.y, panel.width - buttons - pad, label, color);
+    float x = panel.x + panel.width - buttons;
+    hud.button(Box(x, panel.y, leadWidth, panel.row - hud.scale), leading, Maybe!UiAction.of(actOn(&chooseLead, index)));
     if (index > 0) {
-        hud.button(Box(panel.x + panel.width - removeWidth, panel.y, removeWidth, panel.row - hud.scale), "remove", Maybe!UiAction.of(actOn(&removePlace, index)));
+        x += leadWidth + pad;
+        hud.button(Box(x, panel.y, otherWidth, panel.row - hud.scale), "rename", Maybe!UiAction.of(actOn(&renameMark, index)));
+        x += otherWidth + pad;
+        hud.button(Box(x, panel.y, otherWidth, panel.row - hud.scale), "remove", Maybe!UiAction.of(actOn(&removePlace, index)));
     }
     panel.advance();
 }
@@ -191,21 +222,23 @@ void buildMap(ref Hud hud, ref const Game game, Box area) {
     char[LINE_CAPACITY] buffer;
     float pad = hud.padding();
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "map and marks", "close", closing);
-    float side = lowerOf(content.h, content.w / 2);
+    Box content = titled(hud, area, "map and marks  (M or Esc closes)", "close", closing);
+    float side = lowerOf(content.h, content.w / 3);
     float radius = side / 2;
     hud.drawDisk(game, ScreenPoint(content.x + radius, content.y + radius), radius);
     Box list = Box(content.x + side + pad, content.y, content.w - side - pad, content.h);
     Panel panel = hud.scrollPanel(list, Column.first);
     MaybeIndex!uint near = game.markWithin(MARK_REACH);
     if (near.exists) {
-        buttonRow(hud, panel, printed(buffer[], "unmark mark %u, where you stand", near.value + 1), Maybe!UiAction.of(actOn(&markHere, 0)));
+        char[LINE_CAPACITY] named;
+        const(char)[] name = placeTitle(game, near.value + 1, named[]);
+        buttonRow(hud, panel, printed(buffer[], "unmark %.*s, where you stand", cast(int) name.length, name.ptr), Maybe!UiAction.of(actOn(&markHere, 0)));
     } else if (game.marks.length < MOST_MARKS) {
         buttonRow(hud, panel, "mark this place", Maybe!UiAction.of(actOn(&markHere, 0)));
     } else {
         buttonRow(hud, panel, printed(buffer[], "%u marks is all you can keep", MOST_MARKS), Maybe!UiAction.init);
     }
-    heading(hud, panel, "places; the green one is where the route leads");
+    heading(hud, panel, "places; green has the route");
     foreach (index; 0 .. cast(uint) game.marks.length + 1) {
         Maybe!Position target = game.placeOf(index);
         if (target.exists && panel.takes(1)) {
@@ -215,18 +248,83 @@ void buildMap(ref Hud hud, ref const Game game, Box area) {
     hud.closeScroll(panel, list, Column.first);
 }
 
+void buildClones(ref Hud hud, ref const Game game, Box area) {
+    float pad = hud.padding();
+    UiAction closing = {kind: UiKind.close};
+    Box content = titled(hud, area, "your clones", "close", closing);
+    Panel panel = hud.scrollPanel(content, Column.first);
+    if (game.clones.length == 0) {
+        hud.row(panel, "none yet: press the record key, do something, press it again", WHITE);
+    }
+    float buttonWidth = hud.columns(REMOVE_COLUMNS);
+    foreach (clone; game.clones.slice()) {
+        if (panel.takes(1)) {
+            char[LINE_CAPACITY] named;
+            char[LINE_CAPACITY] buffer;
+            const(char)[] name = cloneTitle(*clone, named[]);
+            const(char)[] label = printed(buffer[], "%.*s  %.1f away, %.1f second loop", cast(int) name.length, name.ptr, cast(double) game.sightingOfPlace((*clone).state.position).distance.value, cast(double)(*clone).tape.duration().value);
+            hud.clippedText(panel.x, panel.y, panel.width - 2 * (buttonWidth + pad), label, WHITE);
+            float x = panel.x + panel.width - 2 * buttonWidth - pad;
+            hud.button(Box(x, panel.y, buttonWidth, panel.row - hud.scale), "open", Maybe!UiAction.of(actOn(&showClone, (*clone).id)));
+            hud.button(Box(x + buttonWidth + pad, panel.y, buttonWidth, panel.row - hud.scale), "delete", Maybe!UiAction.of(actOn(&removeClone, (*clone).id)));
+            panel.advance();
+        }
+    }
+    hud.closeScroll(panel, content, Column.first);
+}
+
+void buildClone(ref Hud hud, ref const Game game, Box area) {
+    float pad = hud.padding();
+    float row = hud.rowHeight();
+    UiAction back = {kind: UiKind.open, index: Screen.clones};
+    MaybeIndex!uint found = cloneIndexOf(game, game.shownClone);
+    if (!found.exists) {
+        titled(hud, area, "that clone is gone", "back", back);
+    } else {
+        const(Clone)* clone = game.clones.ptr[found.value];
+        char[LINE_CAPACITY] named;
+        char[LINE_CAPACITY] typing;
+        const(char)[] title = cloneTitle(*clone, named[]);
+        if (isNaming(game, NameOwner.clone, clone.id)) {
+            title = typedName(game, typing[]);
+        }
+        Box content = titled(hud, area, title, "back", back);
+        float half = (content.w - pad) / 2;
+        hud.button(Box(content.x, content.y, half, row - hud.scale), "rename", Maybe!UiAction.of(actOn(&renameClone, clone.id)));
+        hud.button(Box(content.x + half + pad, content.y, half, row - hud.scale), "delete; what it holds comes to you", Maybe!UiAction.of(actOn(&removeClone, clone.id)));
+        bool near = canTradeWith(game, *clone);
+        string hint = "walk up to it to give and take";
+        if (near) {
+            hint = "click moves stacks as in your inventory; crouch click sends one across";
+        }
+        hud.clippedText(content.x, content.y + row, content.w, hint, DIM);
+        float wide = (content.w - 4 * pad) / 2;
+        float cell = lowerOf(hud.hotbarSide(), wide / HOTBAR_SLOTS - pad);
+        Maybe!Stack hovered;
+        float top = content.y + 3 * row;
+        float right = content.x + wide + 4 * pad;
+        hud.clippedText(content.x, top, wide, "what the clone has", GOLD);
+        slotGrid(hud, clone.inventory, UiKind.cloneSlot, content.x, top + row, cell, hovered);
+        hud.clippedText(right, top, wide, "what you have", GOLD);
+        slotGrid(hud, game.inventory, UiKind.slot, right, top + row, cell, hovered);
+        if (hovered.exists && !hovered.value.isEmpty) {
+            stackTooltip(hud, game, hovered.value);
+        }
+    }
+}
+
 UiAction actOn(Act act, uint index) {
     UiAction made = {kind: UiKind.act, index: index, act: act};
     return made;
 }
 
-void choiceRows(ref Hud hud, ref Panel panel, const(char)[] label, uint count, NameAt nameAt, MaybeIndex!uint chosen, Act act) {
+void choiceRows(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] label, uint count, NameAt nameAt, MaybeIndex!uint chosen, Act act) {
     char[LINE_CAPACITY] buffer;
     float pad = hud.padding();
     float labelWidth = hud.columns(CHEAT_LABEL_COLUMNS);
     size_t longest = 0;
     foreach (index; 0 .. count) {
-        longest = higherOf(longest, nameAt(index, buffer[]).length);
+        longest = higherOf(longest, nameAt(game, index, buffer[]).length);
     }
     float room = panel.width - labelWidth;
     uint across = higherOf(cast(uint) floorf((room + pad) / (hud.columns(cast(uint) longest + 2) + pad)), 1u);
@@ -239,7 +337,7 @@ void choiceRows(ref Hud hud, ref Panel panel, const(char)[] label, uint count, N
             }
             foreach (index; first .. lowerOf(first + across, count)) {
                 Box cell = Box(panel.x + labelWidth + (index - first) * (width + pad), panel.y, width, panel.row - hud.scale);
-                hud.button(cell, nameAt(index, buffer[]), Maybe!UiAction.of(actOn(act, index)));
+                hud.button(cell, nameAt(game, index, buffer[]), Maybe!UiAction.of(actOn(act, index)));
                 if (chosen == MaybeIndex!uint.of(index)) {
                     hud.outline(cell, 2 * hud.scale, GOLD);
                 }
@@ -254,10 +352,10 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Box content = titled(hud, area, "cheats", "close", closing);
     Panel panel = hud.scrollPanel(content, Column.first);
-    choiceRows(hud, panel, "move", MovementMode.max + 1, &modeName, MaybeIndex!uint.of(game.mode), &chooseMode);
-    choiceRows(hud, panel, "see", cast(uint) presets.length, &presetName, MaybeIndex!uint.of(game.preset), &choosePreset);
-    choiceRows(hud, panel, "go to", cast(uint) game.marks.length + 1, &placeName, MaybeIndex!uint.init, &goToPlace);
-    choiceRows(hud, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + cheats.length), &cheatName, MaybeIndex!uint.init, &runCheat);
+    choiceRows(hud, game, panel, "move", MovementMode.max + 1, &modeName, MaybeIndex!uint.of(game.mode), &chooseMode);
+    choiceRows(hud, game, panel, "see", cast(uint) presets.length, &presetName, MaybeIndex!uint.of(game.preset), &choosePreset);
+    choiceRows(hud, game, panel, "go to", cast(uint) game.marks.length + 1, &placeTitle, MaybeIndex!uint.init, &goToPlace);
+    choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + cheats.length), &cheatName, MaybeIndex!uint.init, &runCheat);
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -322,6 +420,12 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             break;
         case Screen.map:
             buildMap(hud, game, area);
+            break;
+        case Screen.clones:
+            buildClones(hud, game, area);
+            break;
+        case Screen.clone:
+            buildClone(hud, game, area);
             break;
         case Screen.machine:
             machineScreens.ptr[game.machineScreen](hud, game, area);
@@ -762,7 +866,7 @@ void buildCatalog(ref Hud hud, ref const Game game, Box content) {
     }
     Maybe!Stack slotHovered;
     float gridTop = content.y + row + ((placed + columns - 1) / columns) * (itemCell + pad) + pad;
-    slotGrid(hud, game, content.x, gridTop, cell, slotHovered);
+    slotGrid(hud, game.inventory, UiKind.slot, content.x, gridTop, cell, slotHovered);
     char[NAME_CAPACITY] storage;
     if (hovered.exists) {
         tooltip(hud, itemName(hovered.value, storage[]));
@@ -786,7 +890,7 @@ void buildStation(ref Hud hud, ref const Game game, Box area) {
     }
 }
 
-void slotGrid(ref Hud hud, ref const Game game, float x, float y, float cell, ref Maybe!Stack hovered) {
+void slotGrid(ref Hud hud, ref const Inventory inventory, UiKind kind, float x, float y, float cell, ref Maybe!Stack hovered) {
     float pad = hud.padding();
     foreach (row; 0 .. PACK_ROWS + 1) {
         foreach (column; 0 .. HOTBAR_SLOTS) {
@@ -797,15 +901,15 @@ void slotGrid(ref Hud hud, ref const Game game, float x, float y, float cell, re
                 top += pad;
             }
             Box box = Box(x + column * (cell + pad), top, cell, cell);
-            hud.stackCell(box, game.inventory.slots[slot], RAISED);
-            UiAction click = {kind: UiKind.slot, index: slot};
+            hud.stackCell(box, inventory.slots[slot], RAISED);
+            UiAction click = {kind: kind, index: slot};
             hud.hotspot(box, click);
-            if (slot == game.inventory.selected) {
+            if (kind == UiKind.slot && slot == inventory.selected) {
                 hud.outline(box, hud.scale, GOLD);
             }
             if (hud.isUnderCursor(box)) {
                 hud.outline(box, hud.scale, WHITE);
-                hovered = Maybe!Stack.of(game.inventory.slots[slot]);
+                hovered = Maybe!Stack.of(inventory.slots[slot]);
             }
         }
     }
@@ -836,7 +940,7 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     const(char)[] tool = toolFor(game.miningTier());
     hud.clippedText(content.x, content.y + row, gridWidth, printed(buffer[], "mining with %.*s", cast(int) tool.length, tool.ptr), DIM);
     Maybe!Stack hovered;
-    slotGrid(hud, game, content.x, content.y + 2 * row, cell, hovered);
+    slotGrid(hud, game.inventory, UiKind.slot, content.x, content.y + 2 * row, cell, hovered);
     Panel panel = hud.scrollPanel(crafting, Column.first);
     buildQueue(hud, game, panel);
     Maybe!uint recipe = buildRecipes(hud, game, panel, station);

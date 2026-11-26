@@ -344,7 +344,7 @@ Maybe!Taken takeIngredients(ref Inventory inventory, ref const Recipe recipe) {
         foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
             uint left = ingredient.count;
             foreach (option, item; ingredient.accepted) {
-                uint spent = lowerOf(left, inventory.countOf(item));
+                uint spent = lowerOf(left, inventory.countAmong(ingredient.accepted[option .. option + 1]));
                 inventory.spend(item, spent);
                 taken.counts[need][option] = cast(ushort) spent;
                 left -= spent;

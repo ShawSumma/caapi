@@ -237,11 +237,7 @@ uint steppedWorld(uint index, WorldStep direction) {
 }
 
 Worldgen worldgenAt(uint index) {
-    if (index == 0) {
-        return Worldgen.makeTerrain();
-    } else {
-        return Worldgen.fromStructure(StructureWorld.fromName(registry().allNames()[index - 1]));
-    }
+    return Worldgen.fromStructure(StructureWorld.fromName(registry().allNames()[index]));
 }
 
 bool isAlongFace(Plane ground, Face face) {

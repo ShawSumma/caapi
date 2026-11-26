@@ -1,0 +1,369 @@
+module plugins.game.clones;
+
+import core.stdc.math : acoshf, sqrtf, tanhf;
+import core.stdc.stdlib : free, malloc;
+import base.array : Array;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
+import base.units : Angle, Time;
+import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, rejectAlong, scaled;
+import client.camera : CAMERA_FORWARD, Camera;
+import client.world : Placement;
+import common.character.controller : CharacterInput, CharacterState, Jump, MovementMode, Stepped;
+import common.node : ChunkId, cellIndex;
+import common.perception : effectiveFor;
+import common.position : Position;
+import common.raycast.graph : GraphCastHit;
+import common.settings : CharacterConfig;
+import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.structure : nodeToNode;
+import geometry.cube : Cell;
+import geometry.honeycomb : cubeToNode;
+import geometry.lorentz : Motion, Point, Vec4;
+import plugins.api.api : Material;
+import plugins.api.flags : Flags;
+import plugins.crafting.inventory : Inventory, Stack;
+import plugins.crafting.items : Item, ItemKind, placedBlock;
+import plugins.game.bindings : Rules;
+import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf;
+import plugins.game.roles : spoolItem;
+
+struct CloneFrame {
+    Time dt;
+    Angle yaw;
+    Angle pitch;
+    Flags!Key held;
+    Item placed;
+    MaybeIndex!uint placedTape;
+}
+
+struct Tape {
+    CharacterState start;
+    Camera startCamera;
+    CharacterConfig body;
+    Array!CloneFrame frames;
+
+    Tape copy() const {
+        Tape made = Tape(start, startCamera, body);
+        made.frames.appendAll(frames.slice());
+        return made;
+    }
+
+    Time duration() const {
+        Time total;
+        foreach (ref frame; frames.slice()) {
+            total = total + frame.dt;
+        }
+        return total;
+    }
+}
+
+enum CloneLife : ubyte {
+    running,
+    gone,
+}
+
+struct Clone {
+    Tape tape;
+    CharacterState state;
+    Camera camera;
+    uint frame;
+    Maybe!Mining mining;
+    Flags!Key lastHeld;
+    Maybe!Beacon spool;
+    Inventory inventory;
+    Label name;
+    uint id;
+    CloneLife life;
+
+    void restart() {
+        state = tape.start;
+        camera = tape.startCamera;
+        frame = 0;
+        mining = Maybe!Mining.init;
+        lastHeld = Flags!Key.init;
+    }
+}
+
+enum Taping : ubyte {
+    idle,
+    recording,
+}
+
+Clone* keepClone(ref Game game, Tape tape, uint id) {
+    Clone* made = cast(Clone*) malloc(Clone.sizeof);
+    *made = Clone.init;
+    made.tape = tape;
+    made.id = id;
+    made.restart();
+    game.lastClone = higherOf(game.lastClone, id);
+    game.world.graph.reference(game.world.graph.slotOf(tape.start.position.node).value);
+    game.clones.append(made);
+    return made;
+}
+
+Clone* startClone(ref Game game, Tape tape) {
+    Clone* made = keepClone(game, tape, game.lastClone + 1);
+    Note told = {kind: NoteKind.cloned, amount: made.id};
+    game.post(told);
+    return made;
+}
+
+MaybeIndex!uint cloneIndexOf(ref const Game game, uint id) {
+    uint index = 0;
+    while (index < game.clones.length && game.clones.ptr[index].id != id) {
+        index += 1;
+    }
+    if (index < game.clones.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+void toggleRecording(ref Game game) {
+    final switch (game.taping) {
+        case Taping.idle:
+            game.snapToCell();
+            CharacterConfig body = game.character.effectiveFor(game.perception);
+            body.solid = game.bodySolid();
+            game.recording = Tape(game.characterState, game.camera, body);
+            game.taping = Taping.recording;
+            game.post(NoteKind.recording);
+            break;
+        case Taping.recording:
+            finishRecording(game);
+            break;
+    }
+}
+
+void finishRecording(ref Game game) {
+    game.taping = Taping.idle;
+    if (game.recording.frames.length == 0) {
+        game.recording.frames.release();
+    } else if (game.inventory.spendKind(Stack(spoolItem, 1))) {
+        game.tapes.append(game.recording);
+        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        game.post(NoteKind.spooled);
+    } else {
+        startClone(game, game.recording);
+    }
+    game.recording = Tape.init;
+}
+
+void recordFrame(ref Game game, Angle yaw, Angle pitch, Flags!Key held, Time dt) {
+    final switch (game.taping) {
+        case Taping.idle:
+            break;
+        case Taping.recording:
+            game.recording.frames.append(CloneFrame(dt, yaw, pitch, held, game.pendingPlaced, game.pendingTape));
+            break;
+    }
+    game.pendingPlaced = Item.init;
+    game.pendingTape = MaybeIndex!uint.init;
+}
+
+Stack writtenSpool(uint tape) {
+    Stack made = Stack(spoolItem, 1);
+    made.tape = MaybeIndex!uint.of(tape);
+    return made;
+}
+
+void startCloneOnSpool(ref Game game, uint index, ChunkId chunk, Cell coords) {
+    if (index < game.tapes.length) {
+        ubyte dimension = game.world.graph.layout.dimension;
+        Vec3!float cube = game.world.graph.layout.cellCenter(Vec3!int(coords.x, coords.y, coords.z));
+        Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+        Position on = game.world.graph.ensureNormalized(Position(chunk.node, Motion!float.shiftTo(inNode)));
+        Vec3!float up = game.world.graph.ensureGravityAt(on).up;
+        Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value))).orthonormalized()));
+        Tape played = game.tapes.ptr[index].copy();
+        played.start = CharacterState(stood, ZERO_VECTOR, up, up, up);
+        Clone* made = startClone(game, played);
+        made.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
+    }
+}
+
+void stepClones(ref Game game) {
+    size_t count = game.clones.length;
+    foreach (index; 0 .. count) {
+        Clone* clone = game.clones.ptr[index];
+        if (clone.life == CloneLife.running && game.world.graph.slotOf(clone.state.position.node).exists) {
+            stepClone(game, *clone);
+        }
+    }
+    sweepClones(game);
+}
+
+void stepClone(ref Game game, ref Clone clone) {
+    if (clone.frame == clone.tape.frames.length) {
+        clone.restart();
+    }
+    CloneFrame at = clone.tape.frames.ptr[clone.frame];
+    clone.camera.turn(-at.yaw, -at.pitch);
+    float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
+    float moveZ = axisValue(at.held, Key.back) - axisValue(at.held, Key.forward);
+    Jump jump = Jump.none;
+    if (at.held.has(Key.up) && !clone.lastHeld.has(Key.up)) {
+        jump = Jump.pressed;
+    }
+    CharacterState trial = clone.state;
+    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump), at.dt);
+    if (!stepped.isStalled) {
+        clone.state = trial;
+    }
+    clone.camera.follow(clone.state.position, Motion!float.shift(clone.state.up.scaled(clone.camera.eyeOffset.value)), clone.state.up);
+    clone.lastHeld = at.held;
+    clone.frame += 1;
+    Maybe!GraphCastHit hit = game.world.castRayFrom(clone.camera.orientedPosition(), game.world.tanhReach);
+    if (!hit.exists || !at.held.has(Key.mine)) {
+        clone.mining = Maybe!Mining.init;
+    } else {
+        mineAs(game, clone, hit.value, at.dt);
+    }
+    if (hit.exists && at.placed.kind != ItemKind.nothing) {
+        placeAs(game, clone, hit.value, at);
+    }
+}
+
+void mineAs(ref Game game, ref Clone clone, GraphCastHit hit, Time dt) {
+    uint cell = cast(uint) cellIndex(game.world.graph.layout.dimension, hit.voxelCoords.x, hit.voxelCoords.y, hit.voxelCoords.z);
+    Maybe!Material target = game.materialAt(hit.chunk, cell);
+    if (!target.exists || target.value == Material.none) {
+        clone.mining = Maybe!Mining.init;
+    } else if (!(clone.mining.exists && clone.mining.value.chunk == hit.chunk && clone.mining.value.cell == hit.voxelCoords)) {
+        clone.mining = Maybe!Mining.of(Mining(hit.chunk, hit.voxelCoords, Time(0)));
+    } else if (game.mineableOf(target.value) == Mineable.yes) {
+        clone.mining.value.spent = clone.mining.value.spent + dt;
+        if (clone.mining.value.spent >= game.breakTimeOf(target.value) && game.world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
+            game.collectBroken(clone.inventory, hit.chunk, cell, target.value);
+            clone.mining = Maybe!Mining.init;
+        }
+    }
+}
+
+bool isCarriedFor(ref const Stack stack, ref const CloneFrame frame) {
+    return !stack.isEmpty && stack.item == frame.placed && stack.tape == frame.placedTape;
+}
+
+void placeAs(ref Game game, ref Clone clone, GraphCastHit hit, CloneFrame at) {
+    uint slot = 0;
+    while (slot < clone.inventory.slots.length && !isCarriedFor(clone.inventory.slots[slot], at)) {
+        slot += 1;
+    }
+    Maybe!Placement spot = game.world.placementBeside(hit);
+    Material held = placedBlock(at.placed);
+    if (slot < clone.inventory.slots.length && spot.exists && game.world.isEmptyAt(spot.value) && game.world.setVoxel(spot.value.chunk, spot.value.coords, held)) {
+        Stack kind = clone.inventory.slots[slot].front();
+        clone.inventory.slots[slot].takeLike(kind, 1);
+        game.settlePlaced(kind, held, spot.value);
+    }
+}
+
+void stopClonesFrom(ref Game game, ChunkId chunk, uint cell) {
+    foreach (clone; game.clones.slice()) {
+        Maybe!Beacon from = (*clone).spool;
+        if (from.exists && from.value.chunk == chunk && from.value.cell == cell) {
+            (*clone).life = CloneLife.gone;
+        }
+    }
+}
+
+void deleteClone(ref Game game, uint id) {
+    MaybeIndex!uint found = cloneIndexOf(game, id);
+    if (found.exists) {
+        game.clones.ptr[found.value].life = CloneLife.gone;
+        sweepClones(game);
+        Note told = {kind: NoteKind.cloneDeleted, amount: id};
+        game.post(told);
+    }
+}
+
+void sweepClones(ref Game game) {
+    size_t kept = 0;
+    Array!(Clone*) gone;
+    foreach (index; 0 .. game.clones.length) {
+        Clone* clone = game.clones.ptr[index];
+        final switch (clone.life) {
+            case CloneLife.running:
+                game.clones.ptr[kept] = clone;
+                kept += 1;
+                break;
+            case CloneLife.gone:
+                gone.append(clone);
+                break;
+        }
+    }
+    game.clones.length = kept;
+    foreach (clone; gone.slice()) {
+        foreach (ref stack; clone.inventory.slots) {
+            if (!stack.isEmpty) {
+                game.store(stack);
+            }
+        }
+        game.world.graph.unreference(game.world.graph.slotOf(clone.tape.start.position.node).value);
+        freeClone(clone);
+    }
+    gone.release();
+}
+
+void freeClone(Clone* clone) {
+    clone.tape.frames.release();
+    free(clone);
+}
+
+void releaseClones(ref Game game) {
+    foreach (clone; game.clones.slice()) {
+        freeClone(clone);
+    }
+    game.clones.release();
+    foreach (ref tape; game.tapes.slice()) {
+        tape.frames.release();
+    }
+    game.tapes.release();
+    game.recording.frames.release();
+    game.recording = Tape.init;
+    game.taping = Taping.idle;
+    game.lastClone = 0;
+}
+
+bool canTradeWith(ref const Game game, ref const Clone clone) {
+    return game.world.graph.slotOf(clone.state.position.node).exists && (game.rules == Rules.creative || !(game.sightingOfPlace(clone.state.position).distance > STATION_REACH));
+}
+
+MaybeIndex!uint cloneInView(ref const Game game, float nearest) {
+    MaybeIndex!uint found;
+    float closest = nearest;
+    uint eye = game.world.graph.slotOf(game.world.cameraPosition.node).value;
+    foreach (clone; game.clones.slice()) {
+        MaybeIndex!uint slot = game.world.graph.slotOf((*clone).state.position.node);
+        if (slot.exists) {
+            Vec4!float seen = (game.world.cameraPosition.local.inverse() * game.world.graph.ownView.nodeToNode(slot.value, eye) * (*clone).state.position.local * Point!float.origin()).v;
+            Vec3!float toward = seen.spatial();
+            float length = toward.magnitude;
+            float along = toward.dot(CAMERA_FORWARD);
+            float distance = tanhf(acoshf(higherOf(seen.c[3], 1.0f)));
+            float aside = sqrtf(higherOf(length * length - along * along, 0.0f));
+            if (along > 0 && distance < closest && aside < (*clone).tape.body.halfHeight.value) {
+                closest = distance;
+                found = MaybeIndex!uint.of((*clone).id);
+            }
+        }
+    }
+    return found;
+}
+
+Motion!float figureTurn(ref const Clone clone) {
+    Vec3!float up = clone.state.up;
+    Vec3!float level = clone.camera.heading.rotate(CAMERA_FORWARD).rejectAlong(up);
+    Vec3!float forward = level.scaled(1 / level.magnitude);
+    Vec3!float right = forward.cross(up);
+    Vec3!float back = forward.negated;
+    Motion!float turn = Motion!float.identity();
+    foreach (row; 0 .. 3) {
+        turn.m.c[0][row] = right[row];
+        turn.m.c[1][row] = up[row];
+        turn.m.c[2][row] = back[row];
+    }
+    return turn;
+}

@@ -40,7 +40,7 @@ enum Topic : ubyte {
     screens,
     mods,
     falls,
-    echoes,
+    clones,
 }
 
 enum uint TOPIC_COUNT = Topic.max + 1;
@@ -87,8 +87,8 @@ string titleOf(Topic topic) {
             return "Mods";
         case Topic.falls:
             return "Falling and the deep";
-        case Topic.echoes:
-            return "Echoes";
+        case Topic.clones:
+            return "Clones";
     }
 }
 

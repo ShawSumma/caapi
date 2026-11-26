@@ -35,7 +35,6 @@ const UNIT_ATLAS = 5;
 const CHUNK_RECORD_WORDS = 20;
 const MATRIX_WORDS = 16;
 const CUBE_EDGE_VERTICES = 24;
-const CUBE_VERTICES = 36;
 const CROSSHAIR_VERTICES = 18;
 const FULLSCREEN_VERTICES = 3;
 const HUD_VERTEX_BYTES = 16;
@@ -309,14 +308,14 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.depthMask(true);
     };
 
-    const web_gl_marker = (model, half, color) => {
+    const web_gl_marker = (model, half, color, first, count) => {
         refreshViews();
         const marker = programs[PROGRAM_MARKER];
         gl.useProgram(marker.made);
         gl.uniformMatrix4fv(marker.uniforms.model, false, floats, model >>> 2, MATRIX_WORDS);
         gl.uniform1f(marker.uniforms.half_side, half);
         gl.uniform1ui(marker.uniforms.marker_color, color);
-        gl.drawArrays(gl.TRIANGLES, 0, CUBE_VERTICES);
+        gl.drawArrays(gl.TRIANGLES, first, count);
     };
 
     const web_gl_finish = (widthOverHeight, hud, hudCount) => {

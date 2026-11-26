@@ -20,6 +20,7 @@ import plugins.api.api : KindTag, Material, Turn, tagNamed;
 import plugins.crafting.crafting : Insight, Upgrade;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Sorting, Stack;
 import plugins.game.bindings : Rules;
+import plugins.game.clones : toggleRecording;
 import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, sheetNamed;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
@@ -88,7 +89,7 @@ void landedIn(string structure, string material, uint rings, float lift)(ref Scr
 }
 
 void landmarkFound(string material, uint rings, float back, float rise, double pitch)(ref Script world) {
-    world.terrain();
+    world.defaultWorld();
     walk.spawn(world);
     Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
     world.check(found.exists, "no %s stands within %u hops of where the default world starts", material.ptr, rings);
@@ -114,8 +115,8 @@ void overPort(string structure, float lift, double pitch)(ref Script world) {
     }
 }
 
-void terrainPort(float lift, float back, double pitch)(ref Script world) {
-    world.terrain();
+void defaultPort(float lift, float back, double pitch)(ref Script world) {
+    world.defaultWorld();
     Maybe!Position port = walk.ensurePort(world);
     world.check(port.exists, "found no port near where the default world starts");
     if (!world.isFailed) {
@@ -276,6 +277,9 @@ immutable NamedScript[] VIEWS = [
     NamedScript("newworld", &newWorldView),
     NamedScript("cheats", &cheatsView),
     NamedScript("map", &mapView),
+    NamedScript("clone", &cloneFigureView),
+    NamedScript("clonescreen", &cloneScreenView),
+    NamedScript("clones", &cloneListView),
     NamedScript("sheetsurroundings", &sheet!(SURROUNDINGS_SHEET)),
     NamedScript("collector", &collectorView),
     NamedScript("crafting", &craftingView),
@@ -316,8 +320,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("vaultsup", &rising!("vaults", 0, 0.3f, -89)),
     NamedScript("vaultsgallery", &vaultsGallery),
     NamedScript("vaultspassage", &backedFrom!("vaults", "base:red-carpet", 4, 0.06f, 0.05f, 0, 0, 270)),
-    NamedScript("wildport", &terrainPort!(0.15f, 0.2f, 40)),
-    NamedScript("wildwell", &terrainPort!(-1.9f, 0, -60)),
+    NamedScript("wildport", &defaultPort!(0.15f, 0.2f, 40)),
+    NamedScript("wildwell", &defaultPort!(-1.9f, 0, -60)),
     NamedScript("vaultscistern", &backedFrom!("vaults", "base:water", 4, 0.1f, 0.35f, 15, 0.3f)),
     NamedScript("vaultsundercroft", &backedFrom!("vaults", "base:lava", 4, 0.1f, 0.25f, 15, 0.3f)),
     NamedScript("sinkhole", &sinkhole),
@@ -378,7 +382,7 @@ void microscopeView(ref Script view) {
 }
 
 void shaped(string preset)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     walk.spawn(view);
     view.perceive(preset);
     view.mode(MovementMode.noclip);
@@ -388,7 +392,7 @@ void shaped(string preset)(ref Script view) {
 }
 
 void oreSightView(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     walk.spawn(view);
     view.perceive("base:ore-sight");
     view.mode(MovementMode.noclip);
@@ -398,7 +402,7 @@ void oreSightView(ref Script view) {
 }
 
 void routeView(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     walk.spawn(view);
     view.press(3, Key.forward);
     view.game.toggleMark();
@@ -420,7 +424,7 @@ void newWorldView(ref Script view) {
 }
 
 void mapView(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     walk.spawn(view);
     view.press(3, Key.forward);
     view.game.toggleMark();
@@ -431,6 +435,33 @@ void mapView(ref Script view) {
     view.press(2, Key.forward);
     view.game.leadToNextMark();
     view.game.openScreen(Screen.map);
+    view.step();
+}
+
+enum float CLONE_VIEW_BACK = 0.22f;
+enum double CLONE_VIEW_PITCH = 8;
+
+void cloneFigureView(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.toggleRecording();
+    view.wait(1);
+    view.game.toggleRecording();
+    view.mode(MovementMode.noclip);
+    noclip(view, CLONE_VIEW_BACK, Key.back);
+    view.look(degrees(0), degrees(CLONE_VIEW_PITCH));
+    view.step();
+}
+
+void cloneScreenView(ref Script view) {
+    cloneFigureView(view);
+    view.game.openClone(view.game.clones.ptr[0].id);
+    view.step();
+}
+
+void cloneListView(ref Script view) {
+    cloneFigureView(view);
+    view.game.openScreen(Screen.clones);
     view.step();
 }
 
@@ -451,9 +482,9 @@ SaveEntry listedSave(string name, string world, float seconds, Rules rules, Save
 }
 
 void menuView(ref Script view) {
-    view.game.worlds.saves.append(listedSave("terrain-1", "terrain", 754, Rules.survival, SaveState.playable));
+    view.game.worlds.saves.append(listedSave("worlds-1", "worlds", 754, Rules.survival, SaveState.playable));
     view.game.worlds.saves.append(listedSave("city-1", "city", 5210, Rules.creative, SaveState.playable));
-    view.game.worlds.saves.append(listedSave("terrain-survival.16.4", "terrain", 0, Rules.survival, SaveState.otherVersion));
+    view.game.worlds.saves.append(listedSave("worlds-survival.16.4", "worlds", 0, Rules.survival, SaveState.otherVersion));
     view.game.worlds.current = MaybeIndex!uint.of(0);
     screen!(Screen.menu)(view);
 }
@@ -858,7 +889,7 @@ size_t landmarkStop(ref Script view, uint wanted) {
 }
 
 void landmarkOf(uint wanted, double pitch = 30)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.mode(MovementMode.noclip);
     landmarkStop(view, wanted);
     noclip(view, 0.9f, Key.up);
@@ -916,7 +947,7 @@ enum float BIG_TREE_RISE = 0.3f;
 enum double BIG_TREE_PITCH = -20;
 
 void bigtree(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Graph* graph = &view.game.world.graph;
     SiteFrame tree = forwarded(graph.view.turnSite(rootSite(graph.anchorSlot), Turn.right), BIG_TREE_EDGES);
     Point!float foot = sitePlacement(tree, graph.layout) * Point!float.origin();
@@ -1015,7 +1046,7 @@ void landscape(ref Script view) {
 }
 
 void risings(float back, double pitch)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Graph* graph = &view.game.world.graph;
     Maybe!SiteFrame rising = ensureRisingFrom(view, rootSite(graph.anchorSlot), ROOT, KindTag.of(TERRACES_GROUND));
     view.check(rising.exists, "no terraces rise among the ground vertices searched from spawn");
@@ -1117,7 +1148,7 @@ void trees(ref Script view) {
 }
 
 void treetop(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.mode(MovementMode.noclip);
     noclip(view, 1.2f, Key.forward);
     view.look(degrees(0), degrees(-75));
@@ -1195,7 +1226,7 @@ void foundIn(string name, string wanted, float depth, float rise, float back, do
 }
 
 void sinkhole(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!Position rim = walk.ensureLastFlat(view);
     view.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
     if (rim.exists) {
@@ -1258,7 +1289,7 @@ void inStack(string name, float edges, string floor, float lift, float back, dou
 }
 
 void downWildWell(float edges, float aside, double pitch)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     inWell(view, edges, aside, 0, pitch);
 }
 
@@ -1308,7 +1339,7 @@ enum float SHAFT_TOP_BACK = 0.1f;
 enum double SHAFT_TOP_PITCH = -60;
 
 void routeShaftTop(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Graph* graph = &view.game.world.graph;
     float edge = graph.view.edgeOf();
     size_t under = 0;
@@ -1341,7 +1372,7 @@ enum float VOID_DEPTH = 6.5f;
 enum double VOID_PITCH = -20;
 
 void voidBelow(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.mode(MovementMode.noclip);
     noclip(view, VOID_DEPTH, Key.down);
     view.look(degrees(0), degrees(VOID_PITCH));
@@ -1352,7 +1383,7 @@ enum double UNDER_SPAWN_YAW = 90;
 enum float UNDER_ROOM = 0.2f;
 
 void underCave(float depth)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.live();
     view.mode(MovementMode.noclip);
     noclip(view, depth, Key.down);
@@ -1368,7 +1399,7 @@ void underCave(float depth)(ref Script view) {
 }
 
 void underSpawn(float depth, float back = 0)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.mode(MovementMode.noclip);
     noclip(view, depth, Key.down);
     view.look(degrees(UNDER_SPAWN_YAW), degrees(0));
@@ -1385,7 +1416,7 @@ enum float ISLAND_BACK = 0.6f;
 enum double ISLAND_PITCH = 30;
 
 void islandFound(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.live();
     view.mode(MovementMode.noclip);
     noclip(view, ISLAND_FALL_DEPTH, Key.down);
@@ -1413,7 +1444,7 @@ enum float STARS_EDGES = 6.0f;
 enum double STARS_PITCH = 25;
 
 void starField(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     view.mode(MovementMode.noclip);
     descendBelowUnderside(view, STARS_EDGES);
     view.look(degrees(0), degrees(STARS_PITCH));
@@ -1427,7 +1458,7 @@ enum float MAZE_OVER = 0.5f;
 enum double MAZE_OVER_PITCH = 70;
 
 void mazeWalk(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!HorosphereId maze = walk.ensureMaze(view);
     if (maze.exists) {
         Maybe!Position found = walk.ensureMazeDeck(view, maze.value);
@@ -1447,7 +1478,7 @@ void mazeWalk(ref Script view) {
 }
 
 void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!HorosphereId maze = walk.ensureMaze(view);
     if (maze.exists) {
         Graph* graph = &view.game.world.graph;
@@ -1461,7 +1492,7 @@ void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref
 }
 
 void mazeAbove(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!HorosphereId maze = walk.ensureMaze(view);
     if (maze.exists) {
         Graph* graph = &view.game.world.graph;
@@ -1541,7 +1572,7 @@ enum float TERRACES_BACK = 1.2f;
 enum double TERRACES_PITCH = 35;
 
 void terracesRising(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Graph* graph = &view.game.world.graph;
     Maybe!SiteFrame rising = ensureRisingFrom(view, rootSite(graph.anchorSlot), ROOT, KindTag.of(TERRACES_GROUND));
     view.check(rising.exists, "no terraces rise among the ground vertices searched from spawn");
@@ -1557,7 +1588,7 @@ void terracesRising(ref Script view) {
 }
 
 void libraryVoid(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!RisenGround library = ensureRisen(view, LIBRARY_GROUND);
     if (library.exists) {
         Graph* graph = &view.game.world.graph;
@@ -1572,7 +1603,7 @@ void libraryVoid(ref Script view) {
 }
 
 void wellBottom(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!RisenGround library = ensureRisen(view, LIBRARY_GROUND);
     if (library.exists) {
         Maybe!SiteFrame well = ensureRisingFrom(view, library.value.foot, library.value.ground, KindTag.of(LIBRARY_WELL));
@@ -1628,7 +1659,7 @@ enum float WINDOW_RISE = 0.6f;
 enum double WINDOW_PITCH = -70;
 
 void underWindow(ref Script view) {
-    view.terrain();
+    view.defaultWorld();
     Maybe!Position window = walk.ensureUnderGround(view, walk.Beneath.open);
     view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
     if (window.exists) {
