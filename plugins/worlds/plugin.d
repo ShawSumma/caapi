@@ -10,6 +10,8 @@ import plugins.connector.connector : Connection;
 import plugins.horospheres.horospheres : Kinds, WILD_LOOK, WILD_TAG, addKinds, resolveHorospheres;
 import lattice = plugins.lattice.lattice;
 import palace = plugins.palace.palace;
+import plugins.ship.materials : resolveMaterials;
+import plugins.ship.ship : layShip;
 import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, upright;
 import plugins.worlds.finds : finds, resolveFinds, ruins;
 import plugins.worlds.grove : grove, resolveGrove, stairEntrance, stairRoute;
@@ -56,6 +58,7 @@ enum int SINK_EDGES = 2;
 enum uint MOST_ROUTE_TRIES = 300;
 enum double ROUTE_CRUST = 4.5;
 enum int MAZE_EDGES_AWAY = 5;
+enum int TRUNK_EDGES_AWAY = 12;
 enum size_t MOST_VOID_LAYERS = 8;
 enum size_t MOST_GROUND_RULES = 16;
 enum uint LIBRARY_TAG = tagNamed("library:library");
@@ -714,6 +717,9 @@ void world(const(Api)* api, Site site, const(void)* data) {
     Clear clear;
     clear.keepAround(at);
     Placed placed = landmarks(api, at, clear);
+    Turtle trunkFoot = at.forward(TRUNK_EDGES_AWAY);
+    api.flatten(api, trunkFoot.site);
+    clear.keepAround(trunkFoot);
     caves.Root mouths = mouthsOf(api, at, clear, placed);
     Kinds kinds = addKinds(api, tuning.riseOdds, tuning.treeOdds, &CONNECTION);
     api.rooted(api, kinds.wild);
@@ -725,6 +731,7 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.openHorosphere(api, tree.site, kinds.tree, TREE_RISE);
     api.openHorosphere(api, mazeSiteOf(at).site, maze, tuning.mazeEdges);
     tree.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
+    layShip(trunkFoot);
     sink(api, mouths);
     at.left().forward(SINK_EDGES).place(&forcedRoute, &mouths, caves.Root.sizeof);
 }
@@ -733,7 +740,7 @@ Turtle mazeSiteOf(Turtle at) {
     return at.left().left().forward(MAZE_EDGES_AWAY);
 }
 
-immutable Dependency[10] NEEDS = [dependencyOn(BASE), dependencyOn("box"), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves"), dependencyOn("lattice"), dependencyOn("palace")];
+immutable Dependency[11] NEEDS = [dependencyOn(BASE), dependencyOn("box"), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves"), dependencyOn("lattice"), dependencyOn("palace"), dependencyOn("ship")];
 struct Tuning {
     double riseOdds;
     double treeOdds;
@@ -815,6 +822,7 @@ void resolve(const(Content)* content) {
     caves.resolveCaves(content);
     lattice.resolveLattice(content);
     palace.resolvePalace(content);
+    resolveMaterials(content);
     resolveGrove(content);
     resolveFinds(content);
     tuning =content.settingsOf!Tuning("worlds");

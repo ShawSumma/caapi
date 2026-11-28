@@ -5,8 +5,19 @@ import common.content.graph : ContentGraph;
 import plugins.api.api : Registry;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import crafting = plugins.crafting.plugin;
+import plugins.game.air : airBoardScreen, buildAir, buildAirBoard;
+import plugins.game.catches : buildCatchLog, buildCatches, catchScreen;
+import plugins.game.conditioning : CONDITIONING, buildConditioning;
 import plugins.game.mining : buildMining;
+import plugins.game.plaques : buildPlaque, buildPlaques, plaqueScreen;
+import plugins.game.records : RECORDS, buildGauge, buildLogbook, buildRecords, gaugeScreen, logbookScreen;
 import plugins.game.roles : buildRoles, defineRoles;
+import plugins.game.save : sections;
+import plugins.game.screens : addMachineScreen;
+import plugins.game.stacking : STACKS, buildStack, buildStacking, stackScreen;
+import plugins.game.switching : SWITCHING, buildCard, buildSwitching, cardScreen;
+import plugins.game.tags : TAGS;
+import plugins.game.turning : buildTurning;
 
 enum string NAME = "game";
 
@@ -14,6 +25,14 @@ void resolve(const(Content)* content) {
     ContentGraph* graph = &graphOf(content);
     buildMining(*graph);
     buildRoles(*graph);
+    buildTurning(*graph);
+    buildRecords(*graph);
+    buildSwitching(*graph);
+    buildConditioning(*graph);
+    buildPlaques(*graph);
+    buildAir(*graph);
+    buildCatches(*graph);
+    buildStacking(*graph);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(crafting.NAME), dependencyOn(BASE)];
@@ -21,4 +40,16 @@ immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineRole
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
+    gaugeScreen = addMachineScreen(&buildGauge);
+    logbookScreen = addMachineScreen(&buildLogbook);
+    sections.append(RECORDS);
+    cardScreen = addMachineScreen(&buildCard);
+    sections.append(SWITCHING);
+    sections.append(CONDITIONING);
+    plaqueScreen = addMachineScreen(&buildPlaque);
+    sections.append(TAGS);
+    airBoardScreen = addMachineScreen(&buildAirBoard);
+    catchScreen = addMachineScreen(&buildCatchLog);
+    stackScreen = addMachineScreen(&buildStack);
+    sections.append(STACKS);
 }

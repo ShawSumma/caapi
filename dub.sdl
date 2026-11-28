@@ -32,6 +32,7 @@ preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$D
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :caves-mod"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :vaults"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :skies"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :ship-mod"
 
 configuration "application" {
 	targetName "caapi"
@@ -296,6 +297,7 @@ subPackage {
 	dependency "caapi:caves" version="*"
 	dependency "caapi:lattice" version="*"
 	dependency "caapi:palace" version="*"
+	dependency "caapi:ship" version="*"
 }
 
 subPackage {
@@ -516,6 +518,30 @@ subPackage {
 	libs "m"
 	dependency "caapi:carve" version="*"
 	dependency "caapi:connector" version="*"
+}
+
+subPackage {
+	name "ship"
+	targetType "sourceLibrary"
+	sourcePaths "plugins/ship"
+	excludedSourceFiles "plugins/ship/plugin.d"
+	importPaths "."
+	dependency "caapi:turtle" version="*"
+}
+
+subPackage {
+	name "ship-mod"
+	targetType "dynamicLibrary"
+	targetName "caapi_ship"
+	targetPath "lib"
+	sourcePaths
+	sourceFiles "plugins/ship/plugin.d"
+	importPaths "."
+	stringImportPaths "."
+	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
+	libs "m"
+	dependency "caapi:ship" version="*"
 }
 
 subPackage {

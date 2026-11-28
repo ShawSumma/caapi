@@ -5,11 +5,13 @@ import core.stdc.stdlib : free, malloc;
 import base.numbers : clamped, higherOf;
 import base.splitmix : SplitMix;
 import client.meshing : WINDOWS_PER_SIDE;
-import common.material : ByteColor, grains, has, materialColors, materialCount, seeThrough;
+import client.stencil : STENCIL_SIDE, Stencil;
+import common.material : ByteColor, grains, has, inks, lettered, letterings, materialColors, materialCount, seeThrough;
 import plugins.api.api : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
 enum uint TEXTURE_SIZE = WINDOWS_PER_SIDE * TEXELS_PER_WINDOW;
+static assert(TEXTURE_SIZE == STENCIL_SIDE);
 enum uint TEXTURE_MIPS = 9;
 enum uint TEXEL_BYTES = 4;
 enum uint COLOR_CHANNELS = 3;
@@ -98,18 +100,28 @@ ubyte shaded(ubyte channel, float shade) {
 
 void fillFirstMip(ubyte[] pixels) {
     float[] noise = makeNoise();
+    Stencil stencil;
     size_t at = 0;
     foreach (layer; 0 .. textureLayers()) {
         Material material = Material(cast(ubyte)(layer + 1));
         float grain = grains.ptr[material.id];
         ByteColor color = materialColors.ptr[material.id];
+        ByteColor ink = inks.ptr[material.id];
+        const(ubyte)[] inked;
+        if (lettered.has(material)) {
+            inked = stencil.paint(letterings.ptr[material.id]);
+        }
         uint shift = layer * LAYER_SHIFT;
         foreach (v; 0 .. TEXTURE_SIZE) {
             foreach (u; 0 .. TEXTURE_SIZE) {
                 float shade = 1 + grain * noise[((v + shift) % TEXTURE_SIZE) * TEXTURE_SIZE + (u + shift) % TEXTURE_SIZE];
-                pixels[at] = shaded(color.red, shade);
-                pixels[at + 1] = shaded(color.green, shade);
-                pixels[at + 2] = shaded(color.blue, shade);
+                ByteColor written = color;
+                if (inked.length > 0) {
+                    written = mixed(color, ink, inked[v * TEXTURE_SIZE + u] / CHANNEL_MOST);
+                }
+                pixels[at] = shaded(written.red, shade);
+                pixels[at + 1] = shaded(written.green, shade);
+                pixels[at + 2] = shaded(written.blue, shade);
                 pixels[at + COLOR_CHANNELS] = TEXTURE_OPAQUE;
                 if (seeThrough.has(material) && insideFrame(u, v)) {
                     pixels[at + COLOR_CHANNELS] = TEXTURE_CLEAR;
@@ -118,7 +130,16 @@ void fillFirstMip(ubyte[] pixels) {
             }
         }
     }
+    stencil.release();
     free(noise.ptr);
+}
+
+ByteColor mixed(ByteColor from, ByteColor to, float share) {
+    return ByteColor(between(from.red, to.red, share), between(from.green, to.green, share), between(from.blue, to.blue, share));
+}
+
+ubyte between(ubyte from, ubyte to, float share) {
+    return cast(ubyte) floorf(from + (to - from) * share + 0.5f);
 }
 
 void downsample(const(ubyte)[] from, ubyte[] to, uint side) {

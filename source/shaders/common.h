@@ -25,6 +25,7 @@ BOUND(0, 0) uniform Common {
     float up_x;
     float up_y;
     float up_z;
+    uvec4 lettered_materials[2];
 };
 
 #endif

@@ -14,10 +14,10 @@ import common.neighbors : isInside;
 import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
-import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, groundAt, openAt, underAt, uniformRock;
+import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, dressedAt, dressedOpenAt, groundAt, openAt, underAt, uniformRock;
 import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, reliefShareAway;
 import common.worldgen.lineage : Lineage, inherited;
-import common.worldgen.palette : Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
+import common.worldgen.palette : GroundDress, Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.store : Standing;
 import common.worldgen.strokes : Stroke, StrokeForm;
@@ -26,6 +26,11 @@ import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode;
 import geometry.lorentz : Mat4, Point, Vec4;
 import plugins.api.api : Material, Part;
+
+enum Cladding : ubyte {
+    climate,
+    dress,
+}
 
 enum WorldgenKind : ubyte {
     plane,
@@ -377,8 +382,10 @@ struct ChunkParams {
                 case Fill.terrain:
                     generator.generateTerrain(index);
                     generator.generateVeins();
-                    generator.generateTrees(index);
-                    generator.generatePlants(index);
+                    if (!ground(index).dress.exists) {
+                        generator.generateTrees(index);
+                        generator.generatePlants(index);
+                    }
                     break;
             }
         }
@@ -490,7 +497,6 @@ struct TerrainGenerator {
     }
 
     void generateTerrain(uint ground) {
-        ubyte dimension = params.dimension;
         ValueRange altitudes = params.altitudes(ground);
         if (altitudes.low <= params.terrainCeiling(ground) && !params.isBelowCrust(ground)) {
             Maybe!Material rock = params.provenUniformRock(altitudes);
@@ -503,25 +509,38 @@ struct TerrainGenerator {
                 materials = Materials.deferred;
             } else {
                 prepareCells();
-                double sinhClear = sinh(higherOf(params.climate.highest.relief, palette.shape.waterLevel) + CLEAR_MARGIN);
-                foreach (x; 0 .. dimension) {
-                    foreach (y; 0 .. dimension) {
-                        foreach (z; 0 .. dimension) {
-                            size_t index = cellIndex(dimension, x, y, z);
-                            if (voxels.at(index) == Material.none) {
-                                Point!float point = cubePoint(toNode, centerOf(x, y, z));
-                                if (!(surfaces[ground].sinhDistanceTo(point) > sinhClear)) {
-                                    float altitude = surfaces[ground].distanceTo(point);
-                                    if (rivals == 0 || isNearest(ground, altitude, point)) {
-                                        generateTerrainVoxel(ground, Vec3!uint(x, y, z), altitude, index);
-                                    }
+                if (params.ground(ground).dress.exists) {
+                    generateTerrainCells!(Cladding.dress)(ground, rivals);
+                } else {
+                    generateTerrainCells!(Cladding.climate)(ground, rivals);
+                }
+            }
+        }
+    }
+
+    void generateTerrainCells(Cladding cladding)(uint ground, uint rivals) {
+        ubyte dimension = params.dimension;
+        double sinhClear = sinh(higherOf(params.climate.highest.relief, palette.shape.waterLevel) + CLEAR_MARGIN);
+        foreach (x; 0 .. dimension) {
+            foreach (y; 0 .. dimension) {
+                foreach (z; 0 .. dimension) {
+                    size_t index = cellIndex(dimension, x, y, z);
+                    if (voxels.at(index) == Material.none) {
+                        Point!float point = cubePoint(toNode, centerOf(x, y, z));
+                        if (!(surfaces[ground].sinhDistanceTo(point) > sinhClear)) {
+                            float altitude = surfaces[ground].distanceTo(point);
+                            if (rivals == 0 || isNearest(ground, altitude, point)) {
+                                static if (cladding == Cladding.climate) {
+                                    generateTerrainVoxel(ground, Vec3!uint(x, y, z), altitude, index);
+                                } else {
+                                    generateDressedVoxel(ground, Vec3!uint(x, y, z), altitude, index);
                                 }
                             }
                         }
                     }
-                    yield.now();
                 }
             }
+            yield.now();
         }
     }
 
@@ -693,6 +712,25 @@ struct TerrainGenerator {
             material = groundAt(depth, 0, here);
         } else {
             material = openAt(altitude, here);
+        }
+        if (material != Material.none) {
+            voxels.toDense(params.dimension)[index] = material;
+        }
+    }
+
+    void generateDressedVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
+        const(GroundDress)* dress = &palette.dresses.ptr[params.ground(ground).dress.value];
+        Climate here = climateOfCell(cell);
+        float depth = here.relief - altitude;
+        Material material;
+        if (isHollowAt(params.ground(ground).crust, here, altitude)) {
+            material = Material.none;
+        } else if (depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth) {
+            material = dressedAt(*dress, depth, riserAt(ground, cell, depth), here);
+        } else if (depth >= 0.0f) {
+            material = dressedAt(*dress, depth, 0, here);
+        } else {
+            material = dressedOpenAt(*dress, altitude);
         }
         if (material != Material.none) {
             voxels.toDense(params.dimension)[index] = material;

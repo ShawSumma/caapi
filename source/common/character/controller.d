@@ -10,7 +10,7 @@ import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SIN
 import common.graph : Graph;
 import common.position : Position;
 import common.settings : CharacterConfig;
-import common.worldgen.horospheres : Gravity, gravityAt, isGravityKnown;
+import common.worldgen.horospheres : Gravity, Hold, gravityAt, isGravityKnown;
 import geometry.lorentz : Motion;
 import plugins.api.flags : Flags;
 
@@ -54,6 +54,7 @@ struct CharacterInput {
     Vec3!float movement = Vec3!float(0, 0, 0);
     MovementMode mode;
     Jump jump;
+    float rise = 0;
 }
 
 struct Stepped {
@@ -76,6 +77,7 @@ struct CharacterState {
     Vec3!float up = Vec3!float(0, 1, 0);
     Vec3!float pull = Vec3!float(0, 1, 0);
     Footing footing;
+    Hold hold;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
@@ -93,7 +95,7 @@ struct CharacterState {
                 gravity = graph.gravityAt(position);
             }
             Vec3!float turned = up;
-            if (gravity.strength >= character.leastTurningGravity.value) {
+            if (gravity.hold == Hold.declared || gravity.strength >= character.leastTurningGravity.value) {
                 turned = turnedToward(up, gravity.up, (character.upTurnRate * dt).value);
             }
             Vec3!float pivot = turned.minus(up).scaled((character.halfHeight - character.radius).value);
@@ -105,6 +107,7 @@ struct CharacterState {
             input.movement = rotatedBetween(movement, turned, halfway.scaled(1.0f / halfway.magnitude));
             up = turned;
             pull = gravity.up.scaled(gravity.strength);
+            hold = gravity.hold;
             Vec3!float offset = ZERO_VECTOR;
             if (input.mode == MovementMode.noclip) {
                 offset = noclipStep(character, input, dt);
@@ -172,9 +175,17 @@ struct CharacterState {
         return moved.position;
     }
 
+    bool isFloating(ref const CharacterConfig character) const {
+        return hold == Hold.declared && pull.magnitude < character.floatingBelow.value;
+    }
+
     Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt) {
         Vec3!float wish = input.movement.cappedTo(MOST_INPUT_LENGTH).rejectAlong(mover.up);
-        if (isOnGround && input.jump == Jump.pressed) {
+        if (isFloating(mover.character) && (!isOnGround || input.rise > 0)) {
+            return floatMove(mover, at, wish.plus(mover.up.scaled(input.rise)).cappedTo(MOST_INPUT_LENGTH), dt);
+        } else if (isFloating(mover.character)) {
+            return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
+        } else if (isOnGround && input.jump == Jump.pressed) {
             velocity = alongGround(velocity, groundNormal).plus(mover.up.scaled(mover.character.jumpSpeed.value));
             footing = Footing.airborne;
             return unsupportedMove(mover, at, wish, dt);
@@ -183,6 +194,22 @@ struct CharacterState {
         } else {
             return unsupportedMove(mover, at, wish, dt);
         }
+    }
+
+    Vec3!float floatMove(ref const Mover mover, Vec3!float at, Vec3!float wish, Time dt) {
+        if (wish.magnitude > 0 && mover.isWithinGrip(at)) {
+            Vec3!float wanted = wish.scaled(mover.character.walkSpeed.value);
+            velocity = wanted.plus(velocity.minus(wanted).scaled(expf(-(mover.character.walkResponse * dt).value)));
+        }
+        Vec3!float fallen = velocity.minus(pull.scaled((mover.character.gravity * dt).value));
+        Slide moved = mover.slide(at, velocity.plus(fallen).scaled(0.5f * dt.value), fallen, SlideKind.move, PlaneSet.init);
+        velocity = moved.velocity;
+        footing = Footing.airborne;
+        if (moved.hasLanded) {
+            footing = Footing.grounded;
+            groundNormal = moved.groundNormal;
+        }
+        return moved.position;
     }
 
     Vec3!float steered(ref const Mover mover, Vec3!float wish, Time dt) const {
@@ -288,6 +315,19 @@ struct Mover {
 
     static Mover make(ref const CharacterConfig character, ref const Features features, Vec3!float up, Length stepRise) {
         return Mover(&features, Capsule(up, character.radius.value, character.halfHeight.value, character.skin.value), character, up, stepRise);
+    }
+
+    bool isWithinGrip(Vec3!float at) const {
+        Vec3!float aside = perpendicularTo(up).rejectAlong(up);
+        Vec3!float first = aside.scaled(1.0f / aside.magnitude);
+        Vec3!float second = up.cross(first);
+        Vec3!float[6] ways = [up, up.negated, first, first.negated, second, second.negated];
+        PlaneSet none;
+        size_t index = 0;
+        while (index < ways.length && !Sweep.fromCapsule(*features, capsule, at, ways[index].scaled(character.gripReach.value), none.slice()).contact.exists) {
+            index += 1;
+        }
+        return index < ways.length;
     }
 
     Slide settle(Vec3!float start, Length distance) const {

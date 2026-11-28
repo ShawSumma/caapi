@@ -1,7 +1,7 @@
 module geometry.lorentz;
 
 import core.math : sqrt;
-import core.stdc.math : acosh, cosh, sinh;
+import core.stdc.math : acosh, asinh, cosh, sinh;
 import base.numbers : higherOf;
 import base.vector3 : Vec3;
 
@@ -74,6 +74,10 @@ struct Point(T) {
 
     T distance(Point other) const {
         return cast(T) acosh(coshDistance(other));
+    }
+
+    T distanceFromOrigin() const {
+        return cast(T) asinh(sqrt(v.c[0] * v.c[0] + v.c[1] * v.c[1] + v.c[2] * v.c[2]));
     }
 
     Point midpoint(Point other) const {

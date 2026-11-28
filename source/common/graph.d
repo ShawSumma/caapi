@@ -389,8 +389,17 @@ struct Graph {
         return structures.at(slot).needsBuilding();
     }
 
+    void sproutAt(uint slot) {
+        if (structures.grower.sprout !is null && structures.at(slot).marks.has(NodeMark.sprouting)) {
+            structures.at(slot).marks.clear(NodeMark.sprouting);
+            structures.grower.sprout(structures.grower.context, this, slot);
+            structures.at(slot).marks.clear(NodeMark.sprouting);
+        }
+    }
+
     void finishStructure(uint slot) {
         growBefore(depthOf(slot));
+        sproutAt(slot);
         if (structures.grower.cover !is null && !structures.at(slot).isCovered) {
             structures.grower.cover(structures.grower.context, this, slot);
         }

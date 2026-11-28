@@ -143,6 +143,37 @@ ware pharmacology:syringe {
     blue: 235
 }
 
+ware pharmacology:motion-strip {
+    red: 120
+    green: 176
+    blue: 140
+    fills -> game:motion-strip-role
+}
+
+recipe pharmacology:make-tag-reader {
+    seconds: 3
+    at -> pharmacology:lab-station
+    produces -> game:tag-reader
+    consumes -> game:lens
+    consumes -> game:copper-bar { count: 3 }
+}
+
+recipe pharmacology:make-air-cell {
+    seconds: 3
+    at -> pharmacology:lab-station
+    produces -> game:air-cell
+    consumes -> base:glass { count: 3 }
+    consumes -> game:iron-bar
+}
+
+recipe pharmacology:make-motion-strip {
+    seconds: 2
+    at -> pharmacology:lab-station
+    produces -> pharmacology:motion-strip { yield: 3 }
+    consumes -> base:moss { count: 3 }
+    consumes -> pharmacology:conjugant
+}
+
 station pharmacology:press-station {
     placed-as -> pharmacology:press
 }
@@ -159,6 +190,11 @@ group pharmacology:leaves {
 group pharmacology:rubble {
     label: "gravel or lava"
     member -> [base:gravel base:lava]
+}
+
+group pharmacology:oxidants {
+    label: "sulfur"
+    member -> base:sulfur
 }
 
 group pharmacology:strange-stones {
@@ -311,7 +347,7 @@ recipe pharmacology:make-oxidizer {
     seconds: 1.5
     at -> pharmacology:lab-station
     produces -> pharmacology:oxidizer { yield: 3 }
-    consumes -> base:sulfur
+    consumes -> pharmacology:oxidants
 }
 
 recipe pharmacology:make-conjugant {
@@ -326,7 +362,7 @@ recipe pharmacology:make-cleaver {
     at -> pharmacology:lab-station
     produces -> pharmacology:cleaver
     consumes -> game:iron-bar
-    consumes -> base:sulfur
+    consumes -> pharmacology:oxidants
 }
 
 recipe pharmacology:make-polar-graft {

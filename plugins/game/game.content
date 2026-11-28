@@ -89,6 +89,7 @@ material game:furnace {
     blue: 88
     grain: 0.15
     mining-tier: 1
+    burns: 1
 }
 
 material game:anvil {
@@ -121,6 +122,22 @@ material game:spool {
     glows: 1
     break-seconds: 0.3
     fills -> game:spool-role
+}
+
+material game:spool-editor {
+    red: 132
+    green: 108
+    blue: 176
+    grain: 0.06
+    fills -> game:spool-editor-role
+}
+
+recipe game:make-spool-editor {
+    seconds: 3
+    at -> game:workbench-station
+    produces -> game:spool-editor
+    consumes -> base:wood-planks { count: 9 }
+    consumes -> game:lens { count: 3 }
 }
 
 material game:pamphlet {
@@ -259,6 +276,52 @@ group game:lamps {
 group game:built-materials {
     label: "built material"
     member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile base:wallpaper base:stained-wallpaper base:carpet base:damp-carpet base:red-carpet base:light-panel base:sunlight base:steel]
+}
+
+material game:logbook {
+    red: 62
+    green: 92
+    blue: 64
+    grain: 0.05
+    break-seconds: 0.3
+    logbook: 1
+}
+
+recipe game:make-logbook {
+    seconds: 1.5
+    at -> game:workbench-station
+    produces -> game:logbook
+    consumes -> base:wood-planks
+    consumes -> game:cloth { count: 3 }
+}
+
+upgrade game:pencil {
+    title: "pencil"
+}
+
+recipe game:make-pencil {
+    seconds: 0.5
+    at -> crafting:hand
+    produces -> game:pencil
+    consumes -> game:charcoal
+    consumes -> base:wood-planks
+}
+
+insight game:the-parts {
+    title: "the parts"
+    notice: "A front panel gives one number, the average of its parts. One part can be over its limit while the number on the front reads green."
+}
+
+upgrade game:glide {
+    title: "the glide"
+}
+
+upgrade game:tag-reader {
+    title: "tag reader"
+}
+
+upgrade game:air-cell {
+    title: "air cell"
 }
 
 upgrade game:wooden-pickaxe {

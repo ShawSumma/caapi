@@ -1,8 +1,10 @@
 module app.scripts.climb;
 
 import base.maybe : Maybe;
+import base.vector3 : magnitude;
 import common.graph : Graph;
 import common.position : Position;
+import common.worldgen.horospheres : Hold;
 import common.worldgen.structure : nodeToNode;
 import geometry.lorentz : Point;
 import app.script : Script, StepHook, degrees;
@@ -19,6 +21,10 @@ enum Approach : ubyte {
     going,
 }
 
+bool isFloating(ref const Script world) {
+    return world.game.characterState.hold == Hold.declared && world.game.characterState.pull.magnitude < world.game.character.floatingBelow.value;
+}
+
 Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref uint steps) {
     float rise = waypoint.rise.value;
     if (world.isOnGround() && waypoint.horizontal.value < REACHED_DISTANCE && rise < REACHED_RISE && -rise < REACHED_RISE) {
@@ -32,9 +38,11 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
         }
         world.look(waypoint.yaw, degrees(0));
         world.step();
-        world.release(Key.up);
+        world.release(Key.up, Key.down);
         if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED && rise > REACHED_RISE) {
             world.hold(Key.up);
+        } else if (!world.isOnGround() && isFloating(world) && rise < -REACHED_RISE) {
+            world.hold(Key.down);
         }
         steps += 1;
         return Approach.going;

@@ -4,6 +4,7 @@ import core.stdc.math : asin, asinh, atan2, cos, cosh, sin, sinh, sqrt;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, strlen;
 import base.array : Array;
+import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf;
 import base.parallel : Executor;
@@ -11,26 +12,28 @@ import base.splitmix : SplitMix, unitOf;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
 import client.plugins : registry, worldCount;
-import client.tiles : FootCall, PortCall, TileCall, TileCalls, TileSpan, TileWork, isTiledBy, visitTilesAt;
-import common.graph : Graph;
+import client.tiles : FootCall, PortCall, TileCall,TileCalls, TileSpan, TileWork, isTiledBy, visitTilesAt;
+import common.graph : Graph, NodeId;
 import common.look : Look, lookNamed;
 import common.node : ChunkLayout;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.blueprint : Below, BlueprintBuilder, CellBox, Cover, PaintOwner, PaintResult, Rhythm, Under;
+import common.worldgen.blueprint : Below, BlueprintBuilder, BuilderPhase, CellBox, Cover, PaintOwner, PaintResult, Rhythm, Under;
 import common.worldgen.generation : StructureWorld, Worldgen;
-import common.worldgen.horospheres : Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, edgeOf, ensureClimate, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.horospheres : Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimate, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.palette : dressNamed;
 import common.worldgen.plane : Plane;
-import common.worldgen.store : AheadPass, Grower, TileKey;
+import common.worldgen.store : AheadPass, Grower, NodeMark, TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm;
-import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, moveToLevel, rootSite, siteOf, sitePlacement, spreadCalm, turnSite;
-import geometry.honeycomb : Face;
+import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, isBeyond, moveToLevel, rootSite, siteOf, sitePlacement, spreadCalm, turnSite;
+import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Api, Box, ColumnCell, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Site, SitePart, Span, Spot, Structure, Tile, Turn, VoidEdge;
+import plugins.api.api : Api, Box, ColumnCell, Down, Extent, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Site, SitePart, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum size_t MESSAGE_CAPACITY = 1024;
 enum string UNBOUNDED_PAINT = "paints bounded heights: give the box a z range";
+enum string BOUNDED_ZONE = "a zone covers bounded heights: give its box a z range";
 enum string UNKNOWN_LOOK = "names a look that no mod defines";
 enum string BAD_PEN_DRAW = "a pen draws a length of at least zero with radii above zero";
 enum string ONLY_WORLD_TILES_GROUND = "only the world's own structure tiles the ground, and only once";
@@ -47,6 +50,11 @@ enum string ONLY_WORLD_SHAPES_GROUND = "only the world's own structure gives a g
 enum string BOTTOM_UNDER_CRUST = "a ground's bottom lies below the whole of its crust: give the ground a crust first, thinner than the bottom is deep";
 enum string NOT_AN_EDGE_CLAIM = "a site claims its vertex or face, not its edge";
 enum string RULE_CANNOT_ROLL = "a port rule cannot roll: whoever asks must get the same answer, so decide from site:hash";
+enum string SPROUT_BEHIND = "a grown structure paints only beyond its site's corner, as seen from the world's start";
+enum string SPROUT_CANNOT_PLACE = "a grown structure cannot place: what it places would run by depth, not where someone is, so grow it";
+enum string SPROUT_CANNOT_ROLL = "a grown structure cannot roll: it runs when someone comes near, in any order, so decide from site:hash";
+enum string SPROUT_CANNOT_CLAIM = "a grown structure cannot claim: it runs when someone comes near, in any order";
+enum string SPROUT_CANNOT_ROUTE = "a grown structure cannot lay the route or the entrance: it runs when someone comes near, in any order";
 enum ulong PORT_SALT = 0x504F_5254_5F31;
 enum string UNKNOWN_KIND = "unknown kind of horosphere";
 enum double HALF_TURN = 3.141592653589793;
@@ -77,6 +85,7 @@ struct QueuedStructure {
     Array!ubyte data;
     Structure structure;
     uint key;
+    uint author;
 }
 
 struct PenFrame {
@@ -361,6 +370,9 @@ KindTag ensureRisingTag(ref GraphView view, Site site, HorosphereId over) {
 struct StructureHost {
     BlueprintBuilder builder;
     Array!(Array!QueuedStructure) queue;
+    HashMap!(NodeId, Array!QueuedStructure) sprouts;
+    uint waiting;
+    uint grownByThis;
     TileCalls calls;
     TileWork tiles;
     Executor executor;
@@ -427,13 +439,35 @@ struct StructureHost {
     void run(ref QueuedStructure queued) {
         key = queued.key;
         builder.growFrom(queued.key);
+        runQueued(queued);
+    }
+
+    void runQueued(ref QueuedStructure queued) {
         foreach (slot; queued.held.slice()) {
             builder.graph.unreference(slot);
         }
         queued.held.release();
+        grownByThis = 0;
         queued.structure(&api, siteOf(queued.site), queued.data.ptr);
         queued.data.release();
         takeRefusal();
+    }
+
+    void sprout(ref Graph graph, uint slot) {
+        builder.graph = &graph;
+        NodeId id = graph.idAt(slot);
+        Array!QueuedStructure* found = sprouts.find(id);
+        while (!problem.isPresent && found !is null) {
+            Array!QueuedStructure ready = *found;
+            sprouts.remove(id);
+            foreach (ref queued; ready.slice()) {
+                waiting -= 1;
+                builder.sproutFrom(slot, queued.author);
+                runQueued(queued);
+            }
+            ready.release();
+            found = sprouts.find(id);
+        }
     }
 
     void cover(ref Graph graph, uint slot) {
@@ -526,13 +560,114 @@ struct StructureHost {
             PaintResult result = builder.paint(frameOf(site), cellBoxOf(area), engineRhythm(rhythm), material, cover);
             if (result == PaintResult.endless) {
                 refuse(UNBOUNDED_PAINT);
+            } else if (result == PaintResult.behind && isSprouting) {
+                refuse(SPROUT_BEHIND);
             } else if (result == PaintResult.behind) {
                 refuse("paints too far behind its site: a placed structure stays near where it was placed");
             }
         }
     }
 
+    void zone(Site site, Box area, Down down, Weight weight) {
+        const(char)* wrong = boxRefusal(area, ApiRhythm(0, 0, 0, Repeat.always), column());
+        if (wrong !is null) {
+            refuse(wrong);
+        } else if (area.extent == Extent.endless) {
+            refuse(BOUNDED_ZONE);
+        } else if (!(weight.atLow >= 0) || !(weight.atHigh >= 0)) {
+            refuse("a zone's weight is at least zero");
+        } else {
+            PaintResult result = builder.declareZone(frameOf(site), cellBoxOf(area), down, weight);
+            if (result == PaintResult.behind && isSprouting) {
+                refuse(SPROUT_BEHIND);
+            } else if (result == PaintResult.behind) {
+                refuse("declares a zone too far behind its site: a placed structure stays near where it was placed");
+            }
+        }
+    }
+
+    bool isSprouting() const {
+        return builder.phase == BuilderPhase.sprouting;
+    }
+
+    bool grow(Site site, Structure structure, const(void)* data, size_t size) {
+        SiteFrame frame = frameOf(site);
+        RootedCorner origin = builder.graph.view.ensureSiteOrigin(frame);
+        uint root = origin.key.slot;
+        if (builder.graph.isFinished(root) || builder.graph.horospheres.hasHorospheresAt(root) || (isSprouting && !builder.graph.view.isBeyond(root, builder.root))) {
+            return false;
+        } else {
+            builder.graph.structures.at(root).marks.set(NodeMark.sprouting);
+            ulong mark = builder.graph.idAt(root).spice() ^ (cast(ulong) origin.key.feature << 32 | grownByThis);
+            grownByThis += 1;
+            QueuedStructure made = QueuedStructure(frame, Array!uint.init, copied(data, size), structure, 0, builder.blueprint.addAuthor(builder.author, mark));
+            builder.graph.reference(frame.node);
+            made.held.append(frame.node);
+            builder.graph.reference(root);
+            made.held.append(root);
+            NodeId id = builder.graph.idAt(root);
+            Array!QueuedStructure* found = sprouts.find(id);
+            if (found !is null) {
+                found.append(made);
+            } else {
+                Array!QueuedStructure list;
+                list.append(made);
+                sprouts.insert(id, list);
+            }
+            waiting += 1;
+            return true;
+        }
+    }
+
+    void weigh(KindId kind, double weight) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_SHAPES_GROUND);
+        } else if (!isKnownKind(kind) || builder.graph.horospheres.kinds.ptr[kind.value].form != HorosphereForm.dropped) {
+            refuse("only a kind of the dropped form is given a weight");
+        } else if (!(weight > 0)) {
+            refuse("a ground's weight is above zero");
+        } else {
+            builder.graph.horospheres.kinds.ptr[kind.value].weight = cast(float) weight;
+        }
+    }
+
+    void dress(KindId kind, const(char)[] name) {
+        MaybeIndex!ubyte found = dressNamed(name);
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_SHAPES_GROUND);
+        } else if (!isKnownKind(kind) || builder.graph.horospheres.kinds.ptr[kind.value].form != HorosphereForm.dropped) {
+            refuse("only a kind of the dropped form is dressed");
+        } else if (!found.exists) {
+            refuse("names a ground dress that no mod defines");
+        } else {
+            builder.graph.horospheres.kinds.ptr[kind.value].dress = found;
+        }
+    }
+
+    void dropGroundAt(Site site, KindId kind, uint edges) {
+        SiteFrame frame = frameOf(site);
+        if (!isSprouting) {
+            refuse("only a grown structure drops a ground: it has to be there before anyone looks past its corner");
+        } else if (!isKnownKind(kind) || builder.graph.horospheres.kinds.ptr[kind.value].form != HorosphereForm.dropped) {
+            refuse("dropGround takes a kind of the dropped form");
+        } else if (edges < LOWEST_RISE_EDGES || edges > ubyte.max) {
+            refuse("a ground is dropped at least two edges");
+        } else if (builder.graph.view.ensureSiteOrigin(frame).key.slot != builder.root || builder.graph.horospheres.hasHorospheresAt(builder.root)) {
+            refuse("a ground is dropped from the grown structure's own corner");
+        } else {
+            Corner corner = cast(Corner) builder.graph.view.ensureSiteOrigin(frame).key.feature;
+            SiteFrame down = builder.graph.view.moveToLevel(frame, 0);
+            if (!(*builder.graph).dropGround(builder.root, corner, down, cast(ubyte) kind.value, cast(ubyte) edges)) {
+                refuse("one corner drops one ground");
+            }
+        }
+    }
+
     bool place(Site site, Structure structure, const(void)* data, size_t size) {
+        if (isSprouting) {
+            refuse(SPROUT_CANNOT_PLACE);
+            return true;
+        }
         SiteFrame frame = frameOf(site);
         RootedCorner origin = builder.graph.view.ensureSiteOrigin(frame);
         if (cast(int) origin.depth + PLACE_SLACK >= cast(int) key) {
@@ -547,8 +682,37 @@ struct StructureHost {
         return builder.graph.view.ensureClaimKey(frameOf(site), part);
     }
 
+    const(char)* rollRefusal() const {
+        if (rules > 0) {
+            return RULE_CANNOT_ROLL.ptr;
+        } else if (isSprouting) {
+            return SPROUT_CANNOT_ROLL.ptr;
+        } else {
+            return null;
+        }
+    }
+
+    void stop(Site site, Spot spot) {
+        if (isSprouting) {
+            refuse(SPROUT_CANNOT_ROUTE);
+        } else {
+            builder.stop(builder.graph.view.moveToLevel(frameOf(site), 0), ColumnSpot(spot.x, spot.y, spot.z));
+        }
+    }
+
+    void entrance(Site site, Spot spot) {
+        if (isSprouting) {
+            refuse(SPROUT_CANNOT_ROUTE);
+        } else {
+            builder.enter(frameOf(site), ColumnSpot(spot.x, spot.y, spot.z));
+        }
+    }
+
     bool claim(Site site, SitePart part) {
-        if (part == SitePart.edge) {
+        if (isSprouting) {
+            refuse(SPROUT_CANNOT_CLAIM);
+            return false;
+        } else if (part == SitePart.edge) {
             refuse(NOT_AN_EDGE_CLAIM);
             return false;
         } else {
@@ -557,7 +721,10 @@ struct StructureHost {
     }
 
     bool probeClaimed(Site site, SitePart part) {
-        if (part == SitePart.edge) {
+        if (isSprouting) {
+            refuse(SPROUT_CANNOT_CLAIM);
+            return false;
+        } else if (part == SitePart.edge) {
             refuse(NOT_AN_EDGE_CLAIM);
             return false;
         } else {
@@ -920,6 +1087,14 @@ struct StructureHost {
             bucket.release();
         }
         queue.release();
+        foreach (ref const id, ref list; sprouts) {
+            foreach (ref queued; list.slice()) {
+                queued.held.release();
+                queued.data.release();
+            }
+            list.release();
+        }
+        sprouts.release();
         calls.release();
         tiles.release();
         builder.release();
@@ -994,7 +1169,32 @@ Api mainApi(StructureHost* host) {
     api.foot = &mainFoot;
     api.tileVertices = &mainTileVertices;
     api.probeBottom = &apiBottom!mainHost;
+    api.zone = &mainZone;
+    api.grow = &mainGrow;
+    api.dropGround = &mainDropGround;
+    api.weigh = &mainWeigh;
+    api.dress = &mainDress;
     return api;
+}
+
+void mainDress(const(Api)* api, KindId kind, const(char)[] dress) {
+    mainHost(api).dress(kind, dress);
+}
+
+void mainWeigh(const(Api)* api, KindId kind, double weight) {
+    mainHost(api).weigh(kind, weight);
+}
+
+void mainDropGround(const(Api)* api, Site site, KindId kind, uint edges) {
+    mainHost(api).dropGroundAt(site, kind, edges);
+}
+
+bool mainGrow(const(Api)* api, Site site, Structure structure, const(void)* data, size_t size) {
+    return mainHost(api).grow(site, structure, data, size);
+}
+
+void mainZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
+    mainHost(api).zone(site, area, down, weight);
 }
 
 void mainFoot(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size) {
@@ -1086,8 +1286,9 @@ int apiEdgeCells(alias hostOf)(const(Api)* api) {
 }
 
 uint apiPick(alias hostOf)(const(Api)* api, uint count) {
-    if (hostOf(api).rules > 0) {
-        hostOf(api).refuse(RULE_CANNOT_ROLL);
+    const(char)* refused = hostOf(api).rollRefusal();
+    if (refused !is null) {
+        hostOf(api).refuse(refused);
         return 0;
     } else {
         return cast(uint)(hostOf(api).random.next() % count);
@@ -1095,8 +1296,9 @@ uint apiPick(alias hostOf)(const(Api)* api, uint count) {
 }
 
 double apiRandom(alias hostOf)(const(Api)* api) {
-    if (hostOf(api).rules > 0) {
-        hostOf(api).refuse(RULE_CANNOT_ROLL);
+    const(char)* refused = hostOf(api).rollRefusal();
+    if (refused !is null) {
+        hostOf(api).refuse(refused);
         return 0;
     } else {
         return hostOf(api).random.unit();
@@ -1168,11 +1370,11 @@ bool apiBuild(alias hostOf)(const(Api)* api, const(char)* world, Site site) {
 }
 
 void mainStop(const(Api)* api, Site site, Spot spot) {
-    mainHost(api).builder.stop(mainHost(api).builder.graph.view.moveToLevel(frameOf(site), 0), ColumnSpot(spot.x, spot.y, spot.z));
+    mainHost(api).stop(site, spot);
 }
 
 void mainEntrance(const(Api)* api, Site site, Spot spot) {
-    mainHost(api).builder.enter(frameOf(site), ColumnSpot(spot.x, spot.y, spot.z));
+    mainHost(api).entrance(site, spot);
 }
 
 bool mainPlace(const(Api)* api, Site site, Structure structure, const(void)* data, size_t size) {
@@ -1301,10 +1503,10 @@ StructureProblem placeWorldStructure(ref Graph graph) {
         *host = StructureHost.make(graph);
         host.build(rootSite(graph.anchorSlot));
         StructureProblem problem = host.problem;
-        if (problem.isPresent || !(host.nextKey < host.queue.length || host.hasCover())) {
+        if (problem.isPresent || !(host.nextKey < host.queue.length || host.waiting > 0 || host.hasCover())) {
             releaseStructureHost(host);
         } else {
-            graph.structures.grower = Grower(&growStructures, &coverStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &releaseStructureHost, host);
+            graph.structures.grower = Grower(&growStructures, &sproutStructures, &coverStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &releaseStructureHost, host);
         }
         return problem;
     }
@@ -1312,6 +1514,10 @@ StructureProblem placeWorldStructure(ref Graph graph) {
 
 void growStructures(void* context, ref Graph graph, int through) {
     (cast(StructureHost*) context).grow(graph, through);
+}
+
+void sproutStructures(void* context, ref Graph graph, uint slot) {
+    (cast(StructureHost*) context).sprout(graph, slot);
 }
 
 void coverStructures(void* context, ref Graph graph, uint slot) {
@@ -1339,6 +1545,8 @@ void releaseStructureHost(void* context) {
 struct TileCounts {
     uint prepared;
     uint fallback;
+    uint repainted;
+    uint replanned;
 }
 
 TileCounts tileCounts(ref const Graph graph) {
@@ -1346,7 +1554,16 @@ TileCounts tileCounts(ref const Graph graph) {
         return TileCounts.init;
     } else {
         const(TileWork)* tiles = &(cast(const(StructureHost)*) graph.structures.grower.context).tiles;
-        return TileCounts(tiles.preparedTiles, tiles.fallbackTiles);
+        return TileCounts(tiles.preparedTiles, tiles.fallbackTiles, tiles.repaintedTiles, tiles.replannedCandidates);
+    }
+}
+
+void collectWaitingGrowth(ref Graph graph, ref Array!NodeId into) {
+    if (graph.structures.grower.context !is null) {
+        StructureHost* host = cast(StructureHost*) graph.structures.grower.context;
+        foreach (ref const id, ref list; host.sprouts) {
+            into.append(id);
+        }
     }
 }
 

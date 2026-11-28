@@ -1,6 +1,6 @@
 module plugins.fixtures.plugin;
 
-import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Registry, Site, SitePart, Spot, entryOf, typedTile;
+import plugins.api.api : Api, Down, HorosphereForm, KindId, KindTag, Registry, Site, SitePart, Span, Spot, Weight, entryOf, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import box = plugins.box.box;
@@ -10,7 +10,7 @@ import plugins.connector.connector : Connection, Routing, Style;
 import plugins.horospheres.horospheres : CITY_TAG, Kinds, addKinds, cityTile, resolveHorospheres;
 import layout = plugins.rooms.layout;
 import plugins.rooms.rooms : MaybeLayer;
-import plugins.turtle.turtle : Turtle, cornersOf;
+import plugins.turtle.turtle : Turtle, boxOf, cornersOf;
 
 enum uint RISE_EDGES = 2;
 enum int CHAIN_EDGES = 4;
@@ -155,6 +155,69 @@ void abyss(const(Api)* api, Site site, const(void)* data) {
     api.abyss(api, KindTag.init, ABYSS_DEPTH);
 }
 
+enum int BACKGROWTH_AWAY = 2;
+
+void paintsBack(const(Api)* api, Site site, const(void)* data) {
+    Turtle at = Turtle(api, site);
+    at.paint(box.palettes.timber.wall, boxOf(Span(0, 0), Span(0, 0), Span(-2 * at.edgeCells(), -1)));
+}
+
+void backgrowth(const(Api)* api, Site site, const(void)* data) {
+    Turtle ahead = Turtle(api, site).forward(BACKGROWTH_AWAY);
+    if (!ahead.grow(&paintsBack, null, 0)) {
+        ahead.fail("the rig could not grow its structure");
+    }
+}
+
+enum int COUSINS_AWAY = 10;
+enum int COUSINS_APART = 8;
+enum int COUSINS_SHARED = 2;
+
+void cousinGrown(const(Api)* api, Site site, const(void)* data) {
+    Turtle at = Turtle(api, site);
+    Span column = at.column();
+    Span ahead = Span(0, COUSINS_APART * at.edgeCells() - 1);
+    at.paint(box.palettes.timber.wall, boxOf(column, column, ahead));
+    at.zone(boxOf(column, column, ahead), Down.yLow, Weight(0.5, 0.5));
+}
+
+void cousinPlaced(const(Api)* api, Site site, const(void)* data) {
+    Turtle at = Turtle(api, site);
+    Span column = at.column();
+    Span back = Span(-COUSINS_SHARED * at.edgeCells(), -1);
+    at.paint(box.palettes.lamp, boxOf(column, column, back));
+    at.zone(boxOf(column, column, back), Down.yLow, Weight(1.5, 1.5));
+}
+
+void cousins(const(Api)* api, Site site, const(void)* data) {
+    Turtle near = Turtle(api, site).forward(COUSINS_AWAY);
+    if (!near.grow(&cousinGrown, null, 0)) {
+        near.fail("the rig could not grow its structure");
+    }
+    near.forward(COUSINS_APART).place(&cousinPlaced, null, 0);
+}
+
+enum int ZONE_LENGTH = 24;
+enum int WEIGHT_WALL = 2;
+immutable Spot WEIGHTS_SPAWN = Spot(0, 3, 3);
+immutable Weight[4] LEVEL_ZONES = [Weight(0.5, 0.5), Weight(1.4, 1.4), Weight(2, 2), Weight(1, 1.4)];
+
+void weights(const(Api)* api, Site site, const(void)* data) {
+    Turtle along = Turtle(api, site);
+    Span column = along.column();
+    Span across = Span(column.low, column.high);
+    Span above = Span(0, column.high);
+    foreach (index, weight; LEVEL_ZONES) {
+        int start = cast(int) index * ZONE_LENGTH;
+        along.zone(boxOf(across, above, Span(start, start + ZONE_LENGTH - 1)), Down.yLow, weight);
+    }
+    int start = cast(int) LEVEL_ZONES.length * ZONE_LENGTH;
+    Span last = Span(start, start + ZONE_LENGTH - 1);
+    along.zone(boxOf(across, above, last), Down.xLow, Weight(1, 1));
+    along.paint(box.palettes.timber.wall, boxOf(Span(column.low, column.low + WEIGHT_WALL - 1), above, last));
+    along.entrance(WEIGHTS_SPAWN.x, WEIGHTS_SPAWN.y, WEIGHTS_SPAWN.z);
+}
+
 void resolve(const(Content)* content) {
     resolveHorospheres(content);
     box.resolveBox(content);
@@ -195,4 +258,7 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.addDebug(registry, "showcase", "Building showcase", &showcase);
     registry.addDebug(registry, "hamlet", "Hamlet", &hamlet);
     registry.addDebug(registry, "abyss", "Abyss", &abyss);
+    registry.addDebug(registry, "weights", "Declared weights", &weights);
+    registry.addDebug(registry, "backgrowth", "Growth reaching back", &backgrowth);
+    registry.addDebug(registry, "cousins", "Grown and placed parts on the same cells", &cousins);
 }

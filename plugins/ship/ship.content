@@ -1,0 +1,651 @@
+material ship:hull {
+    red: 96
+    green: 104
+    blue: 112
+    grain: 0.03
+    unbreakable: 1
+}
+
+look ship:ochre-sky {
+    red: 0.62
+    green: 0.4
+    blue: 0.13
+    tint: "fog"
+}
+
+look ship:monu-sky {
+    red: 0.17
+    green: 0.07
+    blue: 0.05
+    tint: "fog"
+}
+
+material ship:peroxide {
+    red: 14
+    green: 13
+    blue: 18
+    grain: 0.02
+    fluid: 1
+    break-seconds: 0.7
+}
+
+group pharmacology:oxidants {
+    label: "sulfur or peroxide"
+    member -> ship:peroxide
+}
+
+air-layer ship:ochre-air {
+    pressure: 2.7
+    oxygen: 0.08
+    helium: 0.9
+    burn: 1
+}
+
+air-layer ship:monu-caverns {
+    pressure: 0.31
+    oxygen: 0.97
+    helium: 0
+    burn: 5
+}
+
+air-layer ship:monu-valley {
+    from: -2
+    pressure: 0.29
+    oxygen: 0.76
+    helium: 0.17
+    burn: 4
+}
+
+air-layer ship:monu-mid-slope {
+    from: 0
+    pressure: 0.2
+    oxygen: 0.68
+    helium: 0.27
+    burn: 1
+}
+
+air-layer ship:monu-high-slope {
+    from: 1
+    pressure: 0.13
+    oxygen: 0.59
+    helium: 0.34
+    burn: 0.25
+}
+
+air-layer ship:monu-high-flats {
+    from: 2
+    pressure: 0.09
+    oxygen: 0.54
+    helium: 0.39
+    burn: 0
+}
+
+material ship:lock-scale {
+    red: 36
+    green: 44
+    blue: 52
+    ink-red: 210
+    ink-green: 216
+    ink-blue: 224
+    lettering: "kg"
+    unbreakable: 1
+    catch-scale: 1
+}
+
+material ship:stack-console {
+    red: 36
+    green: 44
+    blue: 52
+    ink-red: 200
+    ink-green: 200
+    ink-blue: 244
+    lettering: "SUM"
+    unbreakable: 1
+    stack-console: 1
+}
+
+material ship:air-board {
+    red: 34
+    green: 40
+    blue: 46
+    ink-red: 224
+    ink-green: 214
+    ink-blue: 150
+    lettering: "AIR"
+    unbreakable: 1
+    air-board: 1
+}
+
+ground-dress ship:ochre-ground {
+    cover -> base:sand
+    soil -> base:red-sandstone
+    sea -> base:water
+    air -> ship:ochre-air
+}
+
+ground-dress ship:monu-ground {
+    cover -> base:basalt
+    soil -> base:gabbro
+    sea -> ship:peroxide
+    air -> [ship:monu-caverns ship:monu-valley ship:monu-mid-slope ship:monu-high-slope ship:monu-high-flats]
+}
+
+material ship:breaker-closed {
+    red: 176
+    green: 44
+    blue: 38
+    unbreakable: 1
+    turns -> ship:breaker-open
+}
+
+material ship:breaker-open {
+    red: 232
+    green: 232
+    blue: 224
+    unbreakable: 1
+    turns -> ship:breaker-closed
+}
+
+material ship:valve-off {
+    red: 58
+    green: 60
+    blue: 68
+    unbreakable: 1
+    turns -> ship:valve-half
+}
+
+material ship:valve-half {
+    red: 214
+    green: 138
+    blue: 36
+    unbreakable: 1
+    turns -> ship:valve-full
+}
+
+material ship:valve-full {
+    red: 62
+    green: 148
+    blue: 84
+    unbreakable: 1
+    turns -> ship:valve-off
+}
+
+material ship:door {
+    red: 140
+    green: 112
+    blue: 84
+    grain: 0.05
+    unbreakable: 1
+    turns-together: 1
+    turns -> ship:door-open
+}
+
+material ship:door-open {
+    red: 140
+    green: 112
+    blue: 84
+    see-through: 1
+    passable: 1
+    unbreakable: 1
+    turns-together: 1
+    turns -> ship:door
+}
+
+material ship:stencil-0 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "0"
+    unbreakable: 1
+}
+
+material ship:stencil-1 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "1"
+    unbreakable: 1
+}
+
+material ship:stencil-2 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "2"
+    unbreakable: 1
+}
+
+material ship:stencil-3 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "3"
+    unbreakable: 1
+}
+
+material ship:stencil-4 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "4"
+    unbreakable: 1
+}
+
+material ship:stencil-5 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "5"
+    unbreakable: 1
+}
+
+material ship:stencil-6 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "6"
+    unbreakable: 1
+}
+
+material ship:stencil-7 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "7"
+    unbreakable: 1
+}
+
+material ship:stencil-8 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "8"
+    unbreakable: 1
+}
+
+material ship:stencil-9 {
+    red: 168
+    green: 172
+    blue: 176
+    grain: 0.03
+    lettering: "9"
+    unbreakable: 1
+}
+
+material ship:band-1-1 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "1.1"
+    unbreakable: 1
+}
+
+material ship:band-1-2 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "1.2"
+    unbreakable: 1
+}
+
+material ship:band-1-3 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "1.3"
+    unbreakable: 1
+}
+
+material ship:band-1-4 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "1.4"
+    unbreakable: 1
+}
+
+material ship:band-1-9 {
+    red: 226
+    green: 150
+    blue: 168
+    lettering: "1.9"
+    unbreakable: 1
+}
+
+material ship:band-0-3 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.3"
+    unbreakable: 1
+}
+
+material ship:band-0-4 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.4"
+    unbreakable: 1
+}
+
+material ship:band-0-5 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.5"
+    unbreakable: 1
+}
+
+material ship:band-0-6 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.6"
+    unbreakable: 1
+}
+
+material ship:band-0-7 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.7"
+    unbreakable: 1
+}
+
+material ship:band-0-8 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.8"
+    unbreakable: 1
+}
+
+material ship:band-0-9 {
+    red: 226
+    green: 224
+    blue: 214
+    lettering: "0.9"
+    unbreakable: 1
+}
+
+instrument ship:conversion {
+    title: "conversion modules"
+    part: "phase"
+    unit: "kW"
+    parts: 3
+    nominal: 60
+    spread: 2
+    limit: 70
+    swing-seconds: 90
+    fault-share: 0.3
+}
+
+instrument ship:pump-bay {
+    title: "pump bay"
+    part: "bearing"
+    unit: "C"
+    parts: 4
+    nominal: 54
+    spread: 2
+    limit: 66
+    swing-seconds: 130
+    fault-share: 0.3
+}
+
+material ship:conversion-gauge {
+    red: 36
+    green: 44
+    blue: 52
+    ink-red: 120
+    ink-green: 230
+    ink-blue: 150
+    lettering: "kW"
+    unbreakable: 1
+    instrument -> ship:conversion
+}
+
+material ship:pump-gauge {
+    red: 36
+    green: 44
+    blue: 52
+    ink-red: 120
+    ink-green: 230
+    ink-blue: 150
+    lettering: "C"
+    unbreakable: 1
+    instrument -> ship:pump-bay
+}
+
+material ship:plate-a1 {
+    red: 228
+    green: 226
+    blue: 218
+    lettering: "A-1"
+    unbreakable: 1
+}
+
+material ship:plate-a3 {
+    red: 228
+    green: 226
+    blue: 218
+    lettering: "A-3"
+    unbreakable: 1
+}
+
+material ship:plate-b2 {
+    red: 228
+    green: 226
+    blue: 218
+    lettering: "B-2"
+    unbreakable: 1
+}
+
+material ship:plate-p1 {
+    red: 232
+    green: 196
+    blue: 52
+    lettering: "P-1"
+    unbreakable: 1
+}
+
+material ship:handle-rest {
+    red: 214
+    green: 110
+    blue: 30
+    lettering: "DOWN"
+    unbreakable: 1
+    turns -> ship:handle-detent
+}
+
+material ship:handle-detent {
+    red: 214
+    green: 110
+    blue: 30
+    lettering: "DET"
+    unbreakable: 1
+    turns -> ship:handle-full
+    springs -> ship:handle-rest
+}
+
+material ship:handle-full {
+    red: 214
+    green: 110
+    blue: 30
+    lettering: "FULL"
+    unbreakable: 1
+    turns -> ship:handle-rest
+}
+
+material ship:dead-lamp {
+    red: 52
+    green: 54
+    blue: 58
+    unbreakable: 1
+}
+
+material ship:bus-card {
+    red: 236
+    green: 230
+    blue: 208
+    lettering: "CARD"
+    unbreakable: 1
+    card -> ship:ring-a-card
+}
+
+card-step ship:open-a1 {
+    text: "Open breaker A-1. Flag shows white."
+    wants -> ship:breaker-open
+    plate -> ship:plate-a1
+}
+
+card-step ship:lift-to-detent {
+    text: "Lift bypass handle to detent. Hold."
+    wants -> ship:handle-detent
+}
+
+card-step ship:close-p1 {
+    text: "Close pivot feed P-1. Flag shows red."
+    wants -> ship:breaker-closed
+    plate -> ship:plate-p1
+    holding -> ship:handle-detent
+}
+
+card-step ship:lower-to-full {
+    text: "Lower bypass handle through detent to full travel."
+    wants -> ship:handle-full
+}
+
+card-step ship:open-b2 {
+    text: "Ring B is also dark: open breaker B-2. Flag shows white."
+    wants -> ship:breaker-open
+    plate -> ship:plate-b2
+}
+
+switching-card ship:ring-a-card {
+    title: "BUS R1-114 - LOSS OF RING A"
+    step -> [ship:open-a1 ship:lift-to-detent ship:close-p1 ship:lower-to-full ship:open-b2]
+    dark -> ship:dead-lamp
+    lit -> base:light-panel
+}
+
+instrument ship:shop-meter {
+    title: "shop meter"
+    part: "cell"
+    unit: "V"
+    parts: 1
+    nominal: 12
+    spread: 0.4
+    limit: 15
+    swing-seconds: 70
+    fault-share: 0
+    drift-per-hour: 3
+}
+
+material ship:meter {
+    red: 36
+    green: 44
+    blue: 52
+    ink-red: 230
+    ink-green: 190
+    ink-blue: 90
+    lettering: "V"
+    unbreakable: 1
+    instrument -> ship:shop-meter
+}
+
+material ship:reference {
+    red: 190
+    green: 160
+    blue: 92
+    lettering: "REF"
+    unbreakable: 1
+    reference-for -> ship:shop-meter
+}
+
+material ship:track {
+    red: 214
+    green: 206
+    blue: 188
+    grain: 0.04
+    unbreakable: 1
+    conditions: 3
+}
+
+material ship:founders-plate {
+    red: 186
+    green: 150
+    blue: 66
+    grain: 0.05
+    lettering: "LAW"
+    unbreakable: 1
+    plaque: "Every pivot of the Ship within four links of the one over the trunk holds one light, one middle and one heavy cabin, at weights 1.0, 1.4 and 1.8, or each of those times (43/45) squared in a cabin that turns in 45 seconds."
+}
+
+material ship:anchor-plate {
+    red: 186
+    green: 150
+    blue: 66
+    grain: 0.05
+    lettering: "LAW"
+    unbreakable: 1
+    plaque: "Every cabin of the Ship hangs between two pivots, a link of 28 edges apart, and a pivot weighs a fiftieth of the ground's weight."
+}
+
+ship-materials ship:materials {
+    founders-plate -> ship:founders-plate
+    anchor-plate -> ship:anchor-plate
+    track -> ship:track
+    meter -> ship:meter
+    reference -> ship:reference
+    plate-a-1 -> ship:plate-a1
+    plate-a-3 -> ship:plate-a3
+    plate-b-2 -> ship:plate-b2
+    plate-p-1 -> ship:plate-p1
+    handle-rest -> ship:handle-rest
+    dead-lamp -> ship:dead-lamp
+    bus-card -> ship:bus-card
+    conversion-gauge -> ship:conversion-gauge
+    pump-gauge -> ship:pump-gauge
+    logbook -> game:logbook
+    air-board -> ship:air-board
+    lock-scale -> ship:lock-scale
+    stack-console -> ship:stack-console
+    digits -> [ship:stencil-0 ship:stencil-1 ship:stencil-2 ship:stencil-3 ship:stencil-4 ship:stencil-5 ship:stencil-6 ship:stencil-7 ship:stencil-8 ship:stencil-9]
+    ground-bands -> [ship:band-1-1 ship:band-1-2 ship:band-1-3 ship:band-1-4]
+    ochre-bands -> [ship:band-0-3 ship:band-0-4 ship:band-0-5 ship:band-0-6 ship:band-0-7 ship:band-0-8 ship:band-0-9]
+    monu-bands -> [ship:band-1-9]
+    door -> ship:door
+    breaker-closed -> ship:breaker-closed
+    breaker-open -> ship:breaker-open
+    valve-half -> ship:valve-half
+    valve-full -> ship:valve-full
+    hull -> ship:hull
+    deck -> base:concrete
+    rail -> base:grey-brick
+    lamp -> base:light-panel
+    window -> base:glass
+    band -> base:white-brick
+    furniture -> base:wood-planks
+    soil -> base:dirt
+    seat -> base:red-carpet
+    metal -> base:steel
+    paper -> base:plaster
+    tank -> base:water
+    foam -> base:damp-carpet
+    plaza -> base:granite
+    leg -> base:sandstone
+    foot-step -> base:limestone
+    mast-stone -> base:gabbro
+    crops -> [base:fern base:flower base:moss base:thornbush]
+    light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:catalog]
+    middle-shop -> [game:workbench game:furnace game:anvil]
+}

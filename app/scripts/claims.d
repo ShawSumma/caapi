@@ -6,6 +6,8 @@ import base.maybe : Maybe;
 import base.names : ENUM_NAMES;
 import base.stdio : FILE, fprintf, printed;
 import client.arguments : VERSION;
+import client.laws : FAILED_MARK, HELD_MARK;
+import common.worldgen.generation : Worldgen;
 import app.script : Script;
 
 enum size_t LINE_CAPACITY = 1024;
@@ -143,6 +145,83 @@ struct Anchor {
         }
         return made;
     }
+}
+
+enum Place : ubyte {
+    worldStart,
+    sinkholeRim,
+    caves,
+    underRock,
+    trunkFoot,
+    trunk,
+    shipPivot,
+    otherTrunk,
+    otherGround,
+    flatGround,
+    risenCity,
+    risenWilds,
+    risenBackrooms,
+    risenVaults,
+}
+
+enum uint PLACE_COUNT = Place.max + 1;
+
+string placeTitle(Place place) {
+    final switch (place) {
+        case Place.worldStart:
+            return "where Worlds starts";
+        case Place.sinkholeRim:
+            return "the rim of the sinkhole";
+        case Place.caves:
+            return "the caves";
+        case Place.underRock:
+            return "where the rock ends";
+        case Place.trunkFoot:
+            return "the ground at the trunk door";
+        case Place.trunk:
+            return "up the trunk";
+        case Place.shipPivot:
+            return "a pivot of the Ship";
+        case Place.otherTrunk:
+            return "the top of another trunk";
+        case Place.otherGround:
+            return "the ground under another trunk";
+        case Place.flatGround:
+            return "flat ground under a risen one";
+        case Place.risenCity:
+            return "a risen city";
+        case Place.risenWilds:
+            return "risen wild ground";
+        case Place.risenBackrooms:
+            return "risen backrooms";
+        case Place.risenVaults:
+            return "risen vaults";
+    }
+}
+
+enum Way : ubyte {
+    walked,
+    fell,
+}
+
+enum Setting : ubyte {
+    defaultWorld,
+    scene,
+}
+
+struct Passage {
+    uint test;
+    uint sceneStart;
+    uint sceneLength;
+    Place from;
+    Place to;
+    Way way;
+    Setting setting;
+}
+
+enum Reach : ubyte {
+    unreached,
+    reached,
 }
 
 enum MeasureKind : ubyte {
@@ -307,6 +386,7 @@ struct Ledger {
     Array!Tested tests;
     Array!Claim claims;
     Array!Kept measures;
+    Array!Passage passages;
     Array!char text;
     Maybe!uint open;
 
@@ -433,6 +513,14 @@ struct Ledger {
         return lawCount(about, Part.own, selectors) + lawCount(about, Part.actsOn, selectors) + lawCount(about, Part.actedOnBy, selectors) > 0;
     }
 
+    bool isStated(const(char)[] law) const {
+        size_t index = 0;
+        while (index < claims.length && claims.ptr[index].law != law) {
+            index += 1;
+        }
+        return index < claims.length;
+    }
+
     Tally tallyOf(const(const(char)[])[] selectors) const {
         Tally tally;
         foreach (index, ref claim; claims.slice()) {
@@ -459,10 +547,28 @@ struct Ledger {
         return tally;
     }
 
+    const(char)[] sceneOf(ref const Passage passage) const {
+        return text.ptr[passage.sceneStart .. passage.sceneStart + passage.sceneLength];
+    }
+
+    Reach[PLACE_COUNT] reachedFromStart(Setting widest) const {
+        Reach[PLACE_COUNT] reached;
+        reached[Place.worldStart] = Reach.reached;
+        foreach (_; 0 .. PLACE_COUNT) {
+            foreach (ref passage; passages.slice()) {
+                if (passage.setting <= widest && reached[passage.from] == Reach.reached) {
+                    reached[passage.to] = Reach.reached;
+                }
+            }
+        }
+        return reached;
+    }
+
     void release() {
         tests.release();
         claims.release();
         measures.release();
+        passages.release();
         text.release();
     }
 }
@@ -512,6 +618,87 @@ void link(string file = __FILE__, uint line = __LINE__)(ref Script world, Topic 
     record(world, stated, condition, measures);
 }
 
+void passage(ref Script world, Place from, Place to, Way way, bool condition) {
+    if (!world.isFailed && !condition) {
+        world.fail("no passage from %s to %s", placeTitle(from).ptr, placeTitle(to).ptr);
+    } else if (!world.isFailed && ledger.open.exists) {
+        Passage made;
+        made.test = ledger.open.value;
+        made.from = from;
+        made.to = to;
+        made.way = way;
+        const(char)[] name = world.game.world.graph.worldgen.structureName();
+        made.sceneStart = ledger.keepText(name);
+        made.sceneLength = cast(uint) name.length;
+        Worldgen usual = Worldgen.makeDefault();
+        if (world.game.world.graph.worldgen.kind == usual.kind && name == usual.structureName()) {
+            made.setting = Setting.defaultWorld;
+        } else {
+            made.setting = Setting.scene;
+        }
+        ledger.passages.append(made);
+    }
+}
+
+immutable(char)* verbOf(Way way) {
+    final switch (way) {
+        case Way.walked:
+            return "walked";
+        case Way.fell:
+            return "fell";
+    }
+}
+
+void writePlaceList(FILE* output, ref const Reach[PLACE_COUNT] shown, ref const Reach[PLACE_COUNT] unless) {
+    uint listed = 0;
+    foreach (index; 0 .. PLACE_COUNT) {
+        if (shown[index] == Reach.reached && unless[index] == Reach.unreached) {
+            fprintf(output, "%s%s", commaBefore(listed), placeTitle(cast(Place) index).ptr);
+            listed += 1;
+        }
+    }
+    if (listed == 0) {
+        fprintf(output, "none");
+    }
+    fprintf(output, ".\n\n");
+}
+
+void writePlaces(FILE* output, ref const Ledger ledger) {
+    fprintf(output, "## Places\n\nWhich places lead to which, as far as this run proves it. An arrow is a trip that a test made: a body walked or fell from one place to the other. A solid arrow was made in Worlds itself. A dotted arrow was made only in a test scene, so it shows that the parts connect, not that they do so in Worlds. A place with no arrow has nothing proven about how to get there.\n\n```mermaid\nflowchart LR\n");
+    foreach (index; 0 .. PLACE_COUNT) {
+        fprintf(output, "    %s[%s]\n", ENUM_NAMES!Place[index].ptr, placeTitle(cast(Place) index).ptr);
+    }
+    foreach (ref trip; ledger.passages.slice()) {
+        string from = ENUM_NAMES!Place[trip.from];
+        string to = ENUM_NAMES!Place[trip.to];
+        final switch (trip.setting) {
+            case Setting.defaultWorld:
+                fprintf(output, "    %s -->|%s| %s\n", from.ptr, verbOf(trip.way), to.ptr);
+                break;
+            case Setting.scene:
+                const(char)[] scene = ledger.sceneOf(trip);
+                fprintf(output, "    %s -.->|%s in %.*s| %s\n", from.ptr, verbOf(trip.way), cast(int) scene.length, scene.ptr, to.ptr);
+                break;
+        }
+    }
+    fprintf(output, "```\n\n| From | To | How | World or scene | Test |\n| --- | --- | --- | --- | --- |\n");
+    foreach (ref trip; ledger.passages.slice()) {
+        const(char)[] scene = ledger.sceneOf(trip);
+        string name = ledger.tests.ptr[trip.test].name;
+        fprintf(output, "| %s | %s | %s | %.*s | `%.*s` |\n", placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, verbOf(trip.way), cast(int) scene.length, scene.ptr, cast(int) name.length, name.ptr);
+    }
+    Reach[PLACE_COUNT] inWorlds = ledger.reachedFromStart(Setting.defaultWorld);
+    Reach[PLACE_COUNT] anywhere = ledger.reachedFromStart(Setting.scene);
+    Reach[PLACE_COUNT] all = Reach.reached;
+    Reach[PLACE_COUNT] nowhere = Reach.unreached;
+    fprintf(output, "\nReached from where Worlds starts by trips made in Worlds: ");
+    writePlaceList(output, inWorlds, nowhere);
+    fprintf(output, "Not reached that way: ");
+    writePlaceList(output, all, inWorlds);
+    fprintf(output, "Of those, reached once trips made in test scenes count too: ");
+    writePlaceList(output, anywhere, inWorlds);
+}
+
 immutable(char)* wordFor(Verdict verdict) {
     final switch (verdict) {
         case Verdict.held:
@@ -531,6 +718,12 @@ immutable(char)* markFor(Verdict verdict) {
 }
 
 void writeClaimLines(FILE* output, ref const Ledger ledger, uint test, const(const(char)[])[] selectors) {
+    foreach (ref trip; ledger.passages.slice()) {
+        if (trip.test == test) {
+            const(char)[] scene = ledger.sceneOf(trip);
+            fprintf(output, "  %s: %s -> %s, in %.*s\n", verbOf(trip.way), placeTitle(trip.from).ptr, placeTitle(trip.to).ptr, cast(int) scene.length, scene.ptr);
+        }
+    }
     foreach (ref claim; ledger.claimsOf(test)) {
         if (ledger.isShown(claim, selectors)) {
             Line line;
@@ -572,6 +765,18 @@ uint writeProblems(FILE* output, ref const Ledger ledger) {
         }
     }
     return problems;
+}
+
+void writeLawList(FILE* output, ref const Ledger ledger) {
+    foreach (index, ref claim; ledger.claims.slice()) {
+        if (ledger.isLawHead(index, null)) {
+            string mark = HELD_MARK;
+            if (ledger.isLawFailed(index, null)) {
+                mark = FAILED_MARK;
+            }
+            fprintf(output, "%.*s%.*s\n", cast(int) mark.length, mark.ptr, cast(int) claim.law.length, claim.law.ptr);
+        }
+    }
 }
 
 void writeText(FILE* output, const(char)[] text) {
@@ -838,6 +1043,9 @@ void writeGaps(FILE* output, ref const Ledger ledger) {
 void writeWiki(FILE* output, ref const Ledger ledger, const(const(char)[])[] selectors) {
     writeHeader(output, ledger, selectors);
     writeMap(output, ledger, selectors);
+    if (selectors.length == 0) {
+        writePlaces(output, ledger);
+    }
     foreach (index; 0 .. TOPIC_COUNT) {
         if (ledger.hasSection(cast(Topic) index, selectors)) {
             writeSection(output, ledger, cast(Topic) index, selectors);

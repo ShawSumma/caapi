@@ -10,7 +10,7 @@ import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
-import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
+import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
 import client.structures : StructureProblem;
@@ -28,7 +28,8 @@ import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
 import app.script : NamedScript, Script;
-import app.scripts.claims : Outcome, Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeClaimLines, writeProblems, writeTally, writeWiki;
+import app.scripts.claims : Ledger, Outcome, Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeClaimLines, writeLawList, writeProblems, writeTally, writeWiki;
+import plugins.game.plaques : plaqueLaws;
 import app.scripts.films : FILMS;
 import app.scripts.tests : TESTS;
 import app.scripts.views : VIEWS;
@@ -91,6 +92,7 @@ enum Command : ubyte {
     films,
     claims,
     wiki,
+    laws,
     worldDigest,
     dumpWorld,
     materialCensus,
@@ -100,6 +102,7 @@ enum Command : ubyte {
     slice,
     checkRepaint,
     checkForget,
+    checkOrder,
     benchGen,
     benchMesh,
     benchDrive,
@@ -119,6 +122,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.films: OptionSpec("films", "", "run the film shots without rendering, to check they still run"),
     Command.claims: OptionSpec("claims", "", "run the behavior tests and print every check of a law with what was measured (all, or by test name prefix or topic)"),
     Command.wiki: OptionSpec("wiki", "", "run the behavior tests and write the laws they checked as one Markdown page: a map of the systems, then a linked section for each (all, or by test name prefix or topic)"),
+    Command.laws: OptionSpec("laws", "", "run every behavior test and write each law and whether it held, for the plates to read: --out laws.txt beside the executables"),
     Command.worldDigest: OptionSpec("world-digest", "", "hash the world around its root, then a column under its entrance down through the crust"),
     Command.dumpWorld: OptionSpec("dump-world", "", "print the default world"),
     Command.materialCensus: OptionSpec("material-census", "", "count the cells of each material around the world's root"),
@@ -128,6 +132,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.slice: OptionSpec("slice", "", "print slices of a structure world"),
     Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),
     Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
+    Command.checkOrder: OptionSpec("check-order", "", "check that the same places come out the same whatever order they are visited in, with and without workers and unloading"),
     Command.benchGen: OptionSpec("bench-gen", "", "benchmark generating the world around its root"),
     Command.benchMesh: OptionSpec("bench-mesh", "", "benchmark meshing"),
     Command.benchDrive: OptionSpec("bench-drive", "", "benchmark streaming the world around its root"),
@@ -350,6 +355,7 @@ Outcome outcomeOf(ExitStatus status) {
 enum ClaimForm : ubyte {
     lines,
     wiki,
+    laws,
 }
 
 ExitStatus runClaims(ref const HeadlessArguments arguments, FILE* output, ClaimForm form) {
@@ -375,13 +381,32 @@ ExitStatus runClaims(ref const HeadlessArguments arguments, FILE* output, ClaimF
         case ClaimForm.wiki:
             writeWiki(output, ledger, selectors.slice());
             break;
+        case ClaimForm.laws:
+            writeLawList(output, ledger);
+            break;
     }
     fflush(output);
     writeTally(progress, ledger, selectors.slice());
     uint problems = writeProblems(progress, ledger);
+    if (form == ClaimForm.laws) {
+        problems += writeUnstatedPlaques(progress, ledger);
+    }
     bool clean = problems == 0 && ledger.tallyOf(selectors.slice()).failedTests == 0;
     selectors.release();
     return exitStatus(clean);
+}
+
+uint writeUnstatedPlaques(FILE* report, ref const Ledger ledger) {
+    uint problems = 0;
+    foreach (id; 1 .. materialCount()) {
+        const(char)[] law = plaqueLaws.ptr[id];
+        if (law.length > 0 && !ledger.isStated(law)) {
+            const(char)[] name = materialNames.ptr[id];
+            fprintf(report, "the plate '%.*s' names a law that no test states: '%.*s'\n", cast(int) name.length, name.ptr, cast(int) law.length, law.ptr);
+            problems += 1;
+        }
+    }
+    return problems;
 }
 
 immutable(char)* sessionSuffix(ExitStatus status) {
@@ -439,6 +464,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
         case Command.wiki:
             status = runClaims(arguments, output, ClaimForm.wiki);
             break;
+        case Command.laws:
+            status = runClaims(arguments, output, ClaimForm.laws);
+            break;
         case Command.worldDigest:
             status = printWorldDigest(output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
@@ -465,6 +493,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
             break;
         case Command.checkForget:
             status = checkForget(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkOrder:
+            status = checkOrder(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchGen:
             status = benchGen(output, radius, CHUNK_DIMENSION, arguments.worldgen);

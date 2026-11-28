@@ -70,6 +70,7 @@ import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState,
 import app.script : NamedScript, Script, ScriptRecorder, StepHook, named;
 import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
+import app.scripts.tests : LOAD_PLACES;
 import app.scripts.views : VIEWS;
 
 enum uint WINDOW_WIDTH = 1280;
@@ -95,7 +96,17 @@ enum string DEFAULT_CONFIG = "caapi.cfg";
 enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
 enum double AUTOSAVE_SECONDS = 30;
-enum string USAGE = "usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
+template PlaceNamesFrom(size_t index) {
+    static if (index + 1 == LOAD_PLACES.length) {
+        enum string PlaceNamesFrom = LOAD_PLACES[index].name;
+    } else {
+        enum string PlaceNamesFrom = LOAD_PLACES[index].name ~ ", " ~ PlaceNamesFrom!(index + 1);
+    }
+}
+
+enum string PLACE_NAMES = PlaceNamesFrom!0;
+enum string UNKNOWN_PLACE = "unknown place, the places are " ~ PLACE_NAMES ~ ", not";
+enum string USAGE ="usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
 
 enum Option : ubyte {
     worldgen,
@@ -109,6 +120,8 @@ enum Option : ubyte {
     drive,
     benchLoad,
     profile,
+    from,
+    brief,
     flightSpeed,
     output,
     save,
@@ -129,6 +142,8 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.drive: OptionSpec("--drive", "<name>", "play a drive (app/scripts/drives.d) in the window"),
     Option.benchLoad: OptionSpec("--bench-load", "", "load and flight benchmark"),
     Option.profile: OptionSpec("--profile", "", "sample the threads during the benchmark"),
+    Option.from: OptionSpec("--from", "<place>", "start the benchmark at one of these places instead of where the world starts: " ~ PLACE_NAMES),
+    Option.brief: OptionSpec("--brief", "", "print only the lines of the benchmark that two runs are compared by"),
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
     Option.output: OUTPUT_OPTION,
     Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<number>.save"),
@@ -290,6 +305,11 @@ enum Profiling : ubyte {
     on,
 }
 
+enum Detail : ubyte {
+    full,
+    brief,
+}
+
 enum Saved : ubyte {
     absent,
     present,
@@ -347,6 +367,7 @@ struct Arguments {
     const(NamedScript)* view;
     const(NamedFilm)* film;
     const(NamedDrive)* drive;
+    const(NamedScript)* from;
     Worldgen worldgen;
     Maybe!float sensitivity;
     float renderRadius = RENDER_RADIUS;
@@ -354,6 +375,7 @@ struct Arguments {
     PitchAxis pitchAxis;
     RunKind kind;
     Profiling profiling;
+    Detail detail;
     Rules rules;
 
     static Arguments fromArgv(int argc, char** argv) {
@@ -397,6 +419,12 @@ struct Arguments {
                 break;
             case Option.profile:
                 profiling = Profiling.on;
+                break;
+            case Option.from:
+                parseFrom(cursor.next());
+                break;
+            case Option.brief:
+                detail = Detail.brief;
                 break;
             case Option.flightSpeed:
                 parsePositive(flightSpeed, option, cursor.next());
@@ -449,6 +477,13 @@ struct Arguments {
         }
     }
 
+    void parseFrom(const(char)* text) {
+        from = named(LOAD_PLACES[], sliceOf(text));
+        if (from is null) {
+            error = StartupError(null, UNKNOWN_PLACE.ptr, text);
+        }
+    }
+
     void parseSensitivity(const(char)* text) {
         sensitivity = numberIn(text);
         if (!sensitivity.exists) {
@@ -482,6 +517,10 @@ struct Arguments {
             return StartupError.init;
         } else if (profiling == Profiling.on && kind != RunKind.benchLoad) {
             return onlyFor(Option.profile, Option.benchLoad);
+        } else if (from !is null && kind != RunKind.benchLoad) {
+            return onlyFor(Option.from, Option.benchLoad);
+        } else if (detail == Detail.brief && kind != RunKind.benchLoad) {
+            return onlyFor(Option.brief, Option.benchLoad);
         } else if (flightSpeed > 0 && kind != RunKind.benchLoad) {
             return onlyFor(Option.flightSpeed, Option.benchLoad);
         } else if (drive !is null && screenshotPath !is null) {
@@ -1707,13 +1746,16 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
     Game game = Game.make(arguments.worldgen, config.reach);
     game.world.renderRadius = arguments.renderRadius;
     ExitStatus status = placedStatus(game, arguments);
+    if (status == ExitStatus.ok && arguments.from !is null) {
+        status = goTo(report, game, *arguments.from);
+    }
     Sampler sampler;
     if (status == ExitStatus.ok) {
         if (arguments.profiling == Profiling.on) {
             sampler.start();
         }
         reportHangAfter(BENCH_TIME_LIMIT_SECONDS);
-        measureLoad(report, renderer, game);
+        measureLoad(report, renderer, game, arguments.detail);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "load");
             sampler.start();
@@ -1722,12 +1764,12 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
         if (arguments.flightSpeed > 0) {
             game.character.noclipSpeed = Speed(arguments.flightSpeed);
         }
-        measureFlight(report, renderer, game);
+        measureFlight(report, renderer, game, arguments.detail);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "flight");
             sampler.start();
         }
-        measureSettle(report, renderer, game);
+        measureSettle(report, renderer, game, arguments.detail);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "settle");
         }
@@ -1737,6 +1779,16 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
         status = grownStatus(game, arguments);
     }
     game.release();
+    return status;
+}
+
+ExitStatus goTo(FILE* report, ref Game game, ref const NamedScript place) {
+    game.supply = ChunkSupply.onDemand;
+    double start = nowSeconds();
+    Script script = Script.make(&game, report);
+    ExitStatus status = script.run(place.run);
+    fprintf(report, "went to %.*s in %.2fs, which grew %zu brushes\n", cast(int) place.name.length, place.name.ptr, nowSeconds() - start, game.world.graph.structures.blueprint.placed.brushes.length);
+    game.supply = ChunkSupply.streamed;
     return status;
 }
 
@@ -1764,7 +1816,7 @@ uint reachedBy(Maybe!uint seen, uint lastFrame) {
     }
 }
 
-void measureLoad(FILE* report, ref Renderer renderer, ref Game game) {
+void measureLoad(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
     PhaseTimes step;
     PhaseTimes render;
     PhaseTimes frame;
@@ -1812,9 +1864,16 @@ void measureLoad(FILE* report, ref Renderer renderer, ref Game game) {
     fprintf(report, "nearby set complete at frame %u, worldgen settled at frame %u, meshing done at frame %u\n", reachedBy(nearbyFrame, frames), reachedBy(generatedFrame, frames), frames);
     checkMeshes(report, renderer, game.world.graph);
     printMemory(report, game.world);
-    printMemoryParts(report, game.world, renderer);
-    printShells(report, game.world, renderer);
-    printWorldStats(report, game.world);
+    final switch (detail) {
+        case Detail.full:
+            printMemoryParts(report, game.world, renderer);
+            printShells(report, game.world, renderer);
+            printWorldStats(report, game.world);
+            break;
+        case Detail.brief:
+            printTileCounts(report, game.world);
+            break;
+    }
     fprintf(report, "frame avg=%.2fms worst=%.2fms\n", frame.averageMs(), frame.worstMs);
     fprintf(report, "step avg=%.2fms worst=%.2fms, of which main thread cpu avg=%.2fms\n", step.averageMs(), step.worstMs, stepCpu.averageMs());
     fprintf(report, "render avg=%.2fms worst=%.2fms\n", render.averageMs(), render.worstMs);
@@ -1872,12 +1931,12 @@ bool isBesideDropped(ref const Graph graph, ChunkSlot chunk) {
     return false;
 }
 
-void measureFlight(FILE* report, ref Renderer renderer, ref Game game) {
+void measureFlight(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
     game.mode = MovementMode.noclip;
     uint late = 0;
     foreach (leg; 0 .. BENCH_FLIGHT_LEGS) {
-        fprintf(report, "flight leg %u from depth %u:\n", leg + 1, game.world.graph.depthOf(game.world.graph.slotOf(game.characterState.position.node).value));
-        late += measureLeg(report, renderer, game);
+        fprintf(report, "flight leg %u from depth %u, %.2f above the ground:\n", leg + 1, game.world.graph.depthOf(game.world.graph.slotOf(game.characterState.position.node).value), cast(double) game.altitude.value);
+        late += measureLeg(report, renderer, game, detail);
         fflush(report);
     }
     fprintf(report, "flight: %u of %u frames over %.1fms\n", late, BENCH_FLIGHT_LEGS * BENCH_MOVE_FRAMES, FRAME_DEADLINE_MS);
@@ -1891,7 +1950,7 @@ void settleFrame(ref Renderer renderer, ref Game game) {
     pauseUntilFrameEnd(game.world, frameStart);
 }
 
-void measureSettle(FILE* report, ref Renderer renderer, ref Game game) {
+void measureSettle(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
     settleFrame(renderer, game);
     uint frames = 1;
     while (frames < BENCH_SETTLE_FRAMES && (renderer.meshBacklog() > 0 || !game.world.isWorldgenSettled())) {
@@ -1905,8 +1964,10 @@ void measureSettle(FILE* report, ref Renderer renderer, ref Game game) {
     around.release();
     checkMeshes(report, renderer, game.world.graph);
     printMemory(report, game.world);
-    printMemoryParts(report, game.world, renderer);
-    printShells(report, game.world, renderer);
+    if (detail == Detail.full) {
+        printMemoryParts(report, game.world, renderer);
+        printShells(report, game.world, renderer);
+    }
 }
 
 enum Shortfall : ubyte {
@@ -2025,10 +2086,10 @@ struct SlowFrames {
     uint count;
     uint shown;
 
-    void note(FILE* report, uint frame, double stepMs, double renderMs, ref const LocalWorld world, NearbyStats before, FrameTimes times) {
+    void note(FILE* report, uint frame, double stepMs, double renderMs, ref const LocalWorld world, NearbyStats before, FrameTimes times, Detail detail) {
         if (stepMs + renderMs > FRAME_DEADLINE_MS) {
             count += 1;
-            if (shown < SLOW_FRAMES_SHOWN) {
+            if (detail == Detail.full && shown < SLOW_FRAMES_SHOWN) {
                 const(StepPhases)* phases = &world.phases;
                 double phased = phases.paint.lastMs + phases.nearby.lastMs + phases.streamer.lastMs + phases.evict.lastMs;
                 fprintf(report, "  slow frame %u: %.1fms, step %.1f (paint ahead %.1f, nearby %.1f, streamer %.1f, evict %.1f, the rest %.1f), render %.1f (chunk update %.1f)%s%s%s\n", frame, stepMs + renderMs, stepMs, phases.paint.lastMs, phases.nearby.lastMs, phases.streamer.lastMs, phases.evict.lastMs, stepMs - phased, renderMs, times.chunkUpdateMs, textFor(world.nearbyStats.rebases != before.rebases, " rebased", ""), textFor(world.nearbyStats.publishes != before.publishes, " published", ""), textFor(world.nearbyStats.grown != before.grown, " started a rebuild", ""));
@@ -2038,7 +2099,7 @@ struct SlowFrames {
     }
 }
 
-uint measureLeg(FILE* report, ref Renderer renderer, ref Game game) {
+uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
     PhaseTimes moving;
     PhaseTimes movingStep;
     PhaseTimes movingRender;
@@ -2064,7 +2125,7 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game) {
         moving.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
         movingStep.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
         movingRender.add((rendered - stepped) * MILLISECONDS_PER_SECOND);
-        slow.note(report, frame, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes);
+        slow.note(report, frame, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes, detail);
         breakdown.add(renderer.frameTimes);
         if (renderer.meshBacklog() > 0 || !game.world.isWorldgenSettled()) {
             backloggedFrames += 1;
@@ -2076,14 +2137,16 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game) {
         sleepUntilFrameEnd(frameStart);
     }
     fprintf(report, "moving noclip: frame avg=%.2fms worst=%.2fms, %u of %u frames with loading pending, %u over %.1fms\n", moving.averageMs(), moving.worstMs, backloggedFrames, BENCH_MOVE_FRAMES, slow.count, FRAME_DEADLINE_MS);
-    fprintf(report, "moving step avg=%.2fms worst=%.2fms (main thread cpu avg=%.2fms), render avg=%.2fms worst=%.2fms\n", movingStep.averageMs(), movingStep.worstMs, stepCpu.averageMs(), movingRender.averageMs(), movingRender.worstMs);
-    around.print(report);
+    if (detail == Detail.full) {
+        fprintf(report, "moving step avg=%.2fms worst=%.2fms (main thread cpu avg=%.2fms), render avg=%.2fms worst=%.2fms\n", movingStep.averageMs(), movingStep.worstMs, stepCpu.averageMs(), movingRender.averageMs(), movingRender.worstMs);
+        around.print(report);
+        printRebuilds(report, start, game.world.nearbyStats);
+        breakdown.print(report);
+        fprintf(report, "  drawable chunks %u, %zu of them waiting for their node\n", renderer.meshes.drawableCount, renderer.meshes.unlisted.length);
+        printMemory(report, game.world);
+        printWorldStats(report, game.world);
+    }
     around.release();
-    printRebuilds(report, start, game.world.nearbyStats);
-    breakdown.print(report);
-    fprintf(report, "  drawable chunks %u, %zu of them waiting for their node\n", renderer.meshes.drawableCount, renderer.meshes.unlisted.length);
-    printMemory(report, game.world);
-    printWorldStats(report, game.world);
     return slow.count;
 }
 
@@ -2097,6 +2160,11 @@ void printRebuilds(FILE* report, NearbyStats start, NearbyStats end) {
     }
 }
 
+void printTileCounts(FILE* report, ref const LocalWorld world) {
+    TileCounts tiles = tileCounts(world.graph);
+    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned);
+}
+
 void printWorldStats(FILE* report, ref const LocalWorld world) {
     fprintf(report, "evicted %u nodes, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.evictor.evicted, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);
     fprintf(report, "step phases avg/worst: paint ahead %.2f/%.2fms ", world.phases.paint.averageMs(), world.phases.paint.worstMs);
@@ -2104,8 +2172,7 @@ void printWorldStats(FILE* report, ref const LocalWorld world) {
     fprintf(report, "streamer %.2f/%.2fms (cpu %.2f) ", world.phases.streamer.averageMs(), world.phases.streamer.worstMs, world.phases.streamerCpu.averageMs());
     fprintf(report, "evict %.2f/%.2fms\n", world.phases.evict.averageMs(), world.phases.evict.worstMs);
     fprintf(report, "parallel jobs %u, main waited %.0fms for other threads to finish them\n", world.streamer.pool.runs, world.streamer.pool.waitedMs);
-    TileCounts tiles = tileCounts(world.graph);
-    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u\n", tiles.prepared, tiles.fallback);
+    printTileCounts(report, world);
     fprintf(report, "nearby %zu nodes, %u published, %u recoveries (%.0fms), %.0fms sliced\n", world.cachedNodes.length, world.nearbyStats.publishes, world.nearbyStats.recoveries, world.nearbyStats.recoveryMilliseconds, world.nearbyStats.slicedMilliseconds);
     fprintf(report, "nearby sets grown from the last %u, keeping %zu nodes as they were and expanding %zu again; %u moved to the camera\n", world.nearbyStats.grown, world.nearby[0].keptNodes + world.nearby[1].keptNodes, world.nearby[0].reexpandedNodes + world.nearby[1].reexpandedNodes, world.nearbyStats.rebases);
     fprintf(report, "nearby rebuilds narrowed after the camera outran them %u, abandoned for a fresh set at the camera %u, now reaching %.2f of %.2f\n", world.nearbyStats.narrowings, world.nearbyStats.abandons, cast(double)(world.loadRadius() - world.radiusCut), cast(double) world.loadRadius());

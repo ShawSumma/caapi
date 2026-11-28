@@ -17,10 +17,12 @@ import common.worldgen.structure : edgeCells, edgeLength;
 import plugins.crafting.crafting : HAND, Insight, Recipe, Station, Taken, canCraft, insights, recipes, upgrades;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, PACK_ROWS, Stack;
 import plugins.crafting.items : Item, itemCount;
+import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, isUnlit;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.clones : Clone, canTradeWith, cloneIndexOf, deleteClone;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, FEW_CRAFTS, Game, MARK_REACH, MOST_MARKS, NameOwner, PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, extensions, isCatalogued, isSameCraft, stationOf, timeOf, toolFor;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, cloneTitle, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, stackName, stationName, strainColor;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, FEW_CRAFTS, Game, MARK_REACH, MOST_MARKS, NameOwner, PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, creativeInventory, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
+import plugins.game.roles : airCellUpgrade;
+import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, cloneTitle, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, stackName, stationName, strainColor;
 import plugins.game.input : Controls, keyLabel;
 
 enum float LEAST_CELL_LINES = 1.4f;
@@ -1109,13 +1111,15 @@ void queueTooltip(ref Hud hud, ref const Game game, Run run, MaybeIndex!uint act
     if (run.length > 1) {
         name = printed(counted[], "%u x %.*s", run.length, cast(int) name.length, name.ptr);
     }
-    Station station = stationOf(*crafting);
+    Station station = craftStationOf(*crafting);
     char[NAME_CAPACITY] place;
     const(char)[] where = stationName(station, place[]);
     if (run.holds(active)) {
         tooltip(hud, printed(buffer[], "making %.*s; %s", cast(int) name.length, name.ptr, CANCEL_HINT.ptr));
     } else if (!game.isStationReady(station)) {
         tooltip(hud, printed(buffer[], "%.*s waits for you at a %.*s; %s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr, CANCEL_HINT.ptr));
+    } else if (isUnlit(game, station)) {
+        tooltip(hud, printed(buffer[], "%.*s waits for air that will light a %.*s; %s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr, CANCEL_HINT.ptr));
     } else {
         tooltip(hud, printed(buffer[], "%.*s waits for the steps before it; %s", cast(int) name.length, name.ptr, CANCEL_HINT.ptr));
     }
@@ -1141,6 +1145,20 @@ string wetnessWord(float wetness) {
     }
 }
 
+void airRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
+    Air air = airAround(game);
+    if (game.owned.has(airCellUpgrade.id)) {
+        CellReading cell = cellReadingOf(air);
+        hud.row(panel, printed(buffer[], "air cell: pressure %.2f, %.0f%% oxygen, %.0f%% residual", cast(double) cell.pressure, 100.0 * cell.oxygen, 100.0 * cell.residual), WHITE);
+    }
+    if (air.burn < LEAST_BURN_THAT_LIGHTS) {
+        hud.row(panel, "a furnace will not light here", RED);
+    } else {
+        hud.row(panel, printed(buffer[], "a furnace works at %g times its usual pace here", cast(double) air.burn), DIM);
+    }
+}
+
 void buildSurroundings(ref Hud hud, ref const Game game, Box content) {
     Panel panel = hud.scrollPanel(content, Column.first);
     char[LINE_CAPACITY] buffer;
@@ -1154,6 +1172,7 @@ void buildSurroundings(ref Hud hud, ref const Game game, Box content) {
         string wetness = wetnessWord(climate.wetness);
         double cell = edgeLength(game.world.graph.layout).value / edgeCells(game.world.graph.layout.dimension);
         hud.row(panel, printed(buffer[], "%.*s and %.*s, %.0f blocks above the ground", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
+        airRows(hud, game, panel);
         foreach (ref display; displays.slice()) {
             display.surroundings(hud, game, panel, slot);
         }

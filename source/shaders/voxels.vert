@@ -10,6 +10,9 @@
 const uint VERTICES_PER_FACE = 6u;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const uint BITS_PER_WORD = 32u;
+const uint BITS_PER_VECTOR = 128u;
+const float LEVEL_FACE = 0.85;
+const float SCREEN_UP_SHARE = 0.05;
 const uint WINDOWS_PER_SIDE = 16u;
 const float SHADE_FACING_SUN = 1.0;
 const float SHADE_AWAY = 0.5;
@@ -146,6 +149,61 @@ vec4 flattened(vec4 seen) {
     return vec4((klein - up * (dot(klein, up) * flat_share)) * seen.w, seen.w);
 }
 
+vec3 cube_of(uvec3 grid) {
+    if (cell_ratio != 1.0) {
+        return (1.0 - pow(vec3(cell_ratio), vec3(grid))) / (1.0 - pow(cell_ratio, float(dimension)));
+    }
+    return vec3(grid) / float(dimension);
+}
+
+vec3 seen_at(DrawTransform draw, uvec3 grid) {
+    vec4 seen = camera_inverse * (draw.transform * vec4(cube_of(grid), 1.0));
+    return seen.xyz / seen.w;
+}
+
+vec3 within_face(vec3 direction, vec3 normal) {
+    return direction - normal * dot(direction, normal);
+}
+
+vec2 lettering_corner(DrawTransform draw, uvec3 base, uint axis, uvec2 corner) {
+    uvec3 first_step = uvec3(0u);
+    uvec3 second_step = uvec3(0u);
+    first_step[(axis + 1u) % 3u] = 1u;
+    second_step[(axis + 2u) % 3u] = 1u;
+    vec3 origin = seen_at(draw, base);
+    vec3 first = seen_at(draw, base + first_step) - origin;
+    vec3 second = seen_at(draw, base + second_step) - origin;
+    vec3 middle = origin + 0.5 * (first + second);
+    vec3 normal = normalize(cross(first, second));
+    if (dot(normal, middle) > 0.0) {
+        normal = -normal;
+    }
+    vec3 up = vec3(up_x, up_y, up_z);
+    vec3 tall = within_face(up, normal);
+    if (abs(dot(up, normal)) > LEVEL_FACE) {
+        tall = within_face(middle, normal) + SCREEN_UP_SHARE * length(middle) * within_face(vec3(0.0, 1.0, 0.0), normal);
+    }
+    vec3 right = cross(tall, normal);
+    vec2 at = vec2(corner);
+    if (abs(dot(normalize(first), right)) >= abs(dot(normalize(second), right))) {
+        if (dot(first, right) < 0.0) {
+            at.x = 1.0 - at.x;
+        }
+        if (dot(second, tall) > 0.0) {
+            at.y = 1.0 - at.y;
+        }
+        return at;
+    }
+    vec2 turned = at.yx;
+    if (dot(second, right) < 0.0) {
+        turned.x = 1.0 - turned.x;
+    }
+    if (dot(first, tall) > 0.0) {
+        turned.y = 1.0 - turned.y;
+    }
+    return turned;
+}
+
 void main() {
     uint vertex_index = uint(VERTEX_INDEX);
     Face face = load_face(vertex_index / VERTICES_PER_FACE);
@@ -154,23 +212,23 @@ void main() {
     uint axis = code & AXIS_MASK;
     uvec2 corner = face_corner(vertex_index % VERTICES_PER_FACE, ((code & REVERSED_BIT) != 0u) != (draw.reversed.x != 0.0), (code & FLIPPED_BIT) != 0u);
     uint material = face_material(face);
+    uvec3 grid = face_position(face);
     vec2 on_layer = vec2(corner);
-    if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
+    uint lettered_word = lettered_materials[material / BITS_PER_VECTOR][(material % BITS_PER_VECTOR) / BITS_PER_WORD];
+    if (((lettered_word >> (material % BITS_PER_WORD)) & 1u) != 0u) {
+        on_layer = lettering_corner(draw, grid, axis, corner);
+    } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
         uint window = face_window(face);
         on_layer = (on_layer + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     }
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     tint = material_tints[material].rgb;
-    uvec3 grid = face_position(face);
     sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
     face_uv = vec2(corner);
     detail_gain = max(shape_fine, -1.0);
     grid[(axis + 1u) % 3u] += corner.x;
     grid[(axis + 2u) % 3u] += corner.y;
-    vec3 cube = vec3(grid) / float(dimension);
-    if (cell_ratio != 1.0) {
-        cube = (1.0 - pow(vec3(cell_ratio), vec3(grid))) / (1.0 - pow(cell_ratio, float(dimension)));
-    }
+    vec3 cube = cube_of(grid);
     float occlusion = face_occlusion(face, corner);
     cube += shape_offset(cube);
     vec4 point = draw.transform * vec4(cube, 1.0);

@@ -15,12 +15,13 @@ import common.graph : Graph, NodeId, ParentEntry, ParentList;
 import common.look : Look;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
-import common.view : GraphView, SlotCorner;
+import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere;
 import common.worldgen.blueprint : Below, Under, floorDivision;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack;
 import common.worldgen.generation : NodeState;
 import common.worldgen.plane : Plane, PlaneMeasure, logCosh;
 import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
+import common.worldgen.zones : zonedOr;
 import geometry.honeycomb : CORNER_COUNT, CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faces, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.api.api : HorosphereForm, KindTag, SitePart, Span, Turn;
@@ -66,6 +67,7 @@ enum float THIN_SHIELD = -0.1f;
 enum float THICK_SHIELD = 0.1f;
 enum float CLEAR_SLACK = 2 * CUBE_GRID_RADIUS - NODE_RADIUS;
 enum float REACH_MARGIN = 0.25f;
+enum float RING_SPREAD = 3.5f;
 enum float BOTTOM_SWING = 0.3f;
 enum float BOTTOM_GAP = 8.0f;
 
@@ -75,11 +77,32 @@ enum Fill : ubyte {
     terrain,
 }
 
+enum uint PROVISIONAL = 1u << 31;
+enum uint PROVISIONAL_WORKER_SHIFT = 24;
+enum uint PROVISIONAL_INDEX_MASK = (1u << PROVISIONAL_WORKER_SHIFT) - 1;
+enum uint MOST_FORESEEING = 64;
+
 struct HorosphereId {
     uint bits;
 
     static HorosphereId ofIndex(size_t index) {
         return HorosphereId(cast(uint) index + 1);
+    }
+
+    static HorosphereId provisional(uint worker, uint index) {
+        return HorosphereId(PROVISIONAL | (worker << PROVISIONAL_WORKER_SHIFT) | index);
+    }
+
+    bool isProvisional() const {
+        return (bits & PROVISIONAL) != 0;
+    }
+
+    uint provisionalWorker() const {
+        return (bits & ~PROVISIONAL) >> PROVISIONAL_WORKER_SHIFT;
+    }
+
+    uint provisionalIndex() const {
+        return bits & PROVISIONAL_INDEX_MASK;
     }
 
     size_t index() const {
@@ -116,6 +139,8 @@ struct HorosphereKind {
     Maybe!float abyss;
     TileReach reach;
     ubyte hang;
+    float weight = 1;
+    MaybeIndex!ubyte dress;
 }
 
 enum Thickness : ubyte {
@@ -206,6 +231,11 @@ struct HorosphereRef {
         Face[1] path = [side];
         return HorosphereRef(plane.carriedAlong(path[]), column.carriedAlong(path[]), horosphere);
     }
+}
+
+struct DroppedGround {
+    HorosphereId horosphere;
+    EdgeLine column;
 }
 
 bool contains(ref const Array!HorosphereRef found, HorosphereId horosphere) {
@@ -312,6 +342,7 @@ struct Ground {
     Fill fill;
     HorosphereId horosphere;
     Crust crust;
+    MaybeIndex!ubyte dress;
 }
 
 struct Grounds {
@@ -329,9 +360,15 @@ struct Grounds {
     }
 }
 
+enum Hold : ubyte {
+    pulled,
+    declared,
+}
+
 struct Gravity {
     Vec3!float up;
     float strength;
+    Hold hold;
 }
 
 struct ChunkPoint {
@@ -375,12 +412,14 @@ struct NodeRises {
 struct Horospheres {
     Array!HorosphereKind kinds;
     Array!Horosphere horospheres;
+    const(Slab!Horosphere)*[MOST_FORESEEING] foreseen;
     Array!HorosphereId freeHorospheres;
     Slab!NodeHorospheres nodes;
     Slab!NodeRises rises;
     RunPool!HorosphereRef refs;
     HashMap!(CornerKey, Rise) forced;
     HashMap!(CornerKey, HorosphereId) horosphereOf;
+    HashMap!(NodeId, DroppedGround) droppedAt;
     HashMap!(GroundKey, RisingList) risingFrom;
     Array!HorosphereId rising;
     Fill rootFill;
@@ -389,6 +428,7 @@ struct Horospheres {
     Maybe!float rootAbyss;
     TileReach rootReach;
     GravityPull pull;
+    ubyte tallestRise = LOWEST_RISE_EDGES + RISE_EDGE_CHOICES - 1;
 
     float gravitySign() const {
         if (pull == GravityPull.up) {
@@ -418,7 +458,11 @@ struct Horospheres {
     }
 
     ref const(Horosphere) horosphere(HorosphereId id) const {
-        return horospheres.ptr[id.index];
+        if (id.isProvisional) {
+            return *foreseen[id.provisionalWorker].at(id.provisionalIndex);
+        } else {
+            return horospheres.ptr[id.index];
+        }
     }
 
     Face labelOf(HorosphereId id) const {
@@ -463,6 +507,10 @@ struct Horospheres {
         return id != ROOT && kinds.ptr[horosphere(id).kind].form == HorosphereForm.hanging;
     }
 
+    bool isDropped(HorosphereId id) const {
+        return id != ROOT && kinds.ptr[horosphere(id).kind].form == HorosphereForm.dropped;
+    }
+
     bool hasSunkenUnder(HorosphereId id) const {
         KindTag ground = tagOf(id);
         size_t index = 0;
@@ -473,7 +521,7 @@ struct Horospheres {
     }
 
     bool canRiseFrom(HorosphereId id, ubyte kind) const {
-        if (isHanging(id)) {
+        if (isHanging(id) || isDropped(id)) {
             return false;
         } else {
             final switch (kinds.ptr[kind].form) {
@@ -486,6 +534,8 @@ struct Horospheres {
                     return tagOf(id) == KindTag.of(kinds.ptr[kind].under);
                 case HorosphereForm.hanging:
                     return id == ROOT && tagOf(id) == KindTag.of(kinds.ptr[kind].under);
+                case HorosphereForm.dropped:
+                    return false;
             }
         }
     }
@@ -504,7 +554,7 @@ struct Horospheres {
     }
 
     Fill fillOfKind(ubyte kind) const {
-        if (kinds.ptr[kind].form == HorosphereForm.terrain) {
+        if (kinds.ptr[kind].form == HorosphereForm.terrain || kinds.ptr[kind].form == HorosphereForm.dropped) {
             return Fill.terrain;
         } else if (kinds.ptr[kind].form == HorosphereForm.solid) {
             return Fill.flat;
@@ -530,6 +580,24 @@ struct Horospheres {
             return rootAbyss;
         } else {
             return kinds.ptr[horosphere(id).kind].abyss;
+        }
+    }
+
+    float weightOf(HorosphereId id) const {
+        MaybeIndex!ubyte kind = kindOf(id);
+        if (kind.exists) {
+            return kinds.ptr[kind.value].weight;
+        } else {
+            return 1;
+        }
+    }
+
+    MaybeIndex!ubyte dressOf(HorosphereId id) const {
+        MaybeIndex!ubyte kind = kindOf(id);
+        if (kind.exists) {
+            return kinds.ptr[kind.value].dress;
+        } else {
+            return MaybeIndex!ubyte.init;
         }
     }
 
@@ -645,6 +713,7 @@ struct Horospheres {
         refs.release();
         forced.release();
         horosphereOf.release();
+        droppedAt.release();
         risingFrom.release();
         rising.release();
     }
@@ -658,14 +727,30 @@ float columnReach(ref const GraphView view) {
     return COLUMN_REACH_EDGES * view.edgeOf();
 }
 
+bool hasProvisional(const(HorosphereRef)[] near) {
+    size_t index = 0;
+    while (index < near.length && !near[index].horosphere.isProvisional) {
+        index += 1;
+    }
+    return index < near.length;
+}
+
+bool hasProvisional(const(HorosphereId)[] ids) {
+    size_t index = 0;
+    while (index < ids.length && !ids[index].isProvisional) {
+        index += 1;
+    }
+    return index < ids.length;
+}
+
 void applyDiscoveries(ref Graph target, ref const GraphView view) {
     foreach (slot; view.storedSlots.slice()) {
-        if (!target.horospheres.hasHorospheresAt(slot)) {
+        if (!target.horospheres.hasHorospheresAt(slot) && !hasProvisional(view.horospheresAt(slot))) {
             target.horospheres.storeHorospheres(slot, view.horospheresAt(slot));
         }
     }
     foreach (key; view.risingKeys.slice()) {
-        if (!target.horospheres.knownRising(key).exists) {
+        if (!target.horospheres.knownRising(key).exists && !key.horosphere.isProvisional && !hasProvisional(view.knownRising(key).value)) {
             target.horospheres.storeRising(key, view.knownRising(key).value);
         }
     }
@@ -676,17 +761,40 @@ void applyDiscoveries(ref Graph target, ref const GraphView view) {
     }
 }
 
-size_t makeWantedHorospheres(ref Graph target, ref GraphView view) {
-    size_t made = view.wanted.length;
-    foreach (want; view.wanted.slice()) {
-        uint face = want.start;
-        foreach (side; view.wantedPaths.ptr[want.pathStart .. want.pathStart + want.pathLength]) {
-            face = target.ensureNeighborSlot(face, side);
-        }
-        target.view.ensureHorosphereOver(face, want.corner, want.parent);
+Maybe!HorosphereId makeWanted(ref Graph target, ref const GraphView view, WantedHorosphere want, HorosphereId parent) {
+    uint face = want.start;
+    foreach (side; view.wantedPaths.ptr[want.pathStart .. want.pathStart + want.pathLength]) {
+        face = target.ensureNeighborSlot(face, side);
     }
-    view.clearWanted();
-    return made;
+    return target.view.ensureHorosphereOver(face, want.corner, parent);
+}
+
+HorosphereId madeReal(ref Graph target, ref GraphView view, HorosphereId id) {
+    if (!id.isProvisional) {
+        return id;
+    } else {
+        uint index = id.provisionalIndex;
+        if (view.realOf.ptr[index] == ROOT) {
+            WantedHorosphere want = view.wanted.ptr[index];
+            HorosphereId parent = madeReal(target, view, want.parent);
+            view.realOf.ptr[index] = makeWanted(target, view, want, parent).value;
+        }
+        return view.realOf.ptr[index];
+    }
+}
+
+size_t makeWantedHorospheres(ref Graph target, ref GraphView view) {
+    final switch (view.foresight) {
+        case Foresight.blocking:
+            size_t made = view.wanted.length;
+            foreach (want; view.wanted.slice()) {
+                makeWanted(target, view, want, want.parent);
+            }
+            view.clearWanted();
+            return made;
+        case Foresight.provisional:
+            return 0;
+    }
 }
 
 const(HorosphereRef)[] ensureHorospheresAt(ref GraphView view, uint slot) {
@@ -699,6 +807,35 @@ const(HorosphereRef)[] ensureHorospheresAt(ref GraphView view, uint slot) {
         found.release();
     }
     return view.horospheresAt(slot);
+}
+
+bool isFaceOfNode(Plane plane) {
+    uint index = 0;
+    while (index < FACE_COUNT && plane != Plane.ofFace(cast(Face) index) && plane != -Plane.ofFace(cast(Face) index)) {
+        index += 1;
+    }
+    return index < FACE_COUNT;
+}
+
+bool isEdgeOfNode(ref const EdgeLine line) {
+    return isFaceOfNode(line.first) && isFaceOfNode(line.second);
+}
+
+bool isFarAbove(ref const GraphView view, ref const HorosphereRef near) {
+    return view.horospheres.isDropped(near.horosphere) && near.plane.height > GROUND_REACH;
+}
+
+Maybe!HorosphereRef carriedDown(ref const GraphView view, HorosphereRef moved, uint slot) {
+    const(Horosphere)* found = &view.horospheres.horosphere(moved.horosphere);
+    Array!Face path = view.pathBetween(found.footNode, slot);
+    moved.plane = found.plane.carriedAlong(path.slice());
+    path.release();
+    float depth = (found.edges + 1) * view.edgeOf();
+    if (moved.plane.height <= GROUND_REACH || (isEdgeOfNode(moved.column) && moved.plane.height <= depth)) {
+        return Maybe!HorosphereRef.of(moved);
+    } else {
+        return Maybe!HorosphereRef.init;
+    }
 }
 
 bool isWithinPlaneReach(ref const GraphView view, ref const HorosphereRef near, float planeReach) {
@@ -719,13 +856,27 @@ void discoverHorospheres(ref GraphView view, uint slot, ref Array!HorosphereRef 
         foreach (near; view.ensureHorospheresAt(link.slot)) {
             if (!found.contains(near.horosphere)) {
                 HorosphereRef moved = near.across(link.side);
-                if (view.isWithinPlaneReach(moved, GROUND_REACH)) {
+                if (view.isFarAbove(near)) {
+                    Maybe!HorosphereRef carried = view.carriedDown(moved, slot);
+                    if (carried.exists) {
+                        found.append(carried.value);
+                    }
+                } else if (view.isWithinPlaneReach(moved, GROUND_REACH)) {
                     found.append(moved);
                 }
             }
         }
     }
-    view.addRisingOver(slot, ROOT, view.ensureState(slot).surface, found);
+    view.ensureSproutedAt(slot);
+    const(DroppedGround)* dropped = view.horospheres.droppedAt.find(view.idAt(slot));
+    if (dropped !is null && !found.contains(dropped.horosphere)) {
+        Maybe!HorosphereRef seeded = view.carriedDown(HorosphereRef(Plane.init, dropped.column, dropped.horosphere), slot);
+        found.append(seeded.value);
+    }
+    Plane surface = view.ensureState(slot).surface;
+    if (!view.isAboveAllRising(surface)) {
+        view.addRisingOver(slot, ROOT, surface, found);
+    }
     size_t index = 0;
     while (index < found.length) {
         HorosphereId over = found.ptr[index].horosphere;
@@ -789,6 +940,10 @@ uint ensureGroundNode(ref GraphView view, uint slot, HorosphereId horosphere) {
     Vec4!double above = foot * cosh(lift) + normal * sinh(lift);
     Motion!float toAbove = Motion!float.shiftTo(Point!float(above.as!float()));
     return view.slotOf(view.ensureNormalized(Position(view.idAt(current), toAbove)).node).value;
+}
+
+bool isAboveAllRising(ref const GraphView view, Plane parent) {
+    return parent.height > RISE_REACH + NODE_RADIUS + view.horospheres.tallestRise * view.edgeOf() + RING_SPREAD;
 }
 
 void addRisingOver(ref GraphView view, uint slot, HorosphereId horosphere, Plane parent, ref Array!HorosphereRef found) {
@@ -858,8 +1013,7 @@ Vec4!double centerAlong(const(Face)[] path) {
 }
 
 double sinhFrom(ref const Plane plane, Vec4!double point) {
-    PlaneMeasure measured = plane.measure();
-    return measured.normal.minkowski(point) * measured.scale;
+    return plane.measure().sinhDistanceAt(point);
 }
 
 bool isPlaneBeyond(ref const Plane plane, Vec4!double point, float reach) {
@@ -1096,52 +1250,77 @@ EdgeLine edgeLineOver(Corner corner, Face label) {
     return EdgeLine(Plane.ofFace(sides[0]), Plane.ofFace(sides[1]));
 }
 
-Horosphere risenHorosphere(ref Graph graph, uint face, Corner corner, HorosphereId parent, Rise rise) {
-    Face parentLabel = graph.horospheres.labelOf(parent);
+Horosphere risenHorosphere(ref GraphView view, uint face, Corner corner, HorosphereId parent, Rise rise) {
+    Face parentLabel = view.horospheres.labelOf(parent);
     Horosphere made;
     made.parent = parent;
     made.kind = rise.kind.value;
     made.edges = rise.edges;
     made.stage = HorosphereStage.open;
-    if (graph.horospheres.isUprightKind(rise.kind.value)) {
-        uint foot = graph.view.ensureAirSideNode(face, corner, parentLabel);
-        made.plane = graph.view.ensurePlaneIn(parent, foot);
+    if (view.horospheres.isUprightKind(rise.kind.value)) {
+        uint foot = view.ensureAirSideNode(face, corner, parentLabel);
+        made.plane = view.ensurePlaneIn(parent, foot);
         made.column = edgeLineOver(corner, parentLabel);
         made.foot = groundSite(foot, corner, parentLabel);
         made.footNode = foot;
         made.label = parentLabel;
     } else {
         Turn away = Turn.pitchUp;
-        if (graph.horospheres.kinds.ptr[rise.kind.value].form == HorosphereForm.hanging) {
+        if (view.horospheres.kinds.ptr[rise.kind.value].form == HorosphereForm.hanging) {
             away = Turn.pitchDown;
         }
-        SiteFrame tower = graph.view.turnSite(groundSite(face, corner, parentLabel), away);
-        SiteFrame top = graph.view.moveToLevel(forwarded(tower, rise.edges), 0);
-        Face label = top.zSide();
-        uint foot = graph.view.ensureAirSideNode(top.node, top.corner, label);
-        made.plane = -Plane.ofFace(label);
-        made.column = edgeLineOver(top.corner, label);
-        made.foot = groundSite(foot, top.corner, label);
-        made.footNode = foot;
-        made.label = label;
+        view.layAtEndOf(made, view.turnSite(groundSite(face, corner, parentLabel), away));
     }
     return made;
 }
 
-HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner corner, HorosphereId parent, Rise rise) {
-    CornerKey key = graph.view.cornerKeyOf(rooted);
-    Horosphere made = graph.risenHorosphere(face, corner, parent, rise);
-    made.key = key;
-    made.keySlot = rooted.slot;
-    HorosphereId id = void;
+void layAtEndOf(ref GraphView view, ref Horosphere made, SiteFrame tower) {
+    SiteFrame top = view.moveToLevel(forwarded(tower, made.edges), 0);
+    Face label = top.zSide();
+    uint foot = view.ensureAirSideNode(top.node, top.corner, label);
+    made.plane = -Plane.ofFace(label);
+    made.column = edgeLineOver(top.corner, label);
+    made.foot = groundSite(foot, top.corner, label);
+    made.footNode = foot;
+    made.label = label;
+}
+
+HorosphereId storeNewHorosphere(ref Graph graph, Horosphere made) {
     if (graph.horospheres.freeHorospheres.length > 0) {
-        id = graph.horospheres.freeHorospheres.ptr[graph.horospheres.freeHorospheres.length - 1];
+        HorosphereId id = graph.horospheres.freeHorospheres.ptr[graph.horospheres.freeHorospheres.length - 1];
         graph.horospheres.freeHorospheres.length -= 1;
         graph.horospheres.horospheres.ptr[id.index] = made;
+        return id;
     } else {
-        id = HorosphereId.ofIndex(graph.horospheres.horospheres.length);
+        HorosphereId id = HorosphereId.ofIndex(graph.horospheres.horospheres.length);
         graph.horospheres.horospheres.append(made);
+        return id;
     }
+}
+
+bool dropGround(ref Graph graph, uint at, Corner corner, SiteFrame down, ubyte kind, ubyte edges) {
+    if (graph.horospheres.droppedAt.find(graph.idAt(at)) !is null) {
+        return false;
+    } else {
+        Horosphere made;
+        made.kind = kind;
+        made.edges = edges;
+        made.stage = HorosphereStage.open;
+        graph.view.layAtEndOf(made, down);
+        HorosphereId id = graph.storeNewHorosphere(made);
+        graph.horospheres.droppedAt.insert(graph.idAt(at), DroppedGround(id, edgeLineOver(corner, down.zSide())));
+        graph.reference(made.footNode);
+        graph.reference(at);
+        return true;
+    }
+}
+
+HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner corner, HorosphereId parent, Rise rise) {
+    CornerKey key = graph.view.cornerKeyOf(rooted);
+    Horosphere made = graph.view.risenHorosphere(face, corner, parent, rise);
+    made.key = key;
+    made.keySlot = rooted.slot;
+    HorosphereId id = graph.storeNewHorosphere(made);
     graph.horospheres.horosphereOf.insert(key, id);
     graph.reference(made.footNode);
     graph.reference(rooted.slot);
@@ -1152,7 +1331,7 @@ HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner 
 }
 
 bool isIdle(ref const Graph graph, ref const Horosphere horosphere) {
-    return horosphere.stage != HorosphereStage.free && horosphere.users == 0 && horosphere.tiles == 0 && graph.horospheres.forced.find(horosphere.key) is null;
+    return horosphere.stage != HorosphereStage.free && graph.horospheres.kinds.ptr[horosphere.kind].form != HorosphereForm.dropped && horosphere.users == 0 && horosphere.tiles == 0 && graph.horospheres.forced.find(horosphere.key) is null;
 }
 
 void releaseIdleHorospheres(ref Graph graph) {
@@ -1194,6 +1373,7 @@ bool openHorosphere(ref Graph graph, SiteFrame site, Rise rise) {
     }
     ClaimKey key = graph.view.ensureSiteOrigin(ground).key;
     graph.horospheres.forced.insert(graph.view.cornerKeyOf(key), rise);
+    graph.horospheres.tallestRise = higherOf(graph.horospheres.tallestRise, rise.edges);
     graph.reference(key.slot);
     return true;
 }
@@ -1213,7 +1393,7 @@ Grounds groundsOf(ref const Horospheres horospheres, Plane surface, const(Horosp
     grounds.count = 1;
     foreach (found; near) {
         if (!horospheres.isUpright(found.horosphere) && found.plane.height <= GROUND_REACH) {
-            Ground ground = Ground(found.plane, horospheres.fillOf(found.horosphere), found.horosphere, horospheres.crustOf(found.horosphere));
+            Ground ground = Ground(found.plane, horospheres.fillOf(found.horosphere), found.horosphere, horospheres.crustOf(found.horosphere), horospheres.dressOf(found.horosphere));
             if (grounds.count < MOST_GROUNDS) {
                 grounds.items[grounds.count] = ground;
                 grounds.count += 1;
@@ -1265,6 +1445,9 @@ void ensureGravityKnown(ref Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     graph.ensureState(slot);
     graph.view.ensureHorospheresAt(slot);
+    if (graph.structures.blueprint.zones.length > 0) {
+        graph.ensureStructureAt(slot);
+    }
 }
 
 Gravity ensureGravityAt(ref Graph graph, Position position) {
@@ -1417,8 +1600,13 @@ Gravity gravityAt(ref const Graph graph, Position position) {
         shares[0] = 1;
         weights = groundWeights(heights[0 .. grounds.count], shares[0 .. grounds.count]);
         field = weightedGravity(weights[0 .. grounds.count], ups[0 .. grounds.count]);
+        float surface = 1;
+        foreach (index, ground; grounds.items[0 .. grounds.count]) {
+            surface += weights[index] * (graph.horospheres.weightOf(ground.horosphere) - 1);
+        }
+        field.strength *= surface;
     }
-    return graph.bentAlongColumns(graph.heldByHanging(field, grounds, position, point), grounds, weights, position, point);
+    return graph.zonedOr(graph.bentAlongColumns(graph.heldByHanging(field, grounds, position, point), grounds, weights, position, point), position, point);
 }
 
 float holdOf(float altitude) {

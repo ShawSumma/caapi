@@ -1,6 +1,59 @@
 extend material {
     break-seconds: number 0.. = 1.5
     mining-tier: integer 0.. = 0
+    unbreakable: integer 0..1 = 0
+    turns: optional -> material
+    turns-together: integer 0..1 = 0
+    springs: optional -> material
+    instrument: optional -> instrument
+    logbook: integer 0..1 = 0
+    card: optional -> switching-card
+    reference-for: optional -> instrument
+    conditions: number 1.. = 1
+    plaque: text = ""
+    burns: integer 0..1 = 0
+    air-board: integer 0..1 = 0
+    catch-scale: integer 0..1 = 0
+    stack-console: integer 0..1 = 0
+}
+
+kind air-layer {
+    from: number?
+    pressure: number 0..
+    oxygen: number 0..1
+    helium: number 0..1
+    burn: number 0..
+}
+
+extend ground-dress {
+    air: many -> air-layer
+}
+
+kind switching-card {
+    title: text
+    step: some -> card-step
+    dark: one -> material
+    lit: one -> material
+}
+
+kind card-step {
+    text: text
+    wants: one -> material
+    plate: optional -> material
+    holding: optional -> material
+}
+
+kind instrument {
+    title: text
+    part: text
+    unit: text
+    parts: integer 1..6
+    drift-per-hour: number 0.. = 0
+    nominal: number
+    spread: number 0..
+    limit: number
+    swing-seconds: number 1..
+    fault-share: number 0..1
 }
 
 extend upgrade {

@@ -3,7 +3,7 @@ module common.worldgen.blueprint;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
@@ -11,9 +11,9 @@ import common.look : Look;
 import common.view : GraphView;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.strokes : Stroke, StrokeRun;
-import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isEndless, seedTouch, walkTouch;
+import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
-import plugins.api.api : Extent, KindTag, MOST_MATERIALS, Material, Repeat, Span;
+import plugins.api.api : Down, Extent, KindTag, MOST_MATERIALS, Material, Repeat, Span, Weight;
 
 enum ulong PLACED_RANK = 0;
 enum ulong TILE_RANK_BIT = 1;
@@ -89,12 +89,30 @@ struct Rhythm {
 
 enum Rhythm EVERY_HEIGHT = Rhythm(0, 0, 0, Repeat.always);
 
+struct Author {
+    uint generation;
+    ulong id;
+
+    bool isBefore(Author other) const {
+        return generation < other.generation || (generation == other.generation && id < other.id);
+    }
+}
+
+enum uint PLACER = 0;
+
 struct BrushRank {
     ulong tile;
+    Author author;
     uint index;
 
     bool isBefore(BrushRank other) const {
-        return tile < other.tile || (tile == other.tile && index < other.index);
+        if (tile != other.tile) {
+            return tile < other.tile;
+        } else if (author != other.author) {
+            return author.isBefore(other.author);
+        } else {
+            return index < other.index;
+        }
     }
 }
 
@@ -106,6 +124,19 @@ struct Brush {
 
     bool covers(Vec3!int column) const {
         return box.contains(column) && rhythm.includes(column.z);
+    }
+}
+
+struct Zone {
+    CellBox box;
+    Down down;
+    float weightAtLow;
+    float weightAtHigh;
+    uint author;
+
+    float weightAt(float height) const {
+        float share = clamped((height - box.low.z) / (box.high.z + 1 - box.low.z), 0.0f, 1.0f);
+        return weightAtLow + (weightAtHigh - weightAtLow) * share;
     }
 }
 
@@ -168,6 +199,7 @@ struct LineRun {
     uint line;
     uint first;
     uint count;
+    uint author;
 }
 
 struct Painted {
@@ -309,6 +341,7 @@ enum LineLife : ubyte {
 enum BuilderPhase : ubyte {
     placing,
     growing,
+    sprouting,
 }
 
 struct Blueprint {
@@ -326,6 +359,9 @@ struct Blueprint {
     Array!RouteStop route;
     Array!SiteFrame flats;
     Array!Under unders;
+    Array!Zone zones;
+    Array!(Array!uint) zonesOn;
+    Array!Author authors;
     Array!Material materials;
     MaybeIndex!ubyte[MOST_MATERIALS] paints;
     HashMap!(LineKey, uint) lineIndex;
@@ -346,7 +382,24 @@ struct Blueprint {
     static Blueprint make(ubyte chunkDimension) {
         Blueprint blueprint;
         blueprint.dimension = chunkDimension;
+        blueprint.authors.append(Author.init);
         return blueprint;
+    }
+
+    uint addAuthor(uint parent, ulong mark) {
+        Author from = authors.ptr[parent];
+        authors.append(Author(from.generation + 1, SplitMix(SplitMix(from.id).next() ^ mark).next()));
+        return cast(uint) authors.length - 1;
+    }
+
+    bool isZoneOver(uint zone, uint other) const {
+        Author first = authors.ptr[zones.ptr[zone].author];
+        Author second = authors.ptr[zones.ptr[other].author];
+        if (first != second) {
+            return second.isBefore(first);
+        } else {
+            return zone > other;
+        }
     }
 
     uint ensureLine(LineSpec spec, NodeId node) {
@@ -367,6 +420,7 @@ struct Blueprint {
             lines.append(spec);
             lineStates.append(LineState(node));
             runsOn.append(Array!RunRef.init);
+            zonesOn.append(Array!uint.init);
             linePins.append(0);
             lineIndex.insert(key, index);
             return index;
@@ -533,13 +587,13 @@ struct Blueprint {
         return cast(uint)(painted.strokeRuns.length - 1);
     }
 
-    void addBrush(PaintOwner owner, uint line, Brush brush) {
+    void addBrush(PaintOwner owner, uint author, uint line, Brush brush) {
         Painted* painted = &paintedBy(owner);
         int lowEdge = edgeOf(brush.box.low.z, dimension);
         int highEdge = edgeOf(brush.box.high.z, dimension);
         uint run = cast(uint) painted.runs.length - 1;
-        if (painted.runs.length == 0 || painted.runs.ptr[run].line != line) {
-            painted.runs.append(LineRun(line, cast(uint) painted.brushes.length, 0));
+        if (painted.runs.length == 0 || painted.runs.ptr[run].line != line || painted.runs.ptr[run].author != author) {
+            painted.runs.append(LineRun(line, cast(uint) painted.brushes.length, 0, author));
             run = cast(uint) painted.runs.length - 1;
             runsOn.ptr[line].append(RunRef(owner, run, lowEdge, highEdge, brush.box.extent));
         } else {
@@ -584,7 +638,7 @@ struct Blueprint {
                 foreach (brush; painted.brushes.ptr[run.first .. run.first + run.count]) {
                     if (brush.box.reachesEdge(level, dimension)) {
                         into.append(brush);
-                        ranks.append(BrushRank(tile, brush.order));
+                        ranks.append(BrushRank(tile, authors.ptr[run.author], brush.order));
                     }
                 }
             }
@@ -661,6 +715,12 @@ struct Blueprint {
         route.release();
         flats.release();
         unders.release();
+        zones.release();
+        authors.release();
+        foreach (ref listed; zonesOn.slice()) {
+            listed.release();
+        }
+        zonesOn.release();
         materials.release();
         lineIndex.release();
         touchedEdges.release();
@@ -673,28 +733,45 @@ struct BlueprintBuilder {
     Array!SiteLine known;
     Graph* graph;
     int paintLimit;
+    uint root;
+    uint author;
     BuilderPhase phase;
 
     static BlueprintBuilder make(ref Graph target) {
-        return BlueprintBuilder(Array!SiteLine.init, &target, 0, BuilderPhase.placing);
+        return BlueprintBuilder(Array!SiteLine.init, &target, 0, 0, PLACER, BuilderPhase.placing);
     }
 
     bool isGrowing() const {
-        return phase == BuilderPhase.growing;
+        return phase != BuilderPhase.placing;
     }
 
     void growFrom(uint key) {
         known.clear();
         paintLimit = cast(int) key - PAINT_REACH;
+        author = PLACER;
         phase = BuilderPhase.growing;
+    }
+
+    void sproutFrom(uint slot, uint grownBy) {
+        known.clear();
+        root = slot;
+        author = grownBy;
+        phase = BuilderPhase.sprouting;
     }
 
     ref Blueprint blueprint() {
         return graph.structures.blueprint;
     }
 
-    bool isOpen(uint slot) const {
-        return cast(int) graph.depthOf(slot) >= paintLimit;
+    bool isOpen(uint slot) {
+        final switch (phase) {
+            case BuilderPhase.placing:
+                return true;
+            case BuilderPhase.growing:
+                return cast(int) graph.depthOf(slot) >= paintLimit;
+            case BuilderPhase.sprouting:
+                return graph.view.isBeyond(slot, root);
+        }
     }
 
     SiteLine* ensureLine(SiteFrame site) {
@@ -713,6 +790,31 @@ struct BlueprintBuilder {
         SiteLine* found = ensureLine(site);
         ubyte dimension = graph.layout.dimension;
         CellBox canonical = canonicalBox(box, found.transform, dimension);
+        PaintResult result = claimBox(*found, canonical);
+        if (result == PaintResult.painted) {
+            blueprint.addBrush(PaintOwner.init, author, found.line,Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover)));
+        }
+        return result;
+    }
+
+    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight) {
+        SiteLine* found = ensureLine(site);
+        CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
+        PaintResult result = claimBox(*found, canonical);
+        if (result == PaintResult.painted) {
+            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author);
+            if (found.transform.zSign < 0) {
+                made.weightAtLow = cast(float) weight.atHigh;
+                made.weightAtHigh = cast(float) weight.atLow;
+            }
+            blueprint.zonesOn.ptr[found.line].append(cast(uint) blueprint.zones.length);
+            blueprint.zones.append(made);
+        }
+        return result;
+    }
+
+    PaintResult claimBox(ref SiteLine found, CellBox canonical) {
+        ubyte dimension = graph.layout.dimension;
         int lowEdge = edgeOf(canonical.low.z, dimension);
         int highEdge = edgeOf(canonical.high.z, dimension);
         if (isGrowing && canonical.isEndless) {
@@ -723,7 +825,7 @@ struct BlueprintBuilder {
                 bool isClosed(uint slot) {
                     return !isOpen(slot);
                 }
-                ahead = probeLineAhead!isClosed(graph.view, *found, blueprint.lines.ptr[found.line], lowEdge, highEdge);
+                ahead = probeLineAhead!isClosed(graph.view, found, blueprint.lines.ptr[found.line], lowEdge, highEdge);
             }
             if (!ahead) {
                 return PaintResult.behind;
@@ -731,10 +833,9 @@ struct BlueprintBuilder {
                 if (canonical.isEndless) {
                     recordEndless(found.line);
                 } else {
-                    record(*found, lowEdge, highEdge);
+                    record(found, lowEdge, highEdge);
                 }
                 blueprint.keepLine(found.line);
-                blueprint.addBrush(PaintOwner.init, found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover)));
                 return PaintResult.painted;
             }
         }
@@ -819,6 +920,24 @@ bool probeLineAhead(alias isClosed)(ref GraphView view, ref SiteLine found, Line
         found.open.include(lowEdge, highEdge);
         return true;
     }
+}
+
+Down canonicalDown(Down local, LineTransform transform) {
+    uint axis = local / 2;
+    uint toward = local % 2;
+    int sign = transform.zSign;
+    if (axis == 0) {
+        sign = transform.xSign;
+    } else if (axis == 1) {
+        sign = transform.ySign;
+    }
+    if (sign < 0) {
+        toward = 1 - toward;
+    }
+    if (axis < 2 && transform.order == AxisOrder.swapped) {
+        axis = 1 - axis;
+    }
+    return cast(Down)(2 * axis + toward);
 }
 
 CellBox canonicalBox(CellBox local, LineTransform transform, ubyte dimension) {

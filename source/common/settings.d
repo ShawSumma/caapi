@@ -16,6 +16,8 @@ struct CharacterConfig {
     Acceleration gravity;
     AngularSpeed upTurnRate;
     Ratio leastTurningGravity;
+    Ratio floatingBelow;
+    Length gripReach;
     Length jumpHeight;
     Blocks stepHeight;
     Ratio footFriction;

@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_42";
+enum string ENTRY = "caapi_plugin_48";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -41,6 +41,7 @@ enum HorosphereForm : ubyte {
     upright,
     sunken,
     hanging,
+    dropped,
 }
 
 struct MaybeIndex(Indexed) {
@@ -137,6 +138,20 @@ struct Spot {
 struct Span {
     int low;
     int high;
+}
+
+enum Down : ubyte {
+    xLow,
+    xHigh,
+    yLow,
+    yHigh,
+    zLow,
+    zHigh,
+}
+
+struct Weight {
+    double atLow;
+    double atHigh;
 }
 
 struct Pen {
@@ -265,6 +280,11 @@ struct Api {
     void function(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size) foot;
     void function(const(Api)* api, Tile tile, const(void)* data, size_t size) tileVertices;
     double function(const(Api)* api, Site site) probeBottom;
+    void function(const(Api)* api, Site site, Box area, Down down, Weight weight) zone;
+    bool function(const(Api)* api, Site site, Structure structure, const(void)* data, size_t size) grow;
+    void function(const(Api)* api, Site site, KindId kind, uint edges) dropGround;
+    void function(const(Api)* api, KindId kind, double weight) weigh;
+    void function(const(Api)* api, KindId kind, const(char)[] dress) dress;
 }
 
 enum Part : ubyte {

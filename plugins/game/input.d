@@ -121,6 +121,9 @@ struct Controls {
                 held.set(heldKeyOf(cast(Action) bound.value.id).value);
                 return Request.nothing;
             } else if (press == KeyStroke.first) {
+                if (cast(Action) bound.value.id == Action.use) {
+                    held.set(Key.use);
+                }
                 return run(game, cast(Action) bound.value.id);
             } else {
                 return Request.nothing;
@@ -132,6 +135,8 @@ struct Controls {
         Maybe!Bound bound = bindings.boundOf(name, game.rules);
         if (bound.exists && isExtra(bound.value)) {
             letGo(game, extraOf(bound.value));
+        } else if (bound.exists && cast(Action) bound.value.id == Action.use) {
+            held.clear(Key.use);
         } else if (bound.exists && heldKeyOf(cast(Action) bound.value.id).exists) {
             held.clear(heldKeyOf(cast(Action) bound.value.id).value);
         }

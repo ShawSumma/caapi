@@ -19,7 +19,7 @@ import common.perception : CHANNEL_COUNT, Channel, MOST_SENSES, presets;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.generation : Worldgen, WorldgenKind;
-import common.worldgen.lineage : Lineage;
+import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import common.worldgen.structure : nodeToNode;
 import client.camera : Quaternion;
 import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerShape, ScreenPoint;
@@ -29,11 +29,17 @@ import plugins.api.api : Material;
 import plugins.crafting.crafting : Product, Recipe, Station, recipes, stations, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
+import plugins.game.air : airAround, isAirBoard, isUnlit;
+import plugins.game.catches : isCatchScale;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
-import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, requiredTierOf, stationOf, timeOf, toolFor;
+import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, craftStationOf, requiredTierOf, timeOf, toolFor;
 import plugins.game.input : Controls, keyLabel;
+import plugins.game.plaques : isPlaque;
+import plugins.game.records : isGauge;
 import plugins.game.screens : buildScreen;
+import plugins.game.switching : isCard;
+import plugins.game.turning : isSprung, isTurnable, turnedInto;
 
 enum uint GROWTH_STEPS = 5;
 enum size_t MOST_DISK_NODES = 1 << 14;
@@ -96,6 +102,9 @@ enum uint TRAIL_COLOR = rgba(255, 215, 110, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
 enum uint SOUGHT_COLOR = rgba(255, 255, 255, 127);
 enum uint CLONE_COLOR = rgba(175, 140, 235, 255);
+enum uint COLD = rgba(205, 232, 255, 120);
+enum float COLD_SHARE = 0.09f;
+enum uint COLD_BANDS = 24;
 
 struct Display {
     Ratio function(ref const Game game) busy;
@@ -211,8 +220,12 @@ const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
             strain = display.strain(game, stack, strainStorage[]);
         }
     }
-    if (stack.tape.exists) {
-        return printed(buffer, "%.*s with a recording", cast(int) name.length, name.ptr);
+    if (stack.tape.exists && game.tapes.ptr[stack.tape.value].weight.exists) {
+        return printed(buffer, "%.*s with a recording made at %.1f g", cast(int) name.length, name.ptr, cast(double) game.tapes.ptr[stack.tape.value].weight.value.value);
+    } else if (stack.tape.exists) {
+        return printed(buffer, "%.*s with a copy of a recording, %u from the first", cast(int) name.length, name.ptr, game.tapes.ptr[stack.tape.value].copies);
+    } else if (stack.strainCount > 0 && stack.bred != Heft.of(1)) {
+        return printed(buffer, "%.*s bred for %.1f g", cast(int) name.length, name.ptr, cast(double)(stack.bred.tenths / TENTHS));
     } else if (stack.isBundle) {
         return printed(buffer, "%.*s, a bundle of %u kinds", cast(int) name.length, name.ptr, stack.strainCount);
     } else if (strain.length > 0) {
@@ -600,6 +613,18 @@ struct Panel {
     }
 }
 
+string useVerb(Material material) {
+    if (isTurnable(material) && isSprung(turnedInto.ptr[material.id])) {
+        return "hold";
+    } else if (isTurnable(material)) {
+        return "use";
+    } else if (isGauge(material) || isCard(material) || isPlaque(material) || isAirBoard(material) || isCatchScale(material)) {
+        return "read";
+    } else {
+        return "open";
+    }
+}
+
 struct Box {
     float x;
     float y;
@@ -977,6 +1002,9 @@ struct Hud {
         height = pixelsHigh;
         scale = higherOf(1u, pixelsHigh / BASE_HEIGHT);
         atlas.ensure(emPixelsFor(pixelsHigh));
+        if (game.screen == Screen.none) {
+            buildCold(game);
+        }
         float band = buildHotbar(game, controls);
         buildCompass(game, band);
         buildPoincareDisk(game);
@@ -994,6 +1022,21 @@ struct Hud {
             buildScreen(this, game, controls, Box(margin(), margin(), width - 2 * margin(), height - band - noteRow - 2 * margin()));
             buildNotes(game, 1);
             buildCarried(game);
+        }
+    }
+
+    void buildCold(ref const Game game) {
+        float helium = airAround(game).helium;
+        if (helium > 0) {
+            float deep = COLD_SHARE * height / COLD_BANDS;
+            foreach (band; 0 .. COLD_BANDS) {
+                float inset = band * deep;
+                uint color = faded(COLD, helium * (COLD_BANDS - band) / COLD_BANDS);
+                rect(inset, inset, width - 2 * inset, deep, color);
+                rect(inset, height - inset - deep, width - 2 * inset, deep, color);
+                rect(inset, inset + deep, deep, height - 2 * inset - 2 * deep, color);
+                rect(width - inset - deep, inset + deep, deep, height - 2 * inset - 2 * deep, color);
+            }
         }
     }
 
@@ -1073,15 +1116,22 @@ struct Hud {
                     }
                     break;
                 case AimKind.block:
-                    if (game.mineableOf(game.aim.material) == Mineable.tooHard) {
-                        const(char)[] tool = toolFor(requiredTierOf(game.aim.material));
-                        targetLines(name, printed(buffer[], "needs %.*s", cast(int) tool.length, tool.ptr));
-                    } else {
-                        targetLines(name, null);
+                    final switch (game.mineableOf(game.aim.material)) {
+                        case Mineable.yes:
+                            targetLines(name, null);
+                            break;
+                        case Mineable.tooHard:
+                            const(char)[] tool = toolFor(requiredTierOf(game.aim.material));
+                            targetLines(name, printed(buffer[], "needs %.*s", cast(int) tool.length, tool.ptr));
+                            break;
+                        case Mineable.never:
+                            targetLines(name, "cannot be broken");
+                            break;
                     }
                     break;
                 case AimKind.usable:
-                    targetLines(name, printed(buffer[], "%.*s: open", cast(int) use.length, use.ptr));
+                    const(char)[] verb = useVerb(game.aim.material);
+                    targetLines(name, printed(buffer[], "%.*s: %.*s", cast(int) use.length, use.ptr, cast(int) verb.length, verb.ptr));
                     break;
                 case AimKind.readable:
                     targetLines(name, printed(buffer[], "%.*s: read", cast(int) use.length, use.ptr));
@@ -1111,11 +1161,13 @@ struct Hud {
             const(char)[] shown;
             if (active.exists) {
                 shown = printed(buffer[], "making %.*s, %zu in the queue", cast(int) name.length, name.ptr, game.crafts.length);
-            } else if (game.isStationReady(stationOf(*shownCraft))) {
+            } else if (game.isStationReady(craftStationOf(*shownCraft)) && isUnlit(game, craftStationOf(*shownCraft))) {
+                shown = printed(buffer[], "%.*s waits for air that will light the furnace", cast(int) name.length, name.ptr);
+            } else if (game.isStationReady(craftStationOf(*shownCraft))) {
                 shown = printed(buffer[], "%.*s waits for ingredients", cast(int) name.length, name.ptr);
             } else {
                 char[NAME_CAPACITY] place;
-                const(char)[] station = stationName(stationOf(*shownCraft), place[]);
+                const(char)[] station = stationName(craftStationOf(*shownCraft), place[]);
                 shown = printed(buffer[], "%.*s waits for you at a %.*s", cast(int) name.length, name.ptr, cast(int) station.length, station.ptr);
             }
             shown = fitting(shown, columnLimit() - 2 * padding());

@@ -11,7 +11,7 @@ import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMul
 import client.world : FOG_SHARPNESS, LocalWorld, fogReach;
 import common.color : ColorTurn, Seen, seenOf, spectrumOf, turned;
 import common.look : Color;
-import common.material : BITS_PER_WORD, ByteColor, MATERIAL_WORDS, MaterialSet, hidden, materialColors, materialCount, without;
+import common.material : BITS_PER_WORD, ByteColor, MATERIAL_WORDS, MaterialSet, hidden, lettered, materialColors, materialCount, without;
 import common.node : ChunkLayout;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
@@ -56,7 +56,11 @@ struct CommonUniforms {
     float shapeFine;
     float shapeCoarse;
     Vec3!float up;
+    float letteredPadding;
+    MaterialSet letteredMaterials;
 }
+
+static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 0);
 
 struct PostSettings {
     float afterimage = 0;
@@ -94,7 +98,15 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.shapeFine.value,
         world.view.shapeCoarse.value,
         world.cameraUp,
+        0,
+        lettered,
     );
+}
+
+LinearColor perceived(Color color, ColorTurn turn, float kept) {
+    LinearColor plain = linearOf(color);
+    Seen seen = seenOf(turned(spectrumOf([plain.red, plain.green, plain.blue]), turn));
+    return LinearColor(seen[0] * kept, seen[1] * kept, seen[2] * kept, 1);
 }
 
 PostSettings postSettings(ref const LocalWorld world, Time frame) {
@@ -141,10 +153,7 @@ MaterialSet unseenMaterials(ref const LocalWorld world) {
 }
 
 LinearColor perceivedFog(ref const LocalWorld world) {
-    LinearColor plain = linearOf(world.fogColor);
-    Seen seen = seenOf(turned(spectrumOf([plain.red, plain.green, plain.blue]), world.view.colorTurn));
-    float kept = 1 - world.view.oreSight.value;
-    return LinearColor(seen[0] * kept, seen[1] * kept, seen[2] * kept, 1);
+    return perceived(world.fogColor, world.view.colorTurn, 1 - world.view.oreSight.value);
 }
 
 LinearColor[TINT_SLOTS] materialTints(ColorTurn turn) {

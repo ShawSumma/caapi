@@ -263,6 +263,37 @@ SlotTouch[EDGE_NODES] ensureAroundEdge(ref GraphView view, SlotTouch edge, ref c
     return [edge, x, y, both];
 }
 
+bool isBeyond(ref const GraphView view, uint node, uint root) {
+    Array!uint level;
+    Array!uint below;
+    level.append(node);
+    while (view.depthOf(level.ptr[0]) > view.depthOf(root)) {
+        below.clear();
+        foreach (slot; level.slice()) {
+            ParentList parents = view.parents(slot);
+            foreach (link; parents.links[0 .. parents.count]) {
+                size_t index = 0;
+                while (index < below.length && below.ptr[index] != link.slot) {
+                    index += 1;
+                }
+                if (index == below.length) {
+                    below.append(link.slot);
+                }
+            }
+        }
+        level.clear();
+        level.appendAll(below.slice());
+    }
+    size_t found = 0;
+    while (found < level.length && level.ptr[found] != root) {
+        found += 1;
+    }
+    bool beyond = found < level.length;
+    level.release();
+    below.release();
+    return beyond;
+}
+
 SiteFrame rootSite(uint anchor) {
     return faceSite(anchor, Face.first);
 }

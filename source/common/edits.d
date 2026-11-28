@@ -4,7 +4,7 @@ import base.array : Array;
 import base.hashmap : HashMap;
 import base.units : Time;
 import common.node : Chunk, ChunkId;
-import common.worldgen.lineage : Lineage;
+import common.worldgen.lineage : Heft, Lineage;
 import plugins.api.api : Material;
 
 struct CellEdit {
@@ -21,6 +21,7 @@ struct BlockRecord {
     Time placed;
     uint cell;
     RecordTag tag;
+    Heft bred;
 }
 
 struct ChunkEdits {

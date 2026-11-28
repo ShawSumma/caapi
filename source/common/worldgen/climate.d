@@ -5,7 +5,7 @@ import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.view : GraphView;
-import common.worldgen.palette : DRIFT_COUNT, Drift, laidBy, palette;
+import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, laidBy, palette;
 import geometry.honeycomb : Corner, Face, faces;
 import plugins.api.api : Material;
 
@@ -168,6 +168,24 @@ Material groundAt(float depth, float riser, Climate climate) {
         return palette.soil.slice().laidBy(warmth, climate.wetness, climate.relief);
     } else {
         return palette.rocks[rockBand(depth + climate.strata)][wetnessClass(climate.wetness)][warmthClass(warmth)];
+    }
+}
+
+Material dressedAt(const GroundDress dress, float depth, float riser, Climate climate) {
+    if (depth < higherOf(palette.shape.coverDepth, lowerOf(riser, palette.shape.soilDepth))) {
+        return dress.cover;
+    } else if (depth < palette.shape.soilDepth) {
+        return dress.soil;
+    } else {
+        return palette.rocks[rockBand(depth + climate.strata)][wetnessClass(climate.wetness)][warmthClass(climate.warmth())];
+    }
+}
+
+Material dressedOpenAt(const GroundDress dress, float altitude) {
+    if (altitude >= palette.shape.waterLevel) {
+        return Material.none;
+    } else {
+        return dress.sea;
     }
 }
 

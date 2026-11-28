@@ -115,7 +115,11 @@ struct PlaneMeasure {
     double scale;
 
     double sinhDistanceTo(Point!float point) const {
-        return normal.minkowski(point.v.as!double()) * scale;
+        return sinhDistanceAt(point.v.as!double());
+    }
+
+    double sinhDistanceAt(Vec4!double point) const {
+        return normal.minkowski(point) * scale;
     }
 
     float distanceTo(Point!float point) const {

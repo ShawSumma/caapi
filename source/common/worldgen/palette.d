@@ -130,7 +130,15 @@ struct Shape {
     int veinRadius;
 }
 
+struct GroundDress {
+    const(char)[] name;
+    Material cover;
+    Material soil;
+    Material sea;
+}
+
 struct Palette {
+    Array!GroundDress dresses;
     Array!ClimeRule cover;
     Array!ClimeRule soil;
     Array!ClimeRule fluids;
@@ -193,6 +201,18 @@ bool isGroundForPlant(Material plant, Material material) {
     return palette.plantGrounds.ptr[plant.id].has(material);
 }
 
+MaybeIndex!ubyte dressNamed(const(char)[] name) {
+    size_t index = 0;
+    while (index < palette.dresses.length && palette.dresses.ptr[index].name != name) {
+        index += 1;
+    }
+    if (index < palette.dresses.length) {
+        return MaybeIndex!ubyte.of(cast(ubyte) index);
+    } else {
+        return MaybeIndex!ubyte.init;
+    }
+}
+
 Material oreFor(Material rock) {
     return palette.ores.ptr[rock.id];
 }
@@ -218,6 +238,12 @@ kind tree-rule {
     one-in: integer 1..?
     draw: "roll" | "choice"?
     picks: some -> tree
+}
+
+kind ground-dress {
+    cover: one -> material
+    soil: one -> material
+    sea: one -> material
 }
 
 kind rock-layer {
@@ -469,6 +495,8 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
             palette.plants.append(climeRuleOf(graph, index));
         } else if (graph.isKind(index, "tree-rule")) {
             addTreeRule(graph, index);
+        } else if (graph.isKind(index, "ground-dress")) {
+            palette.dresses.append(GroundDress(graph.nameOf(index), materialAlong(graph, index, "cover"), materialAlong(graph, index, "soil"), materialAlong(graph, index, "sea")));
         } else if (graph.isKind(index, "rock-layer")) {
             addRockLayer(graph, index);
         } else if (graph.isKind(index, TREE)) {

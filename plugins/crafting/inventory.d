@@ -2,7 +2,7 @@ module plugins.crafting.inventory;
 
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
-import common.worldgen.lineage : Lineage;
+import common.worldgen.lineage : Heft, Lineage;
 import plugins.crafting.items : Item;
 
 enum uint HOTBAR_SLOTS = 12;
@@ -38,12 +38,14 @@ struct Stack {
     uint strainCount;
     Sorting sorting;
     MaybeIndex!uint tape;
+    Heft bred;
 
-    static Stack ofLiving(Item item, uint count, Lineage genes, Sorting sorting) {
+    static Stack ofLiving(Item item, uint count, Lineage genes, Sorting sorting, Heft bred) {
         Stack made = Stack(item, count);
         made.strains[0] = Strain(genes, count);
         made.strainCount = 1;
         made.sorting = sorting;
+        made.bred = bred;
         return made;
     }
 
@@ -74,7 +76,7 @@ struct Stack {
     Stack front() const {
         Stack made = Stack(item, 1);
         if (strainCount > 0) {
-            made = Stack.ofLiving(item, 1, strains[0].genes, sorting);
+            made = Stack.ofLiving(item, 1, strains[0].genes, sorting, bred);
         }
         made.tape = tape;
         return made;
@@ -106,12 +108,12 @@ struct Stack {
     }
 
     bool canJoin(ref const Stack other) const {
-        bool alike = item == other.item && tape == other.tape && sorting == other.sorting && (strainCount > 0) == (other.strainCount > 0);
+        bool alike = item == other.item && tape == other.tape && bred == other.bred && sorting == other.sorting && (strainCount > 0) == (other.strainCount > 0);
         return alike && (sorting == Sorting.unsorted || strainCount == 0 || strains[0].genes.seeds == other.strains[0].genes.seeds);
     }
 
     uint countLike(ref const Stack kind) const {
-        if (isEmpty || item != kind.item || tape != kind.tape || (strainCount > 0) != (kind.strainCount > 0)) {
+        if (isEmpty || item != kind.item || tape != kind.tape || bred != kind.bred || (strainCount > 0) != (kind.strainCount > 0)) {
             return 0;
         } else if (strainCount == 0) {
             return count;
@@ -164,6 +166,7 @@ struct Stack {
         Stack made = Stack(item, 0);
         made.sorting = sorting;
         made.tape = tape;
+        made.bred = bred;
         if (strainCount == 0) {
             made.count = moved;
             count -= moved;
@@ -206,7 +209,7 @@ struct Stack {
 }
 
 bool isSameKind(Stack a, Stack b) {
-    return a.item == b.item && a.tape == b.tape && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
+    return a.item == b.item && a.tape == b.tape && a.bred == b.bred && a.genes.exists == b.genes.exists && a.genes.stored.seeds == b.genes.stored.seeds;
 }
 
 Stack emptied(Stack stack) {

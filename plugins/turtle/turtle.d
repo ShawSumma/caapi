@@ -1,7 +1,7 @@
 module plugins.turtle.turtle;
 
 import core.stdc.math : atan2, cos, sin;
-import plugins.api.api : Api, Box, ColumnCell, Extent, KindTag, Material, Pen, Repeat, Rhythm, Risen, Site, SitePart, Span, Spot, Structure, Turn;
+import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, Site, SitePart, Span, Spot, Structure, Turn, Weight;
 
 enum double PI = 3.14159265358979323846;
 enum double GOLDEN_ANGLE = 137.5;
@@ -462,6 +462,10 @@ struct Turtle {
         api.replace(api, site, material, area, rhythm);
     }
 
+    void zone(Box area, Down down, Weight weight) const {
+        api.zone(api, site, area, down, weight);
+    }
+
     void paintRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
         foreach (row; rows.slice()) {
             paint(material, boxOf(row.x, Span(row.y, row.y), z), rhythm);
@@ -496,6 +500,14 @@ struct Turtle {
 
     bool place(Structure structure, const(void)* data, size_t size) const {
         return api.place(api, site, structure, data, size);
+    }
+
+    bool grow(Structure structure, const(void)* data, size_t size) const {
+        return api.grow(api, site, structure, data, size);
+    }
+
+    void dropGround(KindId kind, uint edges) const {
+        api.dropGround(api, site, kind, edges);
     }
 
     bool claim(SitePart part) const {

@@ -5,7 +5,7 @@ import base.array : Array;
 import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3;
 import common.graph : Graph;
-import common.worldgen.blueprint : Brush, BrushRank, CellBox, Cover, LineSpec, Paint, Painted;
+import common.worldgen.blueprint : Author, Brush, BrushRank,CellBox, Cover, LineSpec, Paint, Painted;
 import common.worldgen.strokes : Stroke, StrokeReach, StrokeRun;
 import common.worldgen.structure : ColumnChunk, LineTouch, isOnTouch, isTouchInRange;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS;
@@ -71,7 +71,7 @@ void collectStrokes(ref const Graph graph, uint slot, ref Array!Stroke into) {
     Array!BrushRank ranks;
     Array!uint order;
     foreach (index, reach; reaches) {
-        ranks.append(BrushRank(graph.structures.blueprint.tileRank(reach.owner), reach.run));
+        ranks.append(BrushRank(graph.structures.blueprint.tileRank(reach.owner), Author.init, reach.run));
         size_t at = order.length;
         order.append(cast(uint) index);
         while (at > 0 && ranks.ptr[index].isBefore(ranks.ptr[order.ptr[at - 1]])) {

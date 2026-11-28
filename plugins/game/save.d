@@ -26,7 +26,7 @@ import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS,
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 18;
+enum uint SAVE_FORMAT = 25;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 4;
@@ -601,6 +601,8 @@ bool readPlaces(ref Reader reader, uint most, ref Array!SavedPlace places, ref A
 void putTape(ref Writer writer, ref const Tape tape) {
     writer.put(tape.startCamera);
     writer.put(tape.body);
+    writer.put(tape.weight);
+    writer.put(tape.copies);
     uint count = cast(uint) tape.frames.length;
     writer.put(count);
     writer.putAll(tape.frames.slice());
@@ -608,7 +610,7 @@ void putTape(ref Writer writer, ref const Tape tape) {
 
 bool takeTape(ref Reader reader, ref Tape tape) {
     uint count;
-    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(count)) {
+    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(tape.weight) || !reader.take(tape.copies) || !reader.take(count)) {
         return false;
     } else {
         foreach (_; 0 .. count) {

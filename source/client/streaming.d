@@ -19,7 +19,7 @@ import common.graph : Exposure, Graph, NodeContent;
 import common.node : Chunk, ChunkSlot, ChunkState, Materials, Occupancy, Voxels;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS, ensureDepthAt;
-import common.view : GraphView;
+import common.view : Foresight, GraphView;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels;
 import common.worldgen.horospheres : probeBuried, probeClear;
 import common.worldgen.store : NodeMark, NodeStructure;
@@ -363,7 +363,7 @@ struct Streamer {
     void planParams(ref Graph graph) {
         if (planned.length > 0) {
             made.resize(planned.length);
-            graph.threadViews.begin(graph, pool.participants());
+            graph.threadViews.begin(graph, pool.participants(), Foresight.blocking);
             ParamsJob context = ParamsJob(&graph, planned.ptr, made.ptr);
             ParallelJob job = ParallelJob(&computeParams, &context, Deadline.init,planned.length);
             pool.run(&job);
@@ -578,7 +578,7 @@ struct Streamer {
                 facts.resize(end - first);
                 ScanJob context = ScanJob(&graph, &this, nearby.ptr + first, facts.ptr, range);
                 ParallelJob job = ParallelJob(&gatherScanFacts, &context, Deadline.init,end - first);
-                graph.threadViews.begin(graph, pool.participants());
+                graph.threadViews.begin(graph, pool.participants(), Foresight.blocking);
                 pool.run(&job);
                 graph.threadViews.finish(graph);
                 keepExposures(graph, nearby[first .. end]);
@@ -694,7 +694,7 @@ struct Streamer {
         exposures.resize(nearCamera.length - first);
         if (first < nearCamera.length) {
             ExposureJob context = ExposureJob(&graph, &this, nearby.ptr, nearCamera.ptr + first, exposures.ptr, range);
-            graph.threadViews.begin(graph, pool.participants());
+            graph.threadViews.begin(graph, pool.participants(), Foresight.blocking);
             ParallelJob job = ParallelJob(&judgeExposure, &context, Deadline.init, nearCamera.length - first);
             pool.run(&job);
             graph.threadViews.finish(graph);

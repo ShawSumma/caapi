@@ -11,8 +11,8 @@ import common.graph : Graph;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
 import client.structures : ensureRisingTag;
-import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt;
-import common.worldgen.lineage : Lineage;
+import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt;
+import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -20,14 +20,20 @@ import plugins.api.api : KindTag, Material, Turn, tagNamed;
 import plugins.crafting.crafting : Insight, Upgrade;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Sorting, Stack;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : toggleRecording;
+import plugins.game.clones : Use, toggleRecording;
 import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
-import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, sheetNamed;
+import plugins.game.air : airBoardScreen;
+import plugins.game.around : BlockSpot, spotAt;
+import plugins.game.catches : catchScreen;
+import plugins.game.records : deriveBetween, fillIn, gaugeScreen, openDetail, pencilUpgrade, writeDown;
+import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed;
+import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
 import plugins.pharmacology.organism : starterDoses;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHEET, acting;
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import climb = app.scripts.climb;
+import app.scripts.tests : DOOR_STAND_LIFT, SCENE_TRUNK_AHEAD, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 
 enum float LANDMARK_APART = 1.5f;
@@ -37,6 +43,7 @@ enum double MINING_WAIT_SECONDS = 0.4;
 enum uint STATION_SLOT = HOTBAR_SLOTS - 1;
 enum uint FIRST_PACK_SLOT = HOTBAR_SLOTS;
 enum uint MOST_FLOOR_TRIES = 256;
+enum Heft VIEW_BRED = Heft(10);
 enum float FLORA_RISE = 0.1f;
 enum float FLORA_BACK = 0.5f;
 enum double FLORA_PITCH = 15;
@@ -136,7 +143,7 @@ void bundle(ref Script world) {
     walk.spawn(world);
     Stack flowers;
     foreach (index, genes; BUNDLED_STRAINS) {
-        Stack run = Stack.ofLiving(named("base:flower"), BUNDLED_COUNTS[index], genes, Sorting.unsorted);
+        Stack run = Stack.ofLiving(named("base:flower"), BUNDLED_COUNTS[index], genes, Sorting.unsorted, VIEW_BRED);
         run.pourInto(flowers);
     }
     world.game.inventory.slots[0] = flowers;
@@ -152,6 +159,12 @@ immutable NamedScript[] VIEWS = [
     NamedScript("arborclimb", &alongRoute!("arbor", 30, -30)),
     NamedScript("arboraside", &besideAxis!("arbor", 4.0f, 0.9f, 30)),
     NamedScript("arch", &arch),
+    NamedScript("ochre", &moonView!0),
+    NamedScript("monu", &moonView!2),
+    NamedScript("stacking", &stackingView),
+    NamedScript("airboard", &airBoardView),
+    NamedScript("mast", &mastView),
+    NamedScript("catches", &catchesView),
     NamedScript("babel", &looking!("babel", 0, -30)),
     NamedScript("babeltop", &rising!("babel", 1.0f, 1.5f, 50)),
     NamedScript("babelroom", &above!("babel", "game:pamphlet", 6, 0.12f, 75)),
@@ -267,6 +280,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("risings", &risings!(2.0f, -25)),
     NamedScript("risingsup", &risings!(1.2f, -45)),
     NamedScript("showcase", &showcase!(0.12f, 225, -20)),
+    NamedScript("shipnumber", &shipNumber),
+    NamedScript("logbook", &logbookView),
+    NamedScript("gauge", &gaugeView),
+    NamedScript("shipbus", &shipBusView),
+    NamedScript("plaque", &plaqueView),
+    NamedScript("shipdoor", &shipDoorView!(Use.none)),
+    NamedScript("shipdooropen", &shipDoorView!(Use.used)),
     NamedScript("showcaseroofs", &showcase!(1.4f, 45, 60)),
     NamedScript("skyline", &skyline),
     NamedScript("skyward", &skyward),
@@ -277,6 +297,12 @@ immutable NamedScript[] VIEWS = [
     NamedScript("newworld", &newWorldView),
     NamedScript("cheats", &cheatsView),
     NamedScript("map", &mapView),
+    NamedScript("shiptether", &shipTetherView),
+    NamedScript("shipcabin", &shipCabinView),
+    NamedScript("shippivot", &shipPivotView),
+    NamedScript("shiproom", &shipRoomView),
+    NamedScript("shipfoot", &shipFootView),
+    NamedScript("trunkstair", &trunkStairView),
     NamedScript("clone", &cloneFigureView),
     NamedScript("clonescreen", &cloneScreenView),
     NamedScript("clones", &cloneListView),
@@ -438,6 +464,74 @@ void mapView(ref Script view) {
     view.step();
 }
 
+enum size_t SHIP_TETHER_FROM_END = 6;
+enum size_t SHIP_CABIN_FROM_END = 11;
+enum size_t SHIP_PIVOT_FROM_END = 2;
+enum size_t TRUNK_VIEW_STOP = 40;
+enum float SHIP_FOOT_BACK = 1.2f;
+enum float SHIP_FOOT_RISE = 0.35f;
+enum double SHIP_FOOT_PITCH = -5;
+enum size_t SHIP_COUNCIL_EDGE = 10;
+enum float SHIP_ROOM_FROM_X = -3;
+enum float SHIP_ROOM_FROM_Z = 3;
+enum float SHIP_ROOM_TOWARD_X = 6;
+enum float SHIP_ROOM_TOWARD_Z = 14;
+enum float SHIP_ROOM_Y = 5;
+enum float SHIP_ROOM_LIFT = 0.03f;
+enum double SHIP_ROOM_PITCH = 25;
+enum double SHIP_SETTLE_SECONDS = 0.5;
+
+void facingNext(ref Script view, size_t stop) {
+    view.enterRoute(stop);
+    view.wait(SHIP_SETTLE_SECONDS);
+    view.look(view.needWaypoint(stop + 1).yaw, degrees(0));
+    view.step();
+}
+
+void shipView(ref Script view, size_t fromEnd) {
+    view.structure("ship");
+    facingNext(view, view.game.world.graph.structures.blueprint.route.length - fromEnd);
+}
+
+void shipTetherView(ref Script view) {
+    shipView(view, SHIP_TETHER_FROM_END);
+}
+
+void shipCabinView(ref Script view) {
+    shipView(view, SHIP_CABIN_FROM_END);
+}
+
+void shipPivotView(ref Script view) {
+    shipView(view, SHIP_PIVOT_FROM_END);
+}
+
+void shipFootView(ref Script view) {
+    view.structure("ship");
+    view.enterRoute(1);
+    view.wait(SHIP_SETTLE_SECONDS);
+    view.look(view.needWaypoint(2).yaw, degrees(0));
+    view.mode(MovementMode.noclip);
+    noclip(view, SHIP_FOOT_BACK, Key.back);
+    noclip(view, SHIP_FOOT_RISE, Key.up);
+    view.look(degrees(0), degrees(SHIP_FOOT_PITCH));
+    view.step();
+}
+
+void shipRoomView(ref Script view) {
+    view.structure("ship");
+    size_t stops = view.game.world.graph.structures.blueprint.route.length;
+    SiteFrame edge = view.game.world.graph.structures.blueprint.route.ptr[stops - 1 - SHIP_COUNCIL_EDGE].site;
+    view.game.placeAt(walk.columnPosition(view, edge, SHIP_ROOM_FROM_X, SHIP_ROOM_Y, SHIP_ROOM_FROM_Z), Length(SHIP_ROOM_LIFT));
+    view.wait(SHIP_SETTLE_SECONDS);
+    view.look(climb.waypointTo(view, walk.columnPosition(view, edge, SHIP_ROOM_TOWARD_X, SHIP_ROOM_Y, SHIP_ROOM_TOWARD_Z)).yaw, degrees(SHIP_ROOM_PITCH));
+    view.step();
+}
+
+void trunkStairView(ref Script view) {
+    view.structure("ship");
+    facingNext(view, TRUNK_VIEW_STOP);
+}
+
 enum float CLONE_VIEW_BACK = 0.22f;
 enum double CLONE_VIEW_PITCH = 8;
 
@@ -507,8 +601,8 @@ void lookingHere(double pitch)(ref Script view) {
 void benchPlaced(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:flower"), 3, Lineage([0x1234_5678_9ABC_DEF0, 0x0FED_CBA9_8765_4321, 0x1357_9BDF_2468_ACE0, 0xA5A5_5A5A_F0F0_0F0F]), Sorting.sorted);
-    view.game.inventory.slots[FIRST_PACK_SLOT + 1] = Stack.ofLiving(named("base:fern"), 2, Lineage([0x1111_2222_3333_4444, 0x5555_6666_7777_8888, 0x9999_AAAA_BBBB_CCCC, 0xDDDD_EEEE_FFFF_0000]), Sorting.unsorted);
+    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:flower"), 3, Lineage([0x1234_5678_9ABC_DEF0, 0x0FED_CBA9_8765_4321, 0x1357_9BDF_2468_ACE0, 0xA5A5_5A5A_F0F0_0F0F]), Sorting.sorted, VIEW_BRED);
+    view.game.inventory.slots[FIRST_PACK_SLOT + 1] = Stack.ofLiving(named("base:fern"), 2, Lineage([0x1111_2222_3333_4444, 0x5555_6666_7777_8888, 0x9999_AAAA_BBBB_CCCC, 0xDDDD_EEEE_FFFF_0000]), Sorting.unsorted, VIEW_BRED);
     view.material(7);
     view.look(degrees(0), degrees(30));
     view.placeBlock();
@@ -626,7 +720,7 @@ void labView(ref Script view) {
 
 void pressView(ref Script view) {
     view.game.owned.set(upgradeNamed("pharmacology:assay-kit").id);
-    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:oak-leaves"), 4, Lineage([0x0123_4567_89AB_CDEF, 0x7654_3210_FEDC_BA98, 0x1357_9BDF_2468_ACE0, 0x0F0F_F0F0_5A5A_A5A5]), Sorting.sorted);
+    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:oak-leaves"), 4, Lineage([0x0123_4567_89AB_CDEF, 0x7654_3210_FEDC_BA98, 0x1357_9BDF_2468_ACE0, 0x0F0F_F0F0_5A5A_A5A5]), Sorting.sorted, VIEW_BRED);
     stationPlaced!("pharmacology:press")(view);
     keepCompounds(view);
     view.step();
@@ -1291,6 +1385,190 @@ void inStack(string name, float edges, string floor, float lift, float back, dou
 void downWildWell(float edges, float aside, double pitch)(ref Script view) {
     view.defaultWorld();
     inWell(view, edges, aside, 0, pitch);
+}
+
+enum double LOGBOOK_VIEW_APART = 60;
+enum uint LOGBOOK_VIEW_ROWS = 3;
+
+void logbookView(ref Script view) {
+    openBookBesideGauge(view);
+    view.game.owned.set(pencilUpgrade.id);
+    foreach (row; 0 .. LOGBOOK_VIEW_ROWS) {
+        view.wait(LOGBOOK_VIEW_APART);
+        view.game.apply(actOn(&writeDown, 0), Click.primary);
+    }
+    view.game.apply(actOn(&fillIn, 0), Click.primary);
+    view.game.apply(actOn(&deriveBetween, 0), Click.primary);
+    view.step();
+}
+
+void gaugeView(ref Script view) {
+    openBookBesideGauge(view);
+    BlockSpot spot = view.game.gaugeNear.value;
+    view.game.closeScreen();
+    view.game.machine = spot.chunk;
+    view.game.machineCell = spot.cell;
+    view.game.openMachine(gaugeScreen);
+    view.game.apply(actOn(&openDetail, 0), Click.primary);
+    view.step();
+}
+
+void plaqueView(ref Script view) {
+    view.plane(degrees(0));
+    view.game.snapToCell();
+    view.wait(SETTLE_SECONDS);
+    view.game.inventory.slots[view.game.inventory.selected] = Stack(named("ship:founders-plate"), 1);
+    view.look(degrees(0), degrees(PLAQUE_VIEW_PITCH));
+    view.step();
+    view.check(view.placeBlock(), "could not put the plate down");
+    view.step();
+    view.check(view.interact() && view.game.screen == Screen.machine, "using the plate did not open it");
+    view.step();
+}
+
+enum double PLAQUE_VIEW_PITCH = 45;
+enum float SHIP_BUS_VIEW_X = 4.5f;
+enum float SHIP_BUS_VIEW_ALONG = 9;
+
+void shipBusView(ref Script view) {
+    view.structure("ship");
+    BusRoom room = busRoomOf(view);
+    float stand = room.deck + 1;
+    view.game.placeAt(walk.columnPosition(view, room.near, SHIP_BUS_VIEW_X, stand, SHIP_BUS_VIEW_ALONG), Length(DOOR_STAND_LIFT));
+    view.wait(SETTLE_SECONDS);
+    view.look(climb.waypointTo(view, walk.columnPosition(view, room.near, SHIP_BUS_X, room.deck + SHIP_BUS_RISE, SHIP_BUS_VIEW_ALONG)).yaw, degrees(0));
+    view.step();
+}
+
+enum float SHIP_DOOR_VIEW_BACK = 0.2f;
+
+void shipDoorView(Use use)(ref Script view) {
+    view.structure("ship");
+    Graph* graph = &view.game.world.graph;
+    SiteFrame near = graph.view.moveToLevel(forwarded(shipArm(view, SCENE_TRUNK_AHEAD, 1), SHIP_DOOR_EDGE), 0);
+    float y = shipDeckStand(SHIP_DOOR_DECK);
+    Position inside = walk.columnPosition(view, near, SHIP_COMPARTMENT_X, y, SHIP_DOOR_ALONG);
+    view.game.placeAt(walk.columnPosition(view, near, SHIP_CORRIDOR_X, y, SHIP_DOOR_ALONG), Length(DOOR_STAND_LIFT));
+    view.wait(SETTLE_SECONDS);
+    pushToward(view, inside);
+    final switch (use) {
+        case Use.none:
+            break;
+        case Use.used:
+            view.interact();
+            break;
+    }
+    noclip(view, SHIP_DOOR_VIEW_BACK, Key.back);
+    view.look(climb.waypointTo(view, inside).yaw, degrees(0));
+    view.step();
+}
+
+enum int SHIP_NUMBER_EDGE = 9;
+enum float SHIP_NUMBER_CELL = 1.5f;
+enum float SHIP_NUMBER_FROM = -1.5f;
+enum float SHIP_NUMBER_WALL = -4.5f;
+
+void shipNumber(ref Script view) {
+    view.structure("ship");
+    Graph* graph = &view.game.world.graph;
+    SiteFrame up = graph.view.turnSite(shipGround(view, SCENE_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame near = graph.view.moveToLevel(forwarded(up, SHIP_NUMBER_EDGE), 0);
+    view.mode(MovementMode.noclip);
+    view.game.placeAt(walk.columnPosition(view, near, SHIP_NUMBER_FROM, 0, SHIP_NUMBER_CELL), Length(0));
+    view.wait(SETTLE_SECONDS);
+    view.look(climb.waypointTo(view, walk.columnPosition(view, near, SHIP_NUMBER_WALL, 0, SHIP_NUMBER_CELL)).yaw, degrees(0));
+    view.step();
+}
+
+enum float MOON_VIEW_LIFT = 0.15f;
+enum double MOON_VIEW_SECONDS = 5;
+enum double MOON_VIEW_PITCH = -15;
+enum double MOON_VIEW_AWAY = 2;
+enum uint MOON_VIEW_STRIDES = 128;
+enum uint MOON_VIEW_TRIES = 4;
+
+void moonView(uint kind)(ref Script view) {
+    MoonWalker walker = ontoMoon(view, kind);
+    if (!view.isFailed) {
+        uint tries = 0;
+        while (tries < MOON_VIEW_TRIES && (tries == 0 || !view.isOnGround())) {
+            walkMoon(view, walker, MOON_VIEW_AWAY, MOON_VIEW_STRIDES);
+            float over = view.game.world.graph.view.ensureHorosphereHeight(walker.moon, walker.at);
+            view.game.placeAt(walker.at, Length(MOON_VIEW_LIFT - over));
+            view.wait(MOON_VIEW_SECONDS);
+            tries += 1;
+        }
+        view.check(view.isOnGround(), "none of %u places walked to over the moon gave the body somewhere to stand", MOON_VIEW_TRIES);
+        view.look(degrees(0), degrees(MOON_VIEW_PITCH));
+        view.step();
+        view.game.world.settleFogColor();
+    }
+}
+
+void stackingView(ref Script view) {
+    Maybe!BlockSpot spot = stackConsoleSpot(view);
+    if (!view.isFailed) {
+        view.game.machine = spot.value.chunk;
+        view.game.machineCell = spot.value.cell;
+        chooseReference(view.game, trueReference(plateSeed(spot.value.chunk, spot.value.cell)));
+        foreach (_; 0 .. MOST_FRAMES) {
+            addExposure(view.game, 0);
+        }
+        view.game.openMachine(stackScreen);
+        view.step();
+    }
+}
+
+void machineAt(ref Script view, Maybe!Position found, uint screen) {
+    view.check(found.exists, "found no block to open");
+    if (found.exists) {
+        view.game.rules = Rules.creative;
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(found.value, Length(0));
+        view.wait(SETTLE_SECONDS);
+        Maybe!BlockSpot spot = spotAt(view.game, found.value);
+        view.check(spot.exists, "the block found is in no loaded chunk");
+        if (spot.exists) {
+            view.game.machine = spot.value.chunk;
+            view.game.machineCell = spot.value.cell;
+            view.game.openMachine(screen);
+            view.step();
+        }
+    }
+}
+
+void airBoardView(ref Script view) {
+    MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
+    if (!view.isFailed) {
+        machineAt(view, walk.ensureNearest(view, walker.at, materialNamed("ship:air-board"), BOARD_SEARCH_RINGS), airBoardScreen);
+    }
+}
+
+enum Time CATCHES_VIEW_PLAYED = Time(100000);
+
+void catchesView(ref Script view) {
+    view.structure("ship");
+    view.game.time = CATCHES_VIEW_PLAYED;
+    Position pivot = walk.ensureVertex(view.game.world.graph, shipHome(view, SCENE_TRUNK_AHEAD));
+    machineAt(view, walk.ensureNearest(view, pivot, materialNamed("ship:lock-scale"), BOARD_SEARCH_RINGS), catchScreen);
+}
+
+enum float MAST_VIEW_BACK = -11.5f;
+enum float MAST_VIEW_ASIDE = -11.5f;
+enum float MAST_VIEW_HEIGHT = 20;
+enum float MAST_VIEW_AT = 12;
+enum double MAST_VIEW_PITCH = 10;
+
+void mastView(ref Script view) {
+    view.structure("ship");
+    SiteFrame up = otherTrunkUp(view, SCENE_TRUNK_AHEAD, SHIP_HEAVY);
+    view.game.rules = Rules.creative;
+    view.mode(MovementMode.noclip);
+    view.game.placeAt(walk.columnPosition(view, up, MAST_VIEW_BACK, MAST_VIEW_ASIDE, MAST_VIEW_HEIGHT), Length(0));
+    view.wait(MOON_VIEW_SECONDS);
+    view.look(climb.waypointTo(view, walk.columnPosition(view, up, 0, 0, MAST_VIEW_AT)).yaw, degrees(MAST_VIEW_PITCH));
+    view.step();
+    view.game.world.settleFogColor();
 }
 
 enum float SIGN_DROP = 0.08f;

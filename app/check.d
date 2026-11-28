@@ -8,8 +8,9 @@ import common.worldgen.palette : palette;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : HAND, IdSet, Product, Station, Trigger, insights, recipes, stations;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareCount, wareItem;
-import plugins.game.mining : miningTiers, toolTiers;
-import plugins.game.roles : beaconBlock;
+import plugins.game.mining : miningTiers, toolTiers, unbreakable;
+import plugins.game.records : isGauge, isLogbook, partsInsight;
+import plugins.game.roles : beaconBlock, motionStripItem, spoolEditorBlock;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock;
@@ -98,7 +99,7 @@ struct Reach {
         uint opened = 0;
         foreach (id; 1 .. materialCount()) {
             Material material = Material(cast(ubyte) id);
-            if (sources.has(material) && miningTiers.ptr[id] <= tier && !items.has(id)) {
+            if (sources.has(material) && !unbreakable.has(material) && miningTiers.ptr[id] <= tier && !items.has(id)) {
                 items.set(id);
                 opened += 1;
             }
@@ -109,12 +110,20 @@ struct Reach {
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)))) {
+            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || (index == partsInsight.id && hasGauge()))) {
                 known.set(cast(uint) index);
                 opened += 1;
             }
         }
         return opened;
+    }
+
+    bool hasGauge() const {
+        uint id = 1;
+        while (id < materialCount() && !(sources.has(Material(cast(ubyte) id)) && isGauge(Material(cast(ubyte) id)))) {
+            id += 1;
+        }
+        return id < materialCount();
     }
 
     uint widen() {
@@ -191,7 +200,11 @@ bool isMachine(Item item) {
     while (station < stations().length && itemOf(stations()[station].block) != item) {
         station += 1;
     }
-    return item == itemOf(beaconBlock) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+}
+
+bool isUnbreakable(Item item) {
+    return item.kind == ItemKind.block && unbreakable.has(item.block);
 }
 
 bool isDevice(Item item) {
@@ -227,7 +240,7 @@ uint checkReach(ref Reach reach, FILE* report) {
         }
     }
     foreach (id; 1 .. itemCount()) {
-        if (!reach.items.has(id)) {
+        if (!reach.items.has(id) && !isUnbreakable(Item(cast(ushort) id))) {
             reportName(report, "%.*s is never in hand\n", contentNameOf(Item(cast(ushort) id)));
             problems += 1;
         }
@@ -239,14 +252,14 @@ uint checkUses(FILE* report) {
     uint problems = 0;
     foreach (id; 1 .. materialCount()) {
         Item item = itemOf(Material(cast(ubyte) id));
-        if (!isMachine(item) && usesOf(item) < LEAST_BLOCK_USES) {
+        if (!isMachine(item) && !isUnbreakable(item) && usesOf(item) < LEAST_BLOCK_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }
     }
     foreach (ware; 0 .. wareCount()) {
         Item item = wareItem(ware);
-        if (!isDevice(item) && usesOf(item) < LEAST_WARE_USES) {
+        if (!isDevice(item) && item != motionStripItem && usesOf(item) < LEAST_WARE_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }

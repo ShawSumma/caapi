@@ -5,7 +5,7 @@ import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
-import base.units : Angle, Time;
+import base.units : Angle, Ratio, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD, Camera;
 import client.world : Placement;
@@ -27,6 +27,11 @@ import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf;
 import plugins.game.roles : spoolItem;
+import plugins.game.tags : Placer;
+
+enum uint COPIES_THAT_PLACE_NOTHING = 2;
+enum uint COPIES_THAT_STAY = 3;
+immutable Key[4] WALKING_KEYS = [Key.forward, Key.back, Key.left, Key.right];
 
 struct CloneFrame {
     Time dt;
@@ -35,17 +40,44 @@ struct CloneFrame {
     Flags!Key held;
     Item placed;
     MaybeIndex!uint placedTape;
+    Use use;
+}
+
+enum Use : ubyte {
+    none,
+    used,
 }
 
 struct Tape {
     CharacterState start;
     Camera startCamera;
     CharacterConfig body;
+    Maybe!Ratio weight;
+    uint copies;
     Array!CloneFrame frames;
 
     Tape copy() const {
-        Tape made = Tape(start, startCamera, body);
+        Tape made = Tape(start, startCamera, body, weight, copies);
         made.frames.appendAll(frames.slice());
+        return made;
+    }
+
+    Tape worn(CharacterConfig plain) const {
+        Tape made = copy();
+        made.copies += 1;
+        made.weight = Maybe!Ratio.init;
+        made.body = plain;
+        foreach (ref frame; made.frames.slice()) {
+            if (made.copies >= COPIES_THAT_PLACE_NOTHING) {
+                frame.placed = Item.init;
+                frame.placedTape = MaybeIndex!uint.init;
+            }
+            if (made.copies >= COPIES_THAT_STAY) {
+                foreach (key; WALKING_KEYS) {
+                    frame.held.clear(key);
+                }
+            }
+        }
         return made;
     }
 
@@ -124,10 +156,11 @@ MaybeIndex!uint cloneIndexOf(ref const Game game, uint id) {
 void toggleRecording(ref Game game) {
     final switch (game.taping) {
         case Taping.idle:
+            Ratio weight = Ratio(game.world.graph.ensureGravityAt(game.characterState.position).strength);
             game.snapToCell();
             CharacterConfig body = game.character.effectiveFor(game.perception);
             body.solid = game.bodySolid();
-            game.recording = Tape(game.characterState, game.camera, body);
+            game.recording = Tape(game.characterState, game.camera, body, Maybe!Ratio.of(weight));
             game.taping = Taping.recording;
             game.post(NoteKind.recording);
             break;
@@ -156,11 +189,27 @@ void recordFrame(ref Game game, Angle yaw, Angle pitch, Flags!Key held, Time dt)
         case Taping.idle:
             break;
         case Taping.recording:
-            game.recording.frames.append(CloneFrame(dt, yaw, pitch, held, game.pendingPlaced, game.pendingTape));
+            game.recording.frames.append(CloneFrame(dt, yaw, pitch, held, game.pendingPlaced, game.pendingTape, game.pendingUse));
             break;
     }
     game.pendingPlaced = Item.init;
     game.pendingTape = MaybeIndex!uint.init;
+    game.pendingUse = Use.none;
+}
+
+bool copySpool(ref Game game) {
+    Stack held = game.inventory.slots[game.inventory.selected];
+    if (held.tape.exists && game.inventory.spendKind(Stack(spoolItem, 1))) {
+        CharacterConfig plain = game.character;
+        plain.solid = game.bodySolid();
+        Tape made = game.tapes.ptr[held.tape.value].worn(plain);
+        game.tapes.append(made);
+        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        game.post(NoteKind.spooled);
+        return true;
+    } else {
+        return false;
+    }
 }
 
 Stack writtenSpool(uint tape) {
@@ -202,13 +251,14 @@ void stepClone(ref Game game, ref Clone clone) {
     CloneFrame at = clone.tape.frames.ptr[clone.frame];
     clone.camera.turn(-at.yaw, -at.pitch);
     float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
+    float moveY = axisValue(at.held, Key.up) - axisValue(at.held, Key.down);
     float moveZ = axisValue(at.held, Key.back) - axisValue(at.held, Key.forward);
     Jump jump = Jump.none;
     if (at.held.has(Key.up) && !clone.lastHeld.has(Key.up)) {
         jump = Jump.pressed;
     }
     CharacterState trial = clone.state;
-    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump), at.dt);
+    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY), at.dt);
     if (!stepped.isStalled) {
         clone.state = trial;
     }
@@ -223,6 +273,9 @@ void stepClone(ref Game game, ref Clone clone) {
     }
     if (hit.exists && at.placed.kind != ItemKind.nothing) {
         placeAs(game, clone, hit.value, at);
+    }
+    if (hit.exists && at.use == Use.used) {
+        useAs(game, hit.value);
     }
 }
 
@@ -242,6 +295,14 @@ void mineAs(ref Game game, ref Clone clone, GraphCastHit hit, Time dt) {
     }
 }
 
+void useAs(ref Game game, GraphCastHit hit) {
+    uint cell = cast(uint) cellIndex(game.world.graph.layout.dimension, hit.voxelCoords.x, hit.voxelCoords.y, hit.voxelCoords.z);
+    Maybe!Material target = game.materialAt(hit.chunk, cell);
+    if (target.exists) {
+        game.turn(hit.chunk, hit.voxelCoords, target.value);
+    }
+}
+
 bool isCarriedFor(ref const Stack stack, ref const CloneFrame frame) {
     return !stack.isEmpty && stack.item == frame.placed && stack.tape == frame.placedTape;
 }
@@ -256,7 +317,7 @@ void placeAs(ref Game game, ref Clone clone, GraphCastHit hit, CloneFrame at) {
     if (slot < clone.inventory.slots.length && spot.exists && game.world.isEmptyAt(spot.value) && game.world.setVoxel(spot.value.chunk, spot.value.coords, held)) {
         Stack kind = clone.inventory.slots[slot].front();
         clone.inventory.slots[slot].takeLike(kind, 1);
-        game.settlePlaced(kind, held, spot.value);
+        game.settlePlaced(kind, held, spot.value, Placer(clone.id, clone.name));
     }
 }
 

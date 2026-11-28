@@ -12,6 +12,9 @@ import plugins.api.content : ContentRef, Holder;
 enum string MATERIAL_KIND = "material";
 enum string FAMILY_KIND = "hidden-family";
 enum uint MOST_FAMILIES = 8;
+enum uint MOST_LETTERS = 4;
+enum char FIRST_LETTER = ' ';
+enum char LAST_LETTER = '~';
 
 enum string MATERIAL_SOURCE = "common/material.d";
 enum string MATERIAL_DECLARATIONS = `
@@ -26,6 +29,11 @@ kind material {
     see-through: integer 0..1 = 0
     glows: integer 0..1 = 0
     fluid: integer 0..1 = 0
+    passable: integer 0..1 = 0
+    lettering: text = ""
+    ink-red: integer 0..255 = 0
+    ink-green: integer 0..255 = 0
+    ink-blue: integer 0..255 = 0
     hidden-in: optional -> hidden-family
 }
 
@@ -75,6 +83,10 @@ __gshared MaterialSet glowing;
 __gshared MaterialSet hidden;
 __gshared MaterialSet plainSolid;
 __gshared MaterialSet fluids;
+__gshared MaterialSet passable;
+__gshared MaterialSet lettered;
+__gshared Array!(const(char)[]) letterings;
+__gshared Array!ByteColor inks;
 
 bool has(MaterialSet set, Material material) {
     return (set.words[material.id / BITS_PER_WORD] & (1u << (material.id % BITS_PER_WORD))) != 0;
@@ -175,6 +187,33 @@ void addMaterial(ref ContentGraph graph, uint node) {
     seeThrough = seeThrough.withTrait(graph, at, material, "see-through");
     glowing = glowing.withTrait(graph, at, material, "glows");
     fluids = fluids.withTrait(graph, at, material, "fluid");
+    passable = passable.withTrait(graph, at, material, "passable");
+    addLettering(graph, node, material);
+}
+
+bool isLettering(const(char)[] text) {
+    size_t index = 0;
+    while (index < text.length && text[index] >= FIRST_LETTER && text[index] <= LAST_LETTER) {
+        index += 1;
+    }
+    return index == text.length && text.length <= MOST_LETTERS;
+}
+
+void addLettering(ref ContentGraph graph, uint node, Material material) {
+    ContentRef at = ContentRef(node, Holder.node);
+    const(char)[] text = graph.textAt(at, "lettering");
+    inks.append(ByteColor(channelOf(graph, at, "ink-red"), channelOf(graph, at, "ink-green"), channelOf(graph, at, "ink-blue")));
+    if (isLettering(text)) {
+        letterings.append(text);
+        if (text.length > 0) {
+            lettered = lettered.including(material);
+        }
+    } else {
+        char[PROBLEM_CAPACITY] buffer;
+        const(char)[] name = graph.nameOf(node);
+        letterings.append(null);
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the lettering of '%.*s' is longer than %u characters or is not printable ASCII", cast(int) name.length, name.ptr, MOST_LETTERS));
+    }
 }
 
 MaybeIndex!uint familyNamed(const(char)[] name) {

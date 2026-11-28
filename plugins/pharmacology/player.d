@@ -17,11 +17,13 @@ import common.material : nameHashOf;
 import common.node : ChunkId, cellIndex;
 import common.perception : Perception;
 import common.raycast.graph : GraphCastHit;
-import common.worldgen.horospheres : Fill, ROOT;
-import common.worldgen.lineage : Lineage;
+import common.position : Position;
+import common.worldgen.horospheres : Fill, ROOT, ensureGravityAt;
+import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
 import geometry.cube : Cell;
+import geometry.lorentz : Motion;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Sorting, Stack, isSameKind;
@@ -53,6 +55,7 @@ enum Ratio SEALED_GAIN = Ratio(3);
 enum float SEALED_DEPTH_EDGES = 1.9f;
 enum Time GROWN_SECONDS = Time(60);
 enum float MOST_EXTRA_YIELD = 2;
+enum int MOST_TENTHS_APART = 1;
 enum Time EAT_TIME = Time(1.5f);
 enum float BASE_BREEDING_MUTATION = 0.05f;
 enum float ASH_BREEDING_MUTATION = 0.3f;
@@ -98,6 +101,7 @@ enum Told : uint {
     bodyFull,
     cannotPay,
     unripeHarvest,
+    unfitHarvest,
 }
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
@@ -146,6 +150,7 @@ struct LivingGenes {
     Time left;
     Material species;
     Ripeness growth;
+    Heft bred;
 }
 
 struct Eating {
@@ -398,13 +403,13 @@ uint sortStack(ref Game game, uint slot) {
     uint stranded = 0;
     foreach (ref run; mixed.strains[0 .. mixed.strainCount]) {
         if (!isKnownStrain(game, mixed.item, run.genes)) {
-            Stack unknown = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.unsorted);
+            Stack unknown = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.unsorted, mixed.bred);
             unknown.pourInto(game.inventory.slots[slot]);
         }
     }
     foreach (ref run; mixed.strains[0 .. mixed.strainCount]) {
         if (isKnownStrain(game, mixed.item, run.genes)) {
-            Stack known = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.sorted);
+            Stack known = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.sorted, mixed.bred);
             game.inventory.joinWithin(0, SLOT_COUNT, known);
             if (game.inventory.slots[slot].isEmpty) {
                 known.pourInto(game.inventory.slots[slot]);
@@ -673,7 +678,7 @@ void clearBody(ref Game game) {
 bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) {
     Maybe!LivingGenes genes = livingGenesAt(game, chunk, cell, broken);
     if (genes.exists) {
-        harvest(game, into, genes.value, game.world.graph.slotOf(chunk.node).value);
+        harvest(game, into, genes.value, chunk, cell);
     }
     if (broken == collectorBlock || isLiving(broken)) {
         game.world.graph.edits.dropRecord(chunk, cell);
@@ -681,10 +686,21 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
     return genes.exists;
 }
 
-void harvest(ref Game game, ref Inventory into, LivingGenes genes, uint slot) {
+Heft heftAt(ref Game game, ChunkId chunk, uint cell) {
+    Position at = Position(chunk.node, Motion!float.shiftTo(game.blockCenter(chunk, cell)));
+    return Heft.of(game.world.graph.ensureGravityAt(at).strength);
+}
+
+bool isFittedTo(Heft bred, Heft here) {
+    int apart = cast(int) bred.tenths - here.tenths;
+    return apart >= -MOST_TENTHS_APART && apart <= MOST_TENTHS_APART;
+}
+
+void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk, uint cell) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
     const(char)[] name = materialName(genes.species, storage[]);
+    uint slot = game.world.graph.slotOf(chunk.node).value;
     uint count = 1;
     final switch (genes.growth) {
         case Ripeness.wild:
@@ -693,11 +709,15 @@ void harvest(ref Game game, ref Inventory into, LivingGenes genes, uint slot) {
             game.write(Told.unripeHarvest, printed(buffer[], "the %.*s was not ripe: only the plant back", cast(int) name.length, name.ptr));
             break;
         case Ripeness.ripe:
-            count += cast(uint) roundf(MOST_EXTRA_YIELD * expressionIn(genes.species, game.world.graph.stateAt(slot).climate.climate()));
-            game.write(Told.harvested, printed(buffer[], "the ripe %.*s gave %.0f", cast(int) name.length, name.ptr, cast(double) count));
+            if (isFittedTo(genes.bred, heftAt(game, chunk, cell))) {
+                count += cast(uint) roundf(MOST_EXTRA_YIELD * expressionIn(genes.species, game.world.graph.stateAt(slot).climate.climate()));
+                game.write(Told.harvested, printed(buffer[], "the ripe %.*s gave %.0f", cast(int) name.length, name.ptr, cast(double) count));
+            } else {
+                game.write(Told.unfitHarvest, printed(buffer[], "the %.*s was bred for %.1f g and set nothing here: only the plant back", cast(int) name.length, name.ptr, cast(double)(genes.bred.tenths / TENTHS)));
+            }
             break;
     }
-    game.storeInto(into, Stack.ofLiving(itemOf(genes.species), count, genes.genes, Sorting.unsorted));
+    game.storeInto(into, Stack.ofLiving(itemOf(genes.species), count, genes.genes, Sorting.unsorted, genes.bred));
 }
 
 Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
@@ -712,11 +732,11 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
             growth = Ripeness.ripe;
             left = Time(0);
         }
-        return Maybe!LivingGenes.of(LivingGenes(record.lineage, left, species, growth));
+        return Maybe!LivingGenes.of(LivingGenes(record.lineage, left, species, growth, record.bred));
     } else if (record !is null && record.tag == PLACED_LIVING_RECORD) {
-        return Maybe!LivingGenes.of(LivingGenes(record.lineage, Time(0), species, Ripeness.wild));
+        return Maybe!LivingGenes.of(LivingGenes(record.lineage, Time(0), species, Ripeness.wild, record.bred));
     } else {
-        return Maybe!LivingGenes.of(LivingGenes(wildGenesAt(game, chunk, cell, species), Time(0), species, Ripeness.wild));
+        return Maybe!LivingGenes.of(LivingGenes(wildGenesAt(game, chunk, cell, species), Time(0), species, Ripeness.wild, heftAt(game, chunk, cell)));
     }
 }
 
@@ -882,7 +902,7 @@ bool crossChosen(ref Game game) {
         Stack second = game.inventory.slots[own.chosen[1].value];
         ulong salt = BREEDING_SALT ^ (cast(ulong)(game.time.value * MILLISECONDS_PER_SECOND) << 8) ^ first.count;
         game.inventory.spendFrom(own.chosen[0].value);
-        game.store(Stack.ofLiving(first.item, 1, crossed(first.genes.value, second.genes.value, salt, odds.value), Sorting.unsorted));
+        game.store(Stack.ofLiving(first.item, 1, crossed(first.genes.value, second.genes.value, salt, odds.value), Sorting.unsorted, heftAt(game, game.machine, game.machineCell)));
         const(char)[] name = materialName(first.item.block, storage[]);
         if (spent) {
             const(char)[] mutagen = itemName(mutagenItem, itemStorage[]);
@@ -1047,17 +1067,19 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     Material block = stack.item.block;
     const(char)[] name = materialName(block, storage[]);
     Lineage genes = wildGenesAt(game, chunk, cell, block);
+    Heft bred = heftAt(game, chunk, cell);
     if (stack.genes.exists) {
         genes = stack.genes.value;
+        bred = stack.bred;
     }
     if (isPlant(block) && stack.genes.exists) {
-        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD));
+        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
         game.write(Told.planted, printed(buffer[], "planted a %.*s, ripe in %.0fs", cast(int) name.length, name.ptr, cast(double) GROWN_SECONDS.value));
     } else if (isPlant(block)) {
-        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD));
+        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
         game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own; it took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, cast(double) GROWN_SECONDS.value));
     } else {
-        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD));
+        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
     }
 }
 

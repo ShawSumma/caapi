@@ -1,12 +1,23 @@
 module common.worldgen.lineage;
 
+import core.stdc.math : roundf;
+import base.numbers : clamped;
 import base.splitmix : SplitMix;
 
+enum float TENTHS = 10;
 enum uint LINEAGE_SEEDS = 4;
 enum ulong ROOT_SALT = 0x77_11D5_EED5;
 enum ulong MUTATION_SALT = 0x0B5E_55ED_CA75;
 enum ulong PARENT_SALT = 0x9A2E_7A15;
 enum float NODE_MUTATION_ODDS = 0.04f;
+
+struct Heft {
+    ubyte tenths;
+
+    static Heft of(float weight) {
+        return Heft(cast(ubyte) clamped(roundf(weight * TENTHS), 0.0f, cast(float) ubyte.max));
+    }
+}
 
 struct Lineage {
     ulong[LINEAGE_SEEDS] seeds;

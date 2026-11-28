@@ -1,0 +1,252 @@
+module plugins.game.stacking;
+
+import core.stdc.math : cosf, roundf, sinf;
+import base.hashmap : FIBONACCI_MULTIPLIER;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : PI, clamped, lowerOf;
+import base.splitmix : SplitMix;
+import base.stdio : printed;
+import base.units : Time;
+import common.content.graph : ContentGraph;
+import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.node : ChunkId;
+import plugins.api.api : Material;
+import plugins.api.content : ContentRef, Holder;
+import plugins.game.game : Game, UiAction, UiKind;
+import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
+import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.screens : actOn, buttonRow, titled;
+
+enum uint FIELD_SIDE = 16;
+enum uint FIELD_CELLS = FIELD_SIDE * FIELD_SIDE;
+enum uint ARMS = 6;
+enum uint ARM_REACH = 5;
+enum float SIGNAL = 1;
+enum float NOISE = 4;
+enum uint MOST_FRAMES = 81;
+enum uint MOST_STACKS = 1 << 10;
+enum float DARKEST_SHOWN = -0.4f;
+enum float BRIGHTEST_SHOWN = 1.2f;
+enum ulong STACK_SALT = 0x53_5441_434B;
+enum ulong DRIFT_OF_FRAME_SALT = 0x4452_4946;
+enum ulong NOISE_SALT = 0x4E_4F49_5345;
+enum ulong ASTRAY_SALT = 0x41_5354_5241_59;
+enum uint STACK_CORNER_SHIFT = 32;
+enum uint SECONDS_PER_STACK_MINUTE = 60;
+enum string STACKS_SECTION = "game:stacks";
+
+enum Reference : ubyte {
+    notch,
+    guideStar,
+    plateEdge,
+}
+
+enum uint REFERENCES = Reference.max + 1;
+immutable string[REFERENCES] REFERENCE_NAMES = [Reference.notch: "the notch", Reference.guideStar: "the guide star", Reference.plateEdge: "the plate edge"];
+
+struct Field {
+    float[FIELD_CELLS] values = 0;
+}
+
+struct Shift {
+    uint x;
+    uint y;
+}
+
+struct KeptStack {
+    ChunkId chunk;
+    uint cell;
+    uint frames;
+    Reference reference;
+    Time first;
+    Time last;
+}
+
+__gshared MaterialSet stackConsoles;
+__gshared uint stackScreen;
+
+bool isStackConsole(Material material) {
+    return stackConsoles.has(material);
+}
+
+void buildStacking(ref ContentGraph graph) {
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "stack-console") != 0) {
+            stackConsoles = stackConsoles.including(graph.materialOfNode(node));
+        }
+    }
+}
+
+ulong plateSeed(ChunkId chunk, uint cell) {
+    ulong place = (cast(ulong) chunk.corner << STACK_CORNER_SHIFT) | cell;
+    return chunk.node.spice() ^ STACK_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER);
+}
+
+Reference trueReference(ulong seed) {
+    return cast(Reference)(SplitMix(seed).next() % REFERENCES);
+}
+
+Field subjectOf(ulong seed) {
+    Field subject;
+    float turned = SplitMix(seed).roll() * 2 * PI / ARMS;
+    float center = FIELD_SIDE / 2;
+    foreach (arm; 0 .. ARMS) {
+        foreach (reach; 0 .. ARM_REACH + 1) {
+            float angle = turned + arm * 2 * PI / ARMS;
+            uint x = cast(uint) roundf(center + reach * cosf(angle));
+            uint y = cast(uint) roundf(center + reach * sinf(angle));
+            subject.values[y * FIELD_SIDE + x] = SIGNAL;
+        }
+    }
+    return subject;
+}
+
+Shift shiftFrom(ulong seed) {
+    SplitMix rng = SplitMix(seed);
+    uint x = cast(uint)(rng.next() % FIELD_SIDE);
+    uint y = cast(uint)(rng.next() % FIELD_SIDE);
+    return Shift(x, y);
+}
+
+Shift driftOfFrame(ulong seed, uint frame) {
+    return shiftFrom(seed ^ DRIFT_OF_FRAME_SALT ^ ((frame + 1) * FIBONACCI_MULTIPLIER));
+}
+
+Shift measuredShift(ulong seed, uint frame, Reference reference) {
+    if (reference == trueReference(seed)) {
+        return driftOfFrame(seed, frame);
+    } else {
+        return shiftFrom(seed ^ ASTRAY_SALT ^ reference ^ ((frame + 1) * FIBONACCI_MULTIPLIER));
+    }
+}
+
+Field frameOfPlate(ulong seed, uint frame) {
+    Field subject = subjectOf(seed);
+    Shift drift = driftOfFrame(seed, frame);
+    SplitMix noise = SplitMix(seed ^ NOISE_SALT ^ ((frame + 1) * FIBONACCI_MULTIPLIER));
+    Field made;
+    foreach (y; 0 .. FIELD_SIDE) {
+        foreach (x; 0 .. FIELD_SIDE) {
+            uint fromX = (x + FIELD_SIDE - drift.x) % FIELD_SIDE;
+            uint fromY = (y + FIELD_SIDE - drift.y) % FIELD_SIDE;
+            made.values[y * FIELD_SIDE + x] = subject.values[fromY * FIELD_SIDE + fromX] + NOISE * (2 * noise.roll() - 1);
+        }
+    }
+    return made;
+}
+
+Field stackedPlate(ulong seed, uint frames, Reference reference) {
+    Field sum;
+    foreach (frame; 0 .. frames) {
+        Field exposed = frameOfPlate(seed, frame);
+        Shift measured = measuredShift(seed, frame, reference);
+        foreach (y; 0 .. FIELD_SIDE) {
+            foreach (x; 0 .. FIELD_SIDE) {
+                sum.values[y * FIELD_SIDE + x] += exposed.values[(y + measured.y) % FIELD_SIDE * FIELD_SIDE + (x + measured.x) % FIELD_SIDE] / frames;
+            }
+        }
+    }
+    return sum;
+}
+
+MaybeIndex!uint stackAt(ref const Game game, ChunkId chunk, uint cell) {
+    uint index = 0;
+    while (index < game.stacks.length && !(game.stacks.ptr[index].chunk == chunk && game.stacks.ptr[index].cell == cell)) {
+        index += 1;
+    }
+    if (index < game.stacks.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+void chooseReference(ref Game game, uint chosen) {
+    MaybeIndex!uint found = stackAt(game, game.machine, game.machineCell);
+    KeptStack fresh = KeptStack(game.machine, game.machineCell, 0, cast(Reference) chosen);
+    if (!found.exists && game.stacks.length < MOST_STACKS) {
+        game.stacks.append(fresh);
+    } else if (found.exists && game.stacks.ptr[found.value].reference != fresh.reference) {
+        game.stacks.ptr[found.value] = fresh;
+    }
+}
+
+void addExposure(ref Game game, uint index) {
+    MaybeIndex!uint found = stackAt(game, game.machine, game.machineCell);
+    if (found.exists && game.stacks.ptr[found.value].frames < MOST_FRAMES) {
+        KeptStack* kept = &game.stacks.ptr[found.value];
+        if (kept.frames == 0) {
+            kept.first = game.time;
+        }
+        kept.last = game.time;
+        kept.frames += 1;
+    }
+}
+
+uint shadeOf(float value) {
+    uint level = cast(uint)(255 * clamped((value - DARKEST_SHOWN) / (BRIGHTEST_SHOWN - DARKEST_SHOWN), 0.0f, 1.0f));
+    return rgba(level, level, level, 255);
+}
+
+void drawField(ref Hud hud, ref const Field field, Box area) {
+    float side = lowerOf(area.w, area.h) / FIELD_SIDE;
+    foreach (y; 0 .. FIELD_SIDE) {
+        foreach (x; 0 .. FIELD_SIDE) {
+            hud.rect(area.x + x * side, area.y + y * side, side, side, shadeOf(field.values[y * FIELD_SIDE + x]));
+        }
+    }
+}
+
+void buildStack(ref Hud hud, ref const Game game, Box area) {
+    UiAction closing = {kind: UiKind.close};
+    Box content = titled(hud, area, "stacking console", "close", closing);
+    float controls = (content.w - hud.padding()) / 2;
+    Box left = Box(content.x, content.y, controls, content.h);
+    Box right = Box(content.x + controls + hud.padding(), content.y, controls, content.h);
+    Panel panel = hud.scrollPanel(left, Column.first);
+    MaybeIndex!uint found = stackAt(game, game.machine, game.machineCell);
+    char[LINE_CAPACITY] buffer;
+    foreach (reference; 0 .. REFERENCES) {
+        string name = REFERENCE_NAMES[reference];
+        buttonRow(hud, panel, printed(buffer[], "align on %.*s", cast(int) name.length, name.ptr), Maybe!UiAction.of(actOn(&chooseReference, reference)));
+    }
+    if (!found.exists) {
+        hud.row(panel, "pick what to align the exposures on", DIM);
+    } else {
+        KeptStack kept = game.stacks.ptr[found.value];
+        string name = REFERENCE_NAMES[kept.reference];
+        buttonRow(hud, panel, "add an exposure", Maybe!UiAction.of(actOn(&addExposure, 0)));
+        hud.row(panel, printed(buffer[], "%u exposures on %.*s", kept.frames, cast(int) name.length, name.ptr), WHITE);
+        if (kept.frames > 0) {
+            uint first = cast(uint) kept.first.value;
+            uint last = cast(uint) kept.last.value;
+            hud.row(panel, printed(buffer[], "from %u:%02u to %u:%02u", first / SECONDS_PER_STACK_MINUTE, first % SECONDS_PER_STACK_MINUTE, last / SECONDS_PER_STACK_MINUTE, last % SECONDS_PER_STACK_MINUTE), DIM);
+            Field shown = stackedPlate(plateSeed(game.machine, game.machineCell), kept.frames, kept.reference);
+            drawField(hud, shown, right);
+        }
+    }
+    hud.closeScroll(panel, left, Column.first);
+}
+
+void writeStacks(ref const Game game, ref Writer writer) {
+    uint count = cast(uint) game.stacks.length;
+    writer.put(count);
+    writer.putAll(game.stacks.slice());
+}
+
+void readStacks(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+    Reader reader = Reader(bytes);
+    uint count;
+    bool whole = reader.take(count) && count <= MOST_STACKS;
+    uint taken = 0;
+    while (whole && taken < count) {
+        KeptStack kept;
+        whole = reader.take(kept);
+        if (whole) {
+            game.stacks.append(kept);
+        }
+        taken += 1;
+    }
+}
+
+immutable Section STACKS = Section(STACKS_SECTION, &writeStacks, &readStacks);

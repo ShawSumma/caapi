@@ -10,19 +10,19 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
-import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, Refusing, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
+import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
-import common.view : GraphView;
-import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, Paint, PaintOwner, PaintResult, Rhythm, RouteStop, SiteLine, TileEdge, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
-import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
+import common.view : Foresight, GraphView;
+import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, SiteLine, TileEdge, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
+import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
 import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, seedTouch, sideAxis, siteOf, sitePlacement, turnSite, walkTouch;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, cornerToNode;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Api, Box, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Site, SitePart, Span, Spot, Structure, Tile, Turn;
+import plugins.api.api : Api, Box, Down, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Site, SitePart, Span, Spot, Structure, Tile, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum double INITIAL_MS_PER_TASK = PAINT_MILLISECONDS / 256;
@@ -53,6 +53,7 @@ enum TilePass : ubyte {
 enum TaskEnd : ubyte {
     painted,
     failed,
+    blocked,
 }
 
 enum StopKind : ubyte {
@@ -694,6 +695,14 @@ struct TileHost {
 
     mixin Refusing;
 
+    const(char)* rollRefusal() const {
+        if (rules > 0) {
+            return RULE_CANNOT_ROLL.ptr;
+        } else {
+            return null;
+        }
+    }
+
     void fail(const(char)* message) {
         taskEnd = TaskEnd.failed;
         if (failure[0] == 0) {
@@ -729,6 +738,7 @@ struct TileHost {
         reliefs.known.clear();
         bottoms.known.clear();
         random = SplitMix(task.key.node.spice() ^ task.key.feature);
+        bool failedBefore = failure[0] != 0;
         horosphere = task.horosphere;
         segment = task.segment;
         span = task.span;
@@ -765,6 +775,10 @@ struct TileHost {
         }
         if (view.isBlocked) {
             view.forget();
+            taskEnd = TaskEnd.blocked;
+            if (!failedBefore) {
+                failure[0] = 0;
+            }
         }
         painter.finish(taskEnd);
     }
@@ -1051,7 +1065,18 @@ Api tileApi(TileHost* host) {
     api.foot = &tileFoot;
     api.tileVertices = &tileTileVertices;
     api.probeBottom = &apiBottom!tileHost;
+    api.zone = &tileZone;
+    api.grow = &tilePlace;
+    api.dropGround = &tileDropGround;
     return api;
+}
+
+void tileDropGround(const(Api)* api, Site site, KindId kind, uint edges) {
+    tileHost(api).refuse(ONLY_WORLD_OPENS);
+}
+
+void tileZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
+    tileHost(api).refuse("only a structure declares zones, not a tile");
 }
 
 void tileTileVertices(const(Api)* api, Tile tile, const(void)* data, size_t size) {
@@ -1243,6 +1268,8 @@ struct TileWork {
     double tasksPerCandidate = INITIAL_TASKS_PER_CANDIDATE;
     uint preparedTiles;
     uint fallbackTiles;
+    uint repaintedTiles;
+    uint replannedCandidates;
     char[MESSAGE_CAPACITY] failure = 0;
 
     bool hasFailed() const {
@@ -1334,6 +1361,7 @@ struct TileWork {
             const(TileHost)* host = hosts.ptr[outputOf.ptr[index].host];
             PlanResult result = host.plan.results.ptr[outputOf.ptr[index].output];
             if (result.end == PlanEnd.blocked) {
+                replannedCandidates += 1;
                 blocked.append(planning.ptr[index]);
             } else if (result.end == PlanEnd.buried) {
                 target.nodeAt(planning.ptr[index]).content = NodeContent.deep;
@@ -1368,7 +1396,7 @@ struct TileWork {
         foreach (host; hosts.slice()) {
             host.plan.clear();
         }
-        target.threadViews.begin(target, executor.workers);
+        target.threadViews.begin(target, executor.workers, Foresight.provisional);
         planContext = TileJob(&target, hosts.ptr, null, null, planning.ptr);
         planJob = ParallelJob(&planCandidateTask, &planContext, Deadline.init, planning.length);
     }
@@ -1379,6 +1407,13 @@ struct TileWork {
         foreach (hostIndex, host; hosts.slice()) {
             foreach (record; host.plan.usedRecords.slice()) {
                 target.structures.blueprint.useTile(record);
+            }
+            GraphView* seen = &target.threadViews[cast(uint) hostIndex];
+            foreach (ref tile; host.plan.tiles.slice()) {
+                tile.horosphere = madeReal(target, *seen, tile.horosphere);
+            }
+            foreach (ref measured; host.plan.measures.slice()) {
+                measured.horosphere = madeReal(target, *seen, measured.horosphere);
             }
             foreach (measured; host.plan.measures.slice()) {
                 if (!target.horospheres.horosphere(measured.horosphere).isMeasured) {
@@ -1457,7 +1492,7 @@ struct TileWork {
             foreach (host; hosts.slice()) {
                 host.painter.clear();
             }
-            target.threadViews.begin(target, executor.workers);
+            target.threadViews.begin(target, executor.workers, Foresight.provisional);
             TileJob context = TileJob(&target, hosts.ptr, tasks.ptr, paths.ptr, null);
             ParallelJob job = ParallelJob(&runTileTask, &context, Deadline.init, tasks.length);
             executor.run(&job);
@@ -1478,10 +1513,19 @@ struct TileWork {
             while (index < tasks.length && !hasFailed) {
                 TileHost* host = hosts.ptr[outputOf.ptr[index].host];
                 TileOutput output = host.painter.outputs.ptr[outputOf.ptr[index].output];
-                if (output.end == TaskEnd.failed) {
-                    takeFailure(host);
-                } else {
-                    apply(target, tasks.ptr[index], host.painter, output);
+                if (output.end == TaskEnd.blocked) {
+                    output = runHere(target, host, cast(uint) index);
+                }
+
+                final switch (output.end) {
+                    case TaskEnd.failed:
+                        takeFailure(host);
+                        break;
+                    case TaskEnd.painted:
+                        apply(target, tasks.ptr[index], host.painter, output);
+                        break;
+                    case TaskEnd.blocked:
+                        assert(false);
                 }
                 index += 1;
             }
@@ -1490,6 +1534,13 @@ struct TileWork {
             }
         }
         clearTasks();
+    }
+
+    TileOutput runHere(ref Graph target, TileHost* host, uint index) {
+        const(TileTask)* task = &tasks.ptr[index];
+        repaintedTiles += 1;
+        host.run(target, &target.view(), *task, paths.ptr[task.pathStart .. task.pathStart + task.pathLength], index);
+        return host.painter.outputs.ptr[host.painter.outputs.length - 1];
     }
 
     void keep(ref Graph target, ref const TileTask task, uint record, ref const TilePainter painter, TileOutput output) {
@@ -1525,7 +1576,7 @@ struct TileWork {
             Brush brush = made.brush;
             brush.order = index;
             brush.paint.material = blueprint.ensurePaint(made.material);
-            blueprint.addBrush(PaintOwner.ofTile(record), lines[made.line - output.lineStart], brush);
+            blueprint.addBrush(PaintOwner.ofTile(record), PLACER, lines[made.line - output.lineStart], brush);
         }
         foreach (touched; painter.touches.ptr[output.touchStart .. output.touchStart + output.touchCount]) {
             uint line = lines[touched.line - output.lineStart];
