@@ -33,7 +33,7 @@ import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_C
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.breeding : crossed, expressionIn, isLiving, isPlant, productOf;
-import plugins.pharmacology.drives : felt, feltThrough;
+import plugins.pharmacology.drives : ailing, felt, feltThrough;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
 import plugins.pharmacology.kinetics : Body, Route;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
@@ -46,7 +46,7 @@ import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesized;
 import plugins.pharmacology.wild : FIRST_ENZYME_GENE, cellGenes, enzymeFromSeed, speciesGenes;
 
-enum uint MOST_SCANNED_RECEPTORS = 21;
+enum uint MOST_SCANNED_RECEPTORS = 45;
 enum Ratio PLANT_DOSE = Ratio(1);
 enum uint CELL_HASH_SHIFT = 40;
 enum Time MOST_COLLECTED_SECONDS = Time(120);
@@ -130,6 +130,7 @@ struct Compound {
     float raw = 0;
     float doses = 0;
     uint receptors;
+    Ratio danger;
 }
 
 uint slotFor(ref Array!Compound compounds, Molecule molecule) {
@@ -174,6 +175,8 @@ struct LivingReading {
     uint receptors;
     Material species;
     Ripeness growth;
+    Lineage genes;
+    Ratio danger;
 }
 
 struct Pharma {
@@ -338,7 +341,7 @@ void toggleCatalogConjugation(ref Game game, uint index) {
 Perception feel(ref const Game game, Perception base) {
     const(Organism)* body = &pharma(game).organism;
     Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
-    return feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice());
+    return ailing(feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice()), body.harm);
 }
 
 void gained(ref Game game, ref const Stack stack) {
@@ -601,7 +604,9 @@ void keepCompound(ref Game game, Molecule molecule, float raw, float doses) {
 void assay(ref Game game, ref Compound compound) {
     Organism* body = &game.organism;
     compound.receptors = 0;
+    compound.danger = Ratio(0);
     if (hasAssay(game)) {
+        compound.danger = body.dangerOf(compound.molecule, DOSE_SIZE);
         compound.receptors = cast(uint) lowerOf(body.receptors.length, cast(size_t) MOST_SCANNED_RECEPTORS);
         foreach (index; 0 .. compound.receptors) {
             Binding binding = body.cache.bindingOf(body.receptors.ptr[index].pocket, compound.molecule);
@@ -762,7 +767,9 @@ Maybe!LivingReading livingReadingAt(ref Game game, ChunkId chunk, uint cell, Mat
         reading.fit = Ratio(expressionIn(genes.value.species, game.world.graph.stateAt(slot).climate.climate()));
         reading.species = genes.value.species;
         reading.growth = genes.value.growth;
+        reading.genes = genes.value.genes;
         if (hasAssay(game)) {
+            reading.danger = body.dangerOf(reading.product, PLANT_DOSE);
             reading.receptors = cast(uint) lowerOf(body.receptors.length, cast(size_t) MOST_SCANNED_RECEPTORS);
         }
         foreach (index; 0 .. reading.receptors) {
@@ -933,10 +940,12 @@ bool spliceChosen(ref Game game) {
         game.write(Told.spliced, printed(buffer[], "spliced in a %.*s enzyme", cast(int) operation.length, operation.ptr));
         Body body = own.organism.body;
         Signaling signaling = own.organism.signaling;
+        Ratio harm = own.organism.harm;
         own.organism.release();
         own.organism = Organism.make(genome);
         own.organism.body = body;
         own.organism.signaling = signaling;
+        own.organism.harm = harm;
         assayAll(game);
         return true;
     }

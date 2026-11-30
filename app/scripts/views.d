@@ -10,6 +10,7 @@ import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
+import client.plugins : sceneNameAt;
 import client.structures : ensureRisingTag;
 import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt;
 import common.worldgen.lineage : Heft, Lineage;
@@ -47,6 +48,7 @@ enum Heft VIEW_BRED = Heft(10);
 enum float FLORA_RISE = 0.1f;
 enum float FLORA_BACK = 0.5f;
 enum double FLORA_PITCH = 15;
+enum uint FLORA_RINGS = 6;
 
 void above(string structure, string material, uint rings, float lift, double pitch)(ref Script world) {
     world.structure(structure);
@@ -187,15 +189,15 @@ immutable NamedScript[] VIEWS = [
     NamedScript("corner", &corner),
     NamedScript("crownarch", &rising!("crown", 0, 0.6f, -12)),
     NamedScript("crown", &looking!("crown", 0, 0)),
-    NamedScript("connectorspiral", &connectorFromAside!("spiralcity")),
-    NamedScript("connectorpaired", &connectorFromAside!("trippaired")),
-    NamedScript("connectortrunk", &connectorFromAside!("trippairedwild")),
-    NamedScript("trunkfoot", &connectorFoot!("trippairedwild", 0.7f, 0.08f)),
-    NamedScript("trunkaside", &connectorFoot!("trippairedwild", 1.5f, 0.3f)),
-    NamedScript("spiralfoot", &connectorFoot!("spiralcity", 0.7f, 0.08f)),
-    NamedScript("pairedfoot", &connectorFoot!("trippaired", 0.7f, 0.08f)),
-    NamedScript("driftfoot", &connectorFoot!("driftcity", 0.7f, 0.08f)),
-    NamedScript("lanternfoot", &connectorFoot!("lanterncity", 0.7f, 0.08f)),
+    NamedScript("connectorspiral", &connectorFromAside!("stair spiral plain city one-way")),
+    NamedScript("connectorpaired", &connectorFromAside!("stair paired wild backrooms round-trip")),
+    NamedScript("connectortrunk", &connectorFromAside!("stair paired wild wild round-trip")),
+    NamedScript("trunkfoot", &connectorFoot!("stair paired wild wild round-trip", 0.7f, 0.08f)),
+    NamedScript("trunkaside", &connectorFoot!("stair paired wild wild round-trip", 1.5f, 0.3f)),
+    NamedScript("spiralfoot", &connectorFoot!("stair spiral plain city one-way", 0.7f, 0.08f)),
+    NamedScript("pairedfoot", &connectorFoot!("stair paired wild backrooms round-trip", 0.7f, 0.08f)),
+    NamedScript("driftfoot", &connectorFoot!("stair drift plain city one-way", 0.7f, 0.08f)),
+    NamedScript("lanternfoot", &connectorFoot!("stair lantern plain city one-way", 0.7f, 0.08f)),
     NamedScript("citystreet", &looking!("city", 40, 0)),
     NamedScript("citytunnel", &landedIn!("city", "base:gravel", 3, 0.12f)),
     NamedScript("subwayplatform", &backedFrom!("city", "base:pollen", 4, 0.06f, 0.1f, 0, 0, 90)),
@@ -220,8 +222,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("garden", &looking!("garden", 0, -10)),
     NamedScript("gardenbeds", &rising!("garden", 1.0f, 0.5f, 40)),
     NamedScript("trellis", &looking!("trellis", 0, -10)),
-    NamedScript("connectordrift", &connectorFromAside!("driftcity")),
-    NamedScript("connectorlantern", &connectorFromAside!("lanterncity")),
+    NamedScript("connectordrift", &connectorFromAside!("stair drift plain city one-way")),
+    NamedScript("connectorlantern", &connectorFromAside!("stair lantern plain city one-way")),
     NamedScript("crowntops", &rising!("crown", 1.45f, 0.55f, -35)),
     NamedScript("cubes", &cubes),
     NamedScript("far", &far),
@@ -273,10 +275,10 @@ immutable NamedScript[] VIEWS = [
     NamedScript("palaceinside", &rising!("palace", 1.3f, 0, 25)),
     NamedScript("palace", &looking!("palace", 0, -10)),
     NamedScript("palacestair", &towardWaypoint!("palace", 6, -15)),
-    NamedScript("risencity", &routeEnd!("risencity", Maybe!size_t.init, -20)),
-    NamedScript("risencross", &routeEnd!("risencity", Maybe!size_t.of(24), -70)),
-    NamedScript("risen", &behindRoute!("risencity")),
-    NamedScript("risenwild", &behindRoute!("risenwild")),
+    NamedScript("risencity", &routeEnd!("stair tower plain city one-way", Maybe!size_t.init, -20)),
+    NamedScript("risencross", &routeEnd!("stair tower plain city one-way", Maybe!size_t.of(24), -70)),
+    NamedScript("risen", &behindRoute!("stair tower plain city one-way")),
+    NamedScript("risenwild", &behindRoute!("stair tower plain wild one-way")),
     NamedScript("risings", &risings!(2.0f, -25)),
     NamedScript("risingsup", &risings!(1.2f, -45)),
     NamedScript("showcase", &showcase!(0.12f, 225, -20)),
@@ -296,6 +298,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("menu", &menuView),
     NamedScript("newworld", &newWorldView),
     NamedScript("cheats", &cheatsView),
+    NamedScript("senses", &screen!(Screen.senses)),
     NamedScript("map", &mapView),
     NamedScript("shiptether", &shipTetherView),
     NamedScript("shipcabin", &shipCabinView),
@@ -326,14 +329,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("terrainsharp", &perceiving!("base:sharp", 10)),
     NamedScript("terrainsoft", &perceiving!("base:soft", 10)),
     NamedScript("terrainswaying", &perceiving!("base:swaying", 10)),
-    NamedScript("terrainturned", &perceiving!("base:turned", 10)),
     NamedScript("terrainwide", &perceiving!("base:wide", 10)),
     NamedScript("tower", &tower),
     NamedScript("trail", &trail),
     NamedScript("treebase", &lookingHere!(-10)),
     NamedScript("trees", &trees),
     NamedScript("treetop", &treetop),
-    NamedScript("wild", &routeEnd!("risenwild", Maybe!size_t.init, -10)),
+    NamedScript("wild", &routeEnd!("stair tower plain wild one-way", Maybe!size_t.init, -10)),
     NamedScript("zenith", &risings!(0.3f, -85)),
     NamedScript("caves", &cavesRim),
     NamedScript("cavesstair", &cavesAlong!(14, 15, 40)),
@@ -445,7 +447,11 @@ void newWorldView(ref Script view) {
     view.game.openScreen(Screen.newWorld);
     UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
     view.game.apply(creative, Click.primary);
-    UiAction pick = {kind: UiKind.pickScene, index: 0};
+    uint scene = 0;
+    while (sceneNameAt(scene) != "stair") {
+        scene += 1;
+    }
+    UiAction pick = {kind: UiKind.pickScene, index: scene};
     view.game.apply(pick, Click.primary);
 }
 
@@ -799,10 +805,10 @@ Maybe!Position openFloorOf(ref Script view, Material wanted, float lift, float r
 void floraView(string wanted)(ref Script view) {
     view.mode(MovementMode.noclip);
     view.wait(SETTLE_SECONDS);
-    Maybe!Position found = firstOf(view, materialNamed(wanted));
-    view.check(found.exists, "found no %s among %u loaded nodes", wanted.ptr, view.game.world.graph.slotCount);
+    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, materialNamed(wanted), FLORA_RINGS);
+    view.check(found.exists, "no %s stands within %u rings of where the world starts", wanted.ptr, FLORA_RINGS);
     if (found.exists) {
-        view.game.placeAt(view.game.world.graph.ensureNormalized(found.value), Length(0));
+        view.game.placeAt(found.value, Length(0));
         noclip(view, FLORA_RISE, Key.up);
         noclip(view, FLORA_BACK, Key.back);
         view.look(degrees(0), degrees(FLORA_PITCH));
@@ -943,7 +949,7 @@ void connectorFoot(string name, float back, float rise)(ref Script view) {
     view.step();
 }
 
-void stairFromAside(string preset, string rig = "hiddenstair")(ref Script view) {
+void stairFromAside(string preset, string rig = "stair hidden plain city one-way")(ref Script view) {
     view.structure(rig);
     view.perceive(preset);
     view.enterRoute();
@@ -1009,7 +1015,7 @@ void arch(ref Script view) {
 }
 
 void backroomsDeep(ref Script view) {
-    view.structure("risenbackrooms");
+    view.structure("stair tower plain backrooms one-way");
     followRoute(view, Maybe!size_t.init);
     view.look(degrees(40), degrees(0));
     view.press(5, Key.forward);
@@ -1019,7 +1025,7 @@ void backroomsDeep(ref Script view) {
 }
 
 void backrooms(ref Script view) {
-    view.structure("risenbackrooms");
+    view.structure("stair tower plain backrooms one-way");
     followRoute(view, Maybe!size_t.init);
     view.press(1.5, Key.forward);
     view.look(degrees(180), degrees(0));
@@ -1027,7 +1033,7 @@ void backrooms(ref Script view) {
 }
 
 void backroomsTop(ref Script view) {
-    view.structure("risenbackrooms");
+    view.structure("stair tower plain backrooms one-way");
     followRoute(view, Maybe!size_t.init);
     view.mode(MovementMode.noclip);
     noclip(view, 0.7f, Key.up);

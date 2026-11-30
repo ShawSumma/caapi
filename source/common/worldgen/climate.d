@@ -1,7 +1,8 @@
 module common.worldgen.climate;
 
+import core.stdc.math : fabsf;
 import base.maybe : Maybe;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.view : GraphView;
@@ -18,16 +19,42 @@ float boundOf(Drift drift) {
     return palette.shape.spread[drift] / (1 - palette.shape.keep[drift]);
 }
 
-float mountainOf(float ruggedness) {
-    return palette.shape.mountainHeight * higherOf(0, ruggedness - palette.shape.ruggedThreshold);
+float smoothRamp(float value, float low, float high) {
+    float share = clamped((value - low) / (high - low), 0.0f, 1.0f);
+    return share * share * (3 - 2 * share);
+}
+
+float reliefOf(float hills, float ruggedness) {
+    float wild = smoothRamp(fabsf(ruggedness), palette.shape.plainLimit, palette.shape.ruggedThreshold);
+    float shown = palette.shape.plainHills + (1 - palette.shape.plainHills) * wild;
+    float mountain = palette.shape.mountainHeight * higherOf(0, ruggedness - palette.shape.ruggedThreshold);
+    float valley = palette.shape.valleyDepth * higherOf(0, -ruggedness - palette.shape.ruggedThreshold);
+    return shown * hills + mountain - valley;
+}
+
+float steepestHeight() {
+    return higherOf(palette.shape.mountainHeight, palette.shape.valleyDepth);
 }
 
 float reliefBound() {
-    return boundOf(Drift.broad) + boundOf(Drift.local) + palette.shape.mountainHeight * (boundOf(Drift.ruggedness) - palette.shape.ruggedThreshold);
+    return boundOf(Drift.broad) + boundOf(Drift.local) + steepestHeight() * (boundOf(Drift.ruggedness) - palette.shape.ruggedThreshold);
 }
 
 float reliefSlack() {
-    return SLACK_SPREADS * (palette.shape.spread[Drift.broad] + palette.shape.spread[Drift.local] + palette.shape.mountainHeight * palette.shape.spread[Drift.ruggedness]);
+    float hills = palette.shape.spread[Drift.broad] + palette.shape.spread[Drift.local];
+    return SLACK_SPREADS * ((2 - palette.shape.plainHills) * hills + steepestHeight() * palette.shape.spread[Drift.ruggedness]);
+}
+
+float swellOf(float hills, float ruggedness) {
+    return hills + palette.shape.swellMountainHeight * higherOf(0, ruggedness - palette.shape.swellRuggedThreshold);
+}
+
+float swellBound() {
+    return boundOf(Drift.broad) + boundOf(Drift.local) + palette.shape.swellMountainHeight * (boundOf(Drift.ruggedness) - palette.shape.swellRuggedThreshold);
+}
+
+float swellSlack() {
+    return SLACK_SPREADS * (palette.shape.spread[Drift.broad] + palette.shape.spread[Drift.local] + palette.shape.swellMountainHeight * palette.shape.spread[Drift.ruggedness]);
 }
 
 float shieldSlack() {
@@ -59,7 +86,7 @@ struct NodeClimate {
     }
 
     Climate climate() const {
-        return Climate(calm * (broad + local + mountainOf(ruggedness)), heat, wetness, strata, shield);
+        return Climate(calm * reliefOf(broad + local, ruggedness), heat, wetness, strata, shield, calm * swellOf(broad + local, ruggedness));
     }
 }
 
@@ -77,21 +104,26 @@ struct Climate {
     float wetness = 0;
     float strata = 0;
     float shield = 0;
+    float swell = 0;
 
     static Climate lerp(Climate a, Climate b, float t) {
-        return Climate(a.relief + (b.relief - a.relief) * t, a.heat + (b.heat - a.heat) * t, a.wetness + (b.wetness - a.wetness) * t, a.strata + (b.strata - a.strata) * t, a.shield + (b.shield - a.shield) * t);
+        return Climate(a.relief + (b.relief - a.relief) * t, a.heat + (b.heat - a.heat) * t, a.wetness + (b.wetness - a.wetness) * t, a.strata + (b.strata - a.strata) * t, a.shield + (b.shield - a.shield) * t, a.swell + (b.swell - a.swell) * t);
     }
 
     static Climate mean(const(Climate)[] values) {
         Climate sum;
         foreach (value; values) {
-            sum = Climate(sum.relief + value.relief / values.length, sum.heat + value.heat / values.length, sum.wetness + value.wetness / values.length, sum.strata + value.strata / values.length, sum.shield + value.shield / values.length);
+            sum = Climate(sum.relief + value.relief / values.length, sum.heat + value.heat / values.length, sum.wetness + value.wetness / values.length, sum.strata + value.strata / values.length, sum.shield + value.shield / values.length, sum.swell + value.swell / values.length);
         }
         return sum;
     }
 
     float warmth() const {
         return heat - palette.shape.lapseRate * relief;
+    }
+
+    Climate flattened(float share) const {
+        return Climate(relief * share, heat, wetness, strata, shield, swell * share);
     }
 }
 
@@ -117,8 +149,8 @@ struct CubeClimate {
         cube.lowest = cube.corners[0];
         cube.highest = cube.corners[0];
         foreach (corner; cube.corners[1 .. $]) {
-            cube.lowest = Climate(lowerOf(cube.lowest.relief, corner.relief), lowerOf(cube.lowest.heat, corner.heat), lowerOf(cube.lowest.wetness, corner.wetness), lowerOf(cube.lowest.strata, corner.strata), lowerOf(cube.lowest.shield, corner.shield));
-            cube.highest = Climate(higherOf(cube.highest.relief, corner.relief), higherOf(cube.highest.heat, corner.heat), higherOf(cube.highest.wetness, corner.wetness), higherOf(cube.highest.strata, corner.strata), higherOf(cube.highest.shield, corner.shield));
+            cube.lowest = Climate(lowerOf(cube.lowest.relief, corner.relief), lowerOf(cube.lowest.heat, corner.heat), lowerOf(cube.lowest.wetness, corner.wetness), lowerOf(cube.lowest.strata, corner.strata), lowerOf(cube.lowest.shield, corner.shield), lowerOf(cube.lowest.swell, corner.swell));
+            cube.highest = Climate(higherOf(cube.highest.relief, corner.relief), higherOf(cube.highest.heat, corner.heat), higherOf(cube.highest.wetness, corner.wetness), higherOf(cube.highest.strata, corner.strata), higherOf(cube.highest.shield, corner.shield), higherOf(cube.highest.swell, corner.swell));
         }
         return cube;
     }
@@ -156,6 +188,8 @@ struct CubeClimate {
         CubeClimate reaching = this;
         reaching.lowest.relief = lowerOf(lowest.relief, 0.0f);
         reaching.highest.relief = higherOf(highest.relief, 0.0f);
+        reaching.lowest.swell = lowerOf(lowest.swell, 0.0f);
+        reaching.highest.swell = higherOf(highest.swell, 0.0f);
         return reaching;
     }
 }
@@ -182,7 +216,7 @@ Material dressedAt(const GroundDress dress, float depth, float riser, Climate cl
 }
 
 Material dressedOpenAt(const GroundDress dress, float altitude) {
-    if (altitude >= palette.shape.waterLevel) {
+    if (altitude >= dress.seaLevel) {
         return Material.none;
     } else {
         return dress.sea;

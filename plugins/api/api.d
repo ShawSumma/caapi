@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_48";
+enum string ENTRY = "caapi_plugin_50";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -301,6 +301,17 @@ struct Form {
     int above;
 }
 
+enum size_t MOST_PARAMETERS = 4;
+
+struct Parameter {
+    string name;
+    const(string)[] choices;
+}
+
+struct Choices {
+    ubyte[MOST_PARAMETERS] picked;
+}
+
 struct Registry {
     void* host;
     void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) add;
@@ -310,6 +321,8 @@ struct Registry {
     void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) addDebug;
     void function(const(Registry)* registry, const(char)* name, const(Form)* form) addForm;
     void function(const(Registry)* registry, const(char)* name, VoidEdge edge) addVoid;
+    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) addParametric;
+    void function(const(Registry)* registry, const(char)* name, Structure structure) addRefused;
 }
 
 alias Entry = void function(const(Registry)* registry);

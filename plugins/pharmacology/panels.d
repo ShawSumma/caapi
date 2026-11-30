@@ -1,6 +1,6 @@
 module plugins.pharmacology.panels;
 
-import core.stdc.math : floorf, powf;
+import core.stdc.math : fabsf, floorf, powf;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : LN_TWO, clamped, higherOf, lowerOf;
@@ -41,6 +41,8 @@ enum float LEAST_ASSAY_DECADE = -3;
 enum float ASSAY_DECADES = 4;
 enum char FIRST_HALF_NAME = 'A';
 enum Ratio BINDS_SHOWN = Ratio(0.1f);
+enum Ratio HARM_SHOWN = Ratio(0.02f);
+enum Ratio TOLERANT_SHOWN = Ratio(0.9f);
 enum uint BENCH_FIXED_ROWS = 4;
 enum uint BUTTON_COUNT = 3;
 enum uint TWO_COLUMNS = 60;
@@ -114,8 +116,12 @@ bool actsOnAny(Ratio dose, const(Ratio)[] affinity) {
     return index < affinity.length;
 }
 
-const(char)[] bindsOf(Ratio dose, const(Ratio)[] affinity, const(Ratio)[] efficacy, const(Receptor)[] receptors, char[] buffer) {
-    size_t length = printed(buffer, "acts on").length;
+const(char)[] bindsOf(Ratio dose, const(Ratio)[] affinity, const(Ratio)[] efficacy, const(Receptor)[] receptors, Ratio danger, char[] buffer) {
+    string opening = "acts on";
+    if (danger.value > 0) {
+        opening = "harms you; acts on";
+    }
+    size_t length = printed(buffer, "%.*s", cast(int) opening.length, opening.ptr).length;
     foreach (index; 0 .. affinity.length) {
         if (occupancyAt(dose, affinity[index]) > BINDS_SHOWN) {
             char[2] name;
@@ -123,8 +129,10 @@ const(char)[] bindsOf(Ratio dose, const(Ratio)[] affinity, const(Ratio)[] effica
             length += printed(buffer[length .. $], " %c%c%c", name[0], name[1], efficacySign(efficacy[index])).length;
         }
     }
-    if (length == "acts on".length) {
+    if (length == opening.length && !(danger.value > 0)) {
         return printed(buffer, "does nothing to you");
+    } else if (length == opening.length) {
+        return printed(buffer, "harms you, and does nothing else");
     } else {
         return buffer[0 .. length];
     }
@@ -207,15 +215,19 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
         }
         const(char)[] effect = "a press shows what it makes";
         if (hasAssay(game)) {
-            effect = bindsOf(PLANT_DOSE, affinity, reading.efficacy[0 .. reading.receptors], own.organism.receptors.slice(), effectBuffer[]);
+            effect = bindsOf(PLANT_DOSE, affinity, reading.efficacy[0 .. reading.receptors], own.organism.receptors.slice(), reading.danger, effectBuffer[]);
         } else if (isKnownProduct(game, reading.product)) {
             effect = "an assay kit reads its effect";
         }
         const(char)[] carry = printed(carryBuffer[], "%.*s: break it to carry", cast(int) mine.length, mine.ptr);
         float w = hud.panelWidth(hud.columns(TARGET_COLUMNS));
         uint rows = hud.linesIn(name, w) + hud.linesIn(growth, w) + hud.linesIn(effect, w) + hud.linesIn(carry, w);
-        Panel panel = hud.openPanel(Anchor.topRight, hud.columns(TARGET_COLUMNS), rows + plotRows);
+        Panel panel = hud.openPanel(Anchor.topRight, hud.columns(TARGET_COLUMNS), rows + 1 + plotRows);
         hud.row(panel, name, WHITE);
+        if (panel.takes(1)) {
+            geneStrip(hud, panel.x, panel.y, hud.atlas.lineHeight / 2, reading.genes);
+            panel.advance();
+        }
         hud.row(panel, growth, CYAN);
         hud.row(panel, effect, DIM);
         hud.row(panel, carry, DIM);
@@ -275,7 +287,7 @@ void compoundDetail(ref Hud hud, ref const Game game, ref Panel panel) {
         float half = LN_TWO / clearanceOf(compound.molecule).value;
         hud.row(panel, printed(buffer[], "leaves the blood by half every %.0fs", cast(double) half), WHITE);
         if (hasAssay(game)) {
-            hud.row(panel, bindsOf(DOSE_SIZE, compound.affinity[0 .. compound.receptors], compound.efficacy[0 .. compound.receptors], game.organism.receptors.slice(), buffer[]), DIM);
+            hud.row(panel, bindsOf(DOSE_SIZE, compound.affinity[0 .. compound.receptors], compound.efficacy[0 .. compound.receptors], game.organism.receptors.slice(), compound.danger, buffer[]), DIM);
         } else {
             hud.row(panel, "an assay kit from a lab shows what it does", DIM);
         }
@@ -456,8 +468,11 @@ void bodyFeelings(ref Hud hud, ref const Game game, ref Panel panel) {
     foreach (ref effect; effects[0 .. count]) {
         barRow(hud, panel, effectLabel(effect, buffer[]), effect.share, CYAN, "");
     }
-    heading(hud, panel, "in your body");
     const(Organism)* body = &game.organism;
+    if (body.harm.value > HARM_SHOWN.value) {
+        barRow(hud, panel, "harm", body.harm.value, GOLD, "heals with time");
+    }
+    heading(hud, panel, "in your body");
     if (body.body.count == 0) {
         hud.row(panel, "nothing; eat, breathe or take a dose", WHITE);
     }
@@ -483,7 +498,12 @@ void bodyReceptors(ref Hud hud, ref const Game game, ref Panel panel) {
     foreach (index, occupied; body.occupancy.slice()) {
         char[2] name;
         receptorName(body.receptors.ptr[index], name[]);
-        barRow(hud, panel, name[], occupied.value, CYAN, printed(buffer[], "%.0f%%", cast(double) occupied.value * 100));
+        float left = body.reserve.ptr[index].value;
+        const(char)[] shown = printed(buffer[], "%.0f%%", cast(double) occupied.value * 100);
+        if (left < TOLERANT_SHOWN.value) {
+            shown = printed(buffer[], "%.0f%%, worn to %.0f%%", cast(double) occupied.value * 100, cast(double) left * 100);
+        }
+        barRow(hud, panel, name[], occupied.value, CYAN, shown);
     }
     heading(hud, panel, "genome");
     size_t length = printed(buffer[], "receptors").length;
@@ -729,7 +749,7 @@ void buildCatalog(ref Hud hud, ref const Game game, Box area) {
     hud.clippedText(x, y, inner, printed(buffer[], "%u fragments, leaves the blood by half every %.0fs", fragmentCount(draft.molecule), cast(double) half), WHITE);
     y += row;
     if (hasAssay(game)) {
-        hud.clippedText(x, y, inner, bindsOf(DOSE_SIZE, draft.affinity[0 .. draft.receptors], draft.efficacy[0 .. draft.receptors], game.organism.receptors.slice(), buffer[]), DIM);
+        hud.clippedText(x, y, inner, bindsOf(DOSE_SIZE, draft.affinity[0 .. draft.receptors], draft.efficacy[0 .. draft.receptors], game.organism.receptors.slice(), draft.danger, buffer[]), DIM);
     } else {
         hud.clippedText(x, y, inner, "an assay kit reads what it would do to you", DIM);
     }
@@ -860,7 +880,7 @@ void receptorGrid(ref Hud hud, const(Organism)* body, Box area) {
     float pad = hud.padding();
     float cell = hud.atlas.lineHeight / RECEPTOR_CELL_DIVISOR;
     float glyph = glyphWidth(hud, cell);
-    hud.clippedText(area.x, area.y, area.w, "receptors: white is what the run rewrote", GOLD);
+    hud.clippedText(area.x, area.y, area.w, "receptors; white: rewritten", GOLD);
     float top = area.y + row;
     float tileWidth = hud.columns(RECEPTOR_LABEL) + glyph + pad;
     float tileHeight = (GRID_SIDE + 1) * cell + pad;
@@ -882,7 +902,7 @@ void receptorGrid(ref Hud hud, const(Organism)* body, Box area) {
                 hud.rect(left + filled, barTop, glyph * share, cell / 2, speciesColor(body.body.species[held].molecule));
                 filled += glyph * share;
             }
-            float turned = clamped(body.activity.ptr[index].value / receptor.amount.value, 0.0f, 1.0f);
+            float turned = clamped(fabsf(body.activity.ptr[index].value), 0.0f, 1.0f);
             hud.rect(left, barTop + cell / 2, glyph * turned, cell / 2 - hud.scale, GOLD);
             MaybeIndex!uint main = mainHeld(body, cast(uint) index);
             if (main.exists) {

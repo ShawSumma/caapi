@@ -10,8 +10,10 @@ import plugins.pharmacology.genome : Receptor;
 import plugins.pharmacology.organism : halfNodes;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
 
+enum float FELT_THRESHOLD = 0.2f;
 enum string DRIVE_KIND = "signal-drive";
 enum string RECEPTOR_DRIVE_KIND = "receptor-drive";
+enum string HARM_DRIVE_KIND = "harm-drive";
 
 immutable string[SIGNAL_COUNT] SIGNAL_NAMES = ["mist", "sway", "lift"];
 
@@ -69,14 +71,55 @@ void buildReceptorDrives(ref ContentGraph graph) {
     }
 }
 
+float shownResponse(float response) {
+    if (response > FELT_THRESHOLD) {
+        return (response - FELT_THRESHOLD) / (1 - FELT_THRESHOLD);
+    } else if (response < -FELT_THRESHOLD) {
+        return (response + FELT_THRESHOLD) / (1 - FELT_THRESHOLD);
+    } else {
+        return 0;
+    }
+}
+
 Perception feltThrough(Perception base, const(Receptor)[] receptors, const(Ratio)[] activity) {
     Perception made = base;
     foreach (ref drive; receptorDrives.slice()) {
         foreach (index, ref receptor; receptors) {
             if (drive.isOn(receptor)) {
-                made = made.leveled(drive.sense, made.levelOf(drive.sense) + activity[index] * drive.gain);
+                made = made.leveled(drive.sense, made.levelOf(drive.sense) + Ratio(shownResponse(activity[index].value) * drive.gain));
             }
         }
+    }
+    return made;
+}
+
+struct HarmDrive {
+    Sense sense;
+    float gain;
+}
+
+__gshared Array!HarmDrive harmDrives;
+
+void buildHarmDrives(ref ContentGraph graph) {
+    harmDrives.clear();
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, HARM_DRIVE_KIND)) {
+            ContentRef at = ContentRef(node, Holder.node);
+            const(char)[] target = graph.nameOf(targetOf(graph, node, "drives").value);
+            Maybe!Sense sense = senseNamed(target);
+            if (!sense.exists) {
+                reportUnread(graph, graph.nodes.ptr[node].owner, target);
+            } else {
+                harmDrives.append(HarmDrive(sense.value, graph.number(at, "gain")));
+            }
+        }
+    }
+}
+
+Perception ailing(Perception base, Ratio harm) {
+    Perception made = base;
+    foreach (ref drive; harmDrives.slice()) {
+        made = made.leveled(drive.sense, made.levelOf(drive.sense) + Ratio(harm.value * drive.gain));
     }
     return made;
 }

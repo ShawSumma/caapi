@@ -2,7 +2,7 @@ module plugins.pharmacology.saved;
 
 import base.array : Array;
 import base.flags : Readiness;
-import base.units : Time;
+import base.units : Ratio, Time;
 import plugins.crafting.crafting : Step, Taken;
 import plugins.crafting.inventory : Stack;
 import plugins.game.game : CraftKind, Crafting, Game;
@@ -33,6 +33,10 @@ void write(ref const Game game, ref Writer writer) {
     writer.put(own.organism.genome);
     writer.put(own.organism.body);
     writer.put(own.organism.signaling);
+    writer.put(own.organism.harm);
+    uint held = cast(uint) own.organism.reserve.length;
+    writer.put(held);
+    writer.putAll(own.organism.reserve.slice());
     uint queued = 0;
     foreach (ref crafting; game.crafts.slice()) {
         if (crafting.work is &SYNTHESIS) {
@@ -66,11 +70,22 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         held.append(compound);
         taken += 1;
     }
-    if (whole && reader.take(genome) && reader.take(body) && reader.take(signaling)) {
+    Ratio harm;
+    uint receptors;
+    if (whole && reader.take(genome) && reader.take(body) && reader.take(signaling) && reader.take(harm) && reader.take(receptors)) {
         own.organism.release();
         own.organism = Organism.make(genome);
         own.organism.body = body;
         own.organism.signaling = signaling;
+        own.organism.harm = harm;
+        uint index = 0;
+        Ratio left;
+        while (index < receptors && reader.take(left)) {
+            if (index < own.organism.reserve.length) {
+                own.organism.reserve.ptr[index] = left;
+            }
+            index += 1;
+        }
         own.compounds.clear();
         own.compounds.appendAll(held.slice());
         assayAll(game);

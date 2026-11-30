@@ -2,6 +2,7 @@ __pycache__
 .firefox-check/
 *.a
 caapi
+caapi-build
 caapi-headless
 caapi-unittest
 caapi.html

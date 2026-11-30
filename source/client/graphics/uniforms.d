@@ -2,17 +2,18 @@ module client.graphics.uniforms;
 
 import core.stdc.math : expf, powf, sinhf, tanf;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : RADIANS_PER_DEGREE, lowerOf;
+import base.numbers : RADIANS_PER_DEGREE;
 import base.units : Angle, Time;
 import base.vector3 : Vec3, scaled;
 import client.camera : CAMERA_FORWARD;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
-import client.world : FOG_SHARPNESS, LocalWorld, fogReach;
-import common.color : ColorTurn, Seen, seenOf, spectrumOf, turned;
+import client.world : LocalWorld, fogReach;
+import common.color : ColorMatrix, SEEN_CHANNELS, Seen;
 import common.look : Color;
-import common.material : BITS_PER_WORD, ByteColor, MATERIAL_WORDS, MaterialSet, hidden, lettered, materialColors, materialCount, without;
+import common.material : MaterialSet, hidden, lettered, without;
 import common.node : ChunkLayout;
+import common.perception : FRACTAL_BANDS;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
@@ -20,9 +21,6 @@ import geometry.lorentz : Motion, Normal, Point, Vec4;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
 enum float NEAR_PLANE = 1.0e-4f;
-enum uint TINT_SLOTS = MATERIAL_WORDS * BITS_PER_WORD;
-enum float MOST_TINT = 16;
-enum float CHANNEL_MOST = 255;
 
 enum float SRGB_LINEAR_LIMIT = 0.04045f;
 enum float SRGB_LINEAR_SLOPE = 12.92f;
@@ -37,7 +35,7 @@ struct LinearColor {
 }
 
 struct CommonUniforms {
-    LinearColor[TINT_SLOTS] materialTints;
+    float[MATRIX_FLOATS] seeing;
     float[MATRIX_FLOATS] projection;
     float[MATRIX_FLOATS] cameraInverse;
     Normal!float[FRUSTUM_PLANE_COUNT] frustumPlanes;
@@ -52,11 +50,18 @@ struct CommonUniforms {
     float cullSinhRadius;
     float warpStrength;
     float warpSeconds;
+    float warpFrequency;
+    float warpRateUp;
+    float warpRateAcross;
     float sight;
-    float shapeFine;
-    float shapeCoarse;
+    float sightGrey;
+    float starOdds;
+    float starCells;
+    float textureSharpen;
+    float textureSharpenScale;
+    float flattenShare;
     Vec3!float up;
-    float letteredPadding;
+    float[2] letteredPadding;
     MaterialSet letteredMaterials;
 }
 
@@ -64,6 +69,15 @@ static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 
 
 struct PostSettings {
     float afterimage = 0;
+    float[FRACTAL_BANDS] fractalGains = 0;
+
+    bool isAmplifying() const {
+        uint band = 0;
+        while (band < FRACTAL_BANDS && fractalGains[band] == 0) {
+            band += 1;
+        }
+        return band < FRACTAL_BANDS;
+    }
 }
 
 struct HighlightTarget {
@@ -79,7 +93,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
     float[MATRIX_FLOATS] projection = frustum.projection(NEAR_PLANE);
     Vec3!float sunward = world.sunward;
     return CommonUniforms(
-        materialTints(world.view.colorTurn),
+        columnsOf(ColorMatrix.of(world.view.eye)),
         projection,
         cameraInverse,
         frustum.planes(),
@@ -89,23 +103,40 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         frustum,
         kleinDepthScale(NEAR_PLANE),
         fogReach(world.viewRadius()) * world.view.fogShare.value,
-        FOG_SHARPNESS,
+        world.view.fogSharpness,
         parityOf(determinant(matrixMultiply(projection, cameraInverse))),
         sinhf(CUBE_RADIUS),
-        world.view.warpStrength.value,
+        world.view.warp.strength,
         world.view.warpSeconds.value,
-        world.view.oreSight.value,
-        world.view.shapeFine.value,
-        world.view.shapeCoarse.value,
+        world.view.warp.frequency,
+        world.view.warp.rateUp,
+        world.view.warp.rateAcross,
+        world.view.oreSight.strength,
+        world.view.oreSight.grey,
+        world.view.oreSight.starOdds,
+        world.view.oreSight.starCells,
+        world.view.sharpening.amount,
+        world.view.sharpening.scale,
+        world.view.flatten,
         world.cameraUp,
-        0,
+        [0, 0],
         lettered,
     );
 }
 
-LinearColor perceived(Color color, ColorTurn turn, float kept) {
+float[MATRIX_FLOATS] columnsOf(ColorMatrix seeing) {
+    float[MATRIX_FLOATS] made = 0;
+    foreach (column; 0 .. SEEN_CHANNELS) {
+        foreach (row; 0 .. SEEN_CHANNELS) {
+            made[column * 4 + row] = seeing.columns[column][row];
+        }
+    }
+    return made;
+}
+
+LinearColor perceived(Color color, ColorMatrix seeing, float kept) {
     LinearColor plain = linearOf(color);
-    Seen seen = seenOf(turned(spectrumOf([plain.red, plain.green, plain.blue]), turn));
+    Seen seen = seeing.seen([plain.red, plain.green, plain.blue]);
     return LinearColor(seen[0] * kept, seen[1] * kept, seen[2] * kept, 1);
 }
 
@@ -114,6 +145,7 @@ PostSettings postSettings(ref const LocalWorld world, Time frame) {
     if (world.view.afterimageTime.value > 0) {
         settings.afterimage = expf(-frame.value / world.view.afterimageTime.value);
     }
+    settings.fractalGains = world.view.fractal;
     return settings;
 }
 
@@ -153,26 +185,7 @@ MaterialSet unseenMaterials(ref const LocalWorld world) {
 }
 
 LinearColor perceivedFog(ref const LocalWorld world) {
-    return perceived(world.fogColor, world.view.colorTurn, 1 - world.view.oreSight.value);
-}
-
-LinearColor[TINT_SLOTS] materialTints(ColorTurn turn) {
-    LinearColor[TINT_SLOTS] tints = LinearColor(1, 1, 1, 1);
-    foreach (index; 1 .. materialCount()) {
-        ByteColor written = materialColors.ptr[index];
-        Seen plain = [srgbToLinear(written.red / CHANNEL_MOST), srgbToLinear(written.green / CHANNEL_MOST), srgbToLinear(written.blue / CHANNEL_MOST)];
-        Seen seen = seenOf(turned(spectrumOf(plain), turn));
-        tints[index] = LinearColor(tintOf(seen[0], plain[0]), tintOf(seen[1], plain[1]), tintOf(seen[2], plain[2]), 1);
-    }
-    return tints;
-}
-
-float tintOf(float seen, float plain) {
-    if (plain > 0) {
-        return lowerOf(seen / plain, MOST_TINT);
-    } else {
-        return 1;
-    }
+    return perceived(world.fogColor, ColorMatrix.of(world.view.eye), 1 - world.view.oreSight.strength);
 }
 
 float srgbToLinear(float encoded) {

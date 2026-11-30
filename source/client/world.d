@@ -14,7 +14,7 @@ import common.graph : Graph;
 import common.look : Color, Look, Tint;
 import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.perception : ViewEffects;
+import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit, rayCast;
 import common.traversal : LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
@@ -40,7 +40,6 @@ enum float RENDER_RADIUS = 8.0f;
 enum float FOG_VISIBILITY_THRESHOLD = 1e-3f;
 enum float FOG_LOAD_THRESHOLD = 1.0f / 8;
 enum float FOG_FAINT_THRESHOLD = 1.0f / 256;
-enum float FOG_SHARPNESS = 4.0f;
 enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
 enum double STEP_BUDGET_MILLISECONDS = 8.0;
@@ -640,11 +639,11 @@ struct LocalWorld {
 }
 
 float fogReach(float renderRadius) {
-    return renderRadius / powf(logf(1.0f / FOG_VISIBILITY_THRESHOLD), 1.0f / FOG_SHARPNESS);
+    return renderRadius / powf(logf(1.0f / FOG_VISIBILITY_THRESHOLD), 1.0f / PLAIN_FOG_SHARPNESS);
 }
 
 float fogDistance(float viewRadius, float left) {
-    return fogReach(viewRadius) * powf(logf(1.0f / left), 1.0f / FOG_SHARPNESS);
+    return fogReach(viewRadius) * powf(logf(1.0f / left), 1.0f / PLAIN_FOG_SHARPNESS);
 }
 
 float loadReach(float viewRadius) {
@@ -652,7 +651,7 @@ float loadReach(float viewRadius) {
 }
 
 float fogVisibility(float distance, float renderRadius) {
-    return expf(-powf(distance / fogReach(renderRadius), FOG_SHARPNESS));
+    return expf(-powf(distance / fogReach(renderRadius), PLAIN_FOG_SHARPNESS));
 }
 
 bool isFarFromOrigin(Motion!float camera) {

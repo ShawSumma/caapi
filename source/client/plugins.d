@@ -11,12 +11,13 @@ import common.content.content : USER_SETTINGS;
 import common.content.load : loadContent;
 import common.content.mods : ModOrder, describe, orderMods;
 import common.worldgen.palette : NamedForm, palette;
-import plugins.api.api : ENTRY, Entry, Form, Registry, RisingKind, Structure, VoidEdge, tagNamed;
+import plugins.api.api : ENTRY, Entry, Form, MOST_PARAMETERS, Parameter, Registry, RisingKind, Structure, VoidEdge, tagNamed;
 import plugins.api.content : Manifest;
 
 enum size_t MAX_PLUGINS = 64;
 enum size_t MESSAGE_CAPACITY = 256;
 enum size_t MAX_STRUCTURES = 64;
+enum size_t MAX_REFUSED = 16;
 enum size_t MAX_KINDS = 32;
 enum size_t MAX_LANDMARKS = 32;
 enum size_t MAX_FORMS = 32;
@@ -49,9 +50,14 @@ const(char)[] sceneTitleAt(uint index) {
     return registry().debugStructures[index].title;
 }
 
+const(Parameter)[] sceneParametersAt(uint index) {
+    return registry().debugStructures[index].parameters;
+}
+
 struct Listed {
     Structure structure;
     string title;
+    const(Parameter)[] parameters;
 }
 
 struct NamedVoid {
@@ -170,6 +176,10 @@ struct Worlds {
     Structure[MAX_LANDMARKS] landmarks;
     uint[MAX_LANDMARKS] landmarkOwners;
     size_t landmarkCount;
+    string[MAX_REFUSED] refusedNames;
+    Listed[MAX_REFUSED] refused;
+    uint[MAX_REFUSED] refusedOwners;
+    size_t refusedCount;
     NamedForm[MAX_FORMS] forms;
     size_t formCount;
     string[MAX_VOIDS] voidNames;
@@ -198,6 +208,7 @@ struct Worlds {
         kindCount = keptOf(order, kindNames[0 .. kindCount], risingKinds[0 .. kindCount], kindOwners[0 .. kindCount]);
         landmarkCount = keptOf(order, landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount], landmarkOwners[0 .. landmarkCount]);
         voidCount = keptOf(order, voidNames[0 .. voidCount], voids[0 .. voidCount], voidOwners[0 .. voidCount]);
+        refusedCount = keptOf(order, refusedNames[0 .. refusedCount], refused[0 .. refusedCount], refusedOwners[0 .. refusedCount]);
     }
 
     void settle(const(char)[] overrides) {
@@ -221,7 +232,7 @@ struct Worlds {
     }
 
     void enterLinked(const(Linked)[] linked) {
-        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid);
+        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
         foreach (ref plugin; linked) {
             enter(plugin.name);
             plugin.entry(&registry);
@@ -303,7 +314,7 @@ struct Worlds {
                 if (plugin is null) {
                     fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path.ptr, ENTRY.ptr);
                 } else {
-                    Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid);
+                    Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
                     enter(keptName(file));
                     plugin(&registry);
                 }
@@ -324,7 +335,24 @@ struct Worlds {
     }
 
     Structure findDebug(const(char)[] name) const {
-        return structureNamed(debugNames[0 .. debugCount], debugStructures[0 .. debugCount], name);
+        Structure scene = structureNamed(debugNames[0 .. debugCount], debugStructures[0 .. debugCount], name);
+        if (scene !is null) {
+            return scene;
+        } else {
+            return structureNamed(refusedNames[0 .. refusedCount], refused[0 .. refusedCount], name);
+        }
+    }
+
+    const(Parameter)[] parametersOf(const(char)[] name) const return {
+        size_t index = 0;
+        while (index < debugCount && debugNames[index] != name) {
+            index += 1;
+        }
+        if (index < debugCount) {
+            return debugStructures[index].parameters;
+        } else {
+            return null;
+        }
     }
 
     VoidEdge findVoid(uint tag) const {
@@ -387,15 +415,29 @@ void add(const(Registry)* registry, const(char)* name, const(char)* title, Struc
 }
 
 void addDebug(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) {
+    addParametric(registry, name, title, structure, null);
+}
+
+void addParametric(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) {
+    assert(parameters.length <= MOST_PARAMETERS);
     Worlds* worlds = cast(Worlds*) registry.host;
     if (worlds.debugCount == MAX_STRUCTURES) {
         fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
     } else {
         worlds.debugNames[worlds.debugCount] = cast(string) name[0 .. strlen(name)];
-        worlds.debugStructures[worlds.debugCount] = Listed(structure, cast(string) title[0 .. strlen(title)]);
+        worlds.debugStructures[worlds.debugCount] = Listed(structure, cast(string) title[0 .. strlen(title)], parameters);
         worlds.debugOwners[worlds.debugCount] = worlds.current();
         worlds.debugCount += 1;
     }
+}
+
+void addRefused(const(Registry)* registry, const(char)* name, Structure structure) {
+    Worlds* worlds = cast(Worlds*) registry.host;
+    assert(worlds.refusedCount < MAX_REFUSED);
+    worlds.refusedNames[worlds.refusedCount] = cast(string) name[0 .. strlen(name)];
+    worlds.refused[worlds.refusedCount] = Listed(structure);
+    worlds.refusedOwners[worlds.refusedCount] = worlds.current();
+    worlds.refusedCount += 1;
 }
 
 void addKind(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) {

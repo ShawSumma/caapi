@@ -46,7 +46,7 @@ void cityLap(ref Script shot) {
 }
 
 void spiralClimb(ref Script shot) {
-    shot.structure("spiralcity");
+    shot.structure("stair spiral plain city one-way");
     shot.setTimestep(FILM_STEP);
     shot.enterRoute();
     shot.wait(SETTLE_SECONDS);
@@ -55,7 +55,7 @@ void spiralClimb(ref Script shot) {
 }
 
 void lanternPass(ref Script shot) {
-    shot.structure("lanterncity");
+    shot.structure("stair lantern plain city one-way");
     shot.setTimestep(FILM_STEP);
     shot.enterRoute();
     shot.mode(MovementMode.noclip);

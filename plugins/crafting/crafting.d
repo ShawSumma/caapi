@@ -47,6 +47,10 @@ struct IdSet {
     void set(uint id) {
         words[id / BITS_PER_SET_WORD] |= 1u << (id % BITS_PER_SET_WORD);
     }
+
+    void flip(uint id) {
+        words[id / BITS_PER_SET_WORD] ^= 1u << (id % BITS_PER_SET_WORD);
+    }
 }
 
 enum Product : ubyte {

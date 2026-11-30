@@ -17,7 +17,7 @@ enum string REPORT_UNOPENED = "cannot open the report file";
 enum string DEBUG_WORD = "debug";
 immutable string[3] WORLDGEN_WORDS = ["plane", "structure", DEBUG_WORD];
 
-enum OptionSpec WORLDGEN_OPTION = OptionSpec("--worldgen", "plane <tilt in degrees> | structure <world> | debug <structure>", "the world to use");
+enum OptionSpec WORLDGEN_OPTION = OptionSpec("--worldgen", "plane <tilt in degrees> | structure <world> | debug <structure> [its choices]", "the world to use");
 enum OptionSpec OUTPUT_OPTION = OptionSpec("--out", "<file>", "where a tool writes its report (default stdout)");
 enum OptionSpec HELP_OPTION = OptionSpec("--help", "", "show this text");
 enum OptionSpec VERSION_OPTION = OptionSpec("--version", "", "show the version");
@@ -223,7 +223,27 @@ struct WorldgenArgument {
             return WorldgenArgument(StartupError(registry().allDebugNames(), "debug needs a structure name"), Worldgen.init);
         } else {
             const(char)* text = cursor.next();
-            return WorldgenArgument.named(StructureName.ofDebug(sliceOf(text)), text);
+            return WorldgenArgument.chosen(cursor, StructureName.ofDebug(sliceOf(text)), text);
+        }
+    }
+
+    static WorldgenArgument chosen(ref ArgumentCursor cursor, StructureName name, const(char)* text) {
+        if (name.problem !is null) {
+            return WorldgenArgument.named(name, text);
+        } else {
+            StructureName made = name;
+            foreach (index, ref parameter; registry().parametersOf(name.world.name())) {
+                if (!cursor.hasMore) {
+                    return WorldgenArgument(StartupError(parameter.choices, "needs another choice for", text), Worldgen.init);
+                }
+                const(char)* choice = cursor.next();
+                Maybe!ubyte picked = choiceNamed(parameter.choices, sliceOf(choice));
+                if (!picked.exists) {
+                    return WorldgenArgument(StartupError(parameter.choices, "unknown choice", choice), Worldgen.init);
+                }
+                made.world.choices.picked[index] = picked.value;
+            }
+            return WorldgenArgument.named(made, text);
         }
     }
 
@@ -233,6 +253,18 @@ struct WorldgenArgument {
         } else {
             return WorldgenArgument(StartupError.init, Worldgen.fromStructure(name.world));
         }
+    }
+}
+
+Maybe!ubyte choiceNamed(const(string)[] choices, const(char)[] name) {
+    ubyte index = 0;
+    while (index < choices.length && choices[index] != name) {
+        index += 1;
+    }
+    if (index < choices.length) {
+        return Maybe!ubyte.of(index);
+    } else {
+        return Maybe!ubyte.init;
     }
 }
 

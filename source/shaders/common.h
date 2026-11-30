@@ -4,7 +4,7 @@
 #include "target.h"
 
 BOUND(0, 0) uniform Common {
-    vec4 material_tints[256];
+    mat4 seeing;
     mat4 projection;
     mat4 camera_inverse;
     vec4 frustum_planes[5];
@@ -19,13 +19,24 @@ BOUND(0, 0) uniform Common {
     float cull_sinh_radius;
     float warp_strength;
     float warp_seconds;
+    float warp_frequency;
+    float warp_rate_up;
+    float warp_rate_across;
     float sight;
-    float shape_fine;
-    float shape_coarse;
+    float sight_grey;
+    float star_odds;
+    float star_cells;
+    float texture_sharpen;
+    float texture_sharpen_scale;
+    float flatten_share;
     float up_x;
     float up_y;
     float up_z;
     uvec4 lettered_materials[2];
 };
+
+vec3 seen_color(vec3 linear) {
+    return max(mat3(seeing) * linear, vec3(0.0));
+}
 
 #endif

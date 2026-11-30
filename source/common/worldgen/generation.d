@@ -14,8 +14,8 @@ import common.neighbors : isInside;
 import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
-import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, dressedAt, dressedOpenAt, groundAt, openAt, underAt, uniformRock;
-import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, reliefShareAway;
+import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
+import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, reliefShareAway, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : GroundDress, Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
@@ -25,7 +25,7 @@ import common.worldgen.structure : calmAt, firstSideAmong, ringFaces;
 import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode;
 import geometry.lorentz : Mat4, Point, Vec4;
-import plugins.api.api : Material, Part;
+import plugins.api.api : Choices, Material, Part;
 
 enum Cladding : ubyte {
     climate,
@@ -54,6 +54,7 @@ struct PlaneWorld {
 struct StructureWorld {
     char[STRUCTURE_NAME_CAPACITY] text;
     size_t length;
+    Choices choices;
 
     static StructureWorld fromName(const(char)[] name) {
         assert(name.length <= STRUCTURE_NAME_CAPACITY);
@@ -102,6 +103,15 @@ struct Worldgen {
                 return palette.world;
             case WorldgenKind.structure:
                 return structure.name();
+        }
+    }
+
+    Choices choices() const {
+        final switch (kind) {
+            case WorldgenKind.plane:
+                return Choices.init;
+            case WorldgenKind.structure:
+                return structure.choices;
         }
     }
 
@@ -275,11 +285,19 @@ struct ChunkParams {
         return ValueRange(center - radius, center + radius);
     }
 
+    float seaLevelOf(uint index) const {
+        if (ground(index).dress.exists) {
+            return palette.dresses.ptr[ground(index).dress.value].seaLevel;
+        } else {
+            return palette.shape.waterLevel;
+        }
+    }
+
     float terrainCeiling(uint index) const {
         if (ground(index).fill == Fill.flat) {
             return 0;
-        } else if (climate.lowest.relief < palette.shape.waterLevel) {
-            return higherOf(climate.highest.relief, palette.shape.waterLevel);
+        } else if (climate.lowest.relief < seaLevelOf(index)) {
+            return higherOf(climate.highest.relief, seaLevelOf(index));
         } else {
             return climate.highest.relief;
         }
@@ -294,11 +312,11 @@ struct ChunkParams {
     }
 
     bool isBelowCrust(uint index) const {
-        return altitudes(index).high < -(thickestCrust(index) + UNDERSIDE_SWING * climate.highest.relief) && altitudes(index).low > -bottomAt(ground(index).crust, climate.lowest.relief);
+        return altitudes(index).high < -undersideUnder(thickestCrust(index), climate.highest.swell, climate.lowest.relief) && altitudes(index).low > -bottomAt(ground(index).crust, climate.lowest.swell);
     }
 
     bool isBelowBottom(uint index) const {
-        return altitudes(index).high < -bottomAt(ground(index).crust, climate.highest.relief);
+        return altitudes(index).high < -bottomAt(ground(index).crust, climate.highest.swell);
     }
 
     bool isSolidBand(uint index) const {
@@ -306,7 +324,7 @@ struct ChunkParams {
     }
 
     bool isWithinCrust(uint index) const {
-        return altitudes(index).low > -(thinnestCrust(index) + UNDERSIDE_SWING * climate.lowest.relief);
+        return altitudes(index).low > -undersideUnder(thinnestCrust(index), climate.lowest.swell, climate.highest.relief);
     }
 
     bool isClearOf(uint index) const {
@@ -520,7 +538,7 @@ struct TerrainGenerator {
 
     void generateTerrainCells(Cladding cladding)(uint ground, uint rivals) {
         ubyte dimension = params.dimension;
-        double sinhClear = sinh(higherOf(params.climate.highest.relief, palette.shape.waterLevel) + CLEAR_MARGIN);
+        double sinhClear = sinh(higherOf(params.climate.highest.relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
         foreach (x; 0 .. dimension) {
             foreach (y; 0 .. dimension) {
                 foreach (z; 0 .. dimension) {
@@ -677,9 +695,7 @@ struct TerrainGenerator {
     }
 
     Climate climateOfCell(Vec3!uint cell) {
-        Climate here = params.climate.at(centerOf(cell.x, cell.y, cell.z));
-        here.relief = here.relief * reliefShareAt(cell);
-        return here;
+        return params.climate.at(centerOf(cell.x, cell.y, cell.z)).flattened(reliefShareAt(cell));
     }
 
     float depthAt(uint ground, Vec3!uint cell) {

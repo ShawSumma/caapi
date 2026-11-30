@@ -13,6 +13,7 @@ import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, 
 import client.arrivals : generateNow;
 import client.camera : CAMERA_FORWARD, Camera;
 import client.streaming : Pacing;
+import client.structures : StructureProblem;
 import client.world : LocalWorld, Placement;
 import common.character.controller : CharacterInput, CharacterState, Footing, Jump, MovementMode, Mover, Slide, Stepped, movedBy, perpendicularTo, regionReach;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
@@ -23,7 +24,7 @@ import common.graph : Graph, NodeId;
 import common.material : MaterialSet, families, fluids, has, including, isEmpty, isHidden, joined, materialCount, materialNames, passable, plainSolid, within, without;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.worldgen.palette : oreFor;
-import common.perception : Channel, Perception, Reveal, effectiveFor, leveled, presets, viewOf;
+import common.perception : CHANNEL_COUNT, Channel, DIALS, Perception, Reveal, effectiveFor, joinedWith, leveled, presets, viewOf;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CHUNK_DIMENSION, CharacterConfig;
@@ -38,7 +39,7 @@ import common.neighbors : CellHop, hopCell, indexIn, isInside;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode, cubeToNode, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material, Turn;
+import plugins.api.api : Choices, Material, Turn;
 import plugins.api.binding : settingsOf;
 import plugins.api.content : Happening;
 import plugins.api.flags : Flags;
@@ -332,19 +333,6 @@ bool isCatalogued(Item item) {
     }
 }
 
-Inventory creativeInventory() {
-    Inventory inventory;
-    uint slot = 0;
-    foreach (id; 1 .. materialCount()) {
-        Item item = Item(cast(ushort) id);
-        if (slot < SLOT_COUNT && isCatalogued(item)) {
-            inventory.slots[slot] = Stack(item, STACK_LIMIT);
-            slot += 1;
-        }
-    }
-    return inventory;
-}
-
 enum AimKind : ubyte {
     nothing,
     block,
@@ -399,6 +387,12 @@ enum Screen : ubyte {
     map,
     clones,
     clone,
+    senses,
+}
+
+enum DialTurn : ubyte {
+    down,
+    up,
 }
 
 enum Deleting : ubyte {
@@ -461,7 +455,14 @@ enum PickKind : ubyte {
 struct WorldPick {
     uint index;
     PickKind kind;
+    Choices choices;
+
+    bool isSameEntry(WorldPick other) const {
+        return index == other.index && kind == other.kind;
+    }
 }
+
+enum uint MOST_CHOICES = 256;
 
 struct WorldMenu {
     Array!SaveEntry saves;
@@ -471,6 +472,7 @@ struct WorldMenu {
     Rules newRules;
     Deleting deleting;
     Saving saving;
+    StructureProblem failure;
 }
 
 enum Click : ubyte {
@@ -506,6 +508,7 @@ enum UiKind : ubyte {
     deleteSave,
     pickWorld,
     pickScene,
+    pickChoice,
     pickRules,
     startWorld,
     act,
@@ -880,7 +883,8 @@ struct Game {
     IdSet owned;
     IdSet noticed;
     MovementMode mode = MovementMode.walk;
-    uint preset;
+    IdSet seeing;
+    Ratio[CHANNEL_COUNT] dialed;
     Screen screen;
     uint sheet;
     WorldMenu worlds;
@@ -2159,6 +2163,9 @@ struct Game {
             case UiKind.pickScene:
                 worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.scene));
                 break;
+            case UiKind.pickChoice:
+                worlds.picked.value.choices.picked[action.index / MOST_CHOICES] = cast(ubyte)(action.index % MOST_CHOICES);
+                break;
             case UiKind.pickRules:
                 worlds.newRules = cast(Rules) action.index;
                 if (worlds.newRules == Rules.survival && worlds.picked.exists && worlds.picked.value.kind == PickKind.scene) {
@@ -2353,7 +2360,7 @@ struct Game {
         world.view = viewOf(perception, time, reveal.revealed, comfort);
         world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
         float sick = turnsick.value * comfort.value;
-        world.view.warpStrength = Ratio(world.view.warpStrength.value + TURNSICK_WARP.value * sick);
+        world.view.warp.strength += TURNSICK_WARP.value * sick;
         world.view.afterimageTime = world.view.afterimageTime + TURNSICK_TRAIL * sick;
     }
 
@@ -2392,7 +2399,7 @@ struct Game {
     }
 
     void seekOres(Time dt) {
-        if (!(world.view.oreSight.value > 0)) {
+        if (!(world.view.oreSight.strength > 0)) {
             sought.clear();
             soughtAge = SIGHT_REFRESH;
         } else {
@@ -2499,22 +2506,84 @@ struct Game {
     }
 
     Perception sensed() const {
-        Perception felt = presets.ptr[preset].perception;
+        Perception felt;
+        foreach (index, ref preset; presets.slice()) {
+            if (seeing.has(cast(uint) index)) {
+                felt = felt.joinedWith(preset.perception);
+            }
+        }
         foreach (ref extension; extensions.slice()) {
             felt = extension.feel(this, felt);
+        }
+        foreach (channel, ref level; felt.level) {
+            level = level + dialed[channel];
         }
         return felt;
     }
 
-    void perceive(uint chosen) {
-        preset = chosen;
+    void dial(Channel channel, DialTurn turned) {
+        float step = DIALS[channel].step;
+        final switch (turned) {
+            case DialTurn.down:
+                dialed[channel] = Ratio(higherOf(dialed[channel].value - step, DIALS[channel].least));
+                break;
+            case DialTurn.up:
+                dialed[channel] = Ratio(lowerOf(dialed[channel].value + step, DIALS[channel].most));
+                break;
+        }
+        if (fabsf(dialed[channel].value) < step / 2) {
+            dialed[channel] = Ratio(0);
+        }
+        feelAgain();
+    }
+
+    void undial(Channel channel) {
+        dialed[channel] = Ratio(0);
+        feelAgain();
+    }
+
+    void undialAll() {
+        dialed[] = Ratio(0);
+        feelAgain();
+    }
+
+    void feelAgain() {
         perception = sensed();
         settleReveal();
         updateView();
     }
 
+    void perceive(uint chosen) {
+        seeing = IdSet.init;
+        if (chosen != 0) {
+            seeing.set(chosen);
+        }
+        feelAgain();
+    }
+
+    void toggleSense(uint chosen) {
+        if (chosen == 0) {
+            seeing = IdSet.init;
+        } else {
+            seeing.flip(chosen);
+        }
+        feelAgain();
+    }
+
+    bool isSeeing(uint chosen) const {
+        if (chosen == 0) {
+            return seeing == IdSet.init;
+        } else {
+            return seeing.has(chosen);
+        }
+    }
+
     void nextPreset() {
-        perceive(cast(uint)((preset + 1) % presets.length));
+        uint last = cast(uint) presets.length - 1;
+        while (last > 0 && !seeing.has(last)) {
+            last -= 1;
+        }
+        perceive(cast(uint)((last + 1) % presets.length));
     }
 
     Vec3!float sunInBody() const {

@@ -27,7 +27,9 @@ Worldgen worldgenOf(WorldPick pick) {
         case PickKind.world:
             return worldgenAt(pick.index);
         case PickKind.scene:
-            return Worldgen.fromStructure(StructureWorld.fromName(sceneNameAt(pick.index)));
+            StructureWorld scene = StructureWorld.fromName(sceneNameAt(pick.index));
+            scene.choices = pick.choices;
+            return Worldgen.fromStructure(scene);
     }
 }
 
@@ -87,7 +89,7 @@ WorldPick pickOf(Worldgen worldgen) {
     } else if (indexAmong(worlds, worldgen.structureName()) < worlds.length) {
         return WorldPick(indexAmong(worlds, worldgen.structureName()), PickKind.world);
     } else if (indexAmong(scenes, worldgen.structureName()) < scenes.length) {
-        return WorldPick(indexAmong(scenes, worldgen.structureName()), PickKind.scene);
+        return WorldPick(indexAmong(scenes, worldgen.structureName()), PickKind.scene, worldgen.choices());
     } else {
         return WorldPick(0, PickKind.world);
     }

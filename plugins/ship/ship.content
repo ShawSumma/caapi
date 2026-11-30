@@ -117,6 +117,7 @@ material ship:air-board {
 }
 
 ground-dress ship:ochre-ground {
+    sea-level: -0.3
     cover -> base:sand
     soil -> base:red-sandstone
     sea -> base:water
@@ -124,6 +125,7 @@ ground-dress ship:ochre-ground {
 }
 
 ground-dress ship:monu-ground {
+    sea-level: -0.3
     cover -> base:basalt
     soil -> base:gabbro
     sea -> ship:peroxide

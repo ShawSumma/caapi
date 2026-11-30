@@ -10,6 +10,7 @@ import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
+import app.meals : Breadth, FEW_EFFECTS, MealTally;
 import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
@@ -18,7 +19,7 @@ import common.content.content : content;
 import common.content.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import common.graph : Graph, ROOT_NODE;
 import common.material : materialCount, materialNames;
-import common.perception : MOST_SENSES, Perception, Sense, levelOf, nameOf;
+import common.perception : CHANNEL_COUNT, Channel, Perception, Sense, nameOf;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
 import common.worldgen.lineage : Lineage;
@@ -34,7 +35,6 @@ import app.scripts.films : FILMS;
 import app.scripts.tests : TESTS;
 import app.scripts.views : VIEWS;
 import plugins.pharmacology.breeding : isLiving, productOf;
-import plugins.pharmacology.drives : drivenSenses, felt;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.occupancy : occupanciesOf;
@@ -56,14 +56,7 @@ enum uint TABLE_ROWS = 31;
 enum Time TABLE_ROW_SECONDS = Time(2);
 enum uint CENSUS_DEPTH = 40;
 enum size_t CENSUS_WIDTH = 2000;
-enum Ratio CENSUS_DOSE = Ratio(1);
-enum Ratio CENSUS_ACTING = Ratio(0.1f);
-enum uint CENSUS_SELECTIVE = 2;
-enum uint MOST_RECEPTORS_COUNTED = 16;
-enum uint CENSUS_RANDOM_SAMPLES = 4000;
-enum uint CENSUS_FELT_SAMPLES = 100;
-enum Time CENSUS_FELT_AFTER = Time(4);
-enum ulong CENSUS_RANDOM_SALT = 0x5A_4D1E;
+enum uint CENSUS_MEALS = 100;
 enum string USAGE = "usage: caapi-headless [options] <command> [name prefix ...]\noptions:\n" ~ usageOf(OPTIONS[]) ~ "commands:\n" ~ usageOf(COMMANDS[]);
 
 enum Option : ubyte {
@@ -139,7 +132,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.benchNearby: OptionSpec("bench-nearby", "", "benchmark the nearby traversal"),
     Command.benchHashMap: OptionSpec("bench-hashmap", "", "benchmark the hash map"),
     Command.biologyTables: OptionSpec("biology-tables", "", "print dose-response and time-course tables for the starter body and doses"),
-    Command.wildCensus: OptionSpec("wild-census", "", "print how far wild genomes drift from the root's with depth, and how well their products bind the starter body"),
+    Command.wildCensus: OptionSpec("wild-census", "", "print how far wild genomes drift from the root's with depth, and what a meal of their products does to the starter body"),
     Command.contentGraph: OptionSpec("content-graph", "", "print the content graph of every loaded mod as JSON"),
     Command.contentDot: OptionSpec("content-dot", "", "print the content graph of every loaded mod for Graphviz"),
     Command.contentData: OptionSpec("content-data", "", "print the content of the named mods, or of every mod, in the data format"),
@@ -543,77 +536,24 @@ void writeModData(ref const HeadlessArguments arguments, FILE* output) {
     mods.release();
 }
 
-void printSpeciesCensus(FILE* output, ref Organism organism, Material species) {
-    uint[MOST_RECEPTORS_COUNTED] targets;
-    uint acting = 0;
-    uint selective = 0;
-    SplitMix draw = SplitMix(CENSUS_RANDOM_SALT);
-    Sense[MOST_SENSES] driven;
-    uint drivenCount = drivenSenses(driven[]);
-    float[MOST_SENSES] feltSum = 0;
-    foreach (sample; 0 .. CENSUS_RANDOM_SAMPLES) {
-        Lineage genes;
-        foreach (ref seed; genes.seeds) {
-            seed = draw.next();
-        }
-        Molecule product = productOf(species, genes);
-        if (sample < CENSUS_FELT_SAMPLES) {
-            Organism dosed = Organism.make(starterGenome());
-            dosed.dose(Dose(product, CENSUS_DOSE, Route.injected));
-            dosed.advance(CENSUS_FELT_AFTER);
-            Perception made = felt(Perception.init, dosed.signaling.signals[]);
-            foreach (index, sense; driven[0 .. drivenCount]) {
-                feltSum[index] += made.levelOf(sense).value;
-            }
-            dosed.release();
-        }
-        uint reach = receptorsActedOn(organism, product);
-        if (reach > 0) {
-            acting += 1;
-        }
-        foreach (index, ref receptor; organism.receptors.slice()) {
-            if (occupancyAlone(organism.cache.bindingOf(receptor.pocket, product).affinity) > CENSUS_ACTING) {
-                targets[lowerOf(cast(uint) index, MOST_RECEPTORS_COUNTED - 1)] += 1;
-            }
-        }
-        if (reach > 0 && reach <= CENSUS_SELECTIVE) {
-            selective += 1;
+void printMealCensus(FILE* output) {
+    MealTally tally;
+    foreach (id; 1 .. materialCount()) {
+        Material species = Material(cast(ubyte) id);
+        if (isLiving(species)) {
+            tally.addSpecies(species, CENSUS_MEALS);
         }
     }
-    const(char)[] name = materialNames.ptr[species.id];
-    fprintf(output, "%-20.*s %.3f %.3f", cast(int) name.length, name.ptr, cast(double) acting / CENSUS_RANDOM_SAMPLES, cast(double) selective / higherOf(acting, 1u));
-    foreach (index, ref receptor; organism.receptors.slice()) {
-        fprintf(output, " %c%c:%u", cast(char)('A' + receptor.firstHalf), cast(char)('A' + receptor.secondHalf), targets[lowerOf(cast(uint) index, MOST_RECEPTORS_COUNTED - 1)]);
+    fprintf(output, "meals %u: inert %u, one effect %u, two to %u %u, more %u; with a strong effect %u; inert until the body changes them %u; much weaker the second time %u; harmful %u\n", tally.meals, tally.breadths[Breadth.inert], tally.breadths[Breadth.precise], FEW_EFFECTS, tally.breadths[Breadth.few], tally.breadths[Breadth.dirty], tally.strong, tally.prodrugs, tally.worn, tally.harmful);
+    foreach (channel; 0 .. CHANNEL_COUNT) {
+        const(char)[] name = nameOf(Sense.of(cast(Channel) channel));
+        fprintf(output, "  %.*s: raised by %u, lowered by %u\n", cast(int) name.length, name.ptr, tally.raised[channel], tally.lowered[channel]);
     }
-    foreach (index, sense; driven[0 .. drivenCount]) {
-        const(char)[] sensed = nameOf(sense);
-        fprintf(output, " %.*s:%+.3f", cast(int) sensed.length, sensed.ptr, cast(double)(feltSum[index] / CENSUS_FELT_SAMPLES));
-    }
-    fprintf(output, "\n");
-}
-
-uint receptorsActedOn(ref Organism organism, Molecule molecule) {
-    uint count = 0;
-    foreach (ref receptor; organism.receptors.slice()) {
-        if (occupancyAlone(organism.cache.bindingOf(receptor.pocket, molecule).affinity) > CENSUS_ACTING) {
-            count += 1;
-        }
-    }
-    return count;
-}
-
-Ratio occupancyAlone(Ratio affinity) {
-    Ratio[1] concentrations = [CENSUS_DOSE];
-    Ratio[1] affinities = [affinity];
-    Ratio[1] occupied;
-    occupanciesOf(concentrations[], affinities[], occupied[]);
-    return occupied[0];
 }
 
 void printWildCensus(FILE* output) {
     Graph graph = Graph.make(CHUNK_DIMENSION, Worldgen.fromPlane(PlaneWorld(0)));
     graph.bindView();
-    Organism organism = Organism.make(starterGenome());
     uint root = graph.slotOf(ROOT_NODE).value;
     Lineage rootGenes = graph.ensureState(root).lineage;
     Array!uint frontier;
@@ -641,16 +581,9 @@ void printWildCensus(FILE* output) {
         frontier = next;
         next = swapped;
     }
-    fprintf(output, "species share_acting share_of_those_on_at_most_%u, products acting on each receptor, mean felt level\n", CENSUS_SELECTIVE);
-    foreach (id; 1 .. materialCount()) {
-        Material species = Material(cast(ubyte) id);
-        if (isLiving(species)) {
-            printSpeciesCensus(output, organism, species);
-        }
-    }
+    printMealCensus(output);
     frontier.release();
     next.release();
-    organism.release();
     graph.release();
 }
 

@@ -122,11 +122,11 @@ void main() {
     local = corner;
     sought = float((marker_color >> 24u) == SOUGHT_ALPHA);
     vec4 placed = model * vec4(corner * half_side, 1.0);
-    shade = pow(written_color(), vec3(SRGB_POWER)) * lit;
+    shade = seen_color(pow(written_color(), vec3(SRGB_POWER))) * lit;
     vec4 clip = projection * warped(camera_inverse * placed);
     if (sought > 0.5) {
         vec3 center = model[3].xyz / model[3].w;
-        shade = rainbow(dot(center, vec3(HUE_SPREAD)) + warp_seconds * HUE_RATE);
+        shade = seen_color(rainbow(dot(center, vec3(HUE_SPREAD)) + warp_seconds * HUE_RATE));
         clip.z = clip.w;
     }
     place_clip(clip);

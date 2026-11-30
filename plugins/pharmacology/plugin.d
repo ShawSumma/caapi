@@ -11,7 +11,7 @@ import game = plugins.game.plugin;
 import plugins.game.save : sections;
 import plugins.game.screens : Cheat, Sheet, addMachineScreen, cheats, extraSheets;
 import plugins.pharmacology.breeding : buildHabits;
-import plugins.pharmacology.drives : buildDrives, buildReceptorDrives;
+import plugins.pharmacology.drives : buildDrives, buildHarmDrives, buildReceptorDrives;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
@@ -27,6 +27,7 @@ void resolve(const(Content)* content) {
     buildHabits(*graph);
     buildDrives(*graph);
     buildReceptorDrives(*graph);
+    buildHarmDrives(*graph);
     buildSyntheses(*graph);
     buildRoutes(*graph);
     buildMachines(*graph);

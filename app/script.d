@@ -7,7 +7,8 @@ import base.names : ENUM_NAMES;
 import base.numbers : RADIANS_PER_DEGREE, clamped;
 import base.units : Angle, AngularSpeed, Length, Speed, Time;
 import base.vector3 : dot, magnitude, rejectAlong;
-import client.arguments : ExitStatus, StructureName, exitStatus;
+import client.arguments : ExitStatus, StructureName, choiceNamed, exitStatus;
+import client.plugins : registry;
 import client.structures : StructureProblem, growthProblem;
 import common.character.controller : Footing, MovementMode;
 import common.perception : presetNamed, presets;
@@ -40,6 +41,19 @@ immutable string[9] STOCKED_HOTBAR = [
     "pharmacology:collector",
     "game:beacon",
 ];
+
+const(char)[] takeWord(ref const(char)[] rest) {
+    size_t length = 0;
+    while (length < rest.length && rest[length] != ' ') {
+        length += 1;
+    }
+    const(char)[] word = rest[0 .. length];
+    if (length < rest.length) {
+        length += 1;
+    }
+    rest = rest[length .. $];
+    return word;
+}
 
 Material materialNamed(const(char)[] name) {
     return named(name).block;
@@ -260,12 +274,25 @@ struct Script {
         worldgen(Worldgen.fromPlane(PlaneWorld(tilt.value)));
     }
 
-    void structure(const(char)[] name) {
+    void structure(const(char)[] text) {
+        const(char)[] rest = text;
+        const(char)[] name = takeWord(rest);
         StructureName found = StructureName.fromText(name);
         if (found.problem !is null) {
             fail("%s '%.*s'", found.problem, cast(int) name.length, name.ptr);
         } else {
-            worldgen(Worldgen.fromStructure(found.world));
+            foreach (index, ref parameter; registry().parametersOf(name)) {
+                const(char)[] pick = takeWord(rest);
+                Maybe!ubyte chosen = choiceNamed(parameter.choices, pick);
+                check(chosen.exists, "'%.*s' has no choice '%.*s'", cast(int) text.length, text.ptr, cast(int) pick.length, pick.ptr);
+                if (chosen.exists) {
+                    found.world.choices.picked[index] = chosen.value;
+                }
+            }
+            check(rest.length == 0, "'%.*s' has words left over", cast(int) text.length, text.ptr);
+            if (!isFailed) {
+                worldgen(Worldgen.fromStructure(found.world));
+            }
         }
     }
 
@@ -377,10 +404,6 @@ struct Script {
 
     void mode(MovementMode chosen) {
         game.mode = chosen;
-    }
-
-    const(char)[] preset() const {
-        return presets.ptr[game.preset].name;
     }
 
     void perceive(const(char)[] name) {
@@ -628,9 +651,13 @@ struct ScriptRecorder {
         fprintf(file, "    world.mode(MovementMode.%.*s);\n", cast(int) name.length, name.ptr);
     }
 
-    void recordPreset(uint preset) {
+    void recordPreset(ref const Game game) {
         flush();
-        const(char)[] name = presets.ptr[preset].name;
+        uint chosen = 0;
+        while (!game.isSeeing(chosen)) {
+            chosen += 1;
+        }
+        const(char)[] name = presets.ptr[chosen].name;
         fprintf(file, "    world.perceive(\"%.*s\");\n", cast(int) name.length, name.ptr);
     }
 

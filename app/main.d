@@ -62,7 +62,7 @@ import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Action, Bindings, Bound, Rules, extraOf, isExtra;
 import plugins.game.config : ClientConfig, PitchAxis;
 import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
+import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
 import plugins.game.restart : pickOf, pickWorldName, placeStructure, restartGame, stepped, worldIndexNamed, worldgenOf;
@@ -147,7 +147,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
     Option.output: OUTPUT_OPTION,
     Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<number>.save"),
-    Option.creative: OptionSpec("--creative", "", "creative mode: start with blocks, mine fast, fly, noclip, change worlds, test doses"),
+    Option.creative: OptionSpec("--creative", "", "creative mode: take any block from the catalog, mine fast, fly, noclip, change worlds, test doses"),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
 ];
@@ -618,6 +618,8 @@ struct Session {
     char[PATH_CAPACITY] savePath = 0;
     SaveName saveName;
     WorldPick current;
+    WorldPick standing;
+    Rules standingRules;
     Flags!SessionMark marks;
     MouseCapture mouse;
     PointerGrab grab;
@@ -740,17 +742,26 @@ struct Session {
         game.world.graph.bindView();
         current = pickOf(arguments.worldgen);
         game.world.renderRadius = arguments.renderRadius;
-        startInventory();
         listSaves();
         chooseSave();
+        standingRules = rules;
         SaveData saved;
         Saved loaded = loadEdits(saved);
-        ExitStatus status = placedStatus(game, arguments);
-        if (status == ExitStatus.ok) {
+        ExitStatus status = ExitStatus.ok;
+        StructureProblem problem = placeStructure(game);
+        if (!problem.isPresent) {
             if (loaded == Saved.present) {
                 applyState(game, saved);
             }
+            standing = current;
             listSaves();
+        } else if (!isDriven) {
+            retreat(problem);
+        } else {
+            fprintf(stderr, "%s\n", problem.text.ptr);
+            status = ExitStatus.failed;
+        }
+        if (status == ExitStatus.ok) {
             runLoop();
             status = grownStatus(game, arguments);
             writeSave();
@@ -759,12 +770,6 @@ struct Session {
         hud.release();
         game.release();
         return status;
-    }
-
-    void startInventory() {
-        if (rules == Rules.creative) {
-            game.inventory = creativeInventory();
-        }
     }
 
     void openMenu() {
@@ -1307,7 +1312,7 @@ struct Session {
             } else if (action == Action.fly || action == Action.noclip) {
                 recorder.recordMode(game.mode);
             } else if (action == Action.nextPreset) {
-                recorder.recordPreset(game.preset);
+                recorder.recordPreset(game);
             } else if ((action >= Action.slot1 && action <= Action.slot12) || action == Action.previousSlot || action == Action.nextSlot) {
                 recorder.recordMaterial(game.inventory.selected + 1);
             }
@@ -1363,23 +1368,61 @@ struct Session {
     }
 
     void begin() {
+        StructureProblem problem = enter();
+        if (problem.isPresent) {
+            retreat(problem);
+        }
+    }
+
+    StructureProblem enter() {
         game.rules = rules;
         game.rebuildWorld(worldgenOf(current));
         game.startOver();
-        startInventory();
+        game.worlds.failure = StructureProblem.init;
         SaveData saved;
         Saved loaded = loadEdits(saved);
         StructureProblem problem = placeStructure(game);
+        if (!problem.isPresent) {
+            if (loaded == Saved.present) {
+                applyState(game, saved);
+            }
+            standing = current;
+            standingRules = rules;
+            writeSave();
+        }
+        saved.release();
+        listSaves();
+        marks.set(SessionMark.titleStale);
+        return problem;
+    }
+
+    void retreat(StructureProblem failure) {
+        fprintf(stderr, "%s\n", failure.text.ptr);
+        current = standing;
+        rules = standingRules;
+        chosenSave = null;
+        chooseSave();
+        StructureProblem problem = enter();
         if (problem.isPresent) {
             fprintf(stderr, "%s\n", problem.text.ptr);
             marks.set(SessionMark.stopped);
-        } else if (loaded == Saved.present) {
-            applyState(game, saved);
+        } else {
+            game.openScreen(Screen.menu);
+            game.worlds.failure = failure;
         }
-        saved.release();
-        writeSave();
-        listSaves();
-        marks.set(SessionMark.titleStale);
+    }
+
+    void watchGrowth() {
+        StructureProblem grown = growthProblem(game.world.graph);
+        if (grown.isPresent && !game.worlds.failure.isPresent) {
+            if (current.isSameEntry(WorldPick.init)) {
+                openMenu();
+                game.worlds.failure = grown;
+            } else {
+                standing = WorldPick.init;
+                retreat(grown);
+            }
+        }
     }
 
     void runLoop() {
@@ -1419,6 +1462,9 @@ struct Session {
                 }
                 double stepStart = nowSeconds();
                 game.step(frame, dt);
+                if (!isDriven) {
+                    watchGrowth();
+                }
                 double renderStart = nowSeconds();
                 if (isDriven) {
                     drive.record(now, dt.value, (renderStart - stepStart) * MILLISECONDS_PER_SECOND, driven, game.world.cameraPosition, game.world.graph);

@@ -28,7 +28,7 @@ import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, isBeyond, moveToLevel, rootSite, siteOf, sitePlacement, spreadCalm, turnSite;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Api, Box, ColumnCell, Down, Extent, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Site, SitePart, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
+import plugins.api.api : Api, Box, Choices, ColumnCell,Down, Extent, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Site, SitePart, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum size_t MESSAGE_CAPACITY = 1024;
@@ -379,6 +379,7 @@ struct StructureHost {
     SplitMix random;
     Api api;
     StructureWorld name;
+    Choices choices;
     uint key;
     uint nextKey;
     uint rules;
@@ -391,6 +392,7 @@ struct StructureHost {
         host.builder = BlueprintBuilder.make(graph);
         host.random = SplitMix(graph.anchorBits(graph.anchorSlot));
         host.name = StructureWorld.fromName(graph.worldgen.structureName());
+        host.choices = graph.worldgen.choices();
         return host;
     }
 
@@ -410,7 +412,7 @@ struct StructureHost {
         if (world is null) {
             fail("no plugin has a world by this name");
         } else {
-            world(&api, siteOf(root), null);
+            world(&api, siteOf(root), &choices);
             takeRefusal();
         }
     }

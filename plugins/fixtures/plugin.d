@@ -1,6 +1,6 @@
 module plugins.fixtures.plugin;
 
-import plugins.api.api : Api, Down, HorosphereForm, KindId, KindTag, Registry, Site, SitePart, Span, Spot, Weight, entryOf, typedTile;
+import plugins.api.api : Api, Choices, Down, HorosphereForm, KindId, KindTag, Parameter, Registry, Site, SitePart, Span, Spot, Weight, dataOf, entryOf, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import box = plugins.box.box;
@@ -17,44 +17,16 @@ enum int CHAIN_EDGES = 4;
 immutable Spot CHAIN_SPAWN = Spot(0, 4, 0);
 immutable Connection UNROUTED = Connection.forced(Style.tower, Routing.unrouted);
 immutable Connection ROUTED = Connection.forced(Style.tower, Routing.routed);
+immutable string[6] STAIR_STYLES = ["tower", "spiral", "drift", "lantern", "hidden", "paired"];
+immutable string[4] STAIR_FROMS = ["plain", "wild", "city", "backrooms"];
+immutable string[3] STAIR_ONTOS = ["wild", "city", "backrooms"];
+immutable string[2] STAIR_WAYS = ["one-way", "round-trip"];
+immutable Parameter[4] STAIR_PARAMETERS = [Parameter("style", STAIR_STYLES[]), Parameter("from", STAIR_FROMS[]), Parameter("to", STAIR_ONTOS[]), Parameter("route", STAIR_WAYS[])];
 enum uint HOUSE_FLOOR = 1;
 enum uint TOP_FLOOR = 0;
 enum int SHOWCASE_FRONT = 4;
 enum double ABYSS_CRUST = 1;
 enum double ABYSS_DEPTH = 3;
-
-Kinds routedKinds(const(Api)* api) {
-    return addKinds(api, 0, 0, &ROUTED);
-}
-
-void risenCity(const(Api)* api, Site site, const(void)* data) {
-    api.openHorosphere(api, site, routedKinds(api).city, RISE_EDGES);
-}
-
-void styled(Style style)(const(Api)* api, Site site, const(void)* data) {
-    immutable Connection how = Connection.forced(style, Routing.routed);
-    api.openHorosphere(api, site, addKinds(api, 0, 0, &how).city, RISE_EDGES);
-}
-
-void risenWild(const(Api)* api, Site site, const(void)* data) {
-    api.openHorosphere(api, site, routedKinds(api).wild, RISE_EDGES);
-}
-
-void risenBackrooms(const(Api)* api, Site site, const(void)* data) {
-    api.openHorosphere(api, site, routedKinds(api).backrooms, RISE_EDGES);
-}
-
-void stacked(const(Api)* api, Site site, const(void)* data) {
-    Kinds kinds = routedKinds(api);
-    api.rooted(api, kinds.backrooms);
-    api.openHorosphere(api, site, kinds.city, RISE_EDGES);
-}
-
-void stackedRooms(const(Api)* api, Site site, const(void)* data) {
-    Kinds kinds = routedKinds(api);
-    api.rooted(api, kinds.backrooms);
-    api.openHorosphere(api, site, kinds.backrooms, RISE_EDGES);
-}
 
 enum Ground : ubyte {
     plain,
@@ -75,8 +47,18 @@ KindId kindOf(Kinds kinds, Ground ground) {
     }
 }
 
-void trip(Style style, Ground lower, Ground upper)(const(Api)* api, Site site, const(void)* data) {
-    immutable Connection how = Connection.forced(style, Routing.roundTrip);
+static assert(STAIR_STYLES.length == Style.max + 1);
+static assert(STAIR_FROMS.length == Ground.max + 1);
+static assert(STAIR_ONTOS.length == Ground.max);
+static assert(STAIR_WAYS.length == Routing.max);
+
+void stair(const(Api)* api, Site site, const(void)* data) {
+    Choices choices = dataOf!Choices(data);
+    Style style = cast(Style) choices.picked[0];
+    Ground lower = cast(Ground) choices.picked[1];
+    Ground upper = cast(Ground)(choices.picked[2] + 1);
+    Routing way = cast(Routing)(choices.picked[3] + 1);
+    Connection how = Connection.forced(style, way);
     Kinds kinds = addKinds(api, 0, 0, &how);
     if (lower != Ground.plain) {
         api.rooted(api, kindOf(kinds, lower));
@@ -231,34 +213,14 @@ immutable Manifest MANIFEST = Manifest("fixtures", FIRST_VERSION, NEEDS[], null,
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "risencity", "Risen city", &risenCity);
-    registry.addDebug(registry, "spiralcity", "Spiral stair to a city", &styled!(Style.spiral));
-    registry.addDebug(registry, "driftcity", "Drifting stair to a city", &styled!(Style.drift));
-    registry.addDebug(registry, "lanterncity", "Lantern stair to a city", &styled!(Style.lantern));
-    registry.addDebug(registry, "hiddenstair", "Hidden stair to a city", &styled!(Style.hidden));
-    registry.addDebug(registry, "pairedcity", "Paired stairs to a city", &styled!(Style.paired));
-    registry.addDebug(registry, "risenwild", "Risen wilds", &risenWild);
-    registry.addDebug(registry, "risenbackrooms", "Risen backrooms", &risenBackrooms);
-    registry.addDebug(registry, "stacked", "City over backrooms", &stacked);
-    registry.addDebug(registry, "stackedrooms", "Backrooms over backrooms", &stackedRooms);
-    registry.addDebug(registry, "tripcity", "Round trip to a city", &trip!(Style.tower, Ground.plain, Ground.city));
-    registry.addDebug(registry, "tripwild", "Round trip to the wilds", &trip!(Style.tower, Ground.plain, Ground.wild));
-    registry.addDebug(registry, "triprooms", "Round trip to the backrooms", &trip!(Style.tower, Ground.plain, Ground.backrooms));
-    registry.addDebug(registry, "tripstacked", "Round trip, backrooms to backrooms", &trip!(Style.tower, Ground.backrooms, Ground.backrooms));
-    registry.addDebug(registry, "tripcities", "Round trip, city to city", &trip!(Style.tower, Ground.city, Ground.city));
-    registry.addDebug(registry, "tripwildwild", "Round trip, wilds to wilds", &trip!(Style.tower, Ground.wild, Ground.wild));
-    registry.addDebug(registry, "tripspiral", "Round trip by spiral stair", &trip!(Style.spiral, Ground.plain, Ground.wild));
-    registry.addDebug(registry, "tripdrift", "Round trip by drifting stair", &trip!(Style.drift, Ground.plain, Ground.backrooms));
-    registry.addDebug(registry, "triplantern", "Round trip by lantern stair", &trip!(Style.lantern, Ground.city, Ground.city));
-    registry.addDebug(registry, "trippaired", "Round trip by paired stairs", &trip!(Style.paired, Ground.wild, Ground.backrooms));
-    registry.addDebug(registry, "trippairedwild", "Round trip by paired stairs, wilds", &trip!(Style.paired, Ground.wild, Ground.wild));
-    registry.addDebug(registry, "chain", "Chain of risen cities", &chain);
-    registry.addDebug(registry, "basement", "Stair to the basement", &basement);
-    registry.addDebug(registry, "backroomsstairs", "Backrooms stairs", &backroomsStairs);
-    registry.addDebug(registry, "showcase", "Building showcase", &showcase);
+    registry.addParametric(registry, "stair", "Stairs", &stair, STAIR_PARAMETERS[]);
+    registry.addDebug(registry, "chain", "City chain", &chain);
+    registry.addDebug(registry, "basement", "Basement stair", &basement);
+    registry.addDebug(registry, "backroomsstairs", "Room stairs", &backroomsStairs);
+    registry.addDebug(registry, "showcase", "Buildings", &showcase);
     registry.addDebug(registry, "hamlet", "Hamlet", &hamlet);
     registry.addDebug(registry, "abyss", "Abyss", &abyss);
-    registry.addDebug(registry, "weights", "Declared weights", &weights);
-    registry.addDebug(registry, "backgrowth", "Growth reaching back", &backgrowth);
-    registry.addDebug(registry, "cousins", "Grown and placed parts on the same cells", &cousins);
+    registry.addDebug(registry, "weights", "Weights", &weights);
+    registry.addRefused(registry, "backgrowth", &backgrowth);
+    registry.addDebug(registry, "cousins", "Grown on placed", &cousins);
 }

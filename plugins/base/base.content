@@ -614,13 +614,13 @@ cover-rule base:rocky-cover {
 
 cover-rule base:lake-bed {
     order: 20
-    relief-below: -1.1
+    relief-below: -1.6
     lays -> base:gravel
 }
 
 cover-rule base:shore {
     order: 30
-    relief-below: -0.52
+    relief-below: -1.02
     lays -> base:sand
 }
 
@@ -690,7 +690,7 @@ soil-rule base:rocky-soil {
 
 soil-rule base:shore-soil {
     order: 10
-    relief-below: -0.52
+    relief-below: -1.02
     lays -> base:sand
 }
 
@@ -1178,11 +1178,6 @@ perception-preset base:swaying {
     sets -> engine:warp { level: 0.1 }
 }
 
-perception-preset base:turned {
-    sets -> engine:color-turn-0 { level: 1.2 }
-    sets -> engine:color-turn-3 { level: 0.8 }
-}
-
 perception-preset base:mist-sight {
     sets -> base:mist { level: 1 }
 }
@@ -1196,17 +1191,21 @@ perception-preset base:afterimage {
 }
 
 perception-preset base:sharp {
-    sets -> engine:fine-detail { level: 0.9 }
+    sets -> engine:texture-sharpen { level: 0.9 }
 }
 
 perception-preset base:fractal {
-    sets -> engine:fine-detail { level: 2.5 }
-    sets -> engine:coarse-detail { level: 2 }
+    sets -> engine:fractal-fine { level: 1.5 }
+    sets -> engine:fractal-broad { level: 1 }
+    sets -> engine:fractal-broader { level: 0.5 }
 }
 
 perception-preset base:soft {
-    sets -> engine:fine-detail { level: -2.5 }
-    sets -> engine:coarse-detail { level: -1 }
+    sets -> engine:texture-sharpen { level: -1 }
+}
+
+perception-preset base:flat {
+    sets -> engine:flatten { level: 0.85 }
 }
 
 terrain base:terrain {
@@ -1226,12 +1225,17 @@ terrain base:terrain {
     ruggedness-spread: 0.2
     shield-keep: 0.9
     shield-spread: 0.2
-    rugged-threshold: 0.4
-    mountain-height: 2.5
+    rugged-threshold: 0.22
+    mountain-height: 6
+    valley-depth: 6
+    plain-limit: 0.08
+    plain-hills: 0.2
+    swell-rugged-threshold: 0.4
+    swell-mountain-height: 2.5
     lapse-rate: 0.3
     cover-depth: 0.06
     soil-depth: 0.4
-    water-level: -0.6
+    water-level: -1.1
     warmth-class-limit: 0.35
     rock-band-1: 1.2
     rock-band-2: 2.6

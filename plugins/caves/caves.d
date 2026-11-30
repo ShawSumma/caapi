@@ -1900,7 +1900,7 @@ bool hasChuteBelow(ref const Vertex at, ref const Bed bed, ref Memo memo) {
     } else if (!(unitOf(hash, DRAIN_SALT) < tuning.drainOdds) || unitOf(hash, DRAIN_SALT + 1) < tuning.drainStairOdds) {
         return false;
     } else {
-        return isInOpen(down.forward(1), lie.far) && keeps(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && opennessOf(at, bed, memo) == Openness.open;
+        return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && opennessOf(at, bed, memo) == Openness.open;
     }
 }
 

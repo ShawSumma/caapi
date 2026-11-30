@@ -1,6 +1,7 @@
 module plugins.game.hud;
 
 import core.stdc.math : asinhf, cosf, fabsf, floorf, sinf, sqrtf;
+import core.stdc.string : memcpy;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND;
 import base.maybe : Maybe, MaybeIndex;
@@ -37,7 +38,7 @@ import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, M
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.plaques : isPlaque;
 import plugins.game.records : isGauge;
-import plugins.game.screens : buildScreen;
+import plugins.game.screens : buildScreen, isOverWorld;
 import plugins.game.switching : isCard;
 import plugins.game.turning : isSprung, isTurnable, turnedInto;
 
@@ -105,6 +106,7 @@ enum uint CLONE_COLOR = rgba(175, 140, 235, 255);
 enum uint COLD = rgba(205, 232, 255, 120);
 enum float COLD_SHARE = 0.09f;
 enum uint COLD_BANDS = 24;
+enum float STRAY_SLACK = 1.5f;
 
 struct Display {
     Ratio function(ref const Game game) busy;
@@ -355,18 +357,40 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.jumpHeight: ["higher jumps", "lower jumps"],
     Channel.fieldOfView: ["wider view", "narrower view"],
     Channel.fog: ["hazier", "clearer air"],
+    Channel.fogSharpness: ["harder haze", "softer haze"],
     Channel.eyeOffset: ["outside yourself", "outside yourself"],
     Channel.warp: ["swaying", "swaying"],
-    Channel.colorTurn0: ["colors shifted", "colors shifted"],
-    Channel.colorTurn1: ["colors shifted", "colors shifted"],
-    Channel.colorTurn2: ["colors shifted", "colors shifted"],
-    Channel.colorTurn3: ["colors shifted", "colors shifted"],
-    Channel.colorTurn4: ["colors shifted", "colors shifted"],
-    Channel.colorTurn5: ["colors shifted", "colors shifted"],
+    Channel.warpFrequency: ["tight ripples", "wide ripples"],
+    Channel.warpSpeed: ["quick sway", "slow sway"],
+    Channel.firstEyeRed: ["colors shifted", "colors shifted"],
+    Channel.firstEyeGreen: ["colors shifted", "colors shifted"],
+    Channel.firstEyeBlue: ["colors shifted", "colors shifted"],
+    Channel.firstEyeFourth: ["colors shifted", "colors shifted"],
+    Channel.firstEyeFifth: ["colors shifted", "colors shifted"],
+    Channel.secondEyeRed: ["colors shifted", "colors shifted"],
+    Channel.secondEyeGreen: ["colors shifted", "colors shifted"],
+    Channel.secondEyeBlue: ["colors shifted", "colors shifted"],
+    Channel.secondEyeFourth: ["colors shifted", "colors shifted"],
+    Channel.secondEyeFifth: ["colors shifted", "colors shifted"],
+    Channel.thirdEyeRed: ["colors shifted", "colors shifted"],
+    Channel.thirdEyeGreen: ["colors shifted", "colors shifted"],
+    Channel.thirdEyeBlue: ["colors shifted", "colors shifted"],
+    Channel.thirdEyeFourth: ["colors shifted", "colors shifted"],
+    Channel.thirdEyeFifth: ["colors shifted", "colors shifted"],
     Channel.afterimage: ["trails", "trails"],
-    Channel.fineDetail: ["fine fractals", "flattened"],
-    Channel.coarseDetail: ["swelling", "flattened"],
+    Channel.textureSharpen: ["sharp textures", "soft textures"],
+    Channel.textureSharpenScale: ["broad sharpening", "fine sharpening"],
+    Channel.flatten: ["flattened", "flattened"],
+    Channel.fractalFinest: ["fractal", "fractal"],
+    Channel.fractalFiner: ["fractal", "fractal"],
+    Channel.fractalFine: ["fractal", "fractal"],
+    Channel.fractalBroad: ["fractal", "fractal"],
+    Channel.fractalBroader: ["fractal", "fractal"],
+    Channel.fractalBroadest: ["fractal", "fractal"],
     Channel.oreSight: ["seeing ore", "seeing ore"],
+    Channel.oreSightGrey: ["brighter ore sight", "darker ore sight"],
+    Channel.starCount: ["more stars", "fewer stars"],
+    Channel.starSize: ["bigger stars", "smaller stars"],
 ];
 
 uint effectsOf(ref const Game game, Effect[] effects) {
@@ -660,6 +684,21 @@ struct Scrolled {
     uint below;
 }
 
+struct Overruns {
+    uint cuts;
+    uint strays;
+    char[LINE_CAPACITY] first = 0;
+
+    void cut(const(char)[] line) {
+        if (cuts == 0) {
+            size_t length = lowerOf(line.length, first.length - 1);
+            memcpy(first.ptr, line.ptr, length);
+            first[length] = 0;
+        }
+        cuts += 1;
+    }
+}
+
 struct Hud {
     Array!HudVertex vertices;
     Array!Marker markers;
@@ -676,6 +715,7 @@ struct Hud {
     Screen shownScreen;
     uint shownSheet;
     Pointing pointing;
+    Overruns overruns;
 
     void rect(float x, float y, float w, float h, uint color) {
         quad(ScreenPoint(x, y), ScreenPoint(x + w, y), ScreenPoint(x + w, y + h), ScreenPoint(x, y + h), color);
@@ -704,6 +744,9 @@ struct Hud {
     }
 
     void vertex(ScreenPoint at, uint color, uint texel) {
+        if (at.x < -STRAY_SLACK || at.y < -STRAY_SLACK || at.x > width + STRAY_SLACK || at.y > height + STRAY_SLACK) {
+            overruns.strays += 1;
+        }
         vertices.append(HudVertex(ScreenPoint(2 * at.x / width - 1, 2 * at.y / height - 1), color, texel));
     }
 
@@ -727,8 +770,11 @@ struct Hud {
         }
     }
 
-    const(char)[] fitting(const(char)[] line, float room) const {
+    const(char)[] fitting(const(char)[] line, float room) {
         size_t characters = cast(size_t) higherOf(floorf(room / atlas.advance), 0.0f);
+        if (characters < line.length) {
+            overruns.cut(line);
+        }
         return line[0 .. lowerOf(line.length, characters)];
     }
 
@@ -846,6 +892,17 @@ struct Hud {
                 put(panel, 0, shown[start .. end], color);
                 panel.advance();
             }
+            start = nextLineStart(shown, end);
+        }
+    }
+
+    void wrapTaken(ref Panel panel, float indent, const(char)[] shown, uint color) {
+        size_t characters = charactersIn(panel.width - indent);
+        size_t start = 0;
+        while (start < shown.length) {
+            size_t end = lineEnd(shown, start, characters);
+            put(panel, indent, shown[start .. end], color);
+            panel.advance();
             start = nextLineStart(shown, end);
         }
     }
@@ -986,6 +1043,7 @@ struct Hud {
     void build(ref const Game game, ref const Controls controls, uint pixelsWide, uint pixelsHigh) {
         vertices.clear();
         hotspots.clear();
+        overruns = Overruns.init;
         used[] = 0;
         if (game.screen != shownScreen) {
             pointing = Pointing.unknown;
@@ -1017,7 +1075,9 @@ struct Hud {
             buildCrafting(game);
             buildNotes(game, MOST_NOTES);
         } else {
-            rect(0, 0, width, height, faded(BLACK, BACKDROP_SHARE));
+            if (!isOverWorld(game.screen)) {
+                rect(0, 0, width, height, faded(BLACK, BACKDROP_SHARE));
+            }
             float noteRow = rowHeight() + padding() + margin();
             buildScreen(this, game, controls, Box(margin(), margin(), width - 2 * margin(), height - band - noteRow - 2 * margin()));
             buildNotes(game, 1);
@@ -1056,10 +1116,16 @@ struct Hud {
     void buildMode(ref const Game game) {
         if (game.rules == Rules.creative) {
             char[LINE_CAPACITY] buffer;
-            char[NAME_CAPACITY] named;
             string mode = ENUM_NAMES!MovementMode[game.mode];
-            const(char)[] preset = displayName(presets.ptr[game.preset].name, named[]);
-            const(char)[] line = printed(buffer[], "creative: %.*s, seeing %.*s", cast(int) mode.length, mode.ptr, cast(int) preset.length, preset.ptr);
+            size_t length = printed(buffer[], "creative: %.*s, seeing", cast(int) mode.length, mode.ptr).length;
+            foreach (index, ref preset; presets.slice()) {
+                if (game.isSeeing(cast(uint) index)) {
+                    char[NAME_CAPACITY] named;
+                    const(char)[] name = displayName(preset.name, named[]);
+                    length += printed(buffer[length .. $], " %.*s", cast(int) name.length, name.ptr).length;
+                }
+            }
+            const(char)[] line = buffer[0 .. length];
             Panel panel = openPanel(Anchor.topLeft, textWidth(line), linesIn(line, panelWidth(textWidth(line))));
             row(panel, line, DIM);
         }

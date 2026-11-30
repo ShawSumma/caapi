@@ -15,7 +15,7 @@ import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
 import common.view : Foresight, GraphView;
 import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, SiteLine, TileEdge, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
-import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
+import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
 import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
@@ -1172,14 +1172,23 @@ void tileFog(const(Api)* api, double units) {
 
 int tileBalance(const(Api)* api, Site site, int most) {
     TileHost* host = tileHost(api);
-    if (host.horosphere == ROOT || host.view.horospheres.isUpright(host.horosphere)) {
-        host.refuse("only a horosphere that rose as a plane from another has one to balance against");
+    if (host.view.horospheres.isUpright(host.horosphere)) {
+        host.refuse("only a ground that is a plane has others to balance against");
         return 0;
     } else if (most < 1) {
         host.refuse("balance looks at least one cell up");
         return 0;
     } else {
-        return (*host.view).ensureBalanceAlong((*host.view).turnSite(frameOf(site), Turn.pitchUp), host.horosphere, most);
+        SiteFrame tower = (*host.view).turnSite(frameOf(site), Turn.pitchUp);
+        int clear = most;
+        if (host.horosphere != ROOT) {
+            clear = (*host.view).ensureBalanceAlong(tower, host.horosphere, most);
+        }
+        if (clear < 1) {
+            return clear;
+        } else {
+            return (*host.view).ensureHeadroomAlong(tower, host.horosphere, clear);
+        }
     }
 }
 

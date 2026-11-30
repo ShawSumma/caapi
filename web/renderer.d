@@ -2,13 +2,14 @@ module web.renderer;
 
 import core.stdc.stdlib : free;
 import base.array : Array, grownCapacity;
-import base.clock : Deadline, nowMilliseconds;
+import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
 import base.maybe : Maybe;
 import base.parallel : ParallelJob;
 import base.vector3 : Vec3;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, commonUniforms, findHighlightTarget, perceivedFog, unseenMaterials;
+import base.units : Time;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, PostSettings, commonUniforms, findHighlightTarget, perceivedFog, postSettings, unseenMaterials;
 import common.material : MaterialSet, glowing, seeThrough;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
 import client.graphics.voxels.textures : TEXTURE_MIPS, TEXTURE_SIZE, makeTexturePixels, textureLayers;
@@ -37,7 +38,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[7] SHADER_HEADERS = [
+immutable ShaderHeader[8] SHADER_HEADERS = [
+    ShaderHeader("fractal.h", import("fractal.h")),
     ShaderHeader("warp.h", import("warp.h")),
     ShaderHeader("target.h", import("target.h")),
     ShaderHeader("common.h", import("common.h")),
@@ -88,6 +90,7 @@ enum Program : uint {
     crosshair,
     hud,
     present,
+    post,
 }
 
 struct ProgramSource {
@@ -103,6 +106,7 @@ immutable ProgramSource[Program.max + 1] PROGRAM_SOURCES = [
     Program.crosshair: ProgramSource(webShader(import("crosshair.vert")), webShader(import("crosshair.frag"))),
     Program.hud: ProgramSource(webShader(import("hud.vert")), webShader(import("hud.frag"))),
     Program.present: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("present.frag"))),
+    Program.post: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("post.frag"))),
 ];
 
 struct VisibleChunk {
@@ -122,7 +126,7 @@ extern (C) nothrow @nogc {
     void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed);
     void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
     void web_gl_marker(const(float)* model, float half, uint color, uint first, uint count);
-    void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices);
+    void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, float afterimage, const(float)* fractalGains, uint amplifying);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
 }
 
@@ -217,6 +221,7 @@ struct WebRenderer {
     Maybe!uint worldEpoch;
     Maybe!uint uploadedAtlas;
     uint backlog;
+    Maybe!double previousFrame;
 
     void setup(ubyte chunkDimension, uint pixelsWide, uint pixelsHigh) {
         width = pixelsWide;
@@ -286,6 +291,13 @@ struct WebRenderer {
             float[MATRIX_FLOATS] model = flatten(marker.frame.m);
             web_gl_marker(model.ptr, marker.half, marker.color, firstVertexOf(marker.shape), vertexCountOf(marker.shape));
         }
-        web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length);
+        double now = nowMilliseconds();
+        Time frame = Time(0);
+        if (previousFrame.exists) {
+            frame = Time(cast(float)((now - previousFrame.value) / MILLISECONDS_PER_SECOND));
+        }
+        previousFrame = Maybe!double.of(now);
+        PostSettings settings = postSettings(world, frame);
+        web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length, settings.afterimage, settings.fractalGains.ptr, settings.isAmplifying());
     }
 }

@@ -6,6 +6,19 @@ material base:acacia-leaves { living: 1 }
 material base:cherry-leaves { living: 1 }
 material base:maple-leaves { living: 1 }
 material base:willow-leaves { living: 1 }
+material base:grass { living: 1 }
+material base:lush-grass { living: 1 }
+material base:coarse-grass { living: 1 }
+material base:tan-grass { living: 1 }
+material base:mud-grass { living: 1 }
+material base:cave-grass { living: 1 }
+material base:oak-wood { living: 1 }
+material base:birch-wood { living: 1 }
+material base:spruce-wood { living: 1 }
+material base:jungle-wood { living: 1 }
+material base:acacia-wood { living: 1 }
+material base:mushroom-stem { living: 1 }
+material base:flower-stem { living: 1 }
 
 material base:cactus {
     living: 1
@@ -511,7 +524,7 @@ dose-route pharmacology:inject {
 }
 
 starter-body pharmacology:starter {
-    halves -> [pharmacology:receptor-a pharmacology:receptor-b pharmacology:receptor-c pharmacology:receptor-d pharmacology:receptor-e pharmacology:receptor-f]
+    halves -> [pharmacology:receptor-a pharmacology:receptor-b pharmacology:receptor-c pharmacology:receptor-d pharmacology:receptor-e pharmacology:receptor-f pharmacology:receptor-g pharmacology:receptor-h pharmacology:receptor-i]
     enzymes -> [pharmacology:oxidase pharmacology:conjugase]
     doses -> [pharmacology:swallowed-dose pharmacology:inhaled-dose pharmacology:injected-dose]
 }
@@ -544,6 +557,29 @@ receptor-half pharmacology:receptor-f {
     expression: 0.5
 }
 
+receptor-half pharmacology:receptor-g {
+    cells: "wall open-polar+bulky wall trigger-0 wall open-charged wall brake wall open-polar wall trigger-1 wall"
+    expression: 0.5
+}
+
+receptor-half pharmacology:receptor-h {
+    cells: "trigger-0 wall open-charged+polar wall wall open-bulky wall trigger-0 open-polar wall brake wall open-bulky"
+    expression: 0.5
+}
+
+receptor-half pharmacology:receptor-i {
+    cells: "wall open-bulky wall brake open-charged wall trigger-1 wall open-polar+charged trigger-1 wall wall open-bulky"
+    expression: 0.5
+}
+
+vital-site pharmacology:marrow {
+    cells: "brake open-charged+bulky brake brake brake brake open-charged+bulky brake wall brake brake brake open-charged+bulky"
+}
+
+harm-drive pharmacology:harm-slows { gain: -1.2, drives -> engine:walk-speed }
+harm-drive pharmacology:harm-hazes { gain: 2, drives -> engine:fog }
+harm-drive pharmacology:harm-narrows { gain: -0.5, drives -> engine:field-of-view }
+
 enzyme pharmacology:oxidase { operation: oxidize, wants: "bulky+charged" }
 enzyme pharmacology:conjugase { operation: conjugate, wants: "polar+charged" }
 
@@ -553,38 +589,52 @@ chemistry pharmacology:swayer { targets -> pharmacology:receptor-b, skips: brake
 chemistry pharmacology:lifting { targets -> [pharmacology:receptor-a pharmacology:receptor-b], skips: brake }
 chemistry pharmacology:dulling { targets -> pharmacology:receptor-c, skips: trigger }
 
-starter-dose pharmacology:swallowed-dose { half -> pharmacology:receptor-a, skips: brake, route: ingested, amount: 2 }
-starter-dose pharmacology:inhaled-dose { half -> pharmacology:receptor-b, skips: brake, route: inhaled, amount: 2 }
-starter-dose pharmacology:injected-dose { half -> pharmacology:receptor-c, skips: trigger, route: injected, amount: 2 }
+starter-dose pharmacology:swallowed-dose { half -> pharmacology:receptor-a, skips: brake, route: ingested, amount: 2.75 }
+starter-dose pharmacology:inhaled-dose { half -> pharmacology:receptor-b, skips: brake, route: inhaled, amount: 2.75 }
+starter-dose pharmacology:injected-dose { half -> pharmacology:receptor-c, skips: trigger, route: injected, amount: 2.75 }
 
 signal-drive pharmacology:mist-reveals { signal: mist, gain: 2, drives -> base:mist }
 signal-drive pharmacology:tide-shows { signal: mist, gain: -2.2, drives -> base:tide }
 signal-drive pharmacology:ember-shows { signal: mist, also: lift, gain: 1, drives -> base:ember }
-signal-drive pharmacology:mist-turns { signal: mist, gain: 1.2, drives -> engine:color-turn-0 }
 signal-drive pharmacology:sway-warps { signal: sway, gain: 0.15, drives -> engine:warp }
-signal-drive pharmacology:sway-widens { signal: sway, gain: 0.6, drives -> engine:field-of-view }
-signal-drive pharmacology:sway-lingers { signal: sway, gain: 1, drives -> engine:afterimage }
-signal-drive pharmacology:lift-lightens { signal: lift, gain: -0.8, drives -> engine:gravity }
-signal-drive pharmacology:lift-raises { signal: lift, gain: 0.8, drives -> engine:jump-height }
 receptor-drive pharmacology:ab-widens { first -> pharmacology:receptor-a, second -> pharmacology:receptor-b, gain: 0.8, drives -> engine:field-of-view }
-receptor-drive pharmacology:ac-branches { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:fine-detail }
-receptor-drive pharmacology:bc-presses { first -> pharmacology:receptor-b, second -> pharmacology:receptor-c, gain: -1.2, drives -> engine:coarse-detail }
-receptor-drive pharmacology:bb-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 1.5, drives -> engine:coarse-detail }
-receptor-drive pharmacology:aa-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-a, gain: 1, drives -> engine:color-turn-1 }
+receptor-drive pharmacology:ac-branches { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:fractal-fine }
+receptor-drive pharmacology:bc-presses { first -> pharmacology:receptor-b, second -> pharmacology:receptor-c, gain: 0.85, drives -> engine:flatten }
+receptor-drive pharmacology:bb-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 2, drives -> engine:fractal-broad }
+receptor-drive pharmacology:aa-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-a, gain: 1, drives -> engine:second-eye-fourth }
 receptor-drive pharmacology:cc-fogs { first -> pharmacology:receptor-c, second -> pharmacology:receptor-c, gain: 1, drives -> engine:fog }
-receptor-drive pharmacology:ff-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-f, gain: 1, drives -> engine:color-turn-0 }
+receptor-drive pharmacology:ff-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-f, gain: 1, drives -> engine:first-eye-green }
 receptor-drive pharmacology:ad-hurries { first -> pharmacology:receptor-a, second -> pharmacology:receptor-d, gain: 0.6, drives -> engine:walk-speed }
 receptor-drive pharmacology:bd-slows { first -> pharmacology:receptor-b, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:walk-speed }
 receptor-drive pharmacology:ae-lifts-eye { first -> pharmacology:receptor-a, second -> pharmacology:receptor-e, gain: 1.5, drives -> engine:eye-offset }
-receptor-drive pharmacology:be-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-2 }
-receptor-drive pharmacology:ce-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-3 }
-receptor-drive pharmacology:dd-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-d, gain: 1, drives -> engine:color-turn-4 }
-receptor-drive pharmacology:ee-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-e, gain: 1, drives -> engine:color-turn-5 }
-receptor-drive pharmacology:de-sees-ore { first -> pharmacology:receptor-d, second -> pharmacology:receptor-e, gain: 1.5, drives -> engine:ore-sight }
+receptor-drive pharmacology:be-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-e, gain: 1, drives -> engine:third-eye-red }
+receptor-drive pharmacology:ce-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-e, gain: 1, drives -> engine:first-eye-fourth }
+receptor-drive pharmacology:dd-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-d, gain: 1, drives -> engine:second-eye-green }
+receptor-drive pharmacology:ee-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-e, gain: 1, drives -> engine:third-eye-green }
+receptor-drive pharmacology:gi-sees-ore { first -> pharmacology:receptor-g, second -> pharmacology:receptor-i, gain: 1.5, drives -> engine:ore-sight }
 receptor-drive pharmacology:af-weighs { first -> pharmacology:receptor-a, second -> pharmacology:receptor-f, gain: 0.6, drives -> engine:gravity }
 receptor-drive pharmacology:bf-grounds { first -> pharmacology:receptor-b, second -> pharmacology:receptor-f, gain: -0.6, drives -> engine:jump-height }
 receptor-drive pharmacology:cf-lingers { first -> pharmacology:receptor-c, second -> pharmacology:receptor-f, gain: 1, drives -> engine:afterimage }
 receptor-drive pharmacology:df-warps { first -> pharmacology:receptor-d, second -> pharmacology:receptor-f, gain: 0.1, drives -> engine:warp }
-receptor-drive pharmacology:ef-smooths { first -> pharmacology:receptor-e, second -> pharmacology:receptor-f, gain: -1.5, drives -> engine:fine-detail }
+receptor-drive pharmacology:ef-smooths { first -> pharmacology:receptor-e, second -> pharmacology:receptor-f, gain: -1, drives -> engine:texture-sharpen }
 receptor-drive pharmacology:cd-narrows { first -> pharmacology:receptor-c, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:field-of-view }
-signal-drive pharmacology:ore-shows { signal: lift, also: sway, gain: 1.5, drives -> engine:ore-sight }
+receptor-drive pharmacology:ag-hardens-haze { first -> pharmacology:receptor-a, second -> pharmacology:receptor-g, gain: 1, drives -> engine:fog-sharpness }
+receptor-drive pharmacology:bg-ripples { first -> pharmacology:receptor-b, second -> pharmacology:receptor-g, gain: 1.5, drives -> engine:warp-frequency }
+receptor-drive pharmacology:cg-quickens { first -> pharmacology:receptor-c, second -> pharmacology:receptor-g, gain: 1.5, drives -> engine:warp-speed }
+receptor-drive pharmacology:dg-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-red }
+receptor-drive pharmacology:eg-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-blue }
+receptor-drive pharmacology:fg-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-fifth }
+receptor-drive pharmacology:gg-tints { first -> pharmacology:receptor-g, second -> pharmacology:receptor-g, gain: 1, drives -> engine:second-eye-red }
+receptor-drive pharmacology:ah-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-h, gain: 1, drives -> engine:second-eye-blue }
+receptor-drive pharmacology:bh-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-h, gain: 1, drives -> engine:second-eye-fifth }
+receptor-drive pharmacology:ch-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-blue }
+receptor-drive pharmacology:dh-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fourth }
+receptor-drive pharmacology:eh-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fifth }
+receptor-drive pharmacology:fh-coarsens { first -> pharmacology:receptor-f, second -> pharmacology:receptor-h, gain: 2, drives -> engine:texture-sharpen-scale }
+receptor-drive pharmacology:gh-grains { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 2, drives -> engine:fractal-finest }
+receptor-drive pharmacology:hh-grains { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: 2, drives -> engine:fractal-finer }
+receptor-drive pharmacology:ai-swells { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: 2, drives -> engine:fractal-broader }
+receptor-drive pharmacology:bi-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:fractal-broadest }
+receptor-drive pharmacology:de-dims { first -> pharmacology:receptor-d, second -> pharmacology:receptor-e, gain: -1, drives -> engine:ore-sight-grey }
+receptor-drive pharmacology:hi-sparks { first -> pharmacology:receptor-h, second -> pharmacology:receptor-i, gain: 0.3, drives -> engine:star-count }
+receptor-drive pharmacology:ii-sparks { first -> pharmacology:receptor-i, second -> pharmacology:receptor-i, gain: 1.5, drives -> engine:star-size }

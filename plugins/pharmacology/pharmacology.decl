@@ -52,6 +52,15 @@ kind receptor-drive {
     drives: one -> channel | hidden-family
 }
 
+kind vital-site {
+    cells: text
+}
+
+kind harm-drive {
+    gain: number
+    drives: one -> channel | hidden-family
+}
+
 kind synthesis {
     title: text
     operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach"

@@ -17,7 +17,7 @@ import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
 import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere;
 import common.worldgen.blueprint : Below, Under, floorDivision;
-import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack;
+import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack, smoothRamp, swellBound, swellSlack;
 import common.worldgen.generation : NodeState;
 import common.worldgen.plane : Plane, PlaneMeasure, logCosh;
 import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
@@ -69,6 +69,7 @@ enum float CLEAR_SLACK = 2 * CUBE_GRID_RADIUS - NODE_RADIUS;
 enum float REACH_MARGIN = 0.25f;
 enum float RING_SPREAD = 3.5f;
 enum float BOTTOM_SWING = 0.3f;
+enum float LEAST_ROOF = 0.5f;
 enum float BOTTOM_GAP = 8.0f;
 
 enum Fill : ubyte {
@@ -256,11 +257,6 @@ float columnDistanceOf(ref const HorosphereRef near, Point!float point) {
     return lineDistanceOf(near.column, point);
 }
 
-float smoothRamp(float value, float low, float high) {
-    float share = clamped((value - low) / (high - low), 0.0f, 1.0f);
-    return share * share * (3 - 2 * share);
-}
-
 float reliefShareAway(float distance) {
     return smoothRamp(distance, FLAT_CORE, FLAT_EDGE);
 }
@@ -276,20 +272,24 @@ float crustAt(Crust crust, float shield) {
     }
 }
 
-float undersideOf(Crust crust, Climate climate) {
-    return crustAt(crust, climate.shield) + UNDERSIDE_SWING * climate.relief;
+float undersideUnder(float thickness, float swell, float relief) {
+    return higherOf(thickness + UNDERSIDE_SWING * swell, LEAST_ROOF - relief);
 }
 
-float bottomAt(Crust crust, float relief) {
+float undersideOf(Crust crust, Climate climate) {
+    return undersideUnder(crustAt(crust, climate.shield), climate.swell, climate.relief);
+}
+
+float bottomAt(Crust crust, float swell) {
     if (!crust.bottom.exists) {
         return float.infinity;
     } else {
-        return crust.bottom.value + BOTTOM_SWING * relief;
+        return crust.bottom.value + BOTTOM_SWING * swell;
     }
 }
 
 float bottomOf(Crust crust, Climate climate) {
-    return bottomAt(crust, climate.relief);
+    return bottomAt(crust, climate.swell);
 }
 
 bool isHollowAt(Crust crust, Climate climate, float altitude) {
@@ -612,7 +612,7 @@ struct Horospheres {
 
     bool isWhollyBelowBottom(ref const HorosphereRef near) const {
         Maybe!float bottom = crustOf(near.horosphere).bottom;
-        return !isUpright(near.horosphere) && bottom.exists && near.plane.height < -(bottom.value + BOTTOM_SWING * reliefBound() + NODE_RADIUS);
+        return !isUpright(near.horosphere) && bottom.exists && near.plane.height < -(bottom.value + BOTTOM_SWING * swellBound() + NODE_RADIUS);
     }
 
     HorosphereForm formOf(HorosphereId id) const {
@@ -1437,6 +1437,48 @@ float heightAbove(float relief, float altitude, Fill fill) {
     }
 }
 
+bool isNearerAt(ref const GraphView view, SiteFrame tower, Plane own, Plane child, int z) {
+    float half = edgeCells(view.layout.dimension) / 2;
+    float[2] sides = [-half, half];
+    bool nearer = false;
+    foreach (x; sides) {
+        foreach (y; sides) {
+            Point!float point = sitePlacement(tower, view.layout) * columnPoint(view.layout, ColumnSpot(x, y, z));
+            nearer = nearer || child.distanceTo(point) < own.distanceTo(point);
+        }
+    }
+    return nearer;
+}
+
+int ensureHeadroomAlong(ref GraphView view, SiteFrame tower, HorosphereId horosphere, int most) {
+    int lowest = LOWEST_RISE_EDGES * edgeCells(view.layout.dimension) / 2;
+    if (most <= lowest) {
+        return most;
+    } else {
+        const(HorosphereId)[] risen = view.ensureRising(view.ensureGroundNode(tower.node, horosphere), horosphere);
+        Plane own = view.ensurePlaneIn(horosphere, tower.node);
+        int clear = most;
+        foreach (child; risen) {
+            if (!view.horospheres.isUpright(child) && !view.horospheres.isHanging(child)) {
+                Plane ceiling = view.ensurePlaneIn(child, tower.node);
+                if (view.isNearerAt(tower, own, ceiling, clear)) {
+                    int open = lowest;
+                    while (clear - open > 1) {
+                        int middle = (open + clear) / 2;
+                        if (view.isNearerAt(tower, own, ceiling, middle)) {
+                            clear = middle;
+                        } else {
+                            open = middle;
+                        }
+                    }
+                    clear = open;
+                }
+            }
+        }
+        return clear;
+    }
+}
+
 bool isGravityKnown(ref const Graph graph, uint slot) {
     return graph.nodeAt(slot).hasState && graph.horospheres.hasHorospheresAt(slot);
 }
@@ -1783,13 +1825,13 @@ bool isInBand(Plane plane, Fill fill, Climate climate, Crust crust) {
     float slack = reliefSlack();
     float lowShield = crustAt(crust, climate.shield - shieldSlack());
     float highShield = crustAt(crust, climate.shield + shieldSlack());
-    float shallowest = lowerOf(lowShield, highShield) + UNDERSIDE_SWING * (relief - slack);
-    float deepest = higherOf(lowShield, highShield) + UNDERSIDE_SWING * (relief + slack);
+    float shallowest = undersideUnder(lowerOf(lowShield, highShield), climate.swell - swellSlack(), relief + slack);
+    float deepest = undersideUnder(higherOf(lowShield, highShield), climate.swell + swellSlack(), relief - slack);
     if (fill == Fill.none) {
         return false;
     } else if (isInSurfaceBand(plane, fill, relief)) {
         return true;
-    } else if (altitude - NODE_RADIUS < -bottomAt(crust, relief - slack)) {
+    } else if (altitude - NODE_RADIUS < -bottomAt(crust, climate.swell - swellSlack())) {
         return true;
     } else {
         return altitude - NODE_RADIUS < -shallowest && altitude + NODE_RADIUS > -deepest;
@@ -1945,8 +1987,7 @@ float ensureUndersideAt(ref GraphView view, HorosphereId horosphere, Position po
 Climate ensureClimate(ref GraphView view, uint slot, Point!float point) {
     ChunkPoint at = chunkPointOf(point);
     Climate here = CubeClimate.ensureAround(view, slot, at.corner).at(at.coords);
-    here.relief = here.relief * view.horospheres.reliefShareAmong(view.ensureHorospheresAt(slot), point);
-    return here;
+    return here.flattened(view.horospheres.reliefShareAmong(view.ensureHorospheresAt(slot), point));
 }
 
 Climate loadedClimateAt(ref const Graph graph, uint slot, Point!float point) {
@@ -1967,8 +2008,7 @@ Climate loadedClimateAt(ref const Graph graph, uint slot, Point!float point) {
         }
     }
     Climate here = CubeClimate.fromAround(around).at(at.coords);
-    here.relief = here.relief * graph.horospheres.reliefShareAmong(graph.horospheres.horospheresAt(slot), point);
-    return here;
+    return here.flattened(graph.horospheres.reliefShareAmong(graph.horospheres.horospheresAt(slot), point));
 }
 
 Position ensureCellOnLine(ref GraphView view, SiteFrame line, int cell) {

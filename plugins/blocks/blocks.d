@@ -1067,10 +1067,12 @@ int fit(Turtle site, int stories) {
     return lowerOf(stories, fitting);
 }
 
-Chosen fitted(Chosen chosen, Turtle site, ref const Root root) {
+Chosen fitted(Chosen chosen, ref const Lots lots) {
     Chosen result = chosen;
-    if (root.isRisen()) {
-        result.spec.stories = fit(site, chosen.spec.stories);
+    foreach (ref lot; lots.slice()) {
+        if (result.spec.stories >= 1) {
+            result.spec.stories = fit(lot.site, result.spec.stories);
+        }
     }
     return result;
 }
@@ -1156,7 +1158,7 @@ void rolledLot(Turtle site, ref const Lots lots, ref const Root root) {
                 pave(lots, materials.plaza);
                 plant(lots);
             } else {
-                Chosen chosen = fitted(chosenFor(site, district.rules.items[rule.value]), site, root);
+                Chosen chosen = fitted(chosenFor(site, district.rules.items[rule.value]), lots);
                 if (chosen.spec.stories >= 1) {
                     build(lots, chosen);
                 } else {
@@ -1240,7 +1242,7 @@ void island(ref const Turtle[FACE_CORNERS] corners, ref const Root root) {
         parts.add(lot);
     }
     parts.items[0].front = Side.yLow;
-    Chosen chosen = fitted(chosenFor(corners[0], districtAt(corners[0]).island), corners[0], root);
+    Chosen chosen = fitted(chosenFor(corners[0], districtAt(corners[0]).island), parts);
     if (chosen.spec.stories >= 1) {
         build(parts, chosen);
     } else {

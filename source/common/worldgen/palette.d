@@ -113,6 +113,11 @@ struct Shape {
     float[DRIFT_COUNT] spread = 0;
     float ruggedThreshold = 0;
     float mountainHeight = 0;
+    float valleyDepth = 0;
+    float plainLimit = 0;
+    float plainHills = 0;
+    float swellRuggedThreshold = 0;
+    float swellMountainHeight = 0;
     float lapseRate = 0;
     float coverDepth = 0;
     float soilDepth = 0;
@@ -135,6 +140,7 @@ struct GroundDress {
     Material cover;
     Material soil;
     Material sea;
+    float seaLevel = 0;
 }
 
 struct Palette {
@@ -241,6 +247,7 @@ kind tree-rule {
 }
 
 kind ground-dress {
+    sea-level: number ..0
     cover: one -> material
     soil: one -> material
     sea: one -> material
@@ -284,6 +291,11 @@ kind terrain {
     shield-spread: number 0..
     rugged-threshold: number
     mountain-height: number 0..
+    valley-depth: number 0..
+    plain-limit: number 0..
+    plain-hills: number 0..1
+    swell-rugged-threshold: number
+    swell-mountain-height: number 0..
     lapse-rate: number
     cover-depth: number 0..
     soil-depth: number 0..
@@ -449,6 +461,11 @@ Shape shapeOf(ref const ContentGraph graph, ContentRef at) {
     }
     shape.ruggedThreshold = numberAt(graph, at, "rugged-threshold");
     shape.mountainHeight = numberAt(graph, at, "mountain-height");
+    shape.valleyDepth = numberAt(graph, at, "valley-depth");
+    shape.plainLimit = numberAt(graph, at, "plain-limit");
+    shape.plainHills = numberAt(graph, at, "plain-hills");
+    shape.swellRuggedThreshold = numberAt(graph, at, "swell-rugged-threshold");
+    shape.swellMountainHeight = numberAt(graph, at, "swell-mountain-height");
     shape.lapseRate = numberAt(graph, at, "lapse-rate");
     shape.coverDepth = numberAt(graph, at, "cover-depth");
     shape.soilDepth = numberAt(graph, at, "soil-depth");
@@ -496,7 +513,7 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
         } else if (graph.isKind(index, "tree-rule")) {
             addTreeRule(graph, index);
         } else if (graph.isKind(index, "ground-dress")) {
-            palette.dresses.append(GroundDress(graph.nameOf(index), materialAlong(graph, index, "cover"), materialAlong(graph, index, "soil"), materialAlong(graph, index, "sea")));
+            palette.dresses.append(GroundDress(graph.nameOf(index), materialAlong(graph, index, "cover"), materialAlong(graph, index, "soil"), materialAlong(graph, index, "sea"), numberAt(graph, ContentRef(index, Holder.node), "sea-level")));
         } else if (graph.isKind(index, "rock-layer")) {
             addRockLayer(graph, index);
         } else if (graph.isKind(index, TREE)) {

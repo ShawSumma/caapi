@@ -3,19 +3,24 @@ module app.scripts.tests;
 import core.math : sqrt;
 import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cosf, exp, fabs, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
 import app.caves : CaveCount, UPPER_CAVES, countCaves;
+import app.meals : Breadth, MealTally;
 import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed, upgradeNamed;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk : Across, ClimbGoal, Motion;
 import base.array : Array;
 import base.flags : Readiness;
+import base.splitmix : SplitMix;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
-import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, isNan, lowerOf;
+import base.numbers : PI, RADIANS_PER_DEGREE, clamped, higherOf, isNan, lowerOf;
 import base.units : Angle, AngularSpeed, Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD;
-import client.plugins : sceneCount, sceneNameAt, worldCount;
+import common.perception : presetNamed;
+import client.plugins : sceneCount, sceneNameAt, sceneParametersAt, worldCount, worldNameAt;
+import plugins.api.api : Choices, Parameter;
+import plugins.game.game : MOST_CHOICES, PickKind, WorldPick;
 import client.laws : LawStanding, keepLaws, keptLaws, standingOf;
 import client.stencil : STENCIL_MARGIN, STENCIL_SIDE, Stencil;
 import plugins.game.plaques : plaqueLaws;
@@ -32,7 +37,9 @@ import plugins.game.switching : isCard, stepsDone;
 import plugins.game.holding : isLookedAt;
 import plugins.game.records : Instrument, Reading, gaugeBeside, gaugeReading, hasPartOver, instrumentOf, isLogbook, logbookScreen, noteRow, openDetail, partsInsight, pencilUpgrade, readingOf, shownValue, trimMeter, writeDown;
 import plugins.game.records : LogRow, PointShape, Provenance, deriveBetween, drawPoint, fillIn, shapeOf;
-import plugins.game.screens : actOn;
+import client.structures : ensureRisingTag;
+import common.worldgen.horospheres : ensureHorosphereOver;
+import plugins.api.api : KindTag;
 import plugins.game.roles : glideUpgrade;
 import plugins.game.hud : stackName;
 import plugins.crafting.items : ItemKind;
@@ -44,7 +51,9 @@ import common.content.content : hooks;
 import common.graph : Graph, NodeId, ROOT_NODE;
 import common.material : MaterialSet, has, lettered, letterings, materialCount, nameHashOf;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.perception : CHANNEL_COUNT, Channel, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, presets, senseNamed;
+import common.color : ColorMatrix, SEEN_CHANNELS, Seen;
+import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, presets, senseNamed;
+import plugins.game.game : DialTurn;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
@@ -52,11 +61,11 @@ import common.worldgen.generation : Worldgen;
 import common.worldgen.climate : reliefBound;
 import common.worldgen.palette : palette;
 import plugins.game.air : Air, BoardReading, CellReading, PLAIN_AIR, airAround, boardReadingOf, cellReadingOf;
-import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, CornerKey, Gravity, Hold, Horosphere, HorosphereId, HorosphereRef, HorosphereStage, Horospheres, ROOT,bottomOf, edgeOf, ensureGravityAt, ensureHorosphereHeight, ensurePlaneHeight, ensureUndersideAt, loadedClimateAt;
+import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, Gravity, Hold, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomOf,edgeOf, ensureGravityAt, ensureHorosphereHeight, ensurePlaneHeight, ensureUndersideAt, loadedClimateAt;
 import common.worldgen.lineage : Heft, LINEAGE_SEEDS, Lineage;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeSitesOf, ensureSiteHash, ensureSiteOrigin, forwarded, moveToLevel, nodeToNode, pathBetween, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.cube : Cell;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face, mirror;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, mirror;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
 import plugins.api.api : Material, SitePart, Turn, tagNamed;
 import plugins.api.content : Happening;
@@ -73,11 +82,11 @@ import plugins.game.play : BROKE, Play;
 import plugins.game.restart : placeStructure, restartGame, worldgenOf;
 import plugins.game.roles : lensItem, spoolItem;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
-import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, renameClone, sheetNamed;
+import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, machineScreens, renameClone, sheetCount, sheetNamed;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
-import plugins.pharmacology.breeding : expressionIn, productOf;
+import plugins.pharmacology.breeding : expressionIn, isLiving, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
-import plugins.pharmacology.drives : felt, feltThrough, receptorDrives;
+import plugins.pharmacology.drives : felt, feltThrough, receptorDrives, shownResponse;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, ROTATION_COUNT, conjugated, rotated, withFragment;
 import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism, starterDoses;
@@ -174,6 +183,12 @@ immutable NamedScript[] TESTS = [
     NamedScript("ui/screen-holds", &uiScreenHolds),
     NamedScript("ui/catalog", &uiCatalog),
     NamedScript("ui/scenes", &uiScenes),
+    NamedScript("ui/fits", &uiFits),
+    NamedScript("biology/wild-meals", &biologyWildMeals),
+    NamedScript("terrain/shape", &terrainShape),
+    NamedScript("perception/eye", &perceptionEye),
+    NamedScript("perception/dials", &perceptionDials),
+    NamedScript("worlds/every-start",&everyWorldStarts),
     NamedScript("ui/cheats", &uiCheats),
     NamedScript("structure/arbor", &climbing!("arbor", 2.5f, SpawnCheck.checked)),
     NamedScript("structure/arborendless", &structureArborEndless),
@@ -227,32 +242,32 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/librarybench", &structureLibraryBench),
     NamedScript("structure/librarystaff", &structureLibraryStaff),
     NamedScript("structure/palace", &climbing!("palace", 0.35f, SpawnCheck.checked)),
-    NamedScript("structure/risen", &risen!("risencity", 1.5f, "base:concrete", "the risen city's paved lot")),
+    NamedScript("structure/risen", &risen!("stair tower plain city one-way", 1.5f, "base:concrete", "the risen city's paved lot")),
     NamedScript("structure/road", &structureRoad),
-    NamedScript("structure/spiral", &risen!("spiralcity", 1.5f, "base:concrete", "the spiral's landing")),
-    NamedScript("structure/drift", &risen!("driftcity", 1.5f, "base:concrete", "the drift's landing")),
-    NamedScript("structure/lantern", &risen!("lanterncity", 1.5f, "base:concrete", "the lantern's landing")),
-    NamedScript("structure/paired", &risen!("pairedcity", 1.5f, "base:concrete", "the paired connector's landing")),
-    NamedScript("structure/stacked", &risen!("stacked", 1.5f, "base:concrete", "the connector's landing")),
-    NamedScript("structure/stackedrooms", &risen!("stackedrooms", 1.5f, "base:concrete", "the connector's landing")),
+    NamedScript("structure/spiral", &risen!("stair spiral plain city one-way", 1.5f, "base:concrete", "the spiral's landing")),
+    NamedScript("structure/drift", &risen!("stair drift plain city one-way", 1.5f, "base:concrete", "the drift's landing")),
+    NamedScript("structure/lantern", &risen!("stair lantern plain city one-way", 1.5f, "base:concrete", "the lantern's landing")),
+    NamedScript("structure/paired", &risen!("stair paired plain city one-way", 1.5f, "base:concrete", "the paired connector's landing")),
+    NamedScript("structure/stacked", &risen!("stair tower backrooms city one-way", 1.5f, "base:concrete", "the connector's landing")),
+    NamedScript("structure/stackedrooms", &risen!("stair tower backrooms backrooms one-way", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stairs", &climbing!("tower", 2.5f, SpawnCheck.skipped)),
     NamedScript("structure/grove", &climbing!("grove", 0.6f, SpawnCheck.skipped)),
     NamedScript("structure/spawngrove", &structureSpawnGrove),
     NamedScript("structure/tower", &structureTower),
     NamedScript("structure/trail", &structureTrail),
-    NamedScript("structure/tripcity", &roundTrip!("tripcity", Place.risenCity)),
-    NamedScript("structure/tripwild", &roundTrip!("tripwild", Place.risenWilds)),
-    NamedScript("structure/triprooms", &roundTrip!("triprooms", Place.risenBackrooms)),
-    NamedScript("structure/tripstacked", &roundTrip!("tripstacked")),
-    NamedScript("structure/tripcities", &roundTrip!("tripcities")),
-    NamedScript("structure/tripwildwild", &roundTrip!("tripwildwild")),
-    NamedScript("structure/tripspiral", &roundTrip!("tripspiral")),
-    NamedScript("structure/tripdrift", &roundTrip!("tripdrift")),
-    NamedScript("structure/triplantern", &roundTrip!("triplantern")),
-    NamedScript("structure/trippaired", &roundTrip!("trippaired")),
-    NamedScript("structure/trippairedwild", &roundTrip!("trippairedwild")),
+    NamedScript("structure/tripcity", &roundTrip!("stair tower plain city round-trip", Place.risenCity)),
+    NamedScript("structure/tripwild", &roundTrip!("stair tower plain wild round-trip", Place.risenWilds)),
+    NamedScript("structure/triprooms", &roundTrip!("stair tower plain backrooms round-trip", Place.risenBackrooms)),
+    NamedScript("structure/tripstacked", &roundTrip!("stair tower backrooms backrooms round-trip")),
+    NamedScript("structure/tripcities", &roundTrip!("stair tower city city round-trip")),
+    NamedScript("structure/tripwildwild", &roundTrip!("stair tower wild wild round-trip")),
+    NamedScript("structure/tripspiral", &roundTrip!("stair spiral plain wild round-trip")),
+    NamedScript("structure/tripdrift", &roundTrip!("stair drift plain backrooms round-trip")),
+    NamedScript("structure/triplantern", &roundTrip!("stair lantern city city round-trip")),
+    NamedScript("structure/trippaired", &roundTrip!("stair paired wild backrooms round-trip")),
+    NamedScript("structure/trippairedwild", &roundTrip!("stair paired wild wild round-trip")),
     NamedScript("structure/treetrunk", &structureTreetrunk),
-    NamedScript("structure/wild", &risen!("risenwild", 2.0f, "base:concrete", "the connector's landing")),
+    NamedScript("structure/wild", &risen!("stair tower plain wild one-way", 2.0f, "base:concrete", "the connector's landing")),
     NamedScript("structure/caves", &structureCaves),
     NamedScript("structure/sinkhole", &structureSinkhole),
     NamedScript("structure/well", &structureWell),
@@ -296,6 +311,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/subwayunder", &structureSubwayUnder),
     NamedScript("structure/subwayabandoned", &structureSubwayAbandoned),
     NamedScript("structure/streets", &structureStreets),
+    NamedScript("structure/stackedstreets", &structureStackedStreets),
     NamedScript("structure/watchtower", &structureWatchtower),
     NamedScript("structure/sealedair", &structureSealedAir),
     NamedScript("structure/librarycatalog", &structureLibraryCatalog),
@@ -877,11 +893,14 @@ void biologyShield(ref Script world) {
 }
 
 enum float HETEROMER_AGREES = 1e-4f;
+enum uint HETEROMER_DOSES = 2;
 
 void biologyHeteromer(ref Script world) {
     world.plane(degrees(0));
-    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
-    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    foreach (_; 0 .. HETEROMER_DOSES) {
+        organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+        organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    }
     world.wait(DOSE_ONSET);
     const(Organism)* body = &organism(world.game);
     Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
@@ -901,11 +920,11 @@ void biologyHeteromer(ref Script world) {
         }
         foreach (index, ref receptor; body.receptors.slice()) {
             if (drive.sense == view && drive.isOn(receptor)) {
-                predicted += body.activity.ptr[index].value * drive.gain;
+                predicted += shownResponse(body.activity.ptr[index].value) * drive.gain;
             }
         }
     }
-    world.link(Topic.body, Topic.perception, "A receptor made of two different halves can do what neither half's own pair does, and a parametric effect has receptors that push it each way: the field of view is widened by one heteromer and narrowed by another, each by its drive's gain times how hard it is turned, on top of what the three signals do.", widening > 0 && narrowing > 0 && predicted != 0 && fabs(added - predicted) < HETEROMER_AGREES, Measure.of("receptors that widen the view", widening), Measure.of("that narrow it", narrowing), Measure.of("predicted from the receptors", predicted), Measure.of("view changed by", added));
+    world.link(Topic.body, Topic.perception, "A receptor made of two different halves can do what neither half's own pair does, and a parametric effect has receptors that push it each way: the field of view is widened by one heteromer and narrowed by another, each by its drive's gain times how far its answer passes the least the body notices, on top of what the three signals do.", widening > 0 && narrowing > 0 && predicted != 0 && fabs(added - predicted) < HETEROMER_AGREES, Measure.of("receptors that widen the view", widening), Measure.of("that narrow it", narrowing), Measure.of("predicted from the receptors", predicted), Measure.of("view changed by", added));
 }
 
 enum float TURN_AGREES = 1e-5f;
@@ -916,7 +935,7 @@ void biologyTape(ref Script world) {
     organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
     world.wait(DOSE_ONSET);
     Organism* body = &organism(world.game);
-    uint turning = 0;
+    uint answering = 0;
     uint rewriting = 0;
     float worst = 0;
     float[TRANSDUCER_COUNT] signalled = 0;
@@ -926,25 +945,27 @@ void biologyTape(ref Script world) {
             Molecule molecule = body.body.species[held].molecule;
             Binding binding = body.cache.bindingOf(receptor.pocket, molecule);
             Run run = ran(receptor.pocket, molecule.rotated(binding.pose));
-            float share = receptor.amount.value * body.bound.ptr[index][held].value;
-            predicted += share * run.turn.value;
+            float full = body.bound.ptr[index][held].value;
+            float whole = 0;
             foreach (transducer, efficacy; efficacyOf(receptor.pocket, run)) {
-                signalled[transducer] += share * efficacy.value;
+                whole += efficacy.value;
+                signalled[transducer] += receptor.amount.value * full * efficacy.value;
             }
-            if (run.rewritten > 0 && body.bound.ptr[index][held].value > 0) {
+            predicted += full * clamped(whole, -1.0f, 1.0f);
+            if (run.rewritten > 0 && full > 0) {
                 rewriting += 1;
             }
         }
-        worst = higherOf(worst, cast(float) fabs(predicted - body.activity.ptr[index].value));
-        if (body.activity.ptr[index].value > 0) {
-            turning += 1;
+        worst = higherOf(worst, cast(float) fabs(predicted * body.reserve.ptr[index].value - body.activity.ptr[index].value));
+        if (fabs(body.activity.ptr[index].value) > 0) {
+            answering += 1;
         }
     }
     float signalGap = 0;
     foreach (transducer; 0 .. TRANSDUCER_COUNT) {
         signalGap = higherOf(signalGap, cast(float) fabs(signalled[transducer] - body.activation[transducer].value));
     }
-    world.claim(Topic.body, "Everything a receptor does is what its pair of halves and the compound in it do when joined into one tape and run as a program whose code and data are the same bytes: it turns by its amount times how full it is times the share of its pocket the run rewrote, and it drives each signal's transducer by the share of that transducer's trigger cells the run rewrote, less the brakes it rewrote.", worst < TURN_AGREES && signalGap < TURN_AGREES && turning > 0, Measure.of("receptors turning", turning), Measure.of("pairs whose run rewrote the pocket", rewriting), Measure.of("largest gap in turning from the runs", worst), Measure.of("largest gap in the signals' drive from the runs", signalGap));
+    world.claim(Topic.body, "Everything a receptor does is what its pair of halves and the compound in it do when joined into one tape and run as a program whose code and data are the same bytes: it drives each signal's transducer by its amount times how full it is times the share of that transducer's trigger cells the run rewrote, less the brakes it rewrote, and its own answer is how full it is times those drives together, less what wear has taken.", worst < TURN_AGREES && signalGap < TURN_AGREES && answering > 0, Measure.of("receptors answering", answering), Measure.of("pairs whose run rewrote the pocket", rewriting), Measure.of("largest gap in the answers from the runs", worst),Measure.of("largest gap in the signals' drive from the runs", signalGap));
     uint written = 0;
     uint found = 0;
     foreach (index, ref receptor; body.receptors.slice()) {
@@ -990,6 +1011,24 @@ void biologyKeys(ref Script world) {
 
 enum uint MOST_KEY_MEASURES = 8;
 enum uint MOST_DRIVES_PER_RECEPTOR = 1;
+
+enum uint MEALS_PER_SPECIES = 10;
+
+void biologyWildMeals(ref Script world) {
+    MealTally tally;
+    foreach (id; 1 .. materialCount()) {
+        Material material = Material(cast(ubyte) id);
+        if (isLiving(material)) {
+            tally.addSpecies(material, MEALS_PER_SPECIES);
+        }
+    }
+    uint precise = tally.breadths[Breadth.precise];
+    uint dirty = tally.breadths[Breadth.dirty];
+    world.claim(Topic.body, "Wild compounds differ in how much they touch: some change one thing the body feels, and some change more than three.", precise > 0 && dirty > 0, Measure.of("meals", tally.meals), Measure.of("changing one thing", precise), Measure.of("changing two or three", tally.breadths[Breadth.few]), Measure.of("changing more", dirty), Measure.of("changing nothing", tally.breadths[Breadth.inert]));
+    world.claim(Topic.body, "Some compounds do nothing as eaten and act only once the body has changed them.", tally.prodrugs > 0 && tally.prodrugs < tally.active(), Measure.of("meals that act", tally.active()), Measure.of("only once changed", tally.prodrugs));
+    world.claim(Topic.body, "Some compounds wear the body out, so that a second meal does less than half as much, and most that act do not.", tally.worn > 0 && 2 * tally.worn < tally.active(), Measure.of("meals that act", tally.active()), Measure.of("much weaker the second time", tally.worn));
+    world.claim(Topic.body, "Some compounds do harm, and most that act do not.", tally.harmful > 0 && 2 * tally.harmful < tally.active(), Measure.of("meals that act", tally.active()), Measure.of("harmful", tally.harmful));
+}
 
 void biologyEveryEffect(ref Script world) {
     world.plane(degrees(0));
@@ -1466,9 +1505,11 @@ void structureSubwayAbandoned(ref Script world) {
     }
 }
 
-enum uint SURVEYED_CITIES = 3;
-enum size_t STREET_VERTICES = 48;
-enum double STREETS_LOAD_SECONDS = 12;
+enum uint SURVEYED_CITIES = 5;
+enum size_t STREET_VERTICES = 96;
+enum size_t RISING_VERTICES = 512;
+enum size_t MOST_GATHERED = 64;
+enum uint STACKED_CITIES = 6;
 enum int STREET_REACH = 10;
 enum float PAVED_DEPTH = 1;
 enum float LEAST_UNDER_DEPTH = 2;
@@ -1480,27 +1521,40 @@ struct StreetSurvey {
     uint columns;
     uint paved;
     uint holed;
+    uint holedVertex;
+    float holedX = 0;
+    float holedY = 0;
+    float holedDepth = 0;
 }
 
-void surveyColumn(ref Script world, HorosphereId city, SiteFrame up, float x, float y, ref StreetSurvey survey) {
+void surveyColumn(ref Script world, HorosphereId city, SiteFrame up, float x, float y, uint vertex, ref StreetSurvey survey) {
     Graph* graph = &world.game.world.graph;
     float cell = graph.view.edgeOf() / edgeCells(graph.layout.dimension);
     uint paved = 0;
     uint holes = 0;
+    float hollow = 0;
     foreach (z; -STREET_REACH .. STREET_REACH + 1) {
         Position at = walk.columnPosition(world, up, x, y, z + 0.5f);
+        world.game.generateWithin(at, Length(0));
         Maybe!Material held = walk.generatedAt(world, at);
         float depth = -graph.view.ensurePlaneHeight(city, at) / cell;
         if (held.exists && depth > 0 && depth <= PAVED_DEPTH && held.value != Material.none) {
             paved += 1;
         } else if (held.exists && depth >= LEAST_UNDER_DEPTH && depth <= MOST_UNDER_DEPTH && held.value == Material.none) {
             holes += 1;
+            hollow = depth;
         }
     }
     survey.columns += 1;
     if (paved > 0) {
         survey.paved += 1;
         if (holes > 0) {
+            if (survey.holed == 0) {
+                survey.holedVertex = vertex;
+                survey.holedX = x;
+                survey.holedY = y;
+                survey.holedDepth = hollow;
+            }
             survey.holed += 1;
         }
     }
@@ -1519,7 +1573,7 @@ StreetSurvey surveyStreets(ref Script world, HorosphereId city, SiteFrame foot) 
         SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
         foreach (x; STREET_OFFSETS) {
             foreach (y; STREET_OFFSETS) {
-                surveyColumn(world, city, up, x, y, survey);
+                surveyColumn(world, city, up, x, y, cast(uint) next, survey);
             }
         }
         if (count + 3 <= STREET_VERTICES) {
@@ -1533,55 +1587,99 @@ StreetSurvey surveyStreets(ref Script world, HorosphereId city, SiteFrame foot) 
     return survey;
 }
 
-bool isSurveyed(const(CornerKey)[] surveyed, CornerKey key) {
-    size_t index = 0;
-    while (index < surveyed.length && surveyed[index] != key) {
-        index += 1;
-    }
-    return index < surveyed.length;
-}
-
-bool isUnsurveyedCity(ref const Horospheres horospheres, uint index, const(CornerKey)[] surveyed) {
-    const(Horosphere)* ground = &horospheres.horospheres.ptr[index];
-    return ground.stage != HorosphereStage.free && horospheres.kinds.ptr[ground.kind].tag == CITY_GROUND && !isSurveyed(surveyed, ground.key);
-}
-
-MaybeIndex!uint unsurveyedCity(ref const Horospheres horospheres, const(CornerKey)[] surveyed) {
-    uint index = 0;
-    while (index < horospheres.horospheres.length && !isUnsurveyedCity(horospheres, index, surveyed)) {
-        index += 1;
-    }
-    if (index < horospheres.horospheres.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
-}
-
 void structureStreets(ref Script world) {
     world.defaultWorld();
-    world.live();
-    world.mode(MovementMode.noclip);
-    world.wait(STREETS_LOAD_SECONDS);
-    const(Horospheres)* horospheres = &world.game.world.graph.horospheres;
-    CornerKey[SURVEYED_CITIES] surveyed;
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[walk.MOST_PORT_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    HorosphereId[SURVEYED_CITIES] surveyed;
     uint cities = 0;
-    MaybeIndex!uint next = unsurveyedCity(*horospheres, surveyed[0 .. cities]);
-    world.check(next.exists, "no city rose within %.0f seconds of loading around the default world's spawn", STREETS_LOAD_SECONDS);
-    while (!world.isFailed && cities < SURVEYED_CITIES && next.exists) {
-        CornerKey key = horospheres.horospheres.ptr[next.value].key;
-        world.game.placeAt(walk.ensureVertex(world.game.world.graph, horospheres.horospheres.ptr[next.value].foot), Length(0));
-        world.wait(STREETS_LOAD_SECONDS);
-        Horosphere city = horospheres.horospheres.ptr[next.value];
-        world.check(city.stage != HorosphereStage.free && city.key == key, "a city was let go while the camera stood on it");
-        if (!world.isFailed) {
-            StreetSurvey survey = surveyStreets(world, HorosphereId.ofIndex(next.value), city.foot);
-            world.claim(Topic.structures, "Wherever a city risen over the default world's ground is paved, there is ground under the paving.", survey.paved > 0 && survey.holed == 0, Measure.of("city", cities), Measure.of("columns surveyed", survey.columns), Measure.of("paved", survey.paved), Measure.of("paved over open air", survey.holed));
+    while (cities < SURVEYED_CITIES && next < count && !world.isFailed) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        if (graph.view.ensureRisingTag(siteOf(site), ROOT) == KindTag.of(CITY_GROUND)) {
+            Maybe!HorosphereId city = graph.view.ensureHorosphereOver(site.node, site.corner, ROOT);
+            if (city.exists && !isAmongGrounds(surveyed[0 .. cities], city.value)) {
+                surveyed[cities] = city.value;
+                SiteFrame foot = graph.horospheres.horosphere(city.value).foot;
+                StreetSurvey survey = surveyStreets(world, city.value, foot);
+                world.claim(Topic.structures, "Wherever a city risen over the default world's ground is paved, there is ground under the paving.", survey.paved > 0 && survey.holed == 0, Measure.of("city", cities), Measure.of("columns surveyed", survey.columns), Measure.of("paved", survey.paved), Measure.of("paved over open air", survey.holed), Measure.of("first at vertex", survey.holedVertex), Measure.of("x", survey.holedX), Measure.of("y", survey.holedY), Measure.of("open cells down", survey.holedDepth));
+                cities += 1;
+            }
         }
-        surveyed[cities] = key;
-        cities += 1;
-        next = unsurveyedCity(*horospheres, surveyed[0 .. cities]);
+        if (count + 3 <= sites.length) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
     }
+    world.check(world.isFailed || cities == SURVEYED_CITIES, "only %u cities rose among the ground vertices searched from spawn", cities);
+}
+
+uint gatherRisings(ref Script world, HorosphereId over, SiteFrame from, HorosphereId[] into, uint count, KindTag wanted) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[RISING_VERTICES] sites;
+    sites[0] = from;
+    size_t held = 1;
+    size_t next = 0;
+    uint made = count;
+    while (made < into.length && next < held) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        KindTag tag = graph.view.ensureRisingTag(siteOf(site), over);
+        if (tag.exists && (!wanted.exists || tag == wanted)) {
+            Maybe!HorosphereId ground = graph.view.ensureHorosphereOver(site.node, site.corner, over);
+            if (ground.exists && !isAmongGrounds(into[0 .. made], ground.value)) {
+                into[made] = ground.value;
+                made += 1;
+            }
+        }
+        if (held + 3 <= sites.length) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[held] = ahead;
+            sites[held + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[held + 2] = graph.view.turnSite(ahead, Turn.right);
+            held += 3;
+        }
+    }
+    return made;
+}
+
+void structureStackedStreets(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    HorosphereId[MOST_GATHERED] first;
+    HorosphereId[MOST_GATHERED] lower;
+    HorosphereId[MOST_GATHERED] stacked;
+    uint firsts = gatherRisings(world, ROOT, rootSite(graph.anchorSlot), first[], 0, KindTag.init);
+    uint lowers = 0;
+    foreach (ground; first[0 .. firsts]) {
+        lowers = gatherRisings(world, ground, graph.horospheres.horosphere(ground).foot, lower[], lowers, KindTag.of(CITY_GROUND));
+    }
+    uint stacks = 0;
+    foreach (ground; lower[0 .. lowers]) {
+        stacks = gatherRisings(world, ground, graph.horospheres.horosphere(ground).foot, stacked[], stacks, KindTag.of(CITY_GROUND));
+    }
+    uint surveyed = lowerOf(stacks, STACKED_CITIES);
+    world.check(surveyed > 0, "no city rose from another city among %u cities found", lowers);
+    foreach (index, ground; stacked[0 .. surveyed]) {
+        if (!world.isFailed) {
+            StreetSurvey survey = surveyStreets(world, ground, graph.horospheres.horosphere(ground).foot);
+            world.claim(Topic.structures, "A city that rose from another city has whole streets: no building of the city below stands up through its paving.", survey.paved > 0 && survey.holed == 0, Measure.of("city", index), Measure.of("edges above the one below", graph.horospheres.horosphere(ground).edges), Measure.of("columns surveyed", survey.columns), Measure.of("paved", survey.paved), Measure.of("paved over open air", survey.holed));
+        }
+    }
+}
+
+bool isAmongGrounds(const(HorosphereId)[] grounds, HorosphereId wanted) {
+    size_t index = 0;
+    while (index < grounds.length && grounds[index] != wanted) {
+        index += 1;
+    }
+    return index < grounds.length;
 }
 
 enum int THROUGH_CELLS = 10;
@@ -2142,7 +2240,7 @@ void zonesTurnsick(ref Script world) {
     world.game.placeAt(zonePosition(world, 0.5f, ZONE_STAND_CELLS, (SPUN_ZONE + 0.5f) * ZONE_CELLS), Length(0));
     world.wait(ZONE_SETTLE_SECONDS);
     float fast = slidingAfter(world, SICK_FAST_SECONDS);
-    float warped = world.game.world.view.warpStrength.value;
+    float warped = world.game.world.view.warp.strength;
     world.wait(SICK_PASSES_SECONDS);
     float passed = world.game.world.view.afterimageTime.value;
     float slow = slidingAfter(world, SICK_SLOW_SECONDS);
@@ -3635,7 +3733,7 @@ void stride(ref Script world, ref MoonWalker walker, Vec3!float way) {
 void level(ref Script world, ref MoonWalker walker) {
     Graph* graph = &world.game.world.graph;
     Vec3!float up = (*graph).ensureGravityAt(walker.at).up;
-    float over = graph.view.ensurePlaneHeight(walker.moon, walker.at);
+    float over = graph.view.ensureHorosphereHeight(walker.moon, walker.at);
     stride(world, walker, up.scaled(MOON_OVER - over));
     Vec3!float level = walker.heading.rejectAlong((*graph).ensureGravityAt(walker.at).up);
     walker.heading = level.scaled(1 / level.magnitude);
@@ -3760,7 +3858,8 @@ void moonSea(ref Script world) {
     world.check(shore.exists, "found no sea on the Monu within %u hops of its trunk", MOON_SEA_RINGS);
     if (!world.isFailed) {
         float over = world.game.world.graph.view.ensurePlaneHeight(walker.moon, shore.value);
-        world.game.placeAt(shore.value, Length(palette.shape.waterLevel + MOON_SEA_LIFT - over));
+        float level = palette.dresses.ptr[world.game.world.graph.horospheres.dressOf(walker.moon).value].seaLevel;
+        world.game.placeAt(shore.value, Length(level + MOON_SEA_LIFT - over));
         world.wait(MOON_SEA_LANDING_SECONDS);
         world.game.inventory = Inventory.init;
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
@@ -5703,6 +5802,7 @@ void plantEat(ref Script world) {
         float eaten = body.species[0].gut.value + body.species[0].blood.value;
         world.link(Topic.plants, Topic.body, "Eating a living block puts one dose of the compound its genes make into the body.", body.species[0].molecule == productOf(materialNamed("base:flower"), genes) && fabs(eaten - PLANT_DOSE.value) < EATEN_TOLERANCE, Measure.of("amount in the body", eaten), Measure.of("one dose", PLANT_DOSE.value));
     }
+    world.game.inventory.slots[1] = Stack(named("base:basalt"), 1);
     world.material(2);
     tried = world.time();
     uint held = world.game.inventory.slots[1].count;
@@ -5833,8 +5933,8 @@ uint scenesScrolledThrough(ref Script world, ref Hud hud, ref Controls controls)
                 count += 1;
             }
         }
-        below = hud.scrolled[Column.second].below;
-        Box scenes = hud.scrolled[Column.second].box;
+        below = hud.scrolled[Column.first].below;
+        Box scenes = hud.scrolled[Column.first].box;
         hud.pointAt(scenes.x + scenes.w / 2, scenes.y + scenes.h / 2);
         hud.wheel(Cycle.ahead);
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
@@ -5876,8 +5976,280 @@ void uiScenes(ref Script world) {
         StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
         const(char)[] entered = world.game.world.graph.worldgen.structureName();
         world.claim(Topic.screens, "Picking a scene offers to start it, and starting it puts the player in that structure alone.", offered == 1 && !problem.isPresent && entered == SCENE_PICKED, Measure.of("buttons that start the scene", offered));
+        checkSceneChoices(world, hud, controls);
     }
     hud.release();
+}
+
+enum Length START_REACH = Length(0.4f);
+
+uint picksOf(const(Parameter)[] parameters) {
+    uint picks = 1;
+    foreach (ref parameter; parameters) {
+        picks *= cast(uint) parameter.choices.length;
+    }
+    return picks;
+}
+
+Choices pickNumbered(const(Parameter)[] parameters, uint number) {
+    Choices choices;
+    uint left = number;
+    foreach (index, ref parameter; parameters) {
+        choices.picked[index] = cast(ubyte)(left % parameter.choices.length);
+        left /= cast(uint) parameter.choices.length;
+    }
+    return choices;
+}
+
+void startAndGenerate(ref Script world, WorldPick pick, const(char)[] name, ref uint started) {
+    StructureProblem problem = restartGame(world.game, worldgenOf(pick));
+    if (!problem.isPresent) {
+        world.game.generateWithin(world.game.characterState.position, START_REACH);
+        problem = growthProblem(world.game.world.graph);
+    }
+    if (!problem.isPresent) {
+        started += 1;
+    } else {
+        world.fail("%.*s with choices %u %u %u %u: %s", cast(int) name.length, name.ptr, cast(uint) pick.choices.picked[0], cast(uint) pick.choices.picked[1], cast(uint) pick.choices.picked[2], cast(uint) pick.choices.picked[3], problem.text.ptr);
+    }
+}
+
+void everyWorldStarts(ref Script world) {
+    uint started = 0;
+    uint wanted = worldCount();
+    uint index = 0;
+    while (index < worldCount() && !world.isFailed) {
+        startAndGenerate(world, WorldPick(index, PickKind.world), worldNameAt(index), started);
+        index += 1;
+    }
+    uint scene = 0;
+    while (scene < sceneCount() && !world.isFailed) {
+        const(Parameter)[] parameters = sceneParametersAt(scene);
+        uint picks = picksOf(parameters);
+        wanted += picks;
+        uint number = 0;
+        while (number < picks && !world.isFailed) {
+            startAndGenerate(world, WorldPick(scene, PickKind.scene, pickNumbered(parameters, number)), sceneNameAt(scene), started);
+            number += 1;
+        }
+        scene += 1;
+    }
+    world.claim(Topic.structures, "Every world and every scene the menu offers, with every choice a scene takes, starts and generates the chunks around the body.", started == wanted, Measure.of("started", started), Measure.of("offered", wanted));
+}
+
+enum uint SHAPE_WALKS = 2000;
+enum uint SHAPE_WALK_STEPS = 20;
+enum ulong SHAPE_SALT = 0x53_4841_5045;
+enum float PLAIN_RELIEF = 0.15f;
+enum float TALL_RELIEF = 1.0f;
+enum double LEAST_PLAIN_SHARE = 0.2;
+enum double LEAST_TALL_SHARE = 0.03;
+
+void terrainShape(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    SplitMix rng = SplitMix(SHAPE_SALT);
+    uint plains = 0;
+    uint mountains = 0;
+    uint valleys = 0;
+    float highest = 0;
+    float lowest = 0;
+    foreach (_; 0 .. SHAPE_WALKS) {
+        uint slot = graph.anchorSlot;
+        foreach (step; 0 .. SHAPE_WALK_STEPS) {
+            slot = graph.view.ensureNeighborSlot(slot, cast(Face)(rng.next() % FACE_COUNT));
+        }
+        float relief = graph.view.ensureState(slot).climate.climate().relief;
+        highest = higherOf(highest, relief);
+        lowest = lowerOf(lowest, relief);
+        if (fabs(relief) < PLAIN_RELIEF) {
+            plains += 1;
+        } else if (relief > TALL_RELIEF) {
+            mountains += 1;
+        } else if (relief < -TALL_RELIEF) {
+            valleys += 1;
+        }
+    }
+    double level = LEAST_PLAIN_SHARE * SHAPE_WALKS;
+    double tall = LEAST_TALL_SHARE * SHAPE_WALKS;
+    world.claim(Topic.structures, "The default world's ground has plains, mountains and valleys: away from where it starts much of it lies nearly level, and some stands high above that or drops deep below it.", plains > level && mountains > tall && valleys > tall, Measure.of("places sampled", SHAPE_WALKS), Measure.of("nearly level", plains), Measure.of("high", mountains), Measure.of("deep", valleys), Measure.of("highest relief", highest), Measure.of("lowest relief", lowest));
+}
+
+immutable uint[2][3] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080]];
+immutable Screen[10] FITTED_SCREENS = [Screen.none, Screen.character, Screen.journal, Screen.menu, Screen.controls, Screen.newWorld, Screen.cheats, Screen.map, Screen.clones, Screen.senses];
+
+enum uint TURNS_TO_ONE = 10;
+enum float EYE_AGREES = 1e-4f;
+
+bool isSeen(Seen seen, float first, float second, float third) {
+    return fabs(seen[0] - first) < EYE_AGREES && fabs(seen[1] - second) < EYE_AGREES && fabs(seen[2] - third) < EYE_AGREES;
+}
+
+void perceptionEye(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Seen red = [1, 0, 0];
+    Seen plain = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    foreach (_; 0 .. TURNS_TO_ONE) {
+        world.game.dial(Channel.firstEyeGreen, DialTurn.up);
+    }
+    Seen mixed = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    float halfway = 1 / sqrtf(2.0f);
+    foreach (_; 0 .. TURNS_TO_ONE) {
+        world.game.dial(Channel.firstEyeFourth, DialTurn.up);
+    }
+    Seen further = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    float fourth = (1 + 1.0f / SEEN_CHANNELS) / sqrtf(3.0f);
+    world.claim(Topic.perception, "What the eye sees of a color is the color's dot product with each of the eye's three directions in five dimensions.", isSeen(plain, 1, 0, 0) && isSeen(mixed, halfway, 0, 0) && isSeen(further, fourth, 0, 0), Measure.of("red seen by the plain eye", plain[0]), Measure.of("with the first direction halfway to green", mixed[0]), Measure.of("and then toward the fourth part too", further[0]));
+}
+
+bool isOnlyChanged(ref const Perception before, ref const Perception after, uint channel) {
+    uint other = 0;
+    while (other < CHANNEL_COUNT && (other == channel || before.level[other] == after.level[other])) {
+        other += 1;
+    }
+    return other == CHANNEL_COUNT;
+}
+
+void perceptionDials(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.feelAgain();
+    Perception before = world.game.perception;
+    uint dialled = 0;
+    foreach (channel; 0 .. CHANNEL_COUNT) {
+        world.game.dial(cast(Channel) channel, DialTurn.up);
+        Perception up = world.game.perception;
+        bool moved = fabs(up.level[channel].value - before.level[channel].value - DIALS[channel].step) < EYE_AGREES;
+        world.game.undial(cast(Channel) channel);
+        Perception back = world.game.perception;
+        if (moved && isOnlyChanged(before, up, channel) && isOnlyChanged(before, back, CHANNEL_COUNT)) {
+            dialled += 1;
+        } else {
+            world.fail("the sense %.*s did not dial by its own step and nothing else", cast(int) CHANNEL_NAMES[channel].length, CHANNEL_NAMES[channel].ptr);
+        }
+    }
+    world.claim(Topic.perception, "Every sense that reaches the picture or the body can be dialed by itself, and dialing it back leaves what is felt as it was.", dialled == CHANNEL_COUNT, Measure.of("senses dialed", dialled), Measure.of("senses there are", CHANNEL_COUNT));
+    world.game.dial(Channel.fractalFine, DialTurn.up);
+    float amplified = world.game.world.view.fractal[Channel.fractalFine - Channel.fractalFinest];
+    float sharpenedWithIt = world.game.world.view.sharpening.amount;
+    world.game.undialAll();
+    world.game.dial(Channel.textureSharpen, DialTurn.up);
+    float sharpened = world.game.world.view.sharpening.amount;
+    float amplifiedWithIt = world.game.world.view.fractal[Channel.fractalFine - Channel.fractalFinest];
+    world.claim(Topic.perception, "Fractal and texture sharpening are separate: either one moves without the other.", amplified > 0 && sharpenedWithIt == 0 && sharpened > 0 && amplifiedWithIt == 0, Measure.of("fractal gain", amplified), Measure.of("sharpening with it", sharpenedWithIt), Measure.of("sharpening", sharpened), Measure.of("fractal with it", amplifiedWithIt));
+}
+
+uint overlappingControls(ref const Hud hud) {
+    uint overlapping = 0;
+    foreach (first, ref one; hud.hotspots.slice()) {
+        foreach (ref other; hud.hotspots.slice()[first + 1 .. $]) {
+            if (one.box.x + 1 < other.box.x + other.box.w && other.box.x + 1 < one.box.x + one.box.w && one.box.y + 1 < other.box.y + other.box.h && other.box.y + 1 < one.box.y + one.box.h) {
+                overlapping += 1;
+            }
+        }
+    }
+    return overlapping;
+}
+
+void measureFit(ref Script world, ref Hud hud, ref Controls controls, ref uint broken) {
+    foreach (size; SCREEN_SIZES) {
+        hud.build(world.game, controls, size[0], size[1]);
+        uint overlapping = overlappingControls(hud);
+        if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlapping > 0) {
+            broken += 1;
+            world.fail("screen %u sheet %u station %u machine %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping", cast(uint) world.game.screen, world.game.sheet, cast(uint) world.game.workstation.id, world.game.machineScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping);
+        }
+    }
+}
+
+void uiFits(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.press(1, Key.forward);
+    world.game.toggleMark();
+    world.game.toggleRecording();
+    world.wait(1);
+    world.game.toggleRecording();
+    world.game.rules = Rules.creative;
+    Hud hud;
+    Controls controls = Controls.make();
+    uint broken = 0;
+    uint measured = 0;
+    foreach (screen; FITTED_SCREENS) {
+        if (screen == Screen.none) {
+            world.game.closeScreen();
+        } else {
+            world.game.openScreen(screen);
+        }
+        uint sheets = 1;
+        if (screen == Screen.character) {
+            sheets = sheetCount(world.game.rules);
+        }
+        foreach (sheet; 0 .. sheets) {
+            world.game.sheet = sheet;
+            measureFit(world, hud, controls, broken);
+            measured += 1;
+        }
+    }
+    world.game.openClone(world.game.clones.ptr[0].id);
+    measureFit(world, hud, controls, broken);
+    measured += 1;
+    foreach (station; 0 .. stations().length) {
+        world.game.workstation = Station(cast(ubyte) station);
+        world.game.openScreen(Screen.station);
+        measureFit(world, hud, controls, broken);
+        measured += 1;
+    }
+    foreach (machine; 0 .. machineScreens.length) {
+        world.game.machineScreen = cast(uint) machine;
+        world.game.openScreen(Screen.machine);
+        measureFit(world, hud, controls, broken);
+        measured += 1;
+    }
+    foreach (scene; 0 .. sceneCount()) {
+        world.game.openScreen(Screen.newWorld);
+        UiAction pick = {kind: UiKind.pickScene, index: scene};
+        world.game.apply(pick, Click.primary);
+        measureFit(world, hud, controls, broken);
+        measured += 1;
+    }
+    world.claim(Topic.screens, "Nothing on the screens runs out of its place: at every size no text is cut off, nothing is drawn outside the window and no two controls overlap.", broken == 0, Measure.of("screens measured", measured), Measure.of("sizes each", SCREEN_SIZES.length), Measure.of("that overran", broken));
+    hud.release();
+}
+
+enum string SCENE_WITH_CHOICES = "stair";
+
+void checkSceneChoices(ref Script world, ref Hud hud, ref Controls controls) {
+    uint scene = sceneNamed(SCENE_WITH_CHOICES);
+    world.check(scene < sceneCount(), "no debug structure is named %s", SCENE_WITH_CHOICES.ptr);
+    if (!world.isFailed) {
+        const(Parameter)[] parameters = sceneParametersAt(scene);
+        uint choices = 0;
+        foreach (ref parameter; parameters) {
+            choices += cast(uint) parameter.choices.length;
+        }
+        world.game.openScreen(Screen.newWorld);
+        UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
+        world.game.apply(creative, Click.primary);
+        UiAction pick = {kind: UiKind.pickScene, index: scene};
+        world.game.apply(pick, Click.primary);
+        hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+        uint offered = hotspotsOf(hud, UiKind.pickChoice);
+        foreach (index, ref parameter; parameters) {
+            UiAction last = {kind: UiKind.pickChoice, index: cast(uint)(index * MOST_CHOICES + parameter.choices.length - 1)};
+            world.game.apply(last, Click.primary);
+        }
+        StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
+        Choices started = world.game.world.graph.worldgen.choices();
+        uint kept = 0;
+        foreach (index, ref parameter; parameters) {
+            if (started.picked[index] == parameter.choices.length - 1) {
+                kept += 1;
+            }
+        }
+        world.claim(Topic.screens, "A scene that takes choices offers every one of them on the new world screen, and the scene starts with the ones picked.", parameters.length > 0 && offered == choices && !problem.isPresent && kept == parameters.length, Measure.of("choices offered", offered), Measure.of("choices the scene has", choices), Measure.of("picks the scene started with", kept));
+    }
 }
 
 enum double CHEAT_WALK_SECONDS = 2;
@@ -5895,13 +6267,40 @@ void uiCheats(ref Script world) {
     Controls controls = Controls.make();
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint offered = hotspotsOf(hud, UiKind.act);
-    uint expected = cast(uint)(MovementMode.max + 1 + presets.length + 1 + world.game.marks.length + BUILT_IN_CHEATS.length + cheats.length);
-    world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset, home and each mark, and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
+    uint expected = cast(uint)(MovementMode.max + 1 + presets.length + BUILT_IN_CHEATS.length + cheats.length);
+    world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
+    uint widens = presetIndexOf(world, "base:wide");
+    uint lightens = presetIndexOf(world, "base:light");
+    world.game.toggleSense(widens);
+    world.game.toggleSense(lightens);
+    float wide = world.game.perception.level[Channel.fieldOfView].value;
+    float light = world.game.perception.level[Channel.gravity].value;
+    world.game.toggleSense(0);
+    float after = world.game.perception.level[Channel.fieldOfView].value;
+    world.claim(Topic.screens, "Two ways of seeing chosen on the cheats screen act together, and plain drops them all.", wide > 0 && light < 0 && !(after > 0), Measure.of("field of view, both chosen", wide), Measure.of("gravity, both chosen", light), Measure.of("field of view after plain", after));
+    world.game.openScreen(Screen.map);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    uint travelling = hotspotsOf(hud, UiKind.act);
+    world.game.rules = Rules.survival;
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    uint staying = hotspotsOf(hud, UiKind.act);
+    uint places = cast(uint) world.game.marks.length + 1;
+    world.claim(Topic.screens, "In creative the map offers to go to home and to each mark, and in survival it does not.", travelling == staying + places, Measure.of("buttons in creative", travelling), Measure.of("buttons in survival", staying), Measure.of("places listed", places));
     world.game.apply(actOn(&goToPlace, 0), Click.primary);
     Position back = world.game.characterState.position;
     float apart = largestDifference(start.local, back.local);
-    world.claim(Topic.screens, "Going home from the cheats screen puts the body back at home, where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
+    world.claim(Topic.screens, "Going home from the map puts the body back at home, where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
     hud.release();
+}
+
+uint presetIndexOf(ref Script world, string name) {
+    MaybeIndex!uint found = presetNamed(name);
+    world.check(found.exists, "no mod defines the perception preset %s", name.ptr);
+    if (found.exists) {
+        return found.value;
+    } else {
+        return 0;
+    }
 }
 
 enum uint COLLECTOR_SLOT = 8;
@@ -6173,7 +6572,7 @@ enum double SOBER_SECONDS = 20;
 enum float SOBER_SIGNAL = 1e-4f;
 
 void biologyDosedClimb(ref Script world) {
-    world.structure("hiddenstair");
+    world.structure(HIDDEN_STAIR);
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     world.dose();
@@ -6199,11 +6598,12 @@ void biologySober(ref Script world) {
 }
 
 enum float HIDDEN_RISE = 1.5f;
+enum string HIDDEN_STAIR = "stair hidden plain city one-way";
 enum size_t INSIDE_STOP = 6;
 enum float SINK_INTO_TREAD = 0.03f;
 
 void hiddenClimb(ref Script world) {
-    world.structure("hiddenstair");
+    world.structure(HIDDEN_STAIR);
     world.perceive("base:mist-sight");
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
@@ -6215,7 +6615,7 @@ void hiddenClimb(ref Script world) {
 }
 
 void hiddenUnrevealed(ref Script world) {
-    world.structure("hiddenstair");
+    world.structure(HIDDEN_STAIR);
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     climb.follow(world, Maybe!size_t.init);
@@ -6225,7 +6625,7 @@ void hiddenUnrevealed(ref Script world) {
 }
 
 void hiddenRevealInside(ref Script world) {
-    world.structure("hiddenstair");
+    world.structure(HIDDEN_STAIR);
     world.perceive("base:mist-sight");
     world.enterRoute(INSIDE_STOP);
     world.wait(walk.SETTLE_SECONDS);
@@ -6416,7 +6816,7 @@ void checkBackroomsAround(ref Script world) {
 }
 
 void structureBackrooms(ref Script world) {
-    world.structure("risenbackrooms");
+    world.structure("stair tower plain backrooms one-way");
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     world.check(world.altitude().value < RISEN_BACKROOMS_ALTITUDE, "starting on the ground, %.3f up", world.altitude().value);

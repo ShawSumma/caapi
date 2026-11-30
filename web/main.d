@@ -28,7 +28,7 @@ import crown = plugins.crown.plugin;
 import fixtures = plugins.fixtures.plugin;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, creativeInventory, frameInputOf;
+import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
 import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
@@ -140,6 +140,8 @@ struct Session {
     size_t saveKeyLength;
     SaveName saveName;
     WorldPick current;
+    WorldPick standing;
+    Rules standingRules;
     Flags!SessionMark marks;
     MouseCapture mouse;
     Rules rules;
@@ -163,14 +165,19 @@ struct Session {
         game.rules = rules;
         game.world.graph.bindView();
         game.world.renderRadius = renderRadius;
-        startInventory();
         listSaves();
         chooseSave();
+        standingRules = rules;
         SaveData saved;
         Saved loaded = loadEdits(saved);
-        report(game.placeStructure());
-        if (loaded == Saved.present) {
-            applyState(game, saved);
+        StructureProblem problem = placeStructure(game);
+        if (problem.isPresent) {
+            retreat(problem);
+        } else {
+            if (loaded == Saved.present) {
+                applyState(game, saved);
+            }
+            standing = current;
         }
         saved.release();
         listSaves();
@@ -179,12 +186,6 @@ struct Session {
         meter = FrameMeter.startingAt(started);
         lastSave = started;
         marks.set(SessionMark.titleStale);
-    }
-
-    void startInventory() {
-        if (rules == Rules.creative) {
-            game.inventory = creativeInventory();
-        }
     }
 
     uint storedWorld() {
@@ -343,7 +344,7 @@ struct Session {
             deadline = least;
         }
         game.world.streamer.runTasksUntil(deadline);
-        report(growthProblem(game.world.graph));
+        watchGrowth();
         if (isRunning && now - lastSave > AUTOSAVE_SECONDS) {
             writeSave();
         }
@@ -430,23 +431,61 @@ struct Session {
     }
 
     void begin() {
-        if (current.kind == PickKind.world) {
-            writeStored(WORLD_KEY, cast(const(ubyte)[]) worldNameAt(current.index));
+        StructureProblem problem = enter();
+        if (problem.isPresent) {
+            retreat(problem);
         }
+    }
+
+    StructureProblem enter() {
         game.rules = rules;
         game.rebuildWorld(worldgenOf(current));
         game.startOver();
-        startInventory();
+        game.worlds.failure = StructureProblem.init;
         SaveData saved;
         Saved loaded = loadEdits(saved);
-        report(placeStructure(game));
-        if (loaded == Saved.present) {
-            applyState(game, saved);
+        StructureProblem problem = placeStructure(game);
+        if (!problem.isPresent) {
+            if (loaded == Saved.present) {
+                applyState(game, saved);
+            }
+            standing = current;
+            standingRules = rules;
+            if (current.kind == PickKind.world) {
+                writeStored(WORLD_KEY, cast(const(ubyte)[]) worldNameAt(current.index));
+            }
+            writeSave();
         }
         saved.release();
-        writeSave();
         listSaves();
         marks.set(SessionMark.titleStale);
+        return problem;
+    }
+
+    void retreat(StructureProblem failure) {
+        current = standing;
+        rules = standingRules;
+        chooseSave();
+        StructureProblem problem = enter();
+        if (problem.isPresent) {
+            report(problem);
+        } else {
+            game.openScreen(Screen.menu);
+            game.worlds.failure = failure;
+        }
+    }
+
+    void watchGrowth() {
+        StructureProblem grown = growthProblem(game.world.graph);
+        if (grown.isPresent && !game.worlds.failure.isPresent) {
+            if (current.isSameEntry(WorldPick.init)) {
+                openMenu();
+                game.worlds.failure = grown;
+            } else {
+                standing = WorldPick.init;
+                retreat(grown);
+            }
+        }
     }
 
     void deleteSave(uint index) {
