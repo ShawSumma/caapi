@@ -138,10 +138,90 @@ ground-dress ship:ochre-ground {
     air -> ship:ochre-air
 }
 
+material ship:meteoric-iron {
+    red: 156
+    green: 152
+    blue: 140
+    grain: 0.05
+    break-seconds: 4.5
+    mining-tier: 3
+}
+
+recipe ship:forge-meteoric-steel {
+    seconds: 3
+    at -> game:anvil-station
+    produces -> base:steel
+    consumes -> ship:meteoric-iron { count: 3 }
+}
+
+recipe ship:smelt-meteoric-iron {
+    seconds: 2
+    at -> game:furnace-station
+    produces -> game:iron-bar { yield: 3 }
+    consumes -> ship:meteoric-iron
+}
+
+insight ship:monu-metal {
+    title: "Monu's metal"
+    notice: "Monu's hollows are veined with iron that fell as iron and never rusted: nickel runs through it, so an anvil beats three of it straight into steel without charcoal, and a furnace melts one into three bars."
+    noticed-breaking -> ship:meteoric-iron
+}
+
+caves-materials caves:materials {
+    stacks -> [ship:monu-stack]
+}
+
+caves-stack ship:monu-stack {
+    ground: "ship:monu"
+    layers -> [ship:monu-vugs ship:monu-lode ship:monu-furnace]
+}
+
+caves-layer ship:monu-vugs { theme -> ship:vugs }
+caves-layer ship:monu-lode { from: 1.4, theme -> ship:lode }
+caves-layer ship:monu-furnace { from: 2.6, theme -> ship:furnace }
+
+caves-theme ship:vugs {
+    floor-threshold: 0.45
+    patched -> ship:peroxide
+    elsewhere -> base:gravel
+    ceiling-odds: 0.03
+    vein-odds: 0.18
+    lit -> base:light-panel
+    veined -> ship:meteoric-iron
+    hanging -> base:basalt
+    standing -> base:basalt
+    formations: columns
+}
+
+caves-theme ship:lode {
+    floor-threshold: 0.5
+    patched -> ship:meteoric-iron
+    elsewhere -> base:gabbro
+    ceiling-odds: 0.04
+    vein-odds: 0.3
+    lit -> base:light-panel
+    veined -> ship:meteoric-iron
+    beam -> ship:meteoric-iron
+    formations: beams
+}
+
+caves-theme ship:furnace {
+    floor-threshold: 0.55
+    patched -> base:lava
+    elsewhere -> base:basalt
+    ceiling-odds: 0.05
+    vein-odds: 0.25
+    lit -> base:sunlight
+    veined -> ship:meteoric-iron
+    hanging -> ship:meteoric-iron
+    chandelier -> base:steel
+    formations: chandelier
+}
+
 ground-dress ship:monu-ground {
     sea-level: -0.3
     cover -> base:basalt
-    soil -> base:gabbro
+    soil -> ship:meteoric-iron
     sea -> ship:peroxide
     air -> [ship:monu-caverns ship:monu-valley ship:monu-mid-slope ship:monu-high-slope ship:monu-high-flats]
 }
@@ -661,6 +741,8 @@ ship-materials ship:materials {
     leg -> base:sandstone
     foot-step -> base:limestone
     mast-stone -> base:gabbro
+    monu-step -> base:basalt
+    ochre-spire -> base:red-sandstone
     crops -> [base:fern base:flower base:moss base:thornbush]
     light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:catalog]
     middle-shop -> [game:workbench game:furnace game:anvil]

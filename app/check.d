@@ -10,7 +10,8 @@ import plugins.crafting.crafting : HAND, IdSet, Product, Station, Trigger, insig
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareCount, wareItem;
 import plugins.game.mining : miningTiers, toolTiers, unbreakable;
 import plugins.game.records : isGauge, isLogbook, partsInsight;
-import plugins.game.roles : beaconBlock, motionStripItem, spoolEditorBlock;
+import plugins.game.roles : beaconBlock, chiselItem, motionStripItem, spoolEditorBlock;
+import plugins.game.storage : isContainer;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock;
@@ -200,7 +201,7 @@ bool isMachine(Item item) {
     while (station < stations().length && itemOf(stations()[station].block) != item) {
         station += 1;
     }
-    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || (item.kind == ItemKind.block && isContainer(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
 }
 
 bool isUnbreakable(Item item) {
@@ -259,7 +260,7 @@ uint checkUses(FILE* report) {
     }
     foreach (ware; 0 .. wareCount()) {
         Item item = wareItem(ware);
-        if (!isDevice(item) && item != motionStripItem && usesOf(item) < LEAST_WARE_USES) {
+        if (!isDevice(item) && item != motionStripItem && item != chiselItem && usesOf(item) < LEAST_WARE_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }

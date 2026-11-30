@@ -75,7 +75,13 @@ import plugins.api.api : Material, SitePart, Turn, tagNamed;
 import plugins.api.content : Happening;
 import plugins.crafting.crafting : IdSet, Insight, Recipe, Station, Upgrade, insights, recipes, stations, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, MOST_STRAINS, SLOT_COUNT, STACK_LIMIT, Stack, isSameKind;
-import plugins.crafting.items : Item, itemCount, itemOf;
+import plugins.crafting.items : Item, itemCount, itemNamed, itemOf;
+import plugins.game.storage : CHESTS, Chest, openedChest;
+import plugins.pharmacology.player : LivingReading, livingReadingAt;
+import plugins.pharmacology.player : FoundCompound, ShapeFilter, gatherCompounds, isFoundBy, isWithinText, mixtureText, moleculeName, takeFound;
+import plugins.game.hud : LINE_CAPACITY, NAME_CAPACITY;
+import plugins.game.game : Label;
+import plugins.game.save : Remap;
 import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
 import plugins.api.flags : Flags;
 import plugins.game.finding : goToSight, visitOf;
@@ -121,6 +127,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/ground", &moonGround),
     NamedScript("moon/sea", &moonSea),
     NamedScript("moon/oxidant", &moonOxidant),
+    NamedScript("moon/metal", &moonMetal),
+    NamedScript("plant/ochre", &plantOchre),
     NamedScript("air/monu-bands", &airBands),
     NamedScript("air/trunk", &airIndoors),
     NamedScript("air/board", &airBoard),
@@ -137,6 +145,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/several", &flatSeveral),
     NamedScript("flat/cancel", &flatCancel),
     NamedScript("flat/sieve", &flatSieve),
+    NamedScript("flat/chest", &flatChest),
+    NamedScript("flat/chipping", &flatChipping),
+    NamedScript("ui/compound-search", &uiCompoundSearch),
     NamedScript("flat/tiers", &flatTiers),
     NamedScript("flat/jump", &flatJump),
     NamedScript("flat/near", &flatNear),
@@ -4339,12 +4350,65 @@ Soundings soundMoon(ref Script world, uint kind, const(Material)[] its) {
 immutable string[6] MOON_NEVER_ON_TOP = ["base:grass", "base:lush-grass", "base:tan-grass", "base:coarse-grass", "base:oak-leaves", "base:oak-wood"];
 
 void moonGround(ref Script world) {
-    Material[3] ochre = [materialNamed("base:sand"), materialNamed("base:red-sandstone"), materialNamed("base:water")];
-    Material[3] monu = [materialNamed("base:basalt"), materialNamed("base:gabbro"), materialNamed("ship:peroxide")];
+    Material[7] ochre = [materialNamed("base:sand"), materialNamed("base:red-sandstone"), materialNamed("base:water"), materialNamed("base:steel"), materialNamed("base:glass"), materialNamed("base:concrete"), materialNamed("base:light-panel")];
+    Material[3] monu = [materialNamed("base:basalt"), materialNamed("ship:meteoric-iron"), materialNamed("ship:peroxide")];
     Soundings light = soundMoon(world, SHIP_LIGHT, ochre[]);
     Soundings heavy = soundMoon(world, SHIP_HEAVY, monu[]);
     bool bare = light.tops > 0 && heavy.tops > 0 && light.own == light.tops && heavy.own == heavy.tops && light.living == 0 && heavy.living == 0;
-    world.claim(Topic.structures, "Each moon has ground of its own: on top, wherever it was sounded, an Ochre has sand, red sandstone or water and a Monu basalt, gabbro or peroxide, with no grass or tree of the starting ground on either.", bare, Measure.of("places sounded on the Ochre", light.tops), Measure.of("with its own ground on top", light.own), Measure.of("places sounded on the Monu", heavy.tops), Measure.of("with its own ground on top there", heavy.own));
+    world.claim(Topic.structures, "Each moon has ground of its own: on top, wherever it was sounded, an Ochre has sand, red sandstone, water or the steel, glass, concrete and lamps of its towers, and a Monu basalt, meteoric iron or peroxide, with no grass or tree of the starting ground on either.", bare, Measure.of("places sounded on the Ochre", light.tops), Measure.of("with its own ground on top", light.own), Measure.of("places sounded on the Monu", heavy.tops), Measure.of("with its own ground on top there", heavy.own));
+}
+
+enum string OCHRE_PLANT = "base:fern";
+enum double OCHRE_LANDING_SECONDS = 2;
+enum double OCHRE_GROWTH_SLACK = 1;
+
+void plantOchre(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        float over = world.game.world.graph.view.ensurePlaneHeight(walker.moon, walker.at);
+        world.game.placeAt(walker.at, Length(world.game.altitude.value - over + MOON_SEA_LIFT));
+        world.wait(OCHRE_LANDING_SECONDS);
+        world.game.inventory.slots[0] = Stack(named(OCHRE_PLANT), 1);
+        world.material(1);
+        world.look(degrees(0), degrees(35));
+        world.step();
+        bool planted = world.placeBlock();
+        world.step();
+        Maybe!GraphCastHit hit = world.game.world.castCenterRay();
+        world.check(planted && hit.exists && walk.isMaterial(world.targetMaterial(), OCHRE_PLANT), "could not plant on the Ochre");
+        if (!world.isFailed) {
+            uint cell = cast(uint) cellIndex(world.game.world.graph.layout.dimension, hit.value.voxelCoords.x, hit.value.voxelCoords.y, hit.value.voxelCoords.z);
+            float pressure = airAround(world.game).pressure;
+            double ripening = GROWN_SECONDS.value / pressure;
+            world.wait(ripening - OCHRE_GROWTH_SLACK);
+            Maybe!LivingReading early = livingReadingAt(world.game, hit.value.chunk, cell, materialNamed(OCHRE_PLANT));
+            world.wait(2 * OCHRE_GROWTH_SLACK);
+            Maybe!LivingReading late = livingReadingAt(world.game, hit.value.chunk, cell, materialNamed(OCHRE_PLANT));
+            world.claim(Topic.structures, "A plant ripens as many times faster as the air it grows in is denser than plain air, so in Ochre's heavy air it is ripe well before it would be on the starting ground.", pressure > 1 && early.exists && early.value.growth == Ripeness.growing && late.exists && late.value.growth == Ripeness.ripe, Measure.of("air pressure where it grew", pressure), Measure.of("seconds to ripen there", ripening), Measure.of("seconds in plain air", GROWN_SECONDS.value));
+        }
+    }
+}
+
+enum string MONU_METAL = "ship:meteoric-iron";
+enum uint MONU_METAL_RINGS = 6;
+enum string MONU_STEEL = "ship:forge-meteoric-steel";
+
+void moonMetal(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_HEAVY);
+    Maybe!Position ore;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        ore = walk.ensureNearest(world, walker.at, materialNamed(MONU_METAL), MONU_METAL_RINGS);
+    }
+    world.claim(Topic.structures, "A Monu is a metal world: under its basalt lies meteoric iron, which no ground of the starting world lays.", ore.exists, Measure.of("hops searched", MONU_METAL_RINGS), Measure.of("meteoric iron found", ore.exists));
+    world.game.inventory = Inventory.init;
+    world.game.rules = Rules.creative;
+    world.game.inventory.gain(Stack(named(MONU_METAL), 3));
+    bool queued = world.game.craft(recipeNamed(MONU_STEEL));
+    world.wait(secondsOf(MONU_STEEL) + MINING_SLACK_SECONDS);
+    uint steel = world.game.inventory.countOf(named("base:steel"));
+    world.link(Topic.structures, Topic.crafting, "Three meteoric iron beat into a steel at an anvil, with no charcoal.", queued && steel == 1 && world.game.inventory.countOf(named(MONU_METAL)) == 0, Measure.of("steel made", steel));
 }
 
 enum string MOON_SEA = "ship:peroxide";
@@ -6341,7 +6405,7 @@ uint grownYield(ref Script world, Item crop, Heft bred) {
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock(), "could not plant on the Monu");
-    world.wait(GROWN_SECONDS.value + 1);
+    world.wait(GROWN_SECONDS.value / airAround(world.game).pressure + 1);
     world.check(world.breakBlock(), "could not harvest on the Monu");
     uint gathered = world.game.inventory.countOf(crop);
     world.look(degrees(0), degrees(-AHEAD_DEGREES));
@@ -6352,7 +6416,7 @@ void plantWeight(ref Script world) {
     MoonWalker walker = ontoMoon(world, SHIP_HEAVY);
     if (!world.isFailed) {
         walkMoon(world, walker, AIR_ASIDE_OF_TRUNK, AIR_STRIDES);
-        world.game.placeAt(walker.at, Length(0));
+        world.game.placeAt(walker.at, Length(MOON_SOUNDING_HIGH * world.game.blockLength().value));
         world.mode(MovementMode.walk);
         world.wait(FIT_LANDING_SECONDS);
         float weight = world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength;
@@ -7227,6 +7291,164 @@ void perceptionShapeSeams(ref Script world) {
     sampler.release();
 }
 
+enum string CHIPPED_ROCK = "base:granite";
+enum string CHISEL = "game:chisel";
+enum double CHIP_TRIAL_SECONDS = 270;
+enum uint LEAST_CHIPS = 15;
+enum uint MOST_CHIPS = 45;
+enum double CLONE_CHIP_SECONDS = 6;
+enum double CLONE_CHIP_LOOPS = 20;
+
+void flatChipping(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory.slots[0] = Stack(named(CHIPPED_ROCK), 1);
+    world.game.inventory.slots[1] = Stack(named(CHISEL), 1);
+    world.material(1);
+    world.look(degrees(0), degrees(35));
+    world.step();
+    bool placed = world.placeBlock();
+    world.material(2);
+    world.step();
+    Maybe!Material aimed = world.targetMaterial();
+    world.check(placed && aimed.exists && aimed.value == materialNamed(CHIPPED_ROCK), "the rock to chip was not set down in front of the body");
+    if (!world.isFailed) {
+        world.hold(Key.use);
+        world.wait(CHIP_TRIAL_SECONDS);
+        world.release(Key.use);
+        uint chipped = world.game.inventory.countOf(named(CHIPPED_ROCK));
+        Maybe!Material left = world.targetMaterial();
+        float miningSeconds = 3.0f / (1 + 0.4f);
+        world.claim(Topic.crafting, "Holding use on bare rock with a chisel chips a piece of that rock off now and then and leaves the rock in place: about one try in nine, a try a second, so a stone takes several times as long as a wooden pickaxe.", chipped >= LEAST_CHIPS && chipped <= MOST_CHIPS && left.exists && left.value == materialNamed(CHIPPED_ROCK), Measure.of("seconds held", CHIP_TRIAL_SECONDS), Measure.of("pieces", chipped), Measure.of("seconds a piece", CHIP_TRIAL_SECONDS / higherOf(chipped, 1u)), Measure.of("seconds a stone by wooden pickaxe", miningSeconds));
+        world.game.toggleRecording();
+        world.hold(Key.use);
+        world.wait(CLONE_CHIP_SECONDS);
+        world.release(Key.use);
+        world.game.toggleRecording();
+        world.check(world.game.clones.length == 1, "recording made no clone");
+        if (!world.isFailed) {
+            Clone* clone = world.game.clones.ptr[0];
+            uint idle = (*clone).inventory.countOf(named(CHIPPED_ROCK));
+            while ((*clone).frame + 1 < (*clone).tape.frames.length && !world.isFailed) {
+                world.step();
+            }
+            Maybe!GraphCastHit seen = world.game.world.castRayFrom((*clone).camera.orientedPosition(), world.game.world.tanhReach);
+            world.check(seen.exists, "the clone looks at nothing");
+            if (!world.isFailed) {
+                world.game.world.setVoxel(seen.value.chunk, seen.value.voxelCoords, materialNamed(CHIPPED_ROCK));
+            }
+            (*clone).inventory.gain(Stack(named(CHISEL), 1));
+            world.wait(CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS);
+            uint byClone = (*clone).inventory.countOf(named(CHIPPED_ROCK));
+            world.claim(Topic.crafting, "A clone that carries a chisel chips rock as its recording holds use on it, and one without a chisel does not.", idle == 0 && byClone > 0, Measure.of("pieces without a chisel", idle), Measure.of("pieces with one", byClone), Measure.of("seconds", CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS));
+        }
+    }
+}
+
+enum float SEARCH_LEAK_SHARE = 0.3f;
+enum uint SEARCH_TURN = 5;
+
+void uiCompoundSearch(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.rules = Rules.creative;
+    Array!FoundCompound found;
+    gatherCompounds(world.game, found);
+    uint living = 0;
+    foreach (ref compound; found.slice()) {
+        if (compound.madeBy != Material.none) {
+            living += 1;
+        }
+    }
+    world.check(living > 0, "nothing living here makes a compound the search can find");
+    if (!world.isFailed) {
+        FoundCompound wanted = found.ptr[found.length - 1];
+        char[NAME_CAPACITY] storage;
+        const(char)[] name = moleculeName(wanted.molecule, storage[]);
+        foreach (letter; name[1 .. 4]) {
+            world.game.search.append(letter);
+        }
+        uint matched = 0;
+        uint wrong = 0;
+        foreach (ref compound; found.slice()) {
+            char[NAME_CAPACITY] other;
+            bool named = isWithinText(world.game.search.slice(), moleculeName(compound.molecule, other[]));
+            if (isFoundBy(world.game, compound.molecule) && named) {
+                matched += 1;
+            } else if (isFoundBy(world.game, compound.molecule) != named) {
+                wrong += 1;
+            }
+        }
+        world.claim(Topic.screens, "In creative the chemistry sheet finds compounds by part of their name, among those held, the gases and what each living thing makes where you stand.", isFoundBy(world.game, wanted.molecule) && wrong == 0, Measure.of("candidates", found.length), Measure.of("made by living things here", living), Measure.of("matching the name", matched), Measure.of("shown against the name", wrong));
+        world.game.search = Label.init;
+        pharma(world.game).catalog.molecule = wanted.molecule.rotated(SEARCH_TURN);
+        pharma(world.game).shape = ShapeFilter.drawn;
+        uint shaped = 0;
+        foreach (ref compound; found.slice()) {
+            if (isFoundBy(world.game, compound.molecule)) {
+                shaped += 1;
+            }
+        }
+        world.claim(Topic.screens, "Searching by shape finds a compound whose fragments sit where the shape drawn at a catalog has them, however the drawing is turned.", isFoundBy(world.game, wanted.molecule) && shaped <= found.length, Measure.of("candidates", found.length), Measure.of("holding the shape", shaped));
+        uint before = cast(uint) world.game.compounds.length;
+        takeFound(world.game, cast(uint) found.length - 1);
+        MaybeIndex!uint taken = compoundIndexOf(world.game, wanted.molecule);
+        world.claim(Topic.screens, "Picking a found compound in creative gives doses of it.", taken.exists && world.game.compounds.ptr[taken.value].doses >= 1, Measure.of("compounds held before", before), Measure.of("after", world.game.compounds.length));
+        Mixture mixed;
+        mixed.add(found.ptr[0].molecule, 1 - SEARCH_LEAK_SHARE);
+        mixed.add(wanted.molecule, SEARCH_LEAK_SHARE);
+        char[LINE_CAPACITY] listed;
+        const(char)[] text = mixtureText(world.game, mixed, listed[]);
+        world.claim(Topic.screens, "Where the assay can tell, a living thing's compounds are each named with its share of what it makes.", isWithinText("70%", text) && isWithinText("30%", text) && isWithinText(name, text), Measure.of("shares listed", mixed.count));
+    }
+    found.release();
+}
+
+enum string CHEST = "game:chest";
+enum string CHEST_FILLING = "base:grey-brick";
+
+void flatChest(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory.slots[0] = Stack(named(CHEST), 1);
+    world.material(1);
+    world.look(degrees(0), degrees(35));
+    world.step();
+    bool placed = world.placeBlock();
+    world.step();
+    bool opened = world.interact();
+    MaybeIndex!uint chest = openedChest(world.game);
+    world.check(placed && opened && chest.exists, "a chest set down and used did not open: placed %d, used %d, aimed at a block %d", placed, opened, world.targetMaterial().exists);
+    if (!world.isFailed) {
+        uint slot = 3;
+        uint before = world.game.inventory.countOf(named(CHEST_FILLING));
+        world.game.clickSlot(slot, Click.quick);
+        uint kept = world.game.chests.ptr[chest.value].held.countOf(named(CHEST_FILLING));
+        world.claim(Topic.crafting, "A chest takes what is sent into it and keeps it, in as many stacks as an inventory holds.", kept == before && world.game.inventory.countOf(named(CHEST_FILLING)) == 0, Measure.of("sent", before), Measure.of("in the chest", kept));
+        Writer writer;
+        CHESTS.write(world.game, writer);
+        world.game.chests.clear();
+        Remap remap;
+        foreach (id; 0 .. itemCount()) {
+            remap.items.append(cast(ushort) id);
+        }
+        CHESTS.read(world.game, writer.bytes.slice(), remap);
+        uint restored = 0;
+        if (world.game.chests.length == 1) {
+            restored = world.game.chests.ptr[0].held.countOf(named(CHEST_FILLING));
+        }
+        world.claim(Topic.crafting, "What a chest holds is saved with the world and read back whole.", restored == kept, Measure.of("before saving", kept), Measure.of("read back", restored));
+        writer.bytes.release();
+        remap.release();
+        world.game.closeScreen();
+        world.game.rules = Rules.creative;
+        bool broken = world.breakBlock();
+        uint back = world.game.inventory.countOf(named(CHEST_FILLING));
+        uint chestsBack = world.game.inventory.countOf(named(CHEST));
+        world.claim(Topic.crafting, "Breaking a chest gives the breaker the chest and everything that was in it, and the chest is gone from the world.", broken && back == kept && chestsBack == 1 && world.game.chests.length == 0, Measure.of("given back", back), Measure.of("chests", chestsBack), Measure.of("chests left in the world", world.game.chests.length));
+    }
+}
+
 uint overlappingControls(ref const Hud hud) {
     uint overlapping = 0;
     foreach (first, ref one; hud.hotspots.slice()) {
@@ -7301,6 +7523,11 @@ void uiFits(ref Script world) {
     world.game.openClone(world.game.clones.ptr[0].id);
     measureFit(world, hud, controls, broken);
     measured += 1;
+    world.game.openScreen(Screen.settings);
+    measureFit(world, hud, controls, broken);
+    measured += 1;
+    world.game.chests.append(Chest(BlockSpot(world.game.machine, world.game.machineCell)));
+    world.game.chests.ptr[0].held.gain(Stack(itemNamed("base:dirt").value, STACK_LIMIT));
     foreach (station; 0 .. stations().length) {
         world.game.workstation = Station(cast(ubyte) station);
         world.game.openScreen(Screen.station);

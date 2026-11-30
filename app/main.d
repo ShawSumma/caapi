@@ -61,8 +61,9 @@ import plugins.crafting.crafting : IdSet;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Action, Bindings, Bound, Rules, extraOf, isExtra;
 import plugins.game.config : ClientConfig, PitchAxis;
+import plugins.game.screens : settingOf, settingValueOf;
 import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
+import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
 import plugins.game.restart : pickOf, pickWorldName, placeStructure, restartGame, stepped, worldIndexNamed, worldgenOf;
@@ -755,6 +756,10 @@ struct Session {
             }
             standing = current;
             listSaves();
+            if (!isDriven) {
+                game.openScreen(Screen.menu);
+                game.worlds.stage = MenuStage.opening;
+            }
         } else if (!isDriven) {
             retreat(problem);
         } else {
@@ -1266,6 +1271,9 @@ struct Session {
         } else if (action.value.kind == UiKind.resetBindings) {
             controls.bindings = Bindings.defaults();
             saveConfig();
+        } else if (action.value.kind == UiKind.setting) {
+            config.set(settingOf(action.value.index), settingValueOf(action.value.index));
+            saveConfig();
         } else if (action.value.kind == UiKind.continueSave) {
             writeSave();
             enterSave(action.value.index);
@@ -1471,6 +1479,7 @@ struct Session {
                     renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage());
                 }
                 hud.buildMarkers(game);
+                hud.config = config;
                 hud.build(game, controls, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
                 renderer.hudVertices = hud.vertices.slice();
                 renderer.markers = hud.markers.slice();

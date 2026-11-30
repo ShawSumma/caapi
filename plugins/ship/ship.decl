@@ -43,6 +43,8 @@ kind ship-materials {
     leg: one -> material
     foot-step: one -> material
     mast-stone: one -> material
+    monu-step: one -> material
+    ochre-spire: one -> material
     crops: some -> material
     light-shop: some -> material
     middle-shop: some -> material

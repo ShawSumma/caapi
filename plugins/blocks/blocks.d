@@ -648,6 +648,8 @@ void subway(Turtle edge, ref const End start, ref const End finish) {
     edge.paint(materials.ballast, boxOf(BORE, Span(bed, bed), along));
     edge.paint(materials.rail, boxOf(Span(TRACK.low, TRACK.low), Span(bed + 1, bed + 1), along));
     edge.paint(materials.rail, boxOf(Span(TRACK.high, TRACK.high), Span(bed + 1, bed + 1), along));
+    railCrossing(edge, start, depth, bed);
+    railCrossing(reversed(edge), finish, depth, bed);
     final switch (stop) {
         case Stop.passing:
             bore(edge, depth, walls, upkeep);
@@ -659,6 +661,12 @@ void subway(Turtle edge, ref const End start, ref const End finish) {
             stationEnd(start, depth, upkeep);
             stationEnd(finish, depth, upkeep);
             break;
+    }
+}
+
+void railCrossing(Turtle frame, ref const End end, Depth depth, int bed) {
+    if (!end.isClosed() && end.isCrossed() && end.across == depth) {
+        frame.paint(materials.rail, boxOf(Span(TRACK.low + 1, TRACK.high - 1), Span(bed + 1, bed + 1), Span(TRACK.high, TRACK.high)));
     }
 }
 

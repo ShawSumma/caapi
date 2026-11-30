@@ -16,7 +16,7 @@ void scene(const(Api)* api, Site site, const(void)* data) {
     shipRoute(ground);
 }
 
-immutable Dependency[3] NEEDS = [dependencyOn(BASE), dependencyOn("game"), dependencyOn("pharmacology")];
+immutable Dependency[4] NEEDS = [dependencyOn(BASE), dependencyOn("game"), dependencyOn("pharmacology"), dependencyOn("caves")];
 immutable Manifest MANIFEST = Manifest("ship", FIRST_VERSION, NEEDS[], null, &resolveMaterials, null, null, import("plugins/ship/ship.decl"), import("plugins/ship/ship.content"));
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {

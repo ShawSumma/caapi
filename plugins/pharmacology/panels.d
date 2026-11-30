@@ -1,6 +1,7 @@
 module plugins.pharmacology.panels;
 
 import core.stdc.math : fabsf, floorf, powf;
+import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : LN_TWO, clamped, higherOf, lowerOf;
@@ -15,8 +16,8 @@ import plugins.api.api : Material;
 import plugins.crafting.crafting : Station;
 import plugins.crafting.inventory : MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : ItemKind;
-import plugins.game.bindings : Action;
-import plugins.game.game : Act, Game, UiAction, UiKind;
+import plugins.game.bindings : Action, Rules;
+import plugins.game.game : Act, Game, NameOwner, UiAction, UiKind;
 import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, Effect, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, effectLabel, effectsOf, faded, geneStrip, itemName, letterColor, markColor, materialName, rgba, stackName;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.screens : CRAFT_COLUMNS, WINDOW_COLUMNS, barRow, buildQueue, buildRecipes, buttonRow, centered, frame, heading, recipeTooltip;
@@ -31,7 +32,7 @@ import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, Sight, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, isBreedable, isChosenBreedable, isKnownProduct, isPressable, moleculeName, mutationOddsAt, organism, pharma, pressLiving, relatedText, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
+import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, doseRoutes, syntheses, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 
@@ -198,11 +199,11 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
             plotRows = 0;
         }
         char[LINE_CAPACITY] mixed;
-        const(char)[] named = makeOf(game, reading.product, storage[]);
-        const(char)[] make = named;
+        char[LINE_CAPACITY] listed;
+        const(char)[] make = makeOf(game, reading.product, storage[]);
         if (isKnownProduct(game, reading.product)) {
-            string related = relatedText(reading.mixture);
-            make = printed(mixed[], "%.*s%.*s", cast(int) named.length, named.ptr, cast(int) related.length, related.ptr);
+            const(char)[] made = mixtureText(game, reading.mixture, listed[]);
+            make = printed(mixed[], "makes %.*s", cast(int) made.length, made.ptr);
         }
         const(char)[] growth;
         final switch (reading.growth) {
@@ -337,9 +338,58 @@ Box secondHalf(ref const Hud hud, Box content) {
     return Box(content.x + half + hud.padding(), content.y, half, content.h);
 }
 
+const(char)[] foundLabel(ref const FoundCompound found, char[] buffer) {
+    char[NAME_CAPACITY] storage;
+    char[NAME_CAPACITY] makerStorage;
+    const(char)[] name = moleculeName(found.molecule, storage[]);
+    if (found.madeBy == Material.none) {
+        return printed(buffer, "%.*s", cast(int) name.length, name.ptr);
+    } else {
+        const(char)[] maker = materialName(found.madeBy, makerStorage[]);
+        return printed(buffer, "%.*s, from %.*s", cast(int) name.length, name.ptr, cast(int) maker.length, maker.ptr);
+    }
+}
+
+void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
+    heading(hud, panel, "find a compound");
+    const(char)[] wanted = searchedText(game);
+    if (game.naming.exists && game.naming.value.owner == NameOwner.search) {
+        buttonRow(hud, panel, printed(buffer[], "name: %.*s_ (Enter, Esc)", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.init);
+    } else if (wanted.length == 0) {
+        buttonRow(hud, panel, "name: any (click to type)", Maybe!UiAction.of(acting(&startSearch, 0)));
+    } else {
+        buttonRow(hud, panel, printed(buffer[], "name holds \"%.*s\"", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.of(acting(&startSearch, 0)));
+    }
+    final switch (pharma(game).shape) {
+        case ShapeFilter.any:
+            buttonRow(hud, panel, "shape: any", Maybe!UiAction.of(acting(&toggleShape, 0)));
+            break;
+        case ShapeFilter.drawn:
+            buttonRow(hud, panel, "shape: as drawn at a catalog", Maybe!UiAction.of(acting(&toggleShape, 0)));
+            break;
+    }
+    Array!FoundCompound found;
+    gatherCompounds(game, found);
+    uint shown = 0;
+    foreach (index, ref compound; found.slice()) {
+        if (isFoundBy(game, compound.molecule)) {
+            buttonRow(hud, panel, foundLabel(compound, buffer[]), Maybe!UiAction.of(acting(&takeFound, cast(uint) index)));
+            shown += 1;
+        }
+    }
+    if (shown == 0) {
+        hud.row(panel, "nothing matches", DIM);
+    }
+    found.release();
+}
+
 void chemistryColumns(ref Hud hud, ref const Game game, ref Panel left, ref Panel right) {
     char[LINE_CAPACITY] buffer;
     compoundList(hud, game, left);
+    if (game.rules == Rules.creative) {
+        compoundSearch(hud, game, left);
+    }
     compoundDetail(hud, game, right);
     compoundPlot(hud, game, right);
     const(Compound)* compound = chosenOf(game);

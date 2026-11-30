@@ -28,7 +28,8 @@ import crown = plugins.crown.plugin;
 import fixtures = plugins.fixtures.plugin;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
+import plugins.game.screens : settingOf, settingValueOf;
+import plugins.game.game : Click, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
 import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
@@ -181,6 +182,8 @@ struct Session {
         }
         saved.release();
         listSaves();
+        game.openScreen(Screen.menu);
+        game.worlds.stage = MenuStage.opening;
         double started = nowSeconds();
         clock = FrameClock.startingAt(started);
         meter = FrameMeter.startingAt(started);
@@ -336,6 +339,7 @@ struct Session {
         mouseDx = 0;
         mouseDy = 0;
         hud.buildMarkers(game);
+        hud.config = config;
         hud.build(game, controls, renderer.width, renderer.height);
         renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas);
         double deadline = frameStart + FRAME_WORK_MILLISECONDS;
@@ -525,6 +529,9 @@ struct Session {
             controls.awaiting = Maybe!Bound.of(Bound(cast(ubyte) action.value.index));
         } else if (action.exists && action.value.kind == UiKind.resetBindings) {
             controls.bindings = Bindings.defaults();
+            saveConfig();
+        } else if (action.exists && action.value.kind == UiKind.setting) {
+            config.set(settingOf(action.value.index), settingValueOf(action.value.index));
             saveConfig();
         } else if (action.exists && action.value.kind == UiKind.continueSave) {
             writeSave();

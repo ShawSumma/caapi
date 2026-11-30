@@ -27,7 +27,8 @@ import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.bindings : Rules;
 import plugins.game.figure : ArmWork, Gait;
 import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf;
-import plugins.game.roles : spoolItem;
+import plugins.game.chipping : chipStep;
+import plugins.game.roles : chiselItem, spoolItem;
 import plugins.game.tags : Placer;
 
 enum uint COPIES_THAT_PLACE_NOTHING = 2;
@@ -105,6 +106,7 @@ struct Clone {
     Camera camera;
     uint frame;
     Maybe!Mining mining;
+    Maybe!Mining chipping;
     Flags!Key lastHeld;
     Maybe!Beacon spool;
     Inventory inventory;
@@ -118,6 +120,7 @@ struct Clone {
         camera = tape.startCamera;
         frame = 0;
         mining = Maybe!Mining.init;
+        chipping = Maybe!Mining.init;
         lastHeld = Flags!Key.init;
         gait = Gait.init;
     }
@@ -303,13 +306,18 @@ void stepClone(ref Game game, ref Clone clone) {
     if (hit.exists && at.use == Use.used) {
         useAs(game, hit.value);
     }
+    if (hit.exists && at.held.has(Key.use) && clone.inventory.countOf(chiselItem) > 0) {
+        chipStep(game, clone.inventory, clone.chipping, hit.value.chunk, hit.value.voxelCoords, at.dt);
+    } else {
+        clone.chipping = Maybe!Mining.init;
+    }
     clone.gait.work(armWorkOf(clone, at), at.dt);
 }
 
 ArmWork armWorkOf(ref const Clone clone, CloneFrame at) {
     if (at.placed.kind != ItemKind.nothing || at.use == Use.used) {
         return ArmWork.reaching;
-    } else if (clone.mining.exists) {
+    } else if (clone.mining.exists || clone.chipping.exists) {
         return ArmWork.mining;
     } else {
         return ArmWork.resting;

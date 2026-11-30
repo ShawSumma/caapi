@@ -27,13 +27,15 @@ import plugins.game.finding : SightVisit, goToSight, visitOf;
 import plugins.game.landing : Earning, earningOf;
 import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, isUnlit;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
+import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
 import plugins.game.clones : Clone, canTradeWith, cloneIndexOf, deleteClone;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, MARK_REACH, MOST_CHOICES, MOST_MARKS, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
 import plugins.game.roles : airCellUpgrade;
 import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, WHITE, cloneTitle, craftLabel, craftSwatch, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, stackName, stationName, strainColor;
 import plugins.game.input : Controls, keyLabel;
 
 enum float LEAST_CELL_LINES = 1.4f;
+enum uint SLIDER_NOTCHES = 40;
 enum uint CRAFT_COLUMNS = 34;
 enum uint WINDOW_COLUMNS = 80;
 enum uint CONTROL_COLUMNS = 34;
@@ -653,6 +655,9 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
     final switch (game.screen) {
         case Screen.none:
             break;
+        case Screen.settings:
+            buildSettings(hud, area);
+            break;
         case Screen.character:
             buildCharacter(hud, game, area);
             break;
@@ -697,7 +702,7 @@ Box centered(Box area, float w, float h) {
 }
 
 void frame(ref Hud hud, Box box) {
-    hud.rect(box.x, box.y, box.w, box.h, SOLID);
+    hud.rect(box.x, box.y, box.w, box.h, faded(SOLID | 0xFF000000, hud.config.menuOpacity.value));
     hud.outline(box, hud.scale, RIM);
 }
 
@@ -866,16 +871,30 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
     float pad = hud.padding();
     float row = hud.rowHeight();
     UiAction resume = {kind: UiKind.close};
-    Box content = titled(hud, area, "click any empty spot to play", "resume", resume);
+    string title = "click any empty spot to play";
+    string resumeLabel = "resume";
+    final switch (game.worlds.stage) {
+        case MenuStage.opening:
+            title = "caapi";
+            resumeLabel = "play";
+            break;
+        case MenuStage.playing:
+            break;
+    }
+    Box content = titled(hud, area, title, resumeLabel, resume);
     UiAction controls = {kind: UiKind.open, index: Screen.controls};
-    float beside = titleButton(hud, "resume", content.w + 2 * pad);
+    UiAction settings = {kind: UiKind.open, index: Screen.settings};
+    float beside = titleButton(hud, resumeLabel, content.w + 2 * pad);
     float wide = titleButton(hud, "controls", content.w + 2 * pad);
     float controlsLeft = content.x + content.w - beside - pad - wide;
+    float settingsWide = titleButton(hud, "settings", content.w + 2 * pad);
+    float settingsLeft = controlsLeft - pad - settingsWide;
     hud.button(Box(controlsLeft, content.y - row - 2 * pad, wide, row), "controls", Maybe!UiAction.of(controls));
+    hud.button(Box(settingsLeft, content.y - row - 2 * pad, settingsWide, row), "settings", Maybe!UiAction.of(settings));
     if (game.rules == Rules.creative) {
         UiAction cheating = {kind: UiKind.open, index: Screen.cheats};
         float cheatsWide = titleButton(hud, "cheats", content.w + 2 * pad);
-        hud.button(Box(controlsLeft - pad - cheatsWide, content.y - row - 2 * pad, cheatsWide, row), "cheats", Maybe!UiAction.of(cheating));
+        hud.button(Box(settingsLeft - pad - cheatsWide, content.y - row - 2 * pad, cheatsWide, row), "cheats", Maybe!UiAction.of(cheating));
     }
     savingLine(hud, game, content);
     if (game.worlds.failure.isPresent) {
@@ -934,6 +953,58 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
     hud.button(Box(content.x, bottom, third, row - hud.scale), playLabel, play);
     hud.button(Box(content.x + third + pad, bottom, third, row - hud.scale), deleteLabel, remove);
     hud.button(Box(content.x + 2 * (third + pad), bottom, third, row - hud.scale), "new world", Maybe!UiAction.of(fresh));
+}
+
+const(char)[] settingText(Setting setting, float value, char[] buffer) {
+    final switch (setting) {
+        case Setting.sensitivity:
+            return printed(buffer, "%.2f milliradians per count", cast(double)(value * 1000));
+        case Setting.menuOpacity:
+        case Setting.backdropShade:
+            return printed(buffer, "%.0f%%", cast(double)(value * 100));
+    }
+}
+
+Setting settingOf(uint index) {
+    return cast(Setting)(index / SLIDER_NOTCHES);
+}
+
+float settingValueOf(uint index) {
+    return valueAtShare(settingOf(index), cast(float)(index % SLIDER_NOTCHES) / (SLIDER_NOTCHES - 1));
+}
+
+void sliderRow(ref Hud hud, ref Panel panel, float value, Setting setting) {
+    char[LINE_CAPACITY] buffer;
+    char[LINE_CAPACITY] valued;
+    string label = SETTING_RANGES[setting].label;
+    const(char)[] shown = settingText(setting, value, valued[]);
+    hud.row(panel, printed(buffer[], "%.*s: %.*s", cast(int) label.length, label.ptr, cast(int) shown.length, shown.ptr), WHITE);
+    if (panel.takes(1)) {
+        float notch = panel.width / SLIDER_NOTCHES;
+        float high = panel.row - hud.scale;
+        hud.rect(panel.x, panel.y, panel.width, high, RAISED);
+        hud.rect(panel.x, panel.y, panel.width * shareOf(setting, value), high, GOLD);
+        foreach (index; 0 .. SLIDER_NOTCHES) {
+            Box spot = Box(panel.x + index * notch, panel.y, notch, high);
+            UiAction choose = {kind: UiKind.setting, index: cast(uint) setting * SLIDER_NOTCHES + index};
+            hud.hotspot(spot, choose);
+            if (hud.isUnderCursor(spot)) {
+                hud.outline(spot, hud.scale, WHITE);
+            }
+        }
+        panel.advance();
+    }
+}
+
+void buildSettings(ref Hud hud, Box area) {
+    UiAction back = {kind: UiKind.open, index: Screen.menu};
+    Box content = titled(hud, area, "settings", "back", back);
+    Panel panel = hud.scrollPanel(content, Column.first);
+    hud.row(panel, "click along a bar to set it", DIM);
+    foreach (setting; 0 .. Setting.max + 1) {
+        sliderRow(hud, panel, hud.config.valueOf(cast(Setting) setting), cast(Setting) setting);
+    }
+    hud.closeScroll(panel, content, Column.first);
 }
 
 string rulesHint(Rules rules) {

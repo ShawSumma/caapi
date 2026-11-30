@@ -36,9 +36,12 @@ import plugins.game.air : airAround, isAirBoard, isUnlit;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
 import plugins.game.catches : isCatchScale;
+import plugins.game.chipping : isChippable;
+import plugins.game.roles : chiselItem;
 import plugins.game.bindings : Action, Rules;
+import plugins.game.config : ClientConfig;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
-import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, craftStationOf, requiredTierOf, timeOf, toolFor;
+import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.plaques : isPlaque;
 import plugins.game.records : isGauge;
@@ -76,11 +79,11 @@ enum float MARK_HALF = 0.03f;
 enum float ROUTE_CORRIDOR = 0.06f;
 enum float ROUTE_DOT = 2;
 enum float PLACE_DOT = 1.5f;
+enum float FIXTURE_DOT = 1.5f;
 enum double STATUS_INTERVAL_SECONDS = 1.0;
 enum size_t STATUS_CAPACITY = 256;
 enum Time NOTE_FADE = Time(1);
 enum float MINING_RING_SHARE = 0.03f;
-enum float BACKDROP_SHARE = 0.5f;
 enum float EFFECT_SHOWN = 0.05f;
 enum float EFFECT_FULL = 1;
 enum string SENSING = "sensing";
@@ -746,6 +749,7 @@ struct Hud {
     uint shownSheet;
     Pointing pointing;
     Overruns overruns;
+    ClientConfig config;
 
     void rect(float x, float y, float w, float h, uint color) {
         quad(ScreenPoint(x, y), ScreenPoint(x + w, y), ScreenPoint(x + w, y + h), ScreenPoint(x, y + h), color);
@@ -1139,7 +1143,7 @@ struct Hud {
             buildNotes(game, MOST_NOTES);
         } else {
             if (!isOverWorld(game.screen)) {
-                rect(0, 0, width, height, faded(BLACK, BACKDROP_SHARE));
+                rect(0, 0, width, height, faded(BLACK, config.backdropShade.value));
             }
             float noteRow = rowHeight() + padding() + margin();
             buildScreen(this, game, controls, Box(margin(), margin(), width - 2 * margin(), height - band - noteRow - 2 * margin()));
@@ -1245,18 +1249,7 @@ struct Hud {
                     }
                     break;
                 case AimKind.block:
-                    final switch (game.mineableOf(game.aim.material)) {
-                        case Mineable.yes:
-                            targetLines(name, null);
-                            break;
-                        case Mineable.tooHard:
-                            const(char)[] tool = toolFor(requiredTierOf(game.aim.material));
-                            targetLines(name, printed(buffer[], "needs %.*s", cast(int) tool.length, tool.ptr));
-                            break;
-                        case Mineable.never:
-                            targetLines(name, "cannot be broken");
-                            break;
-                    }
+                    blockLines(game, name, use);
                     break;
                 case AimKind.usable:
                     const(char)[] verb = useVerb(game.aim.material);
@@ -1264,6 +1257,26 @@ struct Hud {
                     break;
                 case AimKind.readable:
                     targetLines(name, printed(buffer[], "%.*s: read", cast(int) use.length, use.ptr));
+                    break;
+            }
+        }
+    }
+
+    void blockLines(ref const Game game, const(char)[] name, const(char)[] use) {
+        char[LINE_CAPACITY] buffer;
+        if (game.inventory.held() == chiselItem && isChippable(game.aim.material)) {
+            targetLines(name, printed(buffer[], "hold %.*s: chip a piece off", cast(int) use.length, use.ptr));
+        } else {
+            final switch (game.mineableOf(game.aim.material)) {
+                case Mineable.yes:
+                    targetLines(name, null);
+                    break;
+                case Mineable.tooHard:
+                    const(char)[] tool = toolFor(requiredTierOf(game.aim.material));
+                    targetLines(name, printed(buffer[], "needs %.*s", cast(int) tool.length, tool.ptr));
+                    break;
+                case Mineable.never:
+                    targetLines(name, "cannot be broken");
                     break;
             }
         }
@@ -1473,6 +1486,7 @@ struct Hud {
             growth.update(game.world);
             drawDiskNodes(game, center, radius);
             drawRoute(game, center, radius);
+            drawFixtures(game, center, radius);
             drawPlaces(game, center, radius);
         }
         line(center, ScreenPoint(center.x, center.y - 4 * scale), NEEDLE_THICKNESS * scale, GOLD);
@@ -1502,6 +1516,22 @@ struct Hud {
                 }
                 ScreenPoint at = placed(center, radius, onDiskOf(game, target.value));
                 rect(at.x - PLACE_DOT * scale, at.y - PLACE_DOT * scale, 2 * PLACE_DOT * scale, 2 * PLACE_DOT * scale, color);
+            }
+        }
+    }
+
+    void drawFixtures(ref const Game game, ScreenPoint center, float radius) {
+        float half = FIXTURE_DOT * scale;
+        foreach (ref placing; game.placings.slice()) {
+            MaybeIndex!uint slot = game.world.graph.slotOf(placing.at.chunk.node);
+            if (slot.exists && growth.isCounted(slot.value)) {
+                Maybe!Material there = game.materialAt(placing.at.chunk, placing.at.cell);
+                if (there.exists && isUsable(there.value)) {
+                    Position at = Position(placing.at.chunk.node, Motion!float.shiftTo(game.blockCenter(placing.at.chunk, placing.at.cell)));
+                    ScreenPoint spot = placed(center, radius, onDiskOf(game, at));
+                    rect(spot.x - half - scale, spot.y - half - scale, 2 * (half + scale), 2 * (half + scale), BLACK);
+                    rect(spot.x - half, spot.y - half, 2 * half, 2 * half, swatchOf(itemOf(there.value)));
+                }
             }
         }
     }

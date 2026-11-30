@@ -1,5 +1,6 @@
 module plugins.game.config;
 
+import core.stdc.math : expf, logf;
 import core.stdc.stdlib : strtof;
 import core.stdc.string : strlen;
 import base.array : Array;
@@ -24,13 +25,86 @@ float pitchSign(PitchAxis axis) {
     }
 }
 
+enum Setting : ubyte {
+    sensitivity,
+    menuOpacity,
+    backdropShade,
+}
+
+enum SettingScale : ubyte {
+    linear,
+    logarithmic,
+}
+
+struct SettingRange {
+    string label;
+    float least;
+    float most;
+    SettingScale scale;
+}
+
+immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
+    Setting.sensitivity: SettingRange("mouse sensitivity", 0.0002f, 0.005f, SettingScale.logarithmic),
+    Setting.menuOpacity: SettingRange("menu opacity", 0.2f, 1.0f, SettingScale.linear),
+    Setting.backdropShade: SettingRange("darkening behind menus", 0.0f, 0.95f, SettingScale.linear),
+];
+
+float shareOf(Setting setting, float value) {
+    SettingRange range = SETTING_RANGES[setting];
+    final switch (range.scale) {
+        case SettingScale.linear:
+            return clamped((value - range.least) / (range.most - range.least), 0.0f, 1.0f);
+        case SettingScale.logarithmic:
+            return clamped(logf(value / range.least) / logf(range.most / range.least), 0.0f, 1.0f);
+    }
+}
+
+float valueAtShare(Setting setting, float share) {
+    SettingRange range = SETTING_RANGES[setting];
+    final switch (range.scale) {
+        case SettingScale.linear:
+            return range.least + share * (range.most - range.least);
+        case SettingScale.logarithmic:
+            return range.least * expf(share * logf(range.most / range.least));
+    }
+}
+
 struct ClientConfig {
     Bindings bindings;
     Angle mouseTurnPerCount = Angle(0.001f);
     AngularSpeed keyTurnRate = AngularSpeed(1.5f);
     Length reach = Length(0.5f);
     Ratio comfort = Ratio(1);
+    Ratio menuOpacity = Ratio(0.96f);
+    Ratio backdropShade = Ratio(0.5f);
     PitchAxis pitchAxis;
+
+    float valueOf(Setting setting) const {
+        final switch (setting) {
+            case Setting.sensitivity:
+                return mouseTurnPerCount.value;
+            case Setting.menuOpacity:
+                return menuOpacity.value;
+            case Setting.backdropShade:
+                return backdropShade.value;
+        }
+    }
+
+    void set(Setting setting, float value) {
+        SettingRange range = SETTING_RANGES[setting];
+        float kept = clamped(value, range.least, range.most);
+        final switch (setting) {
+            case Setting.sensitivity:
+                mouseTurnPerCount = Angle(kept);
+                break;
+            case Setting.menuOpacity:
+                menuOpacity = Ratio(kept);
+                break;
+            case Setting.backdropShade:
+                backdropShade = Ratio(kept);
+                break;
+        }
+    }
 
     static ClientConfig make() {
         ClientConfig config;
@@ -75,6 +149,8 @@ struct ClientConfig {
         text.appendAll(printed(line[], "turn_speed = %g\n", cast(double) keyTurnRate.value));
         text.appendAll(printed(line[], "reach = %g\n", cast(double) reach.value));
         text.appendAll(printed(line[], "comfort = %g\n", cast(double) comfort.value));
+        text.appendAll(printed(line[], "menu_opacity = %g\n", cast(double) menuOpacity.value));
+        text.appendAll(printed(line[], "backdrop_shade = %g\n", cast(double) backdropShade.value));
         text.appendAll(printed(line[], "invert_y = %s\n", textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
         foreach (id; 0 .. boundCount()) {
             const(char)[] action = nameOf(Bound(cast(ubyte) id));
@@ -93,6 +169,10 @@ struct ClientConfig {
             reach = Length(strtof(entry.value.ptr, null));
         } else if (entry.key == "comfort") {
             comfort = Ratio(clamped(strtof(entry.value.ptr, null), 0.0f, 1.0f));
+        } else if (entry.key == "menu_opacity") {
+            set(Setting.menuOpacity, strtof(entry.value.ptr, null));
+        } else if (entry.key == "backdrop_shade") {
+            set(Setting.backdropShade, strtof(entry.value.ptr, null));
         } else if (entry.key == "invert_y") {
             pitchAxis = PitchAxis.normal;
             if (entry.value == "1" || entry.value == "true" || entry.value == "yes" || entry.value == "on") {

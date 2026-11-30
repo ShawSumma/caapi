@@ -13,7 +13,7 @@ import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph;
-import common.material : nameHashOf;
+import common.material : materialCount, nameHashOf;
 import common.node : ChunkId, cellIndex;
 import common.perception : Perception;
 import common.raycast.graph : GraphCastHit;
@@ -29,7 +29,8 @@ import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
-import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, Screen, Work;
+import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, NameOwner, Screen, Work;
+import plugins.game.air : airAt;
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.breeding : crossed, expressionIn, isDrink, isLiving, isPlant, isPurge, mixtureOf, productOf;
@@ -39,7 +40,7 @@ import plugins.pharmacology.kinetics : Body, Route;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock, grantsAssay, mutagenItem;
 import plugins.pharmacology.metabolism : Enzyme, Operation;
-import plugins.pharmacology.molecule : Molecule;
+import plugins.pharmacology.molecule : GRID_CELLS, Molecule, ROTATION_COUNT, fragmentAt, rotated;
 import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome;
 import plugins.pharmacology.pocket : Binding;
 import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
@@ -70,6 +71,7 @@ enum string VOWELS = "aeiou";
 enum ulong MOLECULE_NAME_SALT = 0x4E_A3E5;
 enum string DOSED = "dosed";
 enum uint HISTORY_SAMPLES = 240;
+enum float FOUND_DOSES = 3;
 enum Time HISTORY_EVERY = Time(0.25f);
 
 enum RecordTag COLLECTOR_RECORD = RecordTag(1);
@@ -116,6 +118,11 @@ enum Ripeness : ubyte {
     wild,
     growing,
     ripe,
+}
+
+enum ShapeFilter : ubyte {
+    any,
+    drawn,
 }
 
 enum Sight : ubyte {
@@ -197,6 +204,7 @@ struct Pharma {
     uint doses;
     Sight sight;
     Bite bite;
+    ShapeFilter shape;
     Ratio[SIGNAL_COUNT][HISTORY_SAMPLES] history;
     uint historyCount;
     Time historyOwed;
@@ -426,12 +434,19 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
     if (isExtracting(crafting.index)) {
         float gained = syntheses()[crafting.index].extract;
         Mixture pressed = mixtureOf(crafting.held.item.block, crafting.held.genes.value);
+        size_t length = 0;
         foreach (index; 0 .. pressed.count) {
             keepCompound(game, pressed.molecules[index], gained * pressed.shares[index], 0);
+            const(char)[] molecule = moleculeName(pressed.molecules[index], storage[]);
+            const(char)[] joining = ", ";
+            if (index == 0) {
+                joining = "";
+            }
+            length += printed(buffer[length .. $], "%.*s+%.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * pressed.shares[index]), cast(int) molecule.length, molecule.ptr).length;
         }
-        const(char)[] molecule = moleculeName(moleculeOf(crafting), storage[]);
         const(char)[] item = itemName(crafting.held.item, itemStorage[]);
-        game.write(Told.extracted, printed(buffer[], "+%.1f %.*s extract%.*s from the %.*s", cast(double)(gained * pressed.shares[0]), cast(int) molecule.length, molecule.ptr, cast(int) relatedText(pressed).length, relatedText(pressed).ptr, cast(int) item.length, item.ptr));
+        length += printed(buffer[length .. $], " extract from the %.*s", cast(int) item.length, item.ptr).length;
+        game.write(Told.extracted, buffer[0 .. length]);
     } else {
         Molecule product = synthesized(moleculeOf(crafting), Synthesis(cast(ubyte) crafting.index)).value;
         keepCompound(game, product, 0, 1);
@@ -643,6 +658,10 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
     return genes.exists;
 }
 
+float growthPaceAt(ref const Game game, ChunkId chunk, uint cell) {
+    return airAt(game, Position(chunk.node, Motion!float.shiftTo(game.blockCenter(chunk, cell)))).pressure;
+}
+
 Heft heftAt(ref Game game, ChunkId chunk, uint cell) {
     Position at = Position(chunk.node, Motion!float.shiftTo(game.blockCenter(chunk, cell)));
     return Heft.of(game.world.graph.ensureGravityAt(at).strength);
@@ -683,7 +702,8 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
     if (!isLiving(species) || !game.world.graph.nodeAt(slot).hasState) {
         return Maybe!LivingGenes.init;
     } else if (record !is null && record.tag == PLANTED_RECORD) {
-        Time left = GROWN_SECONDS - (game.time - record.placed);
+        float pace = growthPaceAt(game, chunk, cell);
+        Time left = (GROWN_SECONDS - (game.time - record.placed) * pace) / pace;
         Ripeness growth = Ripeness.growing;
         if (left <= Time(0)) {
             growth = Ripeness.ripe;
@@ -1048,9 +1068,10 @@ void digest(ref Game game, Stack food) {
     Molecule product = eaten.molecules[0];
     const(char)[] item = itemName(food.item, itemStorage[]);
     if (isKnownProduct(game, product)) {
-        const(char)[] molecule = moleculeName(product, storage[]);
+        char[NOTE_CAPACITY] mixed;
+        const(char)[] made = mixtureText(game, eaten, mixed[]);
         string how = ROUTE_WORDS[Route.ingested];
-        game.write(Told.ate, printed(buffer[], "ate the %.*s: %.*s%.*s, %.*s", cast(int) item.length, item.ptr, cast(int) molecule.length, molecule.ptr, cast(int) relatedText(eaten).length, relatedText(eaten).ptr, cast(int) how.length, how.ptr));
+        game.write(Told.ate, printed(buffer[], "ate the %.*s: %.*s, %.*s", cast(int) item.length, item.ptr, cast(int) made.length, made.ptr, cast(int) how.length, how.ptr));
     } else {
         game.write(Told.ateUnknown, printed(buffer[], "ate the %.*s", cast(int) item.length, item.ptr));
     }
@@ -1059,14 +1080,146 @@ void digest(ref Game game, Stack food) {
     }
 }
 
-string relatedText(ref const Mixture mixture) {
-    if (mixture.count == 1) {
-        return "";
-    } else if (mixture.count == 2) {
-        return " and a related compound";
-    } else {
-        return " and two related compounds";
+const(char)[] mixtureText(ref const Game game, ref const Mixture mixture, char[] buffer) {
+    size_t length = 0;
+    foreach (index; 0 .. mixture.count) {
+        char[NAME_CAPACITY] storage;
+        const(char)[] name = "an unidentified compound";
+        if (isKnownProduct(game, mixture.molecules[index])) {
+            name = moleculeName(mixture.molecules[index], storage[]);
+        }
+        const(char)[] joining = "";
+        if (index > 0 && index + 1 == mixture.count) {
+            joining = " and ";
+        } else if (index > 0) {
+            joining = ", ";
+        }
+        length += printed(buffer[length .. $], "%.*s%.*s", cast(int) joining.length, joining.ptr, cast(int) name.length, name.ptr).length;
+        if (hasAssay(game) && mixture.count > 1) {
+            length += printed(buffer[length .. $], " %.0f%%", cast(double)(100 * mixture.shares[index])).length;
+        }
     }
+    return buffer[0 .. length];
+}
+
+struct FoundCompound {
+    Molecule molecule;
+    Material madeBy;
+}
+
+void addFound(ref Array!FoundCompound found, Molecule molecule, Material madeBy) {
+    uint index = 0;
+    while (index < found.length && found.ptr[index].molecule != molecule) {
+        index += 1;
+    }
+    if (index == found.length) {
+        found.append(FoundCompound(molecule, madeBy));
+    }
+}
+
+void gatherCompounds(ref const Game game, ref Array!FoundCompound found) {
+    foreach (ref compound; pharma(game).compounds.slice()) {
+        addFound(found, compound.molecule, Material.none);
+    }
+    foreach (gas; 0 .. GAS_COUNT) {
+        addFound(found, GAS_MOLECULES[gas], Material.none);
+    }
+    MaybeIndex!uint slot = game.world.graph.slotOf(game.characterState.position.node);
+    if (slot.exists && game.world.graph.nodeAt(slot.value).hasState) {
+        Lineage here = game.world.graph.stateAt(slot.value).lineage;
+        foreach (id; 1 .. materialCount()) {
+            Material species = Material(cast(ubyte) id);
+            if (isLiving(species)) {
+                Mixture made = mixtureOf(species, speciesGenes(here, nameHashOf(species)));
+                foreach (index; 0 .. made.count) {
+                    addFound(found, made.molecules[index], species);
+                }
+            }
+        }
+    }
+}
+
+const(char)[] searchedText(ref const Game game) {
+    if (game.naming.exists && game.naming.value.owner == NameOwner.search) {
+        return game.naming.value.text.slice();
+    } else {
+        return game.search.slice();
+    }
+}
+
+char lowered(char letter) {
+    if (letter >= 'A' && letter <= 'Z') {
+        return cast(char)(letter - 'A' + 'a');
+    } else {
+        return letter;
+    }
+}
+
+bool isWithinText(const(char)[] wanted, const(char)[] text) {
+    size_t start = 0;
+    bool found = wanted.length == 0;
+    while (!found && start + wanted.length <= text.length) {
+        size_t matched = 0;
+        while (matched < wanted.length && lowered(wanted[matched]) == lowered(text[start + matched])) {
+            matched += 1;
+        }
+        found = matched == wanted.length;
+        start += 1;
+    }
+    return found;
+}
+
+bool isShapeWithin(Molecule shape, Molecule molecule) {
+    uint cell = 0;
+    while (cell < GRID_CELLS && !(shape.fragmentAt(cell).isPresent && !molecule.fragmentAt(cell).isPresent)) {
+        cell += 1;
+    }
+    return cell == GRID_CELLS;
+}
+
+bool holdsShape(Molecule molecule, Molecule shape) {
+    uint rotation = 0;
+    while (rotation < ROTATION_COUNT && !isShapeWithin(rotated(shape, rotation), molecule)) {
+        rotation += 1;
+    }
+    return rotation < ROTATION_COUNT;
+}
+
+bool isFoundBy(ref const Game game, Molecule molecule) {
+    char[NAME_CAPACITY] storage;
+    bool shaped = true;
+    final switch (pharma(game).shape) {
+        case ShapeFilter.any:
+            break;
+        case ShapeFilter.drawn:
+            shaped = holdsShape(molecule, pharma(game).catalog.molecule);
+            break;
+    }
+    return shaped && isWithinText(searchedText(game), moleculeName(molecule, storage[]));
+}
+
+void startSearch(ref Game game, uint index) {
+    game.startNaming(NameOwner.search, 0, game.search);
+}
+
+void toggleShape(ref Game game, uint index) {
+    final switch (pharma(game).shape) {
+        case ShapeFilter.any:
+            pharma(game).shape = ShapeFilter.drawn;
+            break;
+        case ShapeFilter.drawn:
+            pharma(game).shape = ShapeFilter.any;
+            break;
+    }
+}
+
+void takeFound(ref Game game, uint index) {
+    Array!FoundCompound found;
+    gatherCompounds(game, found);
+    if (index < found.length && game.rules == Rules.creative) {
+        keepCompound(game, found.ptr[index].molecule, 0, FOUND_DOSES);
+    }
+    found.release();
 }
 
 Ratio eatingShare(ref const Game game) {
@@ -1098,12 +1251,13 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         genes = stack.genes.value;
         bred = stack.bred;
     }
+    double ripening = (GROWN_SECONDS / growthPaceAt(game, chunk, cell)).value;
     if (isPlant(block) && stack.genes.exists) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
-        game.write(Told.planted, printed(buffer[], "planted a %.*s, ripe in %.0fs", cast(int) name.length, name.ptr, cast(double) GROWN_SECONDS.value));
+        game.write(Told.planted, printed(buffer[], "planted a %.*s, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else if (isPlant(block)) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
-        game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own; it took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, cast(double) GROWN_SECONDS.value));
+        game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own; it took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
     }

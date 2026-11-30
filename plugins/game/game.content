@@ -17,19 +17,19 @@ material base:cave-grass { break-seconds: 0.7 }
 material base:snow { break-seconds: 0.3 }
 material base:ice { break-seconds: 3, mining-tier: 1 }
 material base:ice-slush { break-seconds: 0.3 }
-material base:limestone { break-seconds: 3, mining-tier: 1 }
-material base:dolomite { break-seconds: 3, mining-tier: 1 }
-material base:shale { break-seconds: 3, mining-tier: 1 }
-material base:slate { break-seconds: 3, mining-tier: 1 }
-material base:sandstone { break-seconds: 3, mining-tier: 1 }
-material base:red-sandstone { break-seconds: 3, mining-tier: 1 }
-material base:marble { break-seconds: 3, mining-tier: 1 }
-material base:granite { break-seconds: 3, mining-tier: 1 }
-material base:diorite { break-seconds: 3, mining-tier: 1 }
-material base:andesite { break-seconds: 3, mining-tier: 1 }
-material base:gabbro { break-seconds: 3, mining-tier: 1 }
-material base:basalt { break-seconds: 3, mining-tier: 1 }
-material base:olivine { break-seconds: 3, mining-tier: 1 }
+material base:limestone { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:dolomite { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:shale { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:slate { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:sandstone { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:red-sandstone { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:marble { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:granite { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:diorite { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:andesite { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:gabbro { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:basalt { break-seconds: 3, mining-tier: 1, chips: 1 }
+material base:olivine { break-seconds: 3, mining-tier: 1, chips: 1 }
 material base:water { break-seconds: 0.7 }
 material base:lava { break-seconds: 4.5 }
 material base:oak-leaves { break-seconds: 0.3 }
@@ -425,6 +425,41 @@ recipe game:make-workbench {
     seconds: 1.5
     at -> crafting:hand
     produces -> game:workbench
+    consumes -> base:wood-planks { count: 9 }
+}
+
+ware game:chisel {
+    red: 150
+    green: 130
+    blue: 110
+    fills -> game:chisel-role
+}
+
+recipe game:make-chisel {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> game:chisel
+    consumes -> base:wood-planks { count: 3 }
+}
+
+insight game:chipping {
+    title: "chipping"
+    notice: "Hold use on bare rock with a chisel in hand and now and then a piece comes away, leaving the rock as it was. It is slow beside a pickaxe, but a clone carrying a chisel will keep at it."
+    noticed-working -> game:workbench-station
+}
+
+material game:chest {
+    red: 140
+    green: 98
+    blue: 54
+    grain: 0.1
+    container: 1
+}
+
+recipe game:make-chest {
+    seconds: 2
+    at -> game:workbench-station
+    produces -> game:chest
     consumes -> base:wood-planks { count: 9 }
 }
 

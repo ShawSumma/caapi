@@ -5,6 +5,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.position : Position;
 import common.worldgen.horospheres : NearGround, isGravityKnown, nearestGround;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.structure : edgeLength;
@@ -114,8 +115,12 @@ Air airOver(ubyte dress, float edges) {
 }
 
 Air airAround(ref const Game game) {
-    uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
-    Point!float point = game.characterState.position.local * Point!float.origin();
+    return airAt(game, game.characterState.position);
+}
+
+Air airAt(ref const Game game, Position at) {
+    uint slot = game.world.graph.slotOf(at.node).value;
+    Point!float point = at.local * Point!float.origin();
     if (!game.world.graph.isGravityKnown(slot) || game.world.graph.zoneAt(slot, point).zone.exists) {
         return PLAIN_AIR;
     } else {

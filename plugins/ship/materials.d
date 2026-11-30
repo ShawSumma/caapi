@@ -45,6 +45,8 @@ struct Materials {
     Material leg;
     Material footStep;
     Material mastStone;
+    Material monuStep;
+    Material ochreSpire;
     List!(Material, MOST_CROPS) crops;
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;

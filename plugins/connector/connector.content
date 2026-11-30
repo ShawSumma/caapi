@@ -19,11 +19,11 @@ connector-ground connector:wild {
 }
 
 connector-pair connector:wild-wild { lower: "horospheres:wild", upper: "horospheres:wild", straight: 35, spiral: 30, hall: 10, tower: 5, paired: 20 }
-connector-pair connector:wild-city { lower: "horospheres:wild", upper: "horospheres:city", straight: 30, spiral: 20, hall: 20, tower: 10, paired: 20 }
+connector-pair connector:wild-city { lower: "horospheres:wild", upper: "horospheres:city", spiral: 35, hall: 35, tower: 10, paired: 20 }
 connector-pair connector:wild-backrooms { lower: "horospheres:wild", upper: "horospheres:backrooms", tower: 40, paired: 60 }
 connector-pair connector:wild-library { lower: "horospheres:wild", upper: "library:library", tower: 40, paired: 60 }
-connector-pair connector:city-wild { lower: "horospheres:city", upper: "horospheres:wild", straight: 30, spiral: 25, hall: 15, tower: 10, paired: 20 }
-connector-pair connector:city-city { lower: "horospheres:city", upper: "horospheres:city", straight: 25, spiral: 20, hall: 25, tower: 15, paired: 15 }
+connector-pair connector:city-wild { lower: "horospheres:city", upper: "horospheres:wild", spiral: 40, hall: 30, tower: 10, paired: 20 }
+connector-pair connector:city-city { lower: "horospheres:city", upper: "horospheres:city", spiral: 33, hall: 37, tower: 15, paired: 15 }
 connector-pair connector:city-backrooms { lower: "horospheres:city", upper: "horospheres:backrooms", tower: 40, paired: 60 }
 connector-pair connector:city-library { lower: "horospheres:city", upper: "library:library", tower: 40, paired: 60 }
 connector-pair connector:backrooms-wild { lower: "horospheres:backrooms", upper: "horospheres:wild", tower: 40, paired: 60 }

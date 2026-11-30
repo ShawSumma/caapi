@@ -50,6 +50,7 @@ import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
 import plugins.game.air : airBoardScreen, isAirBoard, isUnlit, paceOf;
 import plugins.game.catches : catchScreen, isCatchScale;
 import plugins.game.stacking : KeptStack, isStackConsole, stackScreen;
+import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer, openChest, openedChest;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Clone, Tape, Taping, Use,canTradeWith, cloneInView, cloneIndexOf, collateSpool, copySpool, recordFrame,releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.config : ClientConfig, pitchSign;
@@ -62,7 +63,8 @@ import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, 
 import plugins.game.records : LogRow, Trim, dropRows, gaugeScreen, isGauge, isLogbook, openLogbook;
 import plugins.game.switching : CardState, cardScreen, followCards, isCard;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
-import plugins.game.roles : beaconBlock, collatingDeskBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
+import plugins.game.chipping : CHIP_SECONDS, chipStep;
+import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
 import plugins.game.turning : isSprung, isTurnable, turnedInto, turningTogether;
 import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.finding : SightVisit;
@@ -326,6 +328,10 @@ uint extend(Extension extension) {
     return cast(uint) extensions.length - 1;
 }
 
+bool isUsable(Material material) {
+    return stationOf(material).exists || isTurnable(material) || material == spoolEditorBlock || material == collatingDeskBlock || isGauge(material) || isLogbook(material) || isCard(material) || isPlaque(material) || isAirBoard(material) || isCatchScale(material) || isStackConsole(material) || isContainer(material);
+}
+
 bool isCatalogued(Item item) {
     return item.kind != ItemKind.nothing;
 }
@@ -385,6 +391,12 @@ enum Screen : ubyte {
     clones,
     clone,
     senses,
+    settings,
+}
+
+enum MenuStage : ubyte {
+    playing,
+    opening,
 }
 
 enum DialTurn : ubyte {
@@ -487,6 +499,7 @@ struct WorldMenu {
     Rules newRules;
     Deleting deleting;
     Saving saving;
+    MenuStage stage;
     StructureProblem failure;
 }
 
@@ -529,6 +542,8 @@ enum UiKind : ubyte {
     startWorld,
     act,
     cloneSlot,
+    chestSlot,
+    setting,
 }
 
 alias Act = void function(ref Game game, uint index);
@@ -794,6 +809,7 @@ enum NameOwner : ubyte {
     clone,
     logRow,
     cardMark,
+    search,
 }
 
 struct Naming {
@@ -879,11 +895,14 @@ struct Game {
     Use pendingUse;
     Array!Tape tapes;
     Maybe!Naming naming;
+    Label search;
     HashMap!(NodeId, Present) explored;
     Aim aim;
     Inventory inventory;
     Stack carried;
     Maybe!Mining mining;
+    Maybe!Mining chipping;
+    uint chipTries;
     Maybe!Beacon[MOST_STATIONS] usedStations;
     ChunkId machine;
     uint machineCell;
@@ -894,6 +913,7 @@ struct Game {
     Array!CardState cardStates;
     Array!KeptStack stacks;
     Array!BlockSpot sprung;
+    Array!Chest chests;
     Array!Placing placings;
     HashMap!(BlockSpot, uint) placingOf;
     Vec3!float compass = Vec3!float(0, 0, -1);
@@ -1171,6 +1191,7 @@ struct Game {
         cardStates.clear();
         stacks.clear();
         sprung.clear();
+        chests.clear();
         forgetPlacings(this);
         marks.clear();
         visits.clear();
@@ -1219,6 +1240,7 @@ struct Game {
         cardStates.release();
         stacks.release();
         sprung.release();
+        chests.release();
         placings.release();
         placingOf.release();
         sought.release();
@@ -1314,10 +1336,12 @@ struct Game {
     }
 
     Ratio miningShare() const {
-        if (!mining.exists) {
-            return Ratio(0);
-        } else {
+        if (mining.exists) {
             return Ratio(lowerOf((mining.value.spent / breakTimeOf(aim.material)).value, 1.0f));
+        } else if (chipping.exists) {
+            return Ratio(lowerOf((chipping.value.spent / CHIP_SECONDS).value, 1.0f));
+        } else {
+            return Ratio(0);
         }
     }
 
@@ -1696,8 +1720,11 @@ struct Game {
 
     void clickSlot(uint slot, Click click) {
         MaybeIndex!uint trading = tradingClone();
+        MaybeIndex!uint chest = openedChest(this);
         if (click == Click.quick && trading.exists) {
             moveStack(inventory.slots[slot], clones.ptr[trading.value].inventory);
+        } else if (click == Click.quick && chest.exists) {
+            moveStack(inventory.slots[slot], chests.ptr[chest.value].held);
         } else {
             clickStack(inventory.slots[slot], slot, click);
         }
@@ -1841,6 +1868,9 @@ struct Game {
                     cardStates.ptr[done.id].mark = done.text;
                 }
                 break;
+            case NameOwner.search:
+                search = done.text;
+                break;
         }
         naming = Maybe!Naming.init;
     }
@@ -1941,6 +1971,9 @@ struct Game {
         if (isLogbook(broken)) {
             dropRows(this, chunk, cell);
         }
+        if (isContainer(broken)) {
+            emptyChest(this, into, BlockSpot(chunk, cell));
+        }
     }
 
     bool readTag(BlockSpot at) {
@@ -1992,7 +2025,7 @@ struct Game {
             aim.material = target.value;
             aim.kind = AimKind.block;
             Cell coords = hit.value.voxelCoords;
-            if (stationOf(target.value).exists || isTurnable(target.value) || target.value == spoolEditorBlock || target.value == collatingDeskBlock || isGauge(target.value) || isLogbook(target.value) || isCard(target.value) || isPlaque(target.value) || isAirBoard(target.value) || isCatchScale(target.value) || isStackConsole(target.value)) {
+            if (isUsable(target.value)) {
                 aim.kind = AimKind.usable;
             } else if (rumorAt(target.value, hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z)).exists) {
                 aim.kind = AimKind.readable;
@@ -2062,6 +2095,9 @@ struct Game {
                 used += 1;
             } else if (isStackConsole(target.value)) {
                 openMachine(stackScreen);
+                used += 1;
+            } else if (isContainer(target.value)) {
+                openChest(this);
                 used += 1;
             }
             foreach (ref extension; extensions.slice()) {
@@ -2233,6 +2269,10 @@ struct Game {
                     worlds.picked = Maybe!WorldPick.init;
                 }
                 break;
+            case UiKind.chestSlot:
+                clickChestSlot(this, action.index, click);
+                break;
+            case UiKind.setting:
             case UiKind.rebind:
             case UiKind.resetBindings:
             case UiKind.continueSave:
@@ -2678,6 +2718,8 @@ struct Game {
         FrameInput input = given;
         if (screen != Screen.none) {
             input = FrameInput.init;
+        } else {
+            worlds.stage = MenuStage.playing;
         }
         feelTurn(input.yaw, input.pitch, dt);
         look(input.yaw, input.pitch);
@@ -2721,6 +2763,12 @@ struct Game {
             mine(dt);
         } else {
             mining = Maybe!Mining.init;
+        }
+        Maybe!GraphCastHit chipped = world.castCenterRay();
+        if (input.held.has(Key.use) && inventory.held() == chiselItem && chipped.exists) {
+            chipStep(this, inventory, chipping, chipped.value.chunk, chipped.value.voxelCoords, dt);
+        } else {
+            chipping = Maybe!Mining.init;
         }
         advanceCrafting(dt);
         world.approachFogColor(dt.value);
