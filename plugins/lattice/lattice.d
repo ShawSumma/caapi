@@ -4,7 +4,7 @@ import core.stdc.math : fabs, sqrt;
 import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Site, SitePart, Span, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Along, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, boxOf, cornersOf, flightAt, floorMod, lowerOf, mixed, roll, strongestAround, treadAround, upright, wound;
+import plugins.turtle.turtle : Along, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, boxOf, cornersOf, flightAt, floorMod, higherOf, lowerOf, mixed, roll, strongestAround, treadAround, upright, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
@@ -39,6 +39,10 @@ enum double HANG_CLEAR = 4;
 enum string LOOK = "lattice:look";
 enum size_t MOST_FLOORS = 16;
 enum Span HUT = Span(-5, 4);
+enum Span HUT_DOOR = Span(-1, 0);
+enum int COLLAR = 4;
+enum int WELL = 4;
+enum int LANDING = 8;
 enum ulong STAR_SALT = 0x53544152;
 enum ulong STAR_ACROSS_SALT = 0x53544158;
 enum ulong STAR_SIDE_SALT = 0x53544159;
@@ -75,6 +79,12 @@ enum int SHELF_DEPTH = 2;
 enum int SHELF_EVERY = 6;
 enum double ASTEROID_ABOVE = 0.7;
 enum double ASTEROID_BELOW = 1.3;
+
+enum Footing : ubyte {
+    collar,
+    platform,
+    stairwell,
+}
 
 enum Pattern : ubyte {
     rolled,
@@ -224,15 +234,22 @@ bool isStair(ulong edge, ref const Weave weave) {
     return roll(edge, STAIR_SALT) < weave.stairOdds;
 }
 
-bool probePlatform(ref const End end, ref const Root root, ref const Weave weave) {
-    bool raised = end.vertex == root.vertex;
-    if (!raised) {
-        raised = isStair(along(end.frame, end.vertical, 1).probeHash(SitePart.edge), weave);
+bool probeStairwell(ref const End end, ref const Weave weave) {
+    bool climbed = isStair(along(end.frame, end.vertical, 1).probeHash(SitePart.edge), weave);
+    if (!climbed) {
+        climbed = isStair(along(end.frame, end.vertical, -1).probeHash(SitePart.edge), weave);
     }
-    if (!raised) {
-        raised = isStair(along(end.frame, end.vertical, -1).probeHash(SitePart.edge), weave);
+    return climbed;
+}
+
+Footing footingOf(ref const End end, ref const Root root, ref const Weave weave) {
+    if (probeStairwell(end, weave)) {
+        return Footing.stairwell;
+    } else if (end.vertex == root.vertex || roll(end.vertex, PLATFORM_SALT) < weave.platformOdds) {
+        return Footing.platform;
+    } else {
+        return Footing.collar;
     }
-    return raised || roll(end.vertex, PLATFORM_SALT) < weave.platformOdds;
 }
 
 bool probeUpward(ref const End end) {
@@ -266,19 +283,43 @@ bool probeDesignated(ref const End end) {
     return own < across;
 }
 
-void platform(ref const End end, ref const Root root) {
-    int reach = PLATFORM;
+int reachOf(ref const End end, ref const Root root, Footing footing) {
     if (end.vertex == root.vertex) {
-        reach = ROOT_PLATFORM;
-    }
-    Material floor = materials.floors.items[cast(size_t)(roll(end.vertex, FLOOR_SALT) * materials.floors.count)];
-    Span wide = Span(-reach, reach - 1);
-    Span thin = Span(-BEAM, BEAM - 1);
-    Span z = near(end.sign, BEAM, reach - 1);
-    if (end.vertical == Axis.y) {
-        end.frame.fill(floor, boxOf(wide, thin, z));
+        return ROOT_PLATFORM;
     } else {
-        end.frame.fill(floor, boxOf(thin, wide, z));
+        final switch (footing) {
+            case Footing.collar:
+                return COLLAR;
+            case Footing.platform:
+                return PLATFORM;
+            case Footing.stairwell:
+                return LANDING;
+        }
+    }
+}
+
+void slab(ref const End end, Material floor, Span wide, Span length) {
+    Span thin = Span(-BEAM, BEAM - 1);
+    if (end.vertical == Axis.y) {
+        end.frame.fill(floor, boxOf(wide, thin, length));
+    } else {
+        end.frame.fill(floor, boxOf(thin, wide, length));
+    }
+}
+
+void platform(ref const End end, ref const Root root, Footing footing) {
+    int reach = reachOf(end, root, footing);
+    Material floor = materials.floors.items[cast(size_t)(roll(end.vertex, FLOOR_SALT) * materials.floors.count)];
+    final switch (footing) {
+        case Footing.collar:
+        case Footing.platform:
+            slab(end, floor, Span(-reach, reach - 1), near(end.sign, BEAM, reach - 1));
+            break;
+        case Footing.stairwell:
+            slab(end, floor, Span(-reach, -WELL - 1), near(end.sign, 0, reach - 1));
+            slab(end, floor, Span(WELL, reach - 1), near(end.sign, 0, reach - 1));
+            slab(end, floor, Span(-WELL, WELL - 1), near(end.sign, WELL, reach - 1));
+            break;
     }
 }
 
@@ -310,8 +351,8 @@ void decorate(ref const End end) {
             frame.paint(materials.lantern, boxOf(Span(-2, 1), Span(-2, 1), near(sign, 3, 4)));
             break;
         case Decor.tree:
-            frame.fill(materials.leaves, boxOf(Span(-4, 3), Span(-4, 3), near(sign, 3, 6)));
-            frame.fill(materials.leaves, boxOf(Span(-2, 1), Span(-2, 1), near(sign, 7, 8)));
+            frame.fill(materials.leaves, boxOf(Span(-4, 3), Span(-4, 3), near(sign, 5, 8)));
+            frame.fill(materials.leaves, boxOf(Span(-2, 1), Span(-2, 1), near(sign, 9, 10)));
             break;
         case Decor.hut:
             Span walls = near(sign, 1, 5);
@@ -322,7 +363,10 @@ void decorate(ref const End end) {
             frame.paint(materials.hut, boxOf(HUT, Span(HUT.high, HUT.high), walls));
             frame.paint(materials.hut, boxOf(Span(HUT.low, HUT.low), inside, walls));
             frame.paint(materials.hut, boxOf(Span(HUT.high, HUT.high), inside, walls));
-            frame.paint(Material.none, boxOf(Span(HUT.high, HUT.high), Span(-1, 0), near(sign, 1, 3)));
+            foreach (side; [HUT.low, HUT.high]) {
+                frame.paint(Material.none, boxOf(Span(side, side), HUT_DOOR, near(sign, 1, 4)));
+                frame.paint(Material.none, boxOf(HUT_DOOR, Span(side, side), near(sign, 1, 4)));
+            }
             frame.paint(materials.roof, boxOf(Span(HUT.low - 1, HUT.high + 1), Span(HUT.low - 1, HUT.high + 1), near(sign, 6, 6)));
             break;
         case Decor.none:
@@ -363,7 +407,7 @@ void spiral(alias climbs)(Turtle start, int length, int inner) {
         Turtle frame = flight.frame.forward(under);
         foreach (index; 0 .. POLE_TREADS) {
             Tread tread = wound(treadAround(inner, POLE_RING, 1, index), flight.winding);
-            frame.paint(materials.step, boxOf(tread.x, tread.y, Span(1, length - 2)), Rhythm(POLE_TREADS, floorMod(index - under * length, POLE_TREADS), 1));
+            frame.paint(materials.step, boxOf(tread.x, tread.y, Span(0, length - 1)), Rhythm(POLE_TREADS, floorMod(index - under * length, POLE_TREADS), 1));
         }
     }
 }
@@ -434,13 +478,21 @@ void lay(Turtle start, ref const Root root, ref const Weave weave) {
     Span cross = Span(-weave.beam, weave.beam - 1);
     End[2] ends = [endAt(start, 1), endAt(start.forward(1), -1)];
     Strut strut = strutOf(start, weave, ends[0].vertical, length);
-    foreach (end; ends) {
-        bool raised = probePlatform(end, root, weave);
-        if (raised && end.vertical == Axis.z && strut.stair == Found.none) {
+    Footing[2] footings = [footingOf(ends[0], root, weave), footingOf(ends[1], root, weave)];
+    foreach (index, end; ends) {
+        if (footings[index] == Footing.platform && end.vertical == Axis.z && strut.stair == Found.none) {
             bool upward = probeUpward(end);
             if (upward) {
                 decorate(end);
             }
+        }
+    }
+    if (ends[0].vertical != Axis.z) {
+        if (footings[0] == Footing.stairwell) {
+            strut.length.low = higherOf(strut.length.low, WELL);
+        }
+        if (footings[1] == Footing.stairwell) {
+            strut.length.high = lowerOf(strut.length.high, length - 1 - WELL);
         }
     }
     start.fill(strut.material, boxOf(cross, cross, strut.length));
@@ -456,12 +508,11 @@ void lay(Turtle start, ref const Root root, ref const Weave weave) {
         }
         spiral!climbs(start, length, BEAM);
     }
-    foreach (end; ends) {
-        bool raised = probePlatform(end, root, weave);
-        if (raised && end.vertical != Axis.z) {
+    foreach (index, end; ends) {
+        if (end.vertical != Axis.z) {
             bool designated = probeDesignated(end);
             if (designated) {
-                platform(end, root);
+                platform(end, root, footings[index]);
             }
         }
     }

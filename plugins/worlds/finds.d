@@ -157,45 +157,85 @@ void ruin(Turtle up, int ground) {
     middle(up, materials.crystal, ground + 1);
 }
 
-void ruins(Turtle at, Turtle edge, int depth) {
+struct Ruin {
+    int ground;
+    int level;
+    Found found;
+}
+
+Ruin ruinUnder(Turtle at) {
     ulong hash = at.probeHash(SitePart.vertex);
     double bottom = at.probeBottom();
     if (roll(hash, RUIN_SALT) < materials.ruinOdds && bottom < double.infinity && !at.probePort() && !at.probeRising().exists) {
         int cells = at.edgeCells();
         int ground = cast(int) floor(-bottom * cells);
-        int low = ground - RUIN_FOOTING;
-        int high = ground + RUIN_HEIGHT;
-        if (low >= -(depth + 1) * cells && high <= -depth * cells - 1) {
-            ruin(edge.pitchUp(), ground + depth * cells);
+        int level = floorDiv(-(ground + RUIN_HEIGHT) - 1, cells);
+        if (ground - RUIN_FOOTING >= -(level + 1) * cells) {
+            return Ruin(ground, level, Found.some);
+        } else {
+            return Ruin(ground, level, Found.none);
         }
+    } else {
+        return Ruin(0, 0, Found.none);
     }
 }
 
-void finds(Turtle at, Turtle edge, int depth) {
+void ruins(Turtle at, Turtle edge, int depth) {
+    Ruin under = ruinUnder(at);
+    if (under.found == Found.some && under.level == depth) {
+        ruin(edge.pitchUp(), under.ground + depth * at.edgeCells());
+    }
+}
+
+struct Housed {
+    Find find;
+    Level placed;
+}
+
+Housed rolledUnder(Turtle at) {
     ulong hash = at.probeHash(SitePart.vertex);
     Find find = findOf(hash);
     if (find != Find.none && !at.probePort() && !at.probeRising().exists) {
         int cells = at.edgeCells();
         double cover = LEAST_COVER + COVER_CHOICES * roll(hash, DEPTH_SALT);
         double topEdges = higherOf(at.probeRelief(), -HIGHEST) - cover;
-        Level placed = levelled(cast(int) floor(topEdges * cells), cells);
-        int top = placed.top + depth * cells;
+        return Housed(find, levelled(cast(int) floor(topEdges * cells), cells));
+    } else {
+        return Housed(Find.none, Level(0, 0, Found.none));
+    }
+}
+
+bool isRoomed(Turtle at, Level placed) {
+    return placed.found == Found.some && isHousedAt(at, placed.top - ROOM_HEIGHT, placed.top);
+}
+
+Housed housedUnder(Turtle at) {
+    Housed rolled = rolledUnder(at);
+    if (rolled.find != Find.none && isRoomed(at, rolled.placed)) {
+        return rolled;
+    } else {
+        return Housed(Find.none, rolled.placed);
+    }
+}
+
+void finds(Turtle at, Turtle edge, int depth) {
+    Housed housed = rolledUnder(at);
+    if (housed.find != Find.none && housed.placed.level == depth && isRoomed(at, housed.placed)) {
+        int top = housed.placed.top + depth * at.edgeCells();
         int bottom = top - ROOM_HEIGHT;
-        if (placed.found == Found.some && placed.level == depth && isHousedAt(at, placed.top - ROOM_HEIGHT, placed.top)) {
-            Turtle up = edge.pitchUp();
-            final switch (find) {
-                case Find.none:
-                    break;
-                case Find.bunker:
-                    bunker(up, bottom, top);
-                    break;
-                case Find.lab:
-                    lab(up, bottom, top);
-                    break;
-                case Find.geode:
-                    geode(up, bottom, top);
-                    break;
-            }
+        Turtle up = edge.pitchUp();
+        final switch (housed.find) {
+            case Find.none:
+                break;
+            case Find.bunker:
+                bunker(up, bottom, top);
+                break;
+            case Find.lab:
+                lab(up, bottom, top);
+                break;
+            case Find.geode:
+                geode(up, bottom, top);
+                break;
         }
     }
 }

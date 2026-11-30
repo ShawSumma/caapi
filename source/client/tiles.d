@@ -10,19 +10,20 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
-import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
+import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES,ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, apiLimbBuilt, apiPenStop, siteSpotOf, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiSown, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
+import client.sowing : SowCall, probeSown;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
 import common.view : Foresight, GraphView;
 import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, SiteLine, TileEdge, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
-import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
+import common.worldgen.horospheres : columnDistanceOf, edgeOf, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
 import common.worldgen.plane : PlaneMeasure;
 import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, seedTouch, sideAxis, siteOf, sitePlacement, turnSite, walkTouch;
-import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, cornerToNode;
+import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Api, Box, Down, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Site, SitePart, Span, Spot, Structure, Tile, Turn, Weight;
+import plugins.api.api : Api, Box, Down, Heights, HorosphereForm,KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Sight, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum double INITIAL_MS_PER_TASK = PAINT_MILLISECONDS / 256;
@@ -106,6 +107,7 @@ struct PortCall {
 struct FootCall {
     uint tag;
     TileCall call;
+    float spread = 0;
 }
 
 struct TileCalls {
@@ -116,6 +118,7 @@ struct TileCalls {
     Array!PortCall ports;
     Array!FootCall feet;
     Maybe!float edgeCeiling;
+    SowCall sowing;
 
     bool hasRoot() const {
         return root.tile !is null;
@@ -168,6 +171,7 @@ struct TileCalls {
             foot.call.data.release();
         }
         feet.release();
+        sowing.release();
     }
 }
 
@@ -537,6 +541,10 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
                             onTile(view.faceKey(face, label), faceSite(face, label), near.horosphere, 0, TileSpan.ground);
                         }
                     }
+                    MaybeIndex!uint foot = calls.footCallOf(view.horospheres.tagOf(near.horosphere));
+                    if (foot.exists && isWithinFootSpread(view, near, calls.feet.ptr[foot.value].spread)) {
+                        visitFootOwner!onTile(view, near.horosphere);
+                    }
                 }
             }
         }
@@ -553,6 +561,33 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
             }
         }
     }
+}
+
+bool isWithinFootSpread(ref const GraphView view, ref const HorosphereRef near, float spread) {
+    float rise = view.horospheres.horosphere(near.horosphere).edges * view.edgeOf();
+    float reach = spread * rise + NODE_RADIUS;
+    return spread > 0 && !(near.plane.height < -reach) && !(near.plane.height > rise + reach) && columnDistanceOf(near, Point!float.origin()) <= reach;
+}
+
+void visitFootOwner(alias onTile)(ref GraphView view, HorosphereId horosphere) {
+    Face label = view.horospheres.labelOf(horosphere);
+    SiteFrame foot = view.horospheres.horosphere(horosphere).foot;
+    foreach (face; view.ensureGroundRing(view.ensureGroundNode(foot.node, horosphere), label)) {
+        if (isFootOwner(view, faceSite(face, label), foot)) {
+            onTile(view.faceKey(face, label), faceSite(face, label), horosphere, 0, TileSpan.ground);
+        }
+    }
+}
+
+bool isFootOwner(ref GraphView view, SiteFrame face, SiteFrame foot) {
+    ulong vertex = view.ensureSiteHash(foot, SitePart.vertex);
+    SiteFrame corner = face;
+    uint index = 0;
+    while (index < FACE_CORNERS && !(view.ensureSiteHash(corner, SitePart.vertex) == vertex && isLeastAround(view, corner, Turn.right))) {
+        corner = view.turnSite(forwarded(corner, 1), Turn.right);
+        index += 1;
+    }
+    return index < FACE_CORNERS;
 }
 
 struct OwnerGrounds {
@@ -804,7 +839,7 @@ struct TileHost {
 
     void runFoot(SiteFrame face, ref const Risen risen) {
         MaybeIndex!uint foot = calls.footCallOf(risen.tag);
-        if (risen.hasRisen && foot.exists && isFootOwner(face, frameOf(risen.foot))) {
+        if (risen.hasRisen && foot.exists && isFootOwner(*view, face, frameOf(risen.foot))) {
             const(TileCall)* call = &calls.feet.ptr[foot.value].call;
             if (footprintCensus == Census.counting) {
                 painter.corners.clear();
@@ -830,17 +865,6 @@ struct TileHost {
             }
             corner = (*view).turnSite(forwarded(corner, 1), Turn.right);
         }
-    }
-
-    bool isFootOwner(SiteFrame face, SiteFrame foot) {
-        ulong vertex = (*view).ensureSiteHash(foot, SitePart.vertex);
-        SiteFrame corner = face;
-        uint index = 0;
-        while (index < FACE_CORNERS && !((*view).ensureSiteHash(corner, SitePart.vertex) == vertex && isLeastAround(*view, corner, Turn.right))) {
-            corner = (*view).turnSite(forwarded(corner, 1), Turn.right);
-            index += 1;
-        }
-        return index < FACE_CORNERS;
     }
 
     void runOverGrounds(ref const Graph graph, const(TileCall)* call, SiteFrame site) {
@@ -875,6 +899,11 @@ struct TileHost {
         painter.stop(*view, frameOf(site), ColumnSpot(spot.x, spot.y, spot.z), kind);
     }
 
+    void penStop(Pen pen) {
+        SiteSpot at = siteSpotOf(*view, PenFrame.fromPen(pen));
+        painter.stop(*view, at.site, at.spot, StopKind.route);
+    }
+
     PenFrame ensurePen(Site site) {
         SiteFrame frame = frameOf(site);
         return PenFrame(sitePlacement(frame, view.layout).as!double(), unitNormal((*view).ensurePlaneIn(horosphere, frame.node)), frame.node);
@@ -898,6 +927,13 @@ struct TileHost {
         bool port = (*view).probePort(*calls, &api, site, horosphere);
         rules -= 1;
         return port;
+    }
+
+    bool probeSownAt(Site site, Site* seeded) {
+        rules += 1;
+        bool sown = (*view).probeSown(*calls, &api, site, seeded);
+        rules -= 1;
+        return sown;
     }
 
     double probeCrustAt(Site site) {
@@ -1016,6 +1052,8 @@ Api tileApi(TileHost* host) {
     api.paint = &apiPaint!tileHost;
     api.fill = &apiFill!tileHost;
     api.stop = &tileStop;
+    api.penStop = &apiPenStop!tileHost;
+    api.limbBuilt = &apiLimbBuilt!tileHost;
     api.entrance = &tileEntrance;
     api.place = &tilePlace;
     api.claim = &tileClaim;
@@ -1068,7 +1106,33 @@ Api tileApi(TileHost* host) {
     api.zone = &tileZone;
     api.grow = &tilePlace;
     api.dropGround = &tileDropGround;
+    api.weigh = &tileWeigh;
+    api.dress = &tileDress;
+    api.heights = &tileHeights;
+    api.sight = &tileSight;
+    api.sow = &tileSow;
+    api.probeSown = &apiSown!tileHost;
     return api;
+}
+
+void tileSow(const(Api)* api, const(Sowing)* sowing) {
+    tileHost(api).refuse(ONLY_WORLD_SOWS);
+}
+
+void tileSight(const(Api)* api, const(Sight)* sight) {
+    tileHost(api).refuse("only a structure declares what can be found, not a tile");
+}
+
+void tileWeigh(const(Api)* api, KindId kind, double weight) {
+    tileHost(api).refuse(ONLY_WORLD_SHAPES_GROUND);
+}
+
+void tileDress(const(Api)* api, KindId kind, const(char)[] dress) {
+    tileHost(api).refuse(ONLY_WORLD_SHAPES_GROUND);
+}
+
+void tileHeights(const(Api)* api, KindTag ground, Heights heights) {
+    tileHost(api).refuse(ONLY_WORLD_SHAPES_GROUND);
 }
 
 void tileDropGround(const(Api)* api, Site site, KindId kind, uint edges) {
@@ -1088,7 +1152,7 @@ KindId tileHanging(const(Api)* api, double odds, uint under, uint edges, uint ta
     return KindId.init;
 }
 
-void tileFoot(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size) {
+void tileFoot(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size, double spread) {
     tileHost(api).refuse(ONLY_WORLD_GIVES_KINDS);
 }
 

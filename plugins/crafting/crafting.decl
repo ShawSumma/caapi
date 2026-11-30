@@ -37,6 +37,8 @@ kind insight {
     noticed-breaking: optional -> item | group
     noticed-reading: optional -> item | group
     noticed-revealing: optional -> hidden-family
+    noticed-landing: text?
+    earns: optional -> upgrade
 }
 
 kind recipe {

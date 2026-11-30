@@ -228,6 +228,9 @@ struct Controls {
             case Action.cheats:
                 game.toggle(Screen.cheats);
                 return Request.nothing;
+            case Action.turnBundle:
+                game.turnHeldBundle();
+                return Request.nothing;
         }
     }
 }

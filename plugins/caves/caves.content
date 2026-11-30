@@ -4,6 +4,7 @@ caves-materials caves:materials {
     stair -> base:limestone
     lining -> base:grey-brick
     drain -> base:spruce-wood
+    rubble -> base:gravel
     wells ->[caves:city-well caves:backrooms-well caves:vaults-well]
     opening -> caves:opening
     open -> caves:open-stack
@@ -190,20 +191,20 @@ caves-stack caves:open-stack {
 }
 
 caves-layer caves:open-frost { theme -> caves:frost }
-caves-layer caves:open-glow { from: 1.3, theme -> caves:glow }
-caves-layer caves:open-gypsum { from: 2.3, theme -> caves:gypsum }
-caves-layer caves:open-crystal { from: 3.3, theme -> caves:crystal }
-caves-layer caves:open-ember { from: 4.3, theme -> caves:ember }
+caves-layer caves:open-glow { from: 1.2, theme -> caves:glow }
+caves-layer caves:open-gypsum { from: 1.7, theme -> caves:gypsum }
+caves-layer caves:open-crystal { from: 2.2, theme -> caves:crystal }
+caves-layer caves:open-ember { from: 2.8, theme -> caves:ember }
 
 caves-stack caves:sealed-stack {
     layers -> [caves:kept-frost caves:kept-glow caves:kept-gypsum caves:kept-crystal caves:kept-ember]
 }
 
 caves-layer caves:kept-frost { theme -> caves:sealed-frost }
-caves-layer caves:kept-glow { from: 1.3, theme -> caves:sealed-glow }
-caves-layer caves:kept-gypsum { from: 2.3, theme -> caves:sealed-gypsum }
-caves-layer caves:kept-crystal { from: 3.3, theme -> caves:sealed-crystal }
-caves-layer caves:kept-ember { from: 4.3, theme -> caves:sealed-ember }
+caves-layer caves:kept-glow { from: 1.2, theme -> caves:sealed-glow }
+caves-layer caves:kept-gypsum { from: 1.7, theme -> caves:sealed-gypsum }
+caves-layer caves:kept-crystal { from: 2.2, theme -> caves:sealed-crystal }
+caves-layer caves:kept-ember { from: 2.8, theme -> caves:sealed-ember }
 
 caves-well caves:city-well {
     ground: "horospheres:city"

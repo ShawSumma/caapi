@@ -9,17 +9,22 @@ import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Length, Time;
 import client.drawing : ScreenPoint;
-import client.plugins : sceneCount, sceneParametersAt, sceneTitleAt, worldCount, worldTitleAt;
+import client.sights : Arrival, arrivalsOf, sightAt, sightCount;
+import common.material : isHidden;
+import client.plugins : sceneCount,sceneParametersAt, sceneTitleAt, worldCount, worldTitleAt;
 import common.character.controller : MovementMode;
-import common.color : Spectrum;
-import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, presets;
+import common.color : SpectralFilter, Spectrum;
+import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialOf, dialText, presets;
 import common.position : Position;
 import common.worldgen.climate : Climate;
 import common.worldgen.structure : edgeCells, edgeLength;
 import plugins.api.api : Parameter;
-import plugins.crafting.crafting : HAND,Insight, Recipe, Station, Taken, canCraft, insights, recipes, upgrades;
+import plugins.crafting.crafting : HAND,Insight, Recipe, Station, Taken, Upgrade, canCraft, insights, recipes, upgrades;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, PACK_ROWS, Stack;
-import plugins.crafting.items : Item, itemCount;
+import plugins.crafting.items : Item, ItemKind, itemCount;
+import plugins.api.flags : Flags;
+import plugins.game.finding : SightVisit, goToSight, visitOf;
+import plugins.game.landing : Earning, earningOf;
 import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, isUnlit;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.clones : Clone, canTradeWith, cloneIndexOf, deleteClone;
@@ -43,13 +48,14 @@ enum float LIST_SHARE = 0.45f;
 enum float SECONDS_PER_MINUTE = 60;
 enum float SECONDS_PER_HOUR = 3600;
 enum uint CHEAT_LABEL_COLUMNS = 7;
-enum uint SENSE_COLUMNS = 34;
+enum uint SENSE_COLUMNS = 44;
 enum Time FINISHING_TIME = Time(1e6f);
 enum string INVENTORY_SHEET = "inventory";
 enum string SURROUNDINGS_SHEET = "surroundings";
 enum string CATALOG_SHEET = "catalog";
 enum uint SHEETS_AFTER_EXTRA = 2;
-enum uint RUN_COUNT_COLUMNS = 4;
+enum uint STRAIN_COLUMNS = 22;
+enum string WORLD_START = "where the world starts";
 enum string CANCEL_HINT = "click cancels one, right click three, crouch click every one like it";
 
 alias SheetBuild = void function(ref Hud hud, ref const Game game, Box content);
@@ -276,7 +282,72 @@ void buildMap(ref Hud hud, ref const Game game, Box area) {
             placeRow(hud, game, panel, index, target.value);
         }
     }
+    if (game.rules == Rules.creative && sightCount(game.world.graph) > 0) {
+        heading(hud, panel, "everything in this world");
+        hud.row(panel, "each goes to the one nearest the start", DIM);
+        foreach (index; 0 .. sightCount(game.world.graph)) {
+            sightRow(hud, game, panel, index);
+        }
+    }
     hud.closeScroll(panel, list, Column.first);
+}
+
+uint sightAction(uint sight, Arrival arrival) {
+    return sight * (Arrival.max + 1) + arrival;
+}
+
+void goToArrival(ref Game game, uint index) {
+    if (goToSight(game, index / (Arrival.max + 1), cast(Arrival)(index % (Arrival.max + 1)))) {
+        game.closeScreen();
+    }
+}
+
+string arrivalLabel(Flags!Arrival offered, Arrival arrival) {
+    final switch (arrival) {
+        case Arrival.beside:
+            if (offered.has(Arrival.upon)) {
+                return "way up";
+            } else {
+                return "go to";
+            }
+        case Arrival.upon:
+            if (offered.has(Arrival.beside)) {
+                return "on it";
+            } else {
+                return "go to";
+            }
+        case Arrival.below:
+            return "its end";
+    }
+}
+
+void sightRow(ref Hud hud, ref const Game game, ref Panel panel, uint index) {
+    Flags!Arrival offered = arrivalsOf(game.world.graph, index);
+    RowButton[Arrival.max + 1] buttons;
+    uint count = 0;
+    foreach (arrival; 0 .. Arrival.max + 1) {
+        if (offered.has(cast(Arrival) arrival)) {
+            buttons[count] = RowButton(arrivalLabel(offered, cast(Arrival) arrival), actOn(&goToArrival, sightAction(index, cast(Arrival) arrival)));
+            count += 1;
+        }
+    }
+    if (count > 0) {
+        char[LINE_CAPACITY] buffer;
+        const(char)[] title = sightAt(game.world.graph, index).title;
+        const(char)[] label = title;
+        SightVisit visit = visitOf(game, index);
+        uint color = WHITE;
+        if (visit.at.exists) {
+            double away = game.sightingOfPlace(visit.at.value).distance.value;
+            color = CYAN;
+            if (visit.corners > 0) {
+                label = printed(buffer[], "%.*s  %.1f away, %u corners searched", cast(int) title.length, title.ptr, away, visit.corners);
+            } else {
+                label = printed(buffer[], "%.*s  %.1f away", cast(int) title.length, title.ptr, away);
+            }
+        }
+        labelledButtons(hud, panel, label, color, buttons[0 .. count]);
+    }
 }
 
 void buildClones(ref Hud hud, ref const Game game, Box area) {
@@ -425,6 +496,8 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
     choiceRows(hud, game, panel, "move", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
     choiceRows(hud, game, panel, "see", cast(uint) presets.length, &presetName, &isSenseChosen, &choosePreset);
     choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + cheats.length), &cheatName, &isNeverChosen, &runCheat);
+    UiAction travelling = {kind: UiKind.open, index: Screen.map};
+    buttonRow(hud, panel, "go to anything in this world", Maybe!UiAction.of(travelling));
     UiAction dialling = {kind: UiKind.open, index: Screen.senses};
     buttonRow(hud, panel, "dial each sense by itself", Maybe!UiAction.of(dialling));
     hud.closeScroll(panel, content, Column.first);
@@ -450,6 +523,27 @@ const(char)[] directionText(ref const Spectrum look, char[] buffer) {
     return printed(buffer, "it looks along %.2f %.2f %.2f %.2f %.2f", cast(double) look[0], cast(double) look[1], cast(double) look[2], cast(double) look[3], cast(double) look[4]);
 }
 
+void surfaceBandRows(ref Hud hud, ref Panel panel, SurfaceBands bands) {
+    char[LINE_CAPACITY] buffer;
+    foreach (octave, frequency; SHAPE_FREQUENCIES) {
+        hud.row(panel, printed(buffer[], "%.3f /block (waves %.0f blocks): x%.2f", cast(double) frequency, cast(double)(1 / frequency), cast(double)(1 + bands.added[octave])), DIM);
+    }
+}
+
+void grainRows(ref Hud hud, ref Panel panel, GrainBands grain) {
+    char[LINE_CAPACITY] buffer;
+    foreach (octave, frequency; GRAIN_FREQUENCIES) {
+        hud.row(panel, printed(buffer[], "%.2f /block: x%.2f, now at %.2f /block", cast(double) frequency, cast(double) grain.gains[octave], cast(double)(frequency * grain.scales[octave])), DIM);
+    }
+}
+
+void spectrumRows(ref Hud hud, ref Panel panel, SpectralFilter filter) {
+    char[LINE_CAPACITY] buffer;
+    foreach (band, name; SPECTRUM_BAND_NAMES) {
+        hud.row(panel, printed(buffer[], "band %zu %.*s: x%.2f, now at %.2f", band + 1, cast(int) name.length, name.ptr, cast(double) filter.gains[band], cast(double)(band + 1 + filter.shifts[band])), DIM);
+    }
+}
+
 void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup group) {
     char[LINE_CAPACITY] buffer;
     heading(hud, panel, DIAL_GROUP_TITLES[group]);
@@ -463,19 +557,34 @@ void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup grou
         case DialGroup.thirdEye:
             hud.row(panel, directionText(game.world.view.eye.looks[2], buffer[]), DIM);
             break;
+        case DialGroup.worldShapes:
+            surfaceBandRows(hud, panel, game.world.view.shapes);
+            break;
+        case DialGroup.surfaceColor:
+            surfaceBandRows(hud, panel, game.world.view.patches);
+            break;
+        case DialGroup.colorSpectrum:
+            spectrumRows(hud, panel, game.world.view.spectrum);
+            break;
+        case DialGroup.grain:
+            grainRows(hud, panel, game.world.view.grain);
+            break;
         case DialGroup.body:
         case DialGroup.view:
         case DialGroup.warp:
-        case DialGroup.texture:
-        case DialGroup.fractal:
+        case DialGroup.sharpening:
+        case DialGroup.shading:
         case DialGroup.oreSight:
+        case DialGroup.soughtMarks:
             break;
     }
     foreach (channel, ref dial; DIALS) {
         if (dial.group == group) {
-            float felt = game.perception.level[channel].value;
+            float felt = game.perception.dialOf(cast(Channel) channel);
             float dialed = game.dialed[channel].value;
-            const(char)[] label = printed(buffer[], "%.*s %+.2f", cast(int) dial.label.length, dial.label.ptr, cast(double) felt);
+            char[LINE_CAPACITY] valued;
+            const(char)[] value = dialText(cast(Channel) channel, felt, valued[]);
+            const(char)[] label = printed(buffer[], "%.*s %.*s", cast(int) dial.label.length, dial.label.ptr, cast(int) value.length, value.ptr);
             uint color = WHITE;
             if (dialed != 0) {
                 color = GOLD;
@@ -618,15 +727,27 @@ void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
         float cell = hud.atlas.lineHeight / 2;
         float strip = STRIP_CELLS * cell;
         const(char)[] line = hud.fitting(title, hud.width - 2 * hud.margin() - 2 * pad);
-        float runs = row + strip + pad + hud.columns(RUN_COUNT_COLUMNS);
+        float runs = row + strip + pad + hud.columns(STRAIN_COLUMNS);
         Box box = tooltipBox(hud, higherOf(hud.textWidth(line), runs) + 2 * pad, (stack.strainCount + 1) * row + pad);
         hud.text(box.x + pad, box.y + pad, line, WHITE);
         foreach (index, ref run; stack.strains[0 .. stack.strainCount]) {
             char[LINE_CAPACITY] counted;
+            char[NAME_CAPACITY] makes;
             float top = box.y + pad + (index + 1) * row;
             hud.rect(box.x + pad, top, hud.atlas.lineHeight, hud.atlas.lineHeight, strainColor(run.genes));
             geneStrip(hud, box.x + pad + row, top, cell, run.genes);
-            hud.text(box.x + pad + row + strip + pad, top, printed(counted[], "x%u", run.count), DIM);
+            Stack alone = Stack.ofLiving(stack.item, run.count, run.genes, stack.bred);
+            const(char)[] made;
+            foreach (ref display; displays.slice()) {
+                if (made.length == 0) {
+                    made = display.strain(game, alone, makes[]);
+                }
+            }
+            float after = box.x + pad + row + strip + pad;
+            hud.clippedText(after, top, box.x + box.w - pad - after, printed(counted[], "x%u %.*s", run.count, cast(int) made.length, made.ptr), DIM);
+            if (index == 0 && stack.isBundle) {
+                hud.outline(Box(box.x + pad, top, box.w - 2 * pad, hud.atlas.lineHeight), hud.scale, GOLD);
+            }
         }
     } else {
         tooltip(hud, title);
@@ -852,6 +973,14 @@ void pickGrid(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] t
     choiceGrid(hud, panel, 0, "", pickCount(kind), &choiceAt);
 }
 
+bool isStartChosen(ref const Game game, uint index) {
+    if (index == 0) {
+        return !game.worlds.startAt.exists;
+    } else {
+        return game.worlds.startAt == MaybeIndex!uint.of(index - 1);
+    }
+}
+
 void pickDetails(ref Hud hud, ref const Game game, Box box) {
     Panel panel = hud.scrollPanel(box, Column.second);
     WorldPick picked = game.worlds.picked.value;
@@ -859,6 +988,16 @@ void pickDetails(ref Hud hud, ref const Game game, Box box) {
     final switch (picked.kind) {
         case PickKind.world:
             hud.row(panel, "a world, saved as you play", DIM);
+            heading(hud, panel, "start at; home is where you start");
+            Choice startAt(uint index, char[] buffer) {
+                UiAction pick = {kind: UiKind.pickStart, index: index};
+                const(char)[] title = WORLD_START;
+                if (index > 0) {
+                    title = game.worlds.starts.ptr[index - 1].slice();
+                }
+                return Choice(title, pick, markOf(isStartChosen(game, index)));
+            }
+            choiceGrid(hud, panel, 0, "", cast(uint) game.worlds.starts.length + 1, &startAt);
             break;
         case PickKind.scene:
             hud.row(panel, "a scene, never saved", DIM);
@@ -969,6 +1108,12 @@ void buildJournal(ref Hud hud, ref const Game game, Box area) {
     if (unknown > 0) {
         hud.row(panel, printed(buffer[], "%u more things to notice", unknown), DIM);
     }
+    foreach (index, ref upgrade; upgrades()) {
+        Earning earning = earningOf(game, Upgrade(cast(ubyte) index));
+        if (earning.done > 0 && earning.done < earning.needed) {
+            hud.row(panel, printed(buffer[], "%.*s: %u of %u earned", cast(int) upgrade.title.length, upgrade.title.ptr, earning.done, earning.needed), GOLD);
+        }
+    }
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -1025,9 +1170,18 @@ void buildCatalog(ref Hud hud, ref const Game game, Box content) {
     slotGrid(hud, game.inventory, UiKind.slot, content.x, gridTop, cell, slotHovered);
     char[NAME_CAPACITY] storage;
     if (hovered.exists) {
-        tooltip(hud, itemName(hovered.value, storage[]));
+        catalogTooltip(hud, hovered.value, itemName(hovered.value, storage[]));
     } else if (slotHovered.exists && !slotHovered.value.isEmpty) {
         stackTooltip(hud, game, slotHovered.value);
+    }
+}
+
+void catalogTooltip(ref Hud hud, Item item, const(char)[] name) {
+    if (item.kind == ItemKind.block && isHidden(item.block)) {
+        char[LINE_CAPACITY] buffer;
+        tooltip(hud, printed(buffer[], "%.*s, hidden: unseen until its sense is on (cheats, see)", cast(int) name.length, name.ptr));
+    } else {
+        tooltip(hud, name);
     }
 }
 

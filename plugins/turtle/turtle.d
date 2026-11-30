@@ -530,6 +530,11 @@ struct Turtle {
         return api.probePort(api, site);
     }
 
+    bool probeSown() const {
+        Site seeded;
+        return api.probeSown(api, site, &seeded);
+    }
+
     bool probeOwns(SitePart part) const {
         return api.probeOwns(api, site, part);
     }
@@ -595,6 +600,15 @@ struct Drawing {
     Drawing limb(Material material, double cells, double fromRadius, double toRadius) const {
         api.limb(api, pen, material, cells, fromRadius, toRadius);
         return forward(cells);
+    }
+
+    Drawing limbBuilt(Material material, double cells, double fromRadius, double toRadius) const {
+        api.limbBuilt(api, pen, material, cells, fromRadius, toRadius);
+        return forward(cells);
+    }
+
+    void stop() const {
+        api.penStop(api, pen);
     }
 
     void leaves(Material material, double radius) const {

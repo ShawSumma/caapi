@@ -1,11 +1,16 @@
 module common.color;
 
-import core.stdc.math : sqrtf;
+import core.stdc.math : floorf, powf, sqrtf;
 import base.numbers : higherOf;
 
 enum uint COLOR_CHANNELS = 5;
 enum uint SEEN_CHANNELS = 3;
 enum float LEAST_LOOK_LENGTH = 1e-4f;
+
+enum float SRGB_LINEAR_LIMIT = 0.04045f;
+enum float SRGB_LINEAR_SLOPE = 12.92f;
+enum float SRGB_OFFSET = 0.055f;
+enum float SRGB_GAMMA = 2.4f;
 
 alias Spectrum = float[COLOR_CHANNELS];
 alias Seen = float[SEEN_CHANNELS];
@@ -14,15 +19,38 @@ struct Eye {
     Spectrum[SEEN_CHANNELS] looks = [[1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0]];
 }
 
+struct SpectralFilter {
+    Spectrum gains = 1;
+    Spectrum shifts = 0;
+
+    Spectrum filtered(Spectrum color) const {
+        Spectrum made = 0;
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            float moved = band + shifts[band];
+            float below = floorf(moved);
+            float above = moved - below;
+            addAt(made, cast(int) below, color[band] * gains[band] * (1 - above));
+            addAt(made, cast(int) below + 1, color[band] * gains[band] * above);
+        }
+        return made;
+    }
+}
+
+void addAt(ref Spectrum spectrum, int band, float amount) {
+    if (band >= 0 && band < COLOR_CHANNELS) {
+        spectrum[band] += amount;
+    }
+}
+
 struct ColorMatrix {
     Seen[SEEN_CHANNELS] columns = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
-    static ColorMatrix of(ref const Eye eye) {
+    static ColorMatrix of(ref const Eye eye, ref const SpectralFilter filter) {
         ColorMatrix made;
         foreach (input; 0 .. SEEN_CHANNELS) {
             Seen alone = 0;
             alone[input] = 1;
-            Spectrum color = spectrumOf(alone);
+            Spectrum color = filter.filtered(spectrumOf(alone));
             foreach (receptor; 0 .. SEEN_CHANNELS) {
                 made.columns[input][receptor] = dotOf(eye.looks[receptor], color);
             }
@@ -65,4 +93,12 @@ Spectrum directionOf(Spectrum toward) {
 Spectrum spectrumOf(Seen linear) {
     float gray = (linear[0] + linear[1] + linear[2]) / SEEN_CHANNELS;
     return [linear[0], linear[1], linear[2], gray, gray];
+}
+
+float srgbToLinear(float encoded) {
+    if (encoded > SRGB_LINEAR_LIMIT) {
+        return powf((encoded + SRGB_OFFSET) / (1.0f + SRGB_OFFSET), SRGB_GAMMA);
+    } else {
+        return encoded / SRGB_LINEAR_SLOPE;
+    }
 }

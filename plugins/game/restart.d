@@ -4,6 +4,7 @@ import base.maybe : MaybeIndex;
 import client.plugins : registry, sceneCount, sceneNameAt, worldCount;
 import client.structures : StructureProblem, WorldStep, growthProblem, placeWorldStructure, worldgenAt;
 import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
+import plugins.game.finding : startAtSight;
 import plugins.game.game : Game, PickKind, WorldPick;
 import plugins.game.hud : worldNameOf;
 
@@ -13,6 +14,10 @@ StructureProblem placeStructure(ref Game game) {
         return problem;
     } else {
         game.placeAtSpawn();
+        if (game.worlds.startAt.exists) {
+            startAtSight(game, game.worlds.startAt.value);
+            game.worlds.startAt = MaybeIndex!uint.init;
+        }
         return growthProblem(game.world.graph);
     }
 }

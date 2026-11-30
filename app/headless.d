@@ -11,7 +11,7 @@ import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
 import app.meals : Breadth, FEW_EFFECTS, MealTally;
-import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
+import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printHeightCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
 import client.structures : StructureProblem;
@@ -90,6 +90,7 @@ enum Command : ubyte {
     dumpWorld,
     materialCensus,
     surfaceCensus,
+    heightCensus,
     caveCensus,
     dumpStructure,
     slice,
@@ -120,6 +121,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.dumpWorld: OptionSpec("dump-world", "", "print the default world"),
     Command.materialCensus: OptionSpec("material-census", "", "count the cells of each material around the world's root"),
     Command.surfaceCensus: OptionSpec("surface-census", "", "count the cells of each material that touch air around the world's root"),
+    Command.heightCensus: OptionSpec("height-census", "", "tell by the root ground's relief what covers it from above and which grounds rise from it"),
     Command.caveCensus: OptionSpec("cave-census", "", "count the separate air spaces in a band of rock under the root's ground, and how large the largest is"),
     Command.dumpStructure: OptionSpec("dump-structure", "", "print a structure world"),
     Command.slice: OptionSpec("slice", "", "print slices of a structure world"),
@@ -471,6 +473,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
             break;
         case Command.surfaceCensus:
             status = printSurfaceCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.heightCensus:
+            status = printHeightCensus(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.caveCensus:
             status = printCaveCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);

@@ -26,13 +26,13 @@ import geometry.cube : Cell;
 import geometry.lorentz : Motion;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : Station, Step, Taken;
-import plugins.crafting.inventory : Inventory, SLOT_COUNT, Sorting, Stack, isSameKind;
+import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
 import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, Screen, Work;
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
-import plugins.pharmacology.breeding : crossed, expressionIn, isLiving, isPlant, productOf;
+import plugins.pharmacology.breeding : crossed, expressionIn, isDrink, isLiving, isPlant, isPurge, mixtureOf, productOf;
 import plugins.pharmacology.drives : ailing, felt, feltThrough;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
 import plugins.pharmacology.kinetics : Body, Route;
@@ -44,7 +44,7 @@ import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGeno
 import plugins.pharmacology.pocket : Binding;
 import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesized;
-import plugins.pharmacology.wild : FIRST_ENZYME_GENE, cellGenes, enzymeFromSeed, speciesGenes;
+import plugins.pharmacology.wild : FIRST_ENZYME_GENE, Mixture, cellGenes, enzymeFromSeed, speciesGenes;
 
 enum uint MOST_SCANNED_RECEPTORS = 45;
 enum Ratio PLANT_DOSE = Ratio(1);
@@ -102,6 +102,8 @@ enum Told : uint {
     cannotPay,
     unripeHarvest,
     unfitHarvest,
+    drank,
+    purged,
 }
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
@@ -168,6 +170,7 @@ enum Bite : ubyte {
 
 struct LivingReading {
     Molecule product;
+    Mixture mixture;
     Ratio[MOST_SCANNED_RECEPTORS] affinity;
     Ratio[MOST_SCANNED_RECEPTORS] efficacy;
     Time left;
@@ -344,15 +347,8 @@ Perception feel(ref const Game game, Perception base) {
     return ailing(feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice()), body.harm);
 }
 
-void gained(ref Game game, ref const Stack stack) {
-    if (stack.strainCount > 0) {
-        sortLiving(game);
-    }
-}
-
 void upgraded(ref Game game) {
     assayAll(game);
-    sortLiving(game);
 }
 
 bool hasAssay(ref const Game game) {
@@ -376,52 +372,6 @@ bool isKnownProduct(ref const Game game, Molecule molecule) {
     return hasAssay(game) || compoundIndexOf(game, molecule).exists;
 }
 
-bool isKnownStrain(ref const Game game, Item item, Lineage genes) {
-    return isKnownProduct(game, productOf(item.block, genes));
-}
-
-bool hasKnownStrain(ref const Game game, ref const Stack stack) {
-    uint index = 0;
-    while (index < stack.strainCount && !(stack.sorting == Sorting.unsorted && isKnownStrain(game, stack.item, stack.strains[index].genes))) {
-        index += 1;
-    }
-    return index < stack.strainCount;
-}
-
-void sortLiving(ref Game game) {
-    foreach (slot; 0 .. SLOT_COUNT) {
-        if (hasKnownStrain(game, game.inventory.slots[slot])) {
-            Inventory before = game.inventory;
-            uint stranded = sortStack(game, slot);
-            if (stranded > 0) {
-                game.inventory = before;
-            }
-        }
-    }
-}
-
-uint sortStack(ref Game game, uint slot) {
-    Stack mixed = game.inventory.slots[slot];
-    game.inventory.slots[slot] = Stack.init;
-    uint stranded = 0;
-    foreach (ref run; mixed.strains[0 .. mixed.strainCount]) {
-        if (!isKnownStrain(game, mixed.item, run.genes)) {
-            Stack unknown = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.unsorted, mixed.bred);
-            unknown.pourInto(game.inventory.slots[slot]);
-        }
-    }
-    foreach (ref run; mixed.strains[0 .. mixed.strainCount]) {
-        if (isKnownStrain(game, mixed.item, run.genes)) {
-            Stack known = Stack.ofLiving(mixed.item, run.count, run.genes, Sorting.sorted, mixed.bred);
-            game.inventory.joinWithin(0, SLOT_COUNT, known);
-            if (game.inventory.slots[slot].isEmpty) {
-                known.pourInto(game.inventory.slots[slot]);
-            }
-            stranded += game.inventory.gain(known);
-        }
-    }
-    return stranded;
-}
 
 Molecule moleculeOf(ref const Crafting crafting) {
     return Molecule(crafting.payload);
@@ -475,10 +425,13 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
     char[NAME_CAPACITY] itemStorage;
     if (isExtracting(crafting.index)) {
         float gained = syntheses()[crafting.index].extract;
-        keepCompound(game, moleculeOf(crafting), gained, 0);
+        Mixture pressed = mixtureOf(crafting.held.item.block, crafting.held.genes.value);
+        foreach (index; 0 .. pressed.count) {
+            keepCompound(game, pressed.molecules[index], gained * pressed.shares[index], 0);
+        }
         const(char)[] molecule = moleculeName(moleculeOf(crafting), storage[]);
         const(char)[] item = itemName(crafting.held.item, itemStorage[]);
-        game.write(Told.extracted, printed(buffer[], "+%.1f %.*s extract from the %.*s", cast(double) gained, cast(int) molecule.length, molecule.ptr, cast(int) item.length, item.ptr));
+        game.write(Told.extracted, printed(buffer[], "+%.1f %.*s extract%.*s from the %.*s", cast(double)(gained * pressed.shares[0]), cast(int) molecule.length, molecule.ptr, cast(int) relatedText(pressed).length, relatedText(pressed).ptr, cast(int) item.length, item.ptr));
     } else {
         Molecule product = synthesized(moleculeOf(crafting), Synthesis(cast(ubyte) crafting.index)).value;
         keepCompound(game, product, 0, 1);
@@ -597,7 +550,6 @@ void keepCompound(ref Game game, Molecule molecule, float raw, float doses) {
     game.compounds.ptr[index].doses += doses;
     if (!found.exists) {
         assay(game, game.compounds.ptr[index]);
-        sortLiving(game);
     }
 }
 
@@ -722,7 +674,7 @@ void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk
             }
             break;
     }
-    game.storeInto(into, Stack.ofLiving(itemOf(genes.species), count, genes.genes, Sorting.unsorted, genes.bred));
+    game.storeInto(into, Stack.ofLiving(itemOf(genes.species), count, genes.genes, genes.bred));
 }
 
 Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
@@ -762,7 +714,8 @@ Maybe!LivingReading livingReadingAt(ref Game game, ChunkId chunk, uint cell, Mat
         Organism* body = &game.organism;
         uint slot = game.world.graph.slotOf(chunk.node).value;
         LivingReading reading;
-        reading.product = productOf(genes.value.species, genes.value.genes);
+        reading.mixture = mixtureOf(genes.value.species, genes.value.genes);
+        reading.product = reading.mixture.molecules[0];
         reading.left = genes.value.left;
         reading.fit = Ratio(expressionIn(genes.value.species, game.world.graph.stateAt(slot).climate.climate()));
         reading.species = genes.value.species;
@@ -848,9 +801,25 @@ void aim(ref Game game, ref const GraphCastHit hit, Material target) {
     }
 }
 
-bool isBreedable(ref const Game game, uint slot) {
-    Stack stack = game.inventory.slots[slot];
-    return !stack.isEmpty && isPlantItem(stack.item) && stack.genes.exists;
+uint strainPick(uint slot, uint run) {
+    return slot * MOST_STRAINS + run;
+}
+
+uint slotOfPick(uint pick) {
+    return pick / MOST_STRAINS;
+}
+
+uint runOfPick(uint pick) {
+    return pick % MOST_STRAINS;
+}
+
+bool isBreedable(ref const Game game, uint pick) {
+    if (slotOfPick(pick) >= SLOT_COUNT) {
+        return false;
+    } else {
+        Stack stack = game.inventory.slots[slotOfPick(pick)];
+        return !stack.isEmpty && isPlantItem(stack.item) && runOfPick(pick) < stack.strainCount;
+    }
 }
 
 bool isChosenBreedable(ref const Game game, uint index) {
@@ -861,18 +830,31 @@ void chooseFirstPlants(ref Game game) {
     Pharma* own = &pharma(game);
     own.chosen[] = MaybeIndex!uint.init;
     uint marked = 0;
-    foreach (slot; 0 .. SLOT_COUNT) {
-        if (marked < CHOSEN_PLANTS && isBreedable(game, slot)) {
-            own.chosen[marked] = MaybeIndex!uint.of(slot);
+    foreach (pick; 0 .. SLOT_COUNT * MOST_STRAINS) {
+        if (marked < CHOSEN_PLANTS && isBreedable(game, pick)) {
+            own.chosen[marked] = MaybeIndex!uint.of(pick);
             marked += 1;
         }
     }
 }
 
-void choose(ref Game game, uint slot) {
+Lineage genesOfPick(ref const Game game, uint pick) {
+    return game.inventory.slots[slotOfPick(pick)].strains[runOfPick(pick)].genes;
+}
+
+void spendPick(ref Game game, uint pick) {
+    Stack* stack = &game.inventory.slots[slotOfPick(pick)];
+    uint strains = stack.strainCount;
+    stack.takeFromRun(runOfPick(pick), 1);
+    if (stack.strainCount != strains) {
+        chooseFirstPlants(game);
+    }
+}
+
+void choose(ref Game game, uint pick) {
     Pharma* own = &pharma(game);
-    MaybeIndex!uint picked = MaybeIndex!uint.of(slot);
-    if (slot < SLOT_COUNT && isBreedable(game, slot)) {
+    MaybeIndex!uint picked = MaybeIndex!uint.of(pick);
+    if (isBreedable(game, pick)) {
         if (own.chosen[0] == picked) {
             own.chosen[0] = own.chosen[1];
             own.chosen[1] = MaybeIndex!uint.init;
@@ -905,11 +887,13 @@ bool crossChosen(ref Game game) {
     } else {
         Ratio odds = mutationOddsAt(game, bench.value);
         bool spent = game.inventory.spend(mutagenItem, 1);
-        Stack first = game.inventory.slots[own.chosen[0].value];
-        Stack second = game.inventory.slots[own.chosen[1].value];
+        uint mother = own.chosen[0].value;
+        Stack first = game.inventory.slots[slotOfPick(mother)];
+        Lineage motherGenes = genesOfPick(game, mother);
+        Lineage fatherGenes = genesOfPick(game, own.chosen[1].value);
         ulong salt = BREEDING_SALT ^ (cast(ulong)(game.time.value * MILLISECONDS_PER_SECOND) << 8) ^ first.count;
-        game.inventory.spendFrom(own.chosen[0].value);
-        game.store(Stack.ofLiving(first.item, 1, crossed(first.genes.value, second.genes.value, salt, odds.value), Sorting.unsorted, heftAt(game, game.machine, game.machineCell)));
+        spendPick(game, mother);
+        game.store(Stack.ofLiving(first.item, 1, crossed(motherGenes, fatherGenes, salt, odds.value), heftAt(game, game.machine, game.machineCell)));
         const(char)[] name = materialName(first.item.block, storage[]);
         if (spent) {
             const(char)[] mutagen = itemName(mutagenItem, itemStorage[]);
@@ -931,21 +915,23 @@ bool spliceChosen(ref Game game) {
         game.write(Told.genomeFull, "your genome is full");
         return false;
     } else {
-        Stack source = game.inventory.slots[own.chosen[0].value];
-        game.inventory.spendFrom(own.chosen[0].value);
+        Lineage source = genesOfPick(game, own.chosen[0].value);
+        spendPick(game, own.chosen[0].value);
         Genome genome = own.organism.genome;
-        Enzyme enzyme = enzymeFromSeed(source.genes.value.seeds[FIRST_ENZYME_GENE]);
+        Enzyme enzyme = enzymeFromSeed(source.seeds[FIRST_ENZYME_GENE]);
         genome.add(enzymeGene(enzyme, Ratio(1)));
         string operation = ENUM_NAMES!Operation[enzyme.operation];
         game.write(Told.spliced, printed(buffer[], "spliced in a %.*s enzyme", cast(int) operation.length, operation.ptr));
         Body body = own.organism.body;
         Signaling signaling = own.organism.signaling;
         Ratio harm = own.organism.harm;
+        Time hydrated = own.organism.hydrated;
         own.organism.release();
         own.organism = Organism.make(genome);
         own.organism.body = body;
         own.organism.signaling = signaling;
         own.organism.harm = harm;
+        own.organism.hydrated = hydrated;
         assayAll(game);
         return true;
     }
@@ -1004,9 +990,15 @@ Ratio[GAS_COUNT] machineGathered(ref Game game) {
     }
 }
 
+bool isPlainMeal(Item item) {
+    return item.kind == ItemKind.block && (isDrink(item.block) || isPurge(item.block));
+}
+
 Maybe!Eating startEating(ref Game game, Stack food) {
-    if (food.isEmpty || !isLivingItem(food.item)) {
-        game.write(Told.nothingToEat, "hold something living to eat it");
+    if (!food.isEmpty && isPlainMeal(food.item)) {
+        return Maybe!Eating.of(Eating(food, Time(0), game.inventory.selected));
+    } else if (food.isEmpty || !isLivingItem(food.item)) {
+        game.write(Told.nothingToEat, "hold something living, water or sunlight to eat or drink it");
         return Maybe!Eating.init;
     } else if (!food.genes.exists) {
         tellNoGenes(game, food.item);
@@ -1036,20 +1028,45 @@ void chew(ref Game game, Time dt) {
 }
 
 void swallow(ref Game game, Stack food) {
+    game.inventory.spendFrom(game.inventory.selected);
+    if (isDrink(food.item.block)) {
+        game.organism.drink();
+        game.write(Told.drank, "drank the water: while it lasts your body grows used to things more slowly");
+    } else if (isPurge(food.item.block)) {
+        game.organism.purge();
+        game.write(Told.purged, "ate the sunlight: everything you had taken is gone");
+    } else {
+        digest(game, food);
+    }
+}
+
+void digest(ref Game game, Stack food) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
     char[NAME_CAPACITY] itemStorage;
-    game.inventory.spendFrom(game.inventory.selected);
-    Molecule product = productOf(food.item.block, food.genes.value);
+    Mixture eaten = mixtureOf(food.item.block, food.genes.value);
+    Molecule product = eaten.molecules[0];
     const(char)[] item = itemName(food.item, itemStorage[]);
     if (isKnownProduct(game, product)) {
         const(char)[] molecule = moleculeName(product, storage[]);
         string how = ROUTE_WORDS[Route.ingested];
-        game.write(Told.ate, printed(buffer[], "ate the %.*s: %.*s, %.*s", cast(int) item.length, item.ptr, cast(int) molecule.length, molecule.ptr, cast(int) how.length, how.ptr));
+        game.write(Told.ate, printed(buffer[], "ate the %.*s: %.*s%.*s, %.*s", cast(int) item.length, item.ptr, cast(int) molecule.length, molecule.ptr, cast(int) relatedText(eaten).length, relatedText(eaten).ptr, cast(int) how.length, how.ptr));
     } else {
         game.write(Told.ateUnknown, printed(buffer[], "ate the %.*s", cast(int) item.length, item.ptr));
     }
-    game.organism.dose(Dose(product, PLANT_DOSE, Route.ingested));
+    foreach (index; 0 .. eaten.count) {
+        game.organism.dose(Dose(eaten.molecules[index], Ratio(PLANT_DOSE.value * eaten.shares[index]), Route.ingested));
+    }
+}
+
+string relatedText(ref const Mixture mixture) {
+    if (mixture.count == 1) {
+        return "";
+    } else if (mixture.count == 2) {
+        return " and a related compound";
+    } else {
+        return " and two related compounds";
+    }
 }
 
 Ratio eatingShare(ref const Game game) {
@@ -1092,7 +1109,7 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
     }
 }
 
-immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &gained, &upgraded);
+immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded);
 
-immutable Extra EAT = Extra("eat", ActionInfo("eat what you hold (hold)", "f", Rules.survival), &bite, &letGo);
+immutable Extra EAT = Extra("eat", ActionInfo("eat or drink what you hold (hold)", "f", Rules.survival), &bite, &letGo);
 immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);

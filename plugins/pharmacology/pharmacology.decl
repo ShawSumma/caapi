@@ -29,6 +29,8 @@ kind chemistry {
 
 extend material {
     living: integer 0..1 = 0
+    quenches: integer 0..1 = 0
+    purges: integer 0..1 = 0
     plant: integer 0..1 = 0
     thrives: "mild" | "cold" | "wet" | "arid" = "mild"
     makes: optional -> chemistry

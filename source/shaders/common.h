@@ -11,6 +11,10 @@ BOUND(0, 0) uniform Common {
     vec4 fog_color;
     vec4 sun;
     vec4 eye;
+    vec4 shape_bands;
+    vec4 patch_bands;
+    vec4 grain_gains;
+    vec4 grain_scales;
     vec2 half_tangents;
     float depth_scale;
     float fog_reach;
@@ -32,6 +36,13 @@ BOUND(0, 0) uniform Common {
     float up_x;
     float up_y;
     float up_z;
+    float sun_away;
+    float corner_power;
+    float sought_hue_spread;
+    float sought_hue_rate;
+    float detail_shown;
+    float shape_distance;
+    float mark_rim;
     uvec4 lettered_materials[2];
 };
 

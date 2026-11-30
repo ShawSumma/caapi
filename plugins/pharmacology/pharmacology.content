@@ -20,6 +20,9 @@ material base:acacia-wood { living: 1 }
 material base:mushroom-stem { living: 1 }
 material base:flower-stem { living: 1 }
 
+material base:water { quenches: 1 }
+material base:sunlight { purges: 1 }
+
 material base:cactus {
     living: 1
     makes -> pharmacology:swayer
@@ -598,9 +601,12 @@ signal-drive pharmacology:tide-shows { signal: mist, gain: -2.2, drives -> base:
 signal-drive pharmacology:ember-shows { signal: mist, also: lift, gain: 1, drives -> base:ember }
 signal-drive pharmacology:sway-warps { signal: sway, gain: 0.15, drives -> engine:warp }
 receptor-drive pharmacology:ab-widens { first -> pharmacology:receptor-a, second -> pharmacology:receptor-b, gain: 0.8, drives -> engine:field-of-view }
-receptor-drive pharmacology:ac-branches { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:fractal-fine }
+receptor-drive pharmacology:ac-smooths-shapes { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: -1, drives -> engine:shape-gain }
+receptor-drive pharmacology:ac-widens-shapes { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:shape-width }
 receptor-drive pharmacology:bc-presses { first -> pharmacology:receptor-b, second -> pharmacology:receptor-c, gain: 0.85, drives -> engine:flatten }
-receptor-drive pharmacology:bb-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 2, drives -> engine:fractal-broad }
+receptor-drive pharmacology:bb-retunes-shapes { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: -1, drives -> engine:shape-frequency }
+receptor-drive pharmacology:bb-lengthens-reach { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 2, drives -> engine:shape-reach }
+receptor-drive pharmacology:bb-carries-shapes { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 1, drives -> engine:shape-distance }
 receptor-drive pharmacology:aa-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-a, gain: 1, drives -> engine:second-eye-fourth }
 receptor-drive pharmacology:cc-fogs { first -> pharmacology:receptor-c, second -> pharmacology:receptor-c, gain: 1, drives -> engine:fog }
 receptor-drive pharmacology:ff-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-f, gain: 1, drives -> engine:first-eye-green }
@@ -631,10 +637,23 @@ receptor-drive pharmacology:ch-tints { first -> pharmacology:receptor-c, second 
 receptor-drive pharmacology:dh-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fourth }
 receptor-drive pharmacology:eh-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fifth }
 receptor-drive pharmacology:fh-coarsens { first -> pharmacology:receptor-f, second -> pharmacology:receptor-h, gain: 2, drives -> engine:texture-sharpen-scale }
-receptor-drive pharmacology:gh-grains { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 2, drives -> engine:fractal-finest }
-receptor-drive pharmacology:hh-grains { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: 2, drives -> engine:fractal-finer }
-receptor-drive pharmacology:ai-swells { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: 2, drives -> engine:fractal-broader }
-receptor-drive pharmacology:bi-swells { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:fractal-broadest }
+receptor-drive pharmacology:gh-blotches { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 3, drives -> engine:patch-gain }
+receptor-drive pharmacology:gh-widens-blotches { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 1, drives -> engine:patch-width }
+receptor-drive pharmacology:hh-retunes-blotches { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: -1, drives -> engine:patch-frequency }
+receptor-drive pharmacology:hh-carries-blotches { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: 1, drives -> engine:patch-distance }
+receptor-drive pharmacology:ai-mutes-hues { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: -1, drives -> engine:spectrum-gain }
+receptor-drive pharmacology:ai-aims-spectrum { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-band }
+receptor-drive pharmacology:bi-slides-hues { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-shift }
+receptor-drive pharmacology:bi-widens-spectrum { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-width }
+receptor-drive pharmacology:ci-grits { first -> pharmacology:receptor-c, second -> pharmacology:receptor-i, gain: 3, drives -> engine:grain-gain }
+receptor-drive pharmacology:ci-widens-grain { first -> pharmacology:receptor-c, second -> pharmacology:receptor-i, gain: 2, drives -> engine:grain-width }
+receptor-drive pharmacology:di-slides-grain { first -> pharmacology:receptor-d, second -> pharmacology:receptor-i, gain: -2, drives -> engine:grain-shift }
+receptor-drive pharmacology:di-retunes-grain { first -> pharmacology:receptor-d, second -> pharmacology:receptor-i, gain: 2, drives -> engine:grain-frequency }
+receptor-drive pharmacology:ei-scatters-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sought-hue-spread }
+receptor-drive pharmacology:ei-hurries-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sought-hue-rate }
+receptor-drive pharmacology:ei-rims-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:mark-rim }
+receptor-drive pharmacology:fi-deepens-shadows { first -> pharmacology:receptor-f, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sun-shading }
+receptor-drive pharmacology:fi-deepens-corners { first -> pharmacology:receptor-f, second -> pharmacology:receptor-i, gain: 2, drives -> engine:corner-shading }
 receptor-drive pharmacology:de-dims { first -> pharmacology:receptor-d, second -> pharmacology:receptor-e, gain: -1, drives -> engine:ore-sight-grey }
 receptor-drive pharmacology:hi-sparks { first -> pharmacology:receptor-h, second -> pharmacology:receptor-i, gain: 0.3, drives -> engine:star-count }
 receptor-drive pharmacology:ii-sparks { first -> pharmacology:receptor-i, second -> pharmacology:receptor-i, gain: 1.5, drives -> engine:star-size }

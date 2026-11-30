@@ -21,6 +21,22 @@ enum float FRAME_SLACK = 1e-3f;
 enum StrokeForm : ubyte {
     solid,
     leafy,
+    built,
+}
+
+enum StrokeLayer : ubyte {
+    underStructure,
+    overStructure,
+}
+
+StrokeLayer layerOf(StrokeForm form) {
+    final switch (form) {
+        case StrokeForm.solid:
+        case StrokeForm.leafy:
+            return StrokeLayer.underStructure;
+        case StrokeForm.built:
+            return StrokeLayer.overStructure;
+    }
 }
 
 struct Stroke {
@@ -91,7 +107,7 @@ struct Stroke {
             return false;
         } else {
             float radius = radiusAt(found.along);
-            if (form == StrokeForm.solid) {
+            if (form != StrokeForm.leafy) {
                 return found.coshDistance <= coshf(radius);
             } else {
                 float depth = acoshf(higherOf(1.0f, found.coshDistance)) / radius;

@@ -1,6 +1,6 @@
 module plugins.game.game;
 
-import core.stdc.math : asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, sinhf, sqrt, sqrtf, tanhf;
+import core.stdc.math : asinh, asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, log, sinh, sinhf, sqrt, sqrtf, tanhf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.flags : Readiness;
@@ -13,7 +13,8 @@ import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, 
 import client.arrivals : generateNow;
 import client.camera : CAMERA_FORWARD, Camera;
 import client.streaming : Pacing;
-import client.structures : StructureProblem;
+import client.sights : sightAt, sightCount;
+import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
 import client.world : LocalWorld, Placement;
 import common.character.controller : CharacterInput, CharacterState, Footing, Jump, MovementMode, Mover, Slide, Stepped, movedBy, perpendicularTo, regionReach;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
@@ -21,7 +22,7 @@ import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph, NodeId;
-import common.material : MaterialSet, families, fluids, has, including, isEmpty, isHidden, joined, materialCount, materialNames, passable, plainSolid, within, without;
+import common.material : MaterialSet, families, has, including, isEmpty, joined, materialCount, materialNames, passable, plainSolid, within, without;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.worldgen.palette : oreFor;
 import common.perception : CHANNEL_COUNT, Channel, DIALS, Perception, Reveal, effectiveFor, joinedWith, leveled, presets, viewOf;
@@ -34,23 +35,23 @@ import common.worldgen.generation : NodeState, Worldgen;
 import common.worldgen.horospheres : ChunkPoint, Gravity, Hold, chunkPointOf, ensureGravityAt, ensureGravityKnown, gravityAt, isGravityKnown;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.spawn : collectChunksNear, findSpawnPosition;
-import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, nodeToNode, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
+import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, pathBetween, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
 import common.neighbors : CellHop, hopCell, indexIn, isInside;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode, cubeToNode, nodeToCorner;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode, cubeToNode, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.api.api : Choices, Material, Turn;
 import plugins.api.binding : settingsOf;
 import plugins.api.content : Happening;
 import plugins.api.flags : Flags;
 import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, Shortfall, Station, Step, Taken, Trigger, Upgrade, canCraft, insights, jobFor, planRecipe, recipes, stationOf, stations, takeIngredients, upgrades;
-import plugins.crafting.inventory : Inventory, SLOT_COUNT, STACK_LIMIT, Section, Sorting, Stack, isAmong, isSameKind, sectionOf;
+import plugins.crafting.inventory : Cycle, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, isAmong, isSameKind, sectionOf;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
 import plugins.game.air : airBoardScreen, isAirBoard, isUnlit, paceOf;
 import plugins.game.catches : catchScreen, isCatchScale;
 import plugins.game.stacking : KeptStack, isStackConsole, stackScreen;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, Tape, Taping, Use,canTradeWith, cloneInView, cloneIndexOf, copySpool, recordFrame,releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
+import plugins.game.clones : Clone, Tape, Taping, Use,canTradeWith, cloneInView, cloneIndexOf, collateSpool, copySpool, recordFrame,releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.config : ClientConfig, pitchSign;
 import plugins.game.mining : breakSeconds, miningTiers, toolTiers, unbreakable;
 import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
@@ -61,11 +62,15 @@ import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, 
 import plugins.game.records : LogRow, Trim, dropRows, gaugeScreen, isGauge, isLogbook, openLogbook;
 import plugins.game.switching : CardState, cardScreen, followCards, isCard;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
-import plugins.game.roles : beaconBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
+import plugins.game.roles : beaconBlock, collatingDeskBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
 import plugins.game.turning : isSprung, isTurnable, turnedInto, turningTogether;
 import plugins.game.holding : keepSprung, releaseUnheld;
+import plugins.game.finding : SightVisit;
+import plugins.game.landing : grantEarned, noticeLanding;
 
 enum uint MOST_BODY_SECTIONS = 64;
+enum double SIGHTING_REBASE = 1e6;
+enum double MOST_DIRECTION_REACH = 30;
 enum float SUN_ELEVATION_COSINE = 0.82f;
 enum float SUN_ELEVATION_SINE = 0.57f;
 enum size_t MOST_THROWN = 8;
@@ -310,7 +315,6 @@ struct Extension {
     void function(ref Game game, ChunkId chunk, uint cell, Stack placed) placed;
     bool function(ref Game game, Material target) use;
     void function(ref Game game, ref const GraphCastHit hit, Material target) aim;
-    void function(ref Game game, ref const Stack gained) gained;
     void function(ref Game game) upgraded;
 }
 
@@ -323,14 +327,7 @@ uint extend(Extension extension) {
 }
 
 bool isCatalogued(Item item) {
-    final switch (item.kind) {
-        case ItemKind.nothing:
-            return false;
-        case ItemKind.block:
-            return !isHidden(item.block) && !fluids.has(item.block);
-        case ItemKind.ware:
-            return true;
-    }
+    return item.kind != ItemKind.nothing;
 }
 
 enum AimKind : ubyte {
@@ -464,8 +461,26 @@ struct WorldPick {
 
 enum uint MOST_CHOICES = 256;
 
+struct StartTitle {
+    char[WORLD_NAME_CAPACITY] text;
+    ubyte length;
+
+    static StartTitle of(const(char)[] title) {
+        StartTitle made;
+        made.length = cast(ubyte) lowerOf(title.length, WORLD_NAME_CAPACITY);
+        memcpy(made.text.ptr, title.ptr, made.length);
+        return made;
+    }
+
+    const(char)[] slice() const return {
+        return text[0 .. length];
+    }
+}
+
 struct WorldMenu {
     Array!SaveEntry saves;
+    Array!StartTitle starts;
+    MaybeIndex!uint startAt;
     MaybeIndex!uint current;
     MaybeIndex!uint pickedSave;
     Maybe!WorldPick picked;
@@ -510,6 +525,7 @@ enum UiKind : ubyte {
     pickScene,
     pickChoice,
     pickRules,
+    pickStart,
     startWorld,
     act,
     cloneSlot,
@@ -847,6 +863,7 @@ struct Game {
     uint lastJob;
     uint lastQueued;
     Array!Mark marks;
+    Array!SightVisit visits;
     Maybe!Position home;
     MaybeIndex!uint led;
     Dolly dolly;
@@ -1156,6 +1173,7 @@ struct Game {
         sprung.clear();
         forgetPlacings(this);
         marks.clear();
+        visits.clear();
         home = Maybe!Position.init;
         led = MaybeIndex!uint.init;
         releaseClones(this);
@@ -1195,6 +1213,7 @@ struct Game {
         crafts.release();
         jobs.release();
         marks.release();
+        visits.release();
         logRows.release();
         trims.release();
         cardStates.release();
@@ -1206,6 +1225,7 @@ struct Game {
         releaseClones(this);
         explored.release();
         worlds.saves.release();
+        worlds.starts.release();
         world.release();
     }
 
@@ -1218,9 +1238,6 @@ struct Game {
         if (lost > 0) {
             Note made = {kind: NoteKind.inventoryFull, item: stack.item, amount: lost};
             post(made);
-        }
-        foreach (ref extension; extensions.slice()) {
-            extension.gained(this, stack);
         }
     }
 
@@ -1331,6 +1348,9 @@ struct Game {
             noticed.set(insight.id);
             Note made = {kind: NoteKind.learned, label: insights()[insight.id].title};
             post(made);
+            if (insights()[insight.id].earns.exists) {
+                grantEarned(this, insights()[insight.id].earns.value);
+            }
         }
     }
 
@@ -1654,6 +1674,26 @@ struct Game {
         crafts.length -= 1;
     }
 
+    bool turnBundleAt(Maybe!UiAction under, Cycle direction) {
+        if (under.exists && under.value.kind == UiKind.slot && inventory.slots[under.value.index].isBundle) {
+            inventory.slots[under.value.index].turn(direction);
+            return true;
+        } else if (under.exists && under.value.kind == UiKind.cloneSlot && tradingClone().exists && clones.ptr[tradingClone().value].inventory.slots[under.value.index].isBundle) {
+            clones.ptr[tradingClone().value].inventory.slots[under.value.index].turn(direction);
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    void turnHeldBundle() {
+        if (!carried.isEmpty) {
+            carried.turn(Cycle.ahead);
+        } else {
+            inventory.slots[inventory.selected].turn(Cycle.ahead);
+        }
+    }
+
     void clickSlot(uint slot, Click click) {
         MaybeIndex!uint trading = tradingClone();
         if (click == Click.quick && trading.exists) {
@@ -1668,11 +1708,7 @@ struct Game {
         if (!trading.exists) {
             return;
         } else if (click == Click.quick) {
-            Stack moving = clones.ptr[trading.value].inventory.slots[slot];
             moveStack(clones.ptr[trading.value].inventory.slots[slot], inventory);
-            foreach (ref extension; extensions.slice()) {
-                extension.gained(this, moving);
-            }
         } else {
             clickStack(clones.ptr[trading.value].inventory.slots[slot], slot, click);
         }
@@ -1715,7 +1751,7 @@ struct Game {
                 break;
             case Click.secondary:
                 if (carried.isEmpty && !stack.isEmpty) {
-                    carried = stack.draw((stack.count + 1) / 2);
+                    carried = stack.drawTop();
                 } else if (!carried.isEmpty) {
                     Stack one = carried.draw(1);
                     one.pourInto(*stack);
@@ -1754,6 +1790,7 @@ struct Game {
         sheet = 0;
         worlds.pickedSave = MaybeIndex!uint.init;
         worlds.picked = Maybe!WorldPick.init;
+        worlds.startAt = MaybeIndex!uint.init;
         worlds.newRules = rules;
         worlds.deleting = Deleting.idle;
         mining = Maybe!Mining.init;
@@ -1955,7 +1992,7 @@ struct Game {
             aim.material = target.value;
             aim.kind = AimKind.block;
             Cell coords = hit.value.voxelCoords;
-            if (stationOf(target.value).exists || isTurnable(target.value) || target.value == spoolEditorBlock || isGauge(target.value) || isLogbook(target.value) || isCard(target.value) || isPlaque(target.value) || isAirBoard(target.value) || isCatchScale(target.value) || isStackConsole(target.value)) {
+            if (stationOf(target.value).exists || isTurnable(target.value) || target.value == spoolEditorBlock || target.value == collatingDeskBlock || isGauge(target.value) || isLogbook(target.value) || isCard(target.value) || isPlaque(target.value) || isAirBoard(target.value) || isCatchScale(target.value) || isStackConsole(target.value)) {
                 aim.kind = AimKind.usable;
             } else if (rumorAt(target.value, hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z)).exists) {
                 aim.kind = AimKind.readable;
@@ -2001,6 +2038,9 @@ struct Game {
                 pendingUse = Use.used;
                 used += 1;
             } else if (target.value == spoolEditorBlock && copySpool(this)) {
+                used += 1;
+            } else if (target.value == collatingDeskBlock) {
+                collateSpool(this);
                 used += 1;
             } else if (isGauge(target.value)) {
                 openMachine(gaugeScreen);
@@ -2121,6 +2161,19 @@ struct Game {
         }
     }
 
+    void listStarts(uint world) {
+        worlds.starts.clear();
+        worlds.startAt = MaybeIndex!uint.init;
+        Graph scratch = Graph.make(this.world.graph.layout.dimension, worldgenAt(world));
+        StructureProblem problem = placeWorldStructure(scratch);
+        if (!problem.isPresent) {
+            foreach (index; 0 .. sightCount(scratch)) {
+                worlds.starts.append(StartTitle.of(sightAt(scratch, index).title));
+            }
+        }
+        scratch.release();
+    }
+
     void apply(UiAction action, Click click) {
         final switch (action.kind) {
             case UiKind.slot:
@@ -2159,9 +2212,17 @@ struct Game {
                 break;
             case UiKind.pickWorld:
                 worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.world));
+                listStarts(action.index);
+                break;
+            case UiKind.pickStart:
+                worlds.startAt = MaybeIndex!uint.init;
+                if (action.index > 0) {
+                    worlds.startAt = MaybeIndex!uint.of(action.index - 1);
+                }
                 break;
             case UiKind.pickScene:
                 worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.scene));
+                worlds.startAt = MaybeIndex!uint.init;
                 break;
             case UiKind.pickChoice:
                 worlds.picked.value.choices.picked[action.index / MOST_CHOICES] = cast(ubyte)(action.index % MOST_CHOICES);
@@ -2207,18 +2268,38 @@ struct Game {
     }
 
     BeaconSighting sightingOf(Beacon beacon) const {
-        uint slot = world.graph.slotOf(beacon.chunk.node).value;
-        uint bodySlot = world.graph.slotOf(characterState.position.node).value;
-        Point!float inNode = blockCenter(beacon.chunk, beacon.cell);
-        Point!float inBody = characterState.position.local.inverse() * world.graph.ownView.nodeToNode(slot, bodySlot) * inNode;
-        return BeaconSighting(inBody.v.spatial(), Length(inBody.distanceFromOrigin()));
+        return sightingAcross(world.graph.slotOf(beacon.chunk.node).value, blockCenter(beacon.chunk, beacon.cell));
     }
 
     BeaconSighting sightingOfPlace(Position place) const {
-        uint slot = world.graph.slotOf(place.node).value;
+        return sightingAcross(world.graph.slotOf(place.node).value, place.local * Point!float.origin());
+    }
+
+    BeaconSighting sightingAcross(uint slot, Point!float inNode) const {
         uint bodySlot = world.graph.slotOf(characterState.position.node).value;
-        Point!float inBody = characterState.position.local.inverse() * world.graph.ownView.nodeToNode(slot, bodySlot) * place.local * Point!float.origin();
-        return BeaconSighting(inBody.v.spatial(), Length(inBody.distanceFromOrigin()));
+        Array!Face path = world.graph.ownView.pathBetween(slot, bodySlot);
+        Vec4!double carried = inNode.v.as!double();
+        double grown = 0;
+        foreach_reverse (side; path.slice()) {
+            carried = side.mirror.as!double() * carried;
+            if (carried.c[3] > SIGHTING_REBASE) {
+                grown += log(carried.c[3]);
+                carried = carried / carried.c[3];
+            }
+        }
+        path.release();
+        Vec4!double inBody = characterState.position.local.inverse().as!double() * carried;
+        double across = sqrt(inBody.c[0] * inBody.c[0] + inBody.c[1] * inBody.c[1] + inBody.c[2] * inBody.c[2]);
+        double distance = asinh(across);
+        if (grown > 0) {
+            distance = log(2 * inBody.c[3]) + grown;
+        }
+        Vec3!float direction = ZERO_VECTOR;
+        if (across > 0) {
+            double reach = sinh(lowerOf(distance, MOST_DIRECTION_REACH));
+            direction = Vec3!float(cast(float)(inBody.c[0] / across * reach), cast(float)(inBody.c[1] / across * reach), cast(float)(inBody.c[2] / across * reach));
+        }
+        return BeaconSighting(direction, Length(cast(float) distance));
     }
 
     Maybe!Position placeOf(uint index) const {
@@ -2625,6 +2706,7 @@ struct Game {
         traveled = traveled + stepped.traveled;
         world.graph.ensureGravityKnown(characterState.position);
         markExplored();
+        noticeLanding(this);
         condition(dt);
         altitude = ensureAltitude();
         followBody();

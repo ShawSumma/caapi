@@ -1254,9 +1254,9 @@ struct Session {
     void clickScreen(uint button) {
         Maybe!UiAction action = hud.actionAt();
         if (button == Button4) {
-            hud.wheel(Cycle.back);
+            hud.wheel(game, Cycle.back);
         } else if (button == Button5) {
-            hud.wheel(Cycle.ahead);
+            hud.wheel(game, Cycle.ahead);
         } else if (!action.exists && game.screen == Screen.menu) {
             game.closeScreen();
         } else if (!action.exists) {
@@ -1640,7 +1640,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
     ExitStatus settled = frame.render();
     makeParentDirectories(arguments.screenshotPath);
     ExitStatus written = exitStatus(writePng(arguments.screenshotPath, SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT, renderer.capture()));
-    fprintf(report, "screenshot: %s after %u frames (%u chunks meshed, %u faces)\n", textFor(written == ExitStatus.ok, "written", "failed"), frame.frames, renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
+    fprintf(report, "screenshot: %s after %u frames (%u chunks meshed, %u faces, %u of them with surface detail)\n", textFor(written == ExitStatus.ok, "written", "failed"), frame.frames, renderer.meshes.meshedChunks, renderer.meshes.allocator.used(), renderer.meshes.detailAllocator.used());
     frame.release();
     return exitStatus(written == ExitStatus.ok && settled == ExitStatus.ok);
 }

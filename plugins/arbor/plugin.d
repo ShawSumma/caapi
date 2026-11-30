@@ -3,7 +3,7 @@ module plugins.arbor.plugin;
 import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, Site, Span, Spot, entryOf, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
-import plugins.horospheres.horospheres : TREE_TAG;
+import plugins.horospheres.horospheres : TREE_HEIGHTS, TREE_TAG;
 import plugins.horospheres.tree : TRUNK_RADIUS, Trunk, resolveTree, segment;
 import plugins.turtle.turtle : Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, lawn, onWedge, ringRows, treadSpan, wedgeRows;
 
@@ -123,6 +123,7 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.addDebug(registry, "arbor", "Arbor", &world);
     RisingKind rising = RisingKind(ROOT_SHARE, HorosphereForm.upright, TREE_TAG, &tile, null, 0, LOOK);
+    rising.heights = TREE_HEIGHTS;
     registry.addKind(registry, "arbor", &rising);
     registry.addLandmark(registry, "arbor", &landmark);
 }

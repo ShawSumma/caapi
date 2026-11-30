@@ -110,8 +110,12 @@ struct GraphView {
         }
     }
 
+    bool isSproutDue(uint node) {
+        return graph.structures.at(node).marks.has(NodeMark.sprouting) || (graph.structures.grower.isSeedDue !is null && graph.structures.grower.isSeedDue(cast(void*) graph.structures.grower.context, this, node));
+    }
+
     void ensureSproutedAt(uint node) {
-        if (!isVirtual(node) && graph.structures.at(node).marks.has(NodeMark.sprouting)) {
+        if (!isVirtual(node) && isSproutDue(node)) {
             if (owner !is null) {
                 owner.sproutAt(node);
             } else {
@@ -508,6 +512,7 @@ size_t sproutUnsprouted(ref Graph target, ref GraphView view) {
     size_t made = view.unsprouted.length;
     foreach (slot; view.unsprouted.slice()) {
         target.view.ensureHorospheresAt(slot);
+        target.sproutAt(slot);
     }
     view.clearUnsprouted();
     return made;

@@ -1,6 +1,7 @@
 module client.drawing;
 
-import geometry.lorentz : Motion;
+import base.vector3 : Vec3;
+import geometry.lorentz : Mat4;
 
 enum uint MOST_VERTICES = 1 << 18;
 
@@ -15,38 +16,27 @@ struct HudVertex {
     uint texel;
 }
 
-enum MarkerShape : ubyte {
-    cube,
-    figure,
+enum MarkerLook : uint {
+    flat,
+    block,
+    edges,
+    sought,
 }
 
 enum uint CUBE_VERTICES = 36;
-enum uint FIGURE_PARTS = 7;
-enum uint FIGURE_SIDES = 10;
-enum uint FIGURE_BANDS = 7;
-enum uint FIGURE_VERTICES = FIGURE_PARTS * FIGURE_SIDES * FIGURE_BANDS * 6;
-
-uint firstVertexOf(MarkerShape shape) {
-    final switch (shape) {
-        case MarkerShape.cube:
-            return 0;
-        case MarkerShape.figure:
-            return CUBE_VERTICES;
-    }
-}
-
-uint vertexCountOf(MarkerShape shape) {
-    final switch (shape) {
-        case MarkerShape.cube:
-            return CUBE_VERTICES;
-        case MarkerShape.figure:
-            return FIGURE_VERTICES;
-    }
-}
+enum uint[2] OPEN_CORNERS = [uint.max, uint.max];
 
 struct Marker {
-    Motion!float frame;
-    float half;
+    Mat4!float frame;
+    Vec3!float low;
+    MarkerLook look;
+    Vec3!float high;
     uint color;
-    MarkerShape shape;
+    uint[2] occlusion;
+
+    static Marker cube(Mat4!float frame, float half, uint color, MarkerLook look) {
+        return Marker(frame, Vec3!float(-half, -half, -half), look, Vec3!float(half, half, half), color, OPEN_CORNERS);
+    }
 }
+
+static assert(Marker.sizeof == 104);

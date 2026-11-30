@@ -1,15 +1,18 @@
 module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
-import plugins.api.api : Api, HorosphereForm, KindTag, Material, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
+import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
 import plugins.api.binding : List, Named, bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.carve.carve : Choice, Painting, Triad, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
-import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
+import plugins.carve.carve : Choice, Painting, Triad, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
+import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, lowerOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
 
 enum string NAME = "caves";
 enum string LOOK = "caves:look";
 enum double SURFACE_BAND = 6;
+enum double SURFACE_KEPT = 5;
+enum double LEAST_HEADROOM = 4;
+enum double RELIEF_SLACK = 6;
 enum double SEALED_TOP = 1.9;
 enum double RISEN_DEPTH = 3;
 enum double OPEN_UNDER = 0.5;
@@ -22,14 +25,17 @@ enum double VERTICAL_SLACK = 0.5;
 enum double LEAST_CLIMB = 1.37;
 enum double WALKABLE_RISE = 47.3;
 enum double STEEP_RISE = 65;
+enum double SHAFT_LEAST_RISE = 55;
+enum double MOST_GRADE = 0.65;
 enum double RISE_STEP = 0.25;
 enum double MOST_DEPTH = 5.2;
 enum double ROCK_MARGIN = 0.5;
 enum double FIRST_BAND = 1.6;
-enum double HALL_DEPTH = 1.95;
+enum double GALLERY_DEPTH = 1.95;
 enum uint BAND_COUNT = 5;
 enum uint MOST_KNOWN = 256;
 enum uint MOST_ENTRY_TRIES = 12;
+enum uint MOST_ADIT_SITES = 2400;
 enum uint MOST_FORMATIONS = 16;
 enum uint MOST_STOPS = 96;
 enum uint MOST_DESCENT = 512;
@@ -44,17 +50,25 @@ struct Tuning {
     double[BAND_COUNT] domeSizes;
     double fog;
     double rootOdds;
-    double headOdds;
-    double hallOdds;
     double drainOdds;
     double breachOdds;
     double drainStairOdds;
     double portOdds;
     double chamberOdds;
     double squareWellOdds;
-    double crossOdds;
     double galleryOdds;
     double mouthOdds;
+    double linkOdds;
+    double climbOdds;
+    double shaftOdds;
+    double stairOdds;
+    double riftOdds;
+    double ledgeOdds;
+    double burrowOdds;
+    double cavernOdds;
+    double pitShare;
+    double gullyShare;
+    double aditOdds;
 }
 
 __gshared Tuning tuning;
@@ -118,6 +132,7 @@ struct Materials {
     Material stair;
     Material lining;
     Material drain;
+    Material rubble;
     List!(Well, MOST_WELLS) wells;
     Rules opening;
     Stack open;
@@ -190,20 +205,64 @@ enum double STONE_GATE = 0.5;
 enum uint LEAST_STONES = 3;
 enum uint STONE_CHOICES = 4;
 enum ulong STONE_SALT = 0x53_544F_4E45;
-enum double RIM_STOP = SHAFT_RADIUS + 2;
-enum double DOOR_OUT = SHAFT_RADIUS + 1.5;
+enum double RIM_STOP = 11.5;
+enum double DOOR_OUT = 11.5;
 enum double CLEARANCE = 1.5;
 enum double COLUMN_STEP = 1;
 enum double LEAST_TIP_HEIGHT = 2.5;
 enum double BEAM_FLOOR = 4.2;
 enum double NOISE_SCALE = 4.5;
 enum ulong ROOT_SALT = 0x52_4F4F_54;
-enum ulong HEAD_SALT = 0x48_4541_44;
-enum ulong HALL_SALT = 0x48_414C_4C;
 enum ulong DRAIN_SALT = 0x44_5241_494E;
 enum ulong BREACH_SALT = 0x42_5245_4143;
-enum ulong CROSS_SALT = 0x43_524F_5353;
+enum ulong LINK_SALT = 0x4C49_4E4B;
+enum ulong CLIMB_SALT = 0x434C_494D_42;
+enum ulong STAIR_SALT = 0x5354_4149_52;
+enum ulong SHAFT_SALT = 0x5348_4146_54;
+enum ulong STYLE_SALT = 0x5354_594C_45;
+enum ulong SWAY_SALT = 0x5357_4159;
+enum ulong CAVERN_SALT = 0x4341_5645_524E;
+enum ulong ENTRANCE_SALT = 0x454E_5452;
+enum ulong ADIT_SALT = 0x4144_4954;
 enum ulong GALLERY_SALT = 0x47_414C_4C59;
+enum double BURROW_RADIUS = 3.8;
+enum double LEAST_SWAY = 3;
+enum double MOST_SWAY = 5;
+enum double RIFT_HALF = 3;
+enum double RIFT_TALL = 10.8;
+enum double LEDGE_RADIUS = 9;
+enum double LEDGE_RISE = 5.5;
+enum double LEDGE_THICKNESS = 1.5;
+enum double LEDGE_INSET = 2;
+enum double PAD_FROM = 19;
+enum double PAD_UNTIL = 3;
+enum double PAD_GULLY = -3;
+enum double CORRIDOR_HALF = 2.5;
+enum double LID_THICKNESS = 1.5;
+enum double LID_FROM = 6;
+enum double CAVERN_RADIUS = 10.5;
+enum double TIGHT_JUNCTION = 5;
+enum double HAND_SKEW = 0.37;
+enum double LEAST_STAND_ASIDE = 4.5;
+enum double PIT_RADIUS = 10.2;
+enum double PIT_CORE = 3.5;
+enum double RAMP_MIDDLE = 7;
+enum double RAMP_THICKNESS = 2.5;
+enum double GULLY_LONG = 11;
+enum double GULLY_WIDE = 7;
+enum double GULLY_TURN = 9;
+enum double GULLY_RUN = 20;
+enum double GULLY_BACK_RUN = 17;
+enum double GULLY_LANE = 4;
+enum double ADIT_RELIEF = 6;
+enum double ADIT_HALL = 8;
+enum double ADIT_TALL = 6;
+enum double ADIT_DOORSTEP = 2.5;
+enum double ADIT_LEAD = 1.2;
+immutable int[3] ADIT_STOPS = [20, 15, 10];
+enum double ADIT_DROP = -2;
+enum Span ADIT_WIDE = Span(-3, 2);
+enum Span ADIT_HIGH = Span(0, 5);
 enum ulong MOUTH_SALT = 0x4D_4F55_5448;
 enum double GALLERY_GRADE = 0.5;
 enum Span GALLERY_WIDE = Span(-3, 2);
@@ -211,6 +270,7 @@ enum Span GALLERY_NARROW = Span(-2, 1);
 enum double BREACH_BAND = 0.25;
 enum double DRAIN_CLEAR = 0;
 enum int DRAIN_SHORT = 3;
+enum int CHUTE_ENTRY = 3;
 enum int CHUTE_HALF = 3;
 enum ulong KEEP_SALT = 0x4B_4545_50;
 enum ulong BULGE_SALT = 0x42_554C_47;
@@ -225,19 +285,39 @@ enum int WELL_ROOM = 3;
 enum int SQUARE_INNER = 2;
 enum int SQUARE_SIDES = 2;
 enum int SQUARE_TREADS = 4 * (SQUARE_SIDES + 1);
-enum double RING_STOP = SHAFT_RADIUS + 1.5;
 immutable int[3] TUBE_STOPS = [13, 17, 21];
+immutable int[5] LINK_STOPS = [3, 8, 13, 17, 21];
+immutable Vec[9] GULLY_STOPS = [Vec(-9.5, 3.5, 0), Vec(-4.5, 3.5, 0), Vec(0.5, 3.5, 0), Vec(5.5, 3.5, 0), Vec(10.5, 3.5, 0), Vec(10.5, -3.5, 0), Vec(4.5, -3.5, 0), Vec(-1.5, -3.5, 0), Vec(-8.5, -3.5, 0)];
 immutable int[2] LINING_SIDES = [-PORT - 1, PORT];
 static assert(MOST_WELL_EDGES == cast(int) MOST_DEPTH);
 
-enum Openness : ubyte {
-    closed,
-    open,
-}
-
 enum Form : ubyte {
     passage,
-    shaft,
+    rift,
+    ledged,
+    stair,
+    ramp,
+    gully,
+}
+
+enum Lid : ubyte {
+    open,
+    floored,
+}
+
+enum Joint : ubyte {
+    none,
+    level,
+    climb,
+    entrance,
+}
+
+enum Entrance : ubyte {
+    none,
+    stair,
+    pit,
+    gully,
+    adit,
 }
 
 enum Top : ubyte {
@@ -245,10 +325,16 @@ enum Top : ubyte {
     far,
 }
 
+enum Skin : ubyte {
+    broken,
+    kept,
+}
+
 enum Space : ubyte {
     rock,
     air,
     tread,
+    ramp,
 }
 
 enum Place : ubyte {
@@ -353,6 +439,7 @@ double pickIn(ulong hash, ulong salt, Spread spread) {
 
 struct Root {
     ulong spawn;
+    Entrance spawnKind = Entrance.pit;
     Hashes blocked;
     Hashes forced;
 }
@@ -363,20 +450,44 @@ enum Mouth : ubyte {
     sealed,
 }
 
+enum Openness : ubyte {
+    closed,
+    open,
+}
+
+struct Known {
+    ulong hash;
+    Openness openness;
+}
+
+struct Memo {
+    Known[MOST_KNOWN] items;
+    uint count;
+
+    void note(ulong hash, Openness openness) {
+        if (count < MOST_KNOWN) {
+            items[count] = Known(hash, openness);
+            count += 1;
+        }
+    }
+}
+
 struct Bed {
     const(Root)* root;
     const(Stack)* stack;
+    Memo* memo;
     double top = 0;
     double bottom = MOST_DEPTH;
     Mouth mouth;
 
-    static Bed ofSurface(const(Root)* root) {
-        return Bed(root, stackUnder(KindTag.init, Rising.root, Mouth.open), 0, MOST_DEPTH, Mouth.open);
+    static Bed ofSurface(const(Root)* root, Memo* memo) {
+        return Bed(root, stackUnder(KindTag.init, Rising.root, Mouth.open), memo, 0, MOST_DEPTH, Mouth.open);
     }
 
-    static Bed ofGround(const(Root)* root, ref const Risen risen) {
+    static Bed ofGround(const(Root)* root, ref const Risen risen, Memo* memo) {
         Bed bed;
         bed.root = root;
+        bed.memo = memo;
         if (risen.form == HorosphereForm.terrain) {
             bed.mouth = Mouth.open;
         } else if (risen.form == HorosphereForm.solid) {
@@ -404,33 +515,21 @@ struct Parent {
     Found found;
 }
 
-struct Known {
-    ulong hash;
-    Openness openness;
-}
-
-struct Memo {
-    Known[MOST_KNOWN] items;
-    uint count;
-
-    void note(ulong hash, Openness openness) {
-        if (count < MOST_KNOWN) {
-            items[count] = Known(hash, openness);
-            count += 1;
-        }
-    }
-}
-
 struct Tube {
     Vec axis;
     Vec upFar;
     Vec start;
     Vec turn;
+    Vec side;
     double radius = 0;
     double bulge = 0;
+    double sway = 0;
+    double lift = 0;
+    double rim = 0;
     double reach = 0;
     Form form;
     Top top;
+    Lid lid;
 }
 
 struct Formation {
@@ -458,9 +557,13 @@ struct Scene {
     double high = 0;
     double wide = 0;
     double beams = 0;
+    double roof = 0;
+    Skin skin;
     uint count;
     uint formationCount;
+    MaybeIndex!Tube landing;
     Place place;
+    Entrance entrance;
     const(Rules)* rule;
 
     void add(Formation formation) {
@@ -525,7 +628,7 @@ Place placeOf(ref const Vertex at) {
     }
 }
 
-const(Rules)* themeOf(ref const Vertex at, ref const Bed bed) {
+const(Rules)* themeOf(ref const Vertex at, ref Bed bed) {
     final switch (placeOf(at)) {
         case Place.mouth:
             return &materials.opening;
@@ -549,24 +652,16 @@ struct Ways {
 
 Ways waysUpOf(ref const Vertex at) {
     Ways walkable;
-    ulong walkableHash = ulong.max;
     Parent steep;
     double steepRise = -1;
     ulong steepHash = ulong.max;
-    bool shallow = depthOf(at) < FIRST_BAND;
     foreach (way; WAYS) {
         if (at.climbs[way] > LEAST_CLIMB) {
             double rise = riseOf(at, way);
             ulong hash = edgeHash(at.frame, way);
-            if (rise <= WALKABLE_RISE && !shallow) {
+            if (at.climbs[way] <= MOST_GRADE * at.frame.edgeCells()) {
                 walkable.items[walkable.count] = way;
                 walkable.count += 1;
-            } else if (rise <= WALKABLE_RISE) {
-                if (hash < walkableHash) {
-                    walkableHash = hash;
-                    walkable.items[0] = way;
-                    walkable.count = 1;
-                }
             } else {
                 double stepped = floor(rise / RISE_STEP);
                 if (stepped > steepRise || (stepped == steepRise && hash < steepHash)) {
@@ -588,10 +683,6 @@ bool isRolledMouth(ulong hash, ref const Root root) {
     return hash == root.spawn || root.forced.contains(hash) || unitOf(hash, ROOT_SALT) < tuning.rootOdds;
 }
 
-bool isHall(ref const Vertex at, ulong hash, ref const Bed bed) {
-    return bed.mouth == Mouth.open && depthOf(at) >= HALL_DEPTH && (unitOf(hash, HALL_SALT) < tuning.hallOdds || isOverVoid(at));
-}
-
 bool isOverVoid(ref const Vertex at) {
     Way down = downOf(at);
     double edge = at.frame.edgeCells();
@@ -602,24 +693,98 @@ bool isOverVoid(ref const Vertex at) {
     }
 }
 
-bool probeSunk(ref const Vertex at, ulong hash, ref const Bed bed) {
+bool probeSunk(ref const Vertex at, ulong hash, ref Bed bed) {
     const(Root)* root = bed.root;
     if (hash == root.spawn || root.forced.contains(hash)) {
         return true;
-    } else if (root.blocked.contains(hash) || !(unitOf(hash, ROOT_SALT) < tuning.rootOdds)) {
+    } else if (root.blocked.contains(hash) || !(unitOf(hash, ROOT_SALT) < tuning.rootOdds || unitOf(hash, ADIT_SALT) < tuning.aditOdds)) {
         return false;
     } else {
-        bool rising = at.frame.probeRising().exists;
-        if (rising) {
+        if (!isMouthGround(at, hash) || !isClearAround(at)) {
             return false;
         } else {
-            double relief = at.frame.probeRelief();
-            if (relief > MOUTH_LOW && relief < MOUTH_HIGH) {
-                Vertex bottom = neighborOf(at, downOf(at));
-                return keeps(bottom, bottom.frame.probeHash(SitePart.vertex), bed);
-            } else {
+            Vertex bottom = neighborOf(at, downOf(at));
+            return keeps(bottom, bottom.frame.probeHash(SitePart.vertex), bed);
+        }
+    }
+}
+
+bool isBuiltAt(Turtle vertex) {
+    return vertex.probeRising().exists || vertex.probePort() || vertex.probeSown();
+}
+
+bool isLevelWay(Way way, Way down) {
+    return way != down && way != opposite(down);
+}
+
+bool isClearAround(ref const Vertex at) {
+    if (isBuiltAt(at.frame)) {
+        return false;
+    } else {
+        Way down = downOf(at);
+        foreach (way; WAYS) {
+            if (isLevelWay(way, down) && isBuiltAt(carried(at.frame, way))) {
                 return false;
             }
+        }
+        return true;
+    }
+}
+
+bool isMouthGround(ref const Vertex at, ulong hash) {
+    double relief = at.frame.probeRelief();
+    if (relief > MOUTH_LOW && relief < MOUTH_HIGH) {
+        return unitOf(hash, ROOT_SALT) < tuning.rootOdds;
+    } else {
+        return relief >= ADIT_RELIEF && unitOf(hash, ADIT_SALT) < tuning.aditOdds && hasDaylightBeside(at);
+    }
+}
+
+bool isAlongGround(ref const Vertex at, Way way) {
+    return fabs(at.climbs[way]) < VERTICAL_SLACK;
+}
+
+bool isDaylightAt(double relief) {
+    return relief >= ADIT_DROP && relief <= ADIT_DOORSTEP;
+}
+
+Parent daylightOf(ref const Vertex at) {
+    Parent best;
+    ulong least = ulong.max;
+    foreach (way; WAYS) {
+        if (isAlongGround(at, way) && isDaylightAt(along(at.frame, way).forward(1).probeRelief())) {
+            ulong hash = edgeHash(at.frame, way);
+            if (hash <= least) {
+                least = hash;
+                best = Parent(way, Found.some);
+            }
+        }
+    }
+    return best;
+}
+
+bool hasDaylightBeside(ref const Vertex at) {
+    return daylightOf(at).found == Found.some;
+}
+
+Entrance entranceOf(ref const Vertex at, ref Bed bed) {
+    ulong hash = at.frame.probeHash(SitePart.vertex);
+    if (!probeSunk(at, hash, bed)) {
+        return Entrance.none;
+    } else if (hash == bed.root.spawn) {
+        return bed.root.spawnKind;
+    } else if (bed.root.forced.contains(hash)) {
+        return Entrance.pit;
+    } else if (at.frame.probeRelief() >= ADIT_RELIEF) {
+        return Entrance.adit;
+    } else {
+        double chosen = unitOf(hash, ENTRANCE_SALT);
+        if (chosen < tuning.pitShare) {
+            return Entrance.pit;
+        } else if (chosen < tuning.pitShare + tuning.gullyShare) {
+            return Entrance.gully;
+        } else {
+            return Entrance.stair;
         }
     }
 }
@@ -628,16 +793,20 @@ double mouthOf(ref const Vertex at) {
     return clamped(at.frame.probeRelief(), MOUTH_LOW, MOUTH_HIGH);
 }
 
-bool isRolledKept(ref const Vertex at, ulong hash, ref const Bed bed) {
+bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
-    return depth <= bed.bottom && depth >= bed.top && unitOf(hash, KEEP_SALT) < tuning.keepOdds[bandOf(depth)];
+    return depth <= bed.bottom && depth >= bed.top && unitOf(hash, KEEP_SALT) < tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
 }
 
-bool keepsInRock(ref const Vertex at, ulong hash, ref const Bed bed) {
+bool hasHeadroom(ref const Vertex at, ref Bed bed) {
+    return bed.mouth != Mouth.open || at.frame.probeRelief() - RELIEF_SLACK - at.height >= SURFACE_KEPT + LEAST_HEADROOM;
+}
+
+bool keepsInRock(ref const Vertex at, ulong hash, ref Bed bed) {
     return isRolledKept(at, hash, bed) && depthOf(at) <= at.frame.probeCrust() - ROCK_MARGIN;
 }
 
-bool isUnderKept(ref const Vertex at, ref const Bed bed) {
+bool isUnderKept(ref const Vertex at, ref Bed bed) {
     Ways ups = waysUpOf(at);
     uint index = 0;
     while (index < ups.count && !isAboveKept(at, ups.items[index], bed)) {
@@ -646,12 +815,12 @@ bool isUnderKept(ref const Vertex at, ref const Bed bed) {
     return index < ups.count;
 }
 
-bool isAboveKept(ref const Vertex at, Way way, ref const Bed bed) {
+bool isAboveKept(ref const Vertex at, Way way, ref Bed bed) {
     Vertex above = neighborOf(at, way);
     return keepsInRock(above, above.frame.probeHash(SitePart.vertex), bed);
 }
 
-bool keeps(ref const Vertex at, ulong hash, ref const Bed bed) {
+bool keeps(ref const Vertex at, ulong hash, ref Bed bed) {
     if (!isRolledKept(at, hash, bed)) {
         return false;
     } else {
@@ -667,11 +836,11 @@ bool keeps(ref const Vertex at, ulong hash, ref const Bed bed) {
     }
 }
 
-bool isAboveBed(ref const Vertex at, ref const Bed bed) {
+bool isAboveBed(ref const Vertex at, ref Bed bed) {
     return bed.mouth == Mouth.sealed && depthOf(at) < bed.top;
 }
 
-bool isWellMouth(Turtle vertex, ref const Bed bed) {
+bool isWellMouth(Turtle vertex, ref Bed bed) {
     bool port = vertex.probePort();
     if (!port) {
         return false;
@@ -683,7 +852,7 @@ bool isWellMouth(Turtle vertex, ref const Bed bed) {
     }
 }
 
-WellDepth wellDepthOf(Turtle mouth, ref const Bed bed) {
+WellDepth wellDepthOf(Turtle mouth, ref Bed bed) {
     int deepest = cast(int) floor(bed.bottom);
     double crust = mouth.probeCrust();
     if (crust <= deepest) {
@@ -697,7 +866,7 @@ bool isOnPlane(Turtle vertex) {
     return fabs(vertex.openPen().height()) < WELL_SLACK * vertex.edgeCells();
 }
 
-WellPass probeWell(ref const Vertex at, ref const Bed bed) {
+WellPass probeWell(ref const Vertex at, ref Bed bed) {
     double edge = at.frame.edgeCells();
     double depth = depthOf(at);
     int level = cast(int) floor(depth + 0.5);
@@ -728,7 +897,7 @@ WellPass probeWell(ref const Vertex at, ref const Bed bed) {
     }
 }
 
-bool isOpenedBy(WellPass pass, ref const Bed bed) {
+bool isOpenedBy(WellPass pass, ref Bed bed) {
     if (pass.found == Found.none) {
         return false;
     } else if (pass.depth == pass.well.edges) {
@@ -742,66 +911,174 @@ bool isAlongWell(ref const WellPass pass, Way way) {
     return pass.found == Found.some && (way == pass.up || (way == opposite(pass.up) && pass.depth < pass.well.edges));
 }
 
-bool isOpenWell(ref const Vertex at, ref const Bed bed) {
+bool isOpenWell(ref const Vertex at, ref Bed bed) {
     return bed.mouth == Mouth.open && isOpenedBy(probeWell(at, bed), bed);
 }
 
-bool holds(ref const Vertex at, ref const Bed bed) {
-    return keeps(at, at.frame.probeHash(SitePart.vertex), bed) || isOpenWell(at, bed);
-}
-
-Openness opennessOf(ref const Vertex at, ref const Bed bed, ref Memo memo) {
-    ulong hash = at.frame.probeHash(SitePart.vertex);
-    uint index = 0;
-    while (index < memo.count && memo.items[index].hash != hash) {
-        index += 1;
-    }
-    if (index < memo.count) {
-        return memo.items[index].openness;
-    } else {
-        Openness result = judgedOpenness(at, hash, bed, memo);
-        memo.note(hash, result);
-        return result;
-    }
-}
-
-Openness judgedOpenness(ref const Vertex at, ulong hash, ref const Bed bed, ref Memo memo) {
+bool isOpenVertex(ref const Vertex at, ref Bed bed) {
     if (isSurface(at)) {
-        if (bed.mouth == Mouth.open && probeSunk(at, hash, bed)) {
-            return Openness.open;
-        } else {
-            return Openness.closed;
-        }
+        return bed.mouth == Mouth.open && probeSunk(at, at.frame.probeHash(SitePart.vertex), bed);
     } else if (!(at.height < 0)) {
-        return Openness.closed;
-    } else if (isOpenedBy(probeWell(at, bed), bed)) {
-        return Openness.open;
-    } else if (!keeps(at, hash, bed)) {
-        return Openness.closed;
-    } else if (isHall(at, hash, bed)) {
-        return Openness.open;
+        return false;
     } else {
-        return opennessUnder(at, hash, bed, memo);
-    }
-}
-
-Openness opennessUnder(ref const Vertex at, ulong hash, ref const Bed bed, ref Memo memo) {
-    Ways ups = waysUpOf(at);
-    foreach (way; ups.items[0 .. ups.count]) {
-        Vertex above = neighborOf(at, way);
-        if (isAboveBed(above, bed)) {
-            if (unitOf(hash, HEAD_SALT) < tuning.headOdds) {
-                return Openness.open;
+        ulong hash = at.frame.probeHash(SitePart.vertex);
+        uint index = 0;
+        while (index < bed.memo.count && bed.memo.items[index].hash != hash) {
+            index += 1;
+        }
+        if (index < bed.memo.count) {
+            return bed.memo.items[index].openness == Openness.open;
+        } else {
+            Openness judged = Openness.closed;
+            if (isJoined(at, hash, bed)) {
+                judged = Openness.open;
             }
-        } else if (opennessOf(above, bed, memo) == Openness.open && !isOpenWell(above, bed)) {
-            return Openness.open;
+            bed.memo.note(hash, judged);
+            return judged == Openness.open;
         }
     }
-    return Openness.closed;
 }
 
-bool isCrossing(ref const Vertex at, ref const Vertex to, Way way, ref const Bed bed) {
-    return !isSurface(at) && unitOf(edgeHash(at.frame, way), CROSS_SALT) < tuning.crossOdds && !isSurface(to) && to.height < 0 && !isAboveBed(to, bed) && !isOpenWell(to, bed) && !isOpenWell(at, bed);
+bool isTopLayer(ref const Vertex at, ref Bed bed) {
+    return depthOf(at) < higherOf(FIRST_BAND, bed.top + 1);
+}
+
+bool isJoined(ref const Vertex at, ulong hash, ref Bed bed) {
+    if (isOpenedBy(probeWell(at, bed), bed)) {
+        return true;
+    } else if (isAboveBed(at, bed) || !keeps(at, hash, bed)) {
+        return false;
+    } else if (isTopLayer(at, bed)) {
+        return true;
+    } else {
+        return parentOf(at, bed).found == Found.some;
+    }
+}
+
+Parent parentOf(ref const Vertex at, ref Bed bed) {
+    Ways ups = waysUpOf(at);
+    if (ups.count > 0 && at.climbs[ups.items[0]] > MOST_GRADE * at.frame.edgeCells() && !(unitOf(at.frame.probeHash(SitePart.vertex), SHAFT_SALT) < tuning.shaftOdds)) {
+        ups.count = 0;
+    }
+    ulong[WAY_COUNT] hashes;
+    foreach (index; 0 .. ups.count) {
+        hashes[index] = edgeHash(at.frame, ups.items[index]);
+    }
+    foreach (first; 0 .. ups.count) {
+        uint least = first;
+        foreach (index; first + 1 .. ups.count) {
+            if (hashes[index] < hashes[least]) {
+                least = index;
+            }
+        }
+        Way way = ups.items[least];
+        ups.items[least] = ups.items[first];
+        hashes[least] = hashes[first];
+        Vertex above = neighborOf(at, way);
+        if (!isSurface(above) && (isWalkableGrade(at, above) || isShaftSteep(at, above, way)) && isReachable(above, way, bed)) {
+            return Parent(way, Found.some);
+        }
+    }
+    return levelParentOf(at, bed);
+}
+
+Parent levelParentOf(ref const Vertex at, ref Bed bed) {
+    ulong own = at.frame.probeHash(SitePart.vertex);
+    Parent best;
+    ulong least = own;
+    foreach (way; WAYS) {
+        if (fabs(at.climbs[way]) <= LEAST_CLIMB) {
+            Vertex beside = neighborOf(at, way);
+            ulong hash = beside.frame.probeHash(SitePart.vertex);
+            if (hash < least && !(beside.height < at.height) && !isSurface(beside) && isWalkableGrade(at, beside) && keeps(beside, hash, bed)) {
+                least = hash;
+                best = Parent(way, Found.some);
+            }
+        }
+    }
+    if (best.found == Found.none) {
+        return Parent.init;
+    } else {
+        Vertex beside = neighborOf(at, best.way);
+        if (isReachable(beside, best.way, bed)) {
+            return best;
+        } else {
+            return Parent.init;
+        }
+    }
+}
+
+bool isParentLink(ref const Vertex child, ref const Vertex above, Way way, ref Bed bed) {
+    if (isTopLayer(child, bed)) {
+        return false;
+    } else {
+        Parent parent = parentOf(child, bed);
+        return parent.found == Found.some && parent.way == way;
+    }
+}
+
+Joint passageJoint(ref const Vertex at, ref const Vertex to) {
+    if (isWalkableGrade(at, to)) {
+        return Joint.level;
+    } else {
+        return Joint.climb;
+    }
+}
+
+bool isShaftSteep(ref const Vertex at, ref const Vertex to, Way way) {
+    return fabs(riseOf(at, way)) > SHAFT_LEAST_RISE && fabs(riseOf(to, opposite(way))) > SHAFT_LEAST_RISE;
+}
+
+Joint jointOf(ref const Vertex at, ref const Vertex to, Way way, ref Bed bed) {
+    if (isSurface(at)) {
+        return entranceJoint(at, to, way, to, bed);
+    } else if (isSurface(to)) {
+        return entranceJoint(to, at, opposite(way), to, bed);
+    } else if (!isReachable(to, way, bed)) {
+        return Joint.none;
+    } else if (isParentLink(at, to, way, bed) || isParentLink(to, at, opposite(way), bed)) {
+        return passageJoint(at, to);
+    } else {
+        ulong hash = edgeHash(at.frame, way);
+        if (isWalkableGrade(at, to) && unitOf(hash, LINK_SALT) < tuning.linkOdds) {
+            return Joint.level;
+        } else if (isUpright(at, to, way) && unitOf(hash, CLIMB_SALT) < tuning.climbOdds) {
+            return Joint.climb;
+        } else {
+            return Joint.none;
+        }
+    }
+}
+
+bool isWalkableGrade(ref const Vertex at, ref const Vertex to) {
+    return fabs(to.height - at.height) <= MOST_GRADE * at.frame.edgeCells();
+}
+
+bool isUpright(ref const Vertex at, ref const Vertex to, Way way) {
+    return fabs(riseOf(at, way)) > STEEP_RISE && fabs(riseOf(to, opposite(way))) > STEEP_RISE;
+}
+
+double liftOf(ref const Vertex at, ref const Vertex to, Way way) {
+    double half = at.frame.edgeCells() / 2.0;
+    double bowed = (at.height + to.height) / 2 - aimed(at.pen, way).forward(half).height();
+    return bowed * mixed(at.up, to.up, 0.5).normalized.rejected(axisOf(way)).length;
+}
+
+bool isReachable(ref const Vertex to, Way way, ref Bed bed) {
+    if (!isOpenVertex(to, bed)) {
+        return false;
+    } else {
+        WellPass pass = probeWell(to, bed);
+        return !isAlongWell(pass, opposite(way));
+    }
+}
+
+Joint entranceJoint(ref const Vertex surface, ref const Vertex under, Way way, ref const Vertex other, ref Bed bed) {
+    if (!isSurface(under) && way == downOf(surface) && isOpenVertex(other, bed)) {
+        return Joint.entrance;
+    } else {
+        return Joint.none;
+    }
 }
 
 double radiusOf(ref const Vertex near, ref const Vertex far) {
@@ -812,34 +1089,161 @@ double radiusOf(ref const Vertex near, ref const Vertex far) {
     return tuning.tubeRadii[bandOf(depth)];
 }
 
-Tube tubeTo(ref const Vertex at, ref const Vertex to, Way way) {
-    Tube tube;
+bool isCavern(ref const Vertex at, ulong hash) {
+    return !isSurface(at) && depthOf(at) >= FIRST_BAND && unitOf(hash, CAVERN_SALT) < tuning.cavernOdds;
+}
+
+Vec crossed(Vec a, Vec b) {
+    return Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+bool isWalking(Form form) {
+    final switch (form) {
+        case Form.passage:
+        case Form.rift:
+        case Form.ledged:
+            return true;
+        case Form.stair:
+        case Form.ramp:
+        case Form.gully:
+            return false;
+    }
+}
+
+Form formOf(Entrance entrance) {
+    final switch (entrance) {
+        case Entrance.stair:
+            return Form.stair;
+        case Entrance.pit:
+        case Entrance.adit:
+            return Form.ramp;
+        case Entrance.gully:
+            return Form.gully;
+        case Entrance.none:
+            assert(false);
+    }
+}
+
+Vec handed(Vec aside, ref const Vertex at, Way way) {
+    Helix helix = helixOf(along(at.frame, way));
+    if (aside.dot(fromAlong(way, helix.start).plus(fromAlong(way, helix.turn).scaled(HAND_SKEW))) < 0) {
+        return aside.scaled(-1);
+    } else {
+        return aside;
+    }
+}
+
+void shapePassage(ref Tube tube, ref const Vertex at, ref const Vertex to, Way way) {
+    ulong mine = at.frame.probeHash(SitePart.vertex);
+    ulong theirs = to.frame.probeHash(SitePart.vertex);
     ulong hash = edgeHash(at.frame, way);
+    double hand = 1;
+    if (theirs < mine) {
+        hand = -1;
+    }
+    tube.lift = liftOf(at, to, way);
+    tube.form = Form.passage;
+    if (isCavern(at, mine) || isCavern(to, theirs)) {
+        tube.radius = CAVERN_RADIUS;
+    } else {
+        double chosen = unitOf(along(at.frame, way).probeHash(SitePart.line), STYLE_SALT);
+        if (chosen >= tuning.riftOdds && chosen < tuning.riftOdds + tuning.ledgeOdds + tuning.burrowOdds) {
+            tube.side = handed(crossed(tube.axis, mixed(at.up, to.up, 0.5)).normalized, at, way);
+        }
+        if (chosen < tuning.riftOdds) {
+            tube.form = Form.rift;
+            tube.radius = RIFT_HALF;
+        } else if (chosen < tuning.riftOdds + tuning.ledgeOdds) {
+            tube.form = Form.ledged;
+            tube.radius = LEDGE_RADIUS;
+        } else if (chosen < tuning.riftOdds + tuning.ledgeOdds + tuning.burrowOdds) {
+            tube.radius = BURROW_RADIUS;
+            tube.sway = hand * between(hash, SWAY_SALT, LEAST_SWAY, MOST_SWAY);
+        } else {
+            tube.radius = radiusOf(at, to);
+            tube.bulge = clamped(between(hash, BULGE_SALT, LEAST_BULGE, MOST_BULGE), LEAST_RADIUS - tube.radius, MOST_RADIUS - tube.radius);
+        }
+    }
+}
+
+void shapeVertical(ref Tube tube, ref const Vertex at, Way way, Form form) {
+    tube.form = form;
+    final switch (form) {
+        case Form.stair:
+            tube.radius = SHAFT_RADIUS;
+            break;
+        case Form.ramp:
+            tube.radius = PIT_RADIUS;
+            break;
+        case Form.gully:
+            tube.radius = GULLY_LONG;
+            break;
+        case Form.passage:
+        case Form.rift:
+        case Form.ledged:
+            assert(false);
+    }
+    Helix helix = helixOf(along(at.frame, way));
+    tube.start = fromAlong(way, helix.start);
+    tube.turn = fromAlong(way, helix.turn);
+}
+
+void shapeEntrance(ref Tube tube, ref const Vertex at, Way way, ref const Vertex surface, ref Bed bed) {
+    Entrance entrance = entranceOf(surface, bed);
+    tube.rim = mouthOf(surface);
+    shapeVertical(tube, at, way, formOf(entrance));
+    if (entrance == Entrance.adit) {
+        aimAtDaylight(tube, surface);
+    }
+}
+
+void aimAtDaylight(ref Tube tube, ref const Vertex surface) {
+    Vec out_ = axisOf(daylightOf(surface).way);
+    Vec aside = handed(crossed(axisOf(downOf(surface)), out_), surface, downOf(surface));
+    double lead = ADIT_LEAD * 2 * PI / TURN_TREADS;
+    tube.start = out_.scaled(cos(lead)).minus(aside.scaled(sin(lead)));
+    tube.turn = out_.scaled(sin(lead)).plus(aside.scaled(cos(lead)));
+}
+
+double reachOf(ref const Tube tube) {
+    if (tube.form == Form.rift) {
+        return RIFT_TALL + tube.radius + fabs(tube.lift) + SKIN;
+    } else {
+        return TUBE_HEIGHT * (tube.radius + fabs(tube.bulge)) + fabs(tube.sway) + fabs(tube.lift) + SKIN;
+    }
+}
+
+Tube tubeTo(ref const Vertex at, ref const Vertex to, Way way, Joint joint, ref Bed bed) {
+    Tube tube;
     tube.axis = axisOf(way);
     tube.upFar = to.up;
-    tube.radius = radiusOf(at, to);
-    tube.bulge = between(hash, BULGE_SALT, LEAST_BULGE, MOST_BULGE);
-    if (tube.radius + tube.bulge > MOST_RADIUS) {
-        tube.bulge = MOST_RADIUS - tube.radius;
-    } else if (tube.radius + tube.bulge < LEAST_RADIUS) {
-        tube.bulge = LEAST_RADIUS - tube.radius;
-    }
-    double nearRise = fabs(riseOf(at, way));
-    double farRise = fabs(riseOf(to, opposite(way)));
-    tube.form = Form.passage;
-    if (nearRise > STEEP_RISE || farRise > STEEP_RISE) {
-        tube.form = Form.shaft;
-        tube.radius = SHAFT_RADIUS;
-        tube.bulge = 0;
-        Helix helix = helixOf(along(at.frame, way));
-        tube.start = fromAlong(way, helix.start);
-        tube.turn = fromAlong(way, helix.turn);
+    final switch (joint) {
+        case Joint.level:
+            shapePassage(tube, at, to, way);
+            break;
+        case Joint.climb:
+            Form form = Form.ramp;
+            if (unitOf(edgeHash(at.frame, way), STAIR_SALT) < tuning.stairOdds) {
+                form = Form.stair;
+            }
+            shapeVertical(tube, at, way, form);
+            tube.lid = Lid.floored;
+            break;
+        case Joint.entrance:
+            if (isSurface(at)) {
+                shapeEntrance(tube, at, way, at, bed);
+            } else {
+                shapeEntrance(tube, at, way, to, bed);
+            }
+            break;
+        case Joint.none:
+            assert(false);
     }
     tube.top = Top.far;
     if (at.height > to.height) {
         tube.top = Top.near;
     }
-    tube.reach = TUBE_HEIGHT * (tube.radius + fabs(tube.bulge)) + SKIN;
+    tube.reach = reachOf(tube);
     return tube;
 }
 
@@ -872,20 +1276,6 @@ Helix helixOf(Turtle shaft) {
     return Helix(PENTAGON_DIRECTIONS[least], PENTAGON_DIRECTIONS[turn]);
 }
 
-bool isLinked(ref const Vertex at, ref const Vertex to, Way way, ref const Bed bed, ref Memo memo) {
-    return isTreeLinked(at, to, way, bed, memo) || (isCrossing(at, to, way, bed) && opennessOf(to, bed, memo) == Openness.open);
-}
-
-bool isTreeLinked(ref const Vertex at, ref const Vertex to, Way way, ref const Bed bed, ref Memo memo) {
-    if (to.height > at.height) {
-        return !isSurface(at) && waysUpOf(at).has(way) && !isAboveBed(to, bed) && opennessOf(to, bed, memo) == Openness.open;
-    } else if (isSurface(to) || !(to.height < at.height)) {
-        return false;
-    } else {
-        return waysUpOf(to).has(opposite(way)) && holds(to, bed) && (!isOpenWell(at, bed) || opennessOf(to, bed, memo) == Openness.open);
-    }
-}
-
 double bowlOf(ref const Vertex at) {
     Pen pen = at.pen.pen;
     double sinh = pen.ground[0] * pen.frame[12] + pen.ground[1] * pen.frame[13] + pen.ground[2] * pen.frame[14] - pen.ground[3] * pen.frame[15];
@@ -893,45 +1283,54 @@ double bowlOf(ref const Vertex at) {
     return fabs(tanh(depth)) / 2 * depth / at.height;
 }
 
-Scene sceneAt(ref const Vertex at, ref const Bed bed, ref Memo memo) {
+Scene sceneAt(ref const Vertex at, ref Bed bed) {
     Scene scene;
     scene.at = at;
     scene.edge = at.frame.edgeCells();
     if (isSurface(at)) {
         scene.mouth = mouthOf(at);
+        scene.entrance = entranceOf(at, bed);
     } else {
         scene.bowl = bowlOf(at);
     }
     scene.triad = triadAt(at.frame);
     scene.seed = at.frame.probeHash(SitePart.vertex);
+    if (!isSurface(at) && bed.mouth == Mouth.open && !isCavern(at, scene.seed)) {
+        roofOver(scene, at);
+    }
     scene.place = placeOf(at);
     scene.rule = themeOf(at, bed);
     if (!isSurface(at)) {
         scene.well = probeWell(at, bed);
     }
     double widest = 0;
-    uint shafts = 0;
     foreach (way; WAYS) {
-        Vertex to = neighborOf(at, way);
-        if (!isAlongWell(scene.well, way) && isLinked(at, to, way, bed, memo)) {
-            Tube tube = tubeTo(at, to, way);
-            if (tube.form == Form.shaft) {
-                shafts += 1;
-            } else if (tube.radius + tube.bulge > widest) {
-                widest = tube.radius + tube.bulge;
+        if (!isAlongWell(scene.well, way)) {
+            Vertex to = neighborOf(at, way);
+            Joint joint = jointOf(at, to, way, bed);
+            if (joint != Joint.none) {
+                Tube tube = tubeTo(at, to, way, joint, bed);
+                if (isWalking(tube.form) && tube.radius + tube.bulge > widest) {
+                    widest = tube.radius + tube.bulge;
+                } else if (joint == Joint.entrance && !isSurface(at)) {
+                    scene.landing = MaybeIndex!Tube.of(scene.count);
+                }
+                scene.tubes[scene.count] = tube;
+                scene.count += 1;
             }
-            scene.tubes[scene.count] = tube;
-            scene.count += 1;
         }
     }
     if (scene.place == Place.chamber) {
         uint band = bandOf(depthOf(at));
         double dome = widest + JUNCTION_MARGIN;
-        if (scene.count >= 3 || unitOf(scene.seed, DOME_SALT) < tuning.chamberOdds || isOpenedBy(scene.well, bed)) {
+        if ((scene.count >= 3 && widest > TIGHT_JUNCTION) || unitOf(scene.seed, DOME_SALT) < tuning.chamberOdds || isOpenedBy(scene.well, bed)) {
             dome = tuning.domeSizes[band] + between(scene.seed, DOME_SALT + 1, -DOME_SPREAD, DOME_SPREAD);
         }
         if (scene.rule.dome > 0) {
             dome = scene.rule.dome;
+        }
+        if (scene.landing.exists || isCavern(at, scene.seed)) {
+            dome = MOST_DOME;
         }
         if (dome < widest + JUNCTION_MARGIN) {
             dome = widest + JUNCTION_MARGIN;
@@ -948,13 +1347,33 @@ Scene sceneAt(ref const Vertex at, ref const Bed bed, ref Memo memo) {
         scene.low = -SKIN;
         scene.high = MOST_DOME + SKIN;
         scene.wide = (dome + SKIN) * (dome + SKIN);
-        addFormations(scene);
+        if (!scene.landing.exists) {
+            addFormations(scene);
+        }
     } else {
         scene.low = MOUTH_LOW - STONE_FOOT - SKIN;
         scene.high = STONE_TOP + SKIN;
         scene.wide = (STONE_RING + STONE_REACH + SKIN) * (STONE_RING + STONE_REACH + SKIN);
     }
     return scene;
+}
+
+void roofOver(ref Scene scene, ref const Vertex at) {
+    double lowest = at.frame.probeRelief();
+    Way down = downOf(at);
+    foreach (way; WAYS) {
+        if (isLevelWay(way, down)) {
+            Turtle beside = carried(at.frame, way);
+            lowest = lowerOf(lowest, beside.probeRelief());
+            foreach (onward; WAYS) {
+                if (isLevelWay(onward, down) && onward != opposite(way)) {
+                    lowest = lowerOf(lowest, carried(beside, onward).probeRelief());
+                }
+            }
+        }
+    }
+    scene.skin = Skin.kept;
+    scene.roof = lowest - RELIEF_SLACK - at.height - SURFACE_KEPT;
 }
 
 Vec horizontalOf(ref const Scene scene, ulong salt) {
@@ -974,7 +1393,7 @@ double rayDistance(Vec point, Vec axis) {
 bool isClear(ref const Scene scene, Vec floorPoint) {
     foreach (index; 0 .. scene.count) {
         Tube tube = scene.tubes[index];
-        if (rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + CLEARANCE) {
+        if (rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + fabs(tube.sway) + fabs(tube.lift) + CLEARANCE) {
             return false;
         }
     }
@@ -1027,7 +1446,7 @@ void stand(ref Scene scene, ulong salt, Material material, double longest, doubl
     Vec side = horizontalOf(scene, salt);
     double across = scene.dome * pickIn(scene.seed, salt + 3, STAND_REACH);
     Vec foot = side.scaled(across);
-    if (isClear(scene, foot)) {
+    if (across >= width + LEAST_STAND_ASIDE && isClear(scene, foot)) {
         double length = pickIn(scene.seed, salt + 4, STAND_LENGTH) * longest;
         if (length > ceilingAt(scene, across) - 1) {
             length = ceilingAt(scene, across) - 1;
@@ -1134,75 +1553,165 @@ void addFormations(ref Scene scene) {
     }
 }
 
+Vec liftedAt(ref const Tube tube, Vec up, double share) {
+    return mixed(up, tube.upFar, share).normalized.rejected(tube.axis).normalized;
+}
+
 double floorHeight(ref const Tube tube, Vec point, Vec up, double edge) {
     double along = point.dot(tube.axis);
     Vec across = point.minus(tube.axis.scaled(along));
-    Vec upHere = mixed(up, tube.upFar, along / edge).normalized;
-    return across.dot(upHere.rejected(tube.axis).normalized);
+    return across.dot(liftedAt(tube, up, along / edge));
+}
+
+Vec strayAt(ref const Tube tube, Vec up, double along, double edge) {
+    double share = clamped(along / edge, 0.0, 1.0);
+    return tube.side.scaled(tube.sway * sin(2 * PI * share)).plus(liftedAt(tube, up, share).scaled(4 * tube.lift * share * (1 - share)));
+}
+
+Vec straightened(ref const Tube tube, Vec point, Vec up, double edge) {
+    return point.minus(strayAt(tube, up, point.dot(tube.axis), edge));
 }
 
 bool isUnderRamp(ref const Scene scene, Vec point) {
     foreach (index; 0 .. scene.count) {
         Tube tube = scene.tubes[index];
-        if (tube.form == Form.passage && tube.top == Top.far) {
+        if (isWalking(tube.form) && tube.top == Top.far) {
             double along = point.dot(tube.axis);
             double reach = tube.radius + tube.bulge + 1;
-            if (along > 0 && point.minus(tube.axis.scaled(along)).squared < reach * reach && floorHeight(tube, point, scene.at.up, scene.edge) < 0) {
-                return true;
+            if (along > 0) {
+                Vec straight = straightened(tube, point, scene.at.up, scene.edge);
+                if (straight.minus(tube.axis.scaled(along)).squared < reach * reach && floorHeight(tube, straight, scene.at.up, scene.edge) < 0) {
+                    return true;
+                }
             }
         }
     }
     return false;
 }
 
-Space tubeSpace(ref const Tube tube, Vec point, Vec up, double edge) {
+bool isInCorridor(ref const Tube tube, Vec point, Vec up, double edge) {
+    Vec straight = straightened(tube, point, up, edge);
+    double along = straight.dot(tube.axis);
+    double height = floorHeight(tube, straight, up, edge);
+    return straight.minus(tube.axis.scaled(along)).squared - height * height < CORRIDOR_HALF * CORRIDOR_HALF;
+}
+
+Space passageSpace(ref const Tube tube, Vec point, Vec up, double edge) {
     double along = point.dot(tube.axis);
-    if (along < 0) {
+    if (!(point.squared - along * along < tube.reach * tube.reach)) {
         return Space.rock;
+    }
+    Vec straight = straightened(tube, point, up, edge);
+    along = straight.dot(tube.axis);
+    Vec across = straight.minus(tube.axis.scaled(along));
+    double height = -1;
+    if (across.squared < tube.reach * tube.reach) {
+        height = floorHeight(tube, straight, up, edge);
+    }
+    if (height < 0) {
+        return Space.rock;
+    } else if (tube.form == Form.rift) {
+        return riftSpace(tube, across.squared - height * height, height);
     } else {
-        Vec across = point.minus(tube.axis.scaled(along));
-        final switch (tube.form) {
-            case Form.passage:
-                double share = along / edge;
-                double height = -1;
-                if (across.squared < tube.reach * tube.reach) {
-                    height = floorHeight(tube, point, up, edge);
-                }
-                if (height < 0) {
-                    return Space.rock;
-                } else {
-                    double radius = tube.radius + tube.bulge * sin(PI * share);
-                    double side = across.squared - height * height;
-                    double tall = radius * TUBE_HEIGHT;
-                    if (side / (radius * radius) + height * height / (tall * tall) < 1) {
-                        return Space.air;
-                    } else {
-                        return Space.rock;
-                    }
-                }
-            case Form.shaft:
-                double reach = across.squared;
-                if (reach >= SHAFT_RADIUS * SHAFT_RADIUS) {
-                    return Space.rock;
-                } else if (reach < WELL_RADIUS * WELL_RADIUS) {
-                    return Space.air;
-                } else {
-                    double down = along;
-                    if (tube.top == Top.far) {
-                        down = edge - along;
-                    }
-                    return treadSpace(tube, across, down);
-                }
+        double share = along / edge;
+        double radius = tube.radius + tube.bulge * sin(PI * share);
+        double side = across.squared - height * height;
+        double tall = radius * TUBE_HEIGHT;
+        if (!(side / (radius * radius) + height * height / (tall * tall) < 1)) {
+            return Space.rock;
+        } else if (tube.form == Form.ledged && isOnLedge(across.dot(tube.side), height, share)) {
+            return Space.rock;
+        } else {
+            return Space.air;
         }
     }
 }
 
-Space treadSpace(ref const Tube tube, Vec across, double down) {
+Space riftSpace(ref const Tube tube, double side, double height) {
+    double share = height / RIFT_TALL;
+    if (!(share < 1)) {
+        return Space.rock;
+    } else {
+        double width = tube.radius * (1 - share * share * share * share);
+        if (side < width * width) {
+            return Space.air;
+        } else {
+            return Space.rock;
+        }
+    }
+}
+
+bool isOnLedge(double lateral, double height, double share) {
+    double ledge = LEDGE_RISE * sin(PI * share);
+    return lateral > LEDGE_INSET && height < ledge && height >= ledge - LEDGE_THICKNESS;
+}
+
+Vec acrossOf(ref const Tube tube, Vec point) {
+    return point.minus(tube.axis.scaled(point.dot(tube.axis)));
+}
+
+bool isOnLid(ref const Tube tube, Vec across, double down) {
+    return tube.lid == Lid.floored && down < LID_THICKNESS && across.squared < tube.radius * tube.radius && (across.squared < PIT_CORE * PIT_CORE || turnOf(tube, across) >= LID_FROM);
+}
+
+Space shaftSpace(ref const Tube tube, Vec across, double down) {
+    double reach = across.squared;
+    if (isOnLid(tube, across, down)) {
+        return Space.ramp;
+    }
+    final switch (tube.form) {
+        case Form.stair:
+            if (reach >= SHAFT_RADIUS * SHAFT_RADIUS) {
+                return Space.rock;
+            } else if (reach < WELL_RADIUS * WELL_RADIUS) {
+                return Space.air;
+            } else {
+                return treadSpace(tube, across, down);
+            }
+        case Form.ramp:
+            if (reach >= PIT_RADIUS * PIT_RADIUS) {
+                return Space.rock;
+            } else if (reach < PIT_CORE * PIT_CORE) {
+                return Space.air;
+            } else {
+                return rampSpace(tube, across, down);
+            }
+        case Form.gully:
+            return gullySpace(tube, across, down);
+        case Form.passage:
+        case Form.rift:
+        case Form.ledged:
+            assert(false);
+    }
+}
+
+Space tubeSpace(ref const Tube tube, Vec point, Vec up, double edge) {
+    double along = point.dot(tube.axis);
+    if (along < 0) {
+        return Space.rock;
+    } else if (isWalking(tube.form)) {
+        return passageSpace(tube, point, up, edge);
+    } else if (along > edge) {
+        return Space.rock;
+    } else {
+        double down = along;
+        if (tube.top == Top.far) {
+            down = edge - along;
+        }
+        return shaftSpace(tube, acrossOf(tube, point), down);
+    }
+}
+
+double turnOf(ref const Tube tube, Vec across) {
     double angle = atan2(across.dot(tube.turn), across.dot(tube.start));
     if (angle < 0) {
         angle += 2 * PI;
     }
-    double wedge = floor(angle / (2 * PI) * TURN_TREADS);
+    return angle / (2 * PI) * TURN_TREADS;
+}
+
+Space treadSpace(ref const Tube tube, Vec across, double down) {
+    double wedge = floor(turnOf(tube, across));
     if (down >= wedge && down < wedge + TREAD_THICKNESS) {
         return Space.tread;
     } else {
@@ -1210,26 +1719,130 @@ Space treadSpace(ref const Tube tube, Vec across, double down) {
     }
 }
 
-uint shaftOf(ref const Scene scene) {
+Space rampSpace(ref const Tube tube, Vec across, double down) {
+    double under = down - floor(turnOf(tube, across));
+    if (under - TURN_TREADS * floor(under / TURN_TREADS) < RAMP_THICKNESS) {
+        return Space.ramp;
+    } else {
+        return Space.air;
+    }
+}
+
+double gullySlope(double rim, double x, double y) {
+    double half = TURN_TREADS / 2;
+    if (y >= 0) {
+        return (half + rim) * clamped((x + GULLY_LONG) / GULLY_RUN, 0.0, 1.0) - rim;
+    } else {
+        return half + half * clamped((GULLY_TURN - x) / GULLY_BACK_RUN, 0.0, 1.0);
+    }
+}
+
+double gullyFloor(double rim, double x, double y) {
+    return ceil(gullySlope(rim, x, y) - 0.5);
+}
+
+bool isOverGully(double x, double y) {
+    return fabs(x) < GULLY_LONG && fabs(y) < GULLY_WIDE;
+}
+
+Space gullySpace(ref const Tube tube, Vec across, double down) {
+    double x = across.dot(tube.start);
+    double y = across.dot(tube.turn);
+    if (!isOverGully(x, y)) {
+        return Space.rock;
+    } else {
+        double floorDown = gullyFloor(tube.rim, x, y);
+        if (down < floorDown) {
+            return Space.air;
+        } else if (down < floorDown + RAMP_THICKNESS) {
+            return Space.ramp;
+        } else {
+            return Space.rock;
+        }
+    }
+}
+
+uint entranceTubeOf(ref const Scene scene) {
     uint index = 0;
-    while (index < scene.count && scene.tubes[index].form != Form.shaft) {
+    while (index < scene.count && isWalking(scene.tubes[index].form)) {
         index += 1;
     }
     return index;
 }
 
-Space mouthSpace(ref const Scene scene, Vec point, double height, double across) {
-    uint shaft = shaftOf(scene);
-    if (shaft == scene.count || across < WELL_RADIUS * WELL_RADIUS || height > scene.mouth) {
-        return Space.air;
+Space openAbove(ref const Scene scene, Vec point, double height, double across) {
+    uint found = entranceTubeOf(scene);
+    if (found == scene.count) {
+        return Space.rock;
     } else {
-        Tube tube = scene.tubes[shaft];
-        return treadSpace(tube, point.minus(tube.axis.scaled(point.dot(tube.axis))), TURN_TREADS - height);
+        Tube tube = scene.tubes[found];
+        Vec side = acrossOf(tube, point);
+        final switch (scene.entrance) {
+            case Entrance.stair:
+                if (!(across < SHAFT_RADIUS * SHAFT_RADIUS)) {
+                    return Space.rock;
+                } else if (across < WELL_RADIUS * WELL_RADIUS || height > scene.mouth) {
+                    return Space.air;
+                } else {
+                    return treadSpace(tube, side, TURN_TREADS - height);
+                }
+            case Entrance.pit:
+                if (!(across < PIT_RADIUS * PIT_RADIUS)) {
+                    return Space.rock;
+                } else if (across < PIT_CORE * PIT_CORE || height > scene.mouth) {
+                    return Space.air;
+                } else {
+                    return rampSpace(tube, side, TURN_TREADS - height);
+                }
+            case Entrance.gully:
+                return gullySpace(tube, side, -height);
+            case Entrance.adit:
+                return Space.rock;
+            case Entrance.none:
+                return Space.rock;
+        }
+    }
+}
+
+Space mouthSpace(ref const Scene scene, Vec point, double height, double across) {
+    if (!(height > 0)) {
+        return Space.rock;
+    } else if (scene.entrance == Entrance.adit) {
+        if (across / (ADIT_HALL * ADIT_HALL) + height * height / (ADIT_TALL * ADIT_TALL) < 1) {
+            return Space.air;
+        } else {
+            return Space.rock;
+        }
+    } else if (height < scene.mouth + MOUTH_ROOM) {
+        return openAbove(scene, point, height, across);
+    } else {
+        return Space.rock;
     }
 }
 
 bool isOverMouth(ref const Scene scene, double height) {
     return scene.place == Place.mouth && height > scene.mouth;
+}
+
+bool isOnFootPad(ref const Scene scene, Vec point, double height) {
+    if (!scene.landing.exists || !(height < 0)) {
+        return false;
+    } else {
+        Tube tube = scene.tubes[scene.landing.value];
+        Vec side = acrossOf(tube, point);
+        if (!(side.squared < PIT_RADIUS * PIT_RADIUS)) {
+            return false;
+        } else if (tube.form == Form.gully) {
+            return side.dot(tube.start) < PAD_GULLY;
+        } else {
+            double turned = turnOf(tube, side);
+            return turned >= PAD_FROM || turned < PAD_UNTIL;
+        }
+    }
+}
+
+bool isBuilt(Space space) {
+    return space == Space.tread || space == Space.ramp;
 }
 
 Space spaceAt(ref const Scene scene, Vec point) {
@@ -1238,24 +1851,26 @@ Space spaceAt(ref const Scene scene, Vec point) {
     double height = raw - scene.bowl * across;
     Space found = Space.rock;
     if (scene.place == Place.mouth) {
-        if (height > 0 && height < scene.mouth + MOUTH_ROOM && across < SHAFT_RADIUS * SHAFT_RADIUS) {
-            found = mouthSpace(scene, point, height, across);
-        }
+        found = mouthSpace(scene, point, height, across);
     } else if (height >= 0 && across / (scene.dome * scene.dome) + height * height / (scene.domeHeight * scene.domeHeight) < 1) {
         found = Space.air;
     }
-    if (found == Space.tread) {
-        return Space.tread;
+    if (isBuilt(found)) {
+        return found;
     }
     Found ramped = Found.none;
+    bool padded = isOnFootPad(scene, point, height);
     foreach (index; 0 .. scene.count) {
         Tube tube = scene.tubes[index];
         Space inside = tubeSpace(tube, point, scene.at.up, scene.edge);
-        if (inside == Space.tread && !isOverMouth(scene, height)) {
-            return Space.tread;
+        if (padded && isWalking(tube.form)) {
+            inside = Space.rock;
+        }
+        if (isBuilt(inside) && !isOverMouth(scene, height)) {
+            return inside;
         } else if (inside != Space.rock) {
             found = Space.air;
-            if (tube.form == Form.passage && tube.top == Top.far) {
+            if (!isWalking(tube.form) || tube.top == Top.far || isInCorridor(tube, point, scene.at.up, scene.edge)) {
                 ramped = Found.some;
             }
         }
@@ -1357,19 +1972,44 @@ bool isBeyond(ref const Scene scene, Vec point) {
     }
 }
 
+bool isUnderSurface(ref const Scene scene, Vec point) {
+    final switch (scene.skin) {
+        case Skin.broken:
+            return true;
+        case Skin.kept:
+            return point.dot(scene.at.up) < scene.roof || isInEntrance(scene, point);
+    }
+}
+
+bool isInEntrance(ref const Scene scene, Vec point) {
+    uint index = 0;
+    while (index < scene.count && !isInShaftUp(scene, scene.tubes[index], point)) {
+        index += 1;
+    }
+    return index < scene.count;
+}
+
+bool isInShaftUp(ref const Scene scene, ref const Tube tube, Vec point) {
+    return !isWalking(tube.form) && tube.lid == Lid.open && tube.top == Top.far && tubeSpace(tube, point, scene.at.up, scene.edge) != Space.rock;
+}
+
 Choice choiceAt(ref const Scene scene, Vec point) {
-    if (isBeyond(scene, point) || isInWell(scene, point)) {
+    if (isBeyond(scene, point) || isInWell(scene, point) || !isUnderSurface(scene, point)) {
         return Choice.keep();
     } else {
         return chosenAt(scene, point);
     }
 }
 
+bool hasStones(Entrance entrance) {
+    return entrance == Entrance.stair || entrance == Entrance.pit;
+}
+
 Choice stoneAt(ref const Scene scene, Vec point) {
     double raw = point.dot(scene.at.up);
     double inner = STONE_RING - STONE_REACH;
-    uint shaft = shaftOf(scene);
-    if (shaft == scene.count || point.squared - raw * raw < inner * inner) {
+    uint shaft = entranceTubeOf(scene);
+    if (shaft == scene.count || !hasStones(scene.entrance) || point.squared - raw * raw < inner * inner) {
         return Choice.keep();
     } else {
         Vec gate = scene.tubes[shaft].start;
@@ -1396,6 +2036,10 @@ Choice stoneAt(ref const Scene scene, Vec point) {
     }
 }
 
+bool isCaveAirAt(ref const Scene scene, Vec point) {
+    return isUnderSurface(scene, point) && spaceAt(scene, point) == Space.air;
+}
+
 Choice chosenAt(ref const Scene scene, Vec point) {
     final switch (scene.place) {
         case Place.chamber:
@@ -1415,6 +2059,8 @@ Choice carvedAt(ref const Scene scene, Vec point) {
     final switch (here) {
         case Space.tread:
             return Choice.of(materials.stair);
+        case Space.ramp:
+            return Choice.of(materials.rubble);
         case Space.air:
             foreach (index; 0 .. scene.formationCount) {
                 if (isInside(scene.formations[index], point)) {
@@ -1428,9 +2074,9 @@ Choice carvedAt(ref const Scene scene, Vec point) {
                     return Choice.dress(scene.formations[index].material);
                 }
             }
-            if (spaceAt(scene, point.plus(scene.at.up)) == Space.air) {
+            if (isCaveAirAt(scene, point.plus(scene.at.up))) {
                 return floorChoice(scene, point);
-            } else if (spaceAt(scene, point.minus(scene.at.up)) == Space.air) {
+            } else if (isCaveAirAt(scene, point.minus(scene.at.up))) {
                 return ceilingChoice(scene, point);
             } else {
                 return Choice.keep();
@@ -1438,7 +2084,7 @@ Choice carvedAt(ref const Scene scene, Vec point) {
     }
 }
 
-void paintEnd(Turtle frame, Way own, ref const Bed bed, ref Memo memo) {
+void paintEnd(Turtle frame, Way own, ref Bed bed) {
     Drawing pen = frame.openPen();
     double height = pen.height();
     double edge = frame.edgeCells();
@@ -1446,8 +2092,8 @@ void paintEnd(Turtle frame, Way own, ref const Bed bed, ref Memo memo) {
         Triad triad = triadAt(frame);
         if (isOwnedBy(triad, own)) {
             Vertex at = vertexAt(frame, pen);
-            if (opennessOf(at, bed, memo) == Openness.open) {
-                Scene scene = sceneAt(at, bed, memo);
+            if (isOpenVertex(at, bed)) {
+                Scene scene = sceneAt(at, bed);
                 Choice choose(Vec point) {
                     return choiceAt(scene, point);
                 }
@@ -1458,12 +2104,12 @@ void paintEnd(Turtle frame, Way own, ref const Bed bed, ref Memo memo) {
 }
 
 void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
-    Bed bed = Bed.ofGround(cast(const(Root)*) data, *risen);
+    Memo memo;
+    Bed bed = Bed.ofGround(cast(const(Root)*) data, *risen, &memo);
     if (bed.mouth != Mouth.none) {
         Turtle start = Turtle(api, site);
-        Memo memo;
-        paintEnd(start, Way.zPlus, bed, memo);
-        paintEnd(start.forward(1), Way.zMinus, bed, memo);
+        paintEnd(start, Way.zPlus, bed);
+        paintEnd(start.forward(1), Way.zMinus, bed);
     }
     if (bed.mouth != Mouth.none) {
         Turtle start = Turtle(api, site);
@@ -1471,14 +2117,59 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
         Well kind = wellUnder(risen.tag);
         Found sunk = well(start, lie, kind, bed);
         if (bed.mouth == Mouth.open) {
-            Memo memo;
             if (sunk == Found.none) {
-                drain(start, lie, bed, memo, materials.drain);
+                drain(start, lie, bed, materials.drain);
             }
             gallery(start, lie);
-            mouth(start, lie, bed, memo);
+            mouth(start, lie, bed);
+            adits(start, lie, bed);
             wellMouth(start, lie, kind, bed);
         }
+    }
+}
+
+void adits(Turtle start, Lie lie, ref Bed bed) {
+    double edge = start.edgeCells();
+    if (fabs(lie.near) < WELL_SLACK * edge && fabs(lie.far) < WELL_SLACK * edge) {
+        Turtle back = start.forward(1).pitchUp().pitchUp();
+        if (isAditToward(start, back, bed)) {
+            adit(start);
+        }
+        if (isAditToward(back, start, bed)) {
+            adit(back);
+        }
+    }
+}
+
+bool isAditToward(Turtle from, Turtle outward, ref Bed bed) {
+    ulong hash = from.probeHash(SitePart.vertex);
+    if (!((hash == bed.root.spawn || unitOf(hash, ADIT_SALT) < tuning.aditOdds) && isDaylightAt(outward.probeRelief()))) {
+        return false;
+    } else {
+        Vertex at = vertexAt(from, from.openPen());
+        if (entranceOf(at, bed) != Entrance.adit) {
+            return false;
+        } else {
+            return along(at.frame, daylightOf(at).way).forward(1).probeHash(SitePart.vertex) == outward.probeHash(SitePart.vertex);
+        }
+    }
+}
+
+Span signedSpan(Span span, double sign) {
+    if (sign > 0) {
+        return span;
+    } else {
+        return Span(-span.high - 1, -span.low - 1);
+    }
+}
+
+void adit(Turtle from) {
+    Vec up = upOf(from.openPen());
+    Span length = Span(0, from.edgeCells() - 1);
+    if (fabs(up.x) > fabs(up.y)) {
+        from.paint(Material.none, boxOf(signedSpan(ADIT_HIGH, up.x), ADIT_WIDE, length));
+    } else {
+        from.paint(Material.none, boxOf(ADIT_WIDE, signedSpan(ADIT_HIGH, up.y), length));
     }
 }
 
@@ -1486,7 +2177,7 @@ bool isGalleryEnd(Turtle vertex, double height) {
     double edge = vertex.edgeCells();
     double depth = -height / edge;
     double crust = vertex.probeCrust();
-    return crust < double.infinity && depth >= HALL_DEPTH && depth <= crust - ROCK_MARGIN;
+    return crust < double.infinity && depth >= GALLERY_DEPTH && depth <= crust - ROCK_MARGIN;
 }
 
 void gallery(Turtle start, Lie lie) {
@@ -1496,20 +2187,20 @@ void gallery(Turtle start, Lie lie) {
     }
 }
 
-void mouth(Turtle start, Lie lie, ref const Bed bed, ref Memo memo) {
+void mouth(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
     Turtle end = start.forward(1);
-    if (unitOf(start.probeHash(SitePart.edge), MOUTH_SALT) < tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed, memo) || isMouthFrom(end, start, lie.near, bed, memo))) {
+    if (unitOf(start.probeHash(SitePart.edge), MOUTH_SALT) < tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
         tunnel(start);
     }
 }
 
-bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref const Bed bed, ref Memo memo) {
+bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref Bed bed) {
     if (!isInOpen(open, openHeight)) {
         return false;
     } else {
         Vertex at = vertexAt(chamber, chamber.openPen());
-        return opennessOf(at, bed, memo) == Openness.open;
+        return isOpenVertex(at, bed);
     }
 }
 
@@ -1524,7 +2215,7 @@ bool isInOpen(Turtle vertex, double height) {
     return height < -(vertex.probeCrust() * edge + DRAIN_CLEAR);
 }
 
-void drain(Turtle start, Lie lie, ref const Bed bed, ref Memo memo, Material stair) {
+void drain(Turtle start, Lie lie, ref Bed bed, Material stair) {
     double edge = start.edgeCells();
     double near = lie.near;
     double far = lie.far;
@@ -1542,7 +2233,7 @@ void drain(Turtle start, Lie lie, ref const Bed bed, ref Memo memo, Material sta
         ulong hash = start.probeHash(SitePart.edge);
         if (unitOf(hash, DRAIN_SALT) < tuning.drainOdds && isInOpen(bottom, bottomHeight)) {
             Vertex upper = vertexAt(top, top.openPen());
-            if (opennessOf(upper, bed, memo) == Openness.open) {
+            if (isOpenVertex(upper, bed)) {
                 if (unitOf(hash, DRAIN_SALT + 1) < tuning.drainStairOdds) {
                     stairDown(Flight(top, Winding.straight), 0, stair, WellShape.spiral);
                 } else {
@@ -1555,7 +2246,7 @@ void drain(Turtle start, Lie lie, ref const Bed bed, ref Memo memo, Material sta
     }
 }
 
-Found well(Turtle start, Lie lie, ref const Well kind, ref const Bed bed) {
+Found well(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
     double edge = start.edgeCells();
     double near = lie.near;
     double far = lie.far;
@@ -1588,7 +2279,7 @@ Found well(Turtle start, Lie lie, ref const Well kind, ref const Bed bed) {
     }
 }
 
-void sink(Turtle mouth, int above, WellDepth depth, ref const Well kind, ref const Bed bed) {
+void sink(Turtle mouth, int above, WellDepth depth, ref const Well kind, ref Bed bed) {
     Flight flight = flightAt(mouth);
     WellShape shape = shapeOf(mouth, bed);
     Material stair = stairOf(kind, shape);
@@ -1606,7 +2297,7 @@ void landing(Turtle top, Material stair) {
     top.paint(stair, boxOf(deck, deck, Span(last, last)));
 }
 
-void wellMouth(Turtle start, Lie lie, ref const Well kind, ref const Bed bed) {
+void wellMouth(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
     double edge = start.edgeCells();
     double near = lie.near;
     double far = lie.far;
@@ -1627,7 +2318,7 @@ void wellMouth(Turtle start, Lie lie, ref const Well kind, ref const Bed bed) {
     }
 }
 
-Span liningOf(ref const Well kind, ref const Bed bed, int above, int edge) {
+Span liningOf(ref const Well kind, ref Bed bed, int above, int edge) {
     if (above >= WELL_EDGES || (bed.mouth == Mouth.open && above > 0)) {
         return Span(0, -1);
     } else {
@@ -1635,7 +2326,7 @@ Span liningOf(ref const Well kind, ref const Bed bed, int above, int edge) {
     }
 }
 
-WellShape shapeOf(Turtle mouth, ref const Bed bed) {
+WellShape shapeOf(Turtle mouth, ref Bed bed) {
     if (bed.mouth == Mouth.open && unitOf(mouth.probeHash(SitePart.vertex), WELL_SALT) < tuning.squareWellOdds) {
         return WellShape.square;
     } else {
@@ -1754,13 +2445,13 @@ Entry entryUnder(ref const Vertex surface) {
     entry.surface = surface;
     entry.down = downOf(entry.surface);
     Vertex bottom = neighborOf(entry.surface, entry.down);
-    if (waysUpOf(bottom).has(opposite(entry.down))) {
-        Bed bed = Bed.ofSurface(null);
-        Memo memo;
+    Memo memo;
+    Bed bed = Bed.ofSurface(null, &memo);
+    if (isOpenVertex(bottom, bed)) {
         foreach (way; WAYS) {
-            if (way != entry.down && way != opposite(entry.down)) {
+            if (isLevelWay(way, entry.down)) {
                 Vertex child = neighborOf(bottom, way);
-                if (child.height < bottom.height && isTreeLinked(bottom, child, way, bed, memo)) {
+                if (child.height < bottom.height && jointOf(bottom, child, way, bed) == Joint.level) {
                     entry.branches.items[entry.branches.count] = way;
                     entry.branches.count += 1;
                     entry.found = Found.some;
@@ -1783,6 +2474,37 @@ Entry clearEntryAt(Turtle frame, ref const Hashes blocked) {
         }
     }
     return entry;
+}
+
+bool isAditSite(Turtle frame) {
+    Vertex at = vertexAt(frame, frame.openPen());
+    return isSurface(at) && frame.probeRelief() >= ADIT_RELIEF && !frame.probeRising().exists && hasDaylightBeside(at);
+}
+
+Entry mouthNear(Turtle start, ref const Root root, Entrance kind) {
+    if (kind != Entrance.adit) {
+        return entryNear(start, root.blocked);
+    } else {
+        Turtle[MOST_ADIT_SITES] sites;
+        sites[0] = start;
+        uint count = 1;
+        uint next = 0;
+        Entry found;
+        while (found.found == Found.none && next < count) {
+            if (isAditSite(sites[next])) {
+                found = clearEntryAt(sites[next], root.blocked);
+            }
+            if (count + 3 <= MOST_ADIT_SITES) {
+                Turtle ahead = sites[next].forward(1);
+                sites[count] = ahead;
+                sites[count + 1] = ahead.left();
+                sites[count + 2] = ahead.right();
+                count += 3;
+            }
+            next += 1;
+        }
+        return found;
+    }
 }
 
 Entry entryNear(Turtle start, ref const Hashes blocked) {
@@ -1831,48 +2553,122 @@ Vec toAlong(Way way, Vec chart) {
     return Vec(chart.dot(x), chart.dot(y), chart.dot(z));
 }
 
-double sweepTo(Helix helix, double from, Way down, Way way) {
+double angleOf(Helix helix, Way down, Way way) {
     Vec branch = toAlong(down, axisOf(way));
-    double sweep = atan2(branch.dot(helix.turn), branch.dot(helix.start)) - from;
-    if (sweep > PI) {
-        return sweep - 2 * PI;
-    } else if (sweep < -PI) {
-        return sweep + 2 * PI;
+    double angle = atan2(branch.dot(helix.turn), branch.dot(helix.start));
+    if (angle < 0) {
+        return angle + 2 * PI;
     } else {
-        return sweep;
+        return angle;
     }
 }
 
-void route(ref const Entry entry) {
-    Turtle shaft = along(entry.surface.frame, entry.down);
-    Helix helix = helixOf(shaft);
-    int edge = shaft.edgeCells();
-    Stops stops;
-    Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
-    stops.add(shaft, rim.x, rim.y, 0);
-    foreach (tread; 0 .. TURN_TREADS) {
-        Vec at = onCircle(helix, TREAD_MIDDLE, wedgeAngle(tread));
-        stops.add(shaft, at.x, at.y, tread);
+Vec passageStop(ref const Tube tube, Vec up, Way way, int cell, double edge) {
+    Vec aside = toAlong(way, strayAt(tube, up, cell, edge));
+    return aside.plus(Vec(0, 0, cell));
+}
+
+bool isHoled(ref const Vertex at, ref Bed bed) {
+    uint index = 0;
+    while (index < WAY_COUNT && !isShaftDown(at, WAYS[index], bed)) {
+        index += 1;
     }
-    Vec outward = onCircle(helix, RING_STOP, wedgeAngle(TURN_TREADS - 1));
-    stops.add(shaft, outward.x, outward.y, edge);
-    double from = atan2(outward.dot(helix.turn), outward.dot(helix.start));
+    return index < WAY_COUNT;
+}
+
+bool isShaftDown(ref const Vertex at, Way way, ref Bed bed) {
+    Vertex to = neighborOf(at, way);
+    return to.height < at.height && jointOf(at, to, way, bed) == Joint.climb;
+}
+
+Way clearestBranch(ref const Entry entry, ref const Vertex bottom, Helix helix, ref Bed bed) {
     Way branch = entry.branches.items[0];
-    foreach (way; entry.branches.items[1 .. entry.branches.count]) {
-        if (fabs(sweepTo(helix, from, entry.down, way)) < fabs(sweepTo(helix, from, entry.down, branch))) {
+    double best = double.infinity;
+    foreach (way; entry.branches.items[0 .. entry.branches.count]) {
+        Vertex child = neighborOf(bottom, way);
+        double score = fabs(angleOf(helix, entry.down, way) - PI);
+        if (isHoled(child, bed)) {
+            score += 2 * PI;
+        }
+        if (score < best) {
+            best = score;
             branch = way;
         }
     }
-    double sweep = sweepTo(helix, from, entry.down, branch);
-    uint arcStops = 1 + cast(uint)(fabs(sweep) * RING_STOP / 2);
-    foreach (index; 1 .. arcStops + 1) {
-        Vec arc = onCircle(helix, RING_STOP, from + sweep * index / arcStops);
-        stops.add(shaft, arc.x, arc.y, edge);
+    return branch;
+}
+
+void descentStops(ref Stops stops, ref const Entry entry, ref const Tube tube, Helix helix, Entrance entrance) {
+    Turtle shaft = along(entry.surface.frame, entry.down);
+    final switch (entrance) {
+        case Entrance.stair:
+            Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
+            stops.add(shaft, rim.x, rim.y, 0);
+            foreach (tread; 0 .. TURN_TREADS) {
+                Vec at = onCircle(helix, TREAD_MIDDLE, wedgeAngle(tread));
+                stops.add(shaft, at.x, at.y, tread);
+            }
+            break;
+        case Entrance.pit:
+            Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
+            stops.add(shaft, rim.x, rim.y, 0);
+            foreach (tread; 0 .. TURN_TREADS) {
+                Vec at = onCircle(helix, RAMP_MIDDLE, wedgeAngle(tread));
+                stops.add(shaft, at.x, at.y, tread);
+            }
+            break;
+        case Entrance.adit:
+            Way out_ = daylightOf(entry.surface).way;
+            foreach (cell; ADIT_STOPS) {
+                stops.add(along(entry.surface.frame, out_), 0, 0, cell);
+            }
+            Vec aim = toAlong(entry.down, tube.start);
+            Vec side = toAlong(entry.down, tube.turn);
+            foreach (tread; 1 .. TURN_TREADS) {
+                Vec at = onCircle(Helix(aim, side), RAMP_MIDDLE, wedgeAngle(tread));
+                stops.add(shaft, at.x, at.y, tread);
+            }
+            break;
+        case Entrance.gully:
+            double top = gullyFloor(tube.rim, -GULLY_LONG - 0.5, GULLY_STOPS[0].y);
+            Vec rim = helix.start.scaled(-GULLY_LONG - 0.5).plus(helix.turn.scaled(GULLY_STOPS[0].y));
+            stops.add(shaft, rim.x, rim.y, top);
+            foreach (stop; GULLY_STOPS) {
+                Vec at = helix.start.scaled(stop.x).plus(helix.turn.scaled(stop.y));
+                stops.add(shaft, at.x, at.y, gullyFloor(tube.rim, stop.x, stop.y));
+            }
+            break;
+        case Entrance.none:
+            assert(false);
     }
-    Turtle bottom = carried(entry.surface.frame, entry.down);
-    Turtle tube = along(bottom, branch);
+}
+
+void route(ref const Entry entry, ref const Root root) {
+    Turtle shaft = along(entry.surface.frame, entry.down);
+    int edge = shaft.edgeCells();
+    Memo memo;
+    Bed bed = Bed.ofSurface(&root, &memo);
+    Vertex bottom = neighborOf(entry.surface, entry.down);
+    Entrance entrance = entranceOf(entry.surface, bed);
+    Tube way = tubeTo(entry.surface, bottom, entry.down, Joint.entrance, bed);
+    Helix helix = Helix(toAlong(entry.down, way.start), toAlong(entry.down, way.turn));
+    Stops stops;
+    descentStops(stops, entry, way, helix, entrance);
+    if (entrance == Entrance.gully) {
+        Vec leaving = helix.start.scaled(-GULLY_LONG + 0.5);
+        stops.add(shaft, leaving.x, leaving.y, edge);
+    } else {
+        Vec foot = onCircle(helix, RAMP_MIDDLE, wedgeAngle(0));
+        stops.add(shaft, foot.x, foot.y, edge);
+        stops.add(shaft, 0, 0, edge);
+    }
+    Way branch = clearestBranch(entry, bottom, helix, bed);
+    Vertex child = neighborOf(bottom, branch);
+    Tube passage = tubeTo(bottom, child, branch, Joint.level, bed);
+    Turtle tube = along(bottom.frame, branch);
     foreach (cell; TUBE_STOPS) {
-        stops.add(tube, 0, 0, cell);
+        Vec at = passageStop(passage, bottom.up, branch, cell, edge);
+        stops.add(tube, at.x, at.y, at.z);
     }
     foreach (index; 0 .. stops.count) {
         Stop stop = stops.items[index];
@@ -1888,9 +2684,23 @@ struct Descent {
     Vertex at;
     uint parent;
     Way way;
+    ulong hash;
 }
 
-bool hasChuteBelow(ref const Vertex at, ref const Bed bed, ref Memo memo) {
+bool isReached(const(Descent)[] reached, ulong hash) {
+    size_t index = 0;
+    while (index < reached.length && reached[index].hash != hash) {
+        index += 1;
+    }
+    return index < reached.length;
+}
+
+bool isRoutedTo(ref const Vertex at, ref const Vertex child, Way way, ref Bed bed) {
+    Joint joint = jointOf(at, child, way, bed);
+    return joint == Joint.level || (joint != Joint.none && child.height < at.height);
+}
+
+bool hasChuteBelow(ref const Vertex at, ref Bed bed) {
     Turtle down = along(at.frame, downOf(at));
     Lie lie = lieOf(down);
     double edge = down.edgeCells();
@@ -1900,48 +2710,71 @@ bool hasChuteBelow(ref const Vertex at, ref const Bed bed, ref Memo memo) {
     } else if (!(unitOf(hash, DRAIN_SALT) < tuning.drainOdds) || unitOf(hash, DRAIN_SALT + 1) < tuning.drainStairOdds) {
         return false;
     } else {
-        return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && opennessOf(at, bed, memo) == Openness.open;
+        return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && isOpenVertex(at, bed);
     }
 }
 
-void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, bool first) {
+void helixStops(Turtle link, double middle, bool first) {
+    Helix helix = helixOf(link);
+    if (first) {
+        Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
+        link.stop(rim.x, rim.y, 0);
+    }
+    foreach (tread; 0 .. TURN_TREADS) {
+        Vec on = onCircle(helix, middle, wedgeAngle(tread));
+        link.stop(on.x, on.y, tread);
+    }
+}
+
+void gullyStops(Turtle link, ref const Tube tube, Way way) {
+    Helix helix = helixOf(link);
+    foreach (index; 0 .. GULLY_STOPS.length) {
+        Vec at = helix.start.scaled(GULLY_STOPS[index].x).plus(helix.turn.scaled(GULLY_STOPS[index].y));
+        link.stop(at.x, at.y, gullyFloor(tube.rim, GULLY_STOPS[index].x, GULLY_STOPS[index].y));
+    }
+}
+
+void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, Joint joint, ref Bed bed, bool first) {
     Turtle link = along(upper.frame, way);
-    Tube tube = tubeTo(upper, lower, way);
+    Tube tube = tubeTo(upper, lower, way, joint, bed);
     final switch (tube.form) {
         case Form.passage:
-            foreach (cell; TUBE_STOPS) {
-                link.stop(0, 0, cell);
+        case Form.rift:
+        case Form.ledged:
+            foreach (cell; LINK_STOPS) {
+                Vec at = passageStop(tube, upper.up, way, cell, link.edgeCells());
+                link.stop(at.x, at.y, at.z);
             }
             break;
-        case Form.shaft:
-            Helix helix = helixOf(link);
-            if (first) {
-                Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
-                link.stop(rim.x, rim.y, 0);
-            }
-            foreach (tread; 0 .. TURN_TREADS) {
-                Vec on = onCircle(helix, TREAD_MIDDLE, wedgeAngle(tread));
-                link.stop(on.x, on.y, tread);
-            }
+        case Form.stair:
+            helixStops(link, TREAD_MIDDLE, first);
+            break;
+        case Form.ramp:
+            helixStops(link, RAMP_MIDDLE, first);
+            break;
+        case Form.gully:
+            gullyStops(link, tube, way);
             break;
     }
 }
 
 Found routeToDrain(ref const Entry entry, ref const Root root) {
-    Bed bed = Bed.ofSurface(&root);
     Memo memo;
+    Bed bed = Bed.ofSurface(&root, &memo);
     Descent[MOST_DESCENT] reached;
     reached[0] = Descent(neighborOf(entry.surface, entry.down), 0, entry.down);
+    reached[0].hash = reached[0].at.frame.probeHash(SitePart.vertex);
     if (!probeSunk(entry.surface, entry.surface.frame.probeHash(SitePart.vertex), bed) || isOverVoid(reached[0].at)) {
         return Found.none;
     }
     uint count = 1;
     uint next = 0;
-    while (next < count && !hasChuteBelow(reached[next].at, bed, memo)) {
+    while (next < count && !hasChuteBelow(reached[next].at, bed)) {
         foreach (way; WAYS) {
             Vertex child = neighborOf(reached[next].at, way);
-            if (count < MOST_DESCENT && child.height < reached[next].at.height && isTreeLinked(reached[next].at, child, way, bed, memo) && (!isOverVoid(child) || hasChuteBelow(child, bed, memo))) {
-                reached[count] = Descent(child, next, way);
+            ulong hash = child.frame.probeHash(SitePart.vertex);
+            if (count < MOST_DESCENT && !isSurface(child) && !isReached(reached[0 .. count], hash) && isRoutedTo(reached[next].at, child, way, bed) && (!isOverVoid(child) || hasChuteBelow(child, bed))) {
+                reached[count] = Descent(child, next, way, hash);
                 count += 1;
             }
         }
@@ -1960,21 +2793,40 @@ Found routeToDrain(ref const Entry entry, ref const Root root) {
         }
         foreach_reverse (index; 0 .. steps) {
             Descent step = reached[path[index]];
-            linkStops(reached[step.parent].at, step.at, step.way, index == steps - 1);
+            linkStops(reached[step.parent].at, step.at, step.way, jointOf(reached[step.parent].at, step.at, step.way, bed), bed, index == steps - 1);
         }
         Turtle chute = along(reached[next].at.frame, downOf(reached[next].at));
-        chute.stop(0, 0, 0);
+        chute.stop(0, 0, CHUTE_ENTRY);
         chute.stop(0, 0, chute.edgeCells() - 1);
         return Found.some;
     }
 }
 
-void enter(ref const Entry entry) {
+Vec gateOf(ref const Entry entry, ref const Root root) {
+    Memo memo;
+    Bed bed = Bed.ofSurface(&root, &memo);
+    if (entranceOf(entry.surface, bed) == Entrance.adit) {
+        return axisOf(daylightOf(entry.surface).way);
+    } else {
+        Helix helix = helixOf(along(entry.surface.frame, entry.down));
+        return fromAlong(entry.down, helix.start);
+    }
+}
+
+double doorOf(ref const Entry entry, ref const Root root) {
+    Memo memo;
+    Bed bed = Bed.ofSurface(&root, &memo);
+    if (entranceOf(entry.surface, bed) == Entrance.adit) {
+        return 0;
+    } else {
+        return DOOR_OUT;
+    }
+}
+
+void enter(ref const Entry entry, ref const Root root) {
     Way rising = opposite(entry.down);
     Turtle upright = along(entry.surface.frame, rising);
-    Helix helix = helixOf(along(entry.surface.frame, entry.down));
-    Vec start = fromAlong(entry.down, helix.start);
-    Vec inUpright = toAlong(rising, start);
+    Vec inUpright = toAlong(rising, gateOf(entry, root));
     Turtle door = upright;
     Vec x = Vec(1, 0, 0);
     uint turns = 0;
@@ -1983,5 +2835,5 @@ void enter(ref const Entry entry) {
         x = Vec(x.y, -x.x, 0);
         turns += 1;
     }
-    door.entrance(-DOOR_OUT, 0, 0);
+    door.entrance(-doorOf(entry, root), 0, 0);
 }

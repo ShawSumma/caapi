@@ -30,9 +30,125 @@ library-materials library:materials {
     staff-wall -> base:wallpaper
     catalog -> pharmacology:catalog
     pipe -> base:steel
+    thread -> library:thread
+    desk -> game:collating-desk
+    editor -> game:spool-editor
+    plate -> library:collation-plate
+    notice -> library:stacks-notice
+    copy-sign -> library:copy-sign
+    room-sign -> library:room-sign
+    weight -> base:steel
+    placed -> base:red-sandstone
+    tallies -> [library:tally-none library:tally-once library:tally-twice library:tally-thrice]
     floors -> [base:wood-planks base:spruce-wood base:marble base:red-carpet]
     books -> [base:red-carpet base:acacia-wood base:jungle-wood base:birch-wood base:oak-wood base:carpet base:red-sandstone]
     rooms -> [library:reading-room library:childrens-corner library:meeting-room library:carrels library:office library:narrow-stacks library:stairs-down library:storage library:boiler-room library:archive library:deep-stacks library:stairs-deeper]
+}
+
+material library:thread {
+    red: 235
+    green: 30
+    blue: 40
+    glows: 1
+    unbreakable: 1
+}
+
+material library:copy-sign {
+    red: 232
+    green: 224
+    blue: 196
+    glows: 1
+    lettering: "COPY"
+    ink-red: 90
+    ink-green: 12
+    ink-blue: 16
+    unbreakable: 1
+}
+
+material library:room-sign {
+    red: 232
+    green: 224
+    blue: 196
+    glows: 1
+    lettering: "ROOM"
+    ink-red: 90
+    ink-green: 12
+    ink-blue: 16
+    unbreakable: 1
+}
+
+material library:tally-none {
+    red: 232
+    green: 224
+    blue: 196
+    lettering: "0"
+    ink-red: 20
+    ink-green: 20
+    ink-blue: 24
+    unbreakable: 1
+}
+
+material library:tally-once {
+    red: 232
+    green: 224
+    blue: 196
+    lettering: "1"
+    ink-red: 20
+    ink-green: 20
+    ink-blue: 24
+    unbreakable: 1
+}
+
+material library:tally-twice {
+    red: 232
+    green: 224
+    blue: 196
+    lettering: "2"
+    ink-red: 20
+    ink-green: 20
+    ink-blue: 24
+    unbreakable: 1
+}
+
+material library:tally-thrice {
+    red: 232
+    green: 224
+    blue: 196
+    lettering: "3"
+    ink-red: 20
+    ink-green: 20
+    ink-blue: 24
+    unbreakable: 1
+}
+
+material library:collation-plate {
+    red: 168
+    green: 132
+    blue: 60
+    grain: 0.04
+    unbreakable: 1
+    plaque: "A spool collated at the desk at the end of the library loses nothing: the copy keeps the weight, the placed blocks, the walk and the count of earlier copies of the spool it was read from, for three blank spools."
+}
+
+material library:stacks-notice {
+    red: 214
+    green: 196
+    blue: 140
+    grain: 0.06
+    glows: 1
+    unbreakable: 1
+}
+
+insight library:the-copy-room {
+    title: "a notice: the end of the library"
+    notice: "This stair goes down through the library floor and out under the rock. Where it stops is the copy room, the end of the library: a spool collated at its desk loses nothing."
+    noticed-reading -> library:stacks-notice
+}
+
+insight library:rumor-red-thread {
+    title: "a rumor: the red thread"
+    notice: "A red thread laid in a library floor runs to a round well. The stair in the well ends at a copy room, where a spool can be copied without wearing it."
+    noticed-reading -> game:pamphlet
 }
 
 library-room library:reading-room {

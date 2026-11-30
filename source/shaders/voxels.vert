@@ -6,6 +6,8 @@
 #include "face.h"
 #include "clip.h"
 #include "warp.h"
+#include "scene.h"
+#include "detail.h"
 
 const uint VERTICES_PER_FACE = 6u;
 const uint FIRST_SOLID_MATERIAL = 1u;
@@ -14,15 +16,16 @@ const uint BITS_PER_VECTOR = 128u;
 const float LEVEL_FACE = 0.85;
 const float SCREEN_UP_SHARE = 0.05;
 const uint WINDOWS_PER_SIDE = 16u;
-const float SHADE_FACING_SUN = 1.0;
-const float SHADE_AWAY = 0.5;
 const float AXIS_SEED = 0.37;
+const float FADE_STARTS = 0.75;
 
 STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) out float brightness;
 STAGE_LINK(2) flat out float glowing;
 STAGE_LINK(3) flat out vec4 sight_seed;
 STAGE_LINK(4) out vec2 face_uv;
+STAGE_LINK(5) out vec2 grain_uv;
+STAGE_LINK(6) out vec3 recolor;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -82,37 +85,17 @@ uvec2 face_corner(uint vertex_index, bool is_reversed, bool is_flipped) {
     return corner;
 }
 
-vec4 cross4(vec4 a, vec4 b, vec4 c) {
-    return vec4(
-        dot(a.yzw, cross(b.yzw, c.yzw)),
-        -dot(a.xzw, cross(b.xzw, c.xzw)),
-        dot(a.xyw, cross(b.xyw, c.xyw)),
-        -dot(a.xyz, cross(b.xyz, c.xyz))
-    );
+vec4 plane_square_to(vec4 point, vec4 tangent) {
+    vec4 square = tangent - point * (minkowski(tangent, point) / minkowski(point, point));
+    return vec4(square.xyz, -square.w);
 }
 
-float minkowski(vec4 a, vec4 b) {
-    return dot(a.xyz, b.xyz) - a.w * b.w;
+float distance_from_eye(vec4 point) {
+    return acosh(max(-minkowski(point, eye) / sqrt(-minkowski(point, point) * -minkowski(eye, eye)), 1.0));
 }
 
-float facing_sun(vec4 point, vec4 along, vec4 across) {
-    vec4 plane = cross4(point, along, across);
-    if (dot(plane, eye) < 0.0) {
-        plane = -plane;
-    }
-    float plane_norm = dot(plane.xyz, plane.xyz) - plane.w * plane.w;
-    float point_norm = -minkowski(point, point);
-    float toward = -minkowski(sun, point);
-    if (plane_norm <= 0.0 || point_norm <= 0.0 || toward <= 0.0) {
-        return 0.0;
-    }
-    return clamp(dot(plane, sun) * sqrt(point_norm / plane_norm) / toward, -1.0, 1.0);
-}
-
-vec4 flattened(vec4 seen) {
-    vec3 up = vec3(up_x, up_y, up_z);
-    vec3 klein = seen.xyz / seen.w;
-    return vec4((klein - up * (dot(klein, up) * flatten_share)) * seen.w, seen.w);
+float faded(float apart, float farthest) {
+    return 1.0 - smoothstep(FADE_STARTS * farthest, farthest, apart);
 }
 
 vec3 cube_of(uvec3 grid) {
@@ -180,22 +163,41 @@ void main() {
     uint material = face_material(face);
     uvec3 grid = face_position(face);
     vec2 on_layer = vec2(corner);
+    uint window = face_window(face);
+    grain_uv = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     uint lettered_word = lettered_materials[material / BITS_PER_VECTOR][(material % BITS_PER_VECTOR) / BITS_PER_WORD];
     if (((lettered_word >> (material % BITS_PER_WORD)) & 1u) != 0u) {
         on_layer = lettering_corner(draw, grid, axis, corner);
     } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
-        uint window = face_window(face);
-        on_layer = (on_layer + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
+        on_layer = grain_uv;
     }
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
     face_uv = vec2(corner);
     grid[(axis + 1u) % 3u] += corner.x;
     grid[(axis + 2u) % 3u] += corner.y;
-    vec3 cube = cube_of(grid);
-    float occlusion = face_occlusion(face, corner);
-    vec4 point = draw.transform * vec4(cube, 1.0);
-    float shade = mix(SHADE_AWAY, SHADE_FACING_SUN, 0.5 + 0.5 * facing_sun(point, draw.transform[(axis + 1u) % 3u], draw.transform[(axis + 2u) % 3u]));
+    vec4 placed = vec4(cube_of(grid), 1.0);
+    vec4 shaped_normal = vec4(0.0);
+    float smoothness = 0.0;
+    recolor = vec3(0.0);
+    if (detail_shown > 0.0 && draw.reversed.y > 0.5) {
+        uint detail_face = uint(draw.reversed.y) - 1u + (vertex_index / VERTICES_PER_FACE - uint(draw.reversed.z));
+        CornerDetail detail = load_corner_detail(detail_face, corner.x | corner.y << 1u);
+        float apart = distance_from_eye(draw.transform * placed);
+        float shaped = faded(apart, shape_distance);
+        placed += detail.normal * (shaped * clamp(dot(shape_bands.xyz, detail.shapes), -shape_bands.w, shape_bands.w));
+        recolor = detail.colors * patch_bands.xyz * faded(apart, patch_bands.w);
+        if (dot(detail.normal, detail.normal) > 0.0) {
+            shaped_normal = detail.normal;
+            smoothness = shaped * clamp(-shape_bands.x, 0.0, 1.0);
+        }
+    }
+    vec4 point = draw.transform * placed;
+    float occlusion = mix(pow(face_occlusion(face, corner), corner_power), 1.0, smoothness);
+    float shade = shade_facing(point, cross4(point, draw.transform[(axis + 1u) % 3u], draw.transform[(axis + 2u) % 3u]));
+    if (smoothness > 0.0) {
+        shade = mix(shade, shade_facing(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
+    }
     brightness = occlusion * shade;
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     if (((unseen_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) != 0u) {

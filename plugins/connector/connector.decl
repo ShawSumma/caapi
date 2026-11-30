@@ -17,8 +17,8 @@ kind connector-pair {
     upper: text
     tower: integer 0.. = 0
     spiral: integer 0.. = 0
-    drift: integer 0.. = 0
-    lantern: integer 0.. = 0
+    straight: integer 0.. = 0
+    hall: integer 0.. = 0
     hidden: integer 0.. = 0
     paired: integer 0.. = 0
 }
@@ -26,12 +26,9 @@ kind connector-pair {
 kind connector-materials {
     landing: one -> material
     window: one -> material
-    stone: one -> material
     light: one -> material
     knot: one -> material
     palettes: some -> connector-palette
-    drift: one -> connector-palette
-    lantern: one -> connector-palette
     hidden: one -> connector-palette
     trunk: one -> connector-palette
     stairwell: one -> connector-palette

@@ -6,6 +6,20 @@ material ship:hull {
     unbreakable: 1
 }
 
+insight ship:ochre-landfall {
+    title: "landfall: Ochre"
+    notice: "You have walked out onto Ochre, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: the glide is yours."
+    noticed-landing: "ship:ochre"
+    earns -> game:glide
+}
+
+insight ship:monu-landfall {
+    title: "landfall: Monu"
+    notice: "You have walked out onto Monu, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: the glide is yours."
+    noticed-landing: "ship:monu"
+    earns -> game:glide
+}
+
 look ship:ochre-sky {
     red: 0.62
     green: 0.4

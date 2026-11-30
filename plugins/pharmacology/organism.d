@@ -4,7 +4,7 @@ import core.stdc.math : expf, fabsf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.names : enumNamed;
-import base.numbers : clamped, higherOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
@@ -54,6 +54,9 @@ Enzyme enzymeAt(Operation operation, ubyte wanted) {
 
 enum string BODY_KIND = "starter-body";
 enum string VITAL_KIND = "vital-site";
+enum Time HYDRATION_PER_DRINK = Time(180);
+enum Time MOST_HYDRATION = Time(540);
+enum float HYDRATED_PACE = 1.0f / 3;
 enum Rate HARM_RATE = Rate(0.2f);
 enum Rate HEAL_RATE = Rate(1.0f / 180);
 enum float HARMLESS_OCCUPANCY = 0.15f;
@@ -363,6 +366,7 @@ struct Organism {
     BindingCache cache;
     Ratio[TRANSDUCER_COUNT] activation;
     Ratio harm;
+    Time hydrated;
     Time owed;
 
     static Organism make(Genome chosen) {
@@ -396,6 +400,22 @@ struct Organism {
             return Ratio(harmfulLoad(occupied[0]));
         } else {
             return Ratio(0);
+        }
+    }
+
+    void drink() {
+        hydrated = lowerOf(hydrated + HYDRATION_PER_DRINK, MOST_HYDRATION);
+    }
+
+    void purge() {
+        body.count = 0;
+    }
+
+    float tolerancePace() const {
+        if (hydrated > Time(0)) {
+            return HYDRATED_PACE;
+        } else {
+            return 1;
         }
     }
 
@@ -438,7 +458,7 @@ struct Organism {
                 response += occupied[held].value * clamped(efficacy, -EFFICACY_LIMIT.value, EFFICACY_LIMIT.value);
             }
             occupancy.ptr[index] = Ratio(total);
-            reserve.ptr[index] = Ratio(reserveAfter(left, wear, step));
+            reserve.ptr[index] = Ratio(reserveAfter(left, wear * tolerancePace(), step));
             activity.ptr[index] = Ratio(reserve.ptr[index].value * response);
             foreach (held; 0 .. MOST_SPECIES) {
                 bound.ptr[index][held] = Ratio(0);
@@ -447,9 +467,12 @@ struct Organism {
                 }
             }
         }
-        signaling.advance(activation, step);
+        signaling.advance(activation, step, tolerancePace());
         injure(step);
         rewrite(step);
+        if (hydrated > Time(0)) {
+            hydrated = higherOf(hydrated - step, Time(0));
+        }
     }
 
     void injure(Time step) {

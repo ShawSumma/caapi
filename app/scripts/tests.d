@@ -1,8 +1,9 @@
 module app.scripts.tests;
 
 import core.math : sqrt;
-import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cosf, exp, fabs, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
-import app.caves : CaveCount, UPPER_CAVES, countCaves;
+import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cosf, coshf, exp, fabs, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
+import app.caves : CaveBand, CaveCell, CaveCount, Cover, Ledges, UPPER_CAVES, VertexCount, WALKED_CAVES, WalkCount, WalkReach, WalkSpread, cellFloor, countCaves, countVertices, countWalks, isOpenCell, isRoofed, overOf, standingUnder, walkFrom, caveIndexOf;
+import common.worldgen.blueprint : RouteStop;
 import app.meals : Breadth, MealTally;
 import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed, upgradeNamed;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage;
@@ -28,7 +29,7 @@ import plugins.game.roles : tagReaderUpgrade;
 import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
 import base.stdio : printed;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, probeBottom;
-import plugins.game.clones : COPIES_THAT_STAY, Clone, Tape, Use;
+import plugins.game.clones : COLLATING_DRAFTS, COPIES_THAT_STAY, Clone, Tape, Use, copySpool;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.conditioning : Conditioning;
 import plugins.game.catches : Catches, caughtBy;
@@ -51,8 +52,11 @@ import common.content.content : hooks;
 import common.graph : Graph, NodeId, ROOT_NODE;
 import common.material : MaterialSet, has, lettered, letterings, materialCount, nameHashOf;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.color : ColorMatrix, SEEN_CHANNELS, Seen;
-import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, Perception, REVEAL_ON_LEVEL, Sense, effectiveFor, levelOf, presets, senseNamed;
+import common.color : ColorMatrix, SEEN_CHANNELS, Seen, SpectralFilter;
+import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, DialGroup, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, REVEAL_ON_LEVEL, SHAPE_OCTAVES, Sense, SenseKind, ViewEffects, effectiveFor, levelOf, presets, senseNamed;
+import client.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
+import client.meshing : Mesher, Quad;
+import common.neighbors : needsMesh;
 import plugins.game.game : DialTurn;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
@@ -63,15 +67,19 @@ import common.worldgen.palette : palette;
 import plugins.game.air : Air, BoardReading, CellReading, PLAIN_AIR, airAround, boardReadingOf, cellReadingOf;
 import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, Gravity, Hold, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomOf,edgeOf, ensureGravityAt, ensureHorosphereHeight, ensurePlaneHeight, ensureUndersideAt, loadedClimateAt;
 import common.worldgen.lineage : Heft, LINEAGE_SEEDS, Lineage;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeSitesOf, ensureSiteHash, ensureSiteOrigin, forwarded, moveToLevel, nodeToNode, pathBetween, rootSite, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeLength, edgeSitesOf, ensureSiteHash,ensureSiteOrigin, forwarded, moveToLevel, nodeToNode, pathBetween, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.cube : Cell;
-import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, mirror;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, cubeToNode, mirror;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
 import plugins.api.api : Material, SitePart, Turn, tagNamed;
 import plugins.api.content : Happening;
 import plugins.crafting.crafting : IdSet, Insight, Recipe, Station, Upgrade, insights, recipes, stations, upgrades;
-import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Sorting, Stack, isSameKind;
-import plugins.crafting.items : Item, itemOf;
+import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, MOST_STRAINS, SLOT_COUNT, STACK_LIMIT, Stack, isSameKind;
+import plugins.crafting.items : Item, itemCount, itemOf;
+import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
+import plugins.api.flags : Flags;
+import plugins.game.finding : goToSight, visitOf;
+import plugins.game.landing : nearestGroundTag;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.clones : Taping, deleteClone, toggleRecording, writtenSpool;
@@ -84,7 +92,7 @@ import plugins.game.roles : lensItem, spoolItem;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
 import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, goToPlace, machineScreens, renameClone, sheetCount, sheetNamed;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
-import plugins.pharmacology.breeding : expressionIn, isLiving, productOf;
+import plugins.pharmacology.breeding : expressionIn, isLiving, mixtureOf, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
 import plugins.pharmacology.drives : felt, feltThrough, receptorDrives, shownResponse;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
@@ -96,7 +104,15 @@ import plugins.pharmacology.pocket : Binding, TRANSDUCER_COUNT, efficacyOf;
 import plugins.pharmacology.signaling : REST_TICK, SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, doseRoutes, syntheses, synthesized;
 import plugins.pharmacology.tape : Run, ran;
-import plugins.pharmacology.wild : cellGenes, speciesGenes;
+import plugins.pharmacology.wild : MOST_MIXED, Mixture, cellGenes, speciesGenes;
+import base.hashmap : HashMap, Present;
+import client.structures : probeWorldSown, tileCallsOf;
+import client.tiles : TileSpan, visitTilesAt;
+import common.worldgen.blueprint : TileRecord;
+import common.worldgen.store : TileKey;
+import common.worldgen.horospheres : ensureNeighbors, ensureReliefAt;
+import common.worldgen.structure : frameOf;
+import plugins.api.api : Site;
 
 immutable NamedScript[] TESTS = [
     NamedScript("api", &api),
@@ -170,8 +186,11 @@ immutable NamedScript[] TESTS = [
     NamedScript("save/outrun", &saveOutrun),
     NamedScript("save/list", &saveList),
     NamedScript("perception/body", &perceptionBody),
+    NamedScript("perception/bands", &perceptionBands),
+    NamedScript("perception/shape-seams", &perceptionShapeSeams),
     NamedScript("plant/collector", &plantCollector),
     NamedScript("plant/eat", &plantEat),
+    NamedScript("plant/mixtures", &plantMixtures),
     NamedScript("slope/across", &slopeAcross),
     NamedScript("slope/downhill", &slopeDownhill),
     NamedScript("slope/hopping", &slopeHopping),
@@ -185,10 +204,14 @@ immutable NamedScript[] TESTS = [
     NamedScript("ui/scenes", &uiScenes),
     NamedScript("ui/fits", &uiFits),
     NamedScript("biology/wild-meals", &biologyWildMeals),
+    NamedScript("lost/far", &lostFar),
+    NamedScript("biology/water", &biologyWater),
+    NamedScript("biology/sunlight", &biologySunlight),
     NamedScript("terrain/shape", &terrainShape),
     NamedScript("perception/eye", &perceptionEye),
     NamedScript("perception/dials", &perceptionDials),
     NamedScript("worlds/every-start",&everyWorldStarts),
+    NamedScript("worlds/spawn-point", &worldsSpawnPoint),
     NamedScript("ui/cheats", &uiCheats),
     NamedScript("structure/arbor", &climbing!("arbor", 2.5f, SpawnCheck.checked)),
     NamedScript("structure/arborendless", &structureArborEndless),
@@ -232,6 +255,13 @@ immutable NamedScript[] TESTS = [
     NamedScript("ship/pivot-rooms", &shipPivotRooms),
     NamedScript("structure/twoedges", &structureTwoEdges),
     NamedScript("structure/cavenetwork", &structureCaveNetwork),
+    NamedScript("structure/cavewalk", &structureCaveWalk),
+    NamedScript("structure/cavefloor", &structureCaveFloor),
+    NamedScript("structure/mouthstair", &caveMouth!("stair", "A stair sinkhole is a way into the caves that can be walked: from outside, a body goes down its treads into a passage of the network and comes back up.")),
+    NamedScript("structure/mouthpit", &caveMouth!("pit", "A collapsed pit has a ramp of rubble round its wall that can be walked: from the rim a body goes down it into a passage of the network and comes back up.")),
+    NamedScript("structure/mouthgully", &caveMouth!("gully", "A gully is a slot cut into the ground whose floor slopes down one side and back down the other: a body walks down it from the open into a passage of the network and comes back up.")),
+    NamedScript("structure/mouthadit", &caveMouth!("adit", "A hillside mouth is a level way into a slope: from the low ground a body walks into the hill, down the ramp inside into a passage of the network, and comes back out.")),
+    NamedScript("structure/latticeconnected", &structureLatticeConnected),
     NamedScript("structure/lattice", &structureLattice),
     NamedScript("structure/library", &structureLibrary),
     NamedScript("structure/libraryendless", &structureLibraryEndless),
@@ -241,12 +271,14 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/librarypress", &structureLibraryPress),
     NamedScript("structure/librarybench", &structureLibraryBench),
     NamedScript("structure/librarystaff", &structureLibraryStaff),
+    NamedScript("library/copy-room", &libraryCopyRoom),
+    NamedScript("library/collate", &libraryCollate),
     NamedScript("structure/palace", &climbing!("palace", 0.35f, SpawnCheck.checked)),
     NamedScript("structure/risen", &risen!("stair tower plain city one-way", 1.5f, "base:concrete", "the risen city's paved lot")),
     NamedScript("structure/road", &structureRoad),
     NamedScript("structure/spiral", &risen!("stair spiral plain city one-way", 1.5f, "base:concrete", "the spiral's landing")),
-    NamedScript("structure/drift", &risen!("stair drift plain city one-way", 1.5f, "base:concrete", "the drift's landing")),
-    NamedScript("structure/lantern", &risen!("stair lantern plain city one-way", 1.5f, "base:concrete", "the lantern's landing")),
+    NamedScript("structure/straight", &straightFlight!(STRAIGHT_SCENE)),
+    NamedScript("structure/hall", &risen!("stair hall plain city one-way", 1.5f, "base:concrete", "the stair hall's landing")),
     NamedScript("structure/paired", &risen!("stair paired plain city one-way", 1.5f, "base:concrete", "the paired connector's landing")),
     NamedScript("structure/stacked", &risen!("stair tower backrooms city one-way", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stackedrooms", &risen!("stair tower backrooms backrooms one-way", 1.5f, "base:concrete", "the connector's landing")),
@@ -262,13 +294,18 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/tripcities", &roundTrip!("stair tower city city round-trip")),
     NamedScript("structure/tripwildwild", &roundTrip!("stair tower wild wild round-trip")),
     NamedScript("structure/tripspiral", &roundTrip!("stair spiral plain wild round-trip")),
-    NamedScript("structure/tripdrift", &roundTrip!("stair drift plain backrooms round-trip")),
-    NamedScript("structure/triplantern", &roundTrip!("stair lantern city city round-trip")),
+    NamedScript("structure/tripstraight", &straightFlight!("stair straight plain wild round-trip")),
+    NamedScript("structure/straightreach", &straightReach),
+    NamedScript("structure/tripstraightcity", &straightFlight!("stair straight city city round-trip")),
+    NamedScript("structure/triphall", &roundTrip!("stair hall city city round-trip")),
+    NamedScript("structure/triphallwild", &roundTrip!("stair hall wild wild round-trip")),
+    NamedScript("structure/tripspiralwild", &roundTrip!("stair spiral wild city round-trip")),
     NamedScript("structure/trippaired", &roundTrip!("stair paired wild backrooms round-trip")),
     NamedScript("structure/trippairedwild", &roundTrip!("stair paired wild wild round-trip")),
     NamedScript("structure/treetrunk", &structureTreetrunk),
     NamedScript("structure/wild", &risen!("stair tower plain wild one-way", 2.0f, "base:concrete", "the connector's landing")),
     NamedScript("structure/caves", &structureCaves),
+    NamedScript("structure/caveskin", &cavesSkin),
     NamedScript("structure/sinkhole", &structureSinkhole),
     NamedScript("structure/well", &structureWell),
     NamedScript("structure/vaultwell", &structureVaultWell),
@@ -337,6 +374,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("ship/other-order", &shipOtherOrder),
     NamedScript("ship/aisles", &shipAisles),
     NamedScript("ship/side-rooms", &shipSideRooms),
+    NamedScript("ship/down", &shipDown),
+    NamedScript("ship/found", &shipFound),
     NamedScript("ship/default-climb", &shipDefaultClimb),
     NamedScript("ship/hike", &shipHike),
     NamedScript("ship/shops", &shipShops),
@@ -367,6 +406,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("falls/terraces", &fallsSky!("terraces")),
     NamedScript("falls/garden", &fallsSky!("garden")),
     NamedScript("falls/trellis", &fallsSky!("trellis")),
+    NamedScript("creative/sights", &creativeSights),
+    NamedScript("creative/library-rarity", &libraryRarity),
+    NamedScript("move/glide-ending", &glideEnding),
 ];
 
 enum Speed OUTRUN_SPEED = Speed(3.0f);
@@ -628,6 +670,10 @@ void structureForcedRoute(ref Script world) {
     }
     world.check(path.length >= LEAST_FORCED_STOPS, "the default world's route has %zu stops under the ground, too few for a route down through its caves", path.length);
     if (!world.isFailed) {
+        size_t walked = path.length - 2;
+        standAt(world, path.ptr[0]);
+        size_t reached = climb.followPath(world, path.slice()[0 .. walked]);
+        world.claim(Topic.structures, "The drain route can be walked: from the first passage under the sinkhole the character gets to every stop short of the chute by its own steps and jumps.", reached == walked, Measure.of("stops to walk", walked), Measure.of("stops reached", reached));
         world.mode(MovementMode.noclip);
         world.game.placeAt(path.ptr[path.length - 2], Length(0));
         world.mode(MovementMode.walk);
@@ -635,7 +681,7 @@ void structureForcedRoute(ref Script world) {
         Position at = world.game.characterState.position;
         float depth = -graph.view.ensurePlaneHeight(ROOT, at);
         float underside = graph.view.ensureUndersideAt(ROOT, at);
-        world.claim(Topic.structures, "Near spawn the default world lays a route from a sinkhole's chamber down through its cave tree to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
+        world.claim(Topic.structures, "Near spawn the default world lays a route from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
         world.passage(Place.caves, Place.underRock, Way.fell, world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge);
     }
     path.release();
@@ -663,20 +709,20 @@ void caveStack(string name, float edges, string own, string open, string law)(re
     }
 }
 
-enum string WATCH_FIRE = "base:lava";
+enum string WATCH_LAMP = "worlds:watch-lamp";
 enum uint WATCH_RINGS = 8;
 
 void structureWatchtower(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(WATCH_FIRE), WATCH_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(WATCH_LAMP), WATCH_RINGS);
     float above = 0;
     if (found.exists) {
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(0));
         above = world.altitude().value;
     }
-    world.claim(Topic.structures, "Watchtowers stand on raised ground in the default world: a watch fire burns at the foot of one within a few hops of spawn, on the surface and not in a cave.", found.exists && above > 0, Measure.of("hops searched", WATCH_RINGS), Measure.of("fire this far above the ground plane", above));
+    world.claim(Topic.structures, "Watchtowers stand on raised ground in the default world: a watch lamp burns at one within a few hops of spawn, on the surface and not in a cave.", found.exists && above > 0, Measure.of("hops searched", WATCH_RINGS), Measure.of("lamp this far above the ground plane", above));
 }
 
 enum float SEALED_DIVE = 2.6f;
@@ -1010,7 +1056,99 @@ void biologyKeys(ref Script world) {
 }
 
 enum uint MOST_KEY_MEASURES = 8;
-enum uint MOST_DRIVES_PER_RECEPTOR = 1;
+
+enum int FAR_PLACE_EDGES = 150;
+enum float FAR_PLACE_AGREES = 0.001f;
+
+void lostFar(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Graph* graph = &world.game.world.graph;
+    SiteFrame start = rootSite(graph.anchorSlot);
+    world.game.placeAt(world.game.ensureSitePosition(start, Point!float.origin()), Length(0));
+    SiteFrame end = graph.view.moveToLevel(forwarded(start, FAR_PLACE_EDGES), 0);
+    Position there = world.game.ensureSitePosition(end, Point!float.origin());
+    float expected = FAR_PLACE_EDGES * graph.view.edgeOf();
+    BeaconSighting seen = world.game.sightingOfPlace(there);
+    Vec3!float toward = seen.direction;
+    bool finite = !isNan(toward.x + toward.y + toward.z) && fabs(toward.x + toward.y + toward.z) < float.infinity;
+    world.claim(Topic.navigation, "A place however far off still has a true distance and a direction: one 150 edges straight ahead reads as 150 edges away.", finite && fabs(seen.distance.value - expected) < FAR_PLACE_AGREES * expected, Measure.of("shown", seen.distance.value), Measure.of("true", expected));
+}
+
+enum double TOLERANCE_WATCH = 60;
+
+float leastReserveAfter(ref Script world, uint drinksFirst) {
+    world.game.startOver();
+    foreach (_; 0 .. drinksFirst) {
+        world.game.inventory.slots[0] = Stack(named("base:water"), 1);
+        world.material(1);
+        world.check(world.eat() && world.game.inventory.slots[0].isEmpty, "holding eat with water did not drink it");
+    }
+    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    world.wait(TOLERANCE_WATCH);
+    float least = 1;
+    foreach (left; organism(world.game).reserve.slice()) {
+        least = lowerOf(least, left.value);
+    }
+    return least;
+}
+
+void biologyWater(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    float dry = leastReserveAfter(world, 0);
+    float watered = leastReserveAfter(world, 1);
+    world.claim(Topic.body, "Drinking water slows tolerance: a minute after the same dose, the most worn receptor of a body that drank first has lost less than half as much as that of one that did not.", dry < 1 && 1 - watered < (1 - dry) / 2, Measure.of("left dry", dry), Measure.of("left after drinking", watered));
+}
+
+void biologySunlight(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    world.wait(ROUTE_WATCH);
+    uint before = organism(world.game).body.count;
+    world.game.inventory.slots[0] = Stack(named("base:sunlight"), 1);
+    world.material(1);
+    bool ate = world.eat();
+    world.claim(Topic.body, "Eating sunlight clears the body of every compound in it.", ate && before > 0 && organism(world.game).body.count == 0, Measure.of("compounds before", before), Measure.of("after", organism(world.game).body.count));
+}
+
+enum string SPAWN_WORLD = "worlds";
+enum string SPAWN_START = "Ochre, a moon";
+enum string SPAWN_GROUND = "ship:ochre";
+enum double SPAWN_SETTLE_SECONDS = 2;
+
+void worldsSpawnPoint(ref Script world) {
+    world.defaultWorld();
+    world.game.rules = Rules.survival;
+    world.game.openScreen(Screen.newWorld);
+    uint chosen = 0;
+    while (chosen < worldCount() && worldNameAt(chosen) != SPAWN_WORLD) {
+        chosen += 1;
+    }
+    UiAction pickWorld = {kind: UiKind.pickWorld, index: chosen};
+    world.game.apply(pickWorld, Click.primary);
+    uint start = 0;
+    while (start < world.game.worlds.starts.length && world.game.worlds.starts.ptr[start].slice() != SPAWN_START) {
+        start += 1;
+    }
+    world.check(start < world.game.worlds.starts.length, "the new-world screen offers no start called %s among %zu", SPAWN_START.ptr, world.game.worlds.starts.length);
+    if (!world.isFailed) {
+        UiAction pickStart = {kind: UiKind.pickStart, index: start + 1};
+        world.game.apply(pickStart, Click.primary);
+        StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
+        world.check(!problem.isPresent, "%s", problem.text.ptr);
+        if (!world.isFailed) {
+            world.wait(SPAWN_SETTLE_SECONDS);
+            KindTag under = nearestGroundTag(world.game);
+            float fromHome = world.game.sightingOfPlace(world.game.home.value).distance.value;
+            world.claim(Topic.navigation, "A new world can start somewhere other than where the world itself starts: chosen on the new-world screen, a start at Ochre puts a survival body on the Ochre moon, and home is there.", under == KindTag.of(tagNamed(SPAWN_GROUND)) && world.game.mode == MovementMode.walk && fromHome < SPAWN_HOME_REACH, Measure.of("starts offered", world.game.worlds.starts.length), Measure.of("this far from home after settling", fromHome));
+        }
+    }
+}
+
+enum float SPAWN_HOME_REACH = 0.5f;
 
 enum uint MEALS_PER_SPECIES = 10;
 
@@ -1049,18 +1187,27 @@ void biologyEveryEffect(ref Script world) {
     }
     const(Organism)* body = &organism(world.game);
     uint doubled = 0;
+    uint astray = 0;
     foreach (ref receptor; body.receptors.slice()) {
         uint count = 0;
+        Maybe!DialGroup first;
         foreach (ref drive; receptorDrives.slice()) {
             if (drive.isOn(receptor)) {
                 count += 1;
+                if (drive.sense.kind == SenseKind.channel) {
+                    DialGroup group = DIALS[drive.sense.index].group;
+                    if (first.exists && first.value != group) {
+                        astray += 1;
+                    }
+                    first = Maybe!DialGroup.of(group);
+                }
             }
         }
-        if (count > MOST_DRIVES_PER_RECEPTOR) {
+        if (count > 1) {
             doubled += 1;
         }
     }
-    world.claim(Topic.body, "Every effect the engine reads has a receptor of its own in the starter body: each perception channel is driven by at least one receptor type, and no receptor type drives two.", unheard == 0 && doubled == 0, Measure.of("channels", CHANNEL_COUNT), Measure.of("driven by a receptor", driven), Measure.of("receptor types in the body", body.receptors.length), Measure.of("receptors driving more than one", doubled));
+    world.claim(Topic.body, "Every effect the engine reads can be reached through the starter body: each perception channel is driven by at least one receptor type, and a receptor type that drives more than one number drives numbers of one effect only.", unheard == 0 && astray == 0, Measure.of("channels", CHANNEL_COUNT), Measure.of("driven by a receptor", driven), Measure.of("receptor types in the body", body.receptors.length), Measure.of("receptors driving several numbers of one effect", doubled), Measure.of("receptors driving two effects", astray));
 }
 
 enum uint WILD_FLOWERS = 27;
@@ -1135,7 +1282,7 @@ float levelUnder(string family, float first) {
     Signaling body = Signaling.atRest();
     Ratio[TRANSDUCER_COUNT] driven = [Ratio(first), Ratio(0)];
     foreach (_; 0 .. DRIVEN_TICKS) {
-        body.advance(driven, REST_TICK);
+        body.advance(driven, REST_TICK, 1);
     }
     Ratio[SIGNAL_COUNT] signals = body.signals();
     Perception made = felt(Perception.init, signals[]);
@@ -1150,6 +1297,167 @@ void structureCaveNetwork(ref Script world) {
     world.game.generateWithin(Position.origin(), Length(NETWORK_RADIUS));
     CaveCount root = countCaves(world.game.world.graph, UPPER_CAVES);
     world.claim(Topic.structures, "Within 2.5 units of the caves world's root, most of the cave air in a band of rock under the ground is one connected space.", root.largestShare() > MOST_OF_THE_CAVES, Measure.of("separate spaces", root.spaces), Measure.of("cells of cave air", root.cells), Measure.of("in the largest space", root.largest), Measure.of("its share", root.largestShare()));
+}
+
+enum uint MOST_SLIPS = 12;
+enum float GOAL_REACHED = 0.12f;
+enum CaveBand OPEN_BAND = CaveBand(-1000, 1000);
+
+struct WalkProof {
+    size_t waypoints;
+    uint slips;
+    float short_ = float.infinity;
+}
+
+size_t reachedIndex(ref Script world, ref const WalkSpread spread, CaveCell goal) {
+    Graph* graph = &world.game.world.graph;
+    size_t wanted = caveIndexOf(*graph, goal);
+    size_t index = 0;
+    while (index < spread.cells.length && caveIndexOf(*graph, spread.cells.ptr[index].cell) != wanted) {
+        index += 1;
+    }
+    return index;
+}
+
+void gatherPath(ref Script world, ref const WalkSpread spread, size_t end, ref Array!Position path) {
+    Graph* graph = &world.game.world.graph;
+    Array!Position backward;
+    size_t at = end;
+    while (at != 0) {
+        backward.append((*graph).cellFloor(spread.cells.ptr[at].cell));
+        at = spread.cells.ptr[at].from;
+    }
+    path.clear();
+    foreach_reverse (stop; backward.slice()) {
+        path.append(stop);
+    }
+    backward.release();
+}
+
+WalkProof walkAlong(ref Script world, ref WalkSpread spread, size_t end, CaveBand band) {
+    Graph* graph = &world.game.world.graph;
+    CaveCell goal = spread.cells.ptr[end].cell;
+    Array!Position path;
+    gatherPath(world, spread, end, path);
+    standAt(world, (*graph).cellFloor(spread.cells.ptr[0].cell));
+    WalkProof proof = WalkProof(path.length);
+    size_t passed = climb.followPath(world, path.slice());
+    while (!world.isFailed && passed < path.length && proof.slips < MOST_SLIPS) {
+        proof.slips += 1;
+        world.wait(walk.SETTLE_SECONDS);
+        Maybe!CaveCell here = (*graph).standingUnder(world.game.characterState.position);
+        world.check(here.exists, "after slip %u the body stands on no floor", proof.slips);
+        if (here.exists) {
+            walkFrom(*graph, here.value, band, Ledges.taken, spread);
+            size_t again = reachedIndex(world, spread, goal);
+            world.check(again < spread.cells.length, "after slip %u no way leads on to the goal", proof.slips);
+            if (!world.isFailed) {
+                gatherPath(world, spread, again, path);
+                passed = climb.followPath(world, path.slice());
+            }
+        }
+    }
+    float away = apartOn(world, world.game.characterState.position, (*graph).cellFloor(goal));
+    proof.short_ = away;
+    path.release();
+    return proof;
+}
+
+size_t firstBeyond(ref Script world, ref const WalkSpread spread, Position start, float away) {
+    Graph* graph = &world.game.world.graph;
+    size_t index = 0;
+    while (index < spread.cells.length && !(apartOn(world, start, (*graph).cellFloor(spread.cells.ptr[index].cell)) > away)) {
+        index += 1;
+    }
+    return index;
+}
+
+
+enum float CAVE_WALK_RADIUS = 2.5f;
+enum double LEAST_JOINED_FLOOR = 0.5;
+enum float LEAST_CAVE_WALK_DEPTH = 2.5f;
+enum size_t LEAST_PATH_WAYPOINTS = 20;
+
+void structureCaveWalk(ref Script world) {
+    world.structure("caves");
+    world.game.generateWithin(Position.origin(), Length(CAVE_WALK_RADIUS));
+    Graph* graph = &world.game.world.graph;
+    size_t stops = graph.structures.blueprint.route.length;
+    RouteStop turn = graph.structures.blueprint.route.ptr[stops / 2 - 2];
+    standAt(world, walk.columnPosition(world, turn.site, turn.spot.x, turn.spot.y, turn.spot.z));
+    Maybe!CaveCell start = (*graph).standingUnder(world.game.characterState.position);
+    world.check(start.exists, "no floor where the pit's route ends under the ground");
+    if (!world.isFailed) {
+        WalkCount all = countWalks(*graph, WALKED_CAVES, Cover.roofed);
+        WalkSpread spread;
+        WalkReach reach = walkFrom(*graph, start.value, WALKED_CAVES, Ledges.taken, spread);
+        double share = cast(double) reach.scored / higherOf(all.cells, cast(size_t) 1);
+        world.claim(Topic.structures, "By the walk measure, which steps and drops up to two cells within the jump height with two cells of headroom, the floor joined to the passage at the foot of the entrance pit is more than half of the roofed cave floor within 1.6 units of the caves world's root, and runs more than two and a half edges down.", share > LEAST_JOINED_FLOOR && reach.deepest > LEAST_CAVE_WALK_DEPTH,Measure.of("separate walkable floors", all.spaces), Measure.of("roofed cave floor cells", all.cells), Measure.of("reached on foot from the pit", reach.cells), Measure.of("its share", share), Measure.of("edges down it reaches", reach.deepest));
+        spread.release();
+    }
+}
+
+void structureCaveFloor(ref Script world) {
+    world.defaultWorld();
+    world.game.generateWithin(Position.origin(), Length(CAVE_WALK_RADIUS));
+    WalkCount count = countWalks(world.game.world.graph, WALKED_CAVES, Cover.roofed);
+    world.claim(Topic.structures, "By the same walk measure, one connected floor under the default world's ground holds more than half of all the roofed cave floor within 1.6 units of spawn.",count.largestShare() > LEAST_JOINED_FLOOR, Measure.of("separate walkable floors", count.spaces), Measure.of("roofed cave floor cells", count.cells), Measure.of("in the largest", count.largest), Measure.of("its share", count.largestShare()), Measure.of("edges down it reaches", count.largestDeepest));
+}
+
+enum string MOUTH_RIG = "mouth ";
+enum float LEAST_MOUTH_DESCENT = 0.75f;
+enum float MOUTH_HOME_TOLERANCE = 0.12f;
+
+void caveMouth(string kind, string law)(ref Script world) {
+    world.structure(MOUTH_RIG ~ kind);
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    world.check(world.isOnGround(), "standing outside the entrance");
+    float start = world.altitude().value;
+    float lowest = start;
+    world.onStep(StepHook(&lowestHook, &lowest));
+    Graph* graph = &world.game.world.graph;
+    Array!Position stops;
+    foreach (stop; graph.structures.blueprint.route.slice()) {
+        stops.append(walk.columnPosition(world, stop.site, stop.spot.x, stop.spot.y, stop.spot.z));
+    }
+    size_t reached = climb.followPath(world, stops.slice());
+    if (reached < stops.length) {
+        RouteWaypoint short_ = climb.waypointTo(world, stops.ptr[reached]);
+        world.fail("stopped at stop %zu of %zu, %.4f away and %.4f up, altitude %.3f", reached, stops.length, short_.horizontal.value, short_.rise.value, world.altitude().value);
+    }
+    world.wait(walk.SETTLE_SECONDS);
+    world.onStep(StepHook.init);
+    float edge = graph.view.edgeOf();
+    world.claim(Topic.structures, law, reached == stops.length && world.isOnGround() && (start - lowest) / edge >= LEAST_MOUTH_DESCENT && fabs(world.altitude().value - start) < MOUTH_HOME_TOLERANCE, Measure.of("stops reached", reached), Measure.of("stops", stops.length), Measure.of("edges gone down", (start - lowest) / edge), Measure.of("came back this far off in height", fabs(world.altitude().value - start)));
+    stops.release();
+}
+
+enum float LATTICE_WALK_RADIUS = 2.5f;
+enum float LEAST_LATTICE_AWAY = 2;
+enum double LEAST_JOINED_LEVEL = 0.9;
+enum double LEAST_JOINED_BESIDE = 0.25;
+
+void structureLatticeConnected(ref Script world) {
+    world.structure("lattice");
+    walk.spawn(world);
+    Graph* graph = &world.game.world.graph;
+    Position spawned = world.game.characterState.position;
+    world.game.generateWithin(spawned, Length(LATTICE_WALK_RADIUS));
+    Maybe!CaveCell start = (*graph).standingUnder(spawned);
+    world.check(start.exists, "no floor under the lattice's spawn");
+    if (!world.isFailed) {
+        WalkSpread spread;
+        walkFrom(*graph, start.value, OPEN_BAND, Ledges.taken, spread);
+        size_t goal = firstBeyond(world, spread, spawned, LEAST_LATTICE_AWAY * graph.view.edgeOf());
+        VertexCount vertices = countVertices(*graph, spread);
+        world.claim(Topic.structures, "The lattice is connected where it starts: on foot from spawn a body gets to nearly every vertex near spawn on the level it starts on, goes by the pole stairs to more than a quarter of those a level above or below, and walks on to more than two edges away.", vertices.levelShare() > LEAST_JOINED_LEVEL && vertices.besideShare() > LEAST_JOINED_BESIDE && goal < spread.cells.length, Measure.of("vertices with footing on the starting level within 1.6 units", vertices.levelFooted), Measure.of("reached on foot", vertices.levelReached), Measure.of("a level away", vertices.besideFooted), Measure.of("of those reached", vertices.besideReached), Measure.of("vertices reached at any level", vertices.reached), Measure.of("vertices with footing at any level", vertices.footed));
+        if (!world.isFailed) {
+            WalkProof proof = walkAlong(world, spread, goal, OPEN_BAND);
+            world.claim(Topic.structures, "A body really walks it: the character gets from spawn to a floor two edges away along the girders and decks, without noclip or flight.", proof.waypoints >= LEAST_PATH_WAYPOINTS && proof.short_ < GOAL_REACHED, Measure.of("waypoints on the first path", proof.waypoints), Measure.of("slips", proof.slips), Measure.of("ended this far from the goal", proof.short_));
+        }
+        spread.release();
+    }
 }
 
 immutable string[2] EDGE_MARKS = ["base:limestone", "base:grey-brick"];
@@ -2003,7 +2311,7 @@ void cloneLiving(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Lineage genes = Lineage([41, 42, 43, 44]);
-    Stack kind = Stack.ofLiving(named("base:oak-leaves"), 1, genes, Sorting.unsorted, GROUND_BRED);
+    Stack kind = Stack.ofLiving(named("base:oak-leaves"), 1, genes, GROUND_BRED);
     world.game.inventory = Inventory.init;
     world.game.inventory.slots[0] = kind;
     world.material(1);
@@ -2285,6 +2593,7 @@ void zonesSpool(ref Script world) {
 
 enum float WALL_STAND_X = -6.5f;
 enum float WALL_STAND_Y = 6;
+enum float WALL_ALONG_SHARE = 0.25f;
 enum uint SIDEWAYS_ZONE = 4;
 enum float LEAST_WALL_ALTITUDE = 0.15f;
 enum float MOST_WALL_ALTITUDE = 0.4f;
@@ -2292,7 +2601,7 @@ enum double MOST_ZONE_TILT = 3;
 
 void zonesWall(ref Script world) {
     world.structure("weights");
-    world.game.placeAt(zonePosition(world, WALL_STAND_X, WALL_STAND_Y, (SIDEWAYS_ZONE + 0.5f) * ZONE_CELLS), Length(0));
+    world.game.placeAt(zonePosition(world, WALL_STAND_X, WALL_STAND_Y, (SIDEWAYS_ZONE + WALL_ALONG_SHARE) * ZONE_CELLS), Length(0));
     world.wait(ZONE_SETTLE_SECONDS);
     float altitude = world.altitude().value;
     double tilt = world.floorTilt().value / RADIANS_PER_DEGREE;
@@ -2316,22 +2625,168 @@ void zonesRamp(ref Script world) {
 }
 
 enum double SECONDS_PER_MINUTE = 60;
-enum int SCENE_TRUNK_AHEAD = 3;
-enum int DEFAULT_TRUNK_AHEAD = 12;
+enum int SHIP_SCENE_AHEAD = 3;
+enum uint MOST_SOWN_SEARCHED = 2187;
 
-SiteFrame shipGround(ref Script world, int ahead) {
-    Graph* graph = &world.game.world.graph;
-    return graph.view.moveToLevel(forwarded(rootSite(graph.anchorSlot), ahead), 0);
+enum ShipFoot : ubyte {
+    scene,
+    found,
 }
 
-SiteFrame shipHome(ref Script world, int ahead) {
+struct SownSearch {
+    Maybe!SiteFrame first;
+    uint searched;
+    uint sown;
+}
+
+SownSearch searchSown(ref Script world, uint most, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, ahead), Turn.pitchUp);
+    SiteFrame[MOST_SOWN_SEARCHED] sites;
+    HashMap!(NodeKey, Present) seen;
+    sites[0] = graph.view.moveToLevel(rootSite(graph.anchorSlot), 0);
+    seen.insert(NodeKey(graph.view.ensureSiteHash(sites[0], SitePart.vertex)), Present.init);
+    size_t count = 1;
+    SownSearch found;
+    while (found.sown < wanted && found.searched < most && found.searched < count) {
+        SiteFrame site = sites[found.searched];
+        found.searched += 1;
+        Site ground;
+        if ((*graph).probeWorldSown(siteOf(site), &ground)) {
+            if (!found.first.exists) {
+                found.first = Maybe!SiteFrame.of(frameOf(ground));
+            }
+            found.sown += 1;
+        }
+        foreach (neighbor; graph.view.ensureNeighbors(site)) {
+            SiteFrame level = graph.view.moveToLevel(neighbor, 0);
+            NodeKey key = NodeKey(graph.view.ensureSiteHash(level, SitePart.vertex));
+            if (count < sites.length && seen.find(key) is null) {
+                seen.insert(key, Present.init);
+                sites[count] = level;
+                count += 1;
+            }
+        }
+    }
+    seen.release();
+    return found;
+}
+
+struct NodeKey {
+    ulong vertex;
+
+    size_t toHash() const {
+        return cast(size_t) vertex;
+    }
+}
+
+SiteFrame shipGround(ref Script world, ShipFoot foot) {
+    Graph* graph = &world.game.world.graph;
+    final switch (foot) {
+        case ShipFoot.scene:
+            return graph.view.moveToLevel(forwarded(rootSite(graph.anchorSlot), SHIP_SCENE_AHEAD), 0);
+        case ShipFoot.found:
+            SownSearch search = searchSown(world, MOST_SOWN_SEARCHED, 1);
+            world.check(search.first.exists, "no ship's foot stands among the %u ground vertices nearest the start", search.searched);
+            if (search.first.exists) {
+                return search.first.value;
+            } else {
+                return rootSite(graph.anchorSlot);
+            }
+    }
+}
+
+enum Bend : ubyte {
+    straight,
+    down,
+    up,
+}
+
+Bend shipBendAfter(int edge) {
+    if (edge == 0 || edge == SHIP_LINK_EDGES - 2) {
+        return Bend.down;
+    } else if (edge == SHIP_FIRST_CABIN_EDGE - 1 || edge == SHIP_FIRST_CABIN_EDGE + SHIP_CABIN_EDGES - 1) {
+        return Bend.up;
+    } else {
+        return Bend.straight;
+    }
+}
+
+SiteFrame shipOnward(ref Graph graph, SiteFrame path, int edge) {
+    SiteFrame next = forwarded(path, 1);
+    final switch (shipBendAfter(edge)) {
+        case Bend.straight:
+            return next;
+        case Bend.down:
+            return graph.view.turnSite(next, Turn.pitchDown);
+        case Bend.up:
+            return graph.view.turnSite(next, Turn.pitchUp);
+    }
+}
+
+SiteFrame shipBack(ref Graph graph, SiteFrame path, int edge) {
+    final switch (shipBendAfter(edge - 1)) {
+        case Bend.straight:
+            return forwarded(path, -1);
+        case Bend.down:
+            return forwarded(graph.view.turnSite(path, Turn.pitchUp), -1);
+        case Bend.up:
+            return forwarded(graph.view.turnSite(path, Turn.pitchDown), -1);
+    }
+}
+
+SiteFrame shipPath(ref Script world, SiteFrame arm, int edge) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame path = arm;
+    foreach (walked; 0 .. edge) {
+        path = shipOnward(*graph, path, walked);
+    }
+    return graph.view.moveToLevel(path, 0);
+}
+
+SiteFrame shipBeyond(ref Script world, SiteFrame arm) {
+    return world.game.world.graph.view.moveToLevel(forwarded(shipPath(world, arm, SHIP_LINK_EDGES - 1), 1), 0);
+}
+
+SiteFrame shipHome(ref Script world, ShipFoot foot) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame up = graph.view.turnSite(shipGround(world, foot), Turn.pitchUp);
     SiteFrame top = graph.view.moveToLevel(forwarded(up, TRUNK_LANDINGS), 0);
-    SiteFrame lattice = graph.view.turnSite(top, Turn.pitchDown);
-    SiteFrame behind = graph.view.turnSite(graph.view.turnSite(lattice, Turn.left), Turn.left);
-    SiteFrame pivot = graph.view.moveToLevel(forwarded(behind, SHIP_CABIN_MIDDLE), 0);
-    return graph.view.turnSite(graph.view.turnSite(pivot, Turn.left), Turn.left);
+    SiteFrame path = graph.view.turnSite(top, Turn.pitchDown);
+    foreach_reverse (edge; 1 .. SHIP_CABIN_MIDDLE + 1) {
+        path = shipBack(*graph, path, edge);
+    }
+    return graph.view.moveToLevel(path, 0);
+}
+
+enum float MOST_WEIGHT_STEP = 0.02f;
+enum double MOST_DOWN_TURN = 2;
+
+struct GravityWatch {
+    Position last;
+    Vec3!float up = ZERO_VECTOR;
+    float weight = 0;
+    float mostWeight = 0;
+    double mostTurn = 0;
+    uint steps;
+}
+
+void watchGravity(ref Script world, void* context) {
+    GravityWatch* watch = cast(GravityWatch*) context;
+    Graph* graph = &world.game.world.graph;
+    Position here = world.game.characterState.position;
+    Gravity gravity = (*graph).ensureGravityAt(here);
+    if (watch.steps > 0) {
+        Shift!float carried = here.local.inverse() * graph.ownView.nodeToNode(graph.slotOf(watch.last.node).value, graph.slotOf(here.node).value) * watch.last.local;
+        Vec4!float moved = carried.m * Vec4!float([watch.up.x, watch.up.y, watch.up.z, 0]);
+        Vec3!float was = moved.spatial();
+        double cosine = clamped(cast(double)(was.dot(gravity.up) / was.magnitude), -1.0, 1.0);
+        watch.mostTurn = higherOf(watch.mostTurn, acos(cosine) / RADIANS_PER_DEGREE);
+        watch.mostWeight = higherOf(watch.mostWeight, cast(float) fabs(gravity.strength - watch.weight));
+    }
+    watch.last = here;
+    watch.up = gravity.up;
+    watch.weight = gravity.strength;
+    watch.steps += 1;
 }
 
 void shipConnected(ref Script world) {
@@ -2341,14 +2796,19 @@ void shipConnected(ref Script world) {
     world.check(world.isOnGround(), "standing on the ground outside the trunk's door");
     float started = world.altitude().value;
     double began = world.time.value;
+    GravityWatch watch;
+    world.hook = StepHook(&watchGravity, &watch);
     size_t reached = climb.follow(world, Maybe!size_t.init);
+    world.hook = StepHook.init;
     world.wait(walk.SETTLE_SECONDS);
     double minutes = (world.time.value - began) / SECONDS_PER_MINUTE;
     float weight = world.game.world.graph.ensureGravityAt(world.game.characterState.position).strength;
     size_t stops = world.game.world.graph.structures.blueprint.route.length;
     world.claim(Topic.structures, "From the ground a body can walk up the trunk into the keel of a middle cabin, up through its decks and along its tether to a pivot of the Ship, without ever leaving the world.", reached == stops && world.isOnGround() && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES, Measure.of("stops reached", reached), Measure.of("started this high", started), Measure.of("ended this high", world.altitude().value), Measure.of("weight where it ended", weight), Measure.of("minutes the test walker took", minutes));
+    world.claim(Topic.gravity, "The Ship's weight never cuts: all the way from the ground to a pivot it changes by less than a fiftieth of a gravity from one step to the next.", watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("largest change in one step", watch.mostWeight));
+    world.claim(Topic.gravity, "Down in the Ship never swings: all the way from the ground to a pivot its direction turns by less than two degrees from one step to the next.", watch.mostTurn < MOST_DOWN_TURN, Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("steps watched", watch.steps));
     world.passage(Place.trunkFoot, Place.trunk, Way.walked, reached == stops);
-    world.passage(Place.trunk, Place.shipPivot, Way.walked, reached == stops && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES);
+    world.passage(Place.trunk, Place.shipPivot,Way.walked, reached == stops && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES);
 }
 
 enum int TREAD_CORNER_CELLS = 9;
@@ -2368,10 +2828,10 @@ Position trunkSpot(ref Script world, SiteFrame up, float x, float y, int height)
 void shipDefaultClimb(ref Script world) {
     world.defaultWorld();
     Array!Material seen;
-    sampleTrunk(world, DEFAULT_TRUNK_AHEAD, seen);
+    sampleTrunk(world, ShipFoot.found, seen);
     Material tread = materialNamed("base:limestone");
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, DEFAULT_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     Position[MOST_SEEN_STOPS] stops;
     size_t count = 0;
     foreach (height; 0 .. TRUNK_CHECKED_CELLS) {
@@ -2417,7 +2877,7 @@ enum float HIKE_ARRIVED = 0.2f;
 void shipHike(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, DEFAULT_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     Position door = trunkSpot(world, up, DOOR_OUTSIDE_X, 0, 1);
     world.wait(walk.SETTLE_SECONDS);
     float away = climb.waypointTo(world, door).horizontal.value;
@@ -2474,9 +2934,9 @@ int trunkSampleHeight(int layer) {
     }
 }
 
-void sampleTrunk(ref Script world, int ahead, ref Array!Material into) {
+void sampleTrunk(ref Script world, ShipFoot foot, ref Array!Material into) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, ahead), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, foot), Turn.pitchUp);
     int cells = edgeCells(graph.layout.dimension);
     int layers = cast(int)(TRUNK_SAMPLES / (TRUNK_CROSS * TRUNK_CROSS));
     foreach (layer; 0 .. layers) {
@@ -2499,22 +2959,70 @@ void sampleTrunk(ref Script world, int ahead, ref Array!Material into) {
 void shipDefaultWorld(ref Script world) {
     world.structure("ship");
     Array!Material walked;
-    sampleTrunk(world, SCENE_TRUNK_AHEAD, walked);
+    sampleTrunk(world, ShipFoot.scene, walked);
     world.defaultWorld();
     Array!Material found;
-    sampleTrunk(world, DEFAULT_TRUNK_AHEAD, found);
+    sampleTrunk(world, ShipFoot.found, found);
     size_t differing = 0;
     foreach (index; 0 .. walked.length) {
         if (walked.ptr[index] != found.ptr[index]) {
             differing += 1;
         }
     }
-    SiteFrame home = shipHome(world, DEFAULT_TRUNK_AHEAD);
+    SiteFrame home = shipHome(world, ShipFoot.found);
     Maybe!uint keel = cabinKindOf(shipGravityAt(world, home, SHIP_CABIN_MIDDLE, SHIP_PROBE_X));
     float pivot = shipGravityAt(world, home, 0, SHIP_PROBE_X).strength;
-    world.claim(Topic.structures, "The trunk and the Ship are in Worlds itself: a trunk stands twelve edges from where the world starts, the same block for block as the one the test walker climbs, and a middle cabin and its pivot hang 43 edges over it.", differing == 0 && walked.length == TRUNK_SAMPLES && keel.exists && keel.value == 1 && fabs(pivot - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES, Measure.of("cells compared", walked.length), Measure.of("cells differing", differing), Measure.of("weight at the pivot", pivot));
+    world.claim(Topic.structures, "The trunk and the Ship are in Worlds itself: the trunk nearest where the world starts is the same block for block as the one the test walker climbs, and a middle cabin and its pivot hang over it.", differing == 0 && walked.length == TRUNK_SAMPLES && keel.exists && keel.value == 1 && fabs(pivot - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES, Measure.of("cells compared", walked.length), Measure.of("cells differing", differing), Measure.of("weight at the pivot", pivot));
     walked.release();
     found.release();
+}
+
+enum uint SOWN_SEARCHED = 2187;
+enum uint LEAST_SOWN = 2;
+enum uint MOST_SOWN_ONE_IN = 81;
+enum float SOWN_RELIEF_SLACK = 0.001f;
+
+void shipFound(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    SownSearch search = searchSown(world, SOWN_SEARCHED, SOWN_SEARCHED);
+    world.claim(Topic.structures, "In Worlds ships' trunks are found now and then: among the ground vertices nearest the start several are the foot of one, and most are not.", search.sown >= LEAST_SOWN && search.sown * MOST_SOWN_ONE_IN < search.searched, Measure.of("ground vertices searched", search.searched), Measure.of("trunk feet among them", search.sown));
+    SiteFrame foot = shipGround(world, ShipFoot.found);
+    if (!world.isFailed) {
+        float lowest = graph.view.ensureReliefAt(foot);
+        float highest = lowest;
+        foreach (neighbor; graph.view.ensureNeighbors(foot)) {
+            float relief = graph.view.ensureReliefAt(neighbor);
+            lowest = lowerOf(lowest, relief);
+            highest = higherOf(highest, relief);
+        }
+        world.claim(Topic.structures, "A ship's trunk stands only on ground of middle height: neither the ground at its foot nor at any vertex an edge from it is as high as a mountain or as deep as a valley.", lowest > -TALL_RELIEF / 2 && highest < TALL_RELIEF / 2, Measure.of("lowest of the five", lowest), Measure.of("highest", highest));
+        Array!Material[2] seen;
+        foreach (run; 0 .. 2) {
+            world.defaultWorld();
+            if (run == 1) {
+                SiteFrame home = shipHome(world, ShipFoot.found);
+                shipGravityAt(world, home, SHIP_CABIN_MIDDLE, SHIP_PROBE_X);
+            }
+            sampleTrunk(world, ShipFoot.found, seen[run]);
+            StructureProblem refused = growthProblem(world.game.world.graph);
+            world.check(!refused.isPresent, "%s", refused.text.ptr);
+        }
+        size_t differing = 0;
+        size_t solid = 0;
+        foreach (index; 0 .. seen[0].length) {
+            if (seen[0].ptr[index] != Material.none) {
+                solid += 1;
+            }
+            if (seen[0].ptr[index] != seen[1].ptr[index]) {
+                differing += 1;
+            }
+        }
+        world.claim(Topic.structures, "A trunk found in Worlds comes out the same whether its foot or the ship over it is looked at first.", differing == 0 && solid > 0, Measure.of("cells compared", seen[0].length), Measure.of("solid", solid), Measure.of("cells differing", differing));
+        foreach (ref run; seen) {
+            run.release();
+        }
+    }
 }
 
 enum uint TRUNK_LANDINGS = 43;
@@ -2527,7 +3035,7 @@ enum float TRUNK_STAND_X = -2.5f;
 
 float trunkWeightAt(ref Script world, float cell) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, SCENE_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.scene), Turn.pitchUp);
     int cells = edgeCells(graph.layout.dimension);
     int edge = cast(int)(cell / cells);
     SiteFrame near = graph.view.moveToLevel(forwarded(up, edge), 0);
@@ -2929,7 +3437,7 @@ immutable string[TRUNK_BANDS] TRUNK_BAND_NUMBERS = ["ship:band-1-1", "ship:band-
 
 bool isTrunkWall(ref Script world, float cell, float across, const(char)[] material) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, SCENE_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.scene), Turn.pitchUp);
     int cells = edgeCells(graph.layout.dimension);
     int edge = cast(int)(cell / cells);
     SiteFrame near = graph.view.moveToLevel(forwarded(up, edge), 0);
@@ -3032,7 +3540,7 @@ enum int LOAD_AHEAD_EDGES = 3;
 
 void loadClimbing(ref Script world) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, DEFAULT_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     int cells = edgeCells(graph.layout.dimension);
     world.mode(MovementMode.noclip);
     world.game.placeAt(trunkSpot(world, up, TRUNK_STAND_X, TRUNK_STAND_X, LOAD_TRUNK_EDGE * cells), Length(0));
@@ -3040,14 +3548,14 @@ void loadClimbing(ref Script world) {
 }
 
 void loadTrunkGround(ref Script world) {
-    SiteFrame up = otherTrunkUp(world, DEFAULT_TRUNK_AHEAD, SHIP_HEAVY);
+    SiteFrame up = otherTrunkUp(world, ShipFoot.found, SHIP_HEAVY);
     world.mode(MovementMode.noclip);
     world.game.placeAt(trunkSpot(world, up, SHIP_OUT_X, SHIP_DOOR_Y, 1), Length(DOOR_STAND_LIFT));
 }
 
 void loadAlong(uint links)(ref Script world) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame pivot = shipHome(world, DEFAULT_TRUNK_AHEAD);
+    SiteFrame pivot = shipHome(world, ShipFoot.found);
     SiteFrame arm = pivot;
     foreach (link; 0 .. links) {
         uint arrived = 0;
@@ -3055,11 +3563,11 @@ void loadAlong(uint links)(ref Script world) {
             arrived = 1;
         }
         arm = onwardArm(world, pivot, cast(Branch)(link % 2), arrived);
-        pivot = graph.view.moveToLevel(forwarded(arm, SHIP_LINK_EDGES), 0);
+        pivot = shipBeyond(world, arm);
         shipGravityAt(world, arm, SHIP_LINK_EDGES - 1, SHIP_PIVOT_PROBE);
     }
-    SiteFrame near = graph.view.moveToLevel(forwarded(arm, SHIP_CABIN_MIDDLE), 0);
-    SiteFrame ahead = graph.view.moveToLevel(forwarded(arm, SHIP_CABIN_MIDDLE + LOAD_AHEAD_EDGES), 0);
+    SiteFrame near = shipPath(world, arm, SHIP_CABIN_MIDDLE);
+    SiteFrame ahead = shipPath(world, arm, SHIP_CABIN_MIDDLE + LOAD_AHEAD_EDGES);
     world.mode(MovementMode.noclip);
     world.game.placeAt(walk.columnPosition(world, near, SHIP_PROBE_X, SHIP_PROBE_Y, 0), Length(0));
     world.look(climb.waypointTo(world, walk.columnPosition(world, ahead, SHIP_PROBE_X, SHIP_PROBE_Y, 0)).yaw, degrees(0));
@@ -3073,10 +3581,9 @@ immutable NamedScript[5] LOAD_PLACES = [
     NamedScript("links-40", &loadAlong!LOAD_FARTHEST_LINKS),
 ];
 
-Gravity shipGravityAt(ref Script world, SiteFrame from, int edge, float cell) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame near = graph.view.moveToLevel(forwarded(from, edge), 0);
-    return (*graph).ensureGravityAt(walk.columnPosition(world, near, SHIP_PROBE_X, SHIP_PROBE_Y, cell));
+Gravity shipGravityAt(ref Script world, SiteFrame arm, int edge, float cell) {
+    SiteFrame near = shipPath(world, arm, edge);
+    return world.game.world.graph.ensureGravityAt(walk.columnPosition(world, near, SHIP_PROBE_X, SHIP_PROBE_Y, cell));
 }
 
 bool isSlowCabinWeight(float strength, uint kind) {
@@ -3104,7 +3611,7 @@ void shipLattice(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
     ShipPivot[SHIP_PIVOTS_CHECKED * SHIP_CABIN_KINDS] pivots;
-    pivots[0] = ShipPivot(shipHome(world, SCENE_TRUNK_AHEAD), 0);
+    pivots[0] = ShipPivot(shipHome(world, ShipFoot.scene), 0);
     size_t count = 1;
     size_t next = 0;
     uint threeKinds = 0;
@@ -3124,7 +3631,7 @@ void shipLattice(ref Script world) {
                 arms += 1;
                 seen[kind.value] += 1;
                 if (!(pivot.hasParent == 1 && turned == 2)) {
-                    SiteFrame far = graph.view.moveToLevel(forwarded(arm, SHIP_LINK_EDGES), 0);
+                    SiteFrame far = shipBeyond(world, arm);
                     Gravity end = shipGravityAt(world, arm, SHIP_LINK_EDGES - 1, SHIP_PIVOT_PROBE);
                     cabins += 1;
                     if (end.hold == Hold.declared && fabs(end.strength - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES) {
@@ -3153,7 +3660,7 @@ struct SlowCabin {
 Maybe!SlowCabin slowCabin(ref Script world, uint wanted) {
     Graph* graph = &world.game.world.graph;
     ShipPivot[SHIP_PIVOTS_CHECKED * SHIP_CABIN_KINDS] pivots;
-    pivots[0] = ShipPivot(shipHome(world, SCENE_TRUNK_AHEAD), 0);
+    pivots[0] = ShipPivot(shipHome(world, ShipFoot.scene), 0);
     size_t count = 1;
     size_t next = 0;
     Maybe!SlowCabin found;
@@ -3172,7 +3679,7 @@ Maybe!SlowCabin slowCabin(ref Script world, uint wanted) {
                 }
                 shipGravityAt(world, arm, SHIP_LINK_EDGES - 1, SHIP_PIVOT_PROBE);
                 if (count < pivots.length) {
-                    pivots[count] = ShipPivot(graph.view.moveToLevel(forwarded(arm, SHIP_LINK_EDGES), 0), 1);
+                    pivots[count] = ShipPivot(shipBeyond(world, arm), 1);
                     count += 1;
                 }
             }
@@ -3214,13 +3721,13 @@ bool isOnTrunkWall(int x, int y) {
 
 void readSlowBands(ref Script world, SlowCabin cabin) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame keel = graph.view.moveToLevel(forwarded(cabin.arm, SHIP_KEEL_EDGE), 0);
+    SiteFrame keel = shipPath(world, cabin.arm, SHIP_KEEL_EDGE);
     SiteFrame down = graph.view.turnSite(keel, Turn.pitchDown);
     SiteFrame bottom = down;
     int cells = edgeCells(graph.layout.dimension);
     foreach (edge; 1 .. TRUNK_LANDINGS + 1) {
         bottom = graph.view.moveToLevel(forwarded(down, edge), 0);
-        shipGravityAt(world, down, edge, SHIP_PROBE_X);
+        (*graph).ensureGravityAt(walk.columnPosition(world, bottom, SHIP_PROBE_X, SHIP_PROBE_Y, SHIP_PROBE_X));
     }
     SiteFrame up = graph.view.turnSite(graph.view.turnSite(bottom, Turn.pitchUp), Turn.pitchUp);
     bool[PAINTED_BANDS.length] read;
@@ -3279,7 +3786,7 @@ enum uint LEAST_CATCHES_WEIGHED = 6;
 
 void shipCatches(ref Script world) {
     world.structure("ship");
-    SiteFrame pivot = shipHome(world, SCENE_TRUNK_AHEAD);
+    SiteFrame pivot = shipHome(world, ShipFoot.scene);
     Maybe!Position scale = walk.ensureNearest(world, walk.ensureVertex(world.game.world.graph, pivot), materialNamed(SHIP_LOCK_SCALE), LOCK_SCALE_RINGS);
     world.check(scale.exists, "found no lock scale at the home pivot");
     if (!world.isFailed) {
@@ -3334,8 +3841,8 @@ float shownShare(ref const Field field, ref const Field subject) {
 
 Maybe!BlockSpot stackConsoleSpot(ref Script world) {
     world.structure("ship");
-    SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, 0);
-    SiteFrame room = world.game.world.graph.view.moveToLevel(forwarded(arm, SHIP_OBSERVATION_EDGE), 0);
+    SiteFrame arm = shipArm(world, ShipFoot.scene, 0);
+    SiteFrame room = shipPath(world, arm, SHIP_OBSERVATION_EDGE);
     Maybe!Position console = walk.nearestAround(world, walk.columnPosition(world, room, SHIP_CONSOLE_X, shipDeckStand(1), SHIP_CONSOLE_Z), materialNamed(SHIP_STACK_CONSOLE));
     world.check(console.exists, "found no stacking console in the light cabin's observation section");
     Maybe!BlockSpot spot;
@@ -3439,7 +3946,7 @@ SiteFrame onwardArm(ref Script world, SiteFrame pivot, Branch branch, uint arriv
 void shipEndless(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame pivot = shipHome(world, SCENE_TRUNK_AHEAD);
+    SiteFrame pivot = shipHome(world, ShipFoot.scene);
     size_t before = graph.structures.blueprint.placed.brushes.length;
     size_t near = 0;
     uint whole = 0;
@@ -3449,7 +3956,7 @@ void shipEndless(ref Script world) {
             arrived = 1;
         }
         SiteFrame arm = onwardArm(world, pivot, cast(Branch)(link % 2), arrived);
-        pivot = graph.view.moveToLevel(forwarded(arm, SHIP_LINK_EDGES), 0);
+        pivot = shipBeyond(world, arm);
         shipGravityAt(world, arm, SHIP_LINK_EDGES - 1, SHIP_PIVOT_PROBE);
         whole += cabinsAround(world, pivot);
         if (link + 1 == SHIP_NEAR_LINKS) {
@@ -3462,7 +3969,7 @@ void shipEndless(ref Script world) {
 
 void followShip(ref Script world, Branch branch, ref Array!Material into) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame pivot = shipHome(world, SCENE_TRUNK_AHEAD);
+    SiteFrame pivot = shipHome(world, ShipFoot.scene);
     SiteFrame arm = pivot;
     foreach (link; 0 .. SHIP_ORDER_LINKS) {
         uint arrived = 0;
@@ -3470,11 +3977,11 @@ void followShip(ref Script world, Branch branch, ref Array!Material into) {
             arrived = 1;
         }
         arm = onwardArm(world, pivot, branch, arrived);
-        pivot = graph.view.moveToLevel(forwarded(arm, SHIP_LINK_EDGES), 0);
+        pivot = shipBeyond(world, arm);
     }
     int cells = edgeCells(graph.layout.dimension);
     foreach (edge; SHIP_CABIN_MIDDLE - SHIP_ORDER_EDGES / 2 .. SHIP_CABIN_MIDDLE + SHIP_ORDER_EDGES / 2) {
-        SiteFrame near = graph.view.moveToLevel(forwarded(arm, edge), 0);
+        SiteFrame near = shipPath(world, arm, edge);
         world.game.generateWithin(walk.cellPosition(world, near, 0, 0, cells / 2), Length(cells * world.game.blockLength().value));
         foreach (x; -cells / 2 .. cells / 2) {
             foreach (y; -cells / 2 .. cells / 2) {
@@ -3532,9 +4039,9 @@ enum int SHIP_GROUND_LOW = -28;
 enum int SHIP_GROUND_HIGH = 4;
 enum double SHIP_MONU_WEIGHT = 2.0;
 
-SiteFrame otherTrunkUp(ref Script world, int ahead, uint kind) {
+SiteFrame otherTrunkUp(ref Script world, ShipFoot foot, uint kind) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame keel = graph.view.moveToLevel(forwarded(shipArm(world, ahead, kind), SHIP_KEEL_EDGE), 0);
+    SiteFrame keel = shipPath(world, shipArm(world, foot, kind), SHIP_KEEL_EDGE);
     SiteFrame down = graph.view.turnSite(keel, Turn.pitchDown);
     SiteFrame bottom = graph.view.moveToLevel(forwarded(down, TRUNK_LANDINGS), 0);
     return graph.view.turnSite(graph.view.turnSite(bottom, Turn.pitchUp), Turn.pitchUp);
@@ -3543,7 +4050,7 @@ SiteFrame otherTrunkUp(ref Script world, int ahead, uint kind) {
 void shipOtherTrunk(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = otherTrunkUp(world, SCENE_TRUNK_AHEAD, SHIP_HEAVY);
+    SiteFrame up = otherTrunkUp(world, ShipFoot.scene, SHIP_HEAVY);
     int cells = edgeCells(graph.layout.dimension);
     int top = TRUNK_LANDINGS * cells - SHIP_TRUNK_CELLS_UNDER;
     Material deck = materialNamed("base:concrete");
@@ -3626,7 +4133,7 @@ void shipOtherOrder(ref Script world) {
     Array!Material[2] seen;
     foreach (run; 0 .. 2) {
         world.structure("ship");
-        SiteFrame up = otherTrunkUp(world, SCENE_TRUNK_AHEAD, SHIP_HEAVY);
+        SiteFrame up = otherTrunkUp(world, ShipFoot.scene, SHIP_HEAVY);
         if (run == 1) {
             Graph* graph = &world.game.world.graph;
             int cells = edgeCells(graph.layout.dimension);
@@ -3697,7 +4204,7 @@ uint windowedLandings(ref Script world, SiteFrame up, int first, int past) {
 
 void shipMast(ref Script world) {
     world.structure("ship");
-    SiteFrame monu = otherTrunkUp(world, SCENE_TRUNK_AHEAD, SHIP_HEAVY);
+    SiteFrame monu = otherTrunkUp(world, ShipFoot.scene, SHIP_HEAVY);
     uint low = windowedLandings(world, monu, 1, MAST_WINDOW_FIRST_LANDING);
     uint high = windowedLandings(world, monu, MAST_WINDOW_FIRST_LANDING, MAST_LANDINGS_LOOKED);
     int cells = edgeCells(world.game.world.graph.layout.dimension);
@@ -3709,7 +4216,7 @@ void shipMast(ref Script world) {
         }
     }
     world.structure("ship");
-    SiteFrame ochre = otherTrunkUp(world, SCENE_TRUNK_AHEAD, SHIP_LIGHT);
+    SiteFrame ochre = otherTrunkUp(world, ShipFoot.scene, SHIP_LIGHT);
     uint elsewhere = windowedLandings(world, ochre, 1, MAST_WINDOW_FIRST_LANDING);
     world.claim(Topic.structures, "A Monu trunk's foot, the Mast, has no windows below landing 5, and has dark stone buttresses and four rails set in its paving.", low == 0 && high == MAST_LANDINGS_LOOKED - MAST_WINDOW_FIRST_LANDING && buttressed && rails == MAST_RAIL_TRACKS.length && elsewhere > 0, Measure.of("windowed landings under 5 on the Mast", low), Measure.of("windowed landings from 5 up", high), Measure.of("rails found", rails), Measure.of("windowed landings under 5 on an Ochre trunk", elsewhere));
 }
@@ -3742,7 +4249,7 @@ void level(ref Script world, ref MoonWalker walker) {
 MoonWalker ontoMoon(ref Script world, uint kind) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = otherTrunkUp(world, SCENE_TRUNK_AHEAD, kind);
+    SiteFrame up = otherTrunkUp(world, ShipFoot.scene, kind);
     MoonWalker walker;
     walker.at = walk.columnPosition(world, up, MOON_START_ASIDE, MOON_START_ASIDE, 0);
     (*graph).ensureGravityAt(walker.at);
@@ -3971,7 +4478,7 @@ void airBands(ref Script world) {
 
 void airIndoors(ref Script world) {
     world.structure("ship");
-    SiteFrame up = otherTrunkUp(world, SCENE_TRUNK_AHEAD, SHIP_HEAVY);
+    SiteFrame up = otherTrunkUp(world, ShipFoot.scene, SHIP_HEAVY);
     Position inside = walk.columnPosition(world, up, 0, 0, AIR_CELLS_UP_THE_TRUNK);
     world.game.rules = Rules.creative;
     world.game.mode = MovementMode.noclip;
@@ -4016,18 +4523,31 @@ enum float SHIP_SHOP_X = -3.5f;
 enum float SHIP_SHOP_Y = -6.5f;
 enum float SHIP_SHOP_Z = 9.5f;
 enum float SHIP_BAY_X = 8.5f;
-enum float SHIP_BAY_Y = 3.5f;
-enum int SHIP_TETHER_END = 8;
+enum float SHIP_BAY_Y = 1.5f;
+enum int SHIP_TETHER_EDGES = 7;
 enum int SHIP_ANNEX_ABOVE = 4;
+enum float SHIP_SPOKE_Y = 2.5f;
 
 SiteFrame tetherUp(ref Script world, SiteFrame arm) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame end = graph.view.moveToLevel(forwarded(arm, SHIP_TETHER_END), 0);
-    return graph.view.turnSite(graph.view.turnSite(end, Turn.right), Turn.right);
+    return world.game.world.graph.view.turnSite(shipPath(world, arm, SHIP_FIRST_CABIN_EDGE), Turn.pitchUp);
+}
+
+int spokeFoot(ubyte dimension, int fromPivot) {
+    return SHIP_HUB_FLOOR + (SHIP_TETHER_EDGES - fromPivot) * edgeCells(dimension);
 }
 
 int annexFloor(ubyte dimension, int fromPivot) {
-    return (SHIP_TETHER_END - 1 - fromPivot) * edgeCells(dimension) + SHIP_ANNEX_ABOVE;
+    return spokeFoot(dimension, fromPivot) + SHIP_ANNEX_ABOVE;
+}
+
+float spokeWeight(ref Script world, SiteFrame arm, int fromPivot, float up) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame spoke = tetherUp(world, arm);
+    int cells = edgeCells(graph.layout.dimension);
+    float height = spokeFoot(graph.layout.dimension, fromPivot) + up;
+    int edge = cast(int)(height / cells);
+    SiteFrame near = graph.view.moveToLevel(forwarded(spoke, edge), 0);
+    return (*graph).ensureGravityAt(walk.columnPosition(world, near, SHIP_PROBE_X, SHIP_SPOKE_Y, height - edge * cells)).strength;
 }
 enum float SHIP_BAY_NEAR_END = 0.5f;
 enum float SHIP_BAY_WEIGHT = 0.5f;
@@ -4036,9 +4556,9 @@ immutable string[4] SHIP_LIGHT_SHOP = ["pharmacology:press", "pharmacology:lab",
 immutable string[3] SHIP_MIDDLE_SHOP = ["game:workbench", "game:furnace", "game:anvil"];
 immutable string[4] SHIP_CROPS = ["base:fern", "base:flower", "base:moss", "base:thornbush"];
 
-SiteFrame shipArm(ref Script world, int ahead, uint wanted) {
+SiteFrame shipArm(ref Script world, ShipFoot foot, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame heading = shipHome(world, ahead);
+    SiteFrame heading = shipHome(world, foot);
     uint turned = 0;
     while (turned < 4 && !isCabinArm(world, heading, wanted)) {
         heading = graph.view.turnSite(heading, Turn.right);
@@ -4053,9 +4573,8 @@ bool isCabinArm(ref Script world, SiteFrame arm, uint wanted) {
     return kind.exists && kind.value == wanted;
 }
 
-uint shipPiecesNear(ref Script world, SiteFrame arm, int edge, float x, float y, float z, const(string)[] pieces) {
-    Graph* graph = &world.game.world.graph;
-    Position at = walk.columnPosition(world, graph.view.moveToLevel(forwarded(arm, edge), 0), x, y, z);
+uint shipPiecesNear(ref Script world, SiteFrame near, float x, float y, float z, const(string)[] pieces) {
+    Position at = walk.columnPosition(world, near, x, y, z);
     uint found = 0;
     foreach (piece; pieces) {
         if (walk.nearestAround(world, at, materialNamed(piece)).exists) {
@@ -4067,8 +4586,8 @@ uint shipPiecesNear(ref Script world, SiteFrame arm, int edge, float x, float y,
 
 void shipShops(ref Script world) {
     world.structure("ship");
-    uint light = shipPiecesNear(world, shipArm(world, SCENE_TRUNK_AHEAD, 0), SHIP_SHOP_EDGE, SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_LIGHT_SHOP[]);
-    uint middle = shipPiecesNear(world, shipArm(world, SCENE_TRUNK_AHEAD, 1), SHIP_SHOP_EDGE, SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_MIDDLE_SHOP[]);
+    uint light = shipPiecesNear(world, shipPath(world, shipArm(world, ShipFoot.scene, 0), SHIP_SHOP_EDGE), SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_LIGHT_SHOP[]);
+    uint middle = shipPiecesNear(world, shipPath(world, shipArm(world, ShipFoot.scene, 1), SHIP_SHOP_EDGE), SHIP_SHOP_X, SHIP_SHOP_Y, SHIP_SHOP_Z, SHIP_MIDDLE_SHOP[]);
     world.claim(Topic.structures, "A light cabin of the Ship has a press, a lab, a breeding bench and a catalog desk, and a middle cabin a workbench, a furnace and an anvil.", light == SHIP_LIGHT_SHOP.length && middle == SHIP_MIDDLE_SHOP.length, Measure.of("found in the light cabin", light), Measure.of("found in the middle cabin", middle));
 }
 
@@ -4077,16 +4596,17 @@ void shipBays(ref Script world) {
     uint farmed = 0;
     uint weighed = 0;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
-        SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, cast(uint) kind);
+        SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
         int edge = SHIP_BAY_EDGES[kind];
-        float inner = shipGravityAt(world, arm, edge, SHIP_BAY_NEAR_END).strength;
-        float outer = shipGravityAt(world, arm, edge, edgeCells(world.game.world.graph.layout.dimension) - SHIP_BAY_NEAR_END).strength;
+        int cells = edgeCells(world.game.world.graph.layout.dimension);
+        float inner = spokeWeight(world, arm, edge, cells - SHIP_BAY_NEAR_END);
+        float outer = spokeWeight(world, arm, edge, SHIP_BAY_NEAR_END);
         if (inner <= SHIP_BAY_WEIGHT && outer >= SHIP_BAY_WEIGHT) {
             weighed += 1;
         }
         int crops = annexFloor(world.game.world.graph.layout.dimension, edge) + 1;
-        int cells = edgeCells(world.game.world.graph.layout.dimension);
-        if (shipPiecesNear(world, tetherUp(world, arm), crops / cells, SHIP_BAY_X, SHIP_BAY_Y, crops % cells + 0.5f, SHIP_CROPS[]) > 0) {
+        SiteFrame bay = world.game.world.graph.view.moveToLevel(forwarded(tetherUp(world, arm), crops / cells), 0);
+        if (shipPiecesNear(world, bay, SHIP_BAY_X, SHIP_BAY_Y, crops % cells + 0.5f, SHIP_CROPS[]) > 0) {
             farmed += 1;
         }
     }
@@ -4108,7 +4628,7 @@ bool isMadeOf(ref Script world, Position at, string material) {
 void shipFoot(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = graph.view.turnSite(shipGround(world, DEFAULT_TRUNK_AHEAD), Turn.pitchUp);
+    SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     bool paved = isMadeOf(world, walk.columnPosition(world, up, SHIP_FOOT_PLAZA_X, SHIP_FOOT_PLAZA_Y, SHIP_FOOT_PLAZA_Z), "base:granite");
     uint legs = 0;
     foreach (leg; SHIP_FOOT_LEGS) {
@@ -4140,7 +4660,7 @@ bool walksAisle(ref Script world, SiteFrame arm, int deck, int from, int to) {
     Position[2 * SHIP_CABIN_EDGES] stops;
     size_t count = 0;
     foreach (within; from .. to) {
-        SiteFrame near = graph.view.moveToLevel(forwarded(arm, SHIP_FIRST_CABIN_EDGE + within), 0);
+        SiteFrame near = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
         float first = SHIP_AISLE_NEAR;
         if (within == 0) {
             first = SHIP_AISLE_END;
@@ -4163,7 +4683,7 @@ void shipAisles(ref Script world) {
     uint walked = 0;
     uint wanted = 0;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
-        SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, cast(uint) kind);
+        SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
         foreach (deck; 1 .. SHIP_DECKS + 1) {
             if (deck == SHIP_DECKS) {
                 wanted += 2;
@@ -4182,31 +4702,168 @@ enum int SHIP_SIDE_EDGE = 5;
 enum float SHIP_SIDE_LANDING_X = 2;
 enum float SHIP_SIDE_DOOR_X = 4.5f;
 enum float SHIP_SIDE_INSIDE_X = 8;
-enum float SHIP_SIDE_Y = 5.5f;
+enum float SHIP_SIDE_Y = 2.5f;
 immutable float[SHIP_CABIN_KINDS] SHIP_SIDE_WEIGHTS = [0.7f, 0.85f, 1.2f];
+
+bool walksIntoAnnex(ref Script world, SiteFrame arm, int fromPivot, ref GravityWatch watch) {
+    SiteFrame up = tetherUp(world, arm);
+    int standing = annexFloor(world.game.world.graph.layout.dimension, fromPivot) + 1;
+    world.game.placeAt(trunkSpot(world, up, SHIP_SIDE_LANDING_X, SHIP_SIDE_Y, standing), Length(DOOR_STAND_LIFT));
+    world.wait(walk.SETTLE_SECONDS);
+    Position[3] stops = [trunkSpot(world, up, SHIP_SIDE_DOOR_X, SHIP_SIDE_Y, standing), trunkSpot(world, up, SHIP_SIDE_INSIDE_X, SHIP_SIDE_Y, standing), trunkSpot(world, up, SHIP_SIDE_LANDING_X, SHIP_SIDE_Y, standing)];
+    watch.steps = 0;
+    world.hook = StepHook(&watchGravity, &watch);
+    size_t reached = climb.followStops(world, stops[]);
+    world.hook = StepHook.init;
+    return reached == stops.length && world.isOnGround();
+}
 
 void shipSideRooms(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
     uint entered = 0;
+    uint bays = 0;
     uint weighed = 0;
+    GravityWatch watch;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
-        SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, cast(uint) kind);
-        SiteFrame up = tetherUp(world, arm);
-        int standing = annexFloor(graph.layout.dimension, SHIP_SIDE_EDGE) + 1;
-        world.game.placeAt(trunkSpot(world, up, SHIP_SIDE_LANDING_X, SHIP_SIDE_Y, standing), Length(DOOR_STAND_LIFT));
-        world.wait(walk.SETTLE_SECONDS);
-        Position[2] stops = [trunkSpot(world, up, SHIP_SIDE_DOOR_X, SHIP_SIDE_Y, standing), trunkSpot(world, up, SHIP_SIDE_INSIDE_X, SHIP_SIDE_Y, standing)];
-        if (climb.followStops(world, stops[]) == stops.length && world.isOnGround()) {
+        SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
+        if (walksIntoAnnex(world, arm, SHIP_SIDE_EDGE, watch)) {
             entered += 1;
         }
-        float one = shipGravityAt(world, arm, SHIP_SIDE_EDGE, SHIP_BAY_NEAR_END).strength;
-        float other = shipGravityAt(world, arm, SHIP_SIDE_EDGE, edgeCells(graph.layout.dimension) - SHIP_BAY_NEAR_END).strength;
+        if (walksIntoAnnex(world, arm, SHIP_BAY_EDGES[kind], watch)) {
+            bays += 1;
+        }
+        int cells = edgeCells(graph.layout.dimension);
+        float one = spokeWeight(world, arm, SHIP_SIDE_EDGE, SHIP_BAY_NEAR_END);
+        float other = spokeWeight(world, arm, SHIP_SIDE_EDGE, cells - SHIP_BAY_NEAR_END);
         if (lowerOf(one, other) <= SHIP_SIDE_WEIGHTS[kind] && higherOf(one, other) >= SHIP_SIDE_WEIGHTS[kind]) {
             weighed += 1;
         }
     }
     world.claim(Topic.structures, "Each tether of the Ship has a side room a body can walk into from its stair, on the stretch that passes 0.7 of a ground's weight toward a light cabin, 0.85 toward a middle one and 1.2 toward a heavy one.", entered == SHIP_CABIN_KINDS && weighed == SHIP_CABIN_KINDS, Measure.of("rooms walked into", entered), Measure.of("at their stated weight", weighed));
+    world.claim(Topic.gravity, "Between a tether and the rooms off it down does not swing and weight does not cut: walking from the stair into a side room or a farm bay and back, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", entered == SHIP_CABIN_KINDS && bays == SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("farm bays walked into", bays), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
+}
+
+enum float SHIP_DOOR_AISLE = 0;
+enum float SHIP_DOOR_ROOM = 12;
+enum float SHIP_DOOR_NEAR = 2.5f;
+enum float SHIP_DOOR_CELLS_IN = 2.5f;
+enum int SHIP_STAIR_CELLS_SEEN = 18;
+enum size_t MOST_SPOKE_STOPS = 72;
+enum int SHIP_CORNER_STEPS = 3;
+immutable float[2][4] SHIP_CORNER_TREADS = [[-2.5f, 2.5f], [2.5f, 2.5f], [2.5f, 7.5f], [-2.5f, 7.5f]];
+
+struct SpokeStops {
+    Position[MOST_SPOKE_STOPS] items;
+    size_t count;
+
+    void add(Position stop) {
+        items[count] = stop;
+        count += 1;
+    }
+}
+
+float acrossAt(float x, ShipEnd end) {
+    final switch (end) {
+        case ShipEnd.near:
+            return x;
+        case ShipEnd.far:
+            return -x;
+    }
+}
+
+enum ShipEnd : ubyte {
+    near,
+    far,
+}
+
+SiteFrame spokeAt(ref Script world, SiteFrame arm, ShipEnd end) {
+    Graph* graph = &world.game.world.graph;
+    final switch (end) {
+        case ShipEnd.near:
+            return tetherUp(world, arm);
+        case ShipEnd.far:
+            SiteFrame last = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_CABIN_EDGES - 1);
+            SiteFrame past = graph.view.moveToLevel(forwarded(last, 1), 0);
+            return graph.view.turnSite(graph.view.turnSite(graph.view.turnSite(past, Turn.right), Turn.right), Turn.pitchUp);
+    }
+}
+
+void addDoorStops(ref Script world, SiteFrame arm, ShipEnd end, int cellsUp, ref SpokeStops stops) {
+    Graph* graph = &world.game.world.graph;
+    int cells = edgeCells(graph.layout.dimension);
+    int within = 0;
+    float room = SHIP_DOOR_ROOM;
+    float before = SHIP_DOOR_NEAR;
+    final switch (end) {
+        case ShipEnd.near:
+            break;
+        case ShipEnd.far:
+            within = SHIP_CABIN_EDGES - 1;
+            room = cells - SHIP_DOOR_ROOM;
+            before = cells - SHIP_DOOR_NEAR;
+            break;
+    }
+    SiteFrame cabin = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
+    float lane = acrossAt(SHIP_CORNER_TREADS[0][0], end);
+    SiteFrame spoke = spokeAt(world, arm, end);
+    world.game.placeAt(walk.columnPosition(world, cabin, SHIP_DOOR_AISLE, shipDeckStand(1), room), Length(DOOR_STAND_LIFT));
+    world.wait(walk.SETTLE_SECONDS);
+    stops.count = 0;
+    stops.add(walk.columnPosition(world, cabin, lane, shipDeckStand(1), before));
+    int step = 0;
+    while (step < cellsUp - 2) {
+        float[2] tread = SHIP_CORNER_TREADS[step / SHIP_CORNER_STEPS % SHIP_CORNER_TREADS.length];
+        int stand = SHIP_HUB_FLOOR + step + 2;
+        SiteFrame level = graph.view.moveToLevel(forwarded(spoke, stand / cells), 0);
+        stops.add(walk.columnPosition(world, level, tread[0], tread[1], stand % cells));
+        step += SHIP_CORNER_STEPS;
+    }
+}
+
+bool walksStops(ref Script world, ref SpokeStops stops, ref GravityWatch watch) {
+    watch.steps = 0;
+    world.hook = StepHook(&watchGravity, &watch);
+    size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
+    world.hook = StepHook.init;
+    return reached == stops.count && world.isOnGround();
+}
+
+enum float SHIP_MOUTH_X = -2.5f;
+enum float SHIP_BESIDE_MOUTH_X = -5.5f;
+enum float SHIP_MOUTH_ALONG = 19.5f;
+enum float SHIP_PAST_MOUTH_ALONG = 11.5f;
+enum float SHIP_HUB_ALONG = 6;
+
+void shipDown(ref Script world) {
+    world.structure("ship");
+    int cells = edgeCells(world.game.world.graph.layout.dimension);
+    uint doors = 0;
+    GravityWatch watch;
+    SpokeStops stops;
+    foreach (kind; 0 .. SHIP_CABIN_KINDS) {
+        SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
+        foreach (end; 0 .. ShipEnd.max + 1) {
+            addDoorStops(world, arm, cast(ShipEnd) end, SHIP_STAIR_CELLS_SEEN, stops);
+            if (walksStops(world, stops, watch)) {
+                doors += 1;
+            }
+        }
+    }
+    world.claim(Topic.gravity, "Both of a cabin's doors onto its tethers keep down where it is: walking from the top deck through either end of a light, a middle or a heavy cabin and on up the stair, down turns by less than two degrees and weight changes by less than a fiftieth of a gravity from one step to the next.", doors == 2 * SHIP_CABIN_KINDS && watch.mostTurn < MOST_DOWN_TURN && watch.mostWeight < MOST_WEIGHT_STEP, Measure.of("doors walked through", doors), Measure.of("largest turn in one step, in degrees", watch.mostTurn), Measure.of("largest change of weight in one step", watch.mostWeight));
+    SiteFrame arm = shipArm(world, ShipFoot.scene, SHIP_MIDDLE_CABIN);
+    Graph* graph = &world.game.world.graph;
+    addDoorStops(world, arm, ShipEnd.far, SHIP_TETHER_EDGES * cells, stops);
+    SiteFrame back = graph.view.turnSite(graph.view.turnSite(shipBeyond(world, arm), Turn.right), Turn.right);
+    float floor = SHIP_HUB_FLOOR + 1;
+    stops.add(walk.columnPosition(world, back, SHIP_MOUTH_X, floor, SHIP_MOUTH_ALONG));
+    stops.add(walk.columnPosition(world, back, SHIP_BESIDE_MOUTH_X, floor, SHIP_MOUTH_ALONG));
+    stops.add(walk.columnPosition(world, back, SHIP_BESIDE_MOUTH_X, floor, SHIP_PAST_MOUTH_ALONG));
+    stops.add(walk.columnPosition(world, back, 0, floor, SHIP_HUB_ALONG));
+    GravityWatch climbing;
+    bool arrived = walksStops(world, stops, climbing);
+    float weight = (*graph).ensureGravityAt(world.game.characterState.position).strength;
+    world.claim(Topic.gravity, "Up the tether at a cabin's far end, as up the near one, down never swings: all the way from the top deck into the next pivot it turns by less than two degrees from one step to the next.", arrived && fabs(weight - SHIP_PIVOT_WEIGHT) < SHIP_WEIGHT_AGREES && climbing.mostTurn < MOST_DOWN_TURN && climbing.mostWeight < MOST_WEIGHT_STEP, Measure.of("stops", stops.count), Measure.of("weight where it ended", weight), Measure.of("largest turn in one step, in degrees", climbing.mostTurn), Measure.of("largest change of weight in one step", climbing.mostWeight));
 }
 
 enum float FLOAT_STAND_ALONG = 6;
@@ -4227,7 +4884,7 @@ float driftOf(ref Script world) {
 void zonesFloat(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame pivot = shipHome(world, SCENE_TRUNK_AHEAD);
+    SiteFrame pivot = shipHome(world, ShipFoot.scene);
     world.game.placeAt(walk.columnPosition(world, pivot, 0, SHIP_HUB_FLOOR + 1, FLOAT_STAND_ALONG), Length(DOOR_STAND_LIFT));
     world.wait(FLOAT_SETTLE_SECONDS);
     float weight = (*graph).ensureGravityAt(world.game.characterState.position).strength;
@@ -4240,14 +4897,20 @@ void zonesFloat(ref Script world) {
     float stopped = driftOf(world);
     world.claim(Topic.movement, "Where weight is under a tenth of a ground's, a body next to a surface moves at walking pace and stops when it lets go of the keys.", weight < 0.1f && walked > FLOAT_LEAST_WALKED && stopped < FLOAT_STILL, Measure.of("weight", weight), Measure.of("speed holding forward", walked), Measure.of("speed after letting go", stopped));
     Position floor = world.game.characterState.position;
+    world.game.placeAt(floor, Length(0));
+    world.wait(FLOAT_SETTLE_SECONDS);
+    world.press(FLOAT_PUSH_SECONDS, Key.up);
+    world.wait(FLOAT_STEER_SECONDS);
+    float coasted = driftOf(world);
+    world.game.placeAt(floor, Length(0));
+    world.wait(FLOAT_SETTLE_SECONDS);
     world.press(FLOAT_PUSH_SECONDS, Key.up);
     float released = -climb.waypointTo(world, floor).rise.value;
     float rising = world.game.characterState.velocity.dot(world.game.characterState.up);
-    float before = driftOf(world);
     world.press(FLOAT_STEER_SECONDS, Key.right);
-    float after = driftOf(world);
+    float steered = driftOf(world);
     float carried = -climb.waypointTo(world, floor).rise.value;
-    world.claim(Topic.movement, "Where weight is under a tenth of a ground's, pushing up from a surface sends a body drifting: out of reach of everything it keeps going the way it left and the keys change nothing.", rising > 0 && released > world.game.character.gripReach.value && carried - released > FLOAT_LEAST_RISE && fabs(after - before) < FLOAT_SPEED_SLACK, Measure.of("height when the key was let go", released), Measure.of("height after steering", carried), Measure.of("speed up when let go", rising), Measure.of("speed across before steering", before), Measure.of("speed across after", after));
+    world.claim(Topic.movement, "Where weight is under a tenth of a ground's, pushing up from a surface sends a body drifting: out of reach of everything it keeps going the way it left and the keys change nothing.", rising > 0 && released > world.game.character.gripReach.value && carried - released > FLOAT_LEAST_RISE && fabs(steered - coasted) < FLOAT_SPEED_SLACK, Measure.of("height when the key was let go", released), Measure.of("height after steering", carried), Measure.of("speed up when let go", rising), Measure.of("speed across with a key held", steered), Measure.of("speed across with none", coasted));
 }
 
 enum uint HEAVY_ZONE = 1;
@@ -5319,6 +5982,8 @@ Maybe!uint slotHolding(ref Script world, Stack kind) {
     }
 }
 
+enum float MIXTURE_AGREES = 1e-4f;
+
 void geneHarvest(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
@@ -5351,7 +6016,17 @@ void geneHarvest(ref Script world) {
         Maybe!uint again = slotHolding(world, kind);
         world.check(again.exists && world.game.pressLiving(again.value), "could not queue pressing the leaves again");
         world.wait(syntheses()[synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
-        world.link(Topic.plants, Topic.chemistry, "Pressing a living block yields extract of the compound that its genes make.", world.game.compounds.length == 1 && world.game.compounds.ptr[0].molecule == product && world.game.compounds.ptr[0].raw == extractOf(PRESS_EXTRACT), Measure.of("compounds held", world.game.compounds.length), Measure.of("extract expected", extractOf(PRESS_EXTRACT)));
+        Mixture made = mixtureOf(materialNamed("base:oak-leaves"), kind.genes.value);
+        uint matched = 0;
+        float total = 0;
+        foreach (index; 0 .. made.count) {
+            MaybeIndex!uint kept = compoundIndexOf(world.game, made.molecules[index]);
+            if (kept.exists && fabs(world.game.compounds.ptr[kept.value].raw - extractOf(PRESS_EXTRACT) * made.shares[index]) < MIXTURE_AGREES) {
+                matched += 1;
+                total += world.game.compounds.ptr[kept.value].raw;
+            }
+        }
+        world.link(Topic.plants, Topic.chemistry, "Pressing a living block yields extract of what its genes make: the compound at the end of its pathway, and the related compounds its leaky enzymes leave behind, each by its share.", made.molecules[0] == product && world.game.compounds.length == made.count && matched == made.count && fabs(total - extractOf(PRESS_EXTRACT)) < MIXTURE_AGREES, Measure.of("compounds held", world.game.compounds.length), Measure.of("compounds in its mixture", made.count), Measure.of("extract in all", total), Measure.of("extract expected", extractOf(PRESS_EXTRACT)));
         world.check(world.game.inventory.countOfKind(kind) == 0, "the pressed leaves are still held");
     }
 }
@@ -5360,7 +6035,7 @@ void geneKept(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Lineage genes = Lineage([41, 42, 43, 44]);
-    Stack kind = Stack.ofLiving(named("base:oak-leaves"), 1, genes, Sorting.unsorted, GROUND_BRED);
+    Stack kind = Stack.ofLiving(named("base:oak-leaves"), 1, genes, GROUND_BRED);
     world.game.inventory.slots[0] = kind;
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
@@ -5662,7 +6337,7 @@ immutable string[4] FIT_CROPS = ["base:fern", "base:flower", "base:moss", "base:
 uint grownYield(ref Script world, Item crop, Heft bred) {
     Lineage genes = Lineage([31, 32, 33, 34]);
     world.game.inventory = Inventory.init;
-    world.game.inventory.slots[0] = Stack.ofLiving(crop, 1, genes, Sorting.unsorted, bred);
+    world.game.inventory.slots[0] = Stack.ofLiving(crop, 1, genes, bred);
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock(), "could not plant on the Monu");
@@ -5706,29 +6381,32 @@ void geneBreedSplice(ref Script world) {
     walk.spawn(world);
     Lineage first = Lineage([11, 12, 13, 14]);
     Lineage second = Lineage([21, 22, 23, 24]);
-    Stack mother = Stack.ofLiving(named("base:flower"), 2, first, Sorting.sorted, GROUND_BRED);
-    Stack father = Stack.ofLiving(named("base:flower"), 1, second, Sorting.sorted, GROUND_BRED);
-    world.game.inventory.slots[HOTBAR_SLOTS] = mother;
-    world.game.inventory.slots[HOTBAR_SLOTS + 1] = father;
+    Stack mother = Stack.ofLiving(named("base:flower"), 2, first, GROUND_BRED);
+    Stack father = Stack.ofLiving(named("base:flower"), 1, second, GROUND_BRED);
+    Stack both = mother;
+    Stack poured = father;
+    poured.pourInto(both);
+    world.game.inventory.slots[HOTBAR_SLOTS] = both;
     world.material(BENCH_SLOT);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock() && walk.isMaterial(world.targetMaterial(), "pharmacology:bench"), "could not place the bench");
     world.interact();
     world.check(world.game.screen == Screen.machine && world.game.machineScreen == benchScreen, "right clicking the bench did not open it");
-    world.check(world.game.chosen[0] == MaybeIndex!uint.of(HOTBAR_SLOTS) && world.game.chosen[1] == MaybeIndex!uint.of(HOTBAR_SLOTS + 1), "opening the bench did not mark the two flowers");
+    world.check(world.game.chosen[0] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS) && world.game.chosen[1] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS + 1), "opening the bench did not mark the two strains of the bundle");
     uint flowers = world.game.inventory.countOf(named("base:flower"));
     world.check(world.cross(), "could not cross the flowers");
     world.check(world.game.inventory.countOfKind(mother) == 1 && world.game.inventory.countOfKind(father) == 1 && world.game.inventory.countOf(named("base:flower")) == flowers, "crossing did not turn one of the first flower into the cross: %u first, %u second, %u flowers from %u", world.game.inventory.countOfKind(mother), world.game.inventory.countOfKind(father), world.game.inventory.countOf(named("base:flower")), flowers);
-    Maybe!uint childSlot = Maybe!uint.init;
-    foreach (slot; 0 .. SLOT_COUNT) {
-        Stack stack = world.game.inventory.slots[slot];
-        if (!stack.isEmpty && stack.genes.exists && !stack.isSameKind(mother) && !stack.isSameKind(father)) {
-            childSlot = Maybe!uint.of(slot);
+    Maybe!Lineage bred = Maybe!Lineage.init;
+    foreach (ref stack; world.game.inventory.slots) {
+        foreach (ref run; stack.strains[0 .. stack.strainCount]) {
+            if (stack.item == mother.item && run.genes.seeds != first.seeds && run.genes.seeds != second.seeds) {
+                bred = Maybe!Lineage.of(run.genes);
+            }
         }
     }
-    world.check(childSlot.exists, "the cross is not in the inventory");
+    world.check(bred.exists, "the cross is not in the inventory");
     if (!world.isFailed) {
-        Lineage child = world.game.inventory.slots[childSlot.value].genes.value;
+        Lineage child = bred.value;
         uint inherited = 0;
         foreach (index; 0 .. LINEAGE_SEEDS) {
             if (child.seeds[index] == first.seeds[index] || child.seeds[index] == second.seeds[index]) {
@@ -5745,7 +6423,7 @@ void geneGrow(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Lineage genes = Lineage([31, 32, 33, 34]);
-    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 1, genes, Sorting.unsorted, GROUND_BRED);
+    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 1, genes, GROUND_BRED);
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock() && world.game.inventory.slots[0].isEmpty, "planting did not use the flower");
@@ -5790,17 +6468,28 @@ void plantEat(ref Script world) {
     Time tried = world.time();
     world.check(!world.eat() && toldSince(world, Told.noGenes, tried), "ate a flower with no genes of its own");
     Lineage genes = Lineage([51, 52, 53, 54]);
-    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 2, genes, Sorting.unsorted, GROUND_BRED);
+    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 2, genes, GROUND_BRED);
     world.pressed(EAT.name);
     world.wait(HALF_EAT_SECONDS);
     world.released(EAT.name);
     world.step();
     world.check(world.game.inventory.slots[0].count == 2 && world.game.organism.body.count == 0, "letting go of eat after %.1f s still ate", HALF_EAT_SECONDS);
-    world.check(world.eat() && world.game.inventory.slots[0].count == 1 && world.game.organism.body.count == 1, "holding eat did not eat one flower: %u left, %u molecules in the body", world.game.inventory.slots[0].count, world.game.organism.body.count);
+    Mixture made = mixtureOf(materialNamed("base:flower"), genes);
+    world.check(world.eat() && world.game.inventory.slots[0].count == 1 && world.game.organism.body.count == made.count, "holding eat did not eat one flower: %u left, %u molecules in the body, %u in its mixture", world.game.inventory.slots[0].count, world.game.organism.body.count, made.count);
     if (!world.isFailed) {
         const(Body)* body = &world.game.organism.body;
-        float eaten = body.species[0].gut.value + body.species[0].blood.value;
-        world.link(Topic.plants, Topic.body, "Eating a living block puts one dose of the compound its genes make into the body.", body.species[0].molecule == productOf(materialNamed("base:flower"), genes) && fabs(eaten - PLANT_DOSE.value) < EATEN_TOLERANCE, Measure.of("amount in the body", eaten), Measure.of("one dose", PLANT_DOSE.value));
+        float eaten = 0;
+        uint matched = 0;
+        foreach (held; 0 .. body.count) {
+            float amount = body.species[held].gut.value + body.species[held].blood.value;
+            eaten += amount;
+            foreach (index; 0 .. made.count) {
+                if (body.species[held].molecule == made.molecules[index] && fabs(amount - PLANT_DOSE.value * made.shares[index]) < EATEN_TOLERANCE) {
+                    matched += 1;
+                }
+            }
+        }
+        world.link(Topic.plants, Topic.body, "Eating a living block puts one dose of what its genes make into the body: the compound at the end of its pathway and any related compounds its leaky enzymes leave, each by its share.", matched == made.count && fabs(eaten - PLANT_DOSE.value) < EATEN_TOLERANCE, Measure.of("compounds in its mixture", made.count), Measure.of("amount in the body", eaten), Measure.of("one dose", PLANT_DOSE.value));
     }
     world.game.inventory.slots[1] = Stack(named("base:basalt"), 1);
     world.material(2);
@@ -5811,6 +6500,22 @@ void plantEat(ref Script world) {
     bool told = toldSince(world, Told.nothingToEat, tried);
     world.released(EAT.name);
     world.check(told && world.game.inventory.slots[1].count == held, "ate something that is not living");
+}
+
+enum uint MIXTURE_GENOMES = 81;
+enum ulong MIXTURE_SALT = 0x4D49_5854;
+
+void plantMixtures(ref Script world) {
+    uint[MOST_MIXED + 1] sizes;
+    SplitMix draw = SplitMix(MIXTURE_SALT);
+    foreach (_; 0 .. MIXTURE_GENOMES) {
+        Lineage genes;
+        foreach (ref seed; genes.seeds) {
+            seed = draw.next();
+        }
+        sizes[mixtureOf(materialNamed("base:flower"), genes).count] += 1;
+    }
+    world.claim(Topic.plants, "A plant makes one compound or a few related ones: among wild flowers most make one, some also leave a precursor behind, and a few leave two.", sizes[1] > sizes[2] && sizes[2] > 0 && sizes[3] > 0, Measure.of("flowers", MIXTURE_GENOMES), Measure.of("making one", sizes[1]), Measure.of("making two", sizes[2]), Measure.of("making three", sizes[3]));
 }
 
 uint stacksOf(ref Script world, Item item) {
@@ -5828,19 +6533,19 @@ void geneUnsorted(ref Script world) {
     walk.spawn(world);
     world.game.inventory = Inventory.init;
     Item flower = named("base:flower");
-    Stack first = Stack.ofLiving(flower, 2, Lineage([61, 62, 63, 64]), Sorting.unsorted, GROUND_BRED);
-    Stack second = Stack.ofLiving(flower, 3, Lineage([71, 72, 73, 74]), Sorting.unsorted, GROUND_BRED);
+    Stack first = Stack.ofLiving(flower, 2, Lineage([61, 62, 63, 64]), GROUND_BRED);
+    Stack second = Stack.ofLiving(flower, 3, Lineage([71, 72, 73, 74]), GROUND_BRED);
     world.game.store(first);
     world.game.store(second);
-    uint together = stacksOf(world, flower);
-    world.claim(Topic.plants, "Plants whose compounds the player has not identified share one stack, and each keeps its own genes inside it.", together == 1 && world.game.inventory.countOfKind(first) == 2 && world.game.inventory.countOfKind(second) == 3, Measure.of("stacks held", together), Measure.of("of the first strain", world.game.inventory.countOfKind(first)), Measure.of("of the second strain", world.game.inventory.countOfKind(second)));
     world.game.keepCompound(productOf(materialNamed("base:flower"), first.strains[0].genes), extractOf(PRESS_EXTRACT), 0);
-    Maybe!uint apart = slotHolding(world, first);
-    world.check(apart.exists, "the first strain is no longer at the front of any stack");
-    if (!world.isFailed) {
-        Stack known = world.game.inventory.slots[apart.value];
-        world.link(Topic.chemistry, Topic.plants, "Once the player holds a compound, the plants that make it leave the unidentified stack for a stack of their own.", known.sorting == Sorting.sorted && known.count == 2 && stacksOf(world, flower) == 2 && world.game.inventory.countOfKind(second) == 3, Measure.of("stacks held", stacksOf(world, flower)), Measure.of("in the identified stack", known.count));
-    }
+    uint together = stacksOf(world, flower);
+    world.claim(Topic.plants, "Plants of one kind share a stack, identified or not, and each strain keeps its own genes inside it.", together == 1 && world.game.inventory.countOfKind(first) == 2 && world.game.inventory.countOfKind(second) == 3, Measure.of("stacks held", together), Measure.of("of the first strain", world.game.inventory.countOfKind(first)), Measure.of("of the second strain", world.game.inventory.countOfKind(second)));
+    world.game.openScreen(Screen.character);
+    UiAction bundle = {kind: UiKind.slot, index: 0};
+    bool turned = world.game.turnBundleAt(Maybe!UiAction.of(bundle), Cycle.ahead);
+    world.game.apply(bundle, Click.secondary);
+    Stack lifted = world.game.carried;
+    world.claim(Topic.plants, "A bundle is picked from by turning it and then lifting what is on top: turned once and right-clicked, it gives up the whole second strain and keeps the first.", turned && lifted.strainCount == 1 && lifted.count == 3 && lifted.strains[0].genes.seeds == second.strains[0].genes.seeds && world.game.inventory.slots[0].count == 2, Measure.of("lifted out", lifted.count), Measure.of("left in the bundle", world.game.inventory.slots[0].count));
 }
 
 void uiKeys(ref Script world) {
@@ -5906,6 +6611,192 @@ void uiCatalog(ref Script world) {
     UiAction one = {kind: UiKind.takeItem, index: syringe.id};
     world.game.apply(one, Click.secondary);
     world.check(world.game.inventory.slots[PACK_SLOT] == Stack(lab, STACK_LIMIT) && world.game.carried == Stack(syringe, 1), "dropping the labs and taking one syringe left %u in the slot and %u carried", world.game.inventory.slots[PACK_SLOT].count, world.game.carried.count);
+    Hud hud;
+    Controls controls = Controls.make();
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    uint offered = hotspotsOf(hud, UiKind.takeItem);
+    Item water = named("base:water");
+    UiAction drink = {kind: UiKind.takeItem, index: water.id};
+    world.game.apply(drink, Click.primary);
+    world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them.", offered == itemCount() - 1 && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", itemCount() - 1), Measure.of("water taken", world.game.carried.count));
+    hud.release();
+}
+
+enum uint LEAST_SIGHTS = 27;
+enum size_t SIGHT_REPORT_CAPACITY = 900;
+
+struct Evidence {
+    string title;
+    string block;
+}
+
+immutable Evidence[5] SIGHT_EVIDENCE = [Evidence("a buried bunker", "game:sieve"), Evidence("a buried lab", "pharmacology:lab"), Evidence("a crystal geode", "worlds:crystal"), Evidence("a ruin on bottom rock", "worlds:crystal"), Evidence("a watchtower", "worlds:watch-lamp")];
+
+uint sightTitled(ref Script world, const(char)[] title) {
+    uint index = 0;
+    while (index < sightCount(world.game.world.graph) && sightAt(world.game.world.graph, index).title != title) {
+        index += 1;
+    }
+    world.check(index < sightCount(world.game.world.graph), "the world declares no sight called %.*s", cast(int) title.length, title.ptr);
+    return index;
+}
+
+bool hasEvidence(ref Script world, const(char)[] title) {
+    size_t index = 0;
+    while (index < SIGHT_EVIDENCE.length && SIGHT_EVIDENCE[index].title != title) {
+        index += 1;
+    }
+    return index == SIGHT_EVIDENCE.length || walk.nearestAround(world, world.game.characterState.position, materialNamed(SIGHT_EVIDENCE[index].block)).exists;
+}
+
+const(char)* sightShortfall(ref Script world, uint index, Arrival arrival) {
+    const(char)[] title = sightAt(world.game.world.graph, index).title;
+    if (!goToSight(world.game, index, arrival)) {
+        return "found nothing";
+    } else if (world.game.isBodyInside(world.game.character.solid)) {
+        return "left the body inside rock";
+    } else if (arrival == Arrival.upon && nearestGroundTag(world.game) != sightAt(world.game.world.graph, index).ground) {
+        return "arrived over another ground";
+    } else if (arrival == Arrival.below && !walk.nearestAround(world, world.game.characterState.position, materialNamed("game:collating-desk")).exists) {
+        return "has no collating desk near";
+    } else if (arrival == Arrival.beside && !hasEvidence(world, title)) {
+        return "arrived without what it names";
+    } else {
+        return null;
+    }
+}
+
+void creativeSights(ref Script world) {
+    world.defaultWorld();
+    world.game.rules = Rules.creative;
+    uint declared = sightCount(world.game.world.graph);
+    uint wanted = 0;
+    uint reached = 0;
+    uint longest = 0;
+    char[SIGHT_REPORT_CAPACITY] report = 0;
+    size_t written = 0;
+    foreach (index; 0 .. declared) {
+        const(char)[] title = sightAt(world.game.world.graph, index).title;
+        Flags!Arrival offered = arrivalsOf(world.game.world.graph, index);
+        if (offered == Flags!Arrival.init) {
+            written += printed(report[written .. $], "; %.*s offers no way", cast(int) title.length, title.ptr).length;
+        }
+        foreach (each; 0 .. Arrival.max + 1) {
+            if (offered.has(cast(Arrival) each)) {
+                wanted += 1;
+                const(char)* short_ = sightShortfall(world, index, cast(Arrival) each);
+                if (short_ is null) {
+                    reached += 1;
+                    longest = higherOf(longest, visitOf(world.game, index).corners);
+                } else {
+                    written += printed(report[written .. $], "; %.*s (way %u) %s", cast(int) title.length, title.ptr, each, short_).length;
+                }
+            }
+        }
+    }
+    world.check(written == 0, "%.*s", cast(int) written, report.ptr);
+    world.claim(Topic.navigation, "In creative every place, structure and kind of ground the default world declares can be gone to from the map, and the body arrives in the open.", declared >= LEAST_SIGHTS && reached == wanted, Measure.of("sights declared", declared), Measure.of("ways to go", wanted), Measure.of("arrived", reached), Measure.of("most corners searched", longest));
+    if (!world.isFailed) {
+        Hud hud;
+        Controls controls = Controls.make();
+        world.game.openScreen(Screen.map);
+        uint broken = 0;
+        measureFit(world, hud, controls, broken);
+        world.game.openScreen(Screen.cheats);
+        measureFit(world, hud, controls, broken);
+        world.claim(Topic.screens, "The map with everything in the default world listed, and the cheats that open it, fit at every size.", broken == 0, Measure.of("sizes each", SCREEN_SIZES.length), Measure.of("that overran", broken));
+        hud.release();
+        world.game.rules = Rules.survival;
+        world.check(!goToSight(world.game, 0, Arrival.beside), "survival went to a sight");
+    }
+}
+
+void checkMoon(ref Script world, const(char)[] title, const(char)[] tag) {
+    world.game.rules = Rules.creative;
+    bool went = goToSight(world.game, sightTitled(world, title), Arrival.beside);
+    world.check(went, "could not go to %.*s", cast(int) title.length, title.ptr);
+    if (went) {
+        world.check(nearestGroundTag(world.game) == KindTag.of(tagNamed(tag)), "going to %.*s did not arrive over its ground", cast(int) title.length, title.ptr);
+    }
+}
+
+enum double LANDFALL_SECONDS = 4;
+
+void landOn(ref Script world) {
+    world.game.rules = Rules.survival;
+    world.mode(MovementMode.walk);
+    world.wait(LANDFALL_SECONDS);
+    world.check(world.isOnGround(), "the body did not come to stand at the foot of the moon's trunk");
+}
+
+void glideEnding(ref Script world) {
+    world.defaultWorld();
+    Insight ochre = insightNamed("ship:ochre-landfall");
+    Insight monu = insightNamed("ship:monu-landfall");
+    uint glide = glideUpgrade.id;
+    world.wait(1);
+    world.check(!world.game.noticed.has(ochre.id) && !world.game.noticed.has(monu.id), "a landfall was learned at the start");
+    checkMoon(world, "Ochre, a moon", "ship:ochre");
+    if (!world.isFailed) {
+        landOn(world);
+        bool first = world.game.noticed.has(ochre.id);
+        bool early = world.game.owned.has(glide) || world.game.canGlide();
+        checkMoon(world, "Monu, a moon", "ship:monu");
+        if (!world.isFailed) {
+            landOn(world);
+            world.claim(Topic.movement, "The glide is the reward for walking out onto both moons: one landfall alone does not give it, and the second does.", first && !early && world.game.noticed.has(monu.id) && world.game.owned.has(glide) && world.game.canGlide(), Measure.of("Ochre walked", first), Measure.of("glide after one moon", early), Measure.of("glide after both", world.game.canGlide()));
+        }
+    }
+}
+
+enum uint RARITY_CORNERS = 2187;
+enum uint RARITY_LIBRARIES = 9;
+
+void libraryRarity(ref Script world) {
+    world.defaultWorld();
+    Graph* graph = &world.game.world.graph;
+    KindTag library = KindTag.of(tagNamed("library:library"));
+    KindTag stacks = KindTag.of(tagNamed("library:stacks"));
+    Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
+    uint looked = 0;
+    uint libraries = 0;
+    uint asked = 0;
+    uint over = 0;
+    uint shafts = 0;
+    uint shafted = 0;
+    uint nearest = 0;
+    while (looked < RARITY_CORNERS && corners.hasNext()) {
+        SiteFrame corner = corners.ensureNext(graph.view);
+        looked += 1;
+        if (graph.view.ensureRisingTag(siteOf(corner), ROOT) == library) {
+            libraries += 1;
+            if (nearest == 0) {
+                nearest = looked;
+            }
+            Maybe!HorosphereId ground = graph.view.ensureHorosphereOver(corner.node, corner.corner, ROOT);
+            if (ground.exists && asked < RARITY_LIBRARIES) {
+                asked += 1;
+                Corners inside = Corners.from(graph.view, graph.horospheres.horosphere(ground.value).foot);
+                uint here = 0;
+                uint found = 0;
+                while (here < MOST_CORNERS_OF_A_GROUND && inside.hasNext()) {
+                    SiteFrame on = inside.ensureNext(graph.view);
+                    here += 1;
+                    if (graph.view.ensureRisingTag(siteOf(on), ground.value) == stacks) {
+                        found += 1;
+                    }
+                }
+                inside.release();
+                over += here;
+                shafts += found;
+                if (found > 0) {
+                    shafted += 1;
+                }
+            }
+        }
+    }
+    corners.release();
+    world.claim(Topic.structures, "What makes the library's end hard to come across is finding a library: few corners of the ground by the start hold one, while every library searched has a shaft down into its stacks.", asked == RARITY_LIBRARIES && libraries * 27 < looked && shafted == asked,Measure.of("corners of ground", looked), Measure.of("libraries", libraries), Measure.of("corners until the first", nearest), Measure.of("libraries searched", asked), Measure.of("corners on them", over), Measure.of("shafts", shafts), Measure.of("libraries with a shaft", shafted));
 }
 
 enum uint MENU_WIDTH = 1280;
@@ -5936,7 +6827,7 @@ uint scenesScrolledThrough(ref Script world, ref Hud hud, ref Controls controls)
         below = hud.scrolled[Column.first].below;
         Box scenes = hud.scrolled[Column.first].box;
         hud.pointAt(scenes.x + scenes.w / 2, scenes.y + scenes.h / 2);
-        hud.wheel(Cycle.ahead);
+        hud.wheel(world.game, Cycle.ahead);
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     }
     return count;
@@ -6085,20 +6976,24 @@ bool isSeen(Seen seen, float first, float second, float third) {
     return fabs(seen[0] - first) < EYE_AGREES && fabs(seen[1] - second) < EYE_AGREES && fabs(seen[2] - third) < EYE_AGREES;
 }
 
+Seen seenThrough(ref const ViewEffects view, Seen linear) {
+    return ColorMatrix.of(view.eye, view.spectrum).seen(linear);
+}
+
 void perceptionEye(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Seen red = [1, 0, 0];
-    Seen plain = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    Seen plain = seenThrough(world.game.world.view, red);
     foreach (_; 0 .. TURNS_TO_ONE) {
         world.game.dial(Channel.firstEyeGreen, DialTurn.up);
     }
-    Seen mixed = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    Seen mixed = seenThrough(world.game.world.view, red);
     float halfway = 1 / sqrtf(2.0f);
     foreach (_; 0 .. TURNS_TO_ONE) {
         world.game.dial(Channel.firstEyeFourth, DialTurn.up);
     }
-    Seen further = ColorMatrix.of(world.game.world.view.eye).seen(red);
+    Seen further = seenThrough(world.game.world.view, red);
     float fourth = (1 + 1.0f / SEEN_CHANNELS) / sqrtf(3.0f);
     world.claim(Topic.perception, "What the eye sees of a color is the color's dot product with each of the eye's three directions in five dimensions.", isSeen(plain, 1, 0, 0) && isSeen(mixed, halfway, 0, 0) && isSeen(further, fourth, 0, 0), Measure.of("red seen by the plain eye", plain[0]), Measure.of("with the first direction halfway to green", mixed[0]), Measure.of("and then toward the fourth part too", further[0]));
 }
@@ -6130,14 +7025,206 @@ void perceptionDials(ref Script world) {
         }
     }
     world.claim(Topic.perception, "Every sense that reaches the picture or the body can be dialed by itself, and dialing it back leaves what is felt as it was.", dialled == CHANNEL_COUNT, Measure.of("senses dialed", dialled), Measure.of("senses there are", CHANNEL_COUNT));
-    world.game.dial(Channel.fractalFine, DialTurn.up);
-    float amplified = world.game.world.view.fractal[Channel.fractalFine - Channel.fractalFinest];
-    float sharpenedWithIt = world.game.world.view.sharpening.amount;
-    world.game.undialAll();
-    world.game.dial(Channel.textureSharpen, DialTurn.up);
-    float sharpened = world.game.world.view.sharpening.amount;
-    float amplifiedWithIt = world.game.world.view.fractal[Channel.fractalFine - Channel.fractalFinest];
-    world.claim(Topic.perception, "Fractal and texture sharpening are separate: either one moves without the other.", amplified > 0 && sharpenedWithIt == 0 && sharpened > 0 && amplifiedWithIt == 0, Measure.of("fractal gain", amplified), Measure.of("sharpening with it", sharpenedWithIt), Measure.of("sharpening", sharpened), Measure.of("fractal with it", amplifiedWithIt));
+    uint alone = 0;
+    foreach (index, channel; FILTER_GAINS) {
+        world.game.dial(channel, DialTurn.up);
+        uint moved = filtersMoved(world.game.world.view);
+        world.game.undial(channel);
+        if (moved == 1u << index) {
+            alone += 1;
+        } else {
+            world.fail("dialing %.*s moved the filters %u", cast(int) CHANNEL_NAMES[channel].length, CHANNEL_NAMES[channel].ptr, moved);
+        }
+    }
+    world.claim(Topic.perception, "The filters of world shapes, surface color, the color spectrum and texture grain, and texture sharpening, are separate: the gain of each moves it and none of the others.", alone == FILTER_GAINS.length, Measure.of("gains that moved only their own filter", alone), Measure.of("gains tried", cast(uint) FILTER_GAINS.length));
+}
+
+immutable Channel[5] FILTER_GAINS = [Channel.shapeGain, Channel.patchGain, Channel.spectrumGain, Channel.grainGain, Channel.textureSharpen];
+
+uint filtersMoved(ref const ViewEffects view) {
+    uint moved = 0;
+    if (!view.shapes.isPlain()) {
+        moved |= 1u << 0;
+    }
+    if (!view.patches.isPlain()) {
+        moved |= 1u << 1;
+    }
+    SpectralFilter whole;
+    GrainBands even;
+    if (view.spectrum.gains[] != whole.gains[]) {
+        moved |= 1u << 2;
+    }
+    if (view.grain.gains[] != even.gains[]) {
+        moved |= 1u << 3;
+    }
+    if (view.sharpening.amount != 0) {
+        moved |= 1u << 4;
+    }
+    return moved;
+}
+
+enum float NARROW_GRAIN_OCTAVES = 1;
+enum float GRAIN_MIDDLE = 1;
+enum uint GRAIN_MIDDLE_OCTAVE = 2;
+
+void perceptionBands(ref Script world) {
+    OctaveFilter muting = OctaveFilter(GRAIN_MIDDLE, NARROW_GRAIN_OCTAVES, 0, 1);
+    GrainBands bands = GrainBands.of(muting);
+    uint untouched = 0;
+    foreach (octave, frequency; GRAIN_FREQUENCIES) {
+        if (octave != GRAIN_MIDDLE_OCTAVE && bands.gains[octave] == 1 && bands.scales[octave] == 1) {
+            untouched += 1;
+        }
+    }
+    float gain = bands.gains[GRAIN_MIDDLE_OCTAVE];
+    float moved = bands.scales[GRAIN_MIDDLE_OCTAVE] * GRAIN_FREQUENCIES[GRAIN_MIDDLE_OCTAVE];
+    world.claim(Topic.perception, "A grain filter centred on one cycle per block and one octave wide, with no gain and a shift of one octave, mutes the octave at its centre, moves it to two cycles per block and leaves the other three as they were.", untouched == GRAIN_OCTAVES - 1 && fabs(gain) < EYE_AGREES && fabs(moved - 2 * GRAIN_MIDDLE) < EYE_AGREES, Measure.of("octaves left alone", untouched), Measure.of("gain at the centre", gain), Measure.of("cycles per block it moved to", moved));
+}
+
+enum Length SEAM_GENERATED = Length(1.0f);
+enum float SEAM_NODES_WITHIN = 1.8f;
+enum float SEAM_CELL = 0.001f;
+enum float SEAM_SAME_VERTEX = 0.0003f;
+enum float SEAM_MOST_APART_BLOCKS = 0.02f;
+enum float SEAM_LEAST_MOVED_BLOCKS = 0.25f;
+enum uint SEAM_LEAST_SHARED = 1000;
+enum int SEAM_KEY_BITS = 21;
+
+struct SeamKey {
+    ulong packed;
+
+    static SeamKey of(Vec3!int cell) {
+        ulong mask = (1UL << SEAM_KEY_BITS) - 1;
+        return SeamKey((cell.x & mask) | ((cell.y & mask) << SEAM_KEY_BITS) | ((cell.z & mask) << (2 * SEAM_KEY_BITS)));
+    }
+
+    size_t toHash() const {
+        return cast(size_t) SplitMix(packed).next();
+    }
+}
+
+struct SeamVertex {
+    Vec3!float at;
+    Vec3!float[SHAPE_OCTAVES] moved;
+    ulong chunk;
+    Maybe!uint next;
+}
+
+struct Seams {
+    HashMap!(SeamKey, uint) cells;
+    Array!SeamVertex vertices;
+    uint shared_;
+    uint displaced;
+    float worst = 0;
+
+    Maybe!uint matching(Vec3!float at) const {
+        Maybe!uint found;
+        foreach (offset; 0 .. 27) {
+            Vec3!int cell = Vec3!int(cast(int) floor(at.x / SEAM_CELL) + offset % 3 - 1, cast(int) floor(at.y / SEAM_CELL) + offset / 3 % 3 - 1, cast(int) floor(at.z / SEAM_CELL) + offset / 9 - 1);
+            const(uint)* head = cells.find(SeamKey.of(cell));
+            if (head !is null && !found.exists) {
+                Maybe!uint index = Maybe!uint.of(*head);
+                while (index.exists && !(vertices.ptr[index.value].at.minus(at).magnitude < SEAM_SAME_VERTEX)) {
+                    index = vertices.ptr[index.value].next;
+                }
+                found = index;
+            }
+        }
+        return found;
+    }
+
+    void add(SeamVertex vertex, float block) {
+        Maybe!uint found = matching(vertex.at);
+        if (!found.exists) {
+            SeamKey key = SeamKey.of(Vec3!int(cast(int) floor(vertex.at.x / SEAM_CELL), cast(int) floor(vertex.at.y / SEAM_CELL), cast(int) floor(vertex.at.z / SEAM_CELL)));
+            uint* head = cells.find(key);
+            if (head is null) {
+                cells.insert(key, cast(uint) vertices.length);
+            } else {
+                vertex.next = Maybe!uint.of(*head);
+                *head = cast(uint) vertices.length;
+            }
+            vertices.append(vertex);
+            if (vertex.moved[SHAPE_OCTAVES - 1].minus(vertex.at).magnitude > SEAM_LEAST_MOVED_BLOCKS * block) {
+                displaced += 1;
+            }
+        } else if (vertices.ptr[found.value].chunk != vertex.chunk) {
+            shared_ += 1;
+            foreach (octave; 0 .. SHAPE_OCTAVES) {
+                worst = higherOf(worst, vertices.ptr[found.value].moved[octave].minus(vertex.moved[octave]).magnitude / block);
+            }
+        }
+    }
+
+    void release() {
+        cells.release();
+        vertices.release();
+    }
+}
+
+struct SeamNode {
+    Shift!float transform;
+    uint slot;
+}
+
+Vec3!float kleinIn(ref const SeamNode node, Corner corner, Vec4!float inCube) {
+    Vec4!float placed = node.transform * (corner.cubeToNode * inCube);
+    return Vec3!float(placed.c[0] / placed.c[3], placed.c[1] / placed.c[3], placed.c[2] / placed.c[3]);
+}
+
+void addSeamChunk(ref Script world, ref Seams seams, ref Mesher mesher, ref DetailSampler sampler, ref const SeamNode node, Corner corner) {
+    const(Graph)* graph = &world.game.world.graph;
+    ChunkSlot chunk = ChunkSlot(node.slot, corner);
+    if ((*graph).needsMesh(chunk)) {
+        const(Quad)[] quads = mesher.mesh(*graph, chunk);
+        sampler.begin(*graph, chunk);
+        float block = cast(float)(edgeLength(graph.layout).value / edgeCells(graph.layout.dimension));
+        foreach (ref quad; quads) {
+            foreach (index; 0 .. DETAIL_CORNERS) {
+                Vec3!int at = quad.voxel();
+                at[(quad.axis() + 1) % 3] += cast(int)(index & 1);
+                at[(quad.axis() + 2) % 3] += cast(int)(index >> 1);
+                const(VertexDetail)* detail = sampler.vertexAt(at);
+                Vec4!float raw = Vec4!float([graph.layout.gridToCube(at.x), graph.layout.gridToCube(at.y), graph.layout.gridToCube(at.z), 1]);
+                SeamVertex vertex;
+                vertex.at = kleinIn(node, corner, raw);
+                vertex.chunk = cast(ulong) node.slot * CORNER_COUNT + corner;                foreach (octave; 0 .. SHAPE_OCTAVES) {
+                    vertex.moved[octave] = kleinIn(node, corner, raw - detail.normal * detail.heights[octave]);
+                }
+                seams.add(vertex, block);
+            }
+        }
+    }
+}
+
+void perceptionShapeSeams(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Mesher mesher;
+    DetailSampler sampler;
+    mesher.setup(world.game.world.graph.layout.dimension);
+    sampler.setup();
+    Seams seams;
+    uint nodes = 0;
+    world.game.generateWithin(world.game.characterState.position, SEAM_GENERATED);
+    Graph* graph = &world.game.world.graph;
+    uint home = graph.slotOf(world.game.characterState.position.node).value;
+    Point!float body = world.game.characterState.position.local * Point!float.origin();
+    foreach (slot; 0 .. graph.slotCount) {
+        if (graph.isLive(slot) && graph.chunks.has(slot)) {
+            SeamNode node = SeamNode(graph.view.nodeToNode(slot, home), slot);
+            if ((node.transform * Point!float.origin()).coshDistance(body) < coshf(SEAM_NODES_WITHIN)) {
+                nodes += 1;
+                foreach (corner; 0 .. CORNER_COUNT) {
+                    addSeamChunk(world, seams, mesher, sampler, node, cast(Corner) corner);
+                }
+            }
+        }
+    }
+    world.claim(Topic.perception, "The world shape filter opens no crack: a corner of the surface that two chunks share is moved to the same place by both, at each of the three smoothing sizes it filters between.", seams.shared_ >= SEAM_LEAST_SHARED && seams.displaced > 0 && seams.worst < SEAM_MOST_APART_BLOCKS, Measure.of("nodes", nodes), Measure.of("corners shared between chunks", seams.shared_), Measure.of("corners moved more than a quarter block", seams.displaced), Measure.of("farthest apart, in blocks", seams.worst));
+    seams.release();
+    mesher.release();
+    sampler.release();
 }
 
 uint overlappingControls(ref const Hud hud) {
@@ -6161,6 +7248,25 @@ void measureFit(ref Script world, ref Hud hud, ref Controls controls, ref uint b
             world.fail("screen %u sheet %u station %u machine %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping", cast(uint) world.game.screen, world.game.sheet, cast(uint) world.game.workstation.id, world.game.machineScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping);
         }
     }
+}
+
+uint measurePages(ref Script world, ref Hud hud, ref Controls controls, ref uint broken) {
+    uint pages = 0;
+    foreach (size; SCREEN_SIZES) {
+        hud.build(world.game, controls, size[0], size[1]);
+        while (hud.scrolled[Column.first].below > 0 && !world.isFailed) {
+            Box shown = hud.scrolled[Column.first].box;
+            hud.pointAt(shown.x + shown.w / 2, shown.y + shown.h / 2);
+            hud.scroll(Cycle.ahead);
+            hud.build(world.game, controls, size[0], size[1]);
+            pages += 1;
+            if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlappingControls(hud) > 0) {
+                broken += 1;
+                world.fail("screen %u scrolled by %u rows at %ux%u: %u texts cut (first: %s), %u points off the window", cast(uint) world.game.screen, hud.scrolled[Column.first].above, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays);
+            }
+        }
+    }
+    return pages;
 }
 
 void uiFits(ref Script world) {
@@ -6214,6 +7320,8 @@ void uiFits(ref Script world) {
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
+    world.game.openScreen(Screen.senses);
+    measured += measurePages(world, hud, controls, broken);
     world.claim(Topic.screens, "Nothing on the screens runs out of its place: at every size no text is cut off, nothing is drawn outside the window and no two controls overlap.", broken == 0, Measure.of("screens measured", measured), Measure.of("sizes each", SCREEN_SIZES.length), Measure.of("that overran", broken));
     hud.release();
 }
@@ -6599,7 +7707,7 @@ void biologySober(ref Script world) {
 
 enum float HIDDEN_RISE = 1.5f;
 enum string HIDDEN_STAIR = "stair hidden plain city one-way";
-enum size_t INSIDE_STOP = 6;
+enum size_t INSIDE_STOP = 7;
 enum float SINK_INTO_TREAD = 0.03f;
 
 void hiddenClimb(ref Script world) {
@@ -7014,6 +8122,191 @@ void roundTrip(string name, Place far = Place.flatGround)(ref Script world) {
     world.check(walk.isMaterial(world.targetMaterial(), "base:concrete"), "ended on %.*s instead of the lower landing", cast(int) below.length, below.ptr);
 }
 
+enum string STRAIGHT_SCENE = "stair straight wild wild round-trip";
+
+void straightFlight(string scene)(ref Script world) {
+    world.structure(scene);
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    world.check(world.isOnGround(), "not standing outside the straight flight's lower door");
+    Array!Position stops;
+    foreach (ref stop; world.game.world.graph.structures.blueprint.route.slice()) {
+        stops.append(walk.columnPosition(world, stop.site, stop.spot.x, stop.spot.y, stop.spot.z));
+    }
+    size_t up = stops.length / 2;
+    if (!world.isFailed) {
+        float start = world.altitude().value;
+        PullWatch watch;
+        world.onStep(StepHook(&pullWatchHook, &watch));
+        size_t climbed = climb.followPath(world, stops.slice()[0 .. up]);
+        world.wait(walk.SETTLE_SECONDS);
+        float risen = world.altitude().value - start;
+        bool arrived = climbed == up && world.isOnGround() && walk.isMaterial(walk.lookBelow(world), "base:concrete");
+        world.look(degrees(0), degrees(0));
+        size_t returned = climb.followPath(world, stops.slice()[up .. $]);
+        world.wait(walk.SETTLE_SECONDS);
+        world.onStep(StepHook.init);
+        world.claim(Topic.structures, "A straight flight runs in one line from the lower ground through the turn of gravity onto the risen ground: walked from its lower door it ends on the doorstep at the top, and walked back it ends where it began.", arrived && risen > TRIP_LEAST_RISE && returned == stops.length - up && fabs(world.altitude().value - start) < TRIP_HOME_TOLERANCE, Measure.of("stops up", up), Measure.of("reached going up", climbed), Measure.of("rose", risen), Measure.of("reached coming back", returned));
+        world.claim(Topic.gravity, "Through a straight flight the pull of gravity changes gradually and never jumps.", watch.largest <= MOST_PULL_PER_STEP, Measure.of("largest change in one step", watch.largest), Measure.of("rose", watch.highest - start));
+    }
+    stops.release();
+}
+
+struct PlannedReach {
+    uint reached;
+    uint asking;
+}
+
+bool isPlanning(ref Script world, uint slot, TileKey wanted) {
+    Graph* graph = &world.game.world.graph;
+    bool asks = false;
+    void collectAsked(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
+        asks = asks || key == wanted;
+    }
+    visitTilesAt!collectAsked(graph.view, *tileCallsOf(*graph), slot);
+    return asks;
+}
+
+PlannedReach tileStrokeReach(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    PlannedReach found;
+    foreach (slot; 0 .. graph.slotCount) {
+        foreach (ref reach; graph.structures.strokes.reachesAt(graph.idAt(slot))) {
+            if (reach.owner.tile.exists) {
+                const(TileRecord)* record = &graph.structures.blueprint.tiles.ptr[reach.owner.tile.value];
+                found.reached += 1;
+                if (isPlanning(world, slot, TileKey(record.face, record.feature))) {
+                    found.asking += 1;
+                }
+            }
+        }
+    }
+    return found;
+}
+
+void straightReach(ref Script world) {
+    world.structure(STRAIGHT_SCENE);
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    PlannedReach found = tileStrokeReach(world);
+    world.claim(Topic.structures, "Every node a straight flight's strokes reach out of its column waits for the tile that draws them: whichever way such a node is come to, it plans that tile before it is built.", found.reached > 0 && found.asking == found.reached, Measure.of("nodes and tiles the strokes reach", found.reached), Measure.of("where the node plans that tile", found.asking));
+}
+
+enum float SKIN_REACH = 1.6f;
+enum uint SKIN_VERTICES = 243;
+immutable string[2] TOP_CAVE_FLOORS = ["base:ice-slush", "base:cave-grass"];
+
+bool isTopCaveFloor(Material held) {
+    uint index = 0;
+    while (index < TOP_CAVE_FLOORS.length && held != materialNamed(TOP_CAVE_FLOORS[index])) {
+        index += 1;
+    }
+    return index < TOP_CAVE_FLOORS.length;
+}
+
+enum float MOUTH_NEAR = 1.0f;
+immutable string[2] MOUTH_MATERIALS = ["base:gravel", "base:limestone"];
+
+bool isUnderMouth(ref Script world, Position floor) {
+    foreach (name; MOUTH_MATERIALS) {
+        Maybe!Position found = walk.nearestAround(world, floor, materialNamed(name));
+        if (found.exists && apartOn(world, floor, found.value) < MOUTH_NEAR) {
+            return true;
+        }
+    }
+    return false;
+}
+
+SiteFrame lowestGroundNear(ref Script world, uint wanted) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[walk.MOST_PORT_SITES] sites;
+    sites[0] = graph.view.moveToLevel(rootSite(graph.anchorSlot), 0);
+    size_t count = 1;
+    size_t next = 0;
+    Array!ulong seen;
+    SiteFrame lowest = sites[0];
+    float least = float.infinity;
+    while (seen.length < wanted && next < count) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        ulong hash = graph.view.ensureSiteHash(site, SitePart.vertex);
+        size_t index = 0;
+        while (index < seen.length && seen.ptr[index] != hash) {
+            index += 1;
+        }
+        if (index == seen.length) {
+            seen.append(hash);
+            float relief = graph.view.ensureReliefAt(site);
+            if (relief < least) {
+                least = relief;
+                lowest = site;
+            }
+            if (count + 3 <= sites.length) {
+                SiteFrame ahead = forwarded(site, 1);
+                sites[count] = ahead;
+                sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+                sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+                count += 3;
+            }
+        }
+    }
+    seen.release();
+    return lowest;
+}
+
+struct OpenFloors {
+    uint floors;
+    uint mouthed;
+    Array!Position open;
+
+    void release() {
+        open.release();
+    }
+}
+
+OpenFloors exposedUnder(ref Script world, SiteFrame valley) {
+    world.game.generateWithin(walk.columnPosition(world, valley, 0, 0, 0), Length(SKIN_REACH));
+    Graph* graph = &world.game.world.graph;
+    ubyte dimension = graph.layout.dimension;
+    OpenFloors found;
+    Array!Position exposed;
+    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
+        ChunkSlot slot = ChunkSlot.fromIndex(index);
+        if (graph.chunks.at(slot).state == ChunkState.populated && graph.nodeAt(slot.slot).hasState && !graph.chunks.at(slot).voxels.isUniform()) {
+            foreach (cell; 0 .. dimension * dimension * dimension) {
+                if (isTopCaveFloor(graph.chunks.at(slot).voxels.at(cell))) {
+                    CaveCell at = CaveCell(slot, Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
+                    Maybe!CaveCell above = (*graph).overOf(at);
+                    if (above.exists && (*graph).isOpenCell(above.value)) {
+                        found.floors += 1;
+                        if (!(*graph).isRoofed(above.value)) {
+                            exposed.append((*graph).cellFloor(at));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    foreach (floor; exposed.slice()) {
+        if (isUnderMouth(world, floor)) {
+            found.mouthed += 1;
+        } else {
+            found.open.append(floor);
+        }
+    }
+    exposed.release();
+    return found;
+}
+
+void cavesSkin(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    SiteFrame valley = lowestGroundNear(world, SKIN_VERTICES);
+    OpenFloors found = exposedUnder(world, valley);
+    world.claim(Topic.structures, "Caves keep their roof under the ground: around the lowest ground near the default world's start, no floor of the upper caves lies open to the sky except under the mouth of an entrance.", found.floors > 0 && found.open.length == 0, Measure.of("relief of that ground", world.game.world.graph.view.ensureReliefAt(valley)), Measure.of("cave floors with air over them", found.floors), Measure.of("open under a mouth", found.mouthed), Measure.of("open elsewhere", found.open.length));
+    found.release();
+}
+
 void structureRoad(ref Script world) {
     world.structure("road");
     world.enterRoute();
@@ -7181,6 +8474,287 @@ void structureLibraryEndless(ref Script world) {
     }
 }
 
+enum uint LIBRARY_GROUND = tagNamed("library:library");
+enum uint LIBRARY_WELL = tagNamed("library:stacks");
+enum int COPY_ROOM_MOST_EDGES = 12;
+enum int COPY_ROOM_LEAST_EDGES = 2;
+enum int DESK_CELL = -1;
+enum int EDITOR_CELL = -4;
+enum string COPY_DESK = "game:collating-desk";
+enum string THREAD = "library:thread";
+enum string WELL_NOTICE = "library:stacks-notice";
+enum string WELL_NOTICE_INSIGHT = "library:the-copy-room";
+immutable Cell2[4] MOUTH_CELLS = [Cell2(6, 6), Cell2(-7, 6), Cell2(6, -7), Cell2(-7, -7)];
+enum uint LIBRARY_CENSUS = 243;
+enum float WELL_STOP_RADIUS = 7;
+enum uint COLUMN_SYMMETRIES = 8;
+enum int WELL_TREADS_READ = 6;
+enum uint LEAST_VERTICES_TO_A_WELL = 30;
+enum uint COLLATE_BLANKS = 9;
+enum double COLLATE_RECORD_SECONDS = 0.5;
+enum double DESK_PITCH_STEP = 2;
+enum uint MOST_DESK_PITCHES = 40;
+enum string COLLATE_LAW = "A spool collated at the desk at the end of the library loses nothing: the copy keeps the weight, the placed blocks, the walk and the count of earlier copies of the spool it was read from, for three blank spools.";
+
+struct Cell2 {
+    int x;
+    int y;
+}
+
+struct CopyWell {
+    walk.RisenGround library;
+    SiteFrame up;
+}
+
+Maybe!CopyWell ensureCopyWell(ref Script world) {
+    Maybe!(walk.RisenGround) library = walk.ensureRisen(world, LIBRARY_GROUND);
+    Maybe!CopyWell found;
+    if (library.exists) {
+        Maybe!SiteFrame well = walk.ensureRisingFrom(world, library.value.foot, library.value.ground, KindTag.of(LIBRARY_WELL));
+        world.check(well.exists, "no well sinks among the library's vertices searched from its foot");
+        if (well.exists) {
+            found = Maybe!CopyWell.of(CopyWell(library.value, world.game.world.graph.view.turnSite(well.value, Turn.pitchUp)));
+        }
+    }
+    return found;
+}
+
+bool isHeldAt(ref Script world, SiteFrame segment, int x, int y, int z, string material) {
+    Position at = walk.cellPosition(world, segment, x, y, z);
+    world.game.generateWithin(at, Length(world.game.blockLength().value));
+    Maybe!Material held = walk.generatedAt(world, at);
+    return held.exists && held.value == materialNamed(material);
+}
+
+Maybe!int copyRoomUnder(ref Script world, SiteFrame up) {
+    Graph* graph = &world.game.world.graph;
+    int edges = 1;
+    while (edges <= COPY_ROOM_MOST_EDGES && !isHeldAt(world, graph.view.moveToLevel(forwarded(up, -edges), 0), DESK_CELL, DESK_CELL, 1, COPY_DESK)) {
+        edges += 1;
+    }
+    if (edges <= COPY_ROOM_MOST_EDGES) {
+        return Maybe!int.of(edges);
+    } else {
+        return Maybe!int.init;
+    }
+}
+
+uint wellsAmong(ref Script world, walk.RisenGround library, uint wanted, ref uint asked) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[walk.MOST_PORT_SITES] sites;
+    sites[0] = library.foot;
+    size_t count = 1;
+    size_t next = 0;
+    Array!ulong seen;
+    uint wells = 0;
+    while (asked < wanted && next < count) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        ulong hash = graph.view.ensureSiteHash(site, SitePart.vertex);
+        size_t index = 0;
+        while (index < seen.length && seen.ptr[index] != hash) {
+            index += 1;
+        }
+        if (index == seen.length) {
+            seen.append(hash);
+            asked += 1;
+            if (graph.view.ensureRisingTag(siteOf(site), library.ground) == KindTag.of(LIBRARY_WELL)) {
+                wells += 1;
+            }
+            if (count + 3 <= sites.length) {
+                SiteFrame ahead = forwarded(site, 1);
+                sites[count] = ahead;
+                sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+                sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+                count += 3;
+            }
+        }
+    }
+    seen.release();
+    return wells;
+}
+
+Offset2 onColumn(uint symmetry, float x, float y) {
+    float across = x;
+    float along = y;
+    if ((symmetry & 1) != 0) {
+        across = y;
+        along = x;
+    }
+    if ((symmetry & 2) != 0) {
+        across = -across;
+    }
+    if ((symmetry & 4) != 0) {
+        along = -along;
+    }
+    return Offset2(across, along);
+}
+
+struct Offset2 {
+    float x;
+    float y;
+}
+
+Offset2 wellStop(uint symmetry, int tread, int cells) {
+    float angle = cast(float)(((cells - tread % cells) % cells + 0.5) * 2 * PI / cells);
+    return onColumn(symmetry, WELL_STOP_RADIUS * cosf(angle), WELL_STOP_RADIUS * sinf(angle));
+}
+
+bool isWoundBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
+    int tread = 1;
+    bool wound = true;
+    while (wound && tread <= WELL_TREADS_READ) {
+        Offset2 at = wellStop(symmetry, tread, cells);
+        int x = cast(int) floor(at.x);
+        int y = cast(int) floor(at.y);
+        wound = isHeldAt(world, under, x, y, cells - tread, "base:marble") && walk.generatedAt(world, walk.cellPosition(world, under, x, y, cells - tread + 1)) == Maybe!Material.of(Material.none);
+        tread += 1;
+    }
+    return wound;
+}
+
+void walkDownWell(ref Script world, CopyWell well, int depth) {
+    Graph* graph = &world.game.world.graph;
+    int cells = edgeCells(graph.layout.dimension);
+    SiteFrame under = graph.view.moveToLevel(forwarded(well.up, -1), 0);
+    uint symmetry = 0;
+    while (symmetry < COLUMN_SYMMETRIES && !isWoundBy(world, under, symmetry, cells)) {
+        symmetry += 1;
+    }
+    world.check(symmetry < COLUMN_SYMMETRIES, "the stair under the well's mouth does not wind as a library stair does, read any way round");
+    Array!Position stops;
+    foreach (tread; 0 .. depth * cells + 1) {
+        int segment = -((tread + cells - 1) / cells);
+        Offset2 at = wellStop(symmetry, tread, cells);
+        SiteFrame frame = graph.view.moveToLevel(forwarded(well.up, segment), 0);
+        stops.append(walk.columnPosition(world, frame, at.x, at.y, 1 - tread - segment * cells));
+    }
+    world.mode(MovementMode.walk);
+    world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.character.skin);
+    float start = graph.view.ensureHorosphereHeight(well.library.ground, world.game.characterState.position);
+    size_t reached = climb.followStops(world, stops.slice()[1 .. $]) + 1;
+    world.wait(walk.SETTLE_SECONDS);
+    float descended = (start - graph.view.ensureHorosphereHeight(well.library.ground, world.game.characterState.position)) / graph.view.edgeOf();
+    Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, materialNamed(COPY_DESK));
+    world.claim(Topic.structures, "In the default world a walker goes down a library's well on foot, out under the rock, to the collating desk.", reached == stops.length && world.isOnGround() && desk.exists && descended > COPY_ROOM_LEAST_EDGES, Measure.of("stops reached", reached), Measure.of("edges descended", descended));
+    stops.release();
+}
+
+void libraryCopyRoom(ref Script world) {
+    world.defaultWorld();
+    Maybe!CopyWell well = ensureCopyWell(world);
+    Maybe!int depth;
+    if (!world.isFailed) {
+        depth = copyRoomUnder(world, well.value.up);
+        world.check(depth.exists, "no collating desk stands under a library's well within %d edges", COPY_ROOM_MOST_EDGES);
+    }
+    if (!world.isFailed) {
+        Graph* graph = &world.game.world.graph;
+        SiteFrame room = graph.view.moveToLevel(forwarded(well.value.up, -depth.value), 0);
+        float edge = graph.view.edgeOf();
+        float below = -graph.view.ensureHorosphereHeight(well.value.library.ground, walk.cellPosition(world, room, DESK_CELL, DESK_CELL, 1)) / edge;
+        float crust = graph.view.ensureUndersideAt(well.value.library.ground, walk.ensureVertex(*graph, well.value.up)) / edge;
+        bool editor = isHeldAt(world, room, EDITOR_CELL, DESK_CELL, 1, "game:spool-editor");
+        bool floored = walk.generatedAt(world, walk.cellPosition(world, room, DESK_CELL, DESK_CELL, 0)) != Maybe!Material.of(Material.none);
+        world.claim(Topic.structures, "A well sunk from a library ground in the default world ends under the library's rock, in a copy room where a collating desk stands on a floor beside a spool editor.", below > crust && editor && floored, Measure.of("edges under the library ground", below), Measure.of("edges of rock under it", crust));
+        walkDownWell(world, well.value, depth.value);
+        SiteFrame mouth = graph.view.moveToLevel(well.value.up, 0);
+        uint posts = 0;
+        foreach (post; MOUTH_CELLS) {
+            if (isHeldAt(world, mouth, post.x, post.y, 1, WELL_NOTICE) && isHeldAt(world, mouth, post.x, post.y, 2, "library:room-sign") && isHeldAt(world, mouth, post.x, post.y, 3, "library:copy-sign")) {
+                posts += 1;
+            }
+        }
+        world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts on the library floor read COPY over ROOM, each over a notice.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
+        Position at = walk.cellPosition(world, mouth, MOUTH_CELLS[0].x, MOUTH_CELLS[0].y, 1);
+        Maybe!BlockSpot notice = spotAt(world.game, at);
+        uint wanted = insightNamed(WELL_NOTICE_INSIGHT).id;
+        bool unknown = !world.game.noticed.has(wanted);
+        bool read = notice.exists && world.game.read(materialNamed(WELL_NOTICE), notice.value.chunk, notice.value.cell);
+        world.link(Topic.navigation, Topic.learning, "Reading the notice at a well's mouth puts into the journal that the stair ends at the copy room, the end of the library.", unknown && read && world.game.noticed.has(wanted), Measure.of("insight", WELL_NOTICE_INSIGHT));
+        Maybe!Position thread = walk.nearestAround(world, walk.ensureVertex(*graph, mouth), materialNamed(THREAD));
+        world.claim(Topic.navigation, "A red thread is laid in the floor of the library beside a well.", thread.exists, Measure.of("searched this far from the well", walk.SEARCH_REACH));
+        uint asked = 0;
+        uint wells = wellsAmong(world, well.value.library, LIBRARY_CENSUS, asked);
+        world.claim(Topic.navigation, "Wells down to the copy room are common on a library ground of the default world: among the vertices nearest where its stair arrives, more than one in thirty has one.", wells * LEAST_VERTICES_TO_A_WELL > asked, Measure.of("vertices asked", asked), Measure.of("wells", wells));
+    }
+}
+
+uint slotOfTape(ref Script world, uint tape) {
+    uint slot = 0;
+    while (slot < SLOT_COUNT && world.game.inventory.slots[slot].tape != MaybeIndex!uint.of(tape)) {
+        slot += 1;
+    }
+    world.check(slot < HOTBAR_SLOTS, "the spool holding tape %u is not in the hotbar", tape);
+    return slot;
+}
+
+bool isSameRecording(ref const Tape a, ref const Tape b) {
+    return a.copies == b.copies && a.weight == b.weight && a.body == b.body && a.frames.slice() == b.frames.slice();
+}
+
+void faceDesk(ref Script world, Position desk) {
+    world.look(climb.waypointTo(world, desk).yaw, degrees(0));
+    world.step();
+    Material wanted = materialNamed(COPY_DESK);
+    uint pitched = 0;
+    while (pitched < MOST_DESK_PITCHES && world.targetMaterial() != Maybe!Material.of(wanted)) {
+        world.look(degrees(0), degrees(DESK_PITCH_STEP));
+        world.step();
+        pitched += 1;
+    }
+    const(char)[] facing = walk.nameOf(world.targetMaterial());
+    world.check(pitched < MOST_DESK_PITCHES, "could not aim at the desk from where the stair ends, facing %.*s", cast(int) facing.length, facing.ptr);
+}
+
+void libraryCollate(ref Script world) {
+    world.structure("copyroom");
+    world.wait(walk.SETTLE_SECONDS);
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = Stack(spoolItem, COLLATING_DRAFTS);
+    toggleRecording(world.game);
+    world.press(COLLATE_RECORD_SECONDS, Key.forward);
+    toggleRecording(world.game);
+    world.check(world.game.tapes.length == 1 && world.game.tapes.ptr[0].frames.length > 0 && world.game.tapes.ptr[0].weight.exists, "winding a spool at the top of the well wrote %zu tapes", world.game.tapes.length);
+    if (!world.isFailed) {
+        world.game.tapes.ptr[0].frames.ptr[0].placed = named("base:wood-planks");
+        world.enterRoute();
+        world.wait(walk.SETTLE_SECONDS);
+        float start = world.altitude().value;
+        size_t reached = climb.follow(world, Maybe!size_t.init);
+        world.wait(walk.SETTLE_SECONDS);
+        float descended = (start - world.altitude().value) / world.game.world.graph.view.edgeOf();
+        Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, materialNamed(COPY_DESK));
+        world.claim(Topic.structures, "The end of the library can be reached on foot: from the library floor the stair goes down its well and out under the rock to the collating desk.", !world.routeWaypoint(reached + 1).exists && world.isOnGround() && desk.exists && descended > COPY_ROOM_LEAST_EDGES, Measure.of("stops reached", reached), Measure.of("edges descended", descended));
+        if (!world.isFailed) {
+            faceDesk(world, desk.value);
+        }
+    }
+    if (!world.isFailed) {
+        uint written = slotOfTape(world, 0);
+        world.material(written + 1);
+        uint short_ = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        world.interact();
+        world.claim(Topic.clones, "The collating desk does nothing for fewer than three blank spools, and takes none of them.", short_ < COLLATING_DRAFTS && world.game.tapes.length == 1 && world.game.inventory.countOfKind(Stack(spoolItem, 1)) == short_ && world.game.screen == Screen.none, Measure.of("blank spools held", short_));
+        world.game.inventory.gain(Stack(spoolItem, COLLATE_BLANKS - short_));
+        world.material(slotOfTape(world, 0) + 1);
+        world.interact();
+        bool whole = world.game.tapes.length == 2 && isSameRecording(world.game.tapes.ptr[0], world.game.tapes.ptr[1]);
+        uint left = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        world.material(slotOfTape(world, 0) + 1);
+        bool worn = copySpool(world.game) && world.game.tapes.length == 3 && !world.game.tapes.ptr[2].weight.exists;
+        uint before = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        if (!world.isFailed && worn) {
+            world.material(slotOfTape(world, 2) + 1);
+            world.interact();
+        }
+        bool wornKept = world.game.tapes.length == 4 && isSameRecording(world.game.tapes.ptr[2], world.game.tapes.ptr[3]);
+        uint after = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        bool planks = whole && world.game.tapes.ptr[1].frames.ptr[0].placed == named("base:wood-planks") && world.game.tapes.ptr[1].weight.exists;
+        world.link(Topic.structures, Topic.clones, COLLATE_LAW, whole && planks && worn && wornKept && left == COLLATE_BLANKS - COLLATING_DRAFTS && before - after == COLLATING_DRAFTS, Measure.of("blank spools a collated copy took", COLLATE_BLANKS - left), Measure.of("frames kept", world.game.tapes.ptr[0].frames.length), Measure.of("earlier copies on the worn spool and on its collated copy", world.game.tapes.ptr[world.game.tapes.length - 1].copies));
+    }
+}
+
 void structureLibraryNoHole(ref Script world) {
     world.structure("library");
     foreach (depth; ENDLESS_SPOTS) {
@@ -7220,7 +8794,7 @@ void structureLibraryPress(ref Script world) {
     if (!world.isFailed) {
         float away = apartOn(world, entrance, found.value);
         world.game.inventory = Inventory.init;
-        Stack leaves = Stack.ofLiving(named(PRESSED_LEAVES), 1, Lineage([41, 42, 43, 44]), Sorting.unsorted, GROUND_BRED);
+        Stack leaves = Stack.ofLiving(named(PRESSED_LEAVES), 1, Lineage([41, 42, 43, 44]), GROUND_BRED);
         world.game.inventory.slots[0] = leaves;
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(PRESS_LIFT));
@@ -7639,7 +9213,7 @@ enum float SHIP_BOOK_GENERATED = 0.4f;
 void shipPivotRooms(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame heading = shipHome(world, SCENE_TRUNK_AHEAD);
+    SiteFrame heading = shipHome(world, ShipFoot.scene);
     uint[SHIP_PIVOT_ROOM_MARKS.length] seen;
     foreach (turned; 0 .. SHIP_PIVOT_TURNS) {
         if (cabinKindOf(shipGravityAt(world, heading, SHIP_CABIN_MIDDLE, SHIP_PROBE_X)).exists) {
@@ -7657,7 +9231,7 @@ void shipPivotRooms(ref Script world) {
     world.claim(Topic.structures, "Each of the three arms of the pivot over the trunk is furnished differently, as a reactor deck, a catch station and a bearing housing: at one and the same spot the first has the glass of its conversion bay, the second a wooden rack and the third nothing.", seen[0] == 1 && seen[1] == 1 && seen[2] == 1, Measure.of("arms with glass there", seen[0]), Measure.of("with a rack", seen[1]), Measure.of("with nothing", seen[2]));
     uint booked = 0;
     uint arms = 0;
-    heading = shipHome(world, SCENE_TRUNK_AHEAD);
+    heading = shipHome(world, ShipFoot.scene);
     foreach (turned; 0 .. SHIP_PIVOT_TURNS) {
         if (cabinKindOf(shipGravityAt(world, heading, SHIP_CABIN_MIDDLE, SHIP_PROBE_X)).exists) {
             arms += 1;
@@ -7693,8 +9267,7 @@ float pushToward(ref Script world, Position target) {
 void shipDoors(ref Script world) {
     world.structure("ship");
     Graph* graph = &world.game.world.graph;
-    SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, 1);
-    SiteFrame near = graph.view.moveToLevel(forwarded(arm, SHIP_DOOR_EDGE), 0);
+    SiteFrame near = shipPath(world, shipArm(world, ShipFoot.scene, 1), SHIP_DOOR_EDGE);
     float y = shipDeckStand(SHIP_DOOR_DECK);
     Position corridor = walk.columnPosition(world, near, SHIP_CORRIDOR_X, y, SHIP_DOOR_ALONG);
     Position inside = walk.columnPosition(world, near, SHIP_COMPARTMENT_X, y, SHIP_DOOR_ALONG);
@@ -7713,9 +9286,9 @@ void shipBusRooms(ref Script world) {
     world.structure("ship");
     uint rooms = 0;
     foreach (kind; 0 .. SHIP_CABIN_KINDS) {
-        SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, cast(uint) kind);
+        SiteFrame arm = shipArm(world, ShipFoot.scene, cast(uint) kind);
         float y = shipDeckStand(SHIP_BUS_DECKS[kind]) - 1 + SHIP_BUS_RISE;
-        if (shipPiecesNear(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[kind], SHIP_BUS_X, y, SHIP_BUS_ALONG, SHIP_BREAKERS[]) == SHIP_BREAKERS.length) {
+        if (shipPiecesNear(world, shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[kind]), SHIP_BUS_X, y, SHIP_BUS_ALONG, SHIP_BREAKERS[]) == SHIP_BREAKERS.length) {
             rooms += 1;
         }
     }
@@ -7758,9 +9331,8 @@ void turnAt(ref Script world, BlockSpot spot) {
 }
 
 BusRoom busRoomOf(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame arm = shipArm(world, SCENE_TRUNK_AHEAD, SHIP_MIDDLE_CABIN);
-    return BusRoom(graph.view.moveToLevel(forwarded(arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[SHIP_MIDDLE_CABIN]), 0), shipDeckStand(SHIP_BUS_DECKS[SHIP_MIDDLE_CABIN]) - 1);
+    SiteFrame arm = shipArm(world, ShipFoot.scene, SHIP_MIDDLE_CABIN);
+    return BusRoom(shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + SHIP_BUS_WITHIN[SHIP_MIDDLE_CABIN]), shipDeckStand(SHIP_BUS_DECKS[SHIP_MIDDLE_CABIN]) - 1);
 }
 
 void shipBusCard(ref Script world) {

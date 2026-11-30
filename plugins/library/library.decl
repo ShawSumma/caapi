@@ -38,6 +38,16 @@ kind library-materials {
     staff-wall: one -> material
     catalog: one -> material
     pipe: one -> material
+    thread: one -> material
+    desk: one -> material
+    editor: one -> material
+    plate: one -> material
+    notice: one -> material
+    copy-sign: one -> material
+    room-sign: one -> material
+    weight: one -> material
+    placed: one -> material
+    tallies: 4..4 -> material
     floors: some -> material
     books: some -> material
     rooms: some -> library-room

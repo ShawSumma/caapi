@@ -5,14 +5,15 @@ import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : LN_TWO, clamped, higherOf, lowerOf;
 import base.stdio : printed;
-import base.units : Ratio;
+import base.units : Ratio, Time;
 import client.drawing : ScreenPoint;
 import common.material : materialCount;
 import common.perception : MOST_SENSES;
 import common.worldgen.climate : Climate;
+import common.worldgen.lineage : Lineage;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : Station;
-import plugins.crafting.inventory : SLOT_COUNT, Sorting, Stack;
+import plugins.crafting.inventory : MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : ItemKind;
 import plugins.game.bindings : Action;
 import plugins.game.game : Act, Game, UiAction, UiKind;
@@ -27,10 +28,10 @@ import plugins.pharmacology.metabolism : Operation;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber, digitOf;
 import plugins.pharmacology.drives : SIGNAL_NAMES;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule, Property, fragmentAt, fragmentCount, isConjugated, rotated;
-import plugins.pharmacology.organism : Organism;
+import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, Sight, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, isBreedable, isChosenBreedable, isKnownProduct, isPressable, moleculeName, mutationOddsAt, organism, pharma, pressLiving, spliceChosen, synthesize, takeDose, toggleCatalogConjugation;
+import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, Sight, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, isBreedable, isChosenBreedable, isKnownProduct, isPressable, moleculeName, mutationOddsAt, organism, pharma, pressLiving, relatedText, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, doseRoutes, syntheses, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 
@@ -64,8 +65,9 @@ UiAction acting(Act act, uint index) {
     return made;
 }
 
-void actPress(ref Game game, uint slot) {
-    pressLiving(game, slot);
+void actPress(ref Game game, uint pick) {
+    game.inventory.slots[slotOfPick(pick)].bringToTop(runOfPick(pick));
+    pressLiving(game, slotOfPick(pick));
 }
 
 void actCross(ref Game game, uint index) {
@@ -149,12 +151,7 @@ const(char)[] makeOf(ref const Game game, Molecule product, char[] buffer) {
 }
 
 const(char)[] stackMake(ref const Game game, ref const Stack stack, char[] buffer) {
-    final switch (stack.sorting) {
-        case Sorting.unsorted:
-            return printed(buffer, "unidentified");
-        case Sorting.sorted:
-            return makeOf(game, productOf(stack.item.block, stack.strains[0].genes), buffer);
-    }
+    return makeOf(game, productOf(stack.item.block, stack.strains[0].genes), buffer);
 }
 
 ScreenPoint assayPoint(float x, float y, float w, float h, uint point, float affinity) {
@@ -200,7 +197,13 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
         if (!actsOnAny(PLANT_DOSE, affinity)) {
             plotRows = 0;
         }
-        const(char)[] make = makeOf(game, reading.product, storage[]);
+        char[LINE_CAPACITY] mixed;
+        const(char)[] named = makeOf(game, reading.product, storage[]);
+        const(char)[] make = named;
+        if (isKnownProduct(game, reading.product)) {
+            string related = relatedText(reading.mixture);
+            make = printed(mixed[], "%.*s%.*s", cast(int) named.length, named.ptr, cast(int) related.length, related.ptr);
+        }
         const(char)[] growth;
         final switch (reading.growth) {
             case Ripeness.wild:
@@ -403,9 +406,14 @@ void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extracti
     uint listed = 0;
     foreach (slot; 0 .. SLOT_COUNT) {
         if (isPressable(game, slot)) {
-            const(char)[] name = stackName(game, game.inventory.slots[slot], storage[]);
-            buttonRow(hud, panel, printed(buffer[], "%.*s x%u", cast(int) name.length, name.ptr, game.inventory.slots[slot].count), Maybe!UiAction.of(acting(&actPress, slot)));
-            listed += 1;
+            Stack stack = game.inventory.slots[slot];
+            foreach (run; 0 .. stack.strainCount) {
+                char[NAME_CAPACITY] productStorage;
+                const(char)[] name = itemName(stack.item, storage[]);
+                const(char)[] make = makeOf(game, productOf(stack.item.block, stack.strains[run].genes), productStorage[]);
+                buttonRow(hud, panel, printed(buffer[], "%.*s x%u, %.*s", cast(int) name.length, name.ptr, stack.strains[run].count, cast(int) make.length, make.ptr), Maybe!UiAction.of(acting(&actPress, strainPick(slot, run))));
+                listed += 1;
+            }
         }
     }
     if (listed == 0) {
@@ -473,6 +481,9 @@ void bodyFeelings(ref Hud hud, ref const Game game, ref Panel panel) {
         barRow(hud, panel, "harm", body.harm.value, GOLD, "heals with time");
     }
     heading(hud, panel, "in your body");
+    if (body.hydrated > Time(0)) {
+        barRow(hud, panel, "watered", body.hydrated.value / MOST_HYDRATION.value, CYAN, printed(buffer[], "%.0fs", cast(double) body.hydrated.value));
+    }
     if (body.body.count == 0) {
         hud.row(panel, "nothing; eat, breathe or take a dose", WHITE);
     }
@@ -577,8 +588,8 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
         listRows = fit - BENCH_FIXED_ROWS;
     }
     uint plants = 0;
-    foreach (slot; 0 .. SLOT_COUNT) {
-        if (isBreedable(game, slot)) {
+    foreach (pick; 0 .. SLOT_COUNT * MOST_STRAINS) {
+        if (isBreedable(game, pick)) {
             plants += 1;
         }
     }
@@ -603,13 +614,13 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
         hud.clippedText(x, y, half, "none; break a plant to carry one", WHITE);
     }
     uint listed = 0;
-    foreach (slot; 0 .. SLOT_COUNT) {
-        if (isBreedable(game, slot) && listed < plantRows) {
+    foreach (pick; 0 .. SLOT_COUNT * MOST_STRAINS) {
+        if (isBreedable(game, pick) && listed < plantRows) {
             Box line = Box(x, y + listed * row, half, row);
             if (listed + 1 == plantRows && plants > plantRows) {
-                hud.clippedText(line.x, line.y, half, printed(buffer[], "+%u more plants", plants - plantRows + 1), DIM);
+                hud.clippedText(line.x, line.y, half, printed(buffer[], "+%u more strains", plants - plantRows + 1), DIM);
             } else {
-                plantRow(hud, game, line, slot, cell);
+                plantRow(hud, game, line, pick, cell);
             }
             listed += 1;
         }
@@ -654,9 +665,10 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
     hud.button(Box(x + 2 * (wide + pad), y, wide, row), "close", Maybe!UiAction.of(closing));
 }
 
-void plantRow(ref Hud hud, ref const Game game, Box line, uint slot, float cell) {
-    Stack stack = game.inventory.slots[slot];
-    char mark = markOf(game, slot);
+void plantRow(ref Hud hud, ref const Game game, Box line, uint pick, float cell) {
+    Stack stack = game.inventory.slots[slotOfPick(pick)];
+    Lineage genes = stack.strains[runOfPick(pick)].genes;
+    char mark = markOf(game, pick);
     if (mark != ' ') {
         hud.rect(line.x, line.y, line.w, line.h - hud.scale, RAISED);
     }
@@ -664,17 +676,14 @@ void plantRow(ref Hud hud, ref const Game game, Box line, uint slot, float cell)
     char[NAME_CAPACITY] productStorage;
     char[LINE_CAPACITY] buffer;
     const(char)[] plant = itemName(stack.item, plantStorage[]);
-    const(char)[] make = stackMake(game, stack, productStorage[]);
-    const(char)[] text = printed(buffer[], "%c %-9.*s x%-2u %.*s", mark, cast(int) plant.length, plant.ptr, stack.count, cast(int) make.length, make.ptr);
-    float left = line.w;
-    if (stack.sorting == Sorting.sorted) {
-        left = stripLeft(hud, text, line.w, cell);
-    }
+    const(char)[] make = makeOf(game, productOf(stack.item.block, genes), productStorage[]);
+    const(char)[] text = printed(buffer[], "%c %-9.*s x%-2u %.*s", mark, cast(int) plant.length, plant.ptr, stack.strains[runOfPick(pick)].count, cast(int) make.length, make.ptr);
+    float left = stripLeft(hud, text, line.w, cell);
     hud.clippedText(line.x, line.y, left, text, CYAN);
     if (left < line.w) {
-        geneStrip(hud, line.x + left, line.y, cell, stack.genes.value);
+        geneStrip(hud, line.x + left, line.y, cell, genes);
     }
-    hud.hotspot(line, acting(&choose, slot));
+    hud.hotspot(line, acting(&choose, pick));
     if (hud.isUnderCursor(line)) {
         hud.outline(line, hud.scale, WHITE);
     }

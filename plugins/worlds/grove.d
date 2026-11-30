@@ -1,6 +1,6 @@
 module plugins.worlds.grove;
 
-import plugins.api.api : Material, Rhythm, SitePart, Span;
+import plugins.api.api : Material, Rhythm, SitePart, Span, Spot;
 import plugins.api.binding : bound, settingsOf;
 import plugins.api.content : Content;
 import plugins.turtle.turtle : FACE_CORNERS, Tread, Turtle, boxOf, cornersOf, middle, roll, treadAround, upright;
@@ -237,8 +237,18 @@ void stairRoute(Turtle face) {
     }
 }
 
-void stairEntrance(Turtle face) {
+struct StairFoot {
+    Turtle tower;
+    Spot beside;
+}
+
+StairFoot stairFoot(Turtle face) {
     Turtle[FACE_CORNERS] corners = cornersOf(face);
     Tread first = treadAt(0);
-    upright(corners[stairCorner(corners)]).entrance(middle(first.x) + STAIR_WIDTH, middle(first.y), 0);
+    return StairFoot(upright(corners[stairCorner(corners)]), Spot(middle(first.x) + STAIR_WIDTH, middle(first.y), 0));
+}
+
+void stairEntrance(Turtle face) {
+    StairFoot foot = stairFoot(face);
+    foot.tower.entrance(foot.beside.x, foot.beside.y, foot.beside.z);
 }

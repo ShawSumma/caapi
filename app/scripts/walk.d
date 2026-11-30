@@ -5,6 +5,7 @@ import base.maybe : Maybe;
 import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
+import client.sights : nearestBlock;
 import client.structures : ensureRisingTag, probeWorldPort;
 import common.character.controller : Footing, MovementMode, movedBy, perpendicularTo;
 import common.character.features : CellRange, LocalFrame, visitCells;
@@ -12,8 +13,8 @@ import common.graph : Graph;
 import common.material : materialNames;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureGravityAt, ensureHorosphereOver, ensurePlaneHeight, ensureUndersideAt;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
+import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Point, Shift = Motion;
 import plugins.api.api : KindTag, Material, Turn, tagNamed;
@@ -95,40 +96,9 @@ struct BuildLayer {
     string material;
 }
 
-struct Sought {
-    Material wanted;
-    Maybe!(Vec3!float) nearest;
-
-    void visitMissingNode(uint, Face) {
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        if (graph.chunks.at(slot).state == ChunkState.populated) {
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        if (graph.chunks.at(slot).voxels.at(cellIndex(graph.layout.dimension, x, y, z)) == wanted) {
-                            Vec3!float center = frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).center();
-                            if (!nearest.exists || center.magnitude < nearest.value.magnitude) {
-                                nearest = Maybe!(Vec3!float).of(center);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 Maybe!Position nearestAround(ref Script world, Position from, Material wanted) {
     world.game.generateWithin(from, Length(SEARCH_REACH));
-    Sought sought = Sought(wanted);
-    visitCells(world.game.world.graph, from, Length(SEARCH_REACH), sought);
-    if (sought.nearest.exists) {
-        return Maybe!Position.of(world.game.world.graph.movedBy(from, sought.nearest.value));
-    } else {
-        return Maybe!Position.init;
-    }
+    return nearestBlock(world.game.world.graph, from, wanted, Length(SEARCH_REACH));
 }
 
 Position hopped(ref Script world, Position from, float angle, float distance) {
@@ -580,6 +550,56 @@ Maybe!Sided ensureSided(alias matches)(ref Script world) {
         }
     }
     return found;
+}
+
+Maybe!SiteFrame ensureRisingFrom(ref Script world, SiteFrame from, HorosphereId over, KindTag wanted) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[MOST_PORT_SITES] sites;
+    sites[0] = from;
+    size_t count = 1;
+    size_t next = 0;
+    Maybe!SiteFrame found;
+    while (!found.exists && next < count) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        if (graph.view.ensureRisingTag(siteOf(site), over) == wanted) {
+            found = Maybe!SiteFrame.of(site);
+        } else if (count + 3 <= sites.length) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    return found;
+}
+
+struct RisenGround {
+    SiteFrame foot;
+    HorosphereId ground;
+}
+
+Maybe!RisenGround ensureRisen(ref Script world, uint tag) {
+    Graph* graph = &world.game.world.graph;
+    Maybe!SiteFrame rising = ensureRisingFrom(world, rootSite(graph.anchorSlot), ROOT, KindTag.of(tag));
+    world.check(rising.exists, "no ground of that kind rises among the ground vertices searched from spawn");
+    if (!rising.exists) {
+        return Maybe!RisenGround.init;
+    } else {
+        SiteFrame site = rising.value;
+        Rise rise = graph.view.ensureRise(site.node, site.corner, ROOT);
+        SiteFrame top = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchUp), rise.edges), 0);
+        Face label = top.zSide();
+        SiteFrame foot = groundSite(graph.view.ensureAirSideNode(top.node, top.corner, label), top.corner, label);
+        Maybe!HorosphereId ground = graph.view.ensureHorosphereOver(site.node, site.corner, ROOT);
+        world.check(ground.exists, "the ground that rises from the vertex found has no horosphere");
+        if (!ground.exists) {
+            return Maybe!RisenGround.init;
+        } else {
+            return Maybe!RisenGround.of(RisenGround(foot, ground.value));
+        }
+    }
 }
 
 Maybe!HorosphereId ensureMaze(ref Script world) {

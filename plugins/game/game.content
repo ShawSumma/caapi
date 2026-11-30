@@ -132,6 +132,16 @@ material game:spool-editor {
     fills -> game:spool-editor-role
 }
 
+material game:collating-desk {
+    red: 214
+    green: 176
+    blue: 72
+    grain: 0.04
+    glows: 1
+    unbreakable: 1
+    fills -> game:collating-desk-role
+}
+
 recipe game:make-spool-editor {
     seconds: 3
     at -> game:workbench-station

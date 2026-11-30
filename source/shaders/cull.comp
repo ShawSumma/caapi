@@ -60,7 +60,7 @@ void main() {
             if (view_parity * determinant(transform) < 0.0) {
                 reversed = 1.0;
             }
-            transforms[index].reversed = vec4(reversed);
+            transforms[index].reversed = vec4(reversed, float(drawable.detail_start), float(drawable.face_offset), 0.0);
             if (is_in_frustum(camera_inverse * (node * frame.center))) {
                 command = DrawCommand(drawable.face_count * VERTICES_PER_FACE, 1, drawable.face_offset * VERTICES_PER_FACE, index);
             }

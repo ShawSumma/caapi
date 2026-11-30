@@ -110,7 +110,7 @@ struct Reach {
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || (index == partsInsight.id && hasGauge()))) {
+            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed || (index == partsInsight.id && hasGauge()))) {
                 known.set(cast(uint) index);
                 opened += 1;
             }

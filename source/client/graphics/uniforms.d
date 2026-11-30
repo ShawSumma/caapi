@@ -1,6 +1,6 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : expf, powf, sinhf, tanf;
+import core.stdc.math : expf, sinhf, tanf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE;
 import base.units : Angle, Time;
@@ -8,12 +8,14 @@ import base.vector3 : Vec3, scaled;
 import client.camera : CAMERA_FORWARD;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
+import client.graphics.voxels.drawlist : DetailStage;
+import client.graphics.voxels.textures : OCTAVES;
 import client.world : LocalWorld, fogReach;
-import common.color : ColorMatrix, SEEN_CHANNELS, Seen;
+import common.color : ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.look : Color;
 import common.material : MaterialSet, hidden, lettered, without;
 import common.node : ChunkLayout;
-import common.perception : FRACTAL_BANDS;
+import common.perception : GRAIN_OCTAVES, GrainBands, SHAPE_OCTAVES, ViewEffects;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
@@ -21,11 +23,6 @@ import geometry.lorentz : Motion, Normal, Point, Vec4;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
 enum float NEAR_PLANE = 1.0e-4f;
-
-enum float SRGB_LINEAR_LIMIT = 0.04045f;
-enum float SRGB_LINEAR_SLOPE = 12.92f;
-enum float SRGB_OFFSET = 0.055f;
-enum float SRGB_GAMMA = 2.4f;
 
 struct LinearColor {
     float red;
@@ -42,6 +39,10 @@ struct CommonUniforms {
     LinearColor fogColor;
     Vec4!float sun;
     Point!float eye;
+    float[4] shapeBands;
+    float[4] patchBands;
+    float[GRAIN_OCTAVES] grainGains;
+    float[GRAIN_OCTAVES] grainScales;
     Frustum frustum;
     float depthScale;
     float fogReach;
@@ -61,23 +62,40 @@ struct CommonUniforms {
     float textureSharpenScale;
     float flattenShare;
     Vec3!float up;
-    float[2] letteredPadding;
-    MaterialSet letteredMaterials;
+    float sunAway;
+    float cornerPower;
+    float soughtHueSpread;
+    float soughtHueRate;
+    float detailShown;
+    float shapeDistance;
+    float markRim;
+    align(4 * float.sizeof) MaterialSet letteredMaterials;
 }
 
 static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 0);
 
 struct PostSettings {
     float afterimage = 0;
-    float[FRACTAL_BANDS] fractalGains = 0;
+}
 
-    bool isAmplifying() const {
-        uint band = 0;
-        while (band < FRACTAL_BANDS && fractalGains[band] == 0) {
-            band += 1;
+struct DetailUniforms {
+    float[4] shapes = 0;
+    float[4] patches = 0;
+    float shown = 0;
+}
+
+DetailUniforms detailUniforms(ref const ViewEffects view, DetailStage stage) {
+    DetailUniforms made;
+    if (stage == DetailStage.shown && view.wantsSurfaceDetail()) {
+        foreach (octave; 0 .. SHAPE_OCTAVES) {
+            made.shapes[octave] = view.shapes.added[octave];
+            made.patches[octave] = view.patches.added[octave];
         }
-        return band < FRACTAL_BANDS;
+        made.shapes[SHAPE_OCTAVES] = view.shapeReach;
+        made.patches[SHAPE_OCTAVES] = view.patchDistance;
+        made.shown = 1;
     }
+    return made;
 }
 
 struct HighlightTarget {
@@ -86,20 +104,25 @@ struct HighlightTarget {
     Vec3!float high;
 }
 
-CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear, float widthOverHeight) {
+CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear, float widthOverHeight, DetailStage stage) {
+    DetailUniforms detail = detailUniforms(world.view, stage);
     Frustum frustum = Frustum.fromVerticalTangent(tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value, widthOverHeight);
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
     float[MATRIX_FLOATS] cameraInverse = flatten(camera.inverse().m);
     float[MATRIX_FLOATS] projection = frustum.projection(NEAR_PLANE);
     Vec3!float sunward = world.sunward;
     return CommonUniforms(
-        columnsOf(ColorMatrix.of(world.view.eye)),
+        columnsOf(ColorMatrix.of(world.view.eye, world.view.spectrum)),
         projection,
         cameraInverse,
         frustum.planes(),
         fogLinear,
         camera * Vec4!float([sunward.x, sunward.y, sunward.z, 1]),
         camera * Point!float.origin(),
+        detail.shapes,
+        detail.patches,
+        weightedGrain(world.view.grain),
+        world.view.grain.scales,
         frustum,
         kleinDepthScale(NEAR_PLANE),
         fogReach(world.viewRadius()) * world.view.fogShare.value,
@@ -119,9 +142,23 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.sharpening.scale,
         world.view.flatten,
         world.cameraUp,
-        [0, 0],
+        world.view.shading.sunAway,
+        world.view.shading.cornerPower,
+        world.view.sought.perUnit,
+        world.view.sought.perSecond,
+        detail.shown,
+        world.view.shapeDistance,
+        world.view.sought.rim,
         lettered,
     );
+}
+
+float[GRAIN_OCTAVES] weightedGrain(ref const GrainBands grain) {
+    float[GRAIN_OCTAVES] made = 0;
+    foreach (octave; 0 .. GRAIN_OCTAVES) {
+        made[octave] = OCTAVES[octave].weight * grain.gains[octave];
+    }
+    return made;
 }
 
 float[MATRIX_FLOATS] columnsOf(ColorMatrix seeing) {
@@ -145,7 +182,6 @@ PostSettings postSettings(ref const LocalWorld world, Time frame) {
     if (world.view.afterimageTime.value > 0) {
         settings.afterimage = expf(-frame.value / world.view.afterimageTime.value);
     }
-    settings.fractalGains = world.view.fractal;
     return settings;
 }
 
@@ -185,13 +221,5 @@ MaterialSet unseenMaterials(ref const LocalWorld world) {
 }
 
 LinearColor perceivedFog(ref const LocalWorld world) {
-    return perceived(world.fogColor, ColorMatrix.of(world.view.eye), 1 - world.view.oreSight.strength);
-}
-
-float srgbToLinear(float encoded) {
-    if (encoded > SRGB_LINEAR_LIMIT) {
-        return powf((encoded + SRGB_OFFSET) / (1.0f + SRGB_OFFSET), SRGB_GAMMA);
-    } else {
-        return encoded / SRGB_LINEAR_SLOPE;
-    }
+    return perceived(world.fogColor, ColorMatrix.of(world.view.eye, world.view.spectrum), 1 - world.view.oreSight.strength);
 }

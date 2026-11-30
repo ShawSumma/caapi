@@ -58,6 +58,11 @@ enum Exposure : ubyte {
     clear,
 }
 
+enum MeshReach : ubyte {
+    faces,
+    surroundings,
+}
+
 enum SlotUse : ubyte {
     free,
     live,
@@ -136,6 +141,7 @@ struct Graph {
     uint liveCount;
     uint madeNodes;
     uint anchorSlot;
+    MeshReach meshReach;
 
     static Graph make(ubyte dimension, Worldgen chosen) {
         Graph graph;
@@ -390,7 +396,7 @@ struct Graph {
     }
 
     void sproutAt(uint slot) {
-        if (structures.grower.sprout !is null && structures.at(slot).marks.has(NodeMark.sprouting)) {
+        if (structures.grower.sprout !is null && ownView.isSproutDue(slot)) {
             structures.at(slot).marks.clear(NodeMark.sprouting);
             structures.grower.sprout(structures.grower.context, this, slot);
             structures.at(slot).marks.clear(NodeMark.sprouting);

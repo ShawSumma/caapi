@@ -465,7 +465,7 @@ void street(Turtle edge, ref const Root root) {
         edge.paint(materials.marking, boxOf(ROAD, Span(-1, -1), Span(last - CROSSING - 2, last - CROSSING - 1)));
     }
     bool trees = probeTrees(edge);
-    if (trees && stopOf(edge) == Stop.passing) {
+    if (trees && stopOf(edge) == Stop.passing && !start.marks.has(EndMark.taken) && !finish.marks.has(EndMark.taken)) {
         streetTrees(edge);
     }
     subway(edge, start, finish);
@@ -1112,7 +1112,6 @@ void lotAt(Turtle corner, ref const Lots lots, ref const Root root) {
     }
     if (plaza) {
         pave(lots, materials.plaza);
-        plant(lots);
     } else if (port) {
         paveAroundPort(lots, materials.plaza);
         plant(lots);

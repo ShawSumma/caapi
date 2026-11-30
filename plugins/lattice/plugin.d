@@ -6,7 +6,7 @@ import plugins.lattice.lattice : LOOK, Root, branch, colossus, drift, edge, hang
 import plugins.turtle.turtle : Lie, Turtle, upright;
 
 enum uint LATTICE_TAG = tagNamed("lattice:lattice");
-immutable Spot SPAWN = Spot(21, 2, -3);
+immutable Spot SPAWN = Spot(19, 2, -3);
 
 void world(const(Api)* api, Site at, const(void)* data) {
     Turtle root = Turtle(api, at);

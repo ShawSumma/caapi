@@ -13,11 +13,15 @@ enum uint FORM_GENE = 3;
 enum ulong CELL_SALT = 0xCE11_5A17;
 enum ulong SPECIES_SALT = 0x5BEC_1E5A_17ED;
 enum float SPECIES_DIVERGENCE = 0.5f;
-enum float CELL_MUTATION_ODDS = 0.1f;
+enum float CELL_MUTATION_ODDS = 0.25f;
 enum uint LEAST_SCAFFOLD_FRAGMENTS = 4;
 enum uint SCAFFOLD_FRAGMENT_CHOICES = 5;
 enum uint OPERATION_COUNT = Operation.max + 1;
 enum float CORE_LOSS_ODDS = 0.25f;
+enum uint MOST_MIXED = ENZYME_GENES + 1;
+enum ulong LEAK_SALT = 0x1EA4_5EED;
+enum float LEAK_ODDS = 0.25f;
+enum float LEAK_SHARE = 0.3f;
 
 static assert(FORM_GENE < LINEAGE_SEEDS);
 
@@ -78,15 +82,47 @@ Molecule variantOf(Molecule core, ulong seed) {
 }
 
 Molecule productFrom(Maybe!Molecule core, Lineage genes) {
+    return mixtureFrom(core, genes).molecules[0];
+}
+
+struct Mixture {
+    Molecule[MOST_MIXED] molecules;
+    float[MOST_MIXED] shares = 0;
+    uint count;
+
+    void add(Molecule molecule, float share) {
+        molecules[count] = molecule;
+        shares[count] = share;
+        count += 1;
+    }
+}
+
+bool isLeaky(ulong enzymeSeed) {
+    return SplitMix(enzymeSeed ^ LEAK_SALT).roll() < LEAK_ODDS;
+}
+
+Mixture mixtureFrom(Maybe!Molecule core, Lineage genes) {
     Molecule product = scaffoldOf(genes.seeds[SCAFFOLD_GENE]);
     if (core.exists) {
         product = variantOf(core.value, genes.seeds[SCAFFOLD_GENE]);
     }
+    Mixture left;
+    float flow = 1;
     foreach (index; 0 .. ENZYME_GENES) {
-        Maybe!Molecule changed = enzymeFromSeed(genes.seeds[FIRST_ENZYME_GENE + index]).productOf(product);
+        ulong seed = genes.seeds[FIRST_ENZYME_GENE + index];
+        Maybe!Molecule changed = enzymeFromSeed(seed).productOf(product);
         if (changed.exists) {
+            if (isLeaky(seed)) {
+                left.add(product, flow * LEAK_SHARE);
+                flow = flow * (1 - LEAK_SHARE);
+            }
             product = changed.value;
         }
     }
-    return product;
+    Mixture made;
+    made.add(product, flow);
+    foreach (index; 0 .. left.count) {
+        made.add(left.molecules[index], left.shares[index]);
+    }
+    return made;
 }

@@ -2,11 +2,12 @@ module common.worldgen.zones;
 
 import core.stdc.math : floorf;
 import base.maybe : MaybeIndex;
-import base.numbers : clamped;
+import base.numbers : clamped, lowerOf;
 import base.vector3 : Vec3;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : LineSpec, Zone;
+import common.worldgen.climate : smoothRamp;
 import common.worldgen.horospheres : ChunkPoint, Gravity, Hold, chunkPointOf;
 import common.worldgen.plane : unit;
 import common.worldgen.structure : ColumnChunk, isOnTouch, signedIndex;
@@ -14,11 +15,30 @@ import geometry.honeycomb : nodeToCorner;
 import geometry.lorentz : Mat4, Point, Vec4;
 import plugins.api.api : Down;
 
+enum float CREASE_CELLS = 4;
+
 struct ZoneAt {
     MaybeIndex!uint zone;
     ColumnChunk column;
     ChunkPoint chunk;
     float height = 0;
+    float layered = 1;
+}
+
+size_t chunkAxisOf(ref const ColumnChunk column, Down down) {
+    size_t[3] chunkAxes = [column.xAxis, column.yAxis, column.zAxis];
+    return chunkAxes[down / 2];
+}
+
+float layeredShare(Vec3!float grid, ref const ColumnChunk column, Down down, ubyte dimension) {
+    size_t falling = column.chunkAxisOf(down);
+    float clearance = dimension;
+    foreach (axis; 0 .. 3) {
+        if (axis != falling) {
+            clearance = lowerOf(clearance, dimension - grid[axis]);
+        }
+    }
+    return smoothRamp(clearance, 0, CREASE_CELLS);
 }
 
 ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
@@ -38,7 +58,7 @@ ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
             Vec3!int inColumn = column.columnOf(cell);
             foreach (index; graph.structures.blueprint.zonesOn.ptr[touch.line].slice()) {
                 if (graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.structures.blueprint.isZoneOver(index, found.zone.value))) {
-                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis]);
+                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension));
                 }
             }
         }
@@ -47,7 +67,6 @@ ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
 }
 
 Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point!float point) {
-    size_t[3] chunkAxes = [found.column.xAxis, found.column.yAxis, found.column.zAxis];
     int[3] signs = [found.column.xSign, found.column.ySign, found.column.zSign];
     uint axis = down / 2;
     int rising = signs[axis];
@@ -56,8 +75,11 @@ Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point
     }
     Mat4!float toCorner = found.chunk.corner.nodeToCorner.m;
     Vec4!float dual = toCorner * point.v;
-    size_t along = chunkAxes[axis];
+    size_t along = found.column.chunkAxisOf(down);
     float ratio = dual.c[along] / dual.c[3];
+    if (along != found.column.zAxis) {
+        ratio *= found.layered;
+    }
     Vec4!float normal = void;
     foreach (column; 0 .. 4) {
         normal.c[column] = (toCorner.c[column][along] - ratio * toCorner.c[column][3]) * rising;

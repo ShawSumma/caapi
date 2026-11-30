@@ -37,6 +37,7 @@ kind caves-materials {
     stair: one -> material
     lining: one -> material
     drain: one -> material
+    rubble: one -> material
     wells: many -> caves-well
     opening: one -> caves-theme
     open: one -> caves-stack

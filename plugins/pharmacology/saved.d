@@ -34,6 +34,7 @@ void write(ref const Game game, ref Writer writer) {
     writer.put(own.organism.body);
     writer.put(own.organism.signaling);
     writer.put(own.organism.harm);
+    writer.put(own.organism.hydrated);
     uint held = cast(uint) own.organism.reserve.length;
     writer.put(held);
     writer.putAll(own.organism.reserve.slice());
@@ -71,13 +72,15 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         taken += 1;
     }
     Ratio harm;
+    Time hydrated;
     uint receptors;
-    if (whole && reader.take(genome) && reader.take(body) && reader.take(signaling) && reader.take(harm) && reader.take(receptors)) {
+    if (whole && reader.take(genome) && reader.take(body) && reader.take(signaling) && reader.take(harm) && reader.take(hydrated) && reader.take(receptors)) {
         own.organism.release();
         own.organism = Organism.make(genome);
         own.organism.body = body;
         own.organism.signaling = signaling;
         own.organism.harm = harm;
+        own.organism.hydrated = hydrated;
         uint index = 0;
         Ratio left;
         while (index < receptors && reader.take(left)) {

@@ -48,14 +48,15 @@ enum Draw : ubyte {
 struct TreeRule {
     Bounds warmth;
     Bounds wetness;
+    Bounds relief;
     double order;
     uint firstPick;
     uint pickCount;
     uint oneIn;
     Draw draw;
 
-    bool admits(float warmthHere, float wetnessHere, ulong roll) const {
-        return warmth.holds(warmthHere) && wetness.holds(wetnessHere) && isDrawn(roll);
+    bool admits(float warmthHere, float wetnessHere, float reliefHere, ulong roll) const {
+        return warmth.holds(warmthHere) && wetness.holds(wetnessHere) && relief.holds(reliefHere) && isDrawn(roll);
     }
 
     bool isDrawn(ulong roll) const {
@@ -182,10 +183,10 @@ bool hasTrees() {
     return palette.treeRules.length > 0;
 }
 
-uint treeAt(float warmth, float wetness, ulong roll) {
+uint treeAt(float warmth, float wetness, float relief, ulong roll) {
     const(TreeRule)[] rules = palette.treeRules.slice();
     size_t index = 0;
-    while (index < rules.length && !rules[index].admits(warmth, wetness, roll)) {
+    while (index < rules.length && !rules[index].admits(warmth, wetness, relief, roll)) {
         index += 1;
     }
     if (index == rules.length) {
@@ -240,6 +241,8 @@ kind tree-rule {
     warmth-below: number?
     wetness-above: number?
     wetness-below: number?
+    relief-above: number?
+    relief-below: number?
     order: number = 0
     one-in: integer 1..?
     draw: "roll" | "choice"?
@@ -426,7 +429,7 @@ void addTreeRule(ref ContentGraph graph, uint node) {
         }
     }
     uint count = cast(uint) palette.picks.length - first;
-    palette.treeRules.append(TreeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), graph.number(at, "order"), first, count, cast(uint) graph.numberOr(at, "one-in", 0), drawOf(graph, node)));
+    palette.treeRules.append(TreeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.number(at, "order"),first, count, cast(uint) graph.numberOr(at, "one-in", 0), drawOf(graph, node)));
 }
 
 void addRockLayer(ref ContentGraph graph, uint node) {

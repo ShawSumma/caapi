@@ -7,6 +7,7 @@ import base.splitmix : SplitMix;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.stencil : STENCIL_SIDE, Stencil;
 import common.material : ByteColor, grains, has, inks, lettered, letterings, materialColors, materialCount, seeThrough;
+import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
 import plugins.api.api : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
@@ -17,22 +18,27 @@ enum uint TEXEL_BYTES = 4;
 enum uint COLOR_CHANNELS = 3;
 enum ubyte TEXTURE_OPAQUE = 255;
 enum ubyte TEXTURE_CLEAR = 0;
+enum float GRAIN_ALPHA_SPAN = 127;
 enum float CHANNEL_MOST = 255;
 enum uint CORNERS_PER_TEXEL = 4;
 enum ulong OCTAVE_SALT = 0x9E3779B97F4A7C15;
-enum uint LAYER_SHIFT = 37;
 
 struct Octave {
     uint cell;
     float weight;
 }
 
-immutable Octave[4] OCTAVES = [
+immutable Octave[GRAIN_OCTAVES] OCTAVES = [
     Octave(1, 0.2f),
     Octave(2, 0.25f),
     Octave(8, 0.3f),
     Octave(32, 0.25f),
 ];
+
+static foreach (index; 0 .. GRAIN_OCTAVES) {
+    static assert(2 * OCTAVES[index].cell * GRAIN_FREQUENCIES[index] == TEXELS_PER_WINDOW);
+}
+static assert(GRAIN_OCTAVES == TEXEL_BYTES);
 
 uint textureLayers() {
     return materialCount() - 1;
@@ -59,18 +65,51 @@ float octaveAt(ulong salt, uint cell, uint u, uint v) {
     return near * (1 - acrossV) + far * acrossV;
 }
 
-float[] makeNoise() {
-    float[] noise = (cast(float*) malloc(TEXTURE_SIZE * TEXTURE_SIZE * float.sizeof))[0 .. TEXTURE_SIZE * TEXTURE_SIZE];
+size_t grainMipBytes(uint mip) {
+    size_t side = TEXTURE_SIZE >> mip;
+    return side * side * TEXEL_BYTES;
+}
+
+size_t grainMipOffset(uint mip) {
+    size_t offset = 0;
+    foreach (level; 0 .. mip) {
+        offset += grainMipBytes(level);
+    }
+    return offset;
+}
+
+ubyte[] makeGrainPixels() {
+    size_t bytes = grainMipOffset(TEXTURE_MIPS);
+    ubyte[] pixels = (cast(ubyte*) malloc(bytes))[0 .. bytes];
     foreach (v; 0 .. TEXTURE_SIZE) {
         foreach (u; 0 .. TEXTURE_SIZE) {
-            float sum = 0;
             foreach (index, octave; OCTAVES) {
-                sum += octave.weight * octaveAt(OCTAVE_SALT * (index + 1), octave.cell, u, v);
+                float value = octaveAt(OCTAVE_SALT * (index + 1), octave.cell, u, v);
+                pixels[(v * TEXTURE_SIZE + u) * TEXEL_BYTES + index] = shaded(TEXTURE_OPAQUE, (value + 1) / 2);
             }
-            noise[v * TEXTURE_SIZE + u] = sum;
         }
     }
-    return noise;
+    foreach (mip; 1 .. TEXTURE_MIPS) {
+        uint side = TEXTURE_SIZE >> (mip - 1);
+        const(ubyte)[] from = pixels[grainMipOffset(mip - 1) .. grainMipOffset(mip)];
+        ubyte[] to = pixels[grainMipOffset(mip) .. grainMipOffset(mip) + grainMipBytes(mip)];
+        foreach (y; 0 .. side / 2) {
+            foreach (x; 0 .. side / 2) {
+                foreach (channel; 0 .. TEXEL_BYTES) {
+                    uint sum = 0;
+                    foreach (corner; 0 .. CORNERS_PER_TEXEL) {
+                        sum += from[((y * 2 + corner / 2) * side + x * 2 + corner % 2) * TEXEL_BYTES + channel];
+                    }
+                    to[(y * (side / 2) + x) * TEXEL_BYTES + channel] = cast(ubyte)((sum + CORNERS_PER_TEXEL / 2) / CORNERS_PER_TEXEL);
+                }
+            }
+        }
+    }
+    return pixels;
+}
+
+ubyte opaqueAlpha(float grain) {
+    return cast(ubyte)(TEXTURE_OPAQUE - floorf(clamped(grain, 0.0f, 1.0f) * GRAIN_ALPHA_SPAN + 0.5f));
 }
 
 bool insideFrame(uint u, uint v) {
@@ -99,30 +138,27 @@ ubyte shaded(ubyte channel, float shade) {
 }
 
 void fillFirstMip(ubyte[] pixels) {
-    float[] noise = makeNoise();
     Stencil stencil;
     size_t at = 0;
     foreach (layer; 0 .. textureLayers()) {
         Material material = Material(cast(ubyte)(layer + 1));
-        float grain = grains.ptr[material.id];
+        ubyte alpha = opaqueAlpha(grains.ptr[material.id]);
         ByteColor color = materialColors.ptr[material.id];
         ByteColor ink = inks.ptr[material.id];
         const(ubyte)[] inked;
         if (lettered.has(material)) {
             inked = stencil.paint(letterings.ptr[material.id]);
         }
-        uint shift = layer * LAYER_SHIFT;
         foreach (v; 0 .. TEXTURE_SIZE) {
             foreach (u; 0 .. TEXTURE_SIZE) {
-                float shade = 1 + grain * noise[((v + shift) % TEXTURE_SIZE) * TEXTURE_SIZE + (u + shift) % TEXTURE_SIZE];
                 ByteColor written = color;
                 if (inked.length > 0) {
                     written = mixed(color, ink, inked[v * TEXTURE_SIZE + u] / CHANNEL_MOST);
                 }
-                pixels[at] = shaded(written.red, shade);
-                pixels[at + 1] = shaded(written.green, shade);
-                pixels[at + 2] = shaded(written.blue, shade);
-                pixels[at + COLOR_CHANNELS] = TEXTURE_OPAQUE;
+                pixels[at] = written.red;
+                pixels[at + 1] = written.green;
+                pixels[at + 2] = written.blue;
+                pixels[at + COLOR_CHANNELS] = alpha;
                 if (seeThrough.has(material) && insideFrame(u, v)) {
                     pixels[at + COLOR_CHANNELS] = TEXTURE_CLEAR;
                 }
@@ -131,7 +167,6 @@ void fillFirstMip(ubyte[] pixels) {
         }
     }
     stencil.release();
-    free(noise.ptr);
 }
 
 ByteColor mixed(ByteColor from, ByteColor to, float share) {

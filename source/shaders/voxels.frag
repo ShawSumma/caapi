@@ -3,8 +3,13 @@
 #include "target.h"
 #include "common.h"
 #include "depth.h"
+#include "srgb.h"
 
 const float CLEAR_ALPHA = 0.5;
+const float GRAIN_ALPHA_SPAN = 127.0;
+const float BYTE_MOST = 255.0;
+const int LAST_MIP = 8;
+const float GRAIN_LAYER_SHIFT = 37.0 / 256.0;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
@@ -15,10 +20,13 @@ STAGE_LINK(1) in float brightness;
 STAGE_LINK(2) flat in float glowing;
 STAGE_LINK(3) flat in vec4 sight_seed;
 STAGE_LINK(4) in vec2 face_uv;
+STAGE_LINK(5) in vec2 grain_uv;
+STAGE_LINK(6) in vec3 recolor;
 layout(location = 0) out vec4 color;
 layout(location = 1) out float glow;
 
 BOUND(1, 1) uniform sampler2DArray textures;
+BOUND(1, 4) uniform sampler2DArray grain_noise;
 
 float hashed(vec3 seed) {
     return fract(sin(dot(seed, HASH_DIRECTION)) * HASH_SCALE);
@@ -31,16 +39,35 @@ vec3 seen_with_sight(vec3 lit) {
     return mix(lit, vec3(grey + star), sight_seed.w);
 }
 
+vec4 grain_octaves(float bias) {
+    float offset = fract(texcoords.z * GRAIN_LAYER_SHIFT);
+    if (grain_scales == vec4(1.0)) {
+        return texture(grain_noise, vec3(grain_uv + offset, 0.0), bias) * 2.0 - 1.0;
+    }
+    vec4 made;
+    for (int octave = 0; octave < 4; octave++) {
+        made[octave] = texture(grain_noise, vec3(grain_uv * grain_scales[octave] + offset, 0.0), bias)[octave];
+    }
+    return made * 2.0 - 1.0;
+}
+
+vec3 surface_at(vec3 flat_color, float amplitude, float bias) {
+    float shade = 1.0 + amplitude * dot(grain_gains, grain_octaves(bias));
+    return decoded(clamp(encoded(flat_color) * shade, 0.0, 1.0));
+}
+
 void main() {
     vec4 texel = texture(textures, texcoords);
     if (texel.a < CLEAR_ALPHA) {
         discard;
     }
-    vec3 surface = texel.rgb;
+    float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(texcoords.z)), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
+    vec3 surface = surface_at(texel.rgb, amplitude, 0.0);
     if (texture_sharpen != 0.0) {
-        vec3 coarse = texture(textures, texcoords, texture_sharpen_scale).rgb;
+        vec3 coarse = surface_at(texture(textures, texcoords, texture_sharpen_scale).rgb, amplitude, texture_sharpen_scale);
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
+    surface = max(surface + recolor, vec3(0.0));
     vec3 lit = seen_color(surface) * mix(brightness, 1.0, glowing);
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);

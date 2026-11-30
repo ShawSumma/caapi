@@ -1,12 +1,12 @@
 module plugins.library.plugin;
 
 import core.stdc.math : ceil;
-import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Material, MaybeIndex, Registry, Rhythm, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed;
+import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, MaybeIndex, Registry, Rhythm, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import blocks = plugins.blocks.blocks;
 import plugins.connector.connector : Connection, HALF_WIDTH, Routing, Style, footTile, resolveConnector;
-import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, Offset, Rows, STAIR_HEADROOM, TURN_TREADS, Turtle, boxOf, cornersOf, floorDiv, floorMod, higherOf, line, lowerOf, mixed, onWedge, ringRows, roll, treadSpan, upright, wedgeRows;
+import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Offset, Rows, STAIR_HEADROOM, TURN_TREADS, Turtle, boxOf, cornersOf, floorDiv, floorMod, higherOf, line, lowerOf, mixed, onWedge, ringRows, roll, treadSpan, upright, wedgeRows;
 
 enum string LOOK = "library:look";
 
@@ -46,7 +46,8 @@ immutable Cell[4] STUDY_DOORS = [Cell(PARTITION, 3), Cell(PARTITION, 9), Cell(3,
 immutable Cell[4] STUDY_DESKS = [Cell(2, 2), Cell(8, 2), Cell(2, 8), Cell(8, 8)];
 immutable Cell[3] STUDY_LAMPS = [Cell(3, 3), Cell(3, 9), Cell(9, 9)];
 immutable int[2] LOUNGE_ROWS = [3, 6];
-enum double SHAFT_SHARE = 2;
+enum double SHAFT_SHARE = 4;
+enum Heights RISING_HEIGHTS = Heights(0.0, double.infinity, 1.2);
 enum ulong KIND_SALT = 0x3B9ACA07;
 enum ulong FLOOR_SALT = 0x7F4A7C15;
 enum ulong WALL_SALT = 0x1B873593;
@@ -55,6 +56,26 @@ enum uint STACKS_TAG = tagNamed("library:stacks");
 enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * STORY, 2, 2), Rhythm(2 * STORY, STORY + 2, 2)];
 immutable Connection ROLLED = Connection.rolled();
+
+enum int SIGN_HEIGHT = 3;
+immutable Cell[4] MOUTH_POSTS = [Cell(6, 6), Cell(-7, 6), Cell(6, -7), Cell(-7, -7)];
+enum int ROOM_ROOF = STORY + 1;
+enum Span DESK_SPAN = Span(-1, 0);
+enum int PLATE_X = -2;
+enum int EDITOR_X = -4;
+enum int ROOM_SIGN_X = -10;
+enum int ROOM_SIGN_HIGH = 4;
+enum size_t SHOWN_COPIES = 4;
+immutable int[SHOWN_COPIES] EXHIBIT_X = [-6, -3, 1, 4];
+enum int EXHIBIT_BACK = -8;
+enum int EXHIBIT_WEIGHT_Y = -7;
+enum int EXHIBIT_PLACED_Y = -6;
+enum Span EXHIBIT_WALK_Y = Span(-7, -5);
+enum int COPIES_THAT_LOSE_WEIGHT = 1;
+enum int COPIES_THAT_LOSE_PLACING = 2;
+enum int COPIES_THAT_LOSE_WALKING = 3;
+enum double SCENE_CRUST = 1.5;
+enum Spot SCENE_ROUTE_END = Spot(2.5f, 0.5f, 1);
 
 enum double WELL = 4.5;
 enum double STAIR_OUT = 8.5;
@@ -138,6 +159,16 @@ struct Materials {
     Material staffWall;
     Material catalog;
     Material pipe;
+    Material thread;
+    Material desk;
+    Material editor;
+    Material plate;
+    Material notice;
+    Material copySign;
+    Material roomSign;
+    Material weight;
+    Material placed;
+    List!(Material, SHOWN_COPIES) tallies;
     List!(Material, MOST_CHOICES) floors;
     List!(Material, MOST_CHOICES) books;
     List!(Room, MOST_ROOMS) rooms;
@@ -591,6 +622,26 @@ void quarter(Turtle corner, size_t index, Kind kind, Material material, ref cons
     }
 }
 
+void threads(ref const Turtle[FACE_CORNERS] corners, ref const Risen risen) {
+    KindTag stacks = KindTag.of(STACKS_TAG);
+    foreach (index; 0 .. FACE_CORNERS) {
+        if (corners[index].probeRising() == stacks) {
+            Turtle before = corners[(index + FACE_CORNERS - 1) % FACE_CORNERS];
+            Turtle after = corners[(index + 1) % FACE_CORNERS];
+            if (before.probeRising() != stacks && !blocks.probeTaken(before, risen)) {
+                Turtle tower = upright(before);
+                int far = tower.column().high;
+                tower.paint(materials.thread, boxOf(Span(far, far), Span(0, far), Span(0, 0)));
+            }
+            if (after.probeRising() != stacks && !blocks.probeTaken(after, risen)) {
+                Turtle tower = upright(after);
+                int far = tower.column().high;
+                tower.paint(materials.thread, boxOf(Span(0, far), Span(far, far), Span(0, 0)));
+            }
+        }
+    }
+}
+
 void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Turtle face = Turtle(api, site);
     ulong hash = face.probeHash(SitePart.face);
@@ -601,8 +652,12 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     } else if (kind == Kind.staff) {
         material = materials.staffFloor;
     }
-    foreach (index, corner; cornersOf(face)) {
+    Turtle[FACE_CORNERS] corners = cornersOf(face);
+    foreach (index, corner; corners) {
         quarter(corner, index, kind, material, *risen);
+    }
+    if (kind != Kind.atrium) {
+        threads(corners, *risen);
     }
 }
 
@@ -656,6 +711,62 @@ Ends endsOf(Turtle foot, int length) {
     }
 }
 
+void block(Turtle tower, Material material, int x, int y, int z) {
+    tower.paint(material, boxOf(Span(x, x), Span(y, y), Span(z, z)));
+}
+
+void mouthSigns(Turtle tower) {
+    foreach (post; MOUTH_POSTS) {
+        block(tower, materials.notice, post.x, post.y, SIGN_HEIGHT - 2);
+        block(tower, materials.roomSign, post.x, post.y, SIGN_HEIGHT - 1);
+        block(tower, materials.copySign, post.x, post.y, SIGN_HEIGHT);
+    }
+}
+
+void roomShell(Turtle tower) {
+    Rows inside = ringRows(tower.column(), 0, SHELF);
+    Rows roof = ringRows(tower.column(), 0, RIM);
+    tower.paintRows(Material.none, inside, Span(1, ROOM_ROOF - 1));
+    shelving(tower, Span(1, ROOM_ROOF - 1));
+    tower.paintRows(materials.ceiling, roof, Span(ROOM_ROOF, ROOM_ROOF));
+    immutable int[2] sides = [-LAMP_SPOT, LAMP_SPOT - 1];
+    foreach (x; sides) {
+        foreach (y; sides) {
+            block(tower, materials.lamp, x, y, ROOM_ROOF);
+        }
+    }
+    block(tower, materials.lamp, 0, 0, ROOM_ROOF);
+}
+
+void exhibit(Turtle tower, int copies) {
+    int x = EXHIBIT_X[copies];
+    block(tower, materials.partition, x, EXHIBIT_BACK, 1);
+    block(tower, materials.tallies.items[copies], x, EXHIBIT_BACK, 2);
+    if (copies < COPIES_THAT_LOSE_WALKING) {
+        tower.paint(materials.thread, boxOf(Span(x, x), EXHIBIT_WALK_Y, Span(0, 0)));
+    }
+    if (copies < COPIES_THAT_LOSE_PLACING) {
+        block(tower, materials.placed, x, EXHIBIT_PLACED_Y, 1);
+    }
+    if (copies < COPIES_THAT_LOSE_WEIGHT) {
+        block(tower, materials.weight, x, EXHIBIT_WEIGHT_Y, 1);
+    }
+}
+
+void copyRoom(Turtle tower, Material floor) {
+    Rows ground = ringRows(tower.column(), 0, RIM);
+    tower.paintRows(floor, ground, Span(0, 0));
+    tower.paint(materials.desk, boxOf(DESK_SPAN, DESK_SPAN, Span(1, 1)));
+    tower.paint(materials.plate, boxOf(Span(PLATE_X, PLATE_X), DESK_SPAN, Span(2, 2)));
+    tower.paint(materials.frame, boxOf(Span(PLATE_X, PLATE_X), DESK_SPAN, Span(1, 1)));
+    tower.paint(materials.editor, boxOf(Span(EDITOR_X, EDITOR_X), DESK_SPAN, Span(1, 1)));
+    tower.paint(materials.copySign, boxOf(Span(ROOM_SIGN_X, ROOM_SIGN_X), DESK_SPAN, Span(ROOM_SIGN_HIGH, ROOM_SIGN_HIGH)));
+    tower.paint(materials.roomSign, boxOf(Span(ROOM_SIGN_X, ROOM_SIGN_X), DESK_SPAN, Span(ROOM_SIGN_HIGH - 1, ROOM_SIGN_HIGH - 1)));
+    foreach (copies; 0 .. cast(int) SHOWN_COPIES) {
+        exhibit(tower, copies);
+    }
+}
+
 void shaft(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     Turtle tower = Turtle(api, base);
     int length = tower.edgeCells();
@@ -686,15 +797,20 @@ void stacksDown(Turtle tower, int segment, int length, Ends ends, Material floor
         Rows cap = ringRows(tower.column(), 0, WELL);
         tower.paintRows(materials.ceiling, cap, Span(ROOF, ROOF));
     }
+    if (bottom == ends.landing) {
+        roomShell(tower);
+    }
     descent(tower, lastTread);
     if (bottom == ends.landing) {
-        Rows landing = ringRows(tower.column(), 0, STAIR_OUT);
-        tower.paintRows(floor, landing, Span(0, 0));
+        copyRoom(tower, floor);
+    }
+    if (segment == 0 && ends.landing != int.min) {
+        mouthSigns(tower);
     }
 }
 
-void route(Turtle tower) {
-    foreach (index; 0 .. ROUTE_TREADS + 1) {
+void route(Turtle tower, int treads) {
+    foreach (index; 0 .. treads + 1) {
         int segment = floorDiv(-index, TURN_TREADS);
         Offset at = onWedge(-index, ROUTE_RADIUS);
         tower.forward(segment).stop(at.x, at.y, 1 - index - segment * TURN_TREADS);
@@ -711,7 +827,27 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.openHorosphere(api, site, stacks, 2);
     api.fog(api, tuning.fog);
     Turtle tower = at.columnSite();
-    route(tower);
+    route(tower, ROUTE_TREADS);
+    tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
+}
+
+void copyRoomScene(const(Api)* api, Site site, const(void)* data) {
+    Turtle at = Turtle(api, site);
+    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, LIBRARY_TAG, &tile, null, 0);
+    api.rooted(api, kind);
+    api.look(api, kind, LOOK);
+    api.tileReach(api, KindTag.of(LIBRARY_TAG), ROOF + 1, -BOTTOM);
+    KindId stacks = api.sunken(api, 0, LIBRARY_TAG, STACKS_TAG, &shaft, null, 0);
+    api.crust(api, KindTag.init, SCENE_CRUST);
+    api.crust(api, KindTag.of(STACKS_TAG), SCENE_CRUST);
+    api.openHorosphere(api, site, stacks, 2);
+    api.fog(api, tuning.fog);
+    Turtle tower = at.columnSite();
+    int length = tower.edgeCells();
+    int landing = endsOf(at, length).landing;
+    route(tower, -landing);
+    int segment = floorDiv(landing, length);
+    tower.forward(segment).stop(SCENE_ROUTE_END.x, SCENE_ROUTE_END.y, SCENE_ROUTE_END.z);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
@@ -720,7 +856,7 @@ enum uint RIG_EDGES = 2;
 
 void risenLibrary(const(Api)* api, Site site, const(void)* data) {
     KindId kind = api.horosphere(api, 0, HorosphereForm.solid, LIBRARY_TAG, &tile, null, 0);
-    api.foot(api, LIBRARY_TAG, &footTile, &RIG, Connection.sizeof);
+    api.foot(api, LIBRARY_TAG, &footTile, &RIG, Connection.sizeof, 0);
     api.look(api, kind, LOOK);
     api.tileReach(api, KindTag.of(LIBRARY_TAG), ROOF + 1, -BOTTOM);
     api.openHorosphere(api, site, kind, RIG_EDGES);
@@ -733,7 +869,8 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "library", "Library", &world);
     registry.addDebug(registry, "risenlibrary", "Risen library", &risenLibrary);
-    RisingKind rising = RisingKind(1, HorosphereForm.solid, LIBRARY_TAG, &tile, null, 0, LOOK, 0, null, null, ROOF + 1, -BOTTOM, &footTile, &ROLLED, Connection.sizeof);
+    registry.addDebug(registry, "copyroom", "Library's end", &copyRoomScene);
+    RisingKind rising = RisingKind(1, HorosphereForm.solid, LIBRARY_TAG, &tile, null, 0, LOOK, 0, null, null, ROOF + 1, -BOTTOM, &footTile, &ROLLED, Connection.sizeof, RISING_HEIGHTS);
     registry.addKind(registry, "library", &rising);
     RisingKind stacks = RisingKind(SHAFT_SHARE, HorosphereForm.sunken, STACKS_TAG, &shaft, null, 0, LOOK, LIBRARY_TAG);
     registry.addKind(registry, "librarystacks", &stacks);

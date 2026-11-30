@@ -2,15 +2,19 @@
 
 #include "target.h"
 #include "common.h"
+#include "face.h"
 #include "clip.h"
 #include "warp.h"
+#include "scene.h"
 
 const float SRGB_POWER = 2.2;
-const uint SOUGHT_ALPHA = 127u;
-const float HUE_SPREAD = 4.0;
-const float HUE_RATE = 0.3;
+const uint LOOK_BLOCK = 1u;
+const uint LOOK_SOUGHT = 3u;
 const float FULL_TURN = 6.2831853;
 const vec3 HUE_PHASES = vec3(0.0, 0.33, 0.67);
+const int VERTICES_PER_SIDE = 6;
+const uint CORNERS_PER_SIDE = 4u;
+const uint CORNERS_PER_WORD = 32u / OCCLUSION_BITS;
 
 const vec3 CORNERS[8] = vec3[](
     vec3(-1, -1, -1), vec3(1, -1, -1), vec3(-1, 1, -1), vec3(1, 1, -1),
@@ -27,13 +31,17 @@ const int TRIANGLES[36] = int[](
 );
 
 STAGE_LINK(0) out vec3 shade;
-STAGE_LINK(1) flat out float sought;
+STAGE_LINK(1) flat out uint look;
 STAGE_LINK(2) out vec3 local;
+STAGE_LINK(3) out float brightness;
 
 PUSH_BEGIN
     PUSHED mat4 model;
-    PUSHED float half_side;
+    PUSHED vec3 low_corner;
+    PUSHED uint marker_look;
+    PUSHED vec3 high_corner;
     PUSHED uint marker_color;
+    PUSHED uvec2 marker_occlusion;
 PUSH_END
 
 #if defined(GL_ES)
@@ -52,81 +60,30 @@ vec3 rainbow(float turn) {
     return 0.5 + 0.5 * cos(FULL_TURN * (turn + HUE_PHASES));
 }
 
-const int CUBE_VERTICES = 36;
-const int FIGURE_SIDES = 10;
-const int FIGURE_BANDS = 7;
-const int PART_VERTICES = FIGURE_SIDES * FIGURE_BANDS * 6;
-const int LOW_RINGS = 3;
-const int FACE_PART = 6;
-const float FACE_SHADE = 0.15;
-const float QUARTER_TURN = 1.5707963;
-const float LEAST_LIGHT = 0.4;
-const vec3 LIGHT_FROM = vec3(0.36, 0.8, -0.48);
-
-const vec3 PART_FROM[7] = vec3[](
-    vec3(0.0, 0.72, 0.0), vec3(0.0, 0.08, 0.0), vec3(-0.3, 0.4, 0.0), vec3(0.3, 0.4, 0.0),
-    vec3(-0.13, -0.1, 0.0), vec3(0.13, -0.1, 0.0), vec3(-0.09, 0.78, -0.18)
-);
-
-const vec3 PART_TO[7] = vec3[](
-    vec3(0.0, 0.79, 0.0), vec3(0.0, 0.36, 0.0), vec3(-0.4, -0.08, 0.0), vec3(0.4, -0.08, 0.0),
-    vec3(-0.15, -0.9, 0.0), vec3(0.15, -0.9, 0.0), vec3(0.09, 0.78, -0.18)
-);
-
-const float PART_RADIUS[7] = float[](0.2, 0.21, 0.08, 0.08, 0.1, 0.1, 0.06);
-
-const ivec2 QUAD[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(1, 1), ivec2(0, 1), ivec2(0, 0));
-
-vec3 figure_point(int index, out vec3 normal) {
-    int part = index / PART_VERTICES;
-    int within = index % PART_VERTICES;
-    int quad = within / 6;
-    ivec2 step_over = QUAD[within % 6];
-    int side = quad % FIGURE_SIDES + step_over.x;
-    int ring = quad / FIGURE_SIDES + step_over.y;
-    vec3 from = PART_FROM[part];
-    vec3 to = PART_TO[part];
-    vec3 axis = normalize(to - from);
-    vec3 across = vec3(0.0, 0.0, 1.0);
-    if (abs(axis.z) > 0.9) {
-        across = vec3(1.0, 0.0, 0.0);
-    }
-    vec3 first = normalize(cross(axis, across));
-    vec3 second = cross(axis, first);
-    vec3 center = from;
-    int step_up = ring - LOW_RINGS;
-    if (ring > LOW_RINGS) {
-        center = to;
-        step_up = ring - LOW_RINGS - 1;
-    }
-    float rise = float(step_up) * QUARTER_TURN / float(LOW_RINGS);
-    float around = FULL_TURN * float(side) / float(FIGURE_SIDES);
-    normal = cos(rise) * (cos(around) * first + sin(around) * second) + sin(rise) * axis;
-    return center + PART_RADIUS[part] * normal;
+float corner_occlusion(int side, int axis, vec3 corner) {
+    uint along = uint(corner[(axis + 1) % 3] > 0.0) | uint(corner[(axis + 2) % 3] > 0.0) << 1u;
+    uint number = uint(side) * CORNERS_PER_SIDE + along;
+    uint level = (marker_occlusion[number / CORNERS_PER_WORD] >> (OCCLUSION_BITS * (number % CORNERS_PER_WORD))) & OCCLUSION_MASK;
+    return mix(OCCLUSION_DARKEST, 1.0, float(level) / float(OCCLUSION_LEVELS));
 }
 
 void main() {
-    vec3 corner;
-    vec3 lit = vec3(1.0);
-    if (VERTEX_INDEX < CUBE_VERTICES) {
-        corner = CORNERS[TRIANGLES[VERTEX_INDEX]];
-    } else {
-        vec3 normal;
-        corner = figure_point(VERTEX_INDEX - CUBE_VERTICES, normal);
-        float light = LEAST_LIGHT + (1.0 - LEAST_LIGHT) * max(dot(normal, LIGHT_FROM), 0.0);
-        if ((VERTEX_INDEX - CUBE_VERTICES) / PART_VERTICES == FACE_PART) {
-            light *= FACE_SHADE;
-        }
-        lit = vec3(light);
-    }
+    vec3 corner = CORNERS[TRIANGLES[VERTEX_INDEX]];
+    int side = VERTEX_INDEX / VERTICES_PER_SIDE;
+    int axis = 2 - side / 2;
     local = corner;
-    sought = float((marker_color >> 24u) == SOUGHT_ALPHA);
-    vec4 placed = model * vec4(corner * half_side, 1.0);
-    shade = seen_color(pow(written_color(), vec3(SRGB_POWER))) * lit;
-    vec4 clip = projection * warped(camera_inverse * placed);
-    if (sought > 0.5) {
-        vec3 center = model[3].xyz / model[3].w;
-        shade = seen_color(rainbow(dot(center, vec3(HUE_SPREAD)) + warp_seconds * HUE_RATE));
+    look = marker_look;
+    vec4 placed = model * vec4(mix(low_corner, high_corner, 0.5 + 0.5 * corner), 1.0);
+    shade = seen_color(pow(written_color(), vec3(SRGB_POWER)));
+    brightness = 1.0;
+    if (marker_look == LOOK_BLOCK) {
+        float facing = shade_facing(placed, cross4(placed, model[(axis + 1) % 3], model[(axis + 2) % 3]));
+        brightness = pow(corner_occlusion(side, axis, corner), corner_power) * facing;
+    }
+    vec4 clip = projection * warped(flattened(camera_inverse * placed));
+    if (marker_look == LOOK_SOUGHT) {
+        vec4 center = model * vec4(0.5 * (low_corner + high_corner), 1.0);
+        shade = seen_color(rainbow(dot(center.xyz / center.w, vec3(sought_hue_spread)) + warp_seconds * sought_hue_rate));
         clip.z = clip.w;
     }
     place_clip(clip);

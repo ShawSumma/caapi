@@ -1,10 +1,10 @@
 module plugins.ship.ship;
 
-import plugins.api.api : HorosphereForm, KindId, SitePart, Span, tagNamed;
-import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, deckFloor, homePivot, layPivot, stairStart, trunkWeights;
+import plugins.api.api : Api, HorosphereForm, KindId, Site, SitePart, Span, dataOf, tagNamed;
+import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, deckFloor, layLattice, stairStart, trunkWeights;
 import plugins.ship.tether : tetherRoute;
-import plugins.ship.trunk : FootDress, LANDINGS, paintTrunk, trunkRoute, trunkTop;
-import plugins.turtle.turtle : Turtle;
+import plugins.ship.trunk : FootDress, LANDINGS, paintTrunk, treadOfHeight, trunkRoute, trunkTop;
+import plugins.turtle.turtle : Turtle, lowerOf, middle;
 
 enum uint SHIP_GROUND_TAG = tagNamed("ship:ground");
 enum uint OCHRE_TAG = tagNamed("ship:ochre");
@@ -19,9 +19,10 @@ enum float MIDDLE_LANE = 0;
 enum float BEFORE_STAIR = 1.5f;
 enum float PAST_STAIR = 3.5f;
 enum float PIVOT_ALONG = 6;
-enum float GALLERY_LANE = -8.5f;
-enum int GALLERY_BEFORE = 3;
-enum int GALLERY_STAND = 3;
+enum float DOOR_BEFORE = 2.5f;
+enum float MOUTH_ALONG = 19.5f;
+enum float BESIDE_MOUTH_LANE = -5.5f;
+enum float PAST_MOUTH_ALONG = 11.5f;
 
 Turtle trunkOf(Turtle ground) {
     return ground.pitchUp();
@@ -32,14 +33,45 @@ Turtle latticeOver(Turtle ground) {
 }
 
 Turtle homePivotOver(Turtle ground) {
-    return latticeOver(ground).left().left().forward(KEEL_EDGE).left().left();
+    Turtle path = latticeOver(ground);
+    foreach_reverse (edge; 1 .. KEEL_EDGE + 1) {
+        path = backFrom(path, edge);
+    }
+    return path;
 }
 
-void layShip(Turtle ground) {
-    Turtle up = trunkOf(ground);
-    paintTrunk(up, Span(0, trunkTop(up) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground);
-    Turtle pivot = homePivotOver(ground);
-    layPivot(pivot, homePivot(ground.probeHash(SitePart.vertex)), trunkEnds(ground));
+struct HomeTrunk {
+    TrunkEnds ends;
+    ulong foot;
+    int walked;
+}
+
+void seedShip(const(Api)* api, Site site, const(void)* data) {
+    Turtle ground = Turtle(api, site);
+    HomeTrunk trunk = HomeTrunk(dataOf!TrunkEnds(data), ground.probeHash(SitePart.vertex), 0);
+    homeTrunkStructure(api, trunkOf(ground).site, &trunk);
+}
+
+void homeTrunkStructure(const(Api)* api, Site at, const(void)* data) {
+    HomeTrunk trunk = *cast(const(HomeTrunk)*) data;
+    Turtle site = Turtle(api, at);
+    int edge = site.edgeCells();
+    Turtle up = site.forward(-trunk.walked);
+    int low = trunk.walked * edge;
+    paintTrunk(up, Span(low, lowerOf(low + edge, trunkTop(up)) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground);
+    trunk.walked += 1;
+    if (trunk.walked < LANDINGS) {
+        if (!site.forward(1).grow(&homeTrunkStructure, &trunk, HomeTrunk.sizeof)) {
+            site.fail("a ship's trunk ran back behind itself");
+        }
+    } else if (!site.forward(1).pitchDown().grow(&keelStructure, &trunk, HomeTrunk.sizeof)) {
+        site.fail("a ship's keel lies behind its trunk");
+    }
+}
+
+void keelStructure(const(Api)* api, Site at, const(void)* data) {
+    HomeTrunk trunk = *cast(const(HomeTrunk)*) data;
+    layLattice(Turtle(api, at), trunk.ends, trunk.foot);
 }
 
 KindId droppedKind(Turtle ground, uint tag) {
@@ -67,8 +99,7 @@ void keelStop(Turtle keel, float x, int deck, float z) {
 void shipRoute(Turtle ground) {
     Turtle up = trunkOf(ground);
     trunkRoute(up, trunkTop(up));
-    Turtle pivot = homePivotOver(ground);
-    Turtle keel = pivot.forward(KEEL_EDGE);
+    Turtle keel = latticeOver(ground);
     keelStop(keel, KEEL_BESIDE_HATCH, DECKS, KEEL_HATCH_ALONG);
     keelStop(keel, KEEL_BESIDE_HATCH, DECKS, KEEL_ASIDE_ALONG);
     keelStop(keel, ASIDE_LANE, DECKS, KEEL_ASIDE_ALONG);
@@ -81,12 +112,16 @@ void shipRoute(Turtle ground) {
         keelStop(keel, ASIDE_LANE, lower - 1, start + PAST_STAIR);
     }
     keelStop(keel, MIDDLE_LANE, 1, stairStart(2) + PAST_STAIR);
+    int edge = keel.edgeCells();
     foreach (back; 1 .. KEEL_EDGE - FIRST_CABIN_EDGE + 1) {
-        pivot.forward(KEEL_EDGE - back).stop(MIDDLE_LANE, HUB_FLOOR + 1, pivot.edgeCells() / 2);
+        keel.forward(-back).stop(MIDDLE_LANE, HUB_FLOOR + 1, edge / 2);
     }
-    Turtle tether = pivot.forward(FIRST_CABIN_EDGE).right().right();
-    tether.stop(GALLERY_LANE, HUB_FLOOR + 1, -GALLERY_BEFORE);
-    tether.stop(GALLERY_LANE, HUB_FLOOR + 1, GALLERY_STAND);
-    tetherRoute(tether, TETHER_EDGES * tether.edgeCells());
+    Turtle cabin = keel.forward(FIRST_CABIN_EDGE - KEEL_EDGE);
+    cabin.stop(middle(treadOfHeight(0).x), HUB_FLOOR + 1, DOOR_BEFORE);
+    tetherRoute(cabin.pitchUp(), TETHER_EDGES * edge);
+    Turtle pivot = homePivotOver(ground);
+    pivot.stop(middle(treadOfHeight(TETHER_EDGES * edge - 1).x), HUB_FLOOR + 1, MOUTH_ALONG);
+    pivot.stop(BESIDE_MOUTH_LANE, HUB_FLOOR + 1, MOUTH_ALONG);
+    pivot.stop(BESIDE_MOUTH_LANE, HUB_FLOOR + 1, PAST_MOUTH_ALONG);
     pivot.stop(MIDDLE_LANE, HUB_FLOOR + 1, PIVOT_ALONG);
 }

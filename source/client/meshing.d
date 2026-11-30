@@ -6,6 +6,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
+import client.detail : DetailSampler, DetailZone, FaceDetail;
 import common.graph : Graph;
 import common.material : isOccluding, isShownAgainst;
 import common.neighbors : acrossBorder, chunkNeighborSlot, indexIn, isCellOccupied, isOutside;
@@ -25,6 +26,9 @@ enum uint FLIPPED_BIT = 1 << 3;
 enum uint WINDOW_SHIFT = 16;
 enum uint WINDOW_BITS = 8;
 enum uint WINDOWS_PER_SIDE = 1 << (WINDOW_BITS / 2);
+enum uint COORD_MASK = (1 << COORD_BITS) - 1;
+enum uint AXIS_MASK = 3;
+enum uint MATERIAL_MASK = 0xFFFF;
 enum uint CHUNK_SEED_SHIFT = 40;
 enum uint CELL_SEED_SHIFT = 2;
 
@@ -56,6 +60,18 @@ struct Quad {
             packed |= occlusion[corner] << (OCCLUSION_SHIFT + OCCLUSION_BITS * corner);
         }
         return Quad(cast(uint) voxel.x | cast(uint) voxel.y << COORD_BITS | cast(uint) voxel.z << (2 * COORD_BITS) | axisCode << AXIS_SHIFT, packed);
+    }
+
+    Vec3!int voxel() const {
+        return Vec3!int(posAxis & COORD_MASK, (posAxis >> COORD_BITS) & COORD_MASK, (posAxis >> (2 * COORD_BITS)) & COORD_MASK);
+    }
+
+    size_t axis() const {
+        return (posAxis >> AXIS_SHIFT) & AXIS_MASK;
+    }
+
+    Material material() const {
+        return Material(cast(ubyte)(occlusionMaterial & MATERIAL_MASK));
     }
 }
 
@@ -233,11 +249,15 @@ struct MeshRecord {
     MaybeIndex!uint block;
     uint offset;
     uint count;
+    uint detailOffset;
+    uint detailCount;
 }
 
 struct WorkerMeshes {
     Mesher mesher;
+    DetailSampler sampler;
     Array!Quad faces;
+    Array!FaceDetail details;
     Array!MeshRecord records;
     Array!ChunkSlot waiting;
     Array!ChunkSlot dropped;
@@ -246,6 +266,7 @@ struct WorkerMeshes {
 struct MeshBatch {
     Array!WorkerMeshes workers;
     const(Graph)* graph;
+    DetailZone zone;
 
     void prepare(ref const Graph source, uint workerCount, ubyte dimension) {
         graph = &source;
@@ -255,7 +276,11 @@ struct MeshBatch {
         }
         foreach (i; 0 .. workers.length) {
             workers.ptr[i].faces.clear();
+            workers.ptr[i].details.clear();
             workers.ptr[i].records.clear();
+            if (zone.nearby !is null && workers.ptr[i].sampler.scratch is null) {
+                workers.ptr[i].sampler.setup();
+            }
             workers.ptr[i].waiting.clear();
             workers.ptr[i].dropped.clear();
         }
@@ -279,7 +304,9 @@ struct MeshBatch {
     void release() {
         foreach (i; 0 .. workers.length) {
             workers.ptr[i].mesher.release();
+            workers.ptr[i].sampler.release();
             workers.ptr[i].faces.release();
+            workers.ptr[i].details.release();
             workers.ptr[i].records.release();
             workers.ptr[i].waiting.release();
             workers.ptr[i].dropped.release();
@@ -315,9 +342,21 @@ void meshJob(void* context, size_t index, uint worker) {
             output.waiting.append(slot);
         } else {
             const(Quad)[] meshed = output.mesher.mesh(*graph, slot);
-            output.records.append(MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length));
+            MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length);
             output.faces.appendAll(meshed);
+            if (batch.zone.holds(slot)) {
+                sampleDetails(*graph, slot, meshed, *output);
+                record.detailCount = record.count;
+            }
+            output.records.append(record);
         }
+    }
+}
+
+void sampleDetails(ref const Graph graph, ChunkSlot slot, const(Quad)[] meshed, ref WorkerMeshes output) {
+    output.sampler.begin(graph, slot);
+    foreach (ref quad; meshed) {
+        output.details.append(output.sampler.faceAt(quad.voxel(), quad.axis(), quad.material()));
     }
 }
 

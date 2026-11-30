@@ -15,12 +15,12 @@ import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
-import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, reliefShareAway, undersideUnder;
+import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : GroundDress, Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.store : Standing;
-import common.worldgen.strokes : Stroke, StrokeForm;
+import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, layerOf;
 import common.worldgen.structure : calmAt, firstSideAmong, ringFaces;
 import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode;
@@ -216,7 +216,7 @@ struct ChunkParams {
         ChunkStructure structure = view.ensureChunkStructure(slot);
         assert(structure.isKnown);
         NodeState state = view.ensureState(slot);
-        FlatLines flats = flatLinesNear(view.horospheres, view.ensureHorospheresAt(slot), cubeCenter(chunk));
+        FlatLines flats = flatLinesNear(view.horospheres, view.ensureHorospheresAt(slot), cubeCenter(chunk), view.edgeOf());
         CubeClimate climate = CubeClimate.ensureAround(view, slot, chunk);
         if (flats.count > 0) {
             climate = climate.reachingFlat();
@@ -407,8 +407,9 @@ struct ChunkParams {
                     break;
             }
         }
-        generator.generateStrokes();
+        generator.generateStrokes(StrokeLayer.underStructure);
         generator.generateStructure();
+        generator.generateStrokes(StrokeLayer.overStructure);
         generator.voxels.compress(dimension);
         generator.shares.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
@@ -492,9 +493,10 @@ struct TerrainGenerator {
             size_t index = cellIndex(params.dimension, cell.x, cell.y, cell.z);
             if (shares.ptr[index] == UNKNOWN_SHARE) {
                 Point!float point = cubePoint(toNode, centerOf(cell.x, cell.y, cell.z));
+                float relief = params.climate.at(centerOf(cell.x, cell.y, cell.z)).relief;
                 float share = 1;
-                foreach (ref line; flats[0 .. params.flats.count]) {
-                    share = lowerOf(share, reliefShareAway(line.distanceTo(point)));
+                foreach (line, ref measured; flats[0 .. params.flats.count]) {
+                    share = lowerOf(share, params.flats.footprints[line].shareAt(measured.offsetFor(params.flats.footprints[line].blend, point), relief));
                 }
                 shares.ptr[index] = share;
             }
@@ -655,16 +657,16 @@ struct TerrainGenerator {
         }
     }
 
-    void generateStrokes() {
-        if (params.strokes.length > 0) {
-            ubyte dimension = params.dimension;
-            Array!Stroke near;
-            Vec4!float center = cubeCenter(params.chunk).v;
-            foreach (stroke; params.strokes) {
-                if (stroke.isWithin(center, CUBE_RADIUS)) {
-                    near.append(stroke);
-                }
+    void generateStrokes(StrokeLayer layer) {
+        Array!Stroke near;
+        Vec4!float center = cubeCenter(params.chunk).v;
+        foreach (stroke; params.strokes) {
+            if (layerOf(stroke.form) == layer && stroke.isWithin(center, CUBE_RADIUS)) {
+                near.append(stroke);
             }
+        }
+        if (near.length > 0) {
+            ubyte dimension = params.dimension;
             prepareCells();
             foreach (x; 0 .. dimension) {
                 foreach (y; 0 .. dimension) {
@@ -675,7 +677,7 @@ struct TerrainGenerator {
                         Material material = existing;
                         float roll = cellRoll(index);
                         foreach (ref stroke; near.slice()) {
-                            if ((stroke.form == StrokeForm.solid || material == Material.none) && stroke.holds(point, roll)) {
+                            if ((stroke.form != StrokeForm.leafy || material == Material.none) && stroke.holds(point, roll)) {
                                 material = stroke.material;
                             }
                         }
@@ -686,8 +688,8 @@ struct TerrainGenerator {
                 }
                 yield.now();
             }
-            near.release();
         }
+        near.release();
     }
 
     float cellRoll(size_t index) const {
@@ -766,7 +768,7 @@ struct TerrainGenerator {
                 int y = cast(int)(1 + (rng.next() % interior));
                 int z = cast(int)(1 + (rng.next() % interior));
                 ulong roll = rng.next();
-                placeTree(ground, Vec3!int(x, y, z), treeAt(mean.warmth(), mean.wetness, roll));
+                placeTree(ground, Vec3!int(x, y, z), treeAt(mean.warmth(), mean.wetness, mean.relief, roll));
             }
         }
     }

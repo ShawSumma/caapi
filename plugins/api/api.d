@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_50";
+enum string ENTRY = "caapi_plugin_54";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -199,6 +199,55 @@ void typedTile(alias paint, T)(const(Api)* api, Site face, const(Risen)* risen, 
 alias PortRule = bool function(const(Api)* api, Site vertex, double rolled, const(void)* data);
 alias VoidEdge = void function(const(Api)* api, Site edge, double near, double far, double abyss);
 
+struct Heights {
+    double leastPeak = -double.infinity;
+    double mostPeak = double.infinity;
+    double leastRoom = -double.infinity;
+
+    bool isBounded() const {
+        return leastPeak != -double.infinity || mostPeak != double.infinity || leastRoom != -double.infinity;
+    }
+
+    bool admits(double peak, double rise) const {
+        return !(peak < leastPeak) && !(peak > mostPeak) && !(rise - peak < leastRoom);
+    }
+}
+
+enum uint MOST_SIGHT_LEGS = 2;
+
+struct Leg {
+    Site from;
+    int edges;
+}
+
+struct Sighting {
+    Site site;
+    Spot stand;
+    Spot toward;
+    Leg[MOST_SIGHT_LEGS] legs;
+    uint legCount;
+}
+
+alias SightRule = bool function(const(Api)* api, Site vertex, Sighting* seen, const(void)* data);
+
+enum SightKind : ubyte {
+    place,
+    ground,
+    sought,
+}
+
+struct Sight {
+    const(char)[] title;
+    SightKind kind;
+    Sighting at;
+    KindTag ground;
+    KindTag over;
+    Material below;
+    SightRule rule;
+    const(void)* data;
+    size_t size;
+}
+
 struct RisingKind {
     double share;
     HorosphereForm form;
@@ -215,6 +264,21 @@ struct RisingKind {
     Tile foot;
     const(void)* footData;
     size_t footSize;
+    Heights heights;
+    double footSpread = 0;
+}
+
+alias SowRule = bool function(const(Api)* api, Site vertex, const(void)* data);
+
+struct Sowing {
+    double odds;
+    Heights heights;
+    SowRule rule;
+    const(void)* ruleData;
+    size_t ruleSize;
+    Structure structure;
+    const(void)* data;
+    size_t size;
 }
 
 struct Api {
@@ -277,7 +341,7 @@ struct Api {
     KindId function(const(Api)* api, double odds, uint under, uint edges, uint tag, Tile tile, const(void)* data, size_t size) hanging;
     bool function(const(Api)* api, Site site, SitePart part) probeOwns;
     bool function(const(Api)* api, uint world, Site edge, double near, double far, double abyss) paintVoid;
-    void function(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size) foot;
+    void function(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size, double spread) foot;
     void function(const(Api)* api, Tile tile, const(void)* data, size_t size) tileVertices;
     double function(const(Api)* api, Site site) probeBottom;
     void function(const(Api)* api, Site site, Box area, Down down, Weight weight) zone;
@@ -285,6 +349,12 @@ struct Api {
     void function(const(Api)* api, Site site, KindId kind, uint edges) dropGround;
     void function(const(Api)* api, KindId kind, double weight) weigh;
     void function(const(Api)* api, KindId kind, const(char)[] dress) dress;
+    void function(const(Api)* api, KindTag ground, Heights heights) heights;
+    void function(const(Api)* api, const(Sight)* sight) sight;
+    void function(const(Api)* api, const(Sowing)* sowing) sow;
+    bool function(const(Api)* api, Site vertex, Site* seeded) probeSown;
+    void function(const(Api)* api, Pen pen) penStop;
+    void function(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) limbBuilt;
 }
 
 enum Part : ubyte {

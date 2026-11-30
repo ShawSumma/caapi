@@ -21,11 +21,6 @@ enum Section : ubyte {
     pack,
 }
 
-enum Sorting : ubyte {
-    unsorted,
-    sorted,
-}
-
 struct Strain {
     Lineage genes;
     uint count;
@@ -36,15 +31,13 @@ struct Stack {
     uint count;
     Strain[MOST_STRAINS] strains;
     uint strainCount;
-    Sorting sorting;
     MaybeIndex!uint tape;
     Heft bred;
 
-    static Stack ofLiving(Item item, uint count, Lineage genes, Sorting sorting, Heft bred) {
+    static Stack ofLiving(Item item, uint count, Lineage genes, Heft bred) {
         Stack made = Stack(item, count);
         made.strains[0] = Strain(genes, count);
         made.strainCount = 1;
-        made.sorting = sorting;
         made.bred = bred;
         return made;
     }
@@ -76,7 +69,7 @@ struct Stack {
     Stack front() const {
         Stack made = Stack(item, 1);
         if (strainCount > 0) {
-            made = Stack.ofLiving(item, 1, strains[0].genes, sorting, bred);
+            made = Stack.ofLiving(item, 1, strains[0].genes, bred);
         }
         made.tape = tape;
         return made;
@@ -108,8 +101,40 @@ struct Stack {
     }
 
     bool canJoin(ref const Stack other) const {
-        bool alike = item == other.item && tape == other.tape && bred == other.bred && sorting == other.sorting && (strainCount > 0) == (other.strainCount > 0);
-        return alike && (sorting == Sorting.unsorted || strainCount == 0 || strains[0].genes.seeds == other.strains[0].genes.seeds);
+        return item == other.item && tape == other.tape && bred == other.bred && (strainCount > 0) == (other.strainCount > 0);
+    }
+
+    void turn(Cycle direction) {
+        if (isBundle) {
+            final switch (direction) {
+                case Cycle.back:
+                    bringToTop(strainCount - 1);
+                    break;
+                case Cycle.ahead:
+                    Strain top = strains[0];
+                    foreach (later; 1 .. strainCount) {
+                        strains[later - 1] = strains[later];
+                    }
+                    strains[strainCount - 1] = top;
+                    break;
+            }
+        }
+    }
+
+    void bringToTop(uint run) {
+        Strain picked = strains[run];
+        foreach_reverse (earlier; 0 .. run) {
+            strains[earlier + 1] = strains[earlier];
+        }
+        strains[0] = picked;
+    }
+
+    Stack drawTop() {
+        if (isBundle) {
+            return draw(strains[0].count);
+        } else {
+            return draw((count + 1) / 2);
+        }
     }
 
     uint countLike(ref const Stack kind) const {
@@ -164,7 +189,6 @@ struct Stack {
     Stack draw(uint wanted) {
         uint moved = lowerOf(wanted, count);
         Stack made = Stack(item, 0);
-        made.sorting = sorting;
         made.tape = tape;
         made.bred = bred;
         if (strainCount == 0) {

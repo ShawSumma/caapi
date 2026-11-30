@@ -1,12 +1,44 @@
 module client.graphics.voxels.drawlist;
 
+import core.stdc.math : fabsf;
 import base.maybe : MaybeIndex;
+import base.numbers : lowerOf;
 import client.graphics.matrices : MATRIX_FLOATS, flatten;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeCenter, cubeToNode;
 import geometry.lorentz : Point;
 import plugins.api.flags : Flags;
 
 enum uint NOT_LISTED = uint.max;
+enum uint DETAIL_LINGER_FRAMES = 600;
+enum float DETAIL_MARGIN = 0.4f;
+
+enum DetailStage : ubyte {
+    off,
+    filling,
+    shown,
+}
+
+struct DetailFill {
+    double scannedTravel = 0;
+    size_t unfilled;
+    uint scannedList;
+    uint idleFrames;
+    float scannedRange = 0;
+    DetailStage stage;
+
+    bool isScanDue(double travel, uint listVersion, float range) const {
+        return fabsf(cast(float)(travel - scannedTravel)) > DETAIL_MARGIN / 2 || listVersion != scannedList || range != scannedRange;
+    }
+
+    void filled(size_t taken) {
+        if (stage == DetailStage.filling) {
+            unfilled -= lowerOf(unfilled, taken);
+            if (unfilled == 0) {
+                stage = DetailStage.shown;
+            }
+        }
+    }
+}
 
 struct CubeFrame {
     float[MATRIX_FLOATS] cubeToNode;
@@ -31,6 +63,7 @@ struct DrawableRecord {
     uint corner;
     uint faceOffset;
     uint faceCount;
+    uint detailStart;
 }
 
 enum ChunkMark : ubyte {
@@ -42,9 +75,19 @@ enum ChunkMark : ubyte {
 struct RenderChunk {
     uint faceOffset;
     uint faceCount;
+    uint detailOffset;
+    uint detailCount;
     uint drawable;
     uint slot;
     Flags!ChunkMark marks;
+
+    uint detailStart() const {
+        if (detailCount == 0) {
+            return 0;
+        } else {
+            return detailOffset + 1;
+        }
+    }
 }
 
 CubeFrame[CORNER_COUNT] cubeFrameTable() {
@@ -69,13 +112,18 @@ mixin template DrawList() {
     import base.array : Array;
     import base.maybe : Maybe, MaybeIndex;
     import base.slab : Slab;
+    import client.detail : DetailZone, FaceDetail;
     import client.graphics.matrices : flatten;
-    import client.graphics.voxels.drawlist : ChunkMark, DrawableRecord, ListedNode, RenderChunk, recordedNode;
-    import client.meshing : MeshBatch, MeshRecord, Quad;
+    import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, RenderChunk, recordedNode;
+    import client.meshing : MeshBatch, MeshRecord, Quad, WorkerMeshes;
+    import client.world : LocalWorld;
     import common.eviction : Unloaded;
+    import common.graph : MeshReach;
     import common.node : ChunkSlot;
     import common.traversal : NearbyScratch;
-    import geometry.honeycomb : CORNER_COUNT, Corner;
+    import core.stdc.math : coshf;
+    import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
+    import geometry.lorentz : Point;
     import plugins.api.flags : Flags;
 
     Slab!RenderChunk chunks;
@@ -87,6 +135,8 @@ mixin template DrawList() {
     Array!uint unlisted;
     MeshBatch batch;
     RangeAllocator allocator;
+    RangeAllocator detailAllocator;
+    DetailFill detailFill;
     Maybe!uint listedVersion;
     uint listedNodes;
     uint renderBlockCount;
@@ -114,6 +164,9 @@ mixin template DrawList() {
         uint capacity = allocator.capacity;
         allocator.release();
         allocator.grow(capacity);
+        clearDetailRanges();
+        detailFill = DetailFill.init;
+        batch.zone = DetailZone.init;
         listedVersion = Maybe!uint.init;
         listedNodes = 0;
         meshedChunks = 0;
@@ -199,9 +252,97 @@ mixin template DrawList() {
     void applyRecords(ref const NearbyScratch nearby) {
         foreach (worker; batch.workers.slice()) {
             foreach (record; worker.records.slice()) {
-                apply(nearby, record, worker.faces.ptr[record.offset .. record.offset + record.count]);
+                apply(nearby, record, worker.faces.ptr[record.offset .. record.offset + record.count], worker.details.ptr[record.detailOffset .. record.detailOffset + record.detailCount]);
             }
         }
+    }
+
+    void settleDetail(ref LocalWorld world) {
+        if (world.view.wantsSurfaceDetail()) {
+            detailFill.idleFrames = 0;
+            bool starting = detailFill.stage == DetailStage.off;
+            if (starting) {
+                world.graph.meshReach = MeshReach.surroundings;
+                detailFill.stage = DetailStage.filling;
+                prepareDetails();
+            }
+            if (starting || detailFill.isScanDue(world.streamer.travel, world.listVersion, world.view.detailRange())) {
+                scanDetails(world);
+            }
+            if (starting) {
+                detailFill.unfilled = world.graph.chunks.pending().length;
+                detailFill.filled(0);
+            }
+        } else if (detailFill.stage != DetailStage.off) {
+            detailFill.idleFrames += 1;
+            if (detailFill.idleFrames > DETAIL_LINGER_FRAMES) {
+                world.graph.meshReach = MeshReach.faces;
+                batch.zone = DetailZone.init;
+                foreach (drawable, chunkIndex; drawableChunks.slice()) {
+                    forgetDetail(cast(uint) drawable, chunkIndex);
+                }
+                detailFill = DetailFill.init;
+            }
+        }
+        if (batch.zone.nearby !is null) {
+            batch.zone.nearby = &world.nearby[world.published];
+            batch.zone.camera = world.cameraInNearbyFrame() * Point!float.origin();
+        }
+    }
+
+    void scanDetails(ref LocalWorld world) {
+        float range = world.view.detailRange();
+        float within = range + CUBE_RADIUS + DETAIL_MARGIN;
+        batch.zone = DetailZone(&world.nearby[world.published], world.cameraInNearbyFrame() * Point!float.origin(), coshf(within));
+        float dropped = coshf(within + DETAIL_MARGIN);
+        foreach (drawable, chunkIndex; drawableChunks.slice()) {
+            RenderChunk* entry = chunks.at(chunkIndex);
+            Corner corner = cast(Corner)(chunkIndex % CORNER_COUNT);
+            MaybeIndex!uint index = batch.zone.nearby.indexOf(entry.slot);
+            if (index.exists) {
+                float apart = batch.zone.camera.coshDistance(batch.zone.nearby.nodes.ptr[index.value].transform * corner.cubeCenter);
+                if (entry.detailCount == 0 && apart < batch.zone.coshWithin) {
+                    world.graph.markChanged(ChunkSlot(entry.slot, corner));
+                } else if (entry.detailCount > 0 && apart > dropped) {
+                    forgetDetail(cast(uint) drawable, chunkIndex);
+                }
+            }
+        }
+        detailFill.scannedTravel = world.streamer.travel;
+        detailFill.scannedList = world.listVersion;
+        detailFill.scannedRange = range;
+    }
+
+    void releaseDetail(uint chunkIndex) {
+        RenderChunk* entry = chunks.at(chunkIndex);
+        if (entry.detailCount > 0) {
+            detailAllocator.release(entry.detailOffset, entry.detailCount);
+            entry.detailCount = 0;
+        }
+    }
+
+    void forgetDetail(uint drawable, uint chunkIndex) {
+        releaseDetail(chunkIndex);
+        drawableRecords.ptr[drawable].detailStart = 0;
+        storeDrawable(drawable, drawableRecords.ptr[drawable]);
+    }
+
+    void clearDetailRanges() {
+        uint capacity = detailAllocator.capacity;
+        detailAllocator.release();
+        if (capacity > 0) {
+            detailAllocator.grow(capacity);
+        }
+    }
+
+    uint allocateDetails(uint count) {
+        Maybe!uint offset = detailAllocator.allocate(count);
+        if (!offset.exists) {
+            growDetails(count);
+            offset = detailAllocator.allocate(count);
+            assert(offset.exists);
+        }
+        return offset.value;
     }
 
     uint renderIndexFor(uint block, Corner corner) {
@@ -222,7 +363,7 @@ mixin template DrawList() {
         return renderBlocks.ptr[block].value * CORNER_COUNT + corner;
     }
 
-    void apply(ref const NearbyScratch nearby, MeshRecord record, const(Quad)[] meshed) {
+    void apply(ref const NearbyScratch nearby, MeshRecord record, const(Quad)[] meshed, const(FaceDetail)[] details) {
         uint chunkIndex = renderIndexFor(record.block.value, record.slot.corner);
         if (renderBlockCount > nodeCapacity) {
             replaceNodes(cast(uint) grownCapacity(nodeCapacity, renderBlockCount));
@@ -232,6 +373,7 @@ mixin template DrawList() {
         if (entry.faceCount > 0) {
             allocator.release(entry.faceOffset, entry.faceCount);
         }
+        releaseDetail(chunkIndex);
         entry.faceCount = cast(uint) meshed.length;
         entry.slot = record.slot.slot;
         meshedChunks += 1;
@@ -240,6 +382,11 @@ mixin template DrawList() {
         } else {
             entry.faceOffset = allocateFaces(entry.faceCount);
             uploadFaces(meshed, entry.faceOffset);
+            if (details.length > 0) {
+                entry.detailCount = cast(uint) details.length;
+                entry.detailOffset = allocateDetails(entry.detailCount);
+                uploadDetails(details, entry.detailOffset);
+            }
             writeDrawable(chunkIndex, record.slot, placeNode(nearby, chunkIndex));
         }
     }
@@ -254,6 +401,7 @@ mixin template DrawList() {
                     if (entry.faceCount > 0) {
                         allocator.release(entry.faceOffset, entry.faceCount);
                     }
+                    releaseDetail(chunkIndex);
                     removeDrawable(chunkIndex);
                     Flags!ChunkMark kept;
                     kept.put(ChunkMark.unlisted, entry.marks.has(ChunkMark.unlisted));
@@ -286,7 +434,7 @@ mixin template DrawList() {
             drawableChunks.append(chunkIndex);
             drawableRecords.append(DrawableRecord.init);
         }
-        setDrawable(entry.drawable, DrawableRecord(recordedNode(node), slot.corner, entry.faceOffset, entry.faceCount));
+        setDrawable(entry.drawable, DrawableRecord(recordedNode(node), slot.corner, entry.faceOffset, entry.faceCount, entry.detailStart()));
         noteNode(chunkIndex, node);
     }
 
@@ -311,6 +459,7 @@ mixin template DrawList() {
         placedVersions.release();
         unlisted.release();
         allocator.release();
+        detailAllocator.release();
         chunks.release();
         renderBlocks.release();
         freeRenderBlocks.release();

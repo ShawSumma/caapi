@@ -19,6 +19,7 @@ enum int DOOR_HEIGHT = 5;
 enum int KEEL_FLOOR = -12;
 enum float OUTSIDE_STOP = -(SHELL + 2);
 enum int PLAZA_FOOTING = 12;
+enum int PLAZA_HALF = 10;
 enum int LEG_EDGES = 2;
 enum int LEG_WIDTH = 3;
 enum double BAND_WEIGHT = 0.1;
@@ -219,10 +220,31 @@ void trunkFootBoard(Turtle up, Material board) {
 }
 
 void trunkPlaza(Turtle up, FootDress dress) {
-    Span column = up.column();
+    Span flat = Span(-PLAZA_HALF, PLAZA_HALF - 1);
     Material paving = footStone(dress, materials.plaza);
-    up.fill(paving, boxOf(column, column, Span(-PLAZA_FOOTING, -2)));
-    up.paint(paving, boxOf(column, column, Span(-1, -1)));
+    up.fill(paving, boxOf(flat, flat, Span(-PLAZA_FOOTING, -2)));
+    up.paint(paving, boxOf(flat, flat, Span(-1, -1)));
+    up.paint(Material.none, boxOf(flat, flat, Span(0, up.edgeCells() - 1)));
+    foreach (step; 1 .. up.column().high + 2 - PLAZA_HALF) {
+        plazaRing(up, paving, PLAZA_HALF + step, step);
+    }
+}
+
+void plazaRing(Turtle up, Material paving, int half, int step) {
+    Span side = Span(-half, half - 1);
+    Span between = Span(1 - half, half - 2);
+    Span under = Span(-PLAZA_FOOTING, -1 - step);
+    Span over = Span(step, up.edgeCells() - 1);
+    Span low = Span(side.low, side.low);
+    Span high = Span(side.high, side.high);
+    foreach (x; [low, high]) {
+        up.fill(paving, boxOf(x, side, under));
+        up.paint(Material.none, boxOf(x, side, over));
+    }
+    foreach (y; [low, high]) {
+        up.fill(paving, boxOf(between, y, under));
+        up.paint(Material.none, boxOf(between, y, over));
+    }
 }
 
 void mastButtresses(Turtle up, Span heights) {
@@ -245,6 +267,9 @@ void mastRails(Turtle up) {
 }
 
 void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress) {
+    if (heights.low == 0) {
+        trunkPlaza(up, dress);
+    }
     trunkShell(up, heights, dress);
     trunkStair(up, heights, dress);
     final switch (dress) {
@@ -259,9 +284,6 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress) {
     trunkNumbers(up, heights);
     trunkBandNumbers(up, heights, weights);
     trunkDoor(up, heights);
-    if (heights.low == 0) {
-        trunkPlaza(up, dress);
-    }
     if (heights.low == 0 && dress == FootDress.mast) {
         mastRails(up);
         trunkFootBoard(up, materials.airBoard);

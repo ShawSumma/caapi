@@ -258,3 +258,14 @@ void touchChunksAround(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSl
         graph.touchChunksReading(chunk, cell, holders);
     }
 }
+
+void touchChunksSurrounding(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot holders) {
+    graph.touchChunksAround(chunk, holders);
+    foreach (direction; DIRECTIONS) {
+        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
+        if (neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.populated) {
+            holders.append(neighbor.value);
+            graph.touchChunksAround(neighbor.value, holders);
+        }
+    }
+}

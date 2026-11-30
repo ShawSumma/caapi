@@ -1,0 +1,279 @@
+module plugins.worlds.sights;
+
+import core.stdc.math : floor;
+import plugins.api.api : Api, KindTag, Leg, Material, SightKind, SightRule, Sighting, Sight, Site, SitePart, Spot, dataOf, tagNamed;
+import plugins.api.binding : List, Text;
+import caves = plugins.caves.caves;
+import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
+import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
+import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
+import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, cornersOf, higherOf, middle, upright;
+import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
+import plugins.worlds.plugin : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isMouthAt, isPalaceFace, voidLayers;
+
+enum int SIGHT_LIFT = 3;
+enum float BESIDE_MOUTH = 11;
+enum float BESIDE_TOWER = 10;
+enum float BESIDE_CROWN = 2;
+enum float CROWN_MIDDLE = 8;
+enum float DOOR_AHEAD = 9;
+enum float DOOR_MIDDLE = 3;
+enum float PIVOT_SEEN = 20;
+enum double VOID_SPAN = 2;
+enum size_t MOST_GROUND_SIGHTS = 24;
+
+struct GroundSight {
+    Text title;
+    Text tag;
+    Text over;
+    Material below;
+}
+
+struct GroundSights {
+    List!(GroundSight, MOST_GROUND_SIGHTS) sights;
+}
+
+KindTag tagOrNone(const(char)[] name) {
+    if (name.length == 0) {
+        return KindTag.init;
+    } else {
+        return KindTag.of(tagNamed(name));
+    }
+}
+
+void declare(Turtle at, const(char)[] title, Spot stand, Spot toward) {
+    Sight sight = {title: title, kind: SightKind.place, at: Sighting(at.site, stand, toward)};
+    at.api.sight(at.api, &sight);
+}
+
+void seek(T)(const(Api)* api, const(char)[] title, SightRule rule, ref const T data) {
+    Sight sight = {title: title, kind: SightKind.sought, rule: rule, data: &data, size: T.sizeof};
+    api.sight(api, &sight);
+}
+
+void seek(const(Api)* api, const(char)[] title, SightRule rule) {
+    Sight sight = {title: title, kind: SightKind.sought, rule: rule};
+    api.sight(api, &sight);
+}
+
+void declareGrounds(const(Api)* api, ref const GroundSights grounds) {
+    foreach (ref ground; grounds.sights.slice()) {
+        Sight sight = {title: ground.title.text, kind: SightKind.ground, ground: tagOrNone(ground.tag.text), over: tagOrNone(ground.over.text), below: ground.below};
+        api.sight(api, &sight);
+    }
+}
+
+float groundCells(Turtle vertex) {
+    return cast(float) floor(vertex.probeRelief()) + SIGHT_LIFT;
+}
+
+Sighting mouthSighting(Turtle vertex) {
+    float height = groundCells(vertex);
+    return Sighting(upright(vertex).site, Spot(BESIDE_MOUTH, BESIDE_MOUTH, height), Spot(0, 0, height - 2 * SIGHT_LIFT));
+}
+
+void declareMouth(Turtle vertex, const(char)[] title) {
+    Sighting seen = mouthSighting(vertex);
+    declare(upright(vertex), title, seen.stand, seen.toward);
+}
+
+Sighting doorSighting(Turtle up) {
+    float door = middle(treadOfHeight(0).y);
+    return Sighting(up.site, Spot(OUTSIDE_STOP, door, SIGHT_LIFT), Spot(0, door, SIGHT_LIFT));
+}
+
+bool probeShipDoor(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        *seen = doorSighting(trunkOf(Turtle(api, ground)));
+        return true;
+    }
+}
+
+bool probeShipPivot(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        *seen = Sighting(homePivotOver(Turtle(api, ground)).site, Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_ALONG), Spot(MIDDLE_LANE, HUB_FLOOR + 2, PIVOT_SEEN));
+        return true;
+    }
+}
+
+bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Site ground;
+    if (!api.probeSown(api, site, &ground)) {
+        return false;
+    } else {
+        Turtle foot = Turtle(api, ground);
+        Pivot home = homePivot(foot.probeHash(SitePart.vertex));
+        uint index = 0;
+        while (home.kinds[index] != dataOf!CabinKind(data)) {
+            index += 1;
+        }
+        Turtle path = headed(homePivotOver(foot), home.arms[index]);
+        foreach (edge; 0 .. KEEL_EDGE) {
+            path = onwardFrom(path, edge);
+        }
+        Turtle down = path.pitchDown();
+        *seen = doorSighting(down.forward(LANDINGS).pitchUp().pitchUp());
+        seen.legs[0] = Leg(down.site, LANDINGS);
+        seen.legCount = 1;
+        return true;
+    }
+}
+
+void declareShips(const(Api)* api) {
+    seek(api, "the Ship's trunk door", &probeShipDoor);
+    seek(api, "the Ship's first pivot", &probeShipPivot);
+    CabinKind light = CabinKind.light;
+    CabinKind heavy = CabinKind.heavy;
+    seek(api, "Ochre, a moon", &probeMoon, light);
+    seek(api, "Monu, a moon", &probeMoon, heavy);
+}
+
+Turtle[GROUND_EDGES] quartersAt(Turtle vertex) {
+    return [vertex, vertex.right(), vertex.right().right(), vertex.left()];
+}
+
+bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
+    uint index = 0;
+    while (index < GROUND_EDGES && !(isPalaceFace(around[index], *root) && isDoorCorner(around[index]))) {
+        index += 1;
+    }
+    if (index < GROUND_EDGES) {
+        float height = cast(float) higherOf(0.0, floor(around[index].probeRelief())) + SIGHT_LIFT;
+        *seen = Sighting(upright(around[index]).site, Spot(DOOR_MIDDLE, -DOOR_AHEAD, height), Spot(DOOR_MIDDLE, 0, height));
+        return true;
+    } else {
+        return false;
+    }
+}
+
+bool probeCrown(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
+    uint index = 0;
+    while (index < GROUND_EDGES && !(!isPalaceFace(around[index], *root) && isCrownFace(around[index], *root))) {
+        index += 1;
+    }
+    if (index < GROUND_EDGES) {
+        float height = groundCells(around[index]);
+        *seen = Sighting(upright(around[index]).site, Spot(BESIDE_CROWN, BESIDE_CROWN, height), Spot(CROWN_MIDDLE, CROWN_MIDDLE, height + 2 * SIGHT_LIFT));
+        return true;
+    } else {
+        return false;
+    }
+}
+
+bool probeWatchtower(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Turtle vertex = Turtle(api, site);
+    if (homesteadAt(vertex, dataOf!(caves.Root)(data)) != Homestead.watchtower) {
+        return false;
+    } else {
+        float height = groundCells(vertex);
+        *seen = Sighting(upright(vertex).site, Spot(BESIDE_TOWER, BESIDE_TOWER, height), Spot(0, 0, height + 2 * SIGHT_LIFT));
+        return true;
+    }
+}
+
+bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    Turtle vertex = Turtle(api, site);
+    ulong hash = vertex.probeHash(SitePart.vertex);
+    if (hash == root.spawn || root.forced.contains(hash) || !isMouthAt(vertex, hash, *root)) {
+        return false;
+    } else {
+        *seen = mouthSighting(vertex);
+        return true;
+    }
+}
+
+bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Find wanted = dataOf!Find(data);
+    Turtle vertex = Turtle(api, site);
+    Housed housed = housedUnder(vertex);
+    if (housed.find != wanted) {
+        return false;
+    } else {
+        float floorCell = housed.placed.top - ROOM_HEIGHT + 1;
+        Spot stand = Spot(2.5f, 0.5f, floorCell);
+        Spot toward = Spot(0, 0, floorCell);
+        if (wanted == Find.geode) {
+            float centre = housed.placed.top + FIND_ABOVE - GEODE_RADIUS;
+            stand = Spot(0.5f, 0.5f, centre);
+            toward = Spot(GEODE_RADIUS, 0.5f, centre);
+        }
+        *seen = Sighting(upright(vertex).site, stand, toward);
+        return true;
+    }
+}
+
+bool probeRuin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Turtle vertex = Turtle(api, site);
+    Ruin under = ruinUnder(vertex);
+    if (under.found != Found.some) {
+        return false;
+    } else {
+        *seen = Sighting(upright(vertex).site, Spot(2.5f, 0.5f, under.ground + 2), Spot(0, 0, under.ground + 2));
+        return true;
+    }
+}
+
+struct Depth {
+    double belowCrust = 0;
+}
+
+bool probeUnderCrust(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Turtle vertex = Turtle(api, site);
+    double crust = vertex.probeCrust();
+    if (!(crust < double.infinity)) {
+        return false;
+    } else {
+        float height = cast(float)(-(crust + dataOf!Depth(data).belowCrust) * vertex.edgeCells());
+        *seen = Sighting(upright(vertex).site, Spot(0.5f, 0.5f, height), Spot(BESIDE_TOWER, 0.5f, height));
+        return true;
+    }
+}
+
+bool probeBottomRock(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Turtle vertex = Turtle(api, site);
+    double bottom = vertex.probeBottom();
+    if (!(bottom < double.infinity)) {
+        return false;
+    } else {
+        float height = cast(float)(-bottom * vertex.edgeCells()) + SIGHT_LIFT;
+        *seen = Sighting(upright(vertex).site, Spot(0.5f, 0.5f, height), Spot(BESIDE_TOWER, 0.5f, height - SIGHT_LIFT));
+        return true;
+    }
+}
+
+void declareSought(const(Api)* api, ref const caves.Root root) {
+    seek(api, "a palace", &probePalace, root);
+    seek(api, "a crown", &probeCrown, root);
+    seek(api, "a watchtower", &probeWatchtower, root);
+    seek(api, "a sinkhole to caves", &probeSinkhole, root);
+    immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
+    immutable string[3] titles = ["a buried bunker", "a buried lab", "a crystal geode"];
+    foreach (index, kind; kinds) {
+        seek(api, titles[index], &probeFind, kind);
+    }
+    double from = 0;
+    foreach (ref layer; voidLayers.layers.items[0 .. voidLayers.layers.count]) {
+        double until = from + VOID_SPAN;
+        if (layer.until < until) {
+            until = layer.until;
+        }
+        Depth depth = Depth((from + until) / 2);
+        if (layer.title.text.length > 0) {
+            seek(api, layer.title.text, &probeUnderCrust, depth);
+        }
+        from = layer.until;
+    }
+    seek(api, "a ruin on bottom rock", &probeRuin);
+    seek(api, "the bottom rock", &probeBottomRock);
+}

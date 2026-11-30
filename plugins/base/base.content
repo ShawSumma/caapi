@@ -602,7 +602,28 @@ group base:plant-ground {
 }
 
 cover-rule base:snow-cover {
-    warmth-below: -0.45
+    warmth-below: -0.75
+    lays -> base:snow
+}
+
+cover-rule base:midland-snow-cover {
+    order: 1
+    relief-above: -0.5
+    warmth-below: -0.65
+    lays -> base:snow
+}
+
+cover-rule base:upland-snow-cover {
+    order: 2
+    relief-above: 0.5
+    warmth-below: -0.3
+    lays -> base:snow
+}
+
+cover-rule base:peak-snow-cover {
+    order: 3
+    relief-above: 1.1
+    warmth-below: -0.05
     lays -> base:snow
 }
 
@@ -732,7 +753,7 @@ soil-rule base:dry-soil {
 }
 
 fluid-rule base:frozen-water {
-    warmth-below: -0.45
+    warmth-below: -0.75
     lays -> base:ice
 }
 
@@ -749,7 +770,21 @@ plant-rule base:desert-plant {
 
 plant-rule base:cold-plant {
     order: 10
-    warmth-below: -0.45
+    warmth-below: -0.75
+    lays -> base:moss
+}
+
+plant-rule base:midland-cold-plant {
+    order: 11
+    relief-above: -0.5
+    warmth-below: -0.65
+    lays -> base:moss
+}
+
+plant-rule base:upland-cold-plant {
+    order: 12
+    relief-above: 0.5
+    warmth-below: -0.3
     lays -> base:moss
 }
 
@@ -1074,7 +1109,16 @@ tree-rule base:desert-trees {
 
 tree-rule base:frozen-snags {
     order: 10
-    warmth-below: -0.45
+    warmth-below: -0.75
+    one-in: 3
+    draw: "choice"
+    picks -> base:snag
+}
+
+tree-rule base:upland-snags {
+    order: 11
+    relief-above: 0.5
+    warmth-below: -0.3
     one-in: 3
     draw: "choice"
     picks -> base:snag
@@ -1194,10 +1238,42 @@ perception-preset base:sharp {
     sets -> engine:texture-sharpen { level: 0.9 }
 }
 
-perception-preset base:fractal {
-    sets -> engine:fractal-fine { level: 1.5 }
-    sets -> engine:fractal-broad { level: 1 }
-    sets -> engine:fractal-broader { level: 0.5 }
+perception-preset base:smoothed-shapes {
+    sets -> engine:shape-frequency { level: 0.5 }
+    sets -> engine:shape-width { level: 2 }
+    sets -> engine:shape-gain { level: -1 }
+}
+
+perception-preset base:craggy-shapes {
+    sets -> engine:shape-width { level: 0.5 }
+    sets -> engine:shape-gain { level: 2 }
+}
+
+perception-preset base:bleeding-colors {
+    sets -> engine:patch-width { level: 2 }
+    sets -> engine:patch-gain { level: -1 }
+}
+
+perception-preset base:blotchy-colors {
+    sets -> engine:patch-width { level: 1 }
+    sets -> engine:patch-gain { level: 3 }
+}
+
+perception-preset base:slid-spectrum {
+    sets -> engine:spectrum-width { level: 4 }
+    sets -> engine:spectrum-shift { level: 1 }
+}
+
+perception-preset base:gritty-grain {
+    sets -> engine:grain-width { level: 1 }
+    sets -> engine:grain-gain { level: 3 }
+}
+
+perception-preset base:coarse-grain {
+    sets -> engine:grain-frequency { level: 1 }
+    sets -> engine:grain-width { level: 3 }
+    sets -> engine:grain-gain { level: 1 }
+    sets -> engine:grain-shift { level: -2 }
 }
 
 perception-preset base:soft {

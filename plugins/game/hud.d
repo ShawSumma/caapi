@@ -11,8 +11,10 @@ import base.splitmix : SplitMix;
 import base.stdio : printed, snprintf;
 import base.units : Ratio, Time;
 import base.vector3 : Vec3, dot, magnitude;
-import geometry.honeycomb : FACE_COUNT, Face;
-import geometry.lorentz : Motion, Point, Vec4;
+import geometry.cube : Cell;
+import geometry.honeycomb : FACE_COUNT, Face, cubeToNode;
+import geometry.lorentz : Mat4, Motion, Point, Vec4;
+import common.node : ChunkLayout;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.material : ByteColor, families, materialNames;
@@ -23,7 +25,7 @@ import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import common.worldgen.structure : nodeToNode;
 import client.camera : Quaternion;
-import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerShape, ScreenPoint;
+import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerLook, OPEN_CORNERS, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
 import client.world : LocalWorld;
 import plugins.api.api : Material;
@@ -31,6 +33,8 @@ import plugins.crafting.crafting : Product, Recipe, Station, recipes, stations, 
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
 import plugins.game.air : airAround, isAirBoard, isUnlit;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
 import plugins.game.catches : isCatchScale;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
@@ -67,8 +71,7 @@ enum float DISK_FARTHEST_W = 200;
 enum float NEEDLE_THICKNESS = 1.5f;
 enum float LINK_THICKNESS = 0.7f;
 enum float UNEXPLORED_SHARE = 0.25f;
-enum float BLOCK_HALF = 0.02f;
-enum float TRAIL_HALF = 0.005f;
+enum float TRAIL_CELL_SHARE = 1.0f / 3;
 enum float MARK_HALF = 0.03f;
 enum float ROUTE_CORRIDOR = 0.06f;
 enum float ROUTE_DOT = 2;
@@ -101,12 +104,23 @@ enum uint DIM = rgba(170, 175, 185, 255);
 enum uint THROWN_COLOR = rgba(255, 120, 50, 255);
 enum uint TRAIL_COLOR = rgba(255, 215, 110, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
-enum uint SOUGHT_COLOR = rgba(255, 255, 255, 127);
-enum uint CLONE_COLOR = rgba(175, 140, 235, 255);
 enum uint COLD = rgba(205, 232, 255, 120);
 enum float COLD_SHARE = 0.09f;
 enum uint COLD_BANDS = 24;
 enum float STRAY_SLACK = 1.5f;
+
+struct FigureMarkers {
+    Array!Marker* markers;
+    Mat4!float standing;
+    float voxel;
+    float halfHeight;
+
+    void visitVoxel(FigureVoxel made) {
+        Vec3!float low = Vec3!float(made.at.x * voxel, made.at.y * voxel - halfHeight, made.at.z * voxel);
+        Vec3!float high = Vec3!float(low.x + voxel, low.y + voxel, low.z + voxel);
+        markers.append(Marker(standing, low, MarkerLook.block, high, rgba(made.tint.red, made.tint.green, made.tint.blue, 255), made.occlusion));
+    }
+}
 
 struct Display {
     Ratio function(ref const Game game) busy;
@@ -381,16 +395,32 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.textureSharpen: ["sharp textures", "soft textures"],
     Channel.textureSharpenScale: ["broad sharpening", "fine sharpening"],
     Channel.flatten: ["flattened", "flattened"],
-    Channel.fractalFinest: ["fractal", "fractal"],
-    Channel.fractalFiner: ["fractal", "fractal"],
-    Channel.fractalFine: ["fractal", "fractal"],
-    Channel.fractalBroad: ["fractal", "fractal"],
-    Channel.fractalBroader: ["fractal", "fractal"],
-    Channel.fractalBroadest: ["fractal", "fractal"],
+    Channel.shapeFrequency: ["shape tune up", "shape tune down"],
+    Channel.shapeWidth: ["wide shape band", "tight shape band"],
+    Channel.shapeGain: ["craggy shapes", "smoothed shapes"],
+    Channel.shapeReach: ["shapes reach far", "shapes held in"],
+    Channel.shapeDistance: ["shapes seen far", "shapes seen near"],
+    Channel.patchFrequency: ["patch tune up", "patch tune down"],
+    Channel.patchWidth: ["wide patch band", "tight patch band"],
+    Channel.patchGain: ["blotchy blocks", "bleeding colors"],
+    Channel.patchDistance: ["patches seen far", "patches seen near"],
+    Channel.spectrumBand: ["spectrum aim up", "spectrum aim down"],
+    Channel.spectrumWidth: ["wide spectrum cut", "thin spectrum cut"],
+    Channel.spectrumGain: ["loud hue band", "muted hue band"],
+    Channel.spectrumShift: ["hues slid up", "hues slid down"],
+    Channel.grainFrequency: ["grain tune up", "grain tune down"],
+    Channel.grainWidth: ["wide grain band", "tight grain band"],
+    Channel.grainGain: ["gritty grain", "hushed grain"],
+    Channel.grainShift: ["grain made finer", "grain made coarser"],
+    Channel.sunShading: ["harsh shadows", "faint shadows"],
+    Channel.cornerShading: ["deep corners", "faint corners"],
     Channel.oreSight: ["seeing ore", "seeing ore"],
     Channel.oreSightGrey: ["brighter ore sight", "darker ore sight"],
     Channel.starCount: ["more stars", "fewer stars"],
     Channel.starSize: ["bigger stars", "smaller stars"],
+    Channel.soughtHueSpread: ["motley marks", "uniform marks"],
+    Channel.soughtHueRate: ["flickering marks", "steady marks"],
+    Channel.markRim: ["bold marks", "fine marks"],
 ];
 
 uint effectsOf(ref const Game game, Effect[] effects) {
@@ -933,7 +963,13 @@ struct Hud {
         }
     }
 
-    void wheel(Cycle direction) {
+    void wheel(ref Game game, Cycle direction) {
+        if (!game.turnBundleAt(actionAt(), direction)) {
+            scroll(direction);
+        }
+    }
+
+    void scroll(Cycle direction) {
         foreach (ref kept; scrolled) {
             if (kept.box.holds(cursor)) {
                 final switch (direction) {
@@ -996,25 +1032,52 @@ struct Hud {
     void buildMarkers(ref const Game game) {
         markers.clear();
         const(NearbyScratch)* nearby = &game.world.nearby[game.world.published];
-        foreach (ref thrown; game.thrown.slice()) {
-            addMarker(game, nearby, thrown.position, BLOCK_HALF, THROWN_COLOR);
-            foreach (ref point; thrown.trail[0 .. lowerOf(thrown.trailCount, TRAIL_POINTS)]) {
-                addMarker(game, nearby, point, TRAIL_HALF, TRAIL_COLOR);
-            }
+        if (game.thrown.length > 0) {
+            addThrown(game, nearby);
         }
         foreach (clone; game.clones.slice()) {
             addFigure(game, nearby, *clone);
         }
         float cellHalf = game.blockLength().value / 2;
         foreach (ref place; game.sought.slice()) {
-            addMarker(game, nearby, place, cellHalf, SOUGHT_COLOR);
+            addMarker(game, nearby, place, cellHalf, WHITE, MarkerLook.sought);
         }
         foreach (index, ref mark; game.marks.slice()) {
             uint color = GOLD;
             if (game.led == MaybeIndex!uint.of(cast(uint) index + 1)) {
                 color = ROUTE_COLOR;
             }
-            addMarker(game, nearby, mark.at, MARK_HALF, color);
+            addMarker(game, nearby, mark.at, MARK_HALF, color, MarkerLook.flat);
+        }
+    }
+
+    void addThrown(ref const Game game, const(NearbyScratch)* nearby) {
+        Maybe!BlockSpot eye = spotAt(game, game.world.cameraPosition);
+        foreach (ref thrown; game.thrown.slice()) {
+            Maybe!BlockSpot last = spotAt(game, thrown.position);
+            if (last.exists && last != eye) {
+                addCell(game, nearby, last.value, 1, THROWN_COLOR);
+            }
+            uint count = lowerOf(thrown.trailCount, TRAIL_POINTS);
+            foreach (back; 0 .. count) {
+                Maybe!BlockSpot spot = spotAt(game, thrown.trail[(thrown.trailCount - 1 - back) % TRAIL_POINTS]);
+                if (spot.exists && spot != eye && spot != last) {
+                    addCell(game, nearby, spot.value, TRAIL_CELL_SHARE, TRAIL_COLOR);
+                    last = spot;
+                }
+            }
+        }
+    }
+
+    void addCell(ref const Game game, const(NearbyScratch)* nearby, BlockSpot spot, float share, uint color) {
+        MaybeIndex!uint index = nearby.indexOf(game.world.graph.slotOf(spot.chunk.node).value);
+        if (index.exists) {
+            ChunkLayout layout = game.world.graph.layout;
+            Cell cell = coordsOfBlock(game, spot);
+            float inset = (1 - share) / 2;
+            Vec3!float low = Vec3!float(layout.gridToCube(cell.x + inset), layout.gridToCube(cell.y + inset), layout.gridToCube(cell.z + inset));
+            Vec3!float high = Vec3!float(layout.gridToCube(cell.x + 1 - inset), layout.gridToCube(cell.y + 1 - inset), layout.gridToCube(cell.z + 1 - inset));
+            markers.append(Marker(nearby.nodes.ptr[index.value].transform.m * spot.chunk.corner.cubeToNode, low, MarkerLook.block, high, color, OPEN_CORNERS));
         }
     }
 
@@ -1024,18 +1087,18 @@ struct Hud {
             MaybeIndex!uint index = nearby.indexOf(slot.value);
             if (index.exists) {
                 Motion!float standing = nearby.nodes.ptr[index.value].transform * clone.state.position.local * figureTurn(clone);
-                float half = clone.tape.body.halfHeight.value + clone.tape.body.radius.value;
-                markers.append(Marker(standing, half, CLONE_COLOR, MarkerShape.figure));
+                FigureMarkers made = FigureMarkers(&markers, standing.m, clone.tape.body.height.value / FIGURE_TALL, clone.tape.body.halfHeight.value);
+                visitFigure(clone.gait, clone.camera.pitch, made);
             }
         }
     }
 
-    void addMarker(ref const Game game, const(NearbyScratch)* nearby, Position position, float half, uint color) {
+    void addMarker(ref const Game game, const(NearbyScratch)* nearby, Position position, float half, uint color, MarkerLook look) {
         MaybeIndex!uint slot = game.world.graph.slotOf(position.node);
         if (slot.exists) {
             MaybeIndex!uint index = nearby.indexOf(slot.value);
             if (index.exists) {
-                markers.append(Marker(nearby.nodes.ptr[index.value].transform * position.local, half, color));
+                markers.append(Marker.cube((nearby.nodes.ptr[index.value].transform * position.local).m, half, color, look));
             }
         }
     }

@@ -14,9 +14,9 @@ connector-ground skies:trellis-ground {
     tag: "skies:trellis"
 }
 
-connector-pair skies:wild-terraces { lower: "horospheres:wild", upper: "skies:terraces", spiral: 20, drift: 40, lantern: 40 }
-connector-pair skies:wild-garden { lower: "horospheres:wild", upper: "skies:garden", spiral: 10, drift: 30, lantern: 60 }
-connector-pair skies:wild-trellis { lower: "horospheres:wild", upper: "skies:trellis", spiral: 40, drift: 30, lantern: 30 }
+connector-pair skies:wild-terraces { lower: "horospheres:wild", upper: "skies:terraces", straight: 60, spiral: 40 }
+connector-pair skies:wild-garden { lower: "horospheres:wild", upper: "skies:garden", straight: 30, spiral: 70 }
+connector-pair skies:wild-trellis { lower: "horospheres:wild", upper: "skies:trellis", straight: 70, spiral: 30 }
 
 connector-materials connector:materials {
     grounds -> [skies:terraces-ground skies:garden-ground skies:trellis-ground]

@@ -14,7 +14,8 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.arrivals : populateChunk, resolveMaterials;
-import client.meshing : Mesher;
+import client.detail : DetailSampler;
+import client.meshing : Mesher, Quad;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, tileCounts;
 import client.world : FULL_RADIUS;
@@ -27,16 +28,18 @@ import common.neighbors : needsMesh;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Materials, Voxels, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
+import common.view : SlotKey;
 import common.worldgen.blueprint : Blueprint, EdgeUses;
+import common.worldgen.climate : Climate, openAt;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, Gravity, chunkPointOf, ensureGravityAt;
-import common.worldgen.palette : GroundDress, palette;
+import common.worldgen.horospheres : ChunkPoint, CornerKey, Gravity, ROOT, Rise, chunkPointOf, ensureGravityAt, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
+import common.worldgen.palette : GroundDress, laidBy, palette;
 import common.worldgen.store : dropTile;
-import common.worldgen.structure : ColumnSpot, SiteFrame, altitude, columnPoint, edgeLength, forwarded, moveToLevel, rootSite, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, altitude, columnPoint, edgeLength, ensureGroundRing,forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : MOST_MATERIALS, Material, Turn;
-import app.caves : CaveCount, DEEP_CAVES, DRAIN_DEPTH_BINS, DRAIN_WOOD, DrainCount, LEAST_CAVE_CELLS, WOOD_DEPTH_EDGES, countDrainEdges, UPPER_CAVES, UndersideCount, countBelowUnderside, countCaves;
+import plugins.api.api : HorosphereForm, MOST_MATERIALS, Material, Turn;
+import app.caves : Cover, CaveCount, DEEP_CAVES, DRAIN_DEPTH_BINS, DRAIN_WOOD, DrainCount, LEAST_CAVE_CELLS, LEAST_WALKED_CELLS, MOUTH_EDGES, WALKED_CAVES, WOOD_DEPTH_EDGES, WalkCount, countDrainEdges, UPPER_CAVES, UndersideCount, countBelowUnderside, countCaves, countWalks;
 import app.script : materialNamed;
 import app.check : Reach, checkReach, checkUses, terrainMaterials;
 import plugins.game.game : highestMiningTier;
@@ -57,6 +60,7 @@ enum uint FORGET_SIDE_STRIDE = 5;
 enum float FORGET_NEAR_RADIUS = 1.0f;
 enum uint FORGET_SWEEPS = 4000;
 enum int DEEP_EDGES = 8;
+enum uint CHECKED_GROWTH_ROUNDS = 120;
 enum float DEEP_RADIUS = 1.0f;
 
 struct ContentHashes {
@@ -271,6 +275,164 @@ ExitStatus printMaterialCensus(FILE* output, float radius, ubyte dimension, Worl
     return exitStatus(!problem.isPresent);
 }
 
+enum uint HEIGHT_CENSUS_PATCHES = 24;
+enum size_t HEIGHT_CENSUS_PATCH = 2500;
+enum uint HEIGHT_CENSUS_WALK = 24;
+enum ulong HEIGHT_CENSUS_SALT = 0x4845_4947_4854;
+enum size_t HEIGHT_BINS = 8;
+immutable float[HEIGHT_BINS - 1] RELIEF_BIN_TOPS = [-2.0f, -1.1f, -0.5f, 0.0f, 0.5f, 1.1f, 2.2f];
+immutable float[HEIGHT_BINS - 1] PEAK_BIN_TOPS = [-0.5f, 0.0f, 0.1f, 0.6f, 1.5f, 2.2f, 3.0f];
+
+size_t heightBinOf(ref const float[HEIGHT_BINS - 1] tops, float height) {
+    size_t bin = 0;
+    while (bin < tops.length && height >= tops[bin]) {
+        bin += 1;
+    }
+    return bin;
+}
+
+void printBinTops(FILE* output, string label, ref const float[HEIGHT_BINS - 1] tops) {
+    fprintf(output, "%-34.*s", cast(int) label.length, label.ptr);
+    foreach (top; tops) {
+        fprintf(output, "%8.2f", cast(double) top);
+    }
+    fprintf(output, "%8s\n", "above".ptr);
+}
+
+void printBinCounts(FILE* output, ref const size_t[HEIGHT_BINS] counts) {
+    fprintf(output, "%-34s", "vertices".ptr);
+    foreach (count; counts) {
+        fprintf(output, "%8zu", count);
+    }
+    fprintf(output, "\n");
+}
+
+struct HeightCensus {
+    size_t[HEIGHT_BINS] vertices;
+    size_t[HEIGHT_BINS] peaks;
+    size_t[MOST_MATERIALS][HEIGHT_BINS] surfaces;
+    size_t[HEIGHT_BINS][ubyte.max] risen;
+
+    void visit(ref Graph graph, uint slot, Corner corner) {
+        Climate here = graph.view.ensureVertexClimate(slot, corner);
+        size_t bin = heightBinOf(RELIEF_BIN_TOPS, here.relief);
+        vertices[bin] += 1;
+        Material surface = openAt(here.relief, here);
+        if (surface == Material.none) {
+            surface = palette.cover.slice().laidBy(here.warmth(), here.wetness, here.relief);
+        }
+        surfaces[bin][surface.id] += 1;
+        size_t around = heightBinOf(PEAK_BIN_TOPS, graph.view.ensurePeakAround(groundSite(slot, corner, Face.first)));
+        peaks[around] += 1;
+        Rise rise = graph.view.ensureRise(slot, corner, ROOT);
+        if (rise.kind.exists) {
+            risen[rise.kind.value][around] += 1;
+        }
+    }
+
+    void print(FILE* output, ref const Graph graph) const {
+        fprintf(output, "height-census: heights are the root ground's relief in units; each bin starts where the one before ends\n");
+        printBinTops(output, "relief at the vertex below", RELIEF_BIN_TOPS);
+        printBinCounts(output, vertices);
+        fprintf(output, "the surface seen from above, percent of the bin's vertices:\n");
+        foreach (id; 0 .. materialCount()) {
+            size_t total = 0;
+            foreach (bin; 0 .. HEIGHT_BINS) {
+                total += surfaces[bin][id];
+            }
+            if (total > 0) {
+                const(char)[] name = materialNames.ptr[id];
+                fprintf(output, "%-34.*s", cast(int) name.length, name.ptr);
+                foreach (bin; 0 .. HEIGHT_BINS) {
+                    fprintf(output, "%8.1f", 100 * averageOf(surfaces[bin][id], vertices[bin]));
+                }
+                fprintf(output, "\n");
+            }
+        }
+        fprintf(output, "grounds rising from the root ground, per thousand of the bin's vertices, by the highest relief among the 8 nodes round the vertex:\n");
+        printBinTops(output, "peak below", PEAK_BIN_TOPS);
+        printBinCounts(output, peaks);
+        foreach (index, ref kind; graph.horospheres.kinds.slice()) {
+            const(char)[] name = kind.look.name;
+            if (name is null) {
+                name = "(no look)";
+            }
+            const(char)[] form = ENUM_NAMES!HorosphereForm[kind.form];
+            fprintf(output, "%2zu %08x %-13.*s %-8.*s", index, kind.tag + 1, cast(int) name.length, name.ptr, cast(int) form.length, form.ptr);
+            foreach (bin; 0 .. HEIGHT_BINS) {
+                fprintf(output, "%8.2f", 1000 * averageOf(risen[index][bin], peaks[bin]));
+            }
+            fprintf(output, "\n");
+        }
+    }
+}
+
+uint groundAfterWalk(ref Graph graph, uint patch) {
+    SplitMix draw = SplitMix(HEIGHT_CENSUS_SALT ^ patch);
+    uint ground = graph.view.ensureGroundNode(graph.anchorSlot, ROOT);
+    foreach (_; 0 .. HEIGHT_CENSUS_WALK) {
+        uint[GROUND_RING] ring = graph.view.ensureGroundRing(ground, Face.first);
+        uint start = cast(uint)(draw.next() % GROUND_RING);
+        uint tried = 0;
+        while (tried < GROUND_RING && graph.depthOf(ring[(start + tried) % GROUND_RING]) <= graph.depthOf(ground)) {
+            tried += 1;
+        }
+        ground = ring[(start + tried) % GROUND_RING];
+    }
+    return ground;
+}
+
+void countPatch(ref Graph graph, uint first, ref HeightCensus census, ref HashMap!(CornerKey, Present) corners) {
+    Array!uint grounds;
+    HashMap!(SlotKey, Present) seen;
+    grounds.append(first);
+    seen.insert(SlotKey(first), Present.init);
+    size_t head = 0;
+    while (head < grounds.length) {
+        uint ground = grounds.ptr[head];
+        head += 1;
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            if (sideAxis(corner, Face.first) < 3) {
+                uint rooted = graph.view.rootedCorner(ground, corner).key.slot;
+                CornerKey key = CornerKey(graph.idAt(rooted), corner);
+                if (corners.find(key) is null) {
+                    corners.insert(key, Present.init);
+                    census.visit(graph, rooted, corner);
+                }
+            }
+        }
+        foreach (beside; graph.view.ensureGroundRing(ground, Face.first)) {
+            if (grounds.length < HEIGHT_CENSUS_PATCH && seen.find(SlotKey(beside)) is null) {
+                seen.insert(SlotKey(beside), Present.init);
+                grounds.append(beside);
+            }
+        }
+    }
+    grounds.release();
+    seen.release();
+}
+
+ExitStatus printHeightCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    if (!problem.isPresent) {
+        HeightCensus* census = cast(HeightCensus*) malloc(HeightCensus.sizeof);
+        *census = HeightCensus.init;
+        HashMap!(CornerKey, Present) corners;
+        foreach (patch; 0 .. HEIGHT_CENSUS_PATCHES) {
+            graph.countPatch(graph.groundAfterWalk(patch), *census, corners);
+        }
+        census.print(output, graph);
+        free(census);
+        corners.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent);
+}
+
 ExitStatus printCaveCensus(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
     Graph graph = Graph.make(dimension, worldgen);
     StructureProblem problem = graph.placeWorldStructure();
@@ -280,6 +442,8 @@ ExitStatus printCaveCensus(FILE* output, float radius, ubyte dimension, Worldgen
             CaveCount count = countCaves(graph, band);
             fprintf(output, "cave-census radius=%.2f band=%.2f..%.2f edges under the ground, above the rock's underside: spaces=%zu cells=%zu largest=%zu (%.0f%% of the cells) pockets under %u cells=%zu\n", cast(double) radius, cast(double) band.top, cast(double) band.bottom, count.spaces, count.cells, count.largest, 100 * count.largestShare(), LEAST_CAVE_CELLS, count.pockets);
         }
+        WalkCount walked = countWalks(graph, WALKED_CAVES, Cover.roofed);
+        fprintf(output, "cave-census radius=%.2f walkable cave floor, %.2f..%.2f edges down under a roof (steps and drops of at most two blocks within the jump height, two blocks clear), counted within 1.6 units of the root: spaces of %zu cells or more=%zu cells=%zu largest=%zu (%.0f%%) second=%zu, the largest reaches %.2f edges down and has %zu cells within %.2f edges of the ground plane\n", cast(double) radius, cast(double) WALKED_CAVES.top, cast(double) WALKED_CAVES.bottom, LEAST_WALKED_CELLS, walked.spaces, walked.cells, walked.largest, 100 * walked.largestShare(), walked.second, cast(double) walked.largestDeepest, walked.largestAtMouth, cast(double) MOUTH_EDGES);
         UndersideCount below = countBelowUnderside(graph, materialNamed(DRAIN_WOOD));
         fprintf(output, "cave-census radius=%.2f open cells below the rock's underside=%zu, %.*s cells deeper than %.1f edges under the ground=%zu (drain stairs and landings, and square wells)\n", cast(double) radius, below.open, cast(int) DRAIN_WOOD.length, DRAIN_WOOD.ptr, cast(double) WOOD_DEPTH_EDGES, below.wanted);
         DrainCount drains = countDrainEdges(graph);
@@ -420,6 +584,18 @@ ExitStatus dumpStructure(FILE* output, ubyte dimension, Worldgen worldgen) {
     return status;
 }
 
+void growWaiting(ref Graph graph, uint rounds) {
+    Array!NodeId waiting;
+    foreach (round; 0 .. rounds) {
+        waiting.clear();
+        collectWaitingGrowth(graph, waiting);
+        foreach (id; waiting.slice()) {
+            graph.ensureStructureAt(graph.slotOf(id).value);
+        }
+    }
+    waiting.release();
+}
+
 MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
     MaterialSet placed;
     Graph graph = Graph.make(dimension, Worldgen.fromStructure(StructureWorld.fromName(name)));
@@ -433,6 +609,9 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
         foreach (node; nearby) {
             graph.ensureStructureAt(node.slot);
         }
+        graph.growWaiting(CHECKED_GROWTH_ROUNDS);
+        problem = growthProblem(graph);
+        printProblem(output, problem);
         foreach (material; graph.structures.blueprint.materials.slice()) {
             placed = placed.including(material);
         }
@@ -1132,8 +1311,33 @@ void benchMesh(FILE* output, float radius, ubyte dimension) {
         }
     }
     fprintf(output, "bench-mesh dim=%u radius=%.2f meshed=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms\n", cast(uint) dimension, cast(double) radius, meshed, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs);
+    benchDetail(output, graph, mesher, meshed);
     mesher.release();
     graph.release();
+}
+
+void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) {
+    DetailSampler sampler;
+    sampler.setup();
+    double totalMs = 0;
+    double slowestMs = 0;
+    uint checksum = 0;
+    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
+        ChunkSlot chunk = ChunkSlot.fromIndex(index);
+        if (graph.needsMesh(chunk)) {
+            const(Quad)[] quads = mesher.mesh(graph, chunk);
+            double start = nowMilliseconds();
+            sampler.begin(graph, chunk);
+            foreach (ref quad; quads) {
+                checksum ^= sampler.faceAt(quad.voxel(), quad.axis(), quad.material()).corners[0].words[2];
+            }
+            double elapsed = nowMilliseconds() - start;
+            totalMs += elapsed;
+            slowestMs = higherOf(elapsed, slowestMs);
+        }
+    }
+    fprintf(output, "bench-mesh surface detail: total=%.1fms avg=%.4fms max=%.4fms checksum=%08x\n", totalMs, averageOf(totalMs, meshed), slowestMs, checksum);
+    sampler.release();
 }
 
 ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {

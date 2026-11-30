@@ -26,7 +26,7 @@ lattice-materials lattice:materials {
     rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
 
-lattice-weave lattice:plain { }
+lattice-weave lattice:plain { stair-odds: 0.5 }
 lattice-weave lattice:sparse { keep: 0.55, platform-odds: 0.2, stair-odds: 0.3 }
 lattice-weave lattice:heavy { beam: 2, platform-odds: 0.06, stair-odds: 0.1 }
 lattice-weave lattice:ruined { broken: 0.4, keep: 0.8, platform-odds: 0.05 }

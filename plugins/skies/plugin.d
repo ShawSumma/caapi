@@ -1,6 +1,6 @@
 module plugins.skies.plugin;
 
-import plugins.api.api : Api, Box, HorosphereForm, KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed, typedTile;
+import plugins.api.api : Api, Box, Heights, HorosphereForm,KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed, typedTile;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import blocks = plugins.blocks.blocks;
@@ -14,6 +14,9 @@ enum string TERRACES_LOOK = "skies:terraces";
 enum string GARDEN_LOOK = "skies:garden";
 enum string TRELLIS_LOOK = "skies:trellis";
 enum double RISING_SHARE = 1.0 / 3;
+enum Heights TERRACES_HEIGHTS = Heights(0.6, double.infinity, 1.4);
+enum Heights GARDEN_HEIGHTS = Heights(-double.infinity, 0.1, 1.2);
+enum Heights TRELLIS_HEIGHTS = Heights(-double.infinity, 0.1, 1.0);
 enum int FLOOR = -1;
 enum int LEAST_STEPS = 3;
 enum uint STEP_CHOICES = 6;
@@ -381,10 +384,10 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.add(registry, "terraces", "Terraces", &world!(terraces, TERRACES_TAG, TERRACES_LOOK));
     registry.add(registry, "garden", "Garden", &world!(garden, GARDEN_TAG, GARDEN_LOOK));
     registry.add(registry, "trellis", "Trellis", &world!(trellis, TRELLIS_TAG, TRELLIS_LOOK));
-    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.solid, TERRACES_TAG, &typedTile!(terraces, Root), &RISING, Root.sizeof, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.solid, TERRACES_TAG, &typedTile!(terraces, Root), &RISING, Root.sizeof, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, TERRACES_HEIGHTS);
     registry.addKind(registry, "zenith-terraces", &risingTerraces);
-    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.solid, GARDEN_TAG, &typedTile!(garden, Root), &RISING, Root.sizeof, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.solid, GARDEN_TAG, &typedTile!(garden, Root), &RISING, Root.sizeof, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, GARDEN_HEIGHTS);
     registry.addKind(registry, "zenith-garden", &risingGarden);
-    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.solid, TRELLIS_TAG, &typedTile!(trellis, Root), &RISING, Root.sizeof, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof);
+    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.solid, TRELLIS_TAG, &typedTile!(trellis, Root), &RISING, Root.sizeof, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, TRELLIS_HEIGHTS);
     registry.addKind(registry, "zenith-trellis", &risingTrellis);
 }

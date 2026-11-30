@@ -26,6 +26,7 @@ enum AheadPass : ubyte {
 struct Grower {
     void function(void* context, ref Graph graph, int through) grow;
     void function(void* context, ref Graph graph, uint slot) sprout;
+    bool function(void* context, ref GraphView view, uint slot) isSeedDue;
     void function(void* context, ref Graph graph, uint slot) cover;
     void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) paintAhead;
     void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor) startAhead;

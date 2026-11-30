@@ -85,8 +85,12 @@ struct NodeClimate {
         return NodeClimate(stepped(mean.broad, Drift.broad, spice), stepped(mean.local, Drift.local, spice), stepped(mean.heat, Drift.heat, spice), stepped(mean.wetness, Drift.wetness, spice), stepped(mean.strata, Drift.strata, spice), stepped(mean.ruggedness, Drift.ruggedness, spice), stepped(mean.shield, Drift.shield, spice));
     }
 
+    float uncalmedRelief() const {
+        return reliefOf(broad + local, ruggedness);
+    }
+
     Climate climate() const {
-        return Climate(calm * reliefOf(broad + local, ruggedness), heat, wetness, strata, shield, calm * swellOf(broad + local, ruggedness));
+        return Climate(calm * uncalmedRelief(), heat, wetness, strata, shield, calm * swellOf(broad + local, ruggedness));
     }
 }
 

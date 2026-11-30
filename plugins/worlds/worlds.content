@@ -19,17 +19,54 @@ worlds-voids worlds:voids {
     layers -> [worlds:lattice-void worlds:drift-void worlds:branch-void]
 }
 
-worlds-void worlds:lattice-void { until: 3, world: "lattice:hang", region: "lattice:branch", look: "lattice:look", fog: 3.5 }
-worlds-void worlds:drift-void { until: 5, world: "lattice:drift", region: "lattice:hang", over: "lattice:stars", look: "worlds:drift", fog: 3 }
-worlds-void worlds:branch-void { until: 100, world: "lattice:branch", region: "lattice:drift", over: "lattice:stars", look: "worlds:branch", fog: 2.5 }
+worlds-void worlds:lattice-void { until: 3, world: "lattice:hang", region: "lattice:branch", look: "lattice:look", fog: 3.5, title: "the lattice void" }
+worlds-void worlds:drift-void { until: 5, world: "lattice:drift", region: "lattice:hang", over: "lattice:stars", look: "worlds:drift", fog: 3, title: "the drift void" }
+worlds-void worlds:branch-void { until: 100, world: "lattice:branch", region: "lattice:drift", over: "lattice:stars", look: "worlds:branch", fog: 2.5, title: "the branch void" }
+
+worlds-sights worlds:sights {
+    sights -> [worlds:wild-sight worlds:city-sight worlds:backrooms-sight worlds:library-sight worlds:stacks-sight worlds:vaults-sight worlds:terraces-sight worlds:garden-sight worlds:trellis-sight worlds:tree-sight worlds:maze-sight]
+}
+
+worlds-sight worlds:wild-sight { title: "a wild ground", tag: "horospheres:wild" }
+worlds-sight worlds:city-sight { title: "a city", tag: "horospheres:city" }
+worlds-sight worlds:backrooms-sight { title: "the backrooms", tag: "horospheres:backrooms" }
+worlds-sight worlds:library-sight { title: "a library", tag: "library:library" }
+worlds-sight worlds:stacks-sight { title: "the library's stacks", tag: "library:stacks", over: "library:library", below -> game:collating-desk }
+worlds-sight worlds:vaults-sight { title: "a vault", tag: "vaults:vaults" }
+worlds-sight worlds:terraces-sight { title: "terraces", tag: "skies:terraces" }
+worlds-sight worlds:garden-sight { title: "a sky garden", tag: "skies:garden" }
+worlds-sight worlds:trellis-sight { title: "a trellis", tag: "skies:trellis" }
+worlds-sight worlds:tree-sight { title: "a great tree", tag: "horospheres:tree" }
+worlds-sight worlds:maze-sight { title: "a hanging maze", tag: "lattice:maze" }
 
 look worlds:drift { red: 0.04, green: 0.05, blue: 0.16, tint: fog }
 look worlds:branch { red: 0.13, green: 0.04, blue: 0.06, tint: fog }
 
 worlds-fixtures worlds:fixtures {
-    watch-fire -> base:lava
+    watch-lamp -> worlds:watch-lamp
     trail -> base:gravel
     cairn -> base:andesite
+}
+
+material worlds:watch-lamp {
+    red: 255
+    green: 188
+    blue: 96
+    glows: 1
+}
+
+recipe worlds:unhang-watch-lamp {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:light-panel
+    consumes -> worlds:watch-lamp
+}
+
+recipe worlds:break-watch-lamp {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:glass { yield: 3 }
+    consumes -> worlds:watch-lamp
 }
 
 material worlds:crystal {

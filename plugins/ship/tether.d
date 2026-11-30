@@ -1,18 +1,12 @@
 module plugins.ship.tether;
 
 import plugins.api.api : Down, Material, Rhythm, SitePart, Span, Weight;
+import plugins.ship.lattice : HUB_FLOOR;
 import plugins.ship.materials : materials;
-import plugins.ship.trunk : QUARTER_TREADS, FIRST_TREAD, SHELL, TURN_RISE, treadOfHeight;
-import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, higherOf, lowerOf, middle;
+import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TURN_RISE, treadOfHeight;
+import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, middle;
 
-enum int SHAFT_CENTER = 7;
-enum int GALLERY_WALL = -12;
-enum int GALLERY_FAR = 8;
-enum int GALLERY_FLOOR = 4;
-enum int GALLERY_ROOF = 10;
-enum int GALLERY_HEAD = 8;
-enum int DOOR_FIRST = 1;
-enum int DOOR_LAST = 5;
+enum int SHAFT_CENTER = SHELL;
 enum int ANNEX_FLOOR = 4;
 enum int ANNEX_HEIGHT = 18;
 enum int ANNEX_WALL = 11;
@@ -42,11 +36,11 @@ Span within(Span cross) {
 
 void paintAlong(Turtle up, Span heights, Material material, Span x, Span y, Span z) {
     if (z.low <= heights.high && heights.low <= z.high) {
-        up.paint(material, boxOf(x, y, Span(higherOf(z.low, heights.low), lowerOf(z.high, heights.high))));
+        up.paint(material, boxOf(x, y, z));
     }
 }
 
-void tetherShaft(Turtle up, Span heights, Weight weight) {
+void tetherShaft(Turtle up, Span heights) {
     Span inside = Span(-PORT, PORT - 1);
     up.paint(materials.hull, boxOf(across(), within(across()), heights));
     up.paint(Material.none, boxOf(inside, within(inside), heights));
@@ -55,26 +49,35 @@ void tetherShaft(Turtle up, Span heights, Weight weight) {
     up.paint(materials.lamp, boxOf(Span(-1, 0), within(Span(SHELL - 1, SHELL - 1)), heights), Rhythm(TURN_RISE, LAMP_PHASE, 1));
     foreach (step; 0 .. TURN_RISE) {
         Tread tread = treadOfHeight(step);
-        up.paint(materials.deck, boxOf(tread.x, within(tread.y), heights), Rhythm(TURN_RISE, step + 1, 1));
+        up.paint(materials.deck, boxOf(tread.x, within(tread.y), heights), Rhythm(TURN_RISE, HUB_FLOOR + step + 1, 1));
     }
-    paintAlong(up, heights, materials.deck, inside, within(inside), Span(0, 0));
+    paintAlong(up, heights, materials.deck, inside, within(inside), Span(HUB_FLOOR, HUB_FLOOR));
+}
+
+void tetherZone(Turtle up, Span heights, Weight weight) {
     up.zone(boxOf(across(), within(across()), heights), Down.zLow, weight);
 }
 
-void tetherGallery(Turtle up, Weight cabin) {
-    Span length = Span(0, GALLERY_FAR);
-    Span beside = Span(GALLERY_WALL, -SHELL - 1);
-    Span rise = Span(GALLERY_FLOOR + 1, GALLERY_ROOF - 1);
-    up.paint(materials.hull, boxOf(beside, Span(GALLERY_FLOOR, GALLERY_ROOF), length));
-    up.paint(Material.none, boxOf(Span(GALLERY_WALL + 1, -SHELL - 1), rise, Span(0, GALLERY_FAR - 1)));
-    up.paint(materials.deck, boxOf(Span(GALLERY_WALL + 1, -SHELL - 1), Span(GALLERY_FLOOR, GALLERY_FLOOR), Span(0, GALLERY_FAR - 1)));
-    up.paint(materials.lamp, boxOf(Span(GALLERY_WALL, GALLERY_WALL), Span(GALLERY_HEAD, GALLERY_HEAD), Span(2, 3)));
-    up.paint(Material.none, boxOf(Span(-SHELL, -SHELL), Span(GALLERY_FLOOR + 1, GALLERY_HEAD), Span(DOOR_FIRST, DOOR_LAST)));
-    up.zone(boxOf(beside, up.column(), length), Down.yLow, cabin);
+void tetherDoor(Turtle up) {
+    up.paint(Material.none, boxOf(treadOfHeight(0).x, Span(within(across()).low, within(across()).low), Span(HUB_FLOOR + 1, HUB_FLOOR + DOOR_HEIGHT)));
 }
 
-void tetherAnnex(Turtle up, int base, Annex which, Weight weight) {
-    int floor = base + ANNEX_FLOOR;
+Span underArm(Span y, int edge) {
+    return Span(edge - 1 - y.high, edge - 1 - y.low);
+}
+
+void tetherMouth(Turtle arm, int topStep) {
+    int edge = arm.edgeCells();
+    Span inside = Span(-PORT, PORT - 1);
+    Span floor = Span(HUB_FLOOR, HUB_FLOOR);
+    Tread top = treadOfHeight(topStep);
+    arm.paint(Material.none, boxOf(inside, floor, underArm(within(inside), edge)));
+    arm.paint(materials.rail, boxOf(Span(-1, 0), floor, underArm(within(Span(-1, 0)), edge)));
+    arm.paint(materials.deck, boxOf(top.x, floor, underArm(within(top.y), edge)));
+}
+
+void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
+    int floor = heights.low + ANNEX_FLOOR;
     Tread landing = treadOfHeight(ANNEX_FLOOR - 1);
     Span beside = Span(SHELL, ANNEX_WALL);
     Span inside = Span(SHELL, ANNEX_WALL - 1);
@@ -83,7 +86,7 @@ void tetherAnnex(Turtle up, int base, Annex which, Weight weight) {
     up.paint(materials.hull, boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)));
     up.paint(Material.none, boxOf(inside, deep, tall));
     up.paint(materials.deck, boxOf(inside, deep, Span(floor, floor)));
-    up.paint(Material.none, boxOf(Span(SHELL - 1, SHELL - 1), within(landing.y), Span(floor + DOOR_FIRST, floor + DOOR_LAST)));
+    up.paint(Material.none, boxOf(Span(SHELL - 1, SHELL - 1), within(landing.y), Span(floor + 1, floor + DOOR_HEIGHT)));
     up.paint(materials.lamp, boxOf(Span(ANNEX_WALL, ANNEX_WALL), within(Span(-1, 0)), Span(floor + ANNEX_HEIGHT - 2, floor + ANNEX_HEIGHT - 2)));
     final switch (which) {
         case Annex.none:
@@ -104,7 +107,9 @@ void tetherAnnex(Turtle up, int base, Annex which, Weight weight) {
             up.paint(materials.lamp, boxOf(Span(ANNEX_WALL - 1, ANNEX_WALL - 1), within(Span(-1, 0)), Span(floor + 3, floor + 3)));
             break;
     }
-    up.zone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, weight);
+    double slope = (weight.atHigh - weight.atLow) / up.edgeCells();
+    Weight here = Weight(weight.atLow + slope * ANNEX_FLOOR, weight.atLow + slope * (ANNEX_FLOOR + ANNEX_HEIGHT + 1));
+    up.zone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, here);
 }
 
 void farmRacks(Turtle up, int floor) {
@@ -130,7 +135,8 @@ void tetherRoute(Turtle up, int height) {
     foreach (step; 0 .. height - 2) {
         if ((step + FIRST_TREAD) % QUARTER_TREADS == 0) {
             Tread tread = treadOfHeight(step);
-            up.forward((step + 2) / edge).stop(middle(tread.x), middle(tread.y) + SHAFT_CENTER, (step + 2) % edge);
+            int stand = step + 2 + HUB_FLOOR;
+            up.forward(stand / edge).stop(middle(tread.x), middle(tread.y) + SHAFT_CENTER, stand % edge);
         }
     }
 }

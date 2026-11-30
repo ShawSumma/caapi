@@ -14,7 +14,7 @@ import plugins.api.content : ContentRef, Holder;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : halfNamed, keyFor;
 import plugins.pharmacology.pocket : HalfPocket, Pocket, PocketKind, joined;
-import plugins.pharmacology.wild : productFrom;
+import plugins.pharmacology.wild : Mixture, mixtureFrom, productFrom;
 
 enum ulong CROSS_SALT = 0xC2055_ED;
 enum float SUITABILITY_STEEPNESS = 4;
@@ -38,6 +38,16 @@ struct Habit {
 __gshared Array!Habit habits;
 __gshared MaterialSet living;
 __gshared MaterialSet plants;
+__gshared MaterialSet drinks;
+__gshared MaterialSet purgers;
+
+bool isDrink(Material material) {
+    return drinks.has(material);
+}
+
+bool isPurge(Material material) {
+    return purgers.has(material);
+}
 
 Habit habitOf(Material plant) {
     return habits.ptr[plant.id];
@@ -62,6 +72,8 @@ void buildHabits(ref ContentGraph graph) {
     }
     living = MaterialSet.init;
     plants = MaterialSet.init;
+    drinks = MaterialSet.init;
+    purgers = MaterialSet.init;
     foreach (index; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(index, MATERIAL_KIND)) {
             Material material = materialOfNode(graph, index);
@@ -69,6 +81,8 @@ void buildHabits(ref ContentGraph graph) {
             habits.ptr[material.id] = Habit(coreOf(graph, index), traitOf!Thrives(graph, index, "thrives"));
             living = living.withTrait(graph, at, material, "living");
             plants = plants.withTrait(graph, at, material, "plant");
+            drinks = drinks.withTrait(graph, at, material, "quenches");
+            purgers = purgers.withTrait(graph, at, material, "purges");
         }
     }
 }
@@ -108,6 +122,10 @@ Maybe!Molecule coreOf(ref ContentGraph graph, uint material) {
 
 Molecule productOf(Material species, Lineage genes) {
     return productFrom(habitOf(species).core, genes);
+}
+
+Mixture mixtureOf(Material species, Lineage genes) {
+    return mixtureFrom(habitOf(species).core, genes);
 }
 
 Lineage crossed(Lineage first, Lineage second, ulong salt, float mutationOdds) {

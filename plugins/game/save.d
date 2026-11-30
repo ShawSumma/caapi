@@ -26,10 +26,10 @@ import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS,
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 27;
+enum uint SAVE_FORMAT = 28;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
-enum uint WORLDGEN_VERSION = 5;
+enum uint WORLDGEN_VERSION = 6;
 enum size_t ENTRY_CAPACITY = 32;
 enum uint MOST_PATH_FACES = 1 << 16;
 

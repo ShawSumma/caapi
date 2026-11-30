@@ -10,9 +10,9 @@ import client.arrivals : resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
 import client.streaming : Pacing, Streamer;
 import common.eviction : Evictor, Unloaded;
-import common.graph : Graph;
+import common.graph : Graph, MeshReach;
 import common.look : Color, Look, Tint;
-import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading;
+import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects;
 import common.position : Position;
@@ -627,7 +627,11 @@ struct LocalWorld {
             chunk.markEdited();
             graph.markChanged(slot);
             Array!ChunkSlot holders;
-            graph.touchChunksReading(slot, coords.as!int(), holders);
+            if (graph.meshReach == MeshReach.surroundings) {
+                graph.touchChunksSurrounding(slot, holders);
+            } else {
+                graph.touchChunksReading(slot, coords.as!int(), holders);
+            }
             foreach (holder; holders.slice()) {
                 graph.markChanged(holder);
                 graph.resolveIfExposed(holder);

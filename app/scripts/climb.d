@@ -15,6 +15,10 @@ import app.scripts.walk : BLOCKED_SPEED, Motion, SETTLE_SECONDS, checkSpeedLimit
 enum float REACHED_DISTANCE = 0.02f;
 enum float REACHED_RISE = 0.02f;
 enum uint MOST_STEPS_PER_WAYPOINT = 400;
+enum float PASSED_DISTANCE = 0.045f;
+enum float PASSED_RISE = 0.08f;
+enum float LEDGE_DISTANCE = 0.1f;
+enum float LEDGE_RISE = 0.03f;
 
 enum Approach : ubyte {
     reached,
@@ -43,6 +47,8 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
             world.hold(Key.up);
         } else if (!world.isOnGround() && isFloating(world) && rise < -REACHED_RISE) {
             world.hold(Key.down);
+        } else if (!world.isOnGround() && isFloating(world) && rise > REACHED_RISE) {
+            world.hold(Key.up);
         }
         steps += 1;
         return Approach.going;
@@ -79,6 +85,38 @@ size_t followStops(ref Script world, const(Position)[] stops) {
     while (!world.isFailed && index < stops.length) {
         if (approach(world, waypointTo(world, stops[index]), index + 1, steps) == Approach.reached) {
             index += 1;
+        }
+    }
+    world.release(Key.forward, Key.up);
+    return index;
+}
+
+bool isLedgeAhead(RouteWaypoint waypoint) {
+    return waypoint.horizontal.value < LEDGE_DISTANCE && waypoint.rise.value > LEDGE_RISE;
+}
+
+bool isPassed(RouteWaypoint waypoint) {
+    float rise = waypoint.rise.value;
+    return waypoint.horizontal.value < PASSED_DISTANCE && rise < PASSED_RISE && -rise < PASSED_RISE;
+}
+
+size_t followPath(ref Script world, const(Position)[] path) {
+    size_t index = 0;
+    uint steps = 0;
+    world.hold(Key.forward);
+    while (!world.isFailed && index < path.length && steps < MOST_STEPS_PER_WAYPOINT) {
+        RouteWaypoint waypoint = waypointTo(world, path[index]);
+        if (isPassed(waypoint)) {
+            index += 1;
+            steps = 0;
+        } else {
+            world.look(waypoint.yaw, degrees(0));
+            world.release(Key.up);
+            if (world.isOnGround() && (world.horizontalSpeed().value < BLOCKED_SPEED || isLedgeAhead(waypoint))) {
+                world.hold(Key.up);
+            }
+            world.step();
+            steps += 1;
         }
     }
     world.release(Key.forward, Key.up);

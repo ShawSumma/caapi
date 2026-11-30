@@ -518,9 +518,9 @@ struct Session {
     void clickScreen(uint pressed) {
         Maybe!UiAction action = hud.actionAt();
         if (pressed == WHEEL_BACK) {
-            hud.wheel(Cycle.back);
+            hud.wheel(game, Cycle.back);
         } else if (pressed == WHEEL_AHEAD) {
-            hud.wheel(Cycle.ahead);
+            hud.wheel(game, Cycle.ahead);
         } else if (action.exists && action.value.kind == UiKind.rebind) {
             controls.awaiting = Maybe!Bound.of(Bound(cast(ubyte) action.value.index));
         } else if (action.exists && action.value.kind == UiKind.resetBindings) {

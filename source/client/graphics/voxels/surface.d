@@ -1,17 +1,20 @@
 module client.graphics.voxels.surface;
 
 import core.stdc.stdlib : free;
-import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_COMMAND_BUFFER_LEVEL_PRIMARY, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_FILTER_LINEAR, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TYPE_2D, VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_STRUCTURE_TYPE_SUBMIT_INFO, VkBuffer, VkBufferImageCopy, VkCommandBuffer, VkCommandBufferAllocateInfo, VkCommandBufferBeginInfo, VkCommandPool, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkExtent3D, VkImage, VkImageCreateInfo, VkImageMemoryBarrier, VkImageSubresourceLayers, VkImageSubresourceRange, VkImageView, VkImageViewCreateInfo, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkQueue, VkRenderPass, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubmitInfo, VkWriteDescriptorSet, vkAllocateCommandBuffers, vkAllocateDescriptorSets, vkBeginCommandBuffer, vkCmdCopyBufferToImage, vkCmdPipelineBarrier, vkCreateDescriptorPool, vkCreateImage, vkCreateImageView, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroySampler, vkDestroyShaderModule, vkEndCommandBuffer, vkFreeCommandBuffers, vkFreeMemory, vkQueueSubmit, vkQueueWaitIdle, vkUpdateDescriptorSets;
+import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_COMMAND_BUFFER_LEVEL_PRIMARY, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_FILTER_LINEAR, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM,VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TYPE_2D, VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_VIEW_TYPE_2D_ARRAY, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_STRUCTURE_TYPE_SUBMIT_INFO, VkBuffer, VkBufferImageCopy, VkCommandBuffer, VkCommandBufferAllocateInfo, VkCommandBufferBeginInfo, VkCommandPool, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkDeviceSize, VkExtent3D, VkFormat, VkImage,VkImageCreateInfo, VkImageMemoryBarrier, VkImageSubresourceLayers, VkImageSubresourceRange, VkImageView, VkImageViewCreateInfo, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkQueue, VkRenderPass, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubmitInfo, VkWriteDescriptorSet, vkAllocateCommandBuffers, vkAllocateDescriptorSets, vkBeginCommandBuffer, vkCmdCopyBufferToImage, vkCmdPipelineBarrier, vkCreateDescriptorPool, vkCreateImage, vkCreateImageView, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroySampler, vkDestroyShaderModule, vkEndCommandBuffer, vkFreeCommandBuffers, vkFreeMemory, vkQueueSubmit, vkQueueWaitIdle, vkUpdateDescriptorSets;
 import client.graphics.pipeline : Blend, Culling, Depth, GpuBuffer, Outputs, PipelineSettings, QUEUE_FAMILY_IGNORED, WHOLE_SIZE, bindDeviceLocalImage, bufferWrite, createGraphicsPipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, imageWrite, layoutBinding;
 import client.graphics.uniforms : CommonUniforms;
 import common.material : MATERIAL_WORDS;
-import client.graphics.voxels.textures : TEXTURE_MIPS, TEXTURE_SIZE, makeTexturePixels, mipOffset, textureBytes, textureLayers;
+import client.graphics.voxels.textures : TEXEL_BYTES, TEXTURE_MIPS, TEXTURE_SIZE, makeGrainPixels, makeTexturePixels, textureLayers;
 
 enum string VOXELS_VERT_SPV = import("voxels.vert.spv");
 enum string VOXELS_FRAG_SPV = import("voxels.frag.spv");
 enum uint FACES_BINDING = 0;
 enum uint TEXTURE_BINDING = 1;
 enum uint TRANSFORMS_BINDING = 2;
+enum uint DETAILS_BINDING = 3;
+enum uint GRAIN_BINDING = 4;
+enum uint STATIC_BINDINGS = 5;
 enum uint COMMON_UBO_BINDING = 0;
 enum uint DEPTH_INPUT_BINDING = 1;
 enum uint GLOW_INPUT_BINDING = 2;
@@ -24,6 +27,18 @@ struct LayoutPush {
     uint[MATERIAL_WORDS] framed;
 }
 
+struct SampledArray {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+
+    void destroy(VkDevice device) {
+        vkDestroyImageView(device, view, null);
+        vkDestroyImage(device, image, null);
+        vkFreeMemory(device, memory, null);
+    }
+}
+
 struct SurfacePipeline {
     GpuBuffer commonUbo;
     VkDescriptorSetLayout commonLayout;
@@ -33,9 +48,8 @@ struct SurfacePipeline {
     VkDescriptorSet staticSet;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
-    VkImage textureImage;
-    VkDeviceMemory textureMemory;
-    VkImageView textureView;
+    SampledArray colors;
+    SampledArray grain;
     VkSampler textureSampler;
 
     void setup(VkPhysicalDevice physicalDevice, VkDevice device, VkRenderPass renderPass, VkQueue queue, VkCommandPool commandPool, VkImageView depthView, VkImageView glowView) {
@@ -45,15 +59,23 @@ struct SurfacePipeline {
             layoutBinding(GLOW_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_SHADER_STAGE_FRAGMENT_BIT),
         ];
         commonLayout = createSetLayout(device, commonBindings[]);
-        VkDescriptorSetLayoutBinding[3] staticBindings = [
+        VkDescriptorSetLayoutBinding[STATIC_BINDINGS] staticBindings = [
             layoutBinding(FACES_BINDING, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT),
             layoutBinding(TEXTURE_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT),
             layoutBinding(TRANSFORMS_BINDING, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT),
+            layoutBinding(DETAILS_BINDING, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_VERTEX_BIT),
+            layoutBinding(GRAIN_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT),
         ];
         staticLayout = createSetLayout(device, staticBindings[]);
         allocateSets(device);
         commonUbo = GpuBuffer.makeMapped(physicalDevice, device, CommonUniforms.sizeof, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
-        createTextureArray(physicalDevice, device, queue, commandPool);
+        createSampler(device);
+        ubyte[] pixels = makeTexturePixels();
+        colors = createTextureArray(physicalDevice, device, queue, commandPool, pixels, VK_FORMAT_R8G8B8A8_SRGB, textureLayers());
+        free(pixels.ptr);
+        ubyte[] noise = makeGrainPixels();
+        grain = createTextureArray(physicalDevice, device, queue, commandPool, noise, VK_FORMAT_R8G8B8A8_UNORM, 1);
+        free(noise.ptr);
         writeDescriptors(device, depthView, glowView);
         createPipeline(device, renderPass);
     }
@@ -61,8 +83,8 @@ struct SurfacePipeline {
     void allocateSets(VkDevice device) {
         VkDescriptorPoolSize[4] sizes = [
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1),
-            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2),
-            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1),
+            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3),
+            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2),
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 2),
         ];
         VkDescriptorPoolCreateInfo poolInfo;
@@ -88,14 +110,16 @@ struct SurfacePipeline {
 
     void writeDescriptors(VkDevice device, VkImageView depthView, VkImageView glowView) {
         VkDescriptorBufferInfo commonInfo = VkDescriptorBufferInfo(commonUbo.buffer, 0, WHOLE_SIZE);
-        VkDescriptorImageInfo textureInfo = VkDescriptorImageInfo(textureSampler, textureView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkDescriptorImageInfo textureInfo = VkDescriptorImageInfo(textureSampler, colors.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkDescriptorImageInfo grainInfo = VkDescriptorImageInfo(textureSampler, grain.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkDescriptorImageInfo depthInfo = VkDescriptorImageInfo(null, depthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
         VkDescriptorImageInfo glowInfo = VkDescriptorImageInfo(null, glowView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        VkWriteDescriptorSet[4] writes = [
+        VkWriteDescriptorSet[5] writes = [
             bufferWrite(commonSet, COMMON_UBO_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &commonInfo),
             imageWrite(commonSet, DEPTH_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &depthInfo),
             imageWrite(commonSet, GLOW_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &glowInfo),
             imageWrite(staticSet, TEXTURE_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &textureInfo),
+            imageWrite(staticSet, GRAIN_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &grainInfo),
         ];
         vkUpdateDescriptorSets(device, writes.length, writes.ptr, 0, null);
     }
@@ -134,21 +158,24 @@ struct SurfacePipeline {
         vkDestroyShaderModule(device, fragmentShader, null);
     }
 
-    void createTextureArray(VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, VkCommandPool commandPool) {
-        ubyte[] pixels = makeTexturePixels();
+    SampledArray createTextureArray(VkPhysicalDevice physicalDevice, VkDevice device, VkQueue queue, VkCommandPool commandPool, const(ubyte)[] pixels, VkFormat format, uint layers) {
+        SampledArray made;
         GpuBuffer staging = GpuBuffer.makeFilled(physicalDevice, device, pixels, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        free(pixels.ptr);
-        VkImageSubresourceRange range = VkImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT, 0, TEXTURE_MIPS, 0, textureLayers());
-        createTextureImage(physicalDevice, device);
-        uploadTexture(device, queue, commandPool, staging.buffer, range);
+        VkImageSubresourceRange range = VkImageSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT, 0, TEXTURE_MIPS, 0, layers);
+        createTextureImage(physicalDevice, device, format, layers, made);
+        uploadTexture(device, queue, commandPool, staging.buffer, made.image, range);
         staging.destroy(device);
         VkImageViewCreateInfo viewInfo;
         viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        viewInfo.image = textureImage;
+        viewInfo.image = made.image;
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-        viewInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+        viewInfo.format = format;
         viewInfo.subresourceRange = range;
-        expectSuccess(vkCreateImageView(device, &viewInfo, null, &textureView));
+        expectSuccess(vkCreateImageView(device, &viewInfo, null, &made.view));
+        return made;
+    }
+
+    void createSampler(VkDevice device) {
         VkSamplerCreateInfo samplerInfo;
         samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         samplerInfo.magFilter = VK_FILTER_LINEAR;
@@ -161,24 +188,24 @@ struct SurfacePipeline {
         expectSuccess(vkCreateSampler(device, &samplerInfo, null, &textureSampler));
     }
 
-    void createTextureImage(VkPhysicalDevice physicalDevice, VkDevice device) {
+    void createTextureImage(VkPhysicalDevice physicalDevice, VkDevice device, VkFormat format, uint layers, ref SampledArray made) {
         VkImageCreateInfo imageInfo;
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
         imageInfo.imageType = VK_IMAGE_TYPE_2D;
-        imageInfo.format = VK_FORMAT_R8G8B8A8_SRGB;
+        imageInfo.format = format;
         imageInfo.extent = VkExtent3D(TEXTURE_SIZE, TEXTURE_SIZE, 1);
         imageInfo.mipLevels = TEXTURE_MIPS;
-        imageInfo.arrayLayers = textureLayers();
+        imageInfo.arrayLayers = layers;
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
         imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        expectSuccess(vkCreateImage(device, &imageInfo, null, &textureImage));
-        textureMemory = bindDeviceLocalImage(physicalDevice, device, textureImage);
+        expectSuccess(vkCreateImage(device, &imageInfo, null, &made.image));
+        made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
     }
 
-    void uploadTexture(VkDevice device, VkQueue queue, VkCommandPool commandPool, VkBuffer staging, VkImageSubresourceRange range) {
+    void uploadTexture(VkDevice device, VkQueue queue, VkCommandPool commandPool, VkBuffer staging, VkImage image, VkImageSubresourceRange range) {
         VkCommandBufferAllocateInfo commandInfo;
         commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         commandInfo.commandPool = commandPool;
@@ -186,7 +213,7 @@ struct SurfacePipeline {
         commandInfo.commandBufferCount = 1;
         VkCommandBuffer commands;
         expectSuccess(vkAllocateCommandBuffers(device, &commandInfo, &commands));
-        recordTextureUpload(commands, staging, range);
+        recordTextureUpload(commands, staging, image, range);
         VkSubmitInfo submitInfo;
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submitInfo.commandBufferCount = 1;
@@ -196,7 +223,7 @@ struct SurfacePipeline {
         vkFreeCommandBuffers(device, commandPool, 1, &commands);
     }
 
-    void recordTextureUpload(VkCommandBuffer commands, VkBuffer staging, VkImageSubresourceRange range) {
+    void recordTextureUpload(VkCommandBuffer commands, VkBuffer staging, VkImage image, VkImageSubresourceRange range) {
         VkCommandBufferBeginInfo beginInfo;
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         vkBeginCommandBuffer(commands, &beginInfo);
@@ -207,16 +234,18 @@ struct SurfacePipeline {
         barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         barrier.srcQueueFamilyIndex = QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = QUEUE_FAMILY_IGNORED;
-        barrier.image = textureImage;
+        barrier.image = image;
         barrier.subresourceRange = range;
         vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, null, 0, null, 1, &barrier);
         VkBufferImageCopy[TEXTURE_MIPS] regions;
+        VkDeviceSize offset = 0;
         foreach (mip; 0 .. TEXTURE_MIPS) {
-            regions[mip].bufferOffset = mipOffset(mip);
-            regions[mip].imageSubresource = VkImageSubresourceLayers(VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, textureLayers());
+            regions[mip].bufferOffset = offset;
+            regions[mip].imageSubresource = VkImageSubresourceLayers(VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, range.layerCount);
             regions[mip].imageExtent = VkExtent3D(TEXTURE_SIZE >> mip, TEXTURE_SIZE >> mip, 1);
+            offset += cast(VkDeviceSize)(TEXTURE_SIZE >> mip) * (TEXTURE_SIZE >> mip) * TEXEL_BYTES * range.layerCount;
         }
-        vkCmdCopyBufferToImage(commands, staging, textureImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, TEXTURE_MIPS, regions.ptr);
+        vkCmdCopyBufferToImage(commands, staging, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, TEXTURE_MIPS, regions.ptr);
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
         barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -246,9 +275,8 @@ struct SurfacePipeline {
         vkDestroyDescriptorSetLayout(device, commonLayout, null);
         vkDestroyDescriptorSetLayout(device, staticLayout, null);
         vkDestroySampler(device, textureSampler, null);
-        vkDestroyImageView(device, textureView, null);
-        vkDestroyImage(device, textureImage, null);
-        vkFreeMemory(device, textureMemory, null);
+        colors.destroy(device);
+        grain.destroy(device);
         commonUbo.destroy(device);
     }
 }

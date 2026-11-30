@@ -1,11 +1,12 @@
 module plugins.palace.plugin;
 
-import plugins.api.api : Api, Registry, Risen, Site, SitePart, Turn, dataOf, entryOf;
+import plugins.api.api : Api, Registry, Risen, Sight, SightKind, Sighting, Site, SitePart, Spot, Turn, dataOf, entryOf;
 import plugins.api.content : Content, FIRST_VERSION, Manifest, ON_BASE;
 import plugins.palace.palace : DOOR_X, FaceHashes, GROUND, Halls, halls, materials, resolvePalace;
 import plugins.turtle.turtle : Turtle, grass, middle;
 
 enum string LOOK = "base:sky";
+enum float DOOR_AHEAD = 4;
 
 void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Turtle face = Turtle(api, site);
@@ -16,7 +17,10 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
 }
 
 void landmark(const(Api)* api, Site site, const(void)* data) {
-    halls(Turtle(api, site));
+    Halls built = halls(Turtle(api, site));
+    float door = middle(DOOR_X);
+    Sight sight = {title: "the palace by start", kind: SightKind.place, at: Sighting(built.entranceRun.near.site, Spot(door, -DOOR_AHEAD, GROUND + 2), Spot(door, 1, GROUND + 2))};
+    api.sight(api, &sight);
 }
 
 void world(const(Api)* api, Site site, const(void)* data) {

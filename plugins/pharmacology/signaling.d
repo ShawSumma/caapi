@@ -43,7 +43,7 @@ struct Signaling {
         Signaling resting;
         Ratio[TRANSDUCER_COUNT] quiet;
         foreach (_; 0 .. REST_SETTLE_TICKS) {
-            resting.advance(quiet, REST_TICK);
+            resting.advance(quiet, REST_TICK, 1);
         }
         foreach (signal; 0 .. SIGNAL_COUNT) {
             resting.adaptation[signal] = Ratio(resting.rawSignal(signal));
@@ -51,7 +51,7 @@ struct Signaling {
         return resting;
     }
 
-    void advance(Ratio[TRANSDUCER_COUNT] activation, Time step) {
+    void advance(Ratio[TRANSDUCER_COUNT] activation, Time step, float adapting) {
         float settled = expf(-(MESSENGER_RATE * step).value);
         Ratio[MESSENGER_COUNT] next;
         foreach (messenger; 0 .. MESSENGER_COUNT) {
@@ -65,7 +65,7 @@ struct Signaling {
             next[messenger] = Ratio(target + (messengers[messenger].value - target) * settled);
         }
         messengers = next;
-        float adapted = expf(-(ADAPTATION_RATE * step).value);
+        float adapted = expf(-(ADAPTATION_RATE * step).value * adapting);
         foreach (signal; 0 .. SIGNAL_COUNT) {
             float raw = rawSignal(signal);
             adaptation[signal] = Ratio(raw + (adaptation[signal].value - raw) * adapted);

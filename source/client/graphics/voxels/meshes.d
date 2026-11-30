@@ -4,6 +4,7 @@ import core.stdc.string : memcpy;
 import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VkBuffer, VkBufferCopy, VkBufferUsageFlags, VkCommandBuffer, VkDevice, VkDeviceSize, VkDrawIndirectCommand, VkMemoryBarrier, VkPhysicalDevice, vkCmdCopyBuffer, vkCmdPipelineBarrier;
 import base.array : Array, grownCapacity;
 import base.maybe : MaybeIndex;
+import client.detail : FaceDetail;
 import client.graphics.matrices : MATRIX_FLOATS;
 import client.graphics.pipeline : GpuBuffer;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
@@ -15,6 +16,7 @@ import plugins.api.flags : Flags;
 
 enum uint INITIAL_FACE_CAPACITY = 2 ^^ 20;
 enum uint INITIAL_STAGING_FACES = 2 ^^ 16;
+enum uint INITIAL_DETAIL_CAPACITY = 2 ^^ 18;
 enum uint INITIAL_DRAWABLE_CAPACITY = 2 ^^ 14;
 enum uint INITIAL_NODE_CAPACITY = 2 ^^ 16;
 
@@ -34,11 +36,22 @@ struct BufferCopy {
     VkDeviceSize size;
 }
 
+enum DetailMemory : ubyte {
+    absent,
+    held,
+}
+
 struct ChunkMeshes {
     mixin DrawList;
 
     GpuBuffer faces;
     GpuBuffer staging;
+    GpuBuffer details;
+    GpuBuffer detailStaging;
+    Array!VkBufferCopy detailUploads;
+    uint stagedDetails;
+    uint detailStagingCapacity;
+    DetailMemory detailMemory;
     GpuBuffer cubeFrames;
     GpuBuffer nodes;
     GpuBuffer drawables;
@@ -66,6 +79,7 @@ struct ChunkMeshes {
         allocator.grow(INITIAL_FACE_CAPACITY);
         staging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) INITIAL_STAGING_FACES * Quad.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
         stagingCapacity = INITIAL_STAGING_FACES;
+        details = GpuBuffer.makeDeviceLocal(physicalDevice, device, FaceDetail.sizeof, faceUsage());
         growDrawBuffers(INITIAL_DRAWABLE_CAPACITY);
         replaceNodes(INITIAL_NODE_CAPACITY);
     }
@@ -115,9 +129,43 @@ struct ChunkMeshes {
         }
         retired.clear();
         uploads.clear();
+        detailUploads.clear();
         growthCopies.clear();
         stagedFaces = 0;
+        stagedDetails = 0;
         replaced = Flags!Replaced.init;
+    }
+
+    void prepareDetails() {
+        final switch (detailMemory) {
+            case DetailMemory.absent:
+                retired.append(details);
+                details = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) INITIAL_DETAIL_CAPACITY * FaceDetail.sizeof, faceUsage());
+                detailStaging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) INITIAL_STAGING_FACES * FaceDetail.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+                detailStagingCapacity = INITIAL_STAGING_FACES;
+                detailAllocator.grow(INITIAL_DETAIL_CAPACITY);
+                detailMemory = DetailMemory.held;
+                replaced.set(Replaced.faces);
+                break;
+            case DetailMemory.held:
+                break;
+        }
+    }
+
+    void growDetails(uint needed) {
+        uint capacity = cast(uint) grownCapacity(detailAllocator.capacity, detailAllocator.capacity + needed);
+        GpuBuffer larger = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * FaceDetail.sizeof, faceUsage());
+        growthCopies.append(BufferCopy(details.buffer, larger.buffer, cast(VkDeviceSize) detailAllocator.capacity * FaceDetail.sizeof));
+        retired.append(details);
+        details = larger;
+        detailAllocator.grow(capacity);
+        replaced.set(Replaced.faces);
+    }
+
+    void uploadDetails(const(FaceDetail)[] made, uint deviceOffset) {
+        memcpy(cast(FaceDetail*) detailStaging.mapped + stagedDetails, made.ptr, made.length * FaceDetail.sizeof);
+        detailUploads.append(VkBufferCopy(cast(VkDeviceSize) stagedDetails * FaceDetail.sizeof, cast(VkDeviceSize) deviceOffset * FaceDetail.sizeof, made.length * FaceDetail.sizeof));
+        stagedDetails += cast(uint) made.length;
     }
 
     void applyBatch(ref const NearbyScratch nearby) {
@@ -129,6 +177,15 @@ struct ChunkMeshes {
             retired.append(staging);
             stagingCapacity = cast(uint) grownCapacity(stagingCapacity, batchFaces);
             staging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) stagingCapacity * Quad.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        }
+        size_t batchDetails = 0;
+        foreach (worker; batch.workers.slice()) {
+            batchDetails += worker.details.length;
+        }
+        if (batchDetails > detailStagingCapacity) {
+            retired.append(detailStaging);
+            detailStagingCapacity = cast(uint) grownCapacity(detailStagingCapacity, batchDetails);
+            detailStaging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) detailStagingCapacity * FaceDetail.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
         }
         applyRecords(nearby);
     }
@@ -166,6 +223,9 @@ struct ChunkMeshes {
         if (uploads.length > 0) {
             vkCmdCopyBuffer(commandBuffer, staging.buffer, faces.buffer, cast(uint) uploads.length, uploads.ptr);
         }
+        if (detailUploads.length > 0) {
+            vkCmdCopyBuffer(commandBuffer, detailStaging.buffer, details.buffer, cast(uint) detailUploads.length, detailUploads.ptr);
+        }
         if (uploads.length > 0 || growthCopies.length > 0) {
             transferBarrier(commandBuffer, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
@@ -177,6 +237,9 @@ struct ChunkMeshes {
         }
         faces.destroy(device);
         staging.destroy(device);
+        details.destroy(device);
+        detailStaging.destroy(device);
+        detailUploads.release();
         cubeFrames.destroy(device);
         nodes.destroy(device);
         drawables.destroy(device);

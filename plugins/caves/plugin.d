@@ -1,9 +1,13 @@
 module plugins.caves.plugin;
 
-import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Registry, Risen, Site, SitePart, Span, entryOf, tagNamed;
+import plugins.api.api : Api, Choices, HorosphereForm, KindId, KindTag, Parameter, Registry, Risen, Site, SitePart, Span, dataOf, entryOf, tagNamed;
 import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
-import plugins.caves.caves : Entry, LOOK, NAME, Root, WellShape, enter, entryNear, flightStops, materials, resolveCaves, route, tile, tuning, underlie;
+import plugins.caves.caves : Entrance, Entry, LOOK, NAME, Root, WellShape, enter, entryNear, flightStops, materials, mouthNear, resolveCaves, route, tile, tuning, underlie;
 import plugins.turtle.turtle : Found, Turtle, boxOf, ownerAround;
+
+immutable string[4] MOUTH_KINDS = ["stair", "pit", "gully", "adit"];
+immutable Parameter[1] MOUTH_PARAMETERS = [Parameter("kind", MOUTH_KINDS[])];
+static assert(MOUTH_KINDS.length == Entrance.max);
 
 enum uint CAVE_TAG = tagNamed("caves:caves");
 enum uint WELL_RIG_TAG = tagNamed("caves:well-rig");
@@ -29,8 +33,31 @@ void world(const(Api)* api, Site site, const(void)* data) {
         root.spawn = entry.surface.frame.probeHash(SitePart.vertex);
         api.tileEdges(api, &tile, &root, Root.sizeof);
         api.flatten(api, entry.surface.frame.site);
-        route(entry);
-        enter(entry);
+        route(entry, root);
+        enter(entry, root);
+    }
+}
+
+void mouthRig(const(Api)* api, Site site, const(void)* data) {
+    Entrance kind = cast(Entrance)(dataOf!Choices(data).picked[0] + Entrance.stair);
+    KindId ground = api.horosphere(api, 0, HorosphereForm.terrain, CAVE_TAG, null, null, 0);
+    api.rooted(api, ground);
+    api.look(api, ground, LOOK);
+    api.worldLook(api, LOOK);
+    api.fog(api, tuning.fog);
+    Root root;
+    root.spawnKind = kind;
+    Entry entry = mouthNear(Turtle(api, site), root, kind);
+    if (entry.found == Found.none) {
+        api.fail(api, "no entrance of this kind near the root leads into a cave");
+    } else {
+        root.spawn = entry.surface.frame.probeHash(SitePart.vertex);
+        api.tileEdges(api, &tile, &root, Root.sizeof);
+        if (kind != Entrance.adit) {
+            api.flatten(api, entry.surface.frame.site);
+        }
+        route(entry, root);
+        enter(entry, root);
     }
 }
 
@@ -113,6 +140,7 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "caves", "Caves", &world);
     registry.addDebug(registry, "underground", "Caves below", &underground);
+    registry.addParametric(registry, "mouth", "Cave mouths", &mouthRig, MOUTH_PARAMETERS[]);
     registry.addDebug(registry, "inlay", "Inlaid stair", &inlay);
     registry.addDebug(registry, "wellstair", "Well stair", &wellStair);
     registry.addDebug(registry, "everyport", "Every well", &everyPort);

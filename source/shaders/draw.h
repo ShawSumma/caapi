@@ -11,6 +11,7 @@ struct Drawable {
     uint corner;
     uint face_offset;
     uint face_count;
+    uint detail_start;
 };
 
 struct DrawTransform {

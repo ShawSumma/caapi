@@ -54,8 +54,8 @@ void spiralClimb(ref Script shot) {
     climb.follow(shot, Maybe!size_t.of(SPIRAL_WAYPOINTS));
 }
 
-void lanternPass(ref Script shot) {
-    shot.structure("stair lantern plain city one-way");
+void straightPass(ref Script shot) {
+    shot.structure("stair straight plain wild one-way");
     shot.setTimestep(FILM_STEP);
     shot.enterRoute();
     shot.mode(MovementMode.noclip);
@@ -113,7 +113,7 @@ immutable NamedScript[] TRAILER = [
     NamedScript("trailer/takeoff", &takeOff),
     NamedScript("trailer/citylap", &cityLap),
     NamedScript("trailer/spiral", &spiralClimb),
-    NamedScript("trailer/lantern", &lanternPass),
+    NamedScript("trailer/straight", &straightPass),
     NamedScript("trailer/backrooms", &backrooms),
     NamedScript("trailer/library", &library),
     NamedScript("trailer/lattice", &lattice),

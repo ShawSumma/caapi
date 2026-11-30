@@ -1,7 +1,7 @@
 module plugins.vaults.plugin;
 
 import core.stdc.math : cos, fabs, floor, pow, sqrt;
-import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, entryOf, tagNamed;
+import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, entryOf, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.carve.carve : Choice, Slab, Vec, Way, along, emit;
@@ -63,6 +63,7 @@ enum size_t MOST_PALETTES = 16;
 enum double CLEAR = 8;
 enum int RIM_GAP = 3;
 enum double RISING_SHARE = 1;
+enum Heights RISING_HEIGHTS = Heights(0.6, double.infinity, 1.4);
 enum int CRYPT_DEPTH = 7;
 enum int CRYPT_BELOW = CRYPT_DEPTH + 2;
 enum int CRYPT_WALL = 4;
@@ -634,7 +635,7 @@ enum uint RIG_EDGES = 2;
 
 void risenVaults(const(Api)* api, Site site, const(void)* data) {
     KindId kind = api.horosphere(api, 0, HorosphereForm.solid, VAULT_TAG, &hall, null, 0);
-    api.foot(api, VAULT_TAG, &footTile, &ROUTED, Connection.sizeof);
+    api.foot(api, VAULT_TAG, &footTile, &ROUTED, Connection.sizeof, 0);
     api.look(api, kind, LOOK);
     api.tileReach(api, KindTag.of(VAULT_TAG), TOP + 1, CRYPT_BELOW);
     api.openHorosphere(api, site, kind, RIG_EDGES);
@@ -647,6 +648,6 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "vaults", "Vaults", &world);
     registry.addDebug(registry, "risenvaults", "Risen vaults", &risenVaults);
-    RisingKind rising = RisingKind(RISING_SHARE, HorosphereForm.solid, VAULT_TAG, &hall, null, 0, LOOK, 0, &portShare, &portAt, TOP + 1, CRYPT_BELOW, &footTile, null, 0);
+    RisingKind rising = RisingKind(RISING_SHARE, HorosphereForm.solid, VAULT_TAG, &hall, null, 0, LOOK, 0, &portShare, &portAt, TOP + 1, CRYPT_BELOW, &footTile, null, 0, RISING_HEIGHTS);
     registry.addKind(registry, "vaults", &rising);
 }

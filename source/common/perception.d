@@ -1,12 +1,12 @@
 module common.perception;
 
-import core.stdc.math : expf;
+import core.stdc.math : cosf, expf, fabsf, log2f, powf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : clamped, higherOf, lowerOf;
+import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Length, Ratio, Time;
-import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, Spectrum, directionOf;
+import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, SpectralFilter, Spectrum, directionOf;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.material : MOST_FAMILIES, MaterialSet, families, familyNamed, joined, plainSolid, within, without;
@@ -26,7 +26,27 @@ enum float PLAIN_STAR_ODDS = 0.05f;
 enum float PLAIN_STAR_CELLS = 5;
 enum float REVEAL_ON_LEVEL = 0.6f;
 enum float REVEAL_OFF_LEVEL = 0.4f;
-enum uint FRACTAL_BANDS = 6;
+enum float PLAIN_SHAPE_FREQUENCY = 0.25f;
+enum float PLAIN_SHAPE_OCTAVES = 1;
+enum float PLAIN_SHAPE_REACH = 0.5f;
+enum float PLAIN_DETAIL_DISTANCE = 2.5f;
+enum float PLAIN_PATCH_FREQUENCY = 0.25f;
+enum float PLAIN_PATCH_OCTAVES = 1;
+enum float PLAIN_SPECTRUM_BAND = 2;
+enum float PLAIN_SPECTRUM_BANDS_WIDE = 1;
+enum float PLAIN_GRAIN_FREQUENCY = 1;
+enum float PLAIN_GRAIN_OCTAVES = 2;
+enum float PLAIN_SUN_AWAY = 0.5f;
+enum float PLAIN_SOUGHT_SPREAD = 4;
+enum float PLAIN_SOUGHT_RATE = 0.3f;
+enum float PLAIN_MARK_RIM = 0.2f;
+
+enum uint SHAPE_OCTAVES = 3;
+enum uint GRAIN_OCTAVES = 4;
+
+immutable float[SHAPE_OCTAVES] SHAPE_FREQUENCIES = [0.5f, 0.25f, 0.125f];
+immutable float[GRAIN_OCTAVES] GRAIN_FREQUENCIES = [8, 4, 1, 0.25f];
+immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["red", "green", "blue", "fourth", "fifth"];
 
 enum Channel : ubyte {
     walkSpeed,
@@ -58,46 +78,87 @@ enum Channel : ubyte {
     textureSharpen,
     textureSharpenScale,
     flatten,
-    fractalFinest,
-    fractalFiner,
-    fractalFine,
-    fractalBroad,
-    fractalBroader,
-    fractalBroadest,
+    shapeFrequency,
+    shapeWidth,
+    shapeGain,
+    shapeReach,
+    shapeDistance,
+    patchFrequency,
+    patchWidth,
+    patchGain,
+    patchDistance,
+    spectrumBand,
+    spectrumWidth,
+    spectrumGain,
+    spectrumShift,
+    grainFrequency,
+    grainWidth,
+    grainGain,
+    grainShift,
+    sunShading,
+    cornerShading,
     oreSight,
     oreSightGrey,
     starCount,
     starSize,
+    soughtHueSpread,
+    soughtHueRate,
+    markRim,
 }
 
 static assert(Channel.thirdEyeFifth - Channel.firstEyeRed + 1 == SEEN_CHANNELS * COLOR_CHANNELS);
-static assert(Channel.fractalBroadest - Channel.fractalFinest + 1 == FRACTAL_BANDS);
 
 enum uint CHANNEL_COUNT = Channel.max + 1;
 
 enum DialGroup : ubyte {
+    worldShapes,
+    surfaceColor,
+    colorSpectrum,
+    grain,
     body,
     view,
     warp,
     firstEye,
     secondEye,
     thirdEye,
-    texture,
-    fractal,
+    sharpening,
+    shading,
     oreSight,
+    soughtMarks,
 }
 
 immutable string[DialGroup.max + 1] DIAL_GROUP_TITLES = [
+    DialGroup.worldShapes: "world shapes: frequencies of the surface of the world, in cycles per block",
+    DialGroup.surfaceColor: "surface color: frequencies of block color across surfaces, in cycles per block",
+    DialGroup.colorSpectrum: "color spectrum: the five bands a color is made of, before the eye",
+    DialGroup.grain: "texture grain: frequencies of the noise on block faces, in cycles per block",
     DialGroup.body: "body",
     DialGroup.view: "view",
     DialGroup.warp: "warp",
     DialGroup.firstEye: "first direction of the eye",
     DialGroup.secondEye: "second direction of the eye",
     DialGroup.thirdEye: "third direction of the eye",
-    DialGroup.texture: "textures and shapes",
-    DialGroup.fractal: "fractal: gain of each size of detail",
+    DialGroup.sharpening: "texture sharpening",
+    DialGroup.shading: "shading of faces",
     DialGroup.oreSight: "ore sight",
+    DialGroup.soughtMarks: "marks on sought blocks",
 ];
+
+enum Reading : ubyte {
+    level,
+    cyclesPerBlock,
+    octaves,
+    gain,
+    octaveShift,
+    blocks,
+    units,
+    spectrumPlace,
+    bandsWide,
+    bandsMoved,
+    strength,
+    huesPerUnit,
+    huesPerSecond,
+}
 
 struct Dial {
     DialGroup group;
@@ -105,6 +166,7 @@ struct Dial {
     float least;
     float most;
     float step;
+    Reading reading;
 }
 
 immutable Dial[CHANNEL_COUNT] DIALS = [
@@ -134,20 +196,160 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "fourth", -2, 2, 0.1f),
     Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "fifth", -2, 2, 0.1f),
     Channel.afterimage: Dial(DialGroup.view, "trails", 0, 1, 0.1f),
-    Channel.textureSharpen: Dial(DialGroup.texture, "texture sharpening", -1, 3, 0.25f),
-    Channel.textureSharpenScale: Dial(DialGroup.texture, "sharpening size", -1.5f, 4, 0.5f),
-    Channel.flatten: Dial(DialGroup.texture, "flattening", 0, 0.85f, 0.1f),
-    Channel.fractalFinest: Dial(DialGroup.fractal, "finest", -1, 4, 0.5f),
-    Channel.fractalFiner: Dial(DialGroup.fractal, "finer", -1, 4, 0.5f),
-    Channel.fractalFine: Dial(DialGroup.fractal, "fine", -1, 4, 0.5f),
-    Channel.fractalBroad: Dial(DialGroup.fractal, "broad", -1, 4, 0.5f),
-    Channel.fractalBroader: Dial(DialGroup.fractal, "broader", -1, 4, 0.5f),
-    Channel.fractalBroadest: Dial(DialGroup.fractal, "broadest", -1, 4, 0.5f),
+    Channel.textureSharpen: Dial(DialGroup.sharpening, "strength", -1, 3, 0.25f),
+    Channel.textureSharpenScale: Dial(DialGroup.sharpening, "size", -1.5f, 4, 0.5f),
+    Channel.flatten: Dial(DialGroup.view, "flattening", 0, 0.85f, 0.1f),
+    Channel.shapeFrequency: Dial(DialGroup.worldShapes, "centre", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock),
+    Channel.shapeWidth: Dial(DialGroup.worldShapes, "width", -0.75f, 3, 0.25f, Reading.octaves),
+    Channel.shapeGain: Dial(DialGroup.worldShapes, "gain", -1, 4, 0.5f, Reading.gain),
+    Channel.shapeReach: Dial(DialGroup.worldShapes, "most a corner moves", -0.5f, 3.5f, 0.25f, Reading.blocks),
+    Channel.shapeDistance: Dial(DialGroup.worldShapes, "fades out by", -1.5f, 1.5f, 0.5f, Reading.units),
+    Channel.patchFrequency: Dial(DialGroup.surfaceColor, "centre", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock),
+    Channel.patchWidth: Dial(DialGroup.surfaceColor, "width", -0.75f, 3, 0.25f, Reading.octaves),
+    Channel.patchGain: Dial(DialGroup.surfaceColor, "gain", -1, 4, 0.5f, Reading.gain),
+    Channel.patchDistance: Dial(DialGroup.surfaceColor, "fades out by", -1.5f, 1.5f, 0.5f, Reading.units),
+    Channel.spectrumBand: Dial(DialGroup.colorSpectrum, "centre", -1, 3, 0.5f, Reading.spectrumPlace),
+    Channel.spectrumWidth: Dial(DialGroup.colorSpectrum, "width", -0.75f, 4, 0.25f, Reading.bandsWide),
+    Channel.spectrumGain: Dial(DialGroup.colorSpectrum, "gain", -1, 3, 0.25f, Reading.gain),
+    Channel.spectrumShift: Dial(DialGroup.colorSpectrum, "shift", -4, 4, 0.5f, Reading.bandsMoved),
+    Channel.grainFrequency: Dial(DialGroup.grain, "centre", -2, 3, 0.5f, Reading.cyclesPerBlock),
+    Channel.grainWidth: Dial(DialGroup.grain, "width", -1.75f, 5, 0.25f, Reading.octaves),
+    Channel.grainGain: Dial(DialGroup.grain, "gain", -1, 4, 0.5f, Reading.gain),
+    Channel.grainShift: Dial(DialGroup.grain, "shift", -3, 3, 0.5f, Reading.octaveShift),
+    Channel.sunShading: Dial(DialGroup.shading, "sun and shadow", -1, 3, 0.25f, Reading.strength),
+    Channel.cornerShading: Dial(DialGroup.shading, "dark corners", -1, 3, 0.25f, Reading.strength),
     Channel.oreSight: Dial(DialGroup.oreSight, "strength", 0, 1, 0.1f),
     Channel.oreSightGrey: Dial(DialGroup.oreSight, "grey left", -1, 3, 0.25f),
     Channel.starCount: Dial(DialGroup.oreSight, "stars", -0.05f, 0.45f, 0.05f),
     Channel.starSize: Dial(DialGroup.oreSight, "star size", -2, 2, 0.2f),
+    Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "hue change", -1, 3, 0.25f, Reading.huesPerUnit),
+    Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "hue turning", -1, 3, 0.25f, Reading.huesPerSecond),
+    Channel.markRim: Dial(DialGroup.soughtMarks, "width of outlines", -0.75f, 3, 0.25f, Reading.strength),
 ];
+
+float plainOf(Channel channel) {
+    if (channel == Channel.shapeFrequency) {
+        return PLAIN_SHAPE_FREQUENCY;
+    } else if (channel == Channel.shapeWidth) {
+        return PLAIN_SHAPE_OCTAVES;
+    } else if (channel == Channel.shapeReach) {
+        return PLAIN_SHAPE_REACH;
+    } else if (channel == Channel.patchFrequency) {
+        return PLAIN_PATCH_FREQUENCY;
+    } else if (channel == Channel.patchWidth) {
+        return PLAIN_PATCH_OCTAVES;
+    } else if (channel == Channel.shapeDistance || channel == Channel.patchDistance) {
+        return PLAIN_DETAIL_DISTANCE;
+    } else if (channel == Channel.spectrumBand) {
+        return PLAIN_SPECTRUM_BAND;
+    } else if (channel == Channel.spectrumWidth) {
+        return PLAIN_SPECTRUM_BANDS_WIDE;
+    } else if (channel == Channel.grainFrequency) {
+        return PLAIN_GRAIN_FREQUENCY;
+    } else if (channel == Channel.grainWidth) {
+        return PLAIN_GRAIN_OCTAVES;
+    } else if (channel == Channel.soughtHueSpread) {
+        return PLAIN_SOUGHT_SPREAD;
+    } else if (channel == Channel.soughtHueRate) {
+        return PLAIN_SOUGHT_RATE;
+    } else {
+        return 0;
+    }
+}
+
+const(char)[] dialText(Channel channel, float level, char[] buffer) {
+    float plain = plainOf(channel);
+    final switch (DIALS[channel].reading) {
+        case Reading.level:
+            return printed(buffer, "%+.2f", cast(double) level);
+        case Reading.cyclesPerBlock:
+            double frequency = plain * powf(2, level);
+            return printed(buffer, "%.3f /block, waves %.1f blocks", frequency, 1 / frequency);
+        case Reading.octaves:
+            return printed(buffer, "%.2f octaves", cast(double)(plain + level));
+        case Reading.gain:
+            return printed(buffer, "x%.2f", cast(double)(1 + level));
+        case Reading.octaveShift:
+            return printed(buffer, "frequency x%.2f", cast(double) powf(2, level));
+        case Reading.blocks:
+            return printed(buffer, "%.2f blocks", cast(double)(plain + level));
+        case Reading.units:
+            return printed(buffer, "%.2f units away", cast(double)(plain + level));
+        case Reading.spectrumPlace:
+            return printed(buffer, "band %.2f of %u", cast(double)(plain + level), COLOR_CHANNELS);
+        case Reading.bandsWide:
+            return printed(buffer, "%.2f bands", cast(double)(plain + level));
+        case Reading.bandsMoved:
+            return printed(buffer, "%+.2f bands", cast(double) level);
+        case Reading.strength:
+            return printed(buffer, "x%.2f", cast(double)(1 + level));
+        case Reading.huesPerUnit:
+            return printed(buffer, "%.2f hue circles per unit", cast(double)(plain * (1 + level)));
+        case Reading.huesPerSecond:
+            return printed(buffer, "%.2f hue circles per second", cast(double)(plain * (1 + level)));
+    }
+}
+
+float bandWeight(float apart, float width) {
+    if (fabsf(apart) < width) {
+        return 0.5f + 0.5f * cosf(PI * apart / width);
+    } else {
+        return 0;
+    }
+}
+
+struct OctaveFilter {
+    float centre = 1;
+    float width = 1;
+    float gain = 1;
+    float shift = 0;
+
+    float weightAt(float frequency) const {
+        return bandWeight(log2f(frequency / centre), width);
+    }
+
+    float gainAt(float frequency) const {
+        return 1 + (gain - 1) * weightAt(frequency);
+    }
+
+    float movedTo(float frequency) const {
+        return frequency * powf(2, shift * weightAt(frequency));
+    }
+}
+
+float tunedOf(ref const Perception perception, Channel channel) {
+    return plainOf(channel) + perception.dialOf(channel);
+}
+
+float tunedFrequencyOf(ref const Perception perception, Channel channel) {
+    return plainOf(channel) * powf(2, perception.dialOf(channel));
+}
+
+OctaveFilter shapeFilterOf(ref const Perception perception) {
+    return OctaveFilter(perception.tunedFrequencyOf(Channel.shapeFrequency), perception.tunedOf(Channel.shapeWidth), 1 + perception.dialOf(Channel.shapeGain));
+}
+
+OctaveFilter patchFilterOf(ref const Perception perception) {
+    return OctaveFilter(perception.tunedFrequencyOf(Channel.patchFrequency), perception.tunedOf(Channel.patchWidth), 1 + perception.dialOf(Channel.patchGain));
+}
+
+OctaveFilter grainFilterOf(ref const Perception perception) {
+    return OctaveFilter(perception.tunedFrequencyOf(Channel.grainFrequency), perception.tunedOf(Channel.grainWidth), 1 + perception.dialOf(Channel.grainGain), perception.dialOf(Channel.grainShift));
+}
+
+SpectralFilter spectrumFilterOf(ref const Perception perception) {
+    float centre = perception.tunedOf(Channel.spectrumBand);
+    float width = perception.tunedOf(Channel.spectrumWidth);
+    float gain = 1 + perception.dialOf(Channel.spectrumGain);
+    float shift = perception.dialOf(Channel.spectrumShift);
+    SpectralFilter made;
+    foreach (band; 0 .. COLOR_CHANNELS) {
+        float weight = bandWeight(band + 1 - centre, width);
+        made.gains[band] = 1 + (gain - 1) * weight;
+        made.shifts[band] = shift * weight;
+    }
+    return made;
+}
 
 enum SenseKind : ubyte {
     channel,
@@ -203,6 +405,51 @@ struct Sharpening {
     float scale = PLAIN_SHARPEN_SCALE;
 }
 
+struct SurfaceBands {
+    float[SHAPE_OCTAVES] added = 0;
+
+    static SurfaceBands of(OctaveFilter filter) {
+        SurfaceBands made;
+        foreach (octave, ref added; made.added) {
+            added = filter.gainAt(SHAPE_FREQUENCIES[octave]) - 1;
+        }
+        return made;
+    }
+
+    bool isPlain() const {
+        uint octave = 0;
+        while (octave < SHAPE_OCTAVES && added[octave] == 0) {
+            octave += 1;
+        }
+        return octave == SHAPE_OCTAVES;
+    }
+}
+
+struct GrainBands {
+    float[GRAIN_OCTAVES] gains = 1;
+    float[GRAIN_OCTAVES] scales = 1;
+
+    static GrainBands of(OctaveFilter filter) {
+        GrainBands made;
+        foreach (octave, frequency; GRAIN_FREQUENCIES) {
+            made.gains[octave] = filter.gainAt(frequency);
+            made.scales[octave] = filter.movedTo(frequency) / frequency;
+        }
+        return made;
+    }
+}
+
+struct Shading {
+    float sunAway = PLAIN_SUN_AWAY;
+    float cornerPower = 1;
+}
+
+struct SoughtHues {
+    float perUnit = PLAIN_SOUGHT_SPREAD;
+    float perSecond = PLAIN_SOUGHT_RATE;
+    float rim = PLAIN_MARK_RIM;
+}
+
 struct ViewEffects {
     Ratio fieldTangentScale = Ratio(1);
     Ratio fogShare = Ratio(1);
@@ -216,7 +463,30 @@ struct ViewEffects {
     OreSightLook oreSight;
     Sharpening sharpening;
     float flatten = 0;
-    float[FRACTAL_BANDS] fractal = 0;
+    SurfaceBands shapes;
+    float shapeReach = PLAIN_SHAPE_REACH;
+    float shapeDistance = PLAIN_DETAIL_DISTANCE;
+    SurfaceBands patches;
+    float patchDistance = PLAIN_DETAIL_DISTANCE;
+    SpectralFilter spectrum;
+    GrainBands grain;
+    Shading shading;
+    SoughtHues sought;
+
+    bool wantsSurfaceDetail() const {
+        return !shapes.isPlain() || !patches.isPlain();
+    }
+
+    float detailRange() const {
+        float range = 0;
+        if (!shapes.isPlain()) {
+            range = shapeDistance;
+        }
+        if (!patches.isPlain()) {
+            range = higherOf(range, patchDistance);
+        }
+        return range;
+    }
 }
 
 struct Reveal {
@@ -412,8 +682,14 @@ ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revea
     made.oreSight = perception.oreSightOf();
     made.sharpening = Sharpening(perception.dialOf(Channel.textureSharpen), PLAIN_SHARPEN_SCALE + perception.dialOf(Channel.textureSharpenScale));
     made.flatten = perception.dialOf(Channel.flatten);
-    foreach (band, ref gain; made.fractal) {
-        gain = perception.dialOf(cast(Channel)(Channel.fractalFinest + band));
-    }
+    made.shapes = SurfaceBands.of(perception.shapeFilterOf());
+    made.shapeReach = perception.tunedOf(Channel.shapeReach);
+    made.shapeDistance = perception.tunedOf(Channel.shapeDistance);
+    made.patches = SurfaceBands.of(perception.patchFilterOf());
+    made.patchDistance = perception.tunedOf(Channel.patchDistance);
+    made.spectrum = perception.spectrumFilterOf();
+    made.grain = GrainBands.of(perception.grainFilterOf());
+    made.shading = Shading(powf(PLAIN_SUN_AWAY, 1 + perception.dialOf(Channel.sunShading)), 1 + perception.dialOf(Channel.cornerShading));
+    made.sought = SoughtHues(PLAIN_SOUGHT_SPREAD * (1 + perception.dialOf(Channel.soughtHueSpread)), PLAIN_SOUGHT_RATE * (1 + perception.dialOf(Channel.soughtHueRate)), PLAIN_MARK_RIM * (1 + perception.dialOf(Channel.markRim)));
     return made;
 }

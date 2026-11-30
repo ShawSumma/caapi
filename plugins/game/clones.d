@@ -5,7 +5,7 @@ import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
-import base.units : Angle, Ratio, Time;
+import base.units : Angle, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD, Camera;
 import client.world : Placement;
@@ -25,12 +25,16 @@ import plugins.api.flags : Flags;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.bindings : Rules;
+import plugins.game.figure : ArmWork, Gait;
 import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf;
 import plugins.game.roles : spoolItem;
 import plugins.game.tags : Placer;
 
 enum uint COPIES_THAT_PLACE_NOTHING = 2;
 enum uint COPIES_THAT_STAY = 3;
+enum uint COLLATING_DRAFTS = 3;
+enum string COLLATED = "collated from three drafts: nothing is lost";
+enum string NOT_COLLATED = "the desk wants a written spool in your hand and three blank ones";
 immutable Key[4] WALKING_KEYS = [Key.forward, Key.back, Key.left, Key.right];
 
 struct CloneFrame {
@@ -107,6 +111,7 @@ struct Clone {
     Label name;
     uint id;
     CloneLife life;
+    Gait gait;
 
     void restart() {
         state = tape.start;
@@ -114,6 +119,7 @@ struct Clone {
         frame = 0;
         mining = Maybe!Mining.init;
         lastHeld = Flags!Key.init;
+        gait = Gait.init;
     }
 }
 
@@ -212,6 +218,25 @@ bool copySpool(ref Game game) {
     }
 }
 
+bool collateSpool(ref Game game) {
+    Stack held = game.inventory.slots[game.inventory.selected];
+    if (held.tape.exists && !(game.inventory.countOfKind(Stack(spoolItem, 1)) < COLLATING_DRAFTS)) {
+        foreach (draft; 0 .. COLLATING_DRAFTS) {
+            game.inventory.spendKind(Stack(spoolItem, 1));
+        }
+        Tape made = game.tapes.ptr[held.tape.value].copy();
+        game.tapes.append(made);
+        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        Note told = {kind: NoteKind.told, label: COLLATED};
+        game.post(told);
+        return true;
+    } else {
+        Note told = {kind: NoteKind.told, label: NOT_COLLATED};
+        game.post(told);
+        return false;
+    }
+}
+
 Stack writtenSpool(uint tape) {
     Stack made = Stack(spoolItem, 1);
     made.tape = MaybeIndex!uint.of(tape);
@@ -262,6 +287,7 @@ void stepClone(ref Game game, ref Clone clone) {
     if (!stepped.isStalled) {
         clone.state = trial;
     }
+    clone.gait.walk(Speed(clone.state.velocity.rejectAlong(clone.state.up).magnitude), clone.tape.body.walkSpeed, at.dt);
     clone.camera.follow(clone.state.position, Motion!float.shift(clone.state.up.scaled(clone.camera.eyeOffset.value)), clone.state.up);
     clone.lastHeld = at.held;
     clone.frame += 1;
@@ -276,6 +302,17 @@ void stepClone(ref Game game, ref Clone clone) {
     }
     if (hit.exists && at.use == Use.used) {
         useAs(game, hit.value);
+    }
+    clone.gait.work(armWorkOf(clone, at), at.dt);
+}
+
+ArmWork armWorkOf(ref const Clone clone, CloneFrame at) {
+    if (at.placed.kind != ItemKind.nothing || at.use == Use.used) {
+        return ArmWork.reaching;
+    } else if (clone.mining.exists) {
+        return ArmWork.mining;
+    } else {
+        return ArmWork.resting;
     }
 }
 

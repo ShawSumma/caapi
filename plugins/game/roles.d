@@ -12,11 +12,13 @@ enum string LENS_ROLE = "game:lens-role";
 enum string SPOOL_ROLE = "game:spool-role";
 enum string SPOOL_EDITOR_ROLE = "game:spool-editor-role";
 enum string MOTION_STRIP_ROLE = "game:motion-strip-role";
+enum string COLLATING_DESK_ROLE = "game:collating-desk-role";
 
 __gshared Material beaconBlock;
 __gshared Item lensItem;
 __gshared Item spoolItem;
 __gshared Material spoolEditorBlock;
+__gshared Material collatingDeskBlock;
 __gshared Upgrade glideUpgrade;
 __gshared Item motionStripItem;
 __gshared Upgrade tagReaderUpgrade;
@@ -33,6 +35,7 @@ void defineRoles(const(Content)* content) {
     content.node(content, ROLE_KIND, SPOOL_ROLE);
     content.node(content, ROLE_KIND, SPOOL_EDITOR_ROLE);
     content.node(content, ROLE_KIND, MOTION_STRIP_ROLE);
+    content.node(content, ROLE_KIND, COLLATING_DESK_ROLE);
 }
 
 void buildRoles(ref ContentGraph graph) {
@@ -40,6 +43,7 @@ void buildRoles(ref ContentGraph graph) {
     lensItem = fillerOf(graph, LENS_ROLE);
     spoolItem = fillerOf(graph, SPOOL_ROLE);
     spoolEditorBlock = placedBlock(fillerOf(graph, SPOOL_EDITOR_ROLE));
+    collatingDeskBlock = placedBlock(fillerOf(graph, COLLATING_DESK_ROLE));
     motionStripItem = fillerOf(graph, MOTION_STRIP_ROLE);
     glideUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GLIDE_UPGRADE).value));
     tagReaderUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(TAG_READER_UPGRADE).value));

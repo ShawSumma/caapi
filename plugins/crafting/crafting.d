@@ -8,7 +8,7 @@ import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import common.material : ByteColor, familyNamed;
-import plugins.api.api : Material;
+import plugins.api.api : Material, tagNamed;
 import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, WARE_KIND, WareInfo, itemOfNode, wareTable;
@@ -63,6 +63,7 @@ enum Trigger : ubyte {
     worked,
     read,
     revealed,
+    landed,
 }
 
 struct Ingredient {
@@ -105,6 +106,8 @@ struct InsightRule {
     uint family;
     Station station;
     Trigger trigger;
+    uint ground;
+    Maybe!Upgrade earns;
 }
 
 struct Pending {
@@ -261,6 +264,13 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
             } else if (revealing.exists) {
                 rule.family = familyNamed(graph.nameOf(revealing.value)).value;
                 rule.trigger = Trigger.revealed;
+            } else if (graph.textAt(at, "noticed-landing").length > 0) {
+                rule.ground = tagNamed(graph.textAt(at, "noticed-landing"));
+                rule.trigger = Trigger.landed;
+            }
+            MaybeIndex!uint earned = targetOf(graph, cast(uint) node, "earns");
+            if (earned.exists) {
+                rule.earns = Maybe!Upgrade.of(Upgrade(cast(ubyte) graph.ordinalOf(earned.value)));
             }
             pending.append(items);
             tables.insights.append(rule);
