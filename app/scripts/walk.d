@@ -65,6 +65,9 @@ enum int SUBWAY_MIDDLE = 12;
 enum int SUBWAY_MEZZANINE_X = -3;
 enum int SUBWAY_MEZZANINE_Y = -6;
 enum int SUBWAY_MEZZANINE_Z = 9;
+enum string SUBWAY_RAIL = "base:steel";
+enum int SUBWAY_JUNCTION_X = -1;
+enum int SUBWAY_JUNCTION_Z = 1;
 enum int SUBWAY_TRANSFER_X = 3;
 enum int SUBWAY_TRANSFER_Y = -8;
 enum uint MAZE_GROUND = tagNamed("lattice:maze");
@@ -476,6 +479,10 @@ bool isAbandonedStation(ref Script world, Sided end) {
 
 bool isDeepParkedCar(ref Script world, Sided end) {
     return end.holds(world, SUBWAY_WINDOW_X, LOWEST_BORE + SUBWAY_WINDOW_RISE, SUBWAY_MIDDLE, SUBWAY_WINDOW);
+}
+
+bool isRailJunction(ref Script world, Sided end) {
+    return end.holds(world, SUBWAY_JUNCTION_X, LOWEST_BORE + 1, SUBWAY_JUNCTION_Z, SUBWAY_RAIL) && !end.holds(world, SUBWAY_JUNCTION_X, LOWEST_BORE + 1, SUBWAY_JUNCTION_Z + 1, SUBWAY_RAIL);
 }
 
 bool isTransfer(ref Script world, Sided end) {

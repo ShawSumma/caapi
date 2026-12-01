@@ -248,7 +248,7 @@ struct Renderer {
 
     void renderFrame(ref LocalWorld world) {
         layout = world.graph.layout;
-        unseen = unseenMaterials(world);
+        world.lenses.refresh(world.graph.edits);
         fogLinear = perceivedFog(world);
         double updateStart = nowMilliseconds();
         frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
@@ -259,6 +259,7 @@ struct Renderer {
         updateChunks(world);
         CommonUniforms uniforms = commonUniforms(world, fogLinear, cast(float) swapchain.extent.width / cast(float) swapchain.extent.height, meshes.detailFill.stage);
         voxels.updateCommonUbo(uniforms);
+        unseen = unseenMaterials(world, uniforms);
         frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
         world.planAhead();
         Maybe!HighlightTarget target = findHighlightTarget(world);

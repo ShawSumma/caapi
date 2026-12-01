@@ -47,6 +47,11 @@ struct Materials {
     Material mastStone;
     Material monuStep;
     Material ochreSpire;
+    Material ringIce;
+    Material kickFrame;
+    Material sulfurCrust;
+    Material ventFire;
+    Material ventBloom;
     List!(Material, MOST_CROPS) crops;
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;

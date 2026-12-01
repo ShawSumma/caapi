@@ -10,13 +10,17 @@ import common.worldgen.horospheres : NearGround, isGravityKnown, nearestGround;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.structure : edgeLength;
 import common.worldgen.zones : zoneAt;
-import geometry.lorentz : Point;
+import geometry.lorentz : Motion, Point;
 import plugins.api.api : Material;
 import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.crafting : Station, stations;
+import plugins.game.around : BlockSpot;
+import plugins.game.bindings : Rules;
 import plugins.game.game : Game, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
-import plugins.game.screens : titled;
+import plugins.game.records : canWriteDown, catchLie, hasLogbookNear, isLyingGauge;
+import plugins.game.roles : airCellUpgrade;
+import plugins.game.screens : actOn, buttonRow, titled;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
 enum string GROUND_DRESS_KIND = "ground-dress";
@@ -26,6 +30,10 @@ struct Air {
     float oxygen = 0.21f;
     float helium = 0;
     float burn = 1;
+    float radiation = 0;
+    float fabricated = 0;
+    float vapor = 0;
+    float catalysis = 0;
 }
 
 enum Air PLAIN_AIR = Air.init;
@@ -63,7 +71,11 @@ CellReading cellReadingOf(Air air) {
 }
 
 BoardReading boardReadingOf(Air air) {
-    return BoardReading(air.oxygen, air.helium, 1 - air.oxygen - air.helium);
+    return BoardReading(air.oxygen, air.helium - air.fabricated, 1 - air.oxygen - air.helium + air.fabricated);
+}
+
+bool isLyingAir(Air air) {
+    return air.fabricated > 0;
 }
 
 bool isAirBoard(Material material) {
@@ -72,11 +84,11 @@ bool isAirBoard(Material material) {
 
 AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
     ContentRef at = ContentRef(node, Holder.node);
-    Air air = Air(cast(float) graph.number(at, "pressure"), cast(float) graph.number(at, "oxygen"), cast(float) graph.number(at, "helium"), cast(float) graph.number(at, "burn"));
-    if (air.oxygen + air.helium > 1) {
+    Air air = Air(cast(float) graph.number(at, "pressure"), cast(float) graph.number(at, "oxygen"), cast(float) graph.number(at, "helium"), cast(float) graph.number(at, "burn"), cast(float) graph.number(at, "radiation"), cast(float) graph.number(at, "fabricated"), cast(float) graph.number(at, "vapor"), cast(float) graph.number(at, "catalysis"));
+    if (air.oxygen + air.helium > 1 || air.fabricated > air.helium) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the air '%.*s' is more than all oxygen and helium", cast(int) name.length, name.ptr));
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the air '%.*s' is more than all oxygen and helium, or books as nitrogen more helium than it has", cast(int) name.length, name.ptr));
     }
     return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress);
 }
@@ -160,5 +172,36 @@ void buildAirBoard(ref Hud hud, ref const Game game, Box area) {
     hud.row(panel, printed(buffer[], "helium %.0f%%", 100.0 * reading.helium), WHITE);
     hud.row(panel, printed(buffer[], "nitrogen %.0f%%", 100.0 * reading.nitrogen), WHITE);
     hud.row(panel, "nitrogen is rising 0.3 a year", DIM);
+    BlockSpot board = BlockSpot(game.machine, game.machineCell);
+    if (hasAirCell(game)) {
+        CellReading cell = cellReadingOf(airAround(game));
+        hud.row(panel, printed(buffer[], "your air cell: oxygen %.0f%%, the rest one gas, %.0f%%", 100.0 * cell.oxygen, 100.0 * cell.residual), DIM);
+        if (canWriteDown(game) && game.materialAt(board.chunk, board.cell).exists && hasLogbookNear(game, board)) {
+            buttonRow(hud, panel, "write both in the logbook", Maybe!UiAction.of(actOn(&writeBoardAgainstCell, 0)));
+        }
+    }
     hud.closeScroll(panel, content, Column.first);
+}
+
+bool hasAirCell(ref const Game game) {
+    return game.rules == Rules.creative || game.owned.has(airCellUpgrade.id);
+}
+
+void writeBoardAgainstCell(ref Game game, uint index) {
+    BlockSpot board = BlockSpot(game.machine, game.machineCell);
+    if (hasAirCell(game) && canWriteDown(game) && game.materialAt(board.chunk, board.cell).exists && hasLogbookNear(game, board) && isLyingAir(airAround(game))) {
+        catchLie(game, board);
+    }
+}
+
+Position blockAt(ref const Game game, BlockSpot spot) {
+    return Position(spot.chunk.node, Motion!float.shiftTo(game.blockCenter(spot.chunk, spot.cell)));
+}
+
+bool isLyingInstrument(ref const Game game, BlockSpot spot, Material material) {
+    if (isAirBoard(material)) {
+        return isLyingAir(airAt(game, blockAt(game, spot)));
+    } else {
+        return isLyingGauge(game, spot);
+    }
 }

@@ -25,9 +25,11 @@ __gshared Item motionStripItem;
 __gshared Item chiselItem;
 __gshared Upgrade tagReaderUpgrade;
 __gshared Upgrade airCellUpgrade;
+__gshared Upgrade wallKickUpgrade;
 
 enum string TAG_READER_UPGRADE = "game:tag-reader";
 enum string AIR_CELL_UPGRADE = "game:air-cell";
+enum string WALL_KICK_UPGRADE = "game:wall-kick";
 
 enum string GLIDE_UPGRADE = "game:glide";
 
@@ -52,4 +54,5 @@ void buildRoles(ref ContentGraph graph) {
     glideUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GLIDE_UPGRADE).value));
     tagReaderUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(TAG_READER_UPGRADE).value));
     airCellUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(AIR_CELL_UPGRADE).value));
+    wallKickUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(WALL_KICK_UPGRADE).value));
 }

@@ -21,6 +21,7 @@ enum MarkerLook : uint {
     block,
     edges,
     sought,
+    lensed,
 }
 
 enum uint CUBE_VERTICES = 36;
@@ -33,10 +34,11 @@ struct Marker {
     Vec3!float high;
     uint color;
     uint[2] occlusion;
+    uint material;
 
     static Marker cube(Mat4!float frame, float half, uint color, MarkerLook look) {
         return Marker(frame, Vec3!float(-half, -half, -half), look, Vec3!float(half, half, half), color, OPEN_CORNERS);
     }
 }
 
-static assert(Marker.sizeof == 104);
+static assert(Marker.sizeof == 108);

@@ -264,7 +264,7 @@ struct CocoaWindow {
             passScroll(event, events);
         } else if (type == NS_EVENT_MOUSE_MOVED || type == NS_EVENT_LEFT_MOUSE_DRAGGED || type == NS_EVENT_RIGHT_MOUSE_DRAGGED || type == NS_EVENT_OTHER_MOUSE_DRAGGED) {
             events.onMotion(send!double(event, "deltaX"), send!double(event, "deltaY"));
-            CGPoint at = pixelsOf(event);
+            CGPoint at = pointOf(event);
             events.onPointer(at.x, at.y);
         }
     }
@@ -278,17 +278,19 @@ struct CocoaWindow {
         }
     }
 
-    CGPoint pixelsOf(id event) {
+    CGSize contentSize() {
+        return send!CGRect(view, "bounds").size;
+    }
+
+    CGPoint pointOf(id event) {
         CGPoint inView = send!CGPoint(view, "convertPoint:fromView:", send!CGPoint(event, "locationInWindow"), cast(id) null);
-        CGRect bounds = send!CGRect(view, "bounds");
-        double density = send!double(window, "backingScaleFactor");
-        return CGPoint(inView.x * density, (bounds.size.height - inView.y) * density);
+        return CGPoint(inView.x, contentSize().height - inView.y);
     }
 
     void passButton(id event, uint button, KeyAction action, WindowEvents events) {
         bool inContent = isInContent(event);
         if (inContent || action == KeyAction.released) {
-            CGPoint at = pixelsOf(event);
+            CGPoint at = pointOf(event);
             events.onButton(ButtonEvent(at.x, at.y, button, action));
         }
     }

@@ -74,6 +74,37 @@ Maybe!BlockSpot spotAt(ref const Game game, Position at) {
     return finder.found;
 }
 
+struct BlockGatherer {
+    MaterialSet wanted;
+    Array!NearBlock found;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        if (graph.chunks.at(slot).state == ChunkState.populated) {
+            ubyte dimension = graph.layout.dimension;
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        uint cell = cast(uint) cellIndex(dimension, x, y, z);
+                        Material material = graph.chunks.at(slot).voxels.at(cell);
+                        if (wanted.has(material)) {
+                            found.append(NearBlock(BlockSpot(ChunkId(graph.idAt(slot.slot), slot.corner), cell), material, 0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+BlockSearch blocksWithin(ref const Game game, Position at, Length reach, MaterialSet wanted) {
+    BlockGatherer gatherer = BlockGatherer(wanted);
+    visitCells(game.world.graph, at, reach, gatherer);
+    return BlockSearch(gatherer.found);
+}
+
 BlockSearch searchAround(ref const Game game, BlockSpot from, uint steps, MaterialSet wanted) {
     BlockSearch search;
     HashMap!(BlockSpot, Present) seen;

@@ -3,6 +3,12 @@
 
 #include "target.h"
 
+const int LENS_CELLS = 16;
+const int CELL_FACES = 6;
+const int MAP_VECTORS = 7;
+const int SET_VECTORS = 2;
+const int SPECTRUM_BANDS = 5;
+
 BOUND(0, 0) uniform Common {
     mat4 seeing;
     mat4 projection;
@@ -44,6 +50,13 @@ BOUND(0, 0) uniform Common {
     float shape_distance;
     float mark_rim;
     uvec4 lettered_materials[2];
+    uvec4 lens_only[SET_VECTORS];
+    vec4 body_seeing[SPECTRUM_BANDS];
+    vec4 lens_planes[LENS_CELLS * CELL_FACES];
+    vec4 lens_maps[LENS_CELLS * MAP_VECTORS];
+    uvec4 lens_reveals[LENS_CELLS * SET_VECTORS];
+    uvec4 lens_elements[LENS_CELLS / 4];
+    uint lens_count;
 };
 
 vec3 seen_color(vec3 linear) {

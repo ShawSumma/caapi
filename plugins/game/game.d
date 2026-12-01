@@ -16,7 +16,7 @@ import client.streaming : Pacing;
 import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
 import client.world : LocalWorld, Placement;
-import common.character.controller : CharacterInput, CharacterState, Footing, Jump, MovementMode, Mover, Slide, Stepped, movedBy, perpendicularTo, regionReach;
+import common.character.controller : CharacterInput, CharacterState, Footing, Jump, Kick, MovementMode, Mover, Slide, Stepped, movedBy, perpendicularTo, regionReach;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
@@ -64,7 +64,7 @@ import plugins.game.records : LogRow, Trim, dropRows, gaugeScreen, isGauge, isLo
 import plugins.game.switching : CardState, cardScreen, followCards, isCard;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
 import plugins.game.chipping : CHIP_SECONDS, chipStep;
-import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
+import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, glideUpgrade, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade, wallKickUpgrade;
 import plugins.game.turning : isSprung, isTurnable, turnedInto, turningTogether;
 import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.finding : SightVisit;
@@ -909,6 +909,7 @@ struct Game {
     uint machineScreen;
     Array!LogRow logRows;
     Array!Trim trims;
+    Array!BlockSpot caught;
     Maybe!BlockSpot gaugeNear;
     Array!CardState cardStates;
     Array!KeptStack stacks;
@@ -1188,6 +1189,7 @@ struct Game {
         conditioning = Conditioning.init;
         logRows.clear();
         trims.clear();
+        caught.clear();
         cardStates.clear();
         stacks.clear();
         sprung.clear();
@@ -1237,6 +1239,7 @@ struct Game {
         visits.release();
         logRows.release();
         trims.release();
+        caught.release();
         cardStates.release();
         stacks.release();
         sprung.release();
@@ -2851,7 +2854,15 @@ struct Game {
         } else if (mode == MovementMode.fly) {
             return CharacterInput(levelMove(moveX, moveZ).plus(characterState.up.scaled(moveY)), mode);
         } else {
-            return CharacterInput(levelMove(moveX, moveZ), mode, jump, moveY);
+            return CharacterInput(levelMove(moveX, moveZ), mode, jump, moveY, kickOf());
+        }
+    }
+
+    Kick kickOf() const {
+        if (owned.has(wallKickUpgrade.id)) {
+            return Kick.able;
+        } else {
+            return Kick.unable;
         }
     }
 

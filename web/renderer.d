@@ -40,7 +40,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[10] SHADER_HEADERS = [
+immutable ShaderHeader[11] SHADER_HEADERS = [
+    ShaderHeader("lens.h", import("lens.h")),
     ShaderHeader("scene.h", import("scene.h")),
     ShaderHeader("srgb.h", import("srgb.h")),
     ShaderHeader("detail.h", import("detail.h")),
@@ -303,11 +304,12 @@ struct WebRenderer {
             uploadedAtlas = Maybe!uint.of(atlas.revision);
         }
         fogLinear = perceivedFog(world);
+        world.lenses.refresh(world.graph.edits);
         updateChunks(world);
         CommonUniforms uniforms = commonUniforms(world, fogLinear, aspect(), meshes.detailFill.stage);
         meshes.collectVisible(uniforms, visible);
         web_gl_begin(&uniforms, CommonUniforms.sizeof, fogLinear.red, fogLinear.green, fogLinear.blue);
-        MaterialSet unseen = unseenMaterials(world);
+        MaterialSet unseen = unseenMaterials(world, uniforms);
         ChunkLayout layout = world.graph.layout;
         web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr);
         Maybe!HighlightTarget target = world.findHighlightTarget();

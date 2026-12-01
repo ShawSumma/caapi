@@ -6,10 +6,11 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Length, Ratio, Time;
-import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, SpectralFilter, Spectrum, directionOf;
+import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, SpectralFilter, Spectrum, SpectrumMap, directionOf;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
-import common.material : MOST_FAMILIES, MaterialSet, families, familyNamed, joined, plainSolid, within, without;
+import common.material : MATERIAL_KIND, MOST_FAMILIES, MaterialSet, families, familyNamed, has, including, joined, materialCount, materialOfNode, plainSolid, within, without;
+import plugins.api.api : Material;
 import common.settings : CharacterConfig;
 import plugins.api.binding : kebabOf;
 import plugins.api.content : ContentRef, Holder;
@@ -520,9 +521,55 @@ kind perception-preset {
         level: number
     }
 }
+
+extend material {
+    lens: optional -> perception-preset
+}
 `;
 
+struct Lens {
+    SpectrumMap map;
+    MaterialSet reveals;
+}
+
 __gshared Array!NamedPreset presets;
+__gshared Array!Lens lenses;
+__gshared MaterialSet lensMaterials;
+
+Lens lensOf(ref const Perception perception) {
+    Lens made;
+    Eye eye = perception.eyeOf();
+    SpectralFilter filter = perception.spectrumFilterOf();
+    made.map = SpectrumMap.of(eye, filter);
+    foreach (index, ref family; families.slice()) {
+        if (perception.reveal[index].value > REVEAL_ON_LEVEL) {
+            made.reveals = made.reveals.joined(family.members);
+        }
+    }
+    return made;
+}
+
+void buildLenses(ref ContentGraph graph) {
+    lenses.clear();
+    lenses.resize(materialCount());
+    lensMaterials = MaterialSet.init;
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, MATERIAL_KIND)) {
+            foreach (edge; graph.edgesFrom(node)) {
+                if (graph.isEdgeKind(edge, "lens")) {
+                    MaybeIndex!uint preset = presetNamed(graph.nameOf(graph.edges.ptr[edge].to));
+                    Material material = materialOfNode(graph, node);
+                    lenses.ptr[material.id] = lensOf(presets.ptr[preset.value].perception);
+                    lensMaterials = lensMaterials.including(material);
+                }
+            }
+        }
+    }
+}
+
+bool isLens(Material material) {
+    return lensMaterials.has(material);
+}
 
 void declarePerception(ref ContentGraph graph) {
     declare(graph, PERCEPTION_DECLARATIONS, PERCEPTION_SOURCE);
@@ -574,6 +621,7 @@ void buildPerception(ref ContentGraph graph) {
             presets.append(NamedPreset(graph.nameOf(node), made));
         }
     }
+    buildLenses(graph);
 }
 
 MaybeIndex!uint presetNamed(const(char)[] name) {

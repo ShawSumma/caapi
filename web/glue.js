@@ -12,7 +12,7 @@ const keyNameOf = (code) => {
         return KEY_NAMES[code];
     }
 };
-const PROGRAM_UNIFORMS = [["face_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "afterimage"]];
+const PROGRAM_UNIFORMS = [["face_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "afterimage"]];
 const PROGRAM_VOXELS = 0;
 const PROGRAM_HIGHLIGHT = 1;
 const PROGRAM_MARKER = 2;
@@ -28,7 +28,6 @@ const FACE_TEXTURE_WIDTH = 4096;
 const WORDS_PER_FACE = 2;
 const DETAIL_TEXELS_PER_FACE = 6;
 const WORDS_PER_TEXEL = 4;
-const COMMON_BUFFER_BYTES = 768;
 const COMMON_BINDING = 0;
 const UNIT_FACES = 0;
 const UNIT_TEXTURES = 1;
@@ -48,6 +47,7 @@ const MARKER_LOOK_WORD = 19;
 const MARKER_HIGH_WORD = 20;
 const MARKER_COLOR_WORD = 23;
 const MARKER_OCCLUSION_WORD = 24;
+const MARKER_MATERIAL_WORD = 26;
 const CUBE_EDGE_VERTICES = 24;
 const CROSSHAIR_VERTICES = 18;
 const FULLSCREEN_VERTICES = 3;
@@ -135,9 +135,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     let atlasTexture = null;
 
     const commonBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.UNIFORM_BUFFER, commonBuffer);
-    gl.bufferData(gl.UNIFORM_BUFFER, COMMON_BUFFER_BYTES, gl.DYNAMIC_DRAW);
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_BINDING, commonBuffer);
+    let commonBytes = 0;
 
     let faceTexture = null;
     let faceRows = 0;
@@ -322,6 +320,11 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     const web_gl_begin = (uniforms, count, red, green, blue) => {
         refreshViews();
         gl.bindBuffer(gl.UNIFORM_BUFFER, commonBuffer);
+        if (count !== commonBytes) {
+            gl.bufferData(gl.UNIFORM_BUFFER, count, gl.DYNAMIC_DRAW);
+            gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_BINDING, commonBuffer);
+            commonBytes = count;
+        }
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, bytes, uniforms, count);
         gl.bindFramebuffer(gl.FRAMEBUFFER, geometryFramebuffer);
         gl.viewport(0, 0, targetWidth, targetHeight);
@@ -398,6 +401,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.uniform3f(marker.uniforms.high_corner, floats[high], floats[high + 1], floats[high + 2]);
         gl.uniform1ui(marker.uniforms.marker_color, words[at + MARKER_COLOR_WORD]);
         gl.uniform2ui(marker.uniforms.marker_occlusion, words[at + MARKER_OCCLUSION_WORD], words[at + MARKER_OCCLUSION_WORD + 1]);
+        gl.uniform1ui(marker.uniforms.marker_material, words[at + MARKER_MATERIAL_WORD]);
         gl.drawArrays(gl.TRIANGLES, 0, count);
     };
 

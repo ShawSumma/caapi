@@ -322,6 +322,32 @@ insight game:the-parts {
     notice: "A front panel gives one number, the average of its parts. One part can be over its limit while the number on the front reads green."
 }
 
+hidden-family game:inner-works {
+}
+
+material game:failing-part {
+    red: 222
+    green: 40
+    blue: 32
+    glows: 1
+    unbreakable: 1
+    hidden-in -> game:inner-works
+}
+
+upgrade game:wall-kick {
+    title: "the wall kick"
+}
+
+upgrade game:gauge-sense {
+    title: "gauge-sense"
+}
+
+insight game:caught-lies {
+    title: "gauge-sense"
+    notice: "Three instruments caught out, each written down beside what showed it lying: a board's nitrogen beside an air cell, a summary gauge's green beside its failing part, a meter beside its reference. Your eye has learned the look of it now: an instrument that lies sits a little off from across the room."
+    earns -> game:gauge-sense
+}
+
 upgrade game:glide {
     title: "the glide"
 }

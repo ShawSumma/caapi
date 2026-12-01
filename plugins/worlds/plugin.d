@@ -14,7 +14,7 @@ import plugins.ship.materials : resolveMaterials;
 import plugins.ship.lattice : TrunkEnds;
 import plugins.ship.ship : seedShip, trunkEnds;
 import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, unitOf, upright;
-import plugins.worlds.finds : finds, resolveFinds, ruins;
+import plugins.worlds.finds : finds, resolveFinds, ruins, temples;
 import plugins.worlds.grove : StairFoot, grove, resolveGrove, stairEntrance, stairFoot, stairRoute;
 import plugins.worlds.sights : GroundSights, declare, declareGrounds, declareMouth, declareShips, declareSought;
 
@@ -733,6 +733,7 @@ void findsUnder(Turtle post, double height, double edge) {
         Turtle edgeCorner = post.rollLeft().pitchDown();
         finds(ground, edgeCorner, depth);
         ruins(ground, edgeCorner, depth);
+        temples(ground, edgeCorner, depth);
     }
 }
 

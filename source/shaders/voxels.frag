@@ -4,6 +4,7 @@
 #include "common.h"
 #include "depth.h"
 #include "srgb.h"
+#include "lens.h"
 
 const float CLEAR_ALPHA = 0.5;
 const float GRAIN_ALPHA_SPAN = 127.0;
@@ -14,6 +15,7 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
 const float CELL_SEED = 7.0;
+const uint FIRST_SOLID_MATERIAL = 1u;
 
 STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) in float brightness;
@@ -22,6 +24,7 @@ STAGE_LINK(3) flat in vec4 sight_seed;
 STAGE_LINK(4) in vec2 face_uv;
 STAGE_LINK(5) in vec2 grain_uv;
 STAGE_LINK(6) in vec3 recolor;
+STAGE_LINK(7) in vec4 world_point;
 layout(location = 0) out vec4 color;
 layout(location = 1) out float glow;
 
@@ -68,7 +71,15 @@ void main() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 lit = seen_color(surface) * mix(brightness, 1.0, glowing);
+    vec3 seen = seen_color(surface);
+    if (lens_count > 0u) {
+        uint material = uint(texcoords.z) + FIRST_SOLID_MATERIAL;
+        if (is_lens_only(material) && !is_lens_revealed(material, world_point)) {
+            discard;
+        }
+        seen = seen_through_lenses(surface, world_point);
+    }
+    vec3 lit = seen * mix(brightness, 1.0, glowing);
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);
     }

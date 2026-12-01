@@ -3,13 +3,13 @@ module app.check;
 import base.flags : Bits;
 import base.stdio : FILE, fprintf;
 import common.material : MaterialSet, has, including, materialCount;
-import common.perception : Sense;
+import common.perception : Sense, isLens;
 import common.worldgen.palette : palette;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : HAND, IdSet, Product, Station, Trigger, insights, recipes, stations;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareCount, wareItem;
 import plugins.game.mining : miningTiers, toolTiers, unbreakable;
-import plugins.game.records : isGauge, isLogbook, partsInsight;
+import plugins.game.records : gaugeSenseInsight, isGauge, isLogbook, partsInsight;
 import plugins.game.roles : beaconBlock, chiselItem, motionStripItem, spoolEditorBlock;
 import plugins.game.storage : isContainer;
 import plugins.pharmacology.breeding : isLiving;
@@ -111,7 +111,7 @@ struct Reach {
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed || (index == partsInsight.id && hasGauge()))) {
+            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed || ((index == partsInsight.id || index == gaugeSenseInsight.id) && hasGauge()))) {
                 known.set(cast(uint) index);
                 opened += 1;
             }
@@ -201,7 +201,7 @@ bool isMachine(Item item) {
     while (station < stations().length && itemOf(stations()[station].block) != item) {
         station += 1;
     }
-    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || (item.kind == ItemKind.block && isContainer(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
 }
 
 bool isUnbreakable(Item item) {

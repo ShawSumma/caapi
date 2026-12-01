@@ -1,6 +1,6 @@
 module app.worldcheck;
 
-import core.stdc.math : coshf, floorf, roundf;
+import core.stdc.math : coshf, floor, floorf, roundf;
 import core.stdc.stdio : FILE, fprintf, fputc;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
@@ -17,7 +17,7 @@ import client.arrivals : populateChunk, resolveMaterials;
 import client.detail : DetailSampler;
 import client.meshing : Mesher, Quad;
 import client.streaming : Pacing, Streamer;
-import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, tileCounts;
+import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, probeBottom, tileCounts;
 import client.world : FULL_RADIUS;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, NodeId, ParentEntry, ROOT_NODE;
@@ -32,10 +32,10 @@ import common.view : SlotKey;
 import common.worldgen.blueprint : Blueprint, EdgeUses;
 import common.worldgen.climate : Climate, openAt;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, CornerKey, Gravity, ROOT, Rise, chunkPointOf, ensureGravityAt, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
+import common.worldgen.horospheres : ChunkPoint, CornerKey, Horosphere, HorosphereStage, Gravity, ROOT, Rise, chunkPointOf, ensureGravityAt, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
 import common.worldgen.palette : GroundDress, laidBy, palette;
 import common.worldgen.store : dropTile;
-import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, altitude, columnPoint, edgeLength, ensureGroundRing,forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, altitude, columnPoint, edgeCells, edgeLength, ensureGroundRing,forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter;
 import geometry.lorentz : Motion, Point;
 import plugins.api.api : HorosphereForm, MOST_MATERIALS, Material, Turn;
@@ -596,6 +596,76 @@ void growWaiting(ref Graph graph, uint rounds) {
     waiting.release();
 }
 
+enum size_t MOST_BOTTOM_SITES = 160;
+enum float FOOT_SAMPLE_RADIUS = 2.5f;
+
+MaterialSet materialsIn(const Voxels voxels, ubyte dimension) {
+    MaterialSet found;
+    if (voxels.isUniform()) {
+        found = found.including(voxels.fill);
+    } else {
+        foreach (material; voxels.cells(dimension)) {
+            found = found.including(material);
+        }
+    }
+    return found;
+}
+
+MaterialSet onBottomRock(ref Graph graph) {
+    MaterialSet found;
+    int cells = edgeCells(graph.layout.dimension);
+    SiteFrame[MOST_BOTTOM_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    while (next < count) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        double bottom = graph.view.probeBottom(siteOf(site), ROOT);
+        if (bottom < double.infinity) {
+            int whole = cast(int) floor(bottom);
+            SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
+            Point!float point = sitePlacement(lower, graph.layout) * columnPoint(graph.layout, ColumnSpot(0, 0, cast(float)((bottom - whole) * cells)));
+            Position at = graph.ensureNormalized(Position(graph.idAt(lower.node), Motion!float.shiftTo(point)));
+            uint slot = graph.slotOf(at.node).value;
+            foreach (corner; 0 .. CORNER_COUNT) {
+                GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+                found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+                generated.voxels.release();
+            }
+        }
+        if (count + 3 <= MOST_BOTTOM_SITES) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    return found;
+}
+
+MaterialSet atDressedFeet(ref Graph graph) {
+    MaterialSet found;
+    size_t made = graph.horospheres.horospheres.length;
+    foreach (index; 0 .. made) {
+        const(Horosphere)* ground = &graph.horospheres.horospheres.ptr[index];
+        if (ground.stage != HorosphereStage.free && graph.horospheres.kinds.ptr[ground.kind].dress.exists) {
+            NearbyScratch scratch;
+            NearbyNode[] around = scratch.collectAll(graph, Position(graph.idAt(ground.footNode), Motion!float.identity()), FOOT_SAMPLE_RADIUS);
+            foreach (node; around) {
+                foreach (corner; 0 .. CORNER_COUNT) {
+                    GeneratedVoxels generated = ChunkParams.make(graph.view, node.slot, cast(Corner) corner).generateVoxels();
+                    found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+                    generated.voxels.release();
+                }
+            }
+            scratch.release();
+        }
+    }
+    return found;
+}
+
 MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
     MaterialSet placed;
     Graph graph = Graph.make(dimension, Worldgen.fromStructure(StructureWorld.fromName(name)));
@@ -615,6 +685,8 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
         foreach (material; graph.structures.blueprint.materials.slice()) {
             placed = placed.including(material);
         }
+        placed = placed.joined(onBottomRock(graph));
+        placed = placed.joined(atDressedFeet(graph));
         foreach (ref kind; graph.horospheres.kinds.slice()) {
             if (kind.dress.exists) {
                 const(GroundDress)* dress = &palette.dresses.ptr[kind.dress.value];

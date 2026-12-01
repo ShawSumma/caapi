@@ -15,7 +15,7 @@ import plugins.pharmacology.drives : buildDrives, buildHarmDrives, buildReceptor
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
-import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, catalogScreen, clearBody, collectorScreen, doseNext, guest;
+import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, buildFumes, catalogScreen, clearBody, collectorScreen, doseNext, guest;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : buildRoutes, buildSyntheses;
 
@@ -31,6 +31,7 @@ void resolve(const(Content)* content) {
     buildSyntheses(*graph);
     buildRoutes(*graph);
     buildMachines(*graph);
+    buildFumes(*graph);
 }
 
 immutable Dependency[1] NEEDS = [dependencyOn(game.NAME)];

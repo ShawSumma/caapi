@@ -2,24 +2,26 @@ module client.graphics.uniforms;
 
 import core.stdc.math : expf, sinhf, tanf;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : RADIANS_PER_DEGREE;
+import base.numbers : RADIANS_PER_DEGREE, lowerOf;
 import base.units : Angle, Time;
 import base.vector3 : Vec3, scaled;
 import client.camera : CAMERA_FORWARD;
+import client.lenses : PlacedLens;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage;
 import client.graphics.voxels.textures : OCTAVES;
 import client.world : LocalWorld, fogReach;
-import common.color : ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
+import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.look : Color;
-import common.material : MaterialSet, hidden, lettered, without;
+import common.material : MaterialSet, hidden, joined, lettered, within, without;
 import common.node : ChunkLayout;
-import common.perception : GRAIN_OCTAVES, GrainBands, SHAPE_OCTAVES, ViewEffects;
+import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
-import geometry.lorentz : Motion, Normal, Point, Vec4;
+import geometry.lorentz : Mat4, Motion, Normal, Point, Vec4;
+import plugins.api.api : Material;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
 enum float NEAR_PLANE = 1.0e-4f;
@@ -70,9 +72,182 @@ struct CommonUniforms {
     float shapeDistance;
     float markRim;
     align(4 * float.sizeof) MaterialSet letteredMaterials;
+    align(4 * float.sizeof) LensUniforms lenses;
 }
 
 static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 0);
+static assert(CommonUniforms.lenses.offsetof % (4 * float.sizeof) == 0);
+
+enum uint LENS_CELLS = 16;
+enum uint CELL_FACES = 6;
+enum uint VECTOR_FLOATS = 4;
+enum uint MAP_FLOATS = COLOR_CHANNELS * COLOR_CHANNELS;
+enum uint MAP_VECTORS = (MAP_FLOATS + VECTOR_FLOATS - 1) / VECTOR_FLOATS;
+enum uint CUBE_CORNERS = 8;
+enum uint FACE_CORNERS = 4;
+enum float SHARED_CORNER = 1e-4f;
+
+struct LensUniforms {
+    MaterialSet lensOnly;
+    float[VECTOR_FLOATS][COLOR_CHANNELS] bodySeeing;
+    float[VECTOR_FLOATS][LENS_CELLS * CELL_FACES] planes;
+    float[VECTOR_FLOATS][LENS_CELLS * MAP_VECTORS] maps;
+    MaterialSet[LENS_CELLS] reveals;
+    uint[LENS_CELLS] elements;
+    uint count;
+}
+
+struct SeenLens {
+    Vec4!float[CUBE_CORNERS] corners;
+    Vec4!float center;
+    float coshAway;
+    Material material;
+}
+
+Maybe!SeenLens seenLens(ref const LocalWorld world, PlacedLens placed, Point!float eye) {
+    MaybeIndex!uint slot = world.graph.slotOf(placed.chunk.node);
+    if (!slot.exists) {
+        return Maybe!SeenLens.init;
+    }
+    MaybeIndex!uint index = world.nearby[world.published].indexOf(slot.value);
+    if (!index.exists) {
+        return Maybe!SeenLens.init;
+    }
+    ChunkLayout layout = world.graph.layout;
+    uint dimension = layout.dimension;
+    uint[3] cell = [placed.cell % dimension, placed.cell / dimension % dimension, placed.cell / (dimension * dimension)];
+    Mat4!float toWorld = world.cachedNodes[index.value].transform.m * cubeToNode(placed.chunk.corner);
+    SeenLens made;
+    made.material = placed.material;
+    foreach (corner; 0 .. CUBE_CORNERS) {
+        float[3] grid;
+        foreach (axis; 0 .. 3) {
+            grid[axis] = layout.gridToCube(cell[axis] + ((corner >> axis) & 1));
+        }
+        made.corners[corner] = toWorld * Vec4!float([grid[0], grid[1], grid[2], 1]);
+    }
+    made.center = toWorld * Vec4!float([layout.cellCenterAlong(cell[0]), layout.cellCenterAlong(cell[1]), layout.cellCenterAlong(cell[2]), 1]);
+    made.coshAway = made.center.toPoint().coshDistance(eye);
+    return Maybe!SeenLens.of(made);
+}
+
+Vec4!float spannedBy(Vec4!float a, Vec4!float b, Vec4!float c) {
+    float[4] made;
+    foreach (skipped; 0 .. 4) {
+        uint[3] kept;
+        uint count = 0;
+        foreach (axis; 0 .. 4) {
+            if (axis != skipped) {
+                kept[count] = axis;
+                count += 1;
+            }
+        }
+        float minor = a.c[kept[0]] * (b.c[kept[1]] * c.c[kept[2]] - b.c[kept[2]] * c.c[kept[1]]) - a.c[kept[1]] * (b.c[kept[0]] * c.c[kept[2]] - b.c[kept[2]] * c.c[kept[0]]) + a.c[kept[2]] * (b.c[kept[0]] * c.c[kept[1]] - b.c[kept[1]] * c.c[kept[0]]);
+        if (skipped % 2 == 0) {
+            made[skipped] = minor;
+        } else {
+            made[skipped] = -minor;
+        }
+    }
+    return Vec4!float(made);
+}
+
+float euclidean(Vec4!float a, Vec4!float b) {
+    return a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2] + a.c[3] * b.c[3];
+}
+
+Vec4!float facePlane(ref const SeenLens lens, uint axis, uint side) {
+    Vec4!float[4] on;
+    uint count = 0;
+    foreach (corner; 0 .. CUBE_CORNERS) {
+        if (((corner >> axis) & 1) == side) {
+            on[count] = lens.corners[corner];
+            count += 1;
+        }
+    }
+    Vec4!float plane = spannedBy(on[0], on[1], on[3]);
+    if (euclidean(plane, lens.center) < 0) {
+        return -plane;
+    } else {
+        return plane;
+    }
+}
+
+bool isSameCorner(Vec4!float a, Vec4!float b) {
+    Vec4!float apart = a * (1 / a.c[3]) - b * (1 / b.c[3]);
+    return euclidean(apart, apart) < SHARED_CORNER * SHARED_CORNER;
+}
+
+bool isTouching(ref const SeenLens a, ref const SeenLens b) {
+    uint met = 0;
+    foreach (corner; a.corners) {
+        foreach (other; b.corners) {
+            if (isSameCorner(corner, other)) {
+                met += 1;
+            }
+        }
+    }
+    return a.material == b.material && met == FACE_CORNERS;
+}
+
+uint rootOf(ref const uint[LENS_CELLS] elements, uint cell) {
+    uint at = cell;
+    while (elements[at] != at) {
+        at = elements[at];
+    }
+    return at;
+}
+
+LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
+    LensUniforms made;
+    SeenLens[LENS_CELLS] nearest;
+    uint count = 0;
+    foreach (placed; world.lenses.placed.slice()) {
+        Maybe!SeenLens seen = seenLens(world, placed, eye);
+        if (seen.exists && (count < LENS_CELLS || seen.value.coshAway < nearest[count - 1].coshAway)) {
+            uint at = lowerOf(count, LENS_CELLS - 1);
+            while (at > 0 && nearest[at - 1].coshAway > seen.value.coshAway) {
+                nearest[at] = nearest[at - 1];
+                at -= 1;
+            }
+            nearest[at] = seen.value;
+            count = lowerOf(count + 1, LENS_CELLS);
+        }
+    }
+    BandSeeing body = BandSeeing.of(world.view.eye, world.view.spectrum);
+    foreach (band; 0 .. COLOR_CHANNELS) {
+        made.bodySeeing[band][0 .. SEEN_CHANNELS] = body.columns[band];
+    }
+    foreach (cell; 0 .. count) {
+        made.elements[cell] = cell;
+        foreach (other; 0 .. cell) {
+            if (isTouching(nearest[cell], nearest[other])) {
+                made.elements[rootOf(made.elements, cell)] = rootOf(made.elements, other);
+            }
+        }
+    }
+    MaterialSet revealed;
+    foreach (cell; 0 .. count) {
+        made.elements[cell] = rootOf(made.elements, cell);
+        foreach (axis; 0 .. 3) {
+            foreach (side; 0 .. 2) {
+                made.planes[cell * CELL_FACES + axis * 2 + side] = facePlane(nearest[cell], axis, side).c;
+            }
+        }
+        const(Lens)* lens = &lenses.ptr[nearest[cell].material.id];
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            foreach (row; 0 .. COLOR_CHANNELS) {
+                uint at = band * COLOR_CHANNELS + row;
+                made.maps[cell * MAP_VECTORS + at / VECTOR_FLOATS][at % VECTOR_FLOATS] = lens.map.columns[band][row];
+            }
+        }
+        made.reveals[cell] = lens.reveals;
+        revealed = revealed.joined(lens.reveals);
+    }
+    made.lensOnly = hidden.without(world.view.visible).within(revealed);
+    made.count = count;
+    return made;
+}
 
 struct PostSettings {
     float afterimage = 0;
@@ -150,6 +325,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.shapeDistance,
         world.view.sought.rim,
         lettered,
+        lensUniforms(world, camera * Point!float.origin()),
     );
 }
 
@@ -216,8 +392,8 @@ LinearColor linearOf(Color color) {
     return LinearColor(srgbToLinear(color.red), srgbToLinear(color.green), srgbToLinear(color.blue), 1);
 }
 
-MaterialSet unseenMaterials(ref const LocalWorld world) {
-    return hidden.without(world.view.visible);
+MaterialSet unseenMaterials(ref const LocalWorld world, ref const CommonUniforms uniforms) {
+    return hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);
 }
 
 LinearColor perceivedFog(ref const LocalWorld world) {

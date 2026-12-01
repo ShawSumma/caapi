@@ -13,7 +13,11 @@ import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph;
-import common.material : materialCount, nameHashOf;
+import base.vector3 : Vec3, scaled;
+import common.content.graph : ContentGraph;
+import common.material : MATERIAL_KIND, materialCount, nameHashOf;
+import plugins.api.content : ContentRef, Holder;
+import plugins.game.around : BlockSpot, spotAt;
 import common.node : ChunkId, cellIndex;
 import common.perception : Perception;
 import common.raycast.graph : GraphCastHit;
@@ -30,7 +34,7 @@ import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, 
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
 import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, NameOwner, Screen, Work;
-import plugins.game.air : airAt;
+import plugins.game.air : airAround, airAt;
 import plugins.game.hud : itemName, materialName;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.breeding : crossed, expressionIn, isDrink, isLiving, isPlant, isPurge, mixtureOf, productOf;
@@ -41,11 +45,11 @@ import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock, grantsAssay, mutagenItem;
 import plugins.pharmacology.metabolism : Enzyme, Operation;
 import plugins.pharmacology.molecule : GRID_CELLS, Molecule, ROTATION_COUNT, fragmentAt, rotated;
-import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome;
+import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome, vaporMolecule;
 import plugins.pharmacology.pocket : Binding;
 import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : DoseRoute, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesized;
-import plugins.pharmacology.wild : FIRST_ENZYME_GENE, Mixture, cellGenes, enzymeFromSeed, speciesGenes;
+import plugins.pharmacology.wild : FIRST_ENZYME_GENE, Mixture, cellGenes, enzymeFromSeed, irradiated, speciesGenes;
 
 enum uint MOST_SCANNED_RECEPTORS = 45;
 enum Ratio PLANT_DOSE = Ratio(1);
@@ -61,6 +65,7 @@ enum Time EAT_TIME = Time(1.5f);
 enum float BASE_BREEDING_MUTATION = 0.05f;
 enum float ASH_BREEDING_MUTATION = 0.3f;
 enum float MUTAGEN_BREEDING_MUTATION = 0.3f;
+enum float RADIATION_BREEDING_MUTATION = 0.4f;
 enum ulong BREEDING_SALT = 0xB4EED;
 enum Ratio DOSE_SIZE = Ratio(1);
 enum uint CHOSEN_PLANTS = 2;
@@ -317,6 +322,7 @@ void letGo(ref Game game) {
 }
 
 void step(ref Game game, Time dt) {
+    breatheVapor(game, dt);
     Pharma* own = &pharma(game);
     own.sight = Sight.nothing;
     own.organism.advance(dt);
@@ -455,9 +461,13 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
     }
 }
 
+bool needsReagent(ref const Game game, ref const SynthesisRule rule) {
+    return rule.reagent.kind != ItemKind.nothing && airAround(game).catalysis < 1;
+}
+
 void refundSynthesis(ref Game game, ref const Crafting crafting) {
     const(SynthesisRule)* rule = &syntheses()[crafting.index];
-    if (rule.reagent.kind != ItemKind.nothing) {
+    if (needsReagent(game, *rule)) {
         game.store(Stack(rule.reagent, 1));
     }
     if (isExtracting(crafting.index)) {
@@ -507,7 +517,7 @@ bool canPay(ref const Game game, ref const Crafting crafting) {
     const(SynthesisRule)* rule = &syntheses()[crafting.index];
     if (!found.exists) {
         return false;
-    } else if (rule.reagent.kind != ItemKind.nothing && game.inventory.countOf(rule.reagent) == 0) {
+    } else if (needsReagent(game, *rule) && game.inventory.countOf(rule.reagent) == 0) {
         return false;
     } else if (isPressing(crafting.index)) {
         return game.compounds.ptr[found.value].raw >= rule.extract;
@@ -518,7 +528,7 @@ bool canPay(ref const Game game, ref const Crafting crafting) {
 
 void pay(ref Game game, ref const Crafting crafting) {
     const(SynthesisRule)* rule = &syntheses()[crafting.index];
-    if (rule.reagent.kind != ItemKind.nothing) {
+    if (needsReagent(game, *rule)) {
         game.inventory.spend(rule.reagent, 1);
     }
     if (isPressing(crafting.index)) {
@@ -659,7 +669,7 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
 }
 
 float growthPaceAt(ref const Game game, ChunkId chunk, uint cell) {
-    return airAt(game, Position(chunk.node, Motion!float.shiftTo(game.blockCenter(chunk, cell)))).pressure;
+    return airAt(game, blockPosition(game, chunk, cell)).pressure;
 }
 
 Heft heftAt(ref Game game, ChunkId chunk, uint cell) {
@@ -718,9 +728,10 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
 }
 
 Lineage wildGenesAt(ref const Game game, ChunkId chunk, uint cell, Material species) {
-    Lineage genes = speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, nameHashOf(species));
+    ulong place = chunk.node.spice() ^ (cast(ulong) chunk.corner << CELL_HASH_SHIFT) ^ cell;
+    Lineage genes = irradiated(speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, nameHashOf(species)), place, airAt(game, blockPosition(game, chunk, cell)).radiation);
     if (isPlant(species)) {
-        return cellGenes(genes, chunk.node.spice() ^ (cast(ulong) chunk.corner << CELL_HASH_SHIFT) ^ cell);
+        return cellGenes(genes, place);
     } else {
         return genes;
     }
@@ -758,8 +769,13 @@ Maybe!LivingReading livingReadingAt(ref Game game, ChunkId chunk, uint cell, Mat
     }
 }
 
-Ratio mutationOddsAt(ref const Game game, uint slot) {
-    float odds = BASE_BREEDING_MUTATION;
+Position blockPosition(ref const Game game, ChunkId chunk, uint cell) {
+    return Position(chunk.node, Motion!float.shiftTo(game.blockCenter(chunk, cell)));
+}
+
+Ratio mutationOddsAt(ref const Game game, Position at) {
+    uint slot = game.world.graph.slotOf(at.node).value;
+    float odds = BASE_BREEDING_MUTATION + RADIATION_BREEDING_MUTATION * airAt(game, at).radiation;
     if (game.world.graph.nodeAt(slot).hasState) {
         odds += ASH_BREEDING_MUTATION * airOf(game.world.graph.stateAt(slot).climate.climate()).fractions[ASH_GAS].value;
     }
@@ -815,7 +831,7 @@ void aim(ref Game game, ref const GraphCastHit hit, Material target) {
         own.sight = Sight.collector;
         game.aim.kind = AimKind.usable;
     } else if (target == benchBlock) {
-        own.mutation = mutationOddsAt(game, slot);
+        own.mutation = mutationOddsAt(game, blockPosition(game, hit.chunk, cell));
         own.sight = Sight.bench;
         game.aim.kind = AimKind.usable;
     }
@@ -905,7 +921,7 @@ bool crossChosen(ref Game game) {
         game.write(Told.needPlants, "mark two plants to cross");
         return false;
     } else {
-        Ratio odds = mutationOddsAt(game, bench.value);
+        Ratio odds = mutationOddsAt(game, blockPosition(game, game.machine, game.machineCell));
         bool spent = game.inventory.spend(mutagenItem, 1);
         uint mother = own.chosen[0].value;
         Stack first = game.inventory.slots[slotOfPick(mother)];
@@ -1260,6 +1276,44 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own; it took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
+    }
+}
+
+__gshared Array!float fumes;
+
+void buildFumes(ref ContentGraph graph) {
+    fumes.clear();
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, MATERIAL_KIND)) {
+            fumes.append(cast(float) graph.number(ContentRef(node, Holder.node), "fumes"));
+        }
+    }
+}
+
+float fumesUnderfoot(ref const Game game) {
+    if (!game.characterState.isOnGround()) {
+        return 0;
+    } else {
+        Position at = game.characterState.position;
+        Vec3!float down = game.characterState.up.scaled(-(game.character.halfHeight.value + game.blockLength().value / 2));
+        Maybe!BlockSpot spot = spotAt(game, Position(at.node, at.local * Motion!float.shift(down)));
+        if (!spot.exists) {
+            return 0;
+        } else {
+            Maybe!Material under = game.materialAt(spot.value.chunk, spot.value.cell);
+            if (under.exists) {
+                return fumes.ptr[under.value.id];
+            } else {
+                return 0;
+            }
+        }
+    }
+}
+
+void breatheVapor(ref Game game, Time dt) {
+    float vapor = airAround(game).vapor + fumesUnderfoot(game);
+    if (vapor > 0 && vaporMolecule.exists) {
+        organism(game).dose(Dose(vaporMolecule.value, Ratio(vapor * dt.value), Route.inhaled));
     }
 }
 

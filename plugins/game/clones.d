@@ -286,7 +286,7 @@ void stepClone(ref Game game, ref Clone clone) {
         jump = Jump.pressed;
     }
     CharacterState trial = clone.state;
-    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY), at.dt);
+    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf()), at.dt);
     if (!stepped.isStalled) {
         clone.state = trial;
     }

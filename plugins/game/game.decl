@@ -25,6 +25,10 @@ kind air-layer {
     oxygen: number 0..1
     helium: number 0..1
     burn: number 0..
+    radiation: number 0.. = 0
+    fabricated: number 0..1 = 0
+    vapor: number 0.. = 0
+    catalysis: number 0.. = 0
 }
 
 extend ground-dress {

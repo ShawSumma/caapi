@@ -34,6 +34,10 @@ STAGE_LINK(0) out vec3 shade;
 STAGE_LINK(1) flat out uint look;
 STAGE_LINK(2) out vec3 local;
 STAGE_LINK(3) out float brightness;
+STAGE_LINK(4) flat out uint material;
+STAGE_LINK(5) out vec4 world_point;
+
+const uint LOOK_LENSED = 4u;
 
 PUSH_BEGIN
     PUSHED mat4 model;
@@ -42,6 +46,7 @@ PUSH_BEGIN
     PUSHED vec3 high_corner;
     PUSHED uint marker_color;
     PUSHED uvec2 marker_occlusion;
+    PUSHED uint marker_material;
 PUSH_END
 
 #if defined(GL_ES)
@@ -74,6 +79,8 @@ void main() {
     local = corner;
     look = marker_look;
     vec4 placed = model * vec4(mix(low_corner, high_corner, 0.5 + 0.5 * corner), 1.0);
+    material = marker_material;
+    world_point = placed;
     shade = seen_color(pow(written_color(), vec3(SRGB_POWER)));
     brightness = 1.0;
     if (marker_look == LOOK_BLOCK) {
@@ -84,6 +91,8 @@ void main() {
     if (marker_look == LOOK_SOUGHT) {
         vec4 center = model * vec4(0.5 * (low_corner + high_corner), 1.0);
         shade = seen_color(rainbow(dot(center.xyz / center.w, vec3(sought_hue_spread)) + warp_seconds * sought_hue_rate));
+        clip.z = clip.w;
+    } else if (marker_look == LOOK_LENSED) {
         clip.z = clip.w;
     }
     place_clip(clip);
