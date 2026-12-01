@@ -871,7 +871,7 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
     float pad = hud.padding();
     float row = hud.rowHeight();
     UiAction resume = {kind: UiKind.close};
-    string title = "click any empty spot to play";
+    string title = "menu";
     string resumeLabel = "resume";
     final switch (game.worlds.stage) {
         case MenuStage.opening:

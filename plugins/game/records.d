@@ -1,6 +1,6 @@
 module plugins.game.records;
 
-import core.stdc.math : floorf, roundf, sinf;
+import core.stdc.math : fabsf, floorf, roundf, sinf;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
@@ -24,6 +24,20 @@ import plugins.game.screens : actOn, buttonRow, isNaming, titled, typedName;
 enum string INSTRUMENT_KIND = "instrument";
 enum string PARTS_INSIGHT = "game:the-parts";
 enum string PENCIL_UPGRADE = "game:pencil";
+enum string GAUGE_SENSE_UPGRADE = "game:gauge-sense";
+enum string GAUGE_SENSE_INSIGHT = "game:caught-lies";
+enum uint LIES_FOR_SENSE = 3;
+enum string FAILING_PART = "game:failing-part";
+
+bool isFailingInside(ref const Game game, BlockSpot spot) {
+    Maybe!Material there = game.materialAt(spot.chunk, spot.cell);
+    if (!there.exists || !isGauge(there.value) || isMeter(*instrumentOf(there.value))) {
+        return false;
+    } else {
+        Reading reading = readingOf(*instrumentOf(there.value), spot.chunk, spot.cell, game.time);
+        return hasPartOver(reading, instrumentOf(there.value).limit);
+    }
+}
 enum string RECORDS_SECTION = "game:records";
 enum uint MOST_PARTS = 6;
 enum uint MOST_LOG_ROWS = 1 << 12;
@@ -114,7 +128,10 @@ __gshared MaterialSet references;
 __gshared Array!(MaybeIndex!uint) referencedByMaterial;
 __gshared MaterialSet logbooks;
 __gshared Insight partsInsight;
+__gshared Insight gaugeSenseInsight;
 __gshared Upgrade pencilUpgrade;
+__gshared Upgrade gaugeSenseUpgrade;
+__gshared Material failingPart;
 __gshared uint gaugeScreen;
 __gshared uint logbookScreen;
 
@@ -169,7 +186,60 @@ void buildRecords(ref ContentGraph graph) {
         }
     }
     partsInsight = Insight(cast(ubyte) graph.ordinalOf(graph.nodeNamed(PARTS_INSIGHT).value));
+    gaugeSenseInsight = Insight(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GAUGE_SENSE_INSIGHT).value));
     pencilUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(PENCIL_UPGRADE).value));
+    gaugeSenseUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GAUGE_SENSE_UPGRADE).value));
+    failingPart = graph.materialOfNode(graph.nodeNamed(FAILING_PART).value);
+}
+
+bool isGreenWashed(ref const Instrument instrument, ref const Reading reading) {
+    return reading.average <= instrument.limit && hasPartOver(reading, instrument.limit);
+}
+
+bool isLyingGauge(ref const Game game, BlockSpot spot) {
+    Maybe!Material there = game.materialAt(spot.chunk, spot.cell);
+    if (!there.exists || !isGauge(there.value)) {
+        return false;
+    } else {
+        const(Instrument)* instrument = instrumentOf(there.value);
+        if (isMeter(*instrument)) {
+            return fabsf(driftOf(game, *instrument, spot)) > instrument.spread;
+        } else {
+            Reading reading = readingOf(*instrument, spot.chunk, spot.cell, game.time);
+            return isGreenWashed(*instrument, reading);
+        }
+    }
+}
+
+bool isCaught(ref const Game game, BlockSpot spot) {
+    size_t index = 0;
+    while (index < game.caught.length && game.caught.ptr[index] != spot) {
+        index += 1;
+    }
+    return index < game.caught.length;
+}
+
+bool hasLogbookNear(ref const Game game, BlockSpot spot) {
+    BlockSearch search = searchAround(game, spot, GAUGE_STEPS, logbooks);
+    bool found = search.found.length > 0;
+    search.release();
+    return found;
+}
+
+void catchLie(ref Game game, BlockSpot spot) {
+    if (!isCaught(game, spot)) {
+        game.caught.append(spot);
+        if (game.caught.length >= LIES_FOR_SENSE) {
+            game.learn(gaugeSenseInsight);
+        }
+    }
+}
+
+void writeMeterAgainstReference(ref Game game, uint index) {
+    BlockSpot meter = BlockSpot(game.machine, game.machineCell);
+    if (canWriteDown(game) && hasLogbookNear(game, meter) && isLyingGauge(game, meter)) {
+        catchLie(game, meter);
+    }
 }
 
 const(Instrument)* instrumentOf(Material material) {
@@ -311,6 +381,9 @@ void buildMeterRows(ref Hud hud, ref const Game game, ref Panel panel, Material 
     }
     if (hasReference(game, meter, instrumentOfMaterial.ptr[material.id].value)) {
         buttonRow(hud, panel, "trim against the reference", Maybe!UiAction.of(actOn(&trimOpen, 0)));
+        if (canWriteDown(game) && hasLogbookNear(game, meter)) {
+            buttonRow(hud, panel, "write it in the logbook beside the reference", Maybe!UiAction.of(actOn(&writeMeterAgainstReference, 0)));
+        }
     } else {
         buttonRow(hud, panel, "no reference is within reach", Maybe!UiAction.init);
     }
@@ -459,8 +532,9 @@ void openDetail(ref Game game, uint index) {
     game.sheet = 1;
     Maybe!Material there = game.materialAt(game.machine, game.machineCell);
     Maybe!Reading reading = gaugeReading(game, game.machine, game.machineCell);
-    if (reading.exists && reading.value.average <= instrumentOf(there.value).limit && hasPartOver(reading.value, instrumentOf(there.value).limit)) {
+    if (reading.exists && isGreenWashed(*instrumentOf(there.value), reading.value)) {
         game.learn(partsInsight);
+        catchLie(game, BlockSpot(game.machine, game.machineCell));
     }
 }
 
@@ -579,6 +653,9 @@ void writeRecords(ref const Game game, ref Writer writer) {
     uint trimmed = cast(uint) game.trims.length;
     writer.put(trimmed);
     writer.putAll(game.trims.slice());
+    uint caught = cast(uint) game.caught.length;
+    writer.put(caught);
+    writer.putAll(game.caught.slice());
 }
 
 void readRecords(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
@@ -607,6 +684,17 @@ void readRecords(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             game.trims.append(trim);
         }
         read += 1;
+    }
+    uint caught;
+    whole = whole && reader.take(caught) && caught <= MOST_LOG_ROWS;
+    uint kept = 0;
+    while (whole && kept < caught) {
+        BlockSpot spot;
+        whole = reader.take(spot);
+        if (whole) {
+            game.caught.append(spot);
+        }
+        kept += 1;
     }
 }
 

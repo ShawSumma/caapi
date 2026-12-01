@@ -67,6 +67,7 @@ enum char WORD_GAP = ' ';
 
 __gshared Genome starter;
 __gshared Maybe!Pocket vital;
+__gshared Maybe!Molecule vaporMolecule;
 __gshared Array!Dose starterDoses;
 __gshared Array!uint halfNodes;
 
@@ -204,12 +205,14 @@ void buildOrganism(ref ContentGraph graph) {
     starterDoses.clear();
     halfNodes.clear();
     vital = Maybe!Pocket.init;
+    vaporMolecule = Maybe!Molecule.init;
     uint bodies = 0;
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, VITAL_KIND)) {
             Maybe!HalfPocket half = halfNamed(graph, node);
             if (half.exists) {
                 vital = Maybe!Pocket.of(joined(half.value, half.value));
+                vaporMolecule = Maybe!Molecule.of(complementOf(vital.value, PocketKind.brake));
             }
         } else if (graph.isKind(node, BODY_KIND)) {
             if (bodies == 0) {

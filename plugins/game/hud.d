@@ -9,7 +9,7 @@ import base.names : ENUM_NAMES, textFor;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed, snprintf;
-import base.units : Ratio, Time;
+import base.units : Length, Ratio, Time;
 import base.vector3 : Vec3, dot, magnitude;
 import geometry.cube : Cell;
 import geometry.honeycomb : FACE_COUNT, Face, cubeToNode;
@@ -17,7 +17,7 @@ import geometry.lorentz : Mat4, Motion, Point, Vec4;
 import common.node : ChunkLayout;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
-import common.material : ByteColor, families, materialNames;
+import common.material : ByteColor, families, joined, materialNames;
 import common.perception : CHANNEL_COUNT, Channel, MOST_SENSES, presets;
 import common.position : Position;
 import common.traversal : NearbyScratch;
@@ -32,8 +32,8 @@ import plugins.api.api : Material;
 import plugins.crafting.crafting : Product, Recipe, Station, recipes, stations, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
-import plugins.game.air : airAround, isAirBoard, isUnlit;
-import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.game.air : airAround, airBoards, isAirBoard, isLyingInstrument, isUnlit;
+import plugins.game.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock, spotAt;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
 import plugins.game.catches : isCatchScale;
 import plugins.game.chipping : isChippable;
@@ -44,12 +44,14 @@ import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
 import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.plaques : isPlaque;
-import plugins.game.records : isGauge;
+import plugins.game.records : failingPart, gaugeSenseUpgrade, gauges, isFailingInside, isGauge;
 import plugins.game.screens : buildScreen, isOverWorld;
 import plugins.game.switching : isCard;
 import plugins.game.turning : isSprung, isTurnable, turnedInto;
 
 enum uint GROWTH_STEPS = 5;
+enum float SENSE_BLOCKS = 12;
+enum float PART_SHARE = 0.4f;
 enum size_t MOST_DISK_NODES = 1 << 14;
 enum uint QUAD_VERTICES = 6;
 enum uint CIRCLE_SEGMENTS = 48;
@@ -1053,6 +1055,32 @@ struct Hud {
             }
             addMarker(game, nearby, mark.at, MARK_HALF, color, MarkerLook.flat);
         }
+        if (game.owned.has(gaugeSenseUpgrade.id)) {
+            addLyingInstruments(game, nearby);
+        }
+        if (game.world.lenses.placed.length > 0) {
+            addFailingParts(game, nearby);
+        }
+    }
+
+    void addFailingParts(ref const Game game, const(NearbyScratch)* nearby) {
+        BlockSearch search = blocksWithin(game, game.characterState.position, Length(game.blockLength().value * SENSE_BLOCKS), gauges);
+        foreach (ref found; search.found.slice()) {
+            if (isFailingInside(game, found.at)) {
+                addCell(game, nearby, found.at, PART_SHARE, RED, MarkerLook.lensed, failingPart);
+            }
+        }
+        search.release();
+    }
+
+    void addLyingInstruments(ref const Game game, const(NearbyScratch)* nearby) {
+        BlockSearch search = blocksWithin(game, game.characterState.position, Length(game.blockLength().value * SENSE_BLOCKS), gauges.joined(airBoards));
+        foreach (ref found; search.found.slice()) {
+            if (isLyingInstrument(game, found.at, found.material)) {
+                addCell(game, nearby, found.at, 1, RED, MarkerLook.edges, Material.none);
+            }
+        }
+        search.release();
     }
 
     void addThrown(ref const Game game, const(NearbyScratch)* nearby) {
@@ -1060,20 +1088,20 @@ struct Hud {
         foreach (ref thrown; game.thrown.slice()) {
             Maybe!BlockSpot last = spotAt(game, thrown.position);
             if (last.exists && last != eye) {
-                addCell(game, nearby, last.value, 1, THROWN_COLOR);
+                addCell(game, nearby, last.value, 1, THROWN_COLOR, MarkerLook.block, Material.none);
             }
             uint count = lowerOf(thrown.trailCount, TRAIL_POINTS);
             foreach (back; 0 .. count) {
                 Maybe!BlockSpot spot = spotAt(game, thrown.trail[(thrown.trailCount - 1 - back) % TRAIL_POINTS]);
                 if (spot.exists && spot != eye && spot != last) {
-                    addCell(game, nearby, spot.value, TRAIL_CELL_SHARE, TRAIL_COLOR);
+                    addCell(game, nearby, spot.value, TRAIL_CELL_SHARE, TRAIL_COLOR, MarkerLook.block, Material.none);
                     last = spot;
                 }
             }
         }
     }
 
-    void addCell(ref const Game game, const(NearbyScratch)* nearby, BlockSpot spot, float share, uint color) {
+    void addCell(ref const Game game, const(NearbyScratch)* nearby, BlockSpot spot, float share, uint color, MarkerLook look, Material material) {
         MaybeIndex!uint index = nearby.indexOf(game.world.graph.slotOf(spot.chunk.node).value);
         if (index.exists) {
             ChunkLayout layout = game.world.graph.layout;
@@ -1081,7 +1109,7 @@ struct Hud {
             float inset = (1 - share) / 2;
             Vec3!float low = Vec3!float(layout.gridToCube(cell.x + inset), layout.gridToCube(cell.y + inset), layout.gridToCube(cell.z + inset));
             Vec3!float high = Vec3!float(layout.gridToCube(cell.x + 1 - inset), layout.gridToCube(cell.y + 1 - inset), layout.gridToCube(cell.z + 1 - inset));
-            markers.append(Marker(nearby.nodes.ptr[index.value].transform.m * spot.chunk.corner.cubeToNode, low, MarkerLook.block, high, color, OPEN_CORNERS));
+            markers.append(Marker(nearby.nodes.ptr[index.value].transform.m * spot.chunk.corner.cubeToNode, low, look, high, color, OPEN_CORNERS, material.id));
         }
     }
 

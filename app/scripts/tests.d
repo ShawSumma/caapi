@@ -16,7 +16,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.numbers : PI, RADIANS_PER_DEGREE, clamped, higherOf, isNan, lowerOf;
 import base.units : Angle, AngularSpeed, Length, Ratio, Speed, Time;
-import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, rejectAlong, scaled;
+import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, plus, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD;
 import common.perception : presetNamed;
 import client.plugins : sceneCount, sceneNameAt, sceneParametersAt, worldCount, worldNameAt;
@@ -38,10 +38,17 @@ import plugins.game.switching : isCard, stepsDone;
 import plugins.game.holding : isLookedAt;
 import plugins.game.records : Instrument, Reading, gaugeBeside, gaugeReading, hasPartOver, instrumentOf, isLogbook, logbookScreen, noteRow, openDetail, partsInsight, pencilUpgrade, readingOf, shownValue, trimMeter, writeDown;
 import plugins.game.records : LogRow, PointShape, Provenance, deriveBetween, drawPoint, fillIn, shapeOf;
+import plugins.game.records : LIES_FOR_SENSE, failingPart, gaugeSenseUpgrade, gauges, isCaught, isFailingInside, isLyingGauge, writeMeterAgainstReference;
+import plugins.game.air : writeBoardAgainstCell;
+import plugins.game.around : BlockSearch, blocksWithin;
+import client.sights : nearestBlock;
+import plugins.pharmacology.synthesis : synthesisBy;
+import plugins.pharmacology.wild : differingGenes;
+import plugins.pharmacology.player : wildGenesAt;
 import client.structures : ensureRisingTag;
 import common.worldgen.horospheres : ensureHorosphereOver;
 import plugins.api.api : KindTag;
-import plugins.game.roles : glideUpgrade;
+import plugins.game.roles : glideUpgrade, wallKickUpgrade;
 import plugins.game.hud : stackName;
 import plugins.crafting.items : ItemKind;
 import client.tiles : Census, FootprintCount, footprintCensus, footprintTotal;
@@ -52,7 +59,8 @@ import common.content.content : hooks;
 import common.graph : Graph, NodeId, ROOT_NODE;
 import common.material : MaterialSet, has, lettered, letterings, materialCount, nameHashOf;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.color : ColorMatrix, SEEN_CHANNELS, Seen, SpectralFilter;
+import common.color : COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum;
+import common.perception : Lens, lenses;
 import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, DialGroup, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, REVEAL_ON_LEVEL, SHAPE_OCTAVES, Sense, SenseKind, ViewEffects, effectiveFor, levelOf, presets, senseNamed;
 import client.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
 import client.meshing : Mesher, Quad;
@@ -77,6 +85,7 @@ import plugins.crafting.crafting : IdSet, Insight, Recipe, Station, Upgrade, ins
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, MOST_STRAINS, SLOT_COUNT, STACK_LIMIT, Stack, isSameKind;
 import plugins.crafting.items : Item, itemCount, itemNamed, itemOf;
 import plugins.game.storage : CHESTS, Chest, openedChest;
+import app.capture : Advance, CaptureWriter, HudClick, Pressed, Replay, captureHeaderOf, clickHud;
 import plugins.pharmacology.player : LivingReading, livingReadingAt;
 import plugins.pharmacology.player : FoundCompound, ShapeFilter, gatherCompounds, isFoundBy, isWithinText, mixtureText, moleculeName, takeFound;
 import plugins.game.hud : LINE_CAPACITY, NAME_CAPACITY;
@@ -128,7 +137,23 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/sea", &moonSea),
     NamedScript("moon/oxidant", &moonOxidant),
     NamedScript("moon/metal", &moonMetal),
+    NamedScript("moon/caves", &moonCaves),
     NamedScript("plant/ochre", &plantOchre),
+    NamedScript("plant/ochre-heights", &plantOchreHeights),
+    NamedScript("records/gauge-sense", &gaugeSense),
+    NamedScript("lens/placed", &lensPlaced),
+    NamedScript("lens/compose", &lensCompose),
+    NamedScript("lens/parts", &lensParts),
+    NamedScript("movement/wall-kick", &wallKick),
+    NamedScript("moon/toxic", &moonToxic),
+    NamedScript("moon/blooms", &moonBlooms),
+    NamedScript("moon/toxic-caves", &toxicCaves),
+    NamedScript("moon/rings", &moonRings),
+    NamedScript("moon/kick-frame", &ochreKickFrame),
+    NamedScript("records/board-caught", &boardCaught),
+    NamedScript("records/meter-caught", &meterCaught),
+    NamedScript("biology/fumes", &groundFumes),
+    NamedScript("structure/temples", &structureTemples),
     NamedScript("air/monu-bands", &airBands),
     NamedScript("air/trunk", &airIndoors),
     NamedScript("air/board", &airBoard),
@@ -148,6 +173,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/chest", &flatChest),
     NamedScript("flat/chipping", &flatChipping),
     NamedScript("ui/compound-search", &uiCompoundSearch),
+    NamedScript("capture/replay", &captureReplay),
     NamedScript("flat/tiers", &flatTiers),
     NamedScript("flat/jump", &flatJump),
     NamedScript("flat/near", &flatNear),
@@ -1488,8 +1514,7 @@ enum float ARBOR_DECK_UP = 3.2f;
 enum uint ARBOR_RINGS = 3;
 
 float oddsHere(ref Script world) {
-    Graph* graph = &world.game.world.graph;
-    return world.game.mutationOddsAt(graph.slotOf(world.game.characterState.position.node).value).value;
+    return world.game.mutationOddsAt(world.game.characterState.position).value;
 }
 
 void structureArborBench(ref Script world) {
@@ -4051,8 +4076,48 @@ enum int SHIP_GROUND_HIGH = 4;
 enum double SHIP_MONU_WEIGHT = 2.0;
 
 SiteFrame otherTrunkUp(ref Script world, ShipFoot foot, uint kind) {
+    return trunkUpFrom(world, shipArm(world, foot, kind));
+}
+
+enum Weighed : ubyte {
+    middle,
+    other,
+}
+
+bool isWeighed(uint kind, Weighed wanted) {
+    final switch (wanted) {
+        case Weighed.middle:
+            return kind == SHIP_MIDDLE;
+        case Weighed.other:
+            return kind != SHIP_MIDDLE;
+    }
+}
+
+SiteFrame armOfKind(ref Script world, SiteFrame pivot, Weighed wanted, uint skipped) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame keel = shipPath(world, shipArm(world, foot, kind), SHIP_KEEL_EDGE);
+    SiteFrame heading = pivot;
+    SiteFrame chosen = pivot;
+    uint found = 0;
+    foreach (turned; 0 .. SHIP_PIVOT_TURNS) {
+        Maybe!uint kind = cabinKindOf(shipGravityAt(world, heading, SHIP_CABIN_MIDDLE, SHIP_PROBE_X));
+        if (turned != skipped && kind.exists && isWeighed(kind.value, wanted) && found == 0) {
+            chosen = heading;
+            found += 1;
+        }
+        heading = graph.view.turnSite(heading, Turn.right);
+    }
+    world.check(found == 1, "a pivot of the Ship has no arm of the kind wanted");
+    return chosen;
+}
+
+SiteFrame middleArmBeyond(ref Script world, ShipFoot foot) {
+    SiteFrame pivot = shipBeyond(world, armOfKind(world, shipHome(world, foot), Weighed.other, SHIP_PIVOT_TURNS));
+    return armOfKind(world, pivot, Weighed.middle, SHIP_BACK_TURNS);
+}
+
+SiteFrame trunkUpFrom(ref Script world, SiteFrame arm) {
+    Graph* graph = &world.game.world.graph;
+    SiteFrame keel = shipPath(world, arm, SHIP_KEEL_EDGE);
     SiteFrame down = graph.view.turnSite(keel, Turn.pitchDown);
     SiteFrame bottom = graph.view.moveToLevel(forwarded(down, TRUNK_LANDINGS), 0);
     return graph.view.turnSite(graph.view.turnSite(bottom, Turn.pitchUp), Turn.pitchUp);
@@ -4257,10 +4322,20 @@ void level(ref Script world, ref MoonWalker walker) {
     walker.heading = level.scaled(1 / level.magnitude);
 }
 
-MoonWalker ontoMoon(ref Script world, uint kind) {
-    world.structure("ship");
+MoonWalker ontoMoon(ref Script world, uint kind, ShipFoot foot = ShipFoot.scene) {
+    final switch (foot) {
+        case ShipFoot.scene:
+            world.structure("ship");
+            break;
+        case ShipFoot.found:
+            world.defaultWorld();
+            break;
+    }
+    return ontoMoonUnder(world, otherTrunkUp(world, foot, kind));
+}
+
+MoonWalker ontoMoonUnder(ref Script world, SiteFrame up) {
     Graph* graph = &world.game.world.graph;
-    SiteFrame up = otherTrunkUp(world, ShipFoot.scene, kind);
     MoonWalker walker;
     walker.at = walk.columnPosition(world, up, MOON_START_ASIDE, MOON_START_ASIDE, 0);
     (*graph).ensureGravityAt(walker.at);
@@ -4358,6 +4433,216 @@ void moonGround(ref Script world) {
     world.claim(Topic.structures, "Each moon has ground of its own: on top, wherever it was sounded, an Ochre has sand, red sandstone, water or the steel, glass, concrete and lamps of its towers, and a Monu basalt, meteoric iron or peroxide, with no grass or tree of the starting ground on either.", bare, Measure.of("places sounded on the Ochre", light.tops), Measure.of("with its own ground on top", light.own), Measure.of("places sounded on the Monu", heavy.tops), Measure.of("with its own ground on top there", heavy.own));
 }
 
+enum float LENS_AHEAD = 2.5f;
+enum float LENS_LIFT = 0.5f;
+enum double LENS_PITCH = 10;
+enum int LENS_WIDE = 4;
+enum int LENS_HIGH = 4;
+
+void lensScene(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.look(degrees(0), degrees(LENS_PITCH));
+    world.step();
+}
+
+uint placeLensPanel(ref Script world, Material cut) {
+    lensScene(world);
+    return placePanel(world, cut, LENS_AHEAD);
+}
+
+uint placePanel(ref Script world, Material material, float ahead) {
+    Graph* graph = &world.game.world.graph;
+    Position eye = world.game.world.cameraPosition;
+    float block = world.game.blockLength().value;
+    Vec3!float up = Vec3!float(0, 1, 0);
+    Vec3!float right = cross(CAMERA_FORWARD, up);
+    ubyte dimension = graph.layout.dimension;
+    BlockSpot[LENS_WIDE * LENS_HIGH] placed;
+    uint count = 0;
+    foreach (high; -LENS_HIGH / 2 .. LENS_HIGH / 2) {
+        foreach (aside; 0 .. LENS_WIDE) {
+            Vec3!float shift = CAMERA_FORWARD.scaled(ahead * block).plus(up.scaled((high + LENS_LIFT) * block)).plus(right.scaled(aside * block));
+            Position at = (*graph).ensureNormalized(Position(eye.node, eye.local * Shift!float.shift(shift)));
+            Maybe!BlockSpot spot = spotAt(world.game, at);
+            if (spot.exists && !isAmongSpots(spot.value, placed[0 .. count])) {
+                uint cell = spot.value.cell;
+                if (world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), material)) {
+                    placed[count] = spot.value;
+                    count += 1;
+                }
+            }
+        }
+    }
+    world.step();
+    return count;
+}
+
+bool isAmongSpots(BlockSpot spot, const(BlockSpot)[] spots) {
+    size_t index = 0;
+    while (index < spots.length && spots[index] != spot) {
+        index += 1;
+    }
+    return index < spots.length;
+}
+
+void lensPlaced(ref Script world) {
+    uint placed = placeLensPanel(world, materialNamed("ship:rising-lens"));
+    world.game.world.lenses.refresh(world.game.world.graph.edits);
+    size_t gathered = world.game.world.lenses.placed.length;
+    world.claim(Topic.perception, "A lens block set into the world is one the eye looks through: every lens cell placed is gathered for the view, by where it is and what cut it is.", placed > 0 && gathered == placed, Measure.of("lens cells placed", placed), Measure.of("gathered for the view", gathered));
+}
+
+enum float KICK_WALL_AHEAD = 1;
+enum double KICK_WALK_SECONDS = 0.5;
+enum double KICK_RISE_SECONDS = 0.15;
+enum double KICK_AFTER_SECONDS = 0.05;
+
+void kickWall(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.look(degrees(0), degrees(0));
+    world.step();
+    float block = world.game.blockLength().value;
+    Graph* graph = &world.game.world.graph;
+    Position eye = world.game.world.cameraPosition;
+    ubyte dimension = graph.layout.dimension;
+    foreach (high; -2 .. 4) {
+        foreach (aside; -2 .. 3) {
+            Vec3!float shift = CAMERA_FORWARD.scaled(KICK_WALL_AHEAD * block).plus(Vec3!float(0, 1, 0).scaled(high * block)).plus(cross(CAMERA_FORWARD, Vec3!float(0, 1, 0)).scaled(aside * block));
+            Maybe!BlockSpot spot = spotAt(world.game, (*graph).ensureNormalized(Position(eye.node, eye.local * Shift!float.shift(shift))));
+            if (spot.exists) {
+                uint cell = spot.value.cell;
+                world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed("base:steel"));
+            }
+        }
+    }
+}
+
+float kickedAway(ref Script world) {
+    world.press(KICK_WALK_SECONDS, Key.forward);
+    world.press(KICK_RISE_SECONDS, Key.up);
+    world.wait(KICK_AFTER_SECONDS);
+    Vec3!float facing = world.game.levelMove(0, -1);
+    float before = world.game.characterState.velocity.dot(facing);
+    world.press(KICK_AFTER_SECONDS, Key.up);
+    float after = world.game.characterState.velocity.dot(facing);
+    return before - after;
+}
+
+void wallKick(ref Script world) {
+    kickWall(world);
+    float plain = kickedAway(world);
+    world.wait(walk.LANDING_SECONDS);
+    world.game.owned.set(wallKickUpgrade.id);
+    float kicked = kickedAway(world);
+    float jump = world.game.character.jumpSpeed.value;
+    world.claim(Topic.movement, "A kick-frame turns a jump in the air beside a wall into a push off it: jumping again next to a wall sends the body away from it about as fast as a jump leaves the ground, and without the frame the same jump does nothing.", kicked > jump / 2 && plain < jump / 10, Measure.of("speed away from the wall with the frame", kicked), Measure.of("without it", plain), Measure.of("speed of a jump", jump));
+}
+
+enum float GAUGES_BEHIND = 2;
+enum float LENS_SEARCH_BLOCKS = 12;
+
+void lensParts(ref Script world) {
+    lensScene(world);
+    uint gaugesPlaced = placePanel(world, materialNamed("ship:pump-gauge"), LENS_AHEAD + GAUGES_BEHIND);
+    uint lensPlaced = placePanel(world, materialNamed("ship:parts-lens"), LENS_AHEAD);
+    BlockSearch search = blocksWithin(world.game, world.game.characterState.position, Length(world.game.blockLength().value * LENS_SEARCH_BLOCKS), gauges);
+    uint failing = 0;
+    foreach (ref found; search.found.slice()) {
+        if (isFailingInside(world.game, found.at)) {
+            failing += 1;
+        }
+    }
+    search.release();
+    bool reveals = lenses.ptr[materialNamed("ship:parts-lens").id].reveals.has(failingPart);
+    bool plain = lenses.ptr[materialNamed("ship:rising-lens").id].reveals.has(failingPart);
+    world.claim(Topic.perception, "A parts cut reveals a gauge's failing part: its cut reveals the inner works that a rising cut leaves hidden, and gauges set down behind it include ones with a part over its limit for it to show.", gaugesPlaced > 0 && lensPlaced > 0 && failing > 0 && reveals && !plain && world.game.world.lenses.placed.length == lensPlaced, Measure.of("gauges set down", gaugesPlaced), Measure.of("with a part failing", failing), Measure.of("lens cells gathered", world.game.world.lenses.placed.length));
+}
+
+float meanBand(Spectrum light) {
+    float weighted = 0;
+    float total = 0;
+    foreach (band; 0 .. COLOR_CHANNELS) {
+        weighted += band * light[band];
+        total += light[band];
+    }
+    return weighted / total;
+}
+
+void lensCompose(ref Script world) {
+    world.plane(degrees(0));
+    const(Lens)* rising = &lenses.ptr[materialNamed("ship:rising-lens").id];
+    const(Lens)* falling = &lenses.ptr[materialNamed("ship:falling-lens").id];
+    Spectrum green = [0, 1, 0, 0, 0];
+    Spectrum once = rising.map.mapped(green);
+    Spectrum twice = rising.map.mapped(once);
+    Spectrum back = falling.map.mapped(once);
+    world.claim(Topic.perception, "Lenses compose: green light through a rising cut moves up the five bands, through a second rising cut further up, and through a falling cut after the rising one comes back down.", meanBand(once) > meanBand(green) && meanBand(twice) > meanBand(once) && meanBand(back) < meanBand(once), Measure.of("mean band of green", meanBand(green)), Measure.of("after one rising cut", meanBand(once)), Measure.of("after two", meanBand(twice)), Measure.of("after rising then falling", meanBand(back)));
+}
+
+enum float SENSE_SEARCH_REACH = 1.5f;
+enum uint SENSE_MOST_TRIES = 72;
+
+void gaugeSense(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.wait(walk.SETTLE_SECONDS);
+    world.game.inventory = Inventory.init;
+    world.look(degrees(0), degrees(LOGBOOK_LOOK_DOWN));
+    Material gauge = materialNamed("ship:pump-gauge");
+    uint opened = 0;
+    uint sensedEarly = 0;
+    uint tries = 0;
+    while (world.game.caught.length < LIES_FOR_SENSE && tries < SENSE_MOST_TRIES && !world.isFailed) {
+        world.game.inventory.slots[0] = Stack(named("ship:pump-gauge"), 1);
+        world.material(1);
+        world.step();
+        if (world.placeBlock()) {
+            world.step();
+            if (isAimedAt(world, gauge) && world.interact()) {
+                world.game.apply(actOn(&openDetail, 0), Click.primary);
+                opened += 1;
+                if (world.game.caught.length < LIES_FOR_SENSE && world.game.owned.has(gaugeSenseUpgrade.id)) {
+                    sensedEarly += 1;
+                }
+                world.game.closeScreen();
+            }
+        }
+        world.look(degrees(DETAIL_TURN), degrees(0));
+        tries += 1;
+    }
+    bool sensed = world.game.owned.has(gaugeSenseUpgrade.id);
+    BlockSearch search = blocksWithin(world.game, world.game.characterState.position, Length(SENSE_SEARCH_REACH), gauges);
+    uint lying = 0;
+    foreach (ref found; search.found.slice()) {
+        if (isLyingGauge(world.game, found.at)) {
+            lying += 1;
+        }
+    }
+    world.claim(Topic.learning, "Catching instruments out earns gauge-sense: each summary gauge whose detail shows a failing part under a green front counts once, and the third earns the eye the look of a lying instrument.", world.game.caught.length == LIES_FOR_SENSE && sensed && sensedEarly == 0, Measure.of("details opened", opened), Measure.of("lies caught", world.game.caught.length), Measure.of("gauges set down nearby", search.found.length), Measure.of("lying among them now", lying), Measure.of("earned before the third", sensedEarly));
+    search.release();
+}
+
+immutable float[3] OCHRE_MUTATION_EDGES = [0.2f, 1.5f, 3];
+
+void plantOchreHeights(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
+    float[3] odds = 0;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        world.game.rules = Rules.creative;
+        world.game.mode = MovementMode.noclip;
+        float edge = world.game.world.graph.view.edgeOf();
+        foreach (index, height; OCHRE_MUTATION_EDGES) {
+            float over = world.game.world.graph.view.ensurePlaneHeight(walker.moon, walker.at);
+            world.game.placeAt(walker.at, Length(height * edge - over));
+            odds[index] = world.game.mutationOddsAt(world.game.characterState.position).value;
+        }
+    }
+    world.link(Topic.structures, Topic.plants, "On an Ochre the height sets how much crossing seeds mutates: little down in its dense air, more up its terraces, most on its heights.", odds[0] < odds[1] && odds[1] < odds[2], Measure.of("mutation near the ground", odds[0]), Measure.of("one and a half edges up", odds[1]), Measure.of("three edges up", odds[2]));
+}
+
 enum string OCHRE_PLANT = "base:fern";
 enum double OCHRE_LANDING_SECONDS = 2;
 enum double OCHRE_GROWTH_SLACK = 1;
@@ -4388,6 +4673,29 @@ void plantOchre(ref Script world) {
             world.claim(Topic.structures, "A plant ripens as many times faster as the air it grows in is denser than plain air, so in Ochre's heavy air it is ripe well before it would be on the starting ground.", pressure > 1 && early.exists && early.value.growth == Ripeness.growing && late.exists && late.value.growth == Ripeness.ripe, Measure.of("air pressure where it grew", pressure), Measure.of("seconds to ripen there", ripening), Measure.of("seconds in plain air", GROWN_SECONDS.value));
         }
     }
+}
+
+enum float MONU_HOLLOW_EDGES = -1.5f;
+enum uint MONU_CAVE_RINGS = 8;
+
+void moonCaves(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_HEAVY, ShipFoot.found);
+    Maybe!Position lamp;
+    Maybe!Position floor;
+    Maybe!Position slush;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        world.game.rules = Rules.creative;
+        world.game.mode = MovementMode.noclip;
+        float edge = world.game.world.graph.view.edgeOf();
+        float over = world.game.world.graph.view.ensurePlaneHeight(walker.moon, walker.at);
+        world.game.placeAt(walker.at, Length(MONU_HOLLOW_EDGES * edge - over));
+        Position under = world.game.characterState.position;
+        lamp = walk.ensureNearest(world, under, materialNamed("base:light-panel"), MONU_CAVE_RINGS);
+        floor = walk.ensureNearest(world, under, materialNamed("base:gravel"), MONU_CAVE_RINGS);
+        slush = walk.ensureNearest(world, under, materialNamed("base:ice-slush"), MONU_CAVE_RINGS);
+    }
+    world.claim(Topic.structures, "A Monu has caves of its own: searched from under its ground, they hold their lamps and the gravel floors of Monu's hollows, and none of the ice slush the starting ground's upper caves lay.", lamp.exists && floor.exists && !slush.exists, Measure.of("hops searched", MONU_CAVE_RINGS), Measure.of("a cave lamp found", lamp.exists), Measure.of("gravel floor found", floor.exists), Measure.of("ice slush found", slush.exists));
 }
 
 enum string MONU_METAL = "ship:meteoric-iron";
@@ -4557,6 +4865,244 @@ void airIndoors(ref Script world) {
         seconds = taken.value;
     }
     world.link(Topic.structures, Topic.crafting, "In a Monu's trunk a furnace works at its usual pace, whatever the air outside.", held.hold == Hold.declared && burn == 1 && taken.exists && fabs(seconds - usual) <= AIR_SECONDS_SLACK, Measure.of("seconds to smelt on the ground", usual), Measure.of("seconds to smelt in the trunk", seconds));
+}
+
+enum uint SHIP_MIDDLE = 1;
+enum double TOXIC_BREATHING_SECONDS = 60;
+immutable string[3] TOXIC_GROUND = ["ship:sulfur-crust", "base:basalt", "base:lava"];
+enum uint LEAST_IRRADIATED_GENES = 3;
+
+Maybe!Molecule oxidizable(Synthesis oxidize) {
+    Maybe!Molecule found;
+    foreach (ref given; starterDoses.slice()) {
+        Maybe!Molecule product = synthesized(given.molecule, oxidize);
+        if (!found.exists && product.exists && product.value != given.molecule) {
+            found = Maybe!Molecule.of(given.molecule);
+        }
+    }
+    return found;
+}
+
+void moonToxic(ref Script world) {
+    world.structure("ship");
+    MoonWalker walker = ontoMoonUnder(world, trunkUpFrom(world, middleArmBeyond(world, ShipFoot.scene)));
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        world.game.placeAt(walker.at, Length(0));
+        world.wait(walk.LANDING_SECONDS);
+        Maybe!Material below = walk.lookBelow(world);
+        Air air = airAround(world.game);
+        float before = world.game.organism.harm.value;
+        world.wait(TOXIC_BREATHING_SECONDS);
+        float after = world.game.organism.harm.value;
+        world.claim(Topic.structures, "Under a middle cabin's trunk hangs the toxic moon: its ground is sulfur crust, basalt and lava, and its air carries a vapor that settles in the body and harms it the longer it is breathed.", walk.isOneOf(below, TOXIC_GROUND[]) && air.vapor > 0 && after > before, Measure.of("standing on", walk.nameOf(below)), Measure.of("vapor breathed in a second", air.vapor), Measure.of("harm on landing", before), Measure.of("harm a minute later", after));
+        Synthesis oxidize = Synthesis(cast(ubyte) synthesisBy(Reaction.oxidize).value);
+        Maybe!Molecule molecule = oxidizable(oxidize);
+        world.game.inventory = Inventory.init;
+        bool started = false;
+        if (molecule.exists) {
+            keepCompound(world.game, molecule.value, 0, 1);
+            world.game.chosenCompound = compoundIndexOf(world.game, molecule.value);
+            started = synthesize(world.game, oxidize);
+        }
+        world.link(Topic.structures, Topic.chemistry, "The toxic moon's air stands in for a lab's reagent: there a compound is oxidized with no oxidizer in hand.", syntheses()[oxidize.id].reagent.kind != ItemKind.nothing && air.catalysis >= 1 && started, Measure.of("catalysis of the air", air.catalysis), Measure.of("oxidation started without oxidizer", started));
+        Maybe!BlockSpot here = spotAt(world.game, world.game.characterState.position);
+        uint differing = 0;
+        if (here.exists) {
+            Material fern = materialNamed("base:fern");
+            differing = differingGenes(wildGenesAt(world.game, here.value.chunk, here.value.cell, fern), wildGenesAt(world.game, here.value.chunk, here.value.cell + 1, fern));
+        }
+        world.link(Topic.structures, Topic.plants, "Under the toxic moon's sky wild genes do not hold: a plant that takes its genes from the place differs from one a cell away in at least three of its genes.", air.radiation > 0 && differing >= LEAST_IRRADIATED_GENES, Measure.of("radiation", air.radiation), Measure.of("genes differing between neighbors", differing));
+    }
+}
+
+void setBlockAt(ref Script world, BlockSpot spot, string material) {
+    ubyte dimension = world.game.world.graph.layout.dimension;
+    uint cell = spot.cell;
+    world.game.world.setVoxel(spot.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed(material));
+}
+
+BlockSpot besideSpot(ref Script world, BlockSpot spot) {
+    ubyte dimension = world.game.world.graph.layout.dimension;
+    if (spot.cell % dimension + 1 < dimension) {
+        return BlockSpot(spot.chunk, spot.cell + 1);
+    } else {
+        return BlockSpot(spot.chunk, spot.cell - 1);
+    }
+}
+
+void boardCaught(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_HEAVY);
+    if (!world.isFailed) {
+        Maybe!Position board = walk.ensureNearest(world, walker.at, materialNamed(AIR_BOARD), BOARD_SEARCH_RINGS);
+        world.check(board.exists, "found no board at the foot of the Monu's trunk");
+        if (!world.isFailed) {
+            world.game.rules = Rules.creative;
+            world.game.mode = MovementMode.noclip;
+            world.game.placeAt(board.value, Length(0));
+            world.wait(AIR_SETTLING_SECONDS);
+            BlockSpot spot = spotAt(world.game, board.value).value;
+            setBlockAt(world, besideSpot(world, spot), "game:logbook");
+            world.game.machine = spot.chunk;
+            world.game.machineCell = spot.cell;
+            writeBoardAgainstCell(world.game, 0);
+            world.link(Topic.air, Topic.learning, "A Monu board caught out counts once: written in a logbook beside an air cell's reading, its fabricated nitrogen is a lie caught, and writing it again counts nothing more.", isCaught(world.game, spot) && world.game.caught.length == 1, Measure.of("lies caught", world.game.caught.length));
+            writeBoardAgainstCell(world.game, 0);
+            world.check(world.game.caught.length == 1, "the same board was caught twice");
+        }
+    }
+}
+
+enum float METER_HOURS = 1;
+
+void meterCaught(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.wait(walk.SETTLE_SECONDS);
+    world.game.rules = Rules.creative;
+    Position at = world.game.characterState.position;
+    Vec3!float ahead = CAMERA_FORWARD.scaled(2 * world.game.blockLength().value);
+    BlockSpot meter = spotAt(world.game, Position(at.node, at.local * Shift!float.shift(ahead))).value;
+    setBlockAt(world, meter, "ship:meter");
+    BlockSpot reference = besideSpot(world, meter);
+    setBlockAt(world, reference, "ship:reference");
+    setBlockAt(world, besideSpot(world, reference), "game:logbook");
+    world.game.machine = meter.chunk;
+    world.game.machineCell = meter.cell;
+    writeMeterAgainstReference(world.game, 0);
+    size_t fresh = world.game.caught.length;
+    world.game.time = Time(METER_HOURS * 3600);
+    writeMeterAgainstReference(world.game, 0);
+    world.claim(Topic.learning, "A meter left untrimmed is caught lying only once it has drifted: written against its reference when new it counts nothing, an hour later it is a lie caught.", fresh == 0 && world.game.caught.length == 1, Measure.of("caught when new", fresh), Measure.of("caught an hour later", world.game.caught.length));
+}
+
+Maybe!Position nearestAtHeight(ref Script world, ref MoonWalker walker, float edges, string material, uint rings) {
+    world.game.rules = Rules.creative;
+    world.game.mode = MovementMode.noclip;
+    float edge = world.game.world.graph.view.edgeOf();
+    float over = world.game.world.graph.view.ensurePlaneHeight(walker.moon, walker.at);
+    world.game.placeAt(walker.at, Length(edges * edge - over));
+    return walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
+}
+
+enum float TOXIC_CAVE_EDGES = -1.5f;
+enum float TOXIC_LAMP_EDGES = -0.5f;
+
+void toxicCaves(ref Script world) {
+    world.defaultWorld();
+    MoonWalker walker = ontoMoonUnder(world, trunkUpFrom(world, middleArmBeyond(world, ShipFoot.found)));
+    Maybe!Position lamp;
+    Maybe!Position vein;
+    Maybe!Position slush;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        lamp = nearestAtHeight(world, walker, TOXIC_LAMP_EDGES, "base:light-panel", MONU_CAVE_RINGS);
+        vein = nearestAtHeight(world, walker, TOXIC_CAVE_EDGES, "ship:sulfur-crust", MONU_CAVE_RINGS);
+        slush = nearestAtHeight(world, walker, TOXIC_CAVE_EDGES, "base:ice-slush", MONU_CAVE_RINGS);
+    }
+    world.claim(Topic.structures, "The toxic moon has sulfur caves of its own: under its ground they hold their lamps and floors of sulfur crust, and none of the ice slush of the starting ground's upper caves.", lamp.exists && vein.exists && !slush.exists, Measure.of("hops searched", MONU_CAVE_RINGS), Measure.of("a cave lamp found half an edge down", lamp.exists), Measure.of("sulfur crust found an edge and a half down", vein.exists), Measure.of("ice slush found", slush.exists));
+}
+
+enum float RING_SEARCH_EDGES = 1;
+enum uint RING_SEARCH_RINGS = 6;
+
+void moonRings(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
+    Maybe!Position ice;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        ice = nearestAtHeight(world, walker, RING_SEARCH_EDGES, "ship:ring-ice", RING_SEARCH_RINGS);
+    }
+    float height = 0;
+    if (ice.exists) {
+        height = world.game.world.graph.view.ensurePlaneHeight(walker.moon, ice.value) / world.game.world.graph.view.edgeOf();
+    }
+    world.claim(Topic.structures, "Rings of ice hang in an Ochre's sky: searched from an edge up, ring ice is found more than an edge over the ground plane.", ice.exists && height > 1, Measure.of("hops searched", RING_SEARCH_RINGS), Measure.of("ring ice found", ice.exists), Measure.of("its height in edges", height));
+}
+
+immutable float[3] KICK_SEARCH_HEIGHTS = [1.5f, 1.75f, 2];
+enum uint KICK_SEARCH_RINGS = 8;
+enum uint KICK_MOST_SETTLE_SECONDS = 60;
+enum float KICK_REACH = 4;
+
+void ochreKickFrame(ref Script world) {
+    MoonWalker walker = ontoMoon(world, SHIP_LIGHT);
+    Maybe!Position frame;
+    if (!world.isFailed) {
+        walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        world.game.rules = Rules.creative;
+        world.game.mode = MovementMode.noclip;
+        world.game.placeAt(walker.at, Length(world.game.world.graph.view.edgeOf()));
+        world.live();
+        uint waited = 0;
+        while (!world.game.world.isWorldgenSettled() && waited < KICK_MOST_SETTLE_SECONDS) {
+            world.wait(1);
+            waited += 1;
+        }
+        Maybe!Position wall = nearestBlock(world.game.world.graph, world.game.characterState.position, materialNamed("base:glass"), Length(KICK_REACH));
+        world.check(wall.exists, "no tower glass found within %f of an edge over the moon, after %u seconds loading", cast(double) KICK_REACH, waited);
+        if (wall.exists) {
+            MoonWalker tower = walker;
+            tower.at = wall.value;
+            foreach (probe; KICK_SEARCH_HEIGHTS) {
+                if (!frame.exists) {
+                    frame = nearestAtHeight(world, tower, probe, "ship:kick-frame", 1);
+                }
+            }
+        }
+    }
+    float height = 0;
+    if (frame.exists) {
+        height = world.game.world.graph.view.ensurePlaneHeight(walker.moon, frame.value) / world.game.world.graph.view.edgeOf();
+    }
+    world.claim(Topic.structures, "Kick-frames lie on the roofs of Ochre's towers: over the nearest tower's windows, one is found more than an edge over the ground plane.", frame.exists && height > 1, Measure.of("hops searched", KICK_SEARCH_RINGS), Measure.of("frame found", frame.exists), Measure.of("its height in edges", height));
+}
+
+enum uint BLOOM_RINGS = 4;
+
+void moonBlooms(ref Script world) {
+    world.structure("ship");
+    MoonWalker walker = ontoMoonUnder(world, trunkUpFrom(world, middleArmBeyond(world, ShipFoot.scene)));
+    if (!world.isFailed) {
+        Material bloom = materialNamed("ship:vent-bloom");
+        Maybe!Position found = walk.ensureNearest(world, walker.at, bloom, BLOOM_RINGS);
+        bool exotic = false;
+        if (found.exists) {
+            Maybe!BlockSpot spot = spotAt(world.game, found.value);
+            if (spot.exists) {
+                Lineage genes = wildGenesAt(world.game, spot.value.chunk, spot.value.cell, bloom);
+                Lineage beside = wildGenesAt(world.game, spot.value.chunk, spot.value.cell + 1, bloom);
+                exotic = mixtureOf(bloom, genes).molecules[0] != mixtureOf(bloom, beside).molecules[0];
+            }
+        }
+        world.link(Topic.structures, Topic.plants, "Blooms of its own grow on the toxic moon's vents, and what one makes is not what the bloom a cell away would make.", found.exists && exotic, Measure.of("hops searched", BLOOM_RINGS), Measure.of("bloom found", found.exists), Measure.of("its compound differs from a neighbor's", exotic));
+    }
+}
+
+enum double FUMES_SECONDS = 60;
+
+float harmOnBlock(ref Script world, string ground) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.wait(walk.SETTLE_SECONDS);
+    if (ground.length > 0) {
+        Position at = world.game.characterState.position;
+        Vec3!float down = world.game.characterState.up.scaled(-(world.game.character.halfHeight.value + world.game.blockLength().value / 2));
+        Maybe!BlockSpot spot = spotAt(world.game, Position(at.node, at.local * Shift!float.shift(down)));
+        if (spot.exists) {
+            uint cell = spot.value.cell;
+            ubyte dimension = world.game.world.graph.layout.dimension;
+            world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed(ground));
+        }
+    }
+    world.wait(FUMES_SECONDS);
+    return world.game.organism.harm.value;
+}
+
+void groundFumes(ref Script world) {
+    float harmed = harmOnBlock(world, "ship:sulfur-crust");
+    float vapor = airAround(world.game).vapor;
+    world.claim(Topic.body, "Standing on sulfur crust harms the body through the fumes it gives off, even in air that carries no vapor.", harmed > 0 && vapor == 0, Measure.of("vapor in the air", vapor), Measure.of("harm after a minute standing on it", harmed));
 }
 
 enum string AIR_BOARD = "ship:air-board";
@@ -5212,29 +5758,32 @@ struct RuinCells {
     }
 }
 
-void structureRuins(ref Script world) {
-    world.defaultWorld();
+struct BottomFinds {
+    size_t searched;
+    uint found;
+    uint hearts;
+}
+
+BottomFinds findsOnBottom(ref Script world, Material shell, Material heart) {
     Graph* graph = &world.game.world.graph;
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame[MOST_RUIN_SITES] sites;
     sites[0] = rootSite(graph.anchorSlot);
     size_t count = 1;
-    size_t next = 0;
-    uint ruins = 0;
-    uint crystals = 0;
-    while (next < count && !world.isFailed) {
-        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
-        next += 1;
+    BottomFinds made;
+    while (made.searched < count && !world.isFailed) {
+        SiteFrame site = graph.view.moveToLevel(sites[made.searched], 0);
+        made.searched += 1;
         double bottom = graph.view.probeBottom(siteOf(site), ROOT);
         int whole = cast(int) floor(bottom);
         SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
         Position above = walk.columnPosition(world, lower, 0, 0, cast(float)((bottom - whole) * cells - RUIN_LIFT_CELLS));
         world.game.generateWithin(above, Length(RUIN_REACH));
-        RuinCells found = RuinCells(materialNamed("base:concrete"), materialNamed("worlds:crystal"));
+        RuinCells found = RuinCells(shell, heart);
         visitCells(*graph, above, Length(RUIN_REACH), found);
         if (found.walls > 0 && found.crystals > 0) {
-            ruins += 1;
-            crystals += found.crystals;
+            made.found += 1;
+            made.hearts += found.crystals;
         }
         if (count + 3 <= MOST_RUIN_SITES) {
             SiteFrame ahead = forwarded(site, 1);
@@ -5244,7 +5793,19 @@ void structureRuins(ref Script world) {
             count += 3;
         }
     }
-    world.claim(Topic.structures, "Below the void there is something to find: on the rock at the bottom, under some of the ground vertices near spawn, stand ruins of concrete with crystal at their heart.", ruins > 0, Measure.of("ground vertices searched", next), Measure.of("ruins found on the bottom rock", ruins), Measure.of("crystal cells in them", crystals));
+    return made;
+}
+
+void structureTemples(ref Script world) {
+    world.defaultWorld();
+    BottomFinds temples = findsOnBottom(world, materialNamed("base:marble"), materialNamed("worlds:temple-iron"));
+    world.claim(Topic.structures, "On the rock at the bottom, under some of the ground vertices near spawn, stand temples of pale marble that keep old iron on their floors.", temples.found > 0, Measure.of("ground vertices searched", temples.searched), Measure.of("temples found on the bottom rock", temples.found), Measure.of("iron cells in them", temples.hearts));
+}
+
+void structureRuins(ref Script world) {
+    world.defaultWorld();
+    BottomFinds ruins = findsOnBottom(world, materialNamed("base:concrete"), materialNamed("worlds:crystal"));
+    world.claim(Topic.structures, "Below the void there is something to find: on the rock at the bottom, under some of the ground vertices near spawn, stand ruins of concrete with crystal at their heart.", ruins.found > 0, Measure.of("ground vertices searched", ruins.searched), Measure.of("ruins found on the bottom rock", ruins.found), Measure.of("crystal cells in them", ruins.hearts));
 }
 
 enum uint ORE_RINGS = 6;
@@ -7343,6 +7904,128 @@ void flatChipping(ref Script world) {
             world.claim(Topic.crafting, "A clone that carries a chisel chips rock as its recording holds use on it, and one without a chisel does not.", idle == 0 && byClone > 0, Measure.of("pieces without a chisel", idle), Measure.of("pieces with one", byClone), Measure.of("seconds", CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS));
         }
     }
+}
+
+enum double CAPTURE_WALK_SECONDS = 1.5;
+enum double CAPTURE_MINE_SECONDS = 3;
+enum double CAPTURE_PITCH_DEGREES = 60;
+
+struct Capturing {
+    Game* game;
+    Controls controls;
+    Hud hud;
+    CaptureWriter capture;
+    Time dt;
+
+    void step(Angle pitch) {
+        FrameInput input = FrameInput(Angle(0), pitch, controls.held);
+        game.step(input, dt);
+        capture.frame(*game, input, dt, MENU_WIDTH, MENU_HEIGHT);
+        hud.build(*game, controls, MENU_WIDTH, MENU_HEIGHT);
+    }
+
+    void play(double seconds) {
+        ulong count = cast(ulong) floor(seconds / dt.value + 0.5);
+        foreach (_; 0 .. count) {
+            step(Angle(0));
+        }
+    }
+
+    void press(const(char)[] name) {
+        capture.keyDown(name, KeyStroke.first);
+        controls.keyDown(*game, name, KeyStroke.first);
+    }
+
+    void lift(const(char)[] name) {
+        capture.keyUp(name);
+        controls.keyUp(*game, name);
+    }
+
+    bool clickSlot(uint slot) {
+        size_t spot = 0;
+        while (spot < hud.hotspots.length && !(hud.hotspots.ptr[spot].action.kind == UiKind.slot && hud.hotspots.ptr[spot].action.index == slot)) {
+            spot += 1;
+        }
+        if (spot == hud.hotspots.length) {
+            return false;
+        } else {
+            Box over = hud.hotspots.ptr[spot].box;
+            capture.pointer(over.x + over.w / 2, over.y + over.h / 2);
+            hud.pointAt(over.x + over.w / 2, over.y + over.h / 2);
+            HudClick clicked = HudClick(Pressed.button, Click.primary);
+            capture.click(clicked);
+            clickHud(*game, hud, controls, clicked);
+            step(Angle(0));
+            return true;
+        }
+    }
+}
+
+uint editedCells(ref const Game game) {
+    uint total = 0;
+    foreach (ref const chunk, ref const edits; game.world.graph.edits.chunks) {
+        total += cast(uint) edits.cells.length;
+    }
+    return total;
+}
+
+struct CapturedPlay {
+    uint editedBefore;
+    bool clicked;
+}
+
+CapturedPlay playCaptured(ref Script world, ref Capturing session) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    session.game = &world.game();
+    session.controls = Controls.make();
+    session.dt = world.timestep;
+    session.capture.start(captureHeaderOf(world.game, ClientConfig.init.reach, MENU_WIDTH, MENU_HEIGHT));
+    session.capture.keyframe(world.game, session.controls);
+    CapturedPlay played;
+    played.editedBefore = editedCells(world.game);
+    session.press("w");
+    session.play(CAPTURE_WALK_SECONDS);
+    session.lift("w");
+    session.step(degrees(CAPTURE_PITCH_DEGREES));
+    session.press("button1");
+    session.play(CAPTURE_MINE_SECONDS);
+    session.lift("button1");
+    session.press("e");
+    session.step(Angle(0));
+    played.clicked = session.clickSlot(0) && session.clickSlot(HOTBAR_SLOTS);
+    session.press("Escape");
+    session.step(Angle(0));
+    return played;
+}
+
+void captureReplay(ref Script world) {
+    Capturing session;
+    CapturedPlay played = playCaptured(world, session);
+    bool clicked = played.clicked;
+    uint editedBefore = played.editedBefore;
+    uint edited = editedCells(world.game);
+    world.check(clicked && edited > editedBefore && world.game.inventory.slots[0].isEmpty && !world.game.inventory.slots[HOTBAR_SLOTS].isEmpty, "the captured session did no real work: clicked %d, cells edited %u, slot 0 empty %d", clicked, edited - editedBefore, world.game.inventory.slots[0].isEmpty);
+    if (!world.isFailed) {
+        Game replayed = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach);
+        replayed.supply = ChunkSupply.onDemand;
+        Replay replay = Replay.of(&replayed, session.capture.written.bytes.slice());
+        Advance advanced = replay.next();
+        uint frames = 0;
+        while (advanced == Advance.stepped) {
+            frames += 1;
+            advanced = replay.next();
+        }
+        bool same = advanced == Advance.ended && editedCells(replayed) == edited && replayed.inventory == world.game.inventory && replayed.carried == world.game.carried && replayed.screen == world.game.screen && replayed.time == world.game.time;
+        world.claim(Topic.screens, "A captured session replays to the same world and the same hands: the replay ends where the capture does with the same cells edited, the same inventory and carried stack, the same screen and the same time.", same, Measure.of("frames replayed", frames), Measure.of("replay ended cleanly", advanced == Advance.ended), Measure.of("cells edited when played", edited), Measure.of("when replayed", editedCells(replayed)), Measure.of("seconds played", world.game.time.value), Measure.of("replayed", replayed.time.value));
+        if (advanced == Advance.failed) {
+            world.fail("the replay failed: the capture %s", replay.problem.ptr);
+        }
+        replay.release();
+        replayed.release();
+    }
+    session.hud.release();
+    session.capture.release();
 }
 
 enum float SEARCH_LEAK_SHARE = 0.3f;

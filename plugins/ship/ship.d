@@ -1,15 +1,15 @@
 module plugins.ship.ship;
 
 import plugins.api.api : Api, HorosphereForm, KindId, Site, SitePart, Span, Tile, dataOf, tagNamed, typedTile;
-import plugins.ship.moons : Moon, monuSteps, ochreHeights;
+import plugins.ship.moons : Moon, monuSteps, ochreHeights, toxicVents;
 import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, deckFloor, layLattice, stairStart, trunkWeights;
 import plugins.ship.tether : tetherRoute;
 import plugins.ship.trunk : FootDress, LANDINGS, paintTrunk, treadOfHeight, trunkRoute, trunkTop;
 import plugins.turtle.turtle : Turtle, lowerOf, middle;
 
-enum uint SHIP_GROUND_TAG = tagNamed("ship:ground");
 enum uint OCHRE_TAG = tagNamed("ship:ochre");
 enum uint MONU_TAG = tagNamed("ship:monu");
+enum uint TOXIC_TAG = tagNamed("ship:toxic");
 
 enum float KEEL_BESIDE_HATCH = -7;
 enum float KEEL_HATCH_ALONG = 0.5f;
@@ -84,7 +84,7 @@ KindId droppedKind(Turtle ground, uint tag, Tile tile) {
 TrunkEnds trunkEnds(Turtle ground) {
     TrunkEnds ends;
     ends.grounds[CabinKind.light] = droppedKind(ground, OCHRE_TAG, &typedTile!(ochreHeights, Moon));
-    ends.grounds[CabinKind.middle] = droppedKind(ground, SHIP_GROUND_TAG, null);
+    ends.grounds[CabinKind.middle] = droppedKind(ground, TOXIC_TAG, &typedTile!(toxicVents, Moon));
     ends.grounds[CabinKind.heavy] = droppedKind(ground, MONU_TAG, &typedTile!(monuSteps, Moon));
     ground.api.weigh(ground.api, ends.grounds[CabinKind.light], FOOT_WEIGHTS[CabinKind.light]);
     ground.api.weigh(ground.api, ends.grounds[CabinKind.heavy], FOOT_WEIGHTS[CabinKind.heavy]);
@@ -92,6 +92,8 @@ TrunkEnds trunkEnds(Turtle ground) {
     ground.api.look(ground.api, ends.grounds[CabinKind.heavy], "ship:monu-sky");
     ground.api.dress(ground.api, ends.grounds[CabinKind.light], "ship:ochre-ground");
     ground.api.dress(ground.api, ends.grounds[CabinKind.heavy], "ship:monu-ground");
+    ground.api.look(ground.api, ends.grounds[CabinKind.middle], "ship:toxic-sky");
+    ground.api.dress(ground.api, ends.grounds[CabinKind.middle], "ship:toxic-ground");
     return ends;
 }
 

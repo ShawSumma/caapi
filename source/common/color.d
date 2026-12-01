@@ -42,17 +42,67 @@ void addAt(ref Spectrum spectrum, int band, float amount) {
     }
 }
 
+struct BandSeeing {
+    Seen[COLOR_CHANNELS] columns;
+
+    static BandSeeing of(ref const Eye eye, ref const SpectralFilter filter) {
+        BandSeeing made;
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            Spectrum alone = 0;
+            alone[band] = 1;
+            Spectrum color = filter.filtered(alone);
+            foreach (receptor; 0 .. SEEN_CHANNELS) {
+                made.columns[band][receptor] = dotOf(eye.looks[receptor], color);
+            }
+        }
+        return made;
+    }
+}
+
+struct SpectrumMap {
+    Spectrum[COLOR_CHANNELS] columns = [[1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 1, 0, 0], [0, 0, 0, 1, 0], [0, 0, 0, 0, 1]];
+
+    static SpectrumMap of(ref const Eye eye, ref const SpectralFilter filter) {
+        SpectrumMap made;
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            Spectrum alone = 0;
+            alone[band] = 1;
+            Spectrum passed = filter.filtered(alone);
+            made.columns[band] = passed;
+            foreach (receptor; 0 .. SEEN_CHANNELS) {
+                made.columns[band][receptor] = dotOf(eye.looks[receptor], passed);
+            }
+        }
+        return made;
+    }
+
+    Spectrum mapped(Spectrum color) const {
+        Spectrum made = 0;
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            foreach (row; 0 .. COLOR_CHANNELS) {
+                made[row] += columns[band][row] * color[band];
+            }
+        }
+        return made;
+    }
+}
+
 struct ColorMatrix {
     Seen[SEEN_CHANNELS] columns = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
     static ColorMatrix of(ref const Eye eye, ref const SpectralFilter filter) {
+        BandSeeing bands = BandSeeing.of(eye, filter);
         ColorMatrix made;
         foreach (input; 0 .. SEEN_CHANNELS) {
             Seen alone = 0;
             alone[input] = 1;
-            Spectrum color = filter.filtered(spectrumOf(alone));
+            Spectrum color = spectrumOf(alone);
             foreach (receptor; 0 .. SEEN_CHANNELS) {
-                made.columns[input][receptor] = dotOf(eye.looks[receptor], color);
+                float sum = 0;
+                foreach (band; 0 .. COLOR_CHANNELS) {
+                    sum += bands.columns[band][receptor] * color[band];
+                }
+                made.columns[input][receptor] = sum;
             }
         }
         return made;

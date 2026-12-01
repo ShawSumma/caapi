@@ -20,10 +20,10 @@ enum string CHECK_PAGE = "obj/web/check.html";
 enum string PLAY_COMMAND = "play";
 enum string CHECK_COMMAND = "check";
 enum string HELP_OPTION = "--help";
-immutable string[7] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench"];
+immutable string[8] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens"];
 enum string MODE_QUERY = "?mode=%s";
 enum string VALUE_QUERY = "&%s";
-enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench\n    values: width height frames worlds shots index pitch\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
+enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens\n    values: width height frames worlds shots index pitch; lens takes the catalog tab and the item at canvas points tabx taby itemx itemy (default the rising lens), and stop=catalog shows the catalog\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
 enum int USAGE_STATUS = 2;
 enum uint CONNECT_ATTEMPTS = 120;
 enum uint CONNECT_PAUSE_MILLISECONDS = 500;
@@ -53,7 +53,7 @@ enum string NAVIGATE = "WebDriver:Navigate";
 enum string EXECUTE_SCRIPT = "WebDriver:ExecuteScript";
 enum string TAKE_SCREENSHOT = "WebDriver:TakeScreenshot";
 enum string PERFORM_ACTIONS = "WebDriver:PerformActions";
-enum string QUIT = "Marionette:Quit";
+enum string END_SESSION = "WebDriver:DeleteSession";
 enum string NO_PARAMETERS = "{}";
 enum string REQUEST_FORMAT = "[0,%u,\"%s\",%s]";
 enum string SCRIPT_FORMAT = "{\"script\":\"%.*s\",\"args\":[]}";
@@ -299,8 +299,8 @@ struct Marionette {
         call(PERFORM_ACTIONS, parameters.ptr);
     }
 
-    void quit() {
-        call(QUIT, NO_PARAMETERS);
+    void endSession() {
+        call(END_SESSION, NO_PARAMETERS);
     }
 }
 
@@ -397,7 +397,7 @@ Outcome driveTo(const(char)* page, const(char)* query, Task task) {
             }
             printf("driven to the end\n");
         }
-        browser.quit();
+        browser.endSession();
         return navigated;
     }
 }

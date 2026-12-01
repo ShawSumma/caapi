@@ -29,6 +29,11 @@ enum Jump : ubyte {
     pressed,
 }
 
+enum Kick : ubyte {
+    unable,
+    able,
+}
+
 enum Footing : ubyte {
     airborne,
     grounded,
@@ -55,6 +60,7 @@ struct CharacterInput {
     MovementMode mode;
     Jump jump;
     float rise = 0;
+    Kick kick;
 }
 
 struct Stepped {
@@ -191,8 +197,19 @@ struct CharacterState {
             return unsupportedMove(mover, at, wish, dt);
         } else if (isOnGround) {
             return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
+        } else if (input.jump == Jump.pressed && input.kick == Kick.able) {
+            kickOff(mover, at);
+            return unsupportedMove(mover, at, wish, dt);
         } else {
             return unsupportedMove(mover, at, wish, dt);
+        }
+    }
+
+    void kickOff(ref const Mover mover, Vec3!float at) {
+        Maybe!(Vec3!float) wall = mover.wallBeside(at);
+        if (wall.exists) {
+            float rising = higherOf(velocity.dot(mover.up), 0.0f);
+            velocity = velocity.rejectAlong(mover.up).rejectAlong(wall.value).plus(wall.value.scaled(mover.character.jumpSpeed.value)).plus(mover.up.scaled(rising));
         }
     }
 
@@ -328,6 +345,23 @@ struct Mover {
             index += 1;
         }
         return index < ways.length;
+    }
+
+    Maybe!(Vec3!float) wallBeside(Vec3!float at) const {
+        Vec3!float aside = perpendicularTo(up).rejectAlong(up);
+        Vec3!float first = aside.scaled(1.0f / aside.magnitude);
+        Vec3!float second = up.cross(first);
+        Vec3!float[4] ways = [first, first.negated, second, second.negated];
+        PlaneSet none;
+        Maybe!(Vec3!float) found;
+        foreach (way; ways) {
+            Sweep sweep = Sweep.fromCapsule(*features, capsule, at, way.scaled(character.gripReach.value), none.slice());
+            if (!found.exists && sweep.contact.exists && fabsf(sweep.contact.value.normal.dot(up)) < character.minSupportCosine) {
+                Vec3!float level = sweep.contact.value.normal.rejectAlong(up);
+                found = Maybe!(Vec3!float).of(level.scaled(1.0f / level.magnitude));
+            }
+        }
+        return found;
     }
 
     Slide settle(Vec3!float start, Length distance) const {

@@ -1624,7 +1624,19 @@ bool openHorosphere(ref Graph graph, SiteFrame site, Rise rise) {
     graph.horospheres.forced.insert(graph.view.cornerKeyOf(key), rise);
     graph.horospheres.tallestRise = higherOf(graph.horospheres.tallestRise, rise.edges);
     graph.reference(key.slot);
+    graph.forgetDiscoveries();
     return true;
+}
+
+void forgetDiscoveries(ref Graph graph) {
+    foreach (slot; 0 .. graph.slotCount) {
+        if (graph.horospheres.hasHorospheresAt(slot)) {
+            graph.horospheres.forget(slot);
+        } else {
+            *graph.horospheres.rises.at(slot) = NodeRises.init;
+        }
+    }
+    graph.horospheres.forgetRising();
 }
 
 Grounds ensureGrounds(ref GraphView view, uint slot) {

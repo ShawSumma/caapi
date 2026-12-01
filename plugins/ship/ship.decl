@@ -45,6 +45,11 @@ kind ship-materials {
     mast-stone: one -> material
     monu-step: one -> material
     ochre-spire: one -> material
+    ring-ice: one -> material
+    kick-frame: one -> material
+    sulfur-crust: one -> material
+    vent-fire: one -> material
+    vent-bloom: one -> material
     crops: some -> material
     light-shop: some -> material
     middle-shop: some -> material

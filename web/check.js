@@ -8,6 +8,9 @@ const TOUR_WORLD_FRAMES = 120;
 const SETTLE_FRAMES = 600;
 const LOOK_DOWN_COUNTS = 500;
 const ACTION_FRAMES = 150;
+const LENS_CELLS = 6;
+const CATALOG_TAB = [215, 62];
+const RISING_LENS = [601, 263];
 const FLIGHT_SHOTS = 12;
 const FLIGHT_FRAMES_PER_SHOT = 400;
 const LEFT_BUTTON = 1;
@@ -346,7 +349,45 @@ const check = () => {
         note("memory: " + memoryMegabytes() + "MB, gl error " + game.gl.getError());
     };
 
-    const modes = {tour, flight, save, actions, run, world, bench};
+    const pointOf = (name, fallback) => [parseFloat(parameters.get(name + "x")) || fallback[0], parseFloat(parameters.get(name + "y")) || fallback[1]];
+
+    const clickAt = (name, fallback) => {
+        const [x, y] = pointOf(name, fallback);
+        game.exports.web_button(LEFT_BUTTON, x, y);
+        game.exports.web_button_up(LEFT_BUTTON);
+        runFrames(2);
+    };
+
+    const lens = () => {
+        const context = makeSheet(LENS_CELLS);
+        runFrames(SETTLE_FRAMES);
+        drawCell(context, 0, "start");
+        keyDown("KeyE");
+        keyUp("KeyE");
+        runFrames(2);
+        drawCell(context, 1, "inventory (E)");
+        clickAt("tab", CATALOG_TAB);
+        drawCell(context, 2, "catalog");
+        if (parameters.get("stop") === "catalog") {
+            showCanvas();
+            return;
+        }
+        clickAt("item", RISING_LENS);
+        drawCell(context, 3, "lens taken");
+        keyDown("KeyE");
+        keyUp("KeyE");
+        game.exports.web_motion(0, LOOK_DOWN_COUNTS);
+        runFrames(30);
+        drawCell(context, 4, "looking down");
+        click(RIGHT_BUTTON);
+        runFrames(ACTION_FRAMES);
+        drawCell(context, 5, "lens set down");
+        showCanvas();
+        note("status: " + lastStatus);
+        note("gl error " + game.gl.getError());
+    };
+
+    const modes = {tour, flight, save, actions, run, world, bench, lens};
     modes[parameters.get("mode") || "run"]();
 };
 

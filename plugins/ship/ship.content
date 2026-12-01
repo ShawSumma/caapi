@@ -55,6 +55,24 @@ air-layer ship:ochre-air {
     burn: 1
 }
 
+air-layer ship:ochre-terraces {
+    from: 1
+    pressure: 2.7
+    oxygen: 0.08
+    helium: 0.9
+    burn: 1
+    radiation: 0.3
+}
+
+air-layer ship:ochre-heights {
+    from: 2.5
+    pressure: 2.7
+    oxygen: 0.08
+    helium: 0.9
+    burn: 1
+    radiation: 0.8
+}
+
 air-layer ship:monu-caverns {
     pressure: 0.31
     oxygen: 0.97
@@ -66,32 +84,40 @@ air-layer ship:monu-valley {
     from: -2
     pressure: 0.29
     oxygen: 0.76
-    helium: 0.17
+    helium: 0.24
+    fabricated: 0.07
     burn: 4
+    radiation: 0.2
 }
 
 air-layer ship:monu-mid-slope {
     from: 0
     pressure: 0.2
     oxygen: 0.68
-    helium: 0.27
+    helium: 0.32
+    fabricated: 0.05
     burn: 1
+    radiation: 0.4
 }
 
 air-layer ship:monu-high-slope {
     from: 1
     pressure: 0.13
     oxygen: 0.59
-    helium: 0.34
+    helium: 0.41
+    fabricated: 0.07
     burn: 0.25
+    radiation: 0.6
 }
 
 air-layer ship:monu-high-flats {
     from: 2
     pressure: 0.09
     oxygen: 0.54
-    helium: 0.39
+    helium: 0.46
+    fabricated: 0.07
     burn: 0
+    radiation: 0.8
 }
 
 material ship:lock-scale {
@@ -130,12 +156,140 @@ material ship:air-board {
     air-board: 1
 }
 
+material ship:sulfur-crust {
+    red: 214
+    green: 196
+    blue: 62
+    grain: 0.25
+    break-seconds: 1.5
+    fumes: 0.004
+}
+
+material ship:vent-bloom {
+    red: 120
+    green: 210
+    blue: 196
+    grain: 0.3
+    break-seconds: 0.3
+    living: 1
+    plant: 1
+    thrives: "arid"
+}
+
+recipe ship:crush-sulfur-crust {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:sulfur
+    consumes -> ship:sulfur-crust { count: 3 }
+}
+
+recipe ship:sulfur-glass {
+    seconds: 2
+    at -> game:furnace-station
+    produces -> base:glass
+    consumes -> ship:sulfur-crust { count: 3 }
+    consumes -> game:sands
+}
+
+look ship:toxic-sky {
+    red: 0.46
+    green: 0.5
+    blue: 0.12
+    tint: "fog"
+}
+
+air-layer ship:toxic-air {
+    pressure: 1.4
+    oxygen: 0.06
+    helium: 0
+    burn: 0.2
+    radiation: 1
+    vapor: 0.003
+    catalysis: 1
+}
+
+ground-dress ship:toxic-ground {
+    sea-level: -0.3
+    cover -> ship:sulfur-crust
+    soil -> base:basalt
+    sea -> base:lava
+    air -> ship:toxic-air
+}
+
+insight ship:toxic-landfall {
+    title: "landfall: the toxic moon"
+    notice: "The ground under a middle cabin's trunk is crusted in sulfur, and its vents breathe a vapor that settles in the body the longer you stay. The same vapor stands in for a reagent: at a lab here, a reaction needs no oxidizer or cleaver. Under its sky nothing wild keeps its parents' genes for long."
+    noticed-landing: "ship:toxic"
+}
+
+caves-stack ship:toxic-stack {
+    ground: "ship:toxic"
+    layers -> [ship:toxic-galleries ship:toxic-lakes]
+}
+
+caves-layer ship:toxic-galleries { theme -> ship:sulfur-galleries }
+caves-layer ship:toxic-lakes { from: 1.6, theme -> ship:sulfur-lakes }
+
+caves-theme ship:sulfur-galleries {
+    floor-threshold: 0.4
+    patched -> ship:sulfur-crust
+    elsewhere -> base:basalt
+    ceiling-odds: 0.05
+    vein-odds: 0.25
+    lit -> base:light-panel
+    veined -> base:sulfur
+    hanging -> ship:sulfur-crust
+    standing -> ship:sulfur-crust
+    formations: dripstone
+}
+
+caves-theme ship:sulfur-lakes {
+    floor-threshold: 0.55
+    patched -> base:lava
+    elsewhere -> ship:sulfur-crust
+    ceiling-odds: 0.04
+    vein-odds: 0.3
+    lit -> base:sunlight
+    veined -> base:sulfur
+    hanging -> base:sulfur
+    standing -> base:basalt
+    formations: columns
+}
+
+material ship:kick-frame {
+    red: 196
+    green: 150
+    blue: 92
+    grain: 0.05
+    break-seconds: 0.7
+}
+
+insight ship:kick-frame-found {
+    title: "the kick-frame"
+    notice: "A light frame of struts the size of a leg, left on an Ochre roof. Strapped on, it turns a jump into a push off any wall beside you: in the air next to a face, jump and you go off it sideways as hard as you would jump from the ground, and the weak pull up here does the rest."
+    noticed-breaking -> ship:kick-frame
+}
+
+recipe ship:strap-on-kick-frame {
+    seconds: 1
+    at -> crafting:hand
+    produces -> game:wall-kick
+    consumes -> ship:kick-frame
+}
+
+recipe ship:salvage-kick-frame {
+    seconds: 1
+    at -> game:anvil-station
+    produces -> game:iron-bar
+    consumes -> ship:kick-frame
+}
+
 ground-dress ship:ochre-ground {
     sea-level: -0.3
     cover -> base:sand
     soil -> base:red-sandstone
     sea -> base:water
-    air -> ship:ochre-air
+    air -> [ship:ochre-air ship:ochre-terraces ship:ochre-heights]
 }
 
 material ship:meteoric-iron {
@@ -161,6 +315,115 @@ recipe ship:smelt-meteoric-iron {
     consumes -> ship:meteoric-iron
 }
 
+material ship:ring-ice {
+    red: 196
+    green: 224
+    blue: 240
+    grain: 0.04
+    see-through: 1
+    break-seconds: 3
+    mining-tier: 1
+}
+
+insight ship:cut-ice {
+    title: "ring ice"
+    notice: "The rings over Monu and Ochre are ice that grew in long clear crystals. Cut and set in a metal frame, a piece of it bends the colors of whatever is seen through it, and only that."
+    noticed-breaking -> ship:ring-ice
+}
+
+perception-preset ship:rising-cut {
+    sets -> engine:spectrum-shift { level: 1 }
+    sets -> engine:spectrum-width { level: 2 }
+}
+
+perception-preset ship:falling-cut {
+    sets -> engine:spectrum-shift { level: -1 }
+    sets -> engine:spectrum-width { level: 2 }
+}
+
+perception-preset ship:fourth-cut {
+    sets -> engine:first-eye-red { level: -1 }
+    sets -> engine:first-eye-fourth { level: 1 }
+}
+
+perception-preset ship:parts-cut {
+    sets -> game:inner-works { level: 1 }
+}
+
+material ship:parts-lens {
+    red: 210
+    green: 230
+    blue: 200
+    grain: 0.02
+    see-through: 1
+    break-seconds: 0.7
+    lens -> ship:parts-cut
+}
+
+recipe ship:cut-parts-lens {
+    seconds: 4
+    at -> game:anvil-station
+    produces -> ship:parts-lens
+    consumes -> ship:ring-ice { count: 3 }
+    consumes -> ship:meteoric-iron { count: 3 }
+}
+
+material ship:rising-lens {
+    red: 220
+    green: 200
+    blue: 150
+    grain: 0.02
+    see-through: 1
+    break-seconds: 0.7
+    lens -> ship:rising-cut
+    turns -> ship:falling-lens
+}
+
+material ship:falling-lens {
+    red: 150
+    green: 190
+    blue: 230
+    grain: 0.02
+    see-through: 1
+    break-seconds: 0.7
+    lens -> ship:falling-cut
+    turns -> ship:rising-lens
+}
+
+material ship:fourth-lens {
+    red: 200
+    green: 160
+    blue: 220
+    grain: 0.02
+    see-through: 1
+    break-seconds: 0.7
+    lens -> ship:fourth-cut
+}
+
+recipe ship:cut-rising-lens {
+    seconds: 3
+    at -> game:anvil-station
+    produces -> ship:rising-lens
+    consumes -> ship:ring-ice { count: 3 }
+    consumes -> game:iron-bar
+}
+
+recipe ship:cut-falling-lens {
+    seconds: 3
+    at -> game:anvil-station
+    produces -> ship:falling-lens
+    consumes -> ship:ring-ice { count: 3 }
+    consumes -> game:iron-bar
+}
+
+recipe ship:cut-fourth-lens {
+    seconds: 4
+    at -> game:anvil-station
+    produces -> ship:fourth-lens
+    consumes -> ship:ring-ice { count: 3 }
+    consumes -> base:steel
+}
+
 insight ship:monu-metal {
     title: "Monu's metal"
     notice: "Monu's hollows are veined with iron that fell as iron and never rusted: nickel runs through it, so an anvil beats three of it straight into steel without charcoal, and a furnace melts one into three bars."
@@ -168,7 +431,7 @@ insight ship:monu-metal {
 }
 
 caves-materials caves:materials {
-    stacks -> [ship:monu-stack]
+    stacks -> [ship:monu-stack ship:toxic-stack]
 }
 
 caves-stack ship:monu-stack {
@@ -743,6 +1006,11 @@ ship-materials ship:materials {
     mast-stone -> base:gabbro
     monu-step -> base:basalt
     ochre-spire -> base:red-sandstone
+    ring-ice -> ship:ring-ice
+    kick-frame -> ship:kick-frame
+    sulfur-crust -> ship:sulfur-crust
+    vent-fire -> base:lava
+    vent-bloom -> ship:vent-bloom
     crops -> [base:fern base:flower base:moss base:thornbush]
     light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:catalog]
     middle-shop -> [game:workbench game:furnace game:anvil]

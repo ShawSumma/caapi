@@ -32,7 +32,7 @@ import app.script : NamedScript, Script;
 import app.scripts.claims : Ledger, Outcome, Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeClaimLines, writeLawList, writeProblems, writeTally, writeWiki;
 import plugins.game.plaques : plaqueLaws;
 import app.scripts.films : FILMS;
-import app.scripts.tests : TESTS;
+import app.scripts.tests : CapturedPlay, Capturing, TESTS, playCaptured;
 import app.scripts.views : VIEWS;
 import plugins.pharmacology.breeding : isLiving, productOf;
 import plugins.pharmacology.kinetics : Route;
@@ -108,6 +108,7 @@ enum Command : ubyte {
     contentDot,
     contentData,
     contentCheck,
+    captureSample,
 }
 
 immutable OptionSpec[Command.max + 1] COMMANDS = [
@@ -139,6 +140,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.contentDot: OptionSpec("content-dot", "", "print the content graph of every loaded mod for Graphviz"),
     Command.contentData: OptionSpec("content-data", "", "print the content of the named mods, or of every mod, in the data format"),
     Command.contentCheck: OptionSpec("content-check", "", "place every world, then check every item can be reached and has uses"),
+    Command.captureSample: OptionSpec("capture-sample", "", "play the session the capture/replay test plays, through the window's capture writer, and write its capture to --out, for caapi --replay to render"),
 ];
 
 enum RunKind : ubyte {
@@ -253,6 +255,8 @@ struct HeadlessArguments {
             return StartupError(null, "nothing to do: give a command");
         } else if (needsStructure() && worldgen.kind != WorldgenKind.structure) {
             return StartupError(registry().allNames(), "needs a structure world", null, COMMANDS[command.value].name);
+        } else if (command.value == Command.captureSample && outputPath is null) {
+            return StartupError(null, "needs --out <file> to say where the capture goes", null, COMMANDS[command.value].name);
         } else if (takesSelectors() && unknownSelector().exists) {
             return StartupError(ENUM_NAMES!Topic[], "knows no topic by this name and no test whose name starts with it:", unknownSelector().value, COMMANDS[command.value].name);
         } else {
@@ -528,8 +532,35 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
         case Command.contentCheck:
             status = checkContent(output, CHUNK_DIMENSION);
             break;
+        case Command.captureSample:
+            status = writeCaptureSample(output, arguments.worldgen);
+            break;
     }
     return status;
+}
+
+ExitStatus writeCaptureSample(FILE* output, Worldgen worldgen) {
+    ClientConfig config;
+    Game game = Game.make(worldgen, config.reach);
+    game.supply = ChunkSupply.onDemand;
+    StructureProblem problem = game.placeStructure();
+    bool written = false;
+    if (problem.isPresent) {
+        fprintf(stderr, "%s\n", problem.text.ptr);
+    } else {
+        Script script = Script.make(&game, stderr);
+        Capturing session;
+        CapturedPlay played = playCaptured(script, session);
+        if (script.isFailed || !played.clicked) {
+            fprintf(stderr, "capture-sample: the session did not play through: %s\n", script.failure.ptr);
+        } else {
+            written = session.capture.flushTo(output);
+        }
+        session.hud.release();
+        session.capture.release();
+    }
+    game.release();
+    return exitStatus(written);
 }
 
 void writeModData(ref const HeadlessArguments arguments, FILE* output) {

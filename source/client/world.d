@@ -8,6 +8,7 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.vector3 : Vec3;
 import client.arrivals : resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
+import client.lenses : PlacedLenses;
 import client.streaming : Pacing, Streamer;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, MeshReach;
@@ -138,6 +139,7 @@ struct LocalWorld {
     uint listVersion;
     uint epoch;
     Evictor evictor;
+    PlacedLenses lenses;
     StepPhases phases;
     NearbyStats nearbyStats;
     NearbyStage nearbyStage;
@@ -161,6 +163,7 @@ struct LocalWorld {
         nearby[0].release();
         nearby[1].release();
         evictor.release();
+        lenses.release();
         unloaded.release();
         candidates.release();
         graph.release();
@@ -620,6 +623,7 @@ struct LocalWorld {
         } else {
             Chunk* chunk = graph.chunks.existing(slot);
             graph.edits.record(chunkId, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z), material);
+            lenses.refresh(graph.edits);
             if (chunk.hasDeferredMaterials) {
                 graph.resolveMaterials(slot);
             }

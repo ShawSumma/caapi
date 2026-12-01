@@ -121,10 +121,45 @@ finds-materials worlds:finds {
     catalog -> pharmacology:catalog
     crystal -> worlds:crystal
     spool -> game:spool
+    temple-stone -> base:marble
+    temple-step -> base:diorite
+    temple-shade -> base:gabbro
+    temple-iron -> worlds:temple-iron
     bunker-odds: 0.02
     lab-odds: 0.01
     geode-odds: 0.04
     ruin-odds: 0.05
+    temple-odds: 0.02
+}
+
+material worlds:temple-iron {
+    red: 108
+    green: 106
+    blue: 104
+    grain: 0.12
+    break-seconds: 3
+    mining-tier: 2
+}
+
+recipe worlds:smelt-temple-iron {
+    seconds: 2
+    at -> game:furnace-station
+    produces -> game:iron-bar
+    consumes -> worlds:temple-iron
+}
+
+recipe worlds:frame-temple-lens {
+    seconds: 4
+    at -> game:anvil-station
+    produces -> ship:rising-lens
+    consumes -> ship:ring-ice { count: 3 }
+    consumes -> worlds:temple-iron { count: 2 }
+}
+
+insight worlds:rumor-temples {
+    title: "a rumor: the temples on the bottom"
+    notice: "Where the deep ends in rock again, someone set up temples of pale stone, as if they had come from somewhere else. Each keeps a block of old iron on its floor: weaker than the iron that falls on Monu, but it holds a lens."
+    noticed-reading -> game:pamphlet
 }
 
 grove-materials worlds:grove {

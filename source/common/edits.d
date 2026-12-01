@@ -60,6 +60,7 @@ struct ChunkEdits {
 struct EditStore {
     HashMap!(ChunkId, ChunkEdits) chunks;
     size_t cellCount;
+    uint revision;
 
     ChunkEdits* ensure(ChunkId chunk) {
         ChunkEdits* found = chunks.find(chunk);
@@ -75,6 +76,7 @@ struct EditStore {
         size_t before = found.cells.length;
         found.set(cell, material);
         cellCount += found.cells.length - before;
+        revision += 1;
     }
 
     void keepRecord(ChunkId chunk, BlockRecord record) {
@@ -116,6 +118,7 @@ struct EditStore {
         }
         chunks.release();
         cellCount = 0;
+        revision += 1;
     }
 }
 

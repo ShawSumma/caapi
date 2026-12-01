@@ -11,6 +11,7 @@ enum uint FIRST_ENZYME_GENE = 1;
 enum uint ENZYME_GENES = 2;
 enum uint FORM_GENE = 3;
 enum ulong CELL_SALT = 0xCE11_5A17;
+enum ulong RADIATION_SALT = 0x5241_4449;
 enum ulong SPECIES_SALT = 0x5BEC_1E5A_17ED;
 enum float SPECIES_DIVERGENCE = 0.5f;
 enum float CELL_MUTATION_ODDS = 0.25f;
@@ -38,6 +39,14 @@ Lineage cellGenes(Lineage node, ulong cellHash) {
     uint gene = cast(uint)(SplitMix(cellHash ^ CELL_SALT).next() % LINEAGE_SEEDS);
     genes.seeds[gene] = mutated(genes.seeds[gene], cellHash ^ CELL_SALT, CELL_MUTATION_ODDS);
     return genes;
+}
+
+Lineage irradiated(Lineage genes, ulong place, float radiation) {
+    Lineage made = genes;
+    foreach (index; 0 .. LINEAGE_SEEDS) {
+        made.seeds[index] = mutated(genes.seeds[index], place ^ RADIATION_SALT ^ index, radiation);
+    }
+    return made;
 }
 
 uint differingGenes(Lineage a, Lineage b) {

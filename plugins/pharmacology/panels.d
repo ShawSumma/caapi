@@ -32,7 +32,7 @@ import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
+import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, blockPosition, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, doseRoutes, syntheses, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 
@@ -603,7 +603,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
             barRow(hud, panel, materialName(plant, storage[]), fit, GOLD, printed(buffer[], "%.0f%%", cast(double) fit * 100));
         }
     }
-    hud.row(panel, printed(buffer[], "crossing seeds here mutates %.0f%%", cast(double) mutationOddsAt(game, slot).value * 100), WHITE);
+    hud.row(panel, printed(buffer[], "crossing seeds here mutates %.0f%%", cast(double) mutationOddsAt(game, game.characterState.position).value * 100), WHITE);
 }
 
 char markOf(ref const Game game, uint slot) {
@@ -653,7 +653,7 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
     char[LINE_CAPACITY] buffer;
     MaybeIndex!uint bench = game.world.graph.slotOf(game.machine.node);
     if (bench.exists) {
-        float odds = mutationOddsAt(game, bench.value).value;
+        float odds = mutationOddsAt(game, blockPosition(game, game.machine, game.machineCell)).value;
         hud.clippedText(x, y, inner, printed(buffer[], "bench: crossing here mutates %.0f%%", cast(double) odds * 100), GOLD);
     }
     y += row;

@@ -4,7 +4,7 @@ import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
 import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
 import plugins.api.binding : List, Named, bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.carve.carve : Choice, Painting, Triad, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
+import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
 import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, lowerOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
 
 enum string NAME = "caves";
@@ -488,7 +488,7 @@ struct Bed {
         Bed bed;
         bed.root = root;
         bed.memo = memo;
-        if (risen.form == HorosphereForm.terrain) {
+        if (risen.form == HorosphereForm.terrain || risen.form == HorosphereForm.dropped) {
             bed.mouth = Mouth.open;
         } else if (risen.form == HorosphereForm.solid) {
             bed.mouth = Mouth.sealed;
@@ -1993,11 +1993,11 @@ bool isInShaftUp(ref const Scene scene, ref const Tube tube, Vec point) {
     return !isWalking(tube.form) && tube.lid == Lid.open && tube.top == Top.far && tubeSpace(tube, point, scene.at.up, scene.edge) != Space.rock;
 }
 
-Choice choiceAt(ref const Scene scene, Vec point) {
+Choice choiceAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
     if (isBeyond(scene, point) || isInWell(scene, point) || !isUnderSurface(scene, point)) {
         return Choice.keep();
     } else {
-        return chosenAt(scene, point);
+        return chosenAt(scene, grid, point);
     }
 }
 
@@ -2036,26 +2036,96 @@ Choice stoneAt(ref const Scene scene, Vec point) {
     }
 }
 
-bool isCaveAirAt(ref const Scene scene, Vec point) {
-    return isUnderSurface(scene, point) && spaceAt(scene, point) == Space.air;
+struct Cell3 {
+    int x;
+    int y;
+    int z;
+
+    Vec center() const {
+        return centerOf(x, y, z);
+    }
+
+    Cell3 offset(Cell3 by, int sign) const {
+        return Cell3(x + sign * by.x, y + sign * by.y, z + sign * by.z);
+    }
 }
 
-Choice chosenAt(ref const Scene scene, Vec point) {
+Cell3 cellOf(Vec point) {
+    return Cell3(cast(int) floor(point.x), cast(int) floor(point.y), cast(int) floor(point.z));
+}
+
+Cell3 nearestStep(Vec up) {
+    if (fabs(up.x) >= fabs(up.y) && fabs(up.x) >= fabs(up.z)) {
+        return Cell3(signOf(up.x), 0, 0);
+    } else if (fabs(up.y) >= fabs(up.z)) {
+        return Cell3(0, signOf(up.y), 0);
+    } else {
+        return Cell3(0, 0, signOf(up.z));
+    }
+}
+
+int signOf(double value) {
+    if (value < 0) {
+        return -1;
+    } else {
+        return 1;
+    }
+}
+
+struct SpaceGrid {
+    Slab slab;
+    Cell3 up;
+    ubyte[MOST_ROW * MOST_ROW * MOST_ROW] known;
+
+    static SpaceGrid of(ref const Scene scene, Slab slab) {
+        SpaceGrid grid;
+        grid.slab = slab;
+        grid.up = nearestStep(scene.at.up);
+        return grid;
+    }
+
+    bool isInside(Cell3 cell) const {
+        return cell.x >= slab.x.low && cell.x <= slab.x.high && cell.y >= slab.y.low && cell.y <= slab.y.high && cell.z >= slab.z.low && cell.z <= slab.z.high;
+    }
+
+    size_t indexOf(Cell3 cell) const {
+        return ((cell.z - slab.z.low) * MOST_ROW + (cell.y - slab.y.low)) * MOST_ROW + (cell.x - slab.x.low);
+    }
+
+    Space spaceOf(ref const Scene scene, Cell3 cell) {
+        if (!isInside(cell)) {
+            return spaceAt(scene, cell.center());
+        } else {
+            size_t index = indexOf(cell);
+            if (known[index] == 0) {
+                known[index] = cast(ubyte)(spaceAt(scene, cell.center()) + 1);
+            }
+            return cast(Space)(known[index] - 1);
+        }
+    }
+
+    bool isCaveAir(ref const Scene scene, Cell3 cell) {
+        return isUnderSurface(scene, cell.center()) && spaceOf(scene, cell) == Space.air;
+    }
+}
+
+Choice chosenAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
     final switch (scene.place) {
         case Place.chamber:
-            return carvedAt(scene, point);
+            return carvedAt(scene, grid, point);
         case Place.mouth:
             Choice stone = stoneAt(scene, point);
             if (stone.painting == Painting.painted) {
                 return stone;
             } else {
-                return carvedAt(scene, point);
+                return carvedAt(scene, grid, point);
             }
     }
 }
 
-Choice carvedAt(ref const Scene scene, Vec point) {
-    Space here = spaceAt(scene, point);
+Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
+    Cell3 cell = cellOf(point);
+    Space here = grid.spaceOf(scene, cell);
     final switch (here) {
         case Space.tread:
             return Choice.of(materials.stair);
@@ -2074,9 +2144,9 @@ Choice carvedAt(ref const Scene scene, Vec point) {
                     return Choice.dress(scene.formations[index].material);
                 }
             }
-            if (isCaveAirAt(scene, point.plus(scene.at.up))) {
+            if (grid.isCaveAir(scene, cell.offset(grid.up, 1))) {
                 return floorChoice(scene, point);
-            } else if (isCaveAirAt(scene, point.minus(scene.at.up))) {
+            } else if (grid.isCaveAir(scene, cell.offset(grid.up, -1))) {
                 return ceilingChoice(scene, point);
             } else {
                 return Choice.keep();
@@ -2094,10 +2164,12 @@ void paintEnd(Turtle frame, Way own, ref Bed bed) {
             Vertex at = vertexAt(frame, pen);
             if (isOpenVertex(at, bed)) {
                 Scene scene = sceneAt(at, bed);
+                Slab slab = slabAt(frame, own);
+                SpaceGrid grid = SpaceGrid.of(scene, slab);
                 Choice choose(Vec point) {
-                    return choiceAt(scene, point);
+                    return choiceAt(scene, grid, point);
                 }
-                emit!choose(slabAt(frame, own));
+                emit!choose(slab);
             }
         }
     }

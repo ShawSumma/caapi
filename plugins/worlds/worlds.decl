@@ -52,10 +52,15 @@ kind finds-materials {
     catalog: one -> material
     crystal: one -> material
     spool: one -> material
+    temple-stone: one -> material
+    temple-step: one -> material
+    temple-shade: one -> material
+    temple-iron: one -> material
     bunker-odds: number 0..1
     lab-odds: number 0..1
     geode-odds: number 0..1
     ruin-odds: number 0..1
+    temple-odds: number 0..1
 }
 
 kind grove-materials {

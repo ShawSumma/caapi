@@ -4,7 +4,7 @@ import core.stdc.math : floor, sqrt;
 import plugins.api.api : Material, SitePart, Span;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll;
+import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, lowerOf, roll;
 
 enum ulong FIND_SALT = 0x4649_4E44;
 enum ulong DEPTH_SALT = 0x4445_5054;
@@ -34,10 +34,15 @@ struct FindsMaterials {
     Material catalog;
     Material crystal;
     Material spool;
+    Material templeStone;
+    Material templeStep;
+    Material templeShade;
+    Material templeIron;
     double bunkerOdds;
     double labOdds;
     double geodeOdds;
     double ruinOdds;
+    double templeOdds;
 }
 
 __gshared FindsMaterials materials;
@@ -184,6 +189,74 @@ void ruins(Turtle at, Turtle edge, int depth) {
     Ruin under = ruinUnder(at);
     if (under.found == Found.some && under.level == depth) {
         ruin(edge.pitchUp(), under.ground + depth * at.edgeCells());
+    }
+}
+
+enum int TEMPLE_BASE = 8;
+enum int TEMPLE_STEPS = 2;
+enum int TEMPLE_COLONNADE = TEMPLE_BASE - TEMPLE_STEPS;
+enum int COLUMN_EVERY = 3;
+enum int CELLA_HALF = 3;
+enum int TEMPLE_COLUMNS = 5;
+enum int GABLE_STEPS = 2;
+enum int TEMPLE_RISE = TEMPLE_COLUMNS + 1 + GABLE_STEPS;
+enum int DOOR_WIDE = 1;
+enum int DOOR_HIGH = 3;
+
+Ruin templeUnder(Turtle at) {
+    ulong hash = at.probeHash(SitePart.vertex);
+    double bottom = at.probeBottom();
+    double rolled = roll(hash, RUIN_SALT);
+    if (rolled >= materials.ruinOdds && rolled < materials.ruinOdds + materials.templeOdds && bottom < double.infinity && !at.probePort() && !at.probeRising().exists) {
+        int cells = at.edgeCells();
+        int ground = cast(int) floor(-bottom * cells);
+        int level = floorDiv(-ground - 1, cells);
+        int sunk = lowerOf(ground, -level * cells - 1 - TEMPLE_RISE);
+        if (sunk - TEMPLE_STEPS >= -(level + 1) * cells) {
+            return Ruin(sunk, level, Found.some);
+        } else {
+            return Ruin(sunk, level, Found.none);
+        }
+    } else {
+        return Ruin(0, 0, Found.none);
+    }
+}
+
+bool isColumnSpot(int along) {
+    return (along + TEMPLE_COLONNADE) % COLUMN_EVERY == 0;
+}
+
+void temple(Turtle up, int ground) {
+    foreach (step; 0 .. TEMPLE_STEPS) {
+        int half = TEMPLE_BASE - step;
+        up.fill(materials.templeStep, boxOf(across(half), across(half), Span(ground - TEMPLE_STEPS, ground - TEMPLE_STEPS + step)));
+    }
+    int top = ground + TEMPLE_COLUMNS;
+    Span shafts = Span(ground + 1, top);
+    int edge = TEMPLE_COLONNADE - 1;
+    foreach (along; -TEMPLE_COLONNADE .. TEMPLE_COLONNADE) {
+        if (isColumnSpot(along)) {
+            foreach (side; [-TEMPLE_COLONNADE, edge]) {
+                up.paint(materials.templeStone, boxOf(Span(along, along), Span(side, side), shafts));
+                up.paint(materials.templeStone, boxOf(Span(side, side), Span(along, along), shafts));
+            }
+        }
+    }
+    up.paint(materials.templeStone, boxOf(across(CELLA_HALF), across(CELLA_HALF), shafts));
+    up.paint(Material.none, boxOf(across(CELLA_HALF - 1), across(CELLA_HALF - 1), Span(ground + 1, top - 1)));
+    up.paint(Material.none, boxOf(Span(-CELLA_HALF, -CELLA_HALF), across(DOOR_WIDE), Span(ground + 1, ground + DOOR_HIGH)));
+    up.paint(materials.templeShade, boxOf(across(TEMPLE_COLONNADE), across(TEMPLE_COLONNADE), Span(top + 1, top + 1)));
+    foreach (step; 1 .. GABLE_STEPS + 1) {
+        up.paint(materials.templeStone, boxOf(across(TEMPLE_COLONNADE), across(TEMPLE_COLONNADE - 2 * step + 1), Span(top + 1 + step, top + 1 + step)));
+    }
+    up.paint(materials.templeIron, boxOf(across(1), across(1), Span(ground + 1, ground + 1)));
+    up.paint(materials.lamp, boxOf(Span(CELLA_HALF - 2, CELLA_HALF - 2), Span(CELLA_HALF - 2, CELLA_HALF - 2), Span(top - 1, top - 1)));
+}
+
+void temples(Turtle at, Turtle edge, int depth) {
+    Ruin under = templeUnder(at);
+    if (under.found == Found.some && under.level == depth) {
+        temple(edge.pitchUp(), under.ground + depth * at.edgeCells());
     }
 }
 

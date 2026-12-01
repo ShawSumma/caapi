@@ -5,7 +5,7 @@ import core.stdc.string : memcpy;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.units : Length, Time;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, scaled;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.perception : Channel;
@@ -31,7 +31,7 @@ import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveS
 import plugins.game.air : airBoardScreen;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.catches : catchScreen;
-import plugins.game.records : deriveBetween, fillIn, gaugeScreen, openDetail, pencilUpgrade, writeDown;
+import plugins.game.records : deriveBetween, fillIn, gaugeScreen, gaugeSenseUpgrade, openDetail, pencilUpgrade, writeDown;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed;
 import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
@@ -39,7 +39,7 @@ import plugins.pharmacology.organism : starterDoses;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHEET, acting;
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import climb = app.scripts.climb;
-import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon;
+import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, GAUGES_BEHIND, ontoMoonUnder, trunkUpFrom, middleArmBeyond;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 
 enum float LANDMARK_APART = 1.5f;
@@ -160,7 +160,93 @@ void bundle(ref Script world) {
     world.hover(UiKind.slot, FIRST_PACK_SLOT);
 }
 
+immutable string[2] MINIMAP_FIXTURES = ["game:workbench", "game:chest"];
+enum double FIXTURE_TURN = 60;
+
+void minimapFixtures(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.look(degrees(0), degrees(40));
+    foreach (fixture; MINIMAP_FIXTURES) {
+        view.game.inventory.slots[0] = Stack(named(fixture), 1);
+        view.material(1);
+        view.step();
+        view.placeBlock();
+        view.step();
+        view.look(degrees(FIXTURE_TURN), degrees(0));
+    }
+    view.look(degrees(0), degrees(-40));
+    view.mode(MovementMode.noclip);
+    noclip(view, FIXTURES_BACK, Key.back);
+    view.step();
+}
+
+enum float FIXTURES_BACK = 1.5f;
+
+void settingsView(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.open(Screen.settings);
+}
+
+void gaugeSenseView(ref Script view) {
+    lensScene(view);
+    placePanel(view, materialNamed("ship:pump-gauge"), LENS_AHEAD + GAUGES_BEHIND);
+    view.game.owned.set(gaugeSenseUpgrade.id);
+    view.step();
+}
+
+enum float VENTS_LIFT_EDGES = 0.4f;
+enum double VENTS_PITCH = 15;
+
+void toxicView(ref Script view) {
+    view.structure("ship");
+    MoonWalker walker = ontoMoonUnder(view, trunkUpFrom(view, middleArmBeyond(view, ShipFoot.scene)));
+    if (!view.isFailed) {
+        walkMoon(view, walker, 1.5, 96);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walker.at, Length(VENTS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
+        view.look(degrees(0), degrees(VENTS_PITCH));
+    }
+    view.step();
+    view.game.world.settleFogColor();
+}
+
+enum float ROOFS_LIFT_EDGES = 1.5f;
+enum double ROOFS_PITCH = 20;
+
+void ochreRoofs(ref Script view) {
+    MoonWalker walker = ontoMoon(view, 0);
+    if (!view.isFailed) {
+        walkMoon(view, walker, 1.5, 96);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walker.at, Length(ROOFS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
+        view.look(degrees(0), degrees(ROOFS_PITCH));
+    }
+    view.step();
+    view.game.world.settleFogColor();
+}
+
+void lensPanel(string cut)(ref Script view) {
+    placeLensPanel(view, materialNamed(cut));
+}
+
+void lensPartsView(ref Script view) {
+    lensScene(view);
+    placePanel(view, materialNamed("ship:pump-gauge"), LENS_AHEAD + GAUGES_BEHIND);
+    placePanel(view, materialNamed("ship:parts-lens"), LENS_AHEAD);
+    view.step();
+}
+
 immutable NamedScript[] VIEWS = [
+    NamedScript("lens", &lensPanel!"ship:rising-lens"),
+    NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
+    NamedScript("lensparts", &lensPartsView),
+    NamedScript("ochreroofs", &ochreRoofs),
+    NamedScript("gaugesense", &gaugeSenseView),
+    NamedScript("settings", &settingsView),
+    NamedScript("minimapfixtures", &minimapFixtures),
+    NamedScript("toxic", &toxicView),
     NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),
     NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
     NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 0, 25)),
@@ -229,7 +315,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("subwaycrossing", &backedFrom!("city", "base:acacia-wood", 6, 0.08f, 0.1f, 20)),
     NamedScript("subwayabandoned", &sidedView!(walk.isAbandonedStation, -0.5f, -6, 3, -0.5f, -7, 20, 0)),
     NamedScript("subwaytrain", &sidedView!(walk.isDeepParkedCar, 2.5f, -8.5f, 4, 0, -9, 16, 5)),
-    NamedScript("grove", &grove),
+    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, -0.5f, -8.5f, 5, -0.5f, -11, 1, 55)),    NamedScript("grove", &grove),
     NamedScript("grovestair", &alongRoute!("grove", 10, 10)),
     NamedScript("watchtower", &landmarkFound!("worlds:watch-lamp", 8, 0.9f, 0.1f, 5)),
     NamedScript("towerfoot", &backedOut!("tower", 0.3f, -25)),

@@ -26,6 +26,7 @@ STAGE_LINK(3) flat out vec4 sight_seed;
 STAGE_LINK(4) out vec2 face_uv;
 STAGE_LINK(5) out vec2 grain_uv;
 STAGE_LINK(6) out vec3 recolor;
+STAGE_LINK(7) out vec4 world_point;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -193,6 +194,7 @@ void main() {
         }
     }
     vec4 point = draw.transform * placed;
+    world_point = point;
     float occlusion = mix(pow(face_occlusion(face, corner), corner_power), 1.0, smoothness);
     float shade = shade_facing(point, cross4(point, draw.transform[(axis + 1u) % 3u], draw.transform[(axis + 2u) % 3u]));
     if (smoothness > 0.0) {

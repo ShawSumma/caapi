@@ -62,6 +62,7 @@ import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Action, Bindings, Bound, Rules, extraOf, isExtra;
 import plugins.game.config : ClientConfig, PitchAxis;
 import plugins.game.screens : settingOf, settingValueOf;
+import app.capture : Advance, CaptureHeader, CaptureWriter, HudClick, Pressed, Replay, captureHeaderOf, clickHud, headerProblem;
 import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
 import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
@@ -80,6 +81,7 @@ enum uint SCREENSHOT_WIDTH = 640;
 enum uint SCREENSHOT_HEIGHT = 360;
 enum uint FILM_WIDTH = 1280;
 enum uint FILM_HEIGHT = 720;
+enum double REPLAY_FRAME_SECONDS = 1.0 / 30;
 enum size_t PATH_CAPACITY = 4096;
 enum double BENCH_FRAME_SECONDS = 1.0 / 60.0;
 enum uint BENCH_MOVE_FRAMES = 300;
@@ -116,6 +118,8 @@ enum Option : ubyte {
     invertY,
     renderRadius,
     record,
+    capture,
+    replay,
     screenshot,
     film,
     drive,
@@ -138,6 +142,8 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.invertY: OptionSpec("--invert-y", "", "invert vertical mouse look"),
     Option.renderRadius: OptionSpec("--render-radius", "<units>", "how far to draw"),
     Option.record: OptionSpec("--record", "<file>", "record the session as a D script body"),
+    Option.capture: OptionSpec("--capture", "<file>", "capture the session as it is played, for --replay to render"),
+    Option.replay: OptionSpec("--replay", "<capture>", "render a captured session offscreen instead of a film, a numbered PNG for each thirtieth of a second, into the --film directory"),
     Option.screenshot: OptionSpec("--screenshot", "<png>", "run the named view (app/scripts/views.d) and render it offscreen"),
     Option.film: OptionSpec("--film", "<directory>", "render every step of the named film (app/scripts/films.d) offscreen to numbered PNGs"),
     Option.drive: OptionSpec("--drive", "<name>", "play a drive (app/scripts/drives.d) in the window"),
@@ -154,7 +160,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
 ];
 
 version (OSX) {
-    import client.cocoa : Button1, Button3, Button4, Button5, ButtonEvent, CocoaWindow, KeyAction, KeyEvent, WindowEvents;
+    import client.cocoa : Button1, Button3, Button4, Button5, ButtonEvent, CGSize, CocoaWindow, KeyAction, KeyEvent, WindowEvents;
 
     enum string WINDOW_REQUIREMENT = "cannot open a window";
     enum int MACH_TASK_BASIC_INFO = 20;
@@ -321,6 +327,7 @@ enum SessionMark : ubyte {
     driven,
     stopped,
     titleStale,
+    capturing,
 }
 
 enum PointerGrab : ubyte {
@@ -360,6 +367,8 @@ struct Arguments {
     const(char)* program;
     const(char)* configPath = DEFAULT_CONFIG;
     const(char)* recordPath;
+    const(char)* capturePath;
+    const(char)* replayPath;
     const(char)* screenshotPath;
     const(char)* filmPath;
     const(char)* reportPath;
@@ -405,6 +414,12 @@ struct Arguments {
                 break;
             case Option.record:
                 recordPath = cursor.next();
+                break;
+            case Option.capture:
+                capturePath = cursor.next();
+                break;
+            case Option.replay:
+                replayPath = cursor.next();
                 break;
             case Option.screenshot:
                 screenshotPath = cursor.next();
@@ -532,7 +547,11 @@ struct Arguments {
             return mixed(Option.record);
         } else if (screenshotPath !is null && view is null) {
             return StartupError(null, "needs a view", null, OPTIONS[Option.screenshot].name);
-        } else if (filmPath !is null && film is null) {
+        } else if (replayPath !is null && filmPath is null) {
+            return StartupError(null, "needs --film <directory> to say where its frames go", null, OPTIONS[Option.replay].name);
+        } else if (replayPath !is null && film !is null) {
+            return StartupError(null, "renders a capture, not a named film:", viewName, OPTIONS[Option.replay].name);
+        } else if (filmPath !is null && film is null && replayPath is null) {
             return StartupError(null, "needs a film", null, OPTIONS[Option.film].name);
         } else if (screenshotPath is null && filmPath is null && viewName !is null) {
             return StartupError(null, "nothing was asked to render this view or film", viewName);
@@ -540,6 +559,8 @@ struct Arguments {
             return StartupError(null, "is only for a tool, not for playing", null, OPTIONS[Option.output].name);
         } else if (isTool() && savePath !is null) {
             return StartupError(null, "is only for playing, not for a tool", null, OPTIONS[Option.save].name);
+        } else if (isTool() && capturePath !is null) {
+            return StartupError(null, "is only for playing, not for a tool", null, OPTIONS[Option.capture].name);
         } else {
             return StartupError.init;
         }
@@ -578,6 +599,16 @@ uint driveButton(uint button) {
         return Button1;
     } else {
         return Button3;
+    }
+}
+
+Pressed pressedOf(uint button) {
+    if (button == Button4) {
+        return Pressed.wheelBack;
+    } else if (button == Button5) {
+        return Pressed.wheelAhead;
+    } else {
+        return Pressed.button;
     }
 }
 
@@ -626,9 +657,15 @@ struct Session {
     PointerGrab grab;
     Rules rules;
     Saving saving;
+    CaptureWriter capture;
+    FILE* captureFile;
 
     bool isCaptured() const {
         return mouse == MouseCapture.captured;
+    }
+
+    bool isCapturing() const {
+        return marks.has(SessionMark.capturing);
     }
 
     bool isRecording() const {
@@ -646,7 +683,39 @@ struct Session {
     ExitStatus run(Arguments arguments) {
         if (arguments.drive !is null) {
             return runDriven(arguments);
-        } else if (arguments.recordPath is null) {
+        } else if (arguments.capturePath is null) {
+            return runRecorded(arguments);
+        } else {
+            captureFile = fopen(arguments.capturePath, "wb");
+            if (captureFile is null) {
+                StartupError(null, "cannot open the capture file", arguments.capturePath).report(arguments.program);
+                return ExitStatus.failed;
+            } else {
+                marks.set(SessionMark.capturing);
+                ExitStatus status = runRecorded(arguments);
+                flushCapture();
+                fclose(captureFile);
+                capture.release();
+                return status;
+            }
+        }
+    }
+
+    void flushCapture() {
+        if (isCapturing && !capture.flushTo(captureFile)) {
+            fprintf(stderr, "cannot write the capture; it ends here\n");
+            marks.clear(SessionMark.capturing);
+        }
+    }
+
+    void captureKeyframe() {
+        if (isCapturing) {
+            capture.keyframe(game, controls);
+        }
+    }
+
+    ExitStatus runRecorded(Arguments arguments) {
+        if (arguments.recordPath is null) {
             return runWindow(arguments);
         } else {
             ExitStatus opened = exitStatus(recorder.open(arguments.recordPath));
@@ -743,6 +812,9 @@ struct Session {
         game.world.graph.bindView();
         current = pickOf(arguments.worldgen);
         game.world.renderRadius = arguments.renderRadius;
+        if (isCapturing) {
+            capture.start(captureHeaderOf(game, config.reach, renderer.swapchain.extent.width, renderer.swapchain.extent.height));
+        }
         listSaves();
         chooseSave();
         standingRules = rules;
@@ -755,10 +827,10 @@ struct Session {
                 applyState(game, saved);
             }
             standing = current;
+            captureKeyframe();
             listSaves();
             if (!isDriven) {
-                game.openScreen(Screen.menu);
-                game.worlds.stage = MenuStage.opening;
+                openMenuScreen(MenuStage.opening);
             }
         } else if (!isDriven) {
             retreat(problem);
@@ -780,7 +852,22 @@ struct Session {
     void openMenu() {
         writeSave();
         listSaves();
+        openMenuScreen(MenuStage.playing);
+    }
+
+    void openMenuScreen(MenuStage stage) {
+        if (isCapturing) {
+            capture.menu(stage);
+        }
         game.openScreen(Screen.menu);
+        game.worlds.stage = stage;
+    }
+
+    void setFailure(StructureProblem failure) {
+        if (isCapturing) {
+            capture.failure(failure);
+        }
+        game.worlds.failure = failure;
     }
 
     void pathFor(SaveName name, ref char[PATH_CAPACITY] path) const {
@@ -804,6 +891,9 @@ struct Session {
             game.worlds.current = indexNamed(game.worlds.saves.slice(), saveName.slice());
         }
         game.worlds.saving = saving;
+        if (isCapturing) {
+            capture.listed(game.worlds);
+        }
     }
 
     void listSave(const(char)[] file) {
@@ -850,8 +940,8 @@ struct Session {
             saving = Saving.enabled;
             begin();
         }
-        listSaves();
         game.worlds.pickedSave = MaybeIndex!uint.init;
+        listSaves();
     }
 
     Saved loadEdits(ref SaveData saved) {
@@ -912,8 +1002,15 @@ struct Session {
         }
 
         void closeWindow() {
-            releasePointer();
+            if (grab == PointerGrab.held) {
+                freePointer();
+            }
             window.close();
+        }
+
+        void pointAtWindow(double x, double y) {
+            CGSize size = window.contentSize();
+            pointHudAt(cast(float)(x * renderer.swapchain.extent.width / size.width), cast(float)(y * renderer.swapchain.extent.height / size.height));
         }
 
         void capturePointer() {
@@ -930,7 +1027,7 @@ struct Session {
             grab = PointerGrab.freed;
             mouse = MouseCapture.released;
             marks.set(SessionMark.titleStale);
-            controls.letGoAll(game);
+            letGoAll();
         }
 
         void holdPointer() {
@@ -961,7 +1058,7 @@ struct Session {
 
         void handleWindowButton(ButtonEvent event) {
             if (!isDriven) {
-                hud.pointAt(cast(float) event.x, cast(float) event.y);
+                pointAtWindow(event.x, event.y);
                 if (event.action == KeyAction.released) {
                     buttonUp(event.button);
                 } else {
@@ -978,7 +1075,7 @@ struct Session {
         }
 
         void handlePointer(double x, double y) {
-            hud.pointAt(cast(float) x, cast(float) y);
+            pointAtWindow(x, y);
         }
 
         void pollEvents() {
@@ -1073,7 +1170,7 @@ struct Session {
             grab = PointerGrab.freed;
             mouse = MouseCapture.released;
             marks.set(SessionMark.titleStale);
-            controls.letGoAll(game);
+            letGoAll();
         }
 
         void holdPointer() {
@@ -1089,7 +1186,7 @@ struct Session {
             int x = cast(int)(renderer.swapchain.extent.width / 2);
             int y = cast(int)(renderer.swapchain.extent.height / 2);
             XWarpPointer(display, 0, window, 0, 0, 0, 0, x, y);
-            hud.pointAt(x, y);
+            pointHudAt(x, y);
         }
 
         const(char)[] keysymName(KeySym symbol) {
@@ -1172,12 +1269,12 @@ struct Session {
             } else if (event.type == GenericEvent) {
                 handleGenericEvent(&event.xcookie);
             } else if (event.type == ButtonPress) {
-                hud.pointAt(event.xbutton.x, event.xbutton.y);
+                pointHudAt(event.xbutton.x, event.xbutton.y);
                 buttonDown(event.xbutton.button);
             } else if (event.type == ButtonRelease) {
                 buttonUp(event.xbutton.button);
             } else if (event.type == MotionNotify) {
-                hud.pointAt(event.xmotion.x, event.xmotion.y);
+                pointHudAt(event.xmotion.x, event.xmotion.y);
             } else if (event.type == FocusOut) {
                 releasePointer();
                 keysDown.clearAll();
@@ -1221,6 +1318,9 @@ struct Session {
     void keyDown(const(char)[] name, KeyStroke press) {
         if (isCaptured) {
             Maybe!Bound bound = controls.bindings.boundOf(name, game.rules);
+            if (isCapturing) {
+                capture.keyDown(name, press);
+            }
             Request request = controls.keyDown(game, name, press);
             if (bound.exists && press == KeyStroke.first) {
                 record(bound.value);
@@ -1231,6 +1331,9 @@ struct Session {
 
     void keyUp(const(char)[] name) {
         Maybe!Bound bound = controls.bindings.boundOf(name, game.rules);
+        if (isCapturing) {
+            capture.keyUp(name);
+        }
         controls.keyUp(game, name);
         if (isRecording && bound.exists && isExtra(bound.value) && extraOf(bound.value).release !is null) {
             recorder.recordExtra("released", extraOf(bound.value).name);
@@ -1257,19 +1360,14 @@ struct Session {
     }
 
     void clickScreen(uint button) {
-        Maybe!UiAction action = hud.actionAt();
-        if (button == Button4) {
-            hud.wheel(game, Cycle.back);
-        } else if (button == Button5) {
-            hud.wheel(game, Cycle.ahead);
-        } else if (!action.exists && game.screen == Screen.menu) {
-            game.closeScreen();
-        } else if (!action.exists) {
+        HudClick clicked = HudClick(pressedOf(button), clickOf(button, controls));
+        if (isCapturing) {
+            capture.click(clicked);
+        }
+        Maybe!UiAction action = clickHud(game, hud, controls, clicked);
+        if (!action.exists) {
             marks.set(SessionMark.titleStale);
-        } else if (action.value.kind == UiKind.rebind) {
-            controls.awaiting = Maybe!Bound.of(Bound(cast(ubyte) action.value.index));
         } else if (action.value.kind == UiKind.resetBindings) {
-            controls.bindings = Bindings.defaults();
             saveConfig();
         } else if (action.value.kind == UiKind.setting) {
             config.set(settingOf(action.value.index), settingValueOf(action.value.index));
@@ -1280,11 +1378,23 @@ struct Session {
         } else if (action.value.kind == UiKind.startWorld) {
             writeSave();
             enterFresh(game.worlds.picked.value, game.worlds.newRules);
-        } else if (action.value.kind == UiKind.deleteSave) {
-            deleteSave(action.value.index);
         } else {
-            game.apply(action.value, clickOf(button, controls));
+            deleteSave(action.value.index);
         }
+    }
+
+    void pointHudAt(float x, float y) {
+        if (isCapturing) {
+            capture.pointer(x, y);
+        }
+        hud.pointAt(x, y);
+    }
+
+    void letGoAll() {
+        if (isCapturing) {
+            capture.letGo();
+        }
+        controls.letGoAll(game);
     }
 
     void handle(Request request) {
@@ -1353,6 +1463,9 @@ struct Session {
         SaveEntry entry = game.worlds.saves.ptr[index];
         MaybeIndex!uint world = worldIndexNamed(entry.worldName());
         if (!world.exists) {
+            if (isCapturing) {
+                capture.note(NoteKind.worldMissing);
+            }
             game.post(NoteKind.worldMissing);
         } else {
             current = WorldPick(world.value, PickKind.world);
@@ -1396,6 +1509,7 @@ struct Session {
             }
             standing = current;
             standingRules = rules;
+            captureKeyframe();
             writeSave();
         }
         saved.release();
@@ -1415,8 +1529,8 @@ struct Session {
             fprintf(stderr, "%s\n", problem.text.ptr);
             marks.set(SessionMark.stopped);
         } else {
-            game.openScreen(Screen.menu);
-            game.worlds.failure = failure;
+            openMenuScreen(MenuStage.playing);
+            setFailure(failure);
         }
     }
 
@@ -1425,7 +1539,7 @@ struct Session {
         if (grown.isPresent && !game.worlds.failure.isPresent) {
             if (current.isSameEntry(WorldPick.init)) {
                 openMenu();
-                game.worlds.failure = grown;
+                setFailure(grown);
             } else {
                 standing = WorldPick.init;
                 retreat(grown);
@@ -1470,6 +1584,10 @@ struct Session {
                 }
                 double stepStart = nowSeconds();
                 game.step(frame, dt);
+                if (isCapturing) {
+                    capture.frame(game, frame, dt, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
+                    flushCapture();
+                }
                 if (!isDriven) {
                     watchGrowth();
                 }
@@ -1675,14 +1793,7 @@ struct SettledFrame {
     }
 
     ExitStatus render() {
-        while (!game.world.isWorldgenSettled()) {
-            game.world.update(Pacing.unbudgeted);
-            game.world.streamer.settle(game.world.graph);
-        }
-        StructureProblem grown = growthProblem(game.world.graph);
-        if (grown.isPresent) {
-            fprintf(report, "%s\n", grown.text.ptr);
-        }
+        ExitStatus settled = settleWorld(*game, report);
         hud.buildMarkers(*game);
         Controls shown = Controls.make();
         hud.build(*game, shown, width, height);
@@ -1699,25 +1810,107 @@ struct SettledFrame {
                 fprintf(report, "screenshot: the view hovers over a control that is not on the screen\n");
             }
         }
-        renderer.hudVertices = hud.vertices.slice();
-        renderer.markers = hud.markers.slice();
-        renderer.atlas = &hud.atlas;
-        renderer.beginFrame();
-        renderer.render(game.world);
-        frames = 1;
-        while (renderer.meshBacklog() > 0) {
-            game.world.joinAhead();
-            renderer.beginFrame();
-            renderer.render(game.world);
-            frames += 1;
-        }
-        game.world.joinAhead();
-        return exitStatus(!grown.isPresent);
+        frames = drawSettled(*renderer, *game, hud);
+        return settled;
     }
 
     void release() {
         hud.release();
     }
+}
+
+ExitStatus settleWorld(ref Game game, FILE* report) {
+    while (!game.world.isWorldgenSettled()) {
+        game.world.update(Pacing.unbudgeted);
+        game.world.streamer.settle(game.world.graph);
+    }
+    StructureProblem grown = growthProblem(game.world.graph);
+    if (grown.isPresent) {
+        fprintf(report, "%s\n", grown.text.ptr);
+    }
+    return exitStatus(!grown.isPresent);
+}
+
+uint drawSettled(ref Renderer renderer, ref Game game, ref Hud hud) {
+    renderer.hudVertices = hud.vertices.slice();
+    renderer.markers = hud.markers.slice();
+    renderer.atlas = &hud.atlas;
+    renderer.beginFrame();
+    renderer.render(game.world);
+    uint frames = 1;
+    while (renderer.meshBacklog() > 0) {
+        game.world.joinAhead();
+        renderer.beginFrame();
+        renderer.render(game.world);
+        frames += 1;
+    }
+    game.world.joinAhead();
+    return frames;
+}
+
+ExitStatus renderReplay(Arguments arguments) {
+    Maybe!(Array!ubyte) bytes = readFile(arguments.replayPath);
+    CaptureHeader header;
+    const(char)* problem = "cannot be read";
+    if (bytes.exists) {
+        problem = headerProblem(bytes.value.slice(), header);
+    }
+    ExitStatus status = ExitStatus.failed;
+    if (problem !is null) {
+        fprintf(stderr, "%s: the capture %s %s\n", arguments.program, arguments.replayPath, problem);
+    } else {
+        makeParentDirectories(arguments.filmPath);
+        mkdir(arguments.filmPath, DIRECTORY_MODE);
+        ExitStatus work(FILE* report, ref Renderer renderer) {
+            return replayFrames(arguments, report, renderer, header, bytes.value.slice());
+        }
+        status = withOffscreen!work(arguments, header.width, header.height);
+    }
+    if (bytes.exists) {
+        bytes.value.release();
+    }
+    return status;
+}
+
+ExitStatus replayFrames(Arguments arguments, FILE* report, ref Renderer renderer, CaptureHeader header, const(ubyte)[] bytes) {
+    Game game = Game.make(Worldgen.makeDefault(), header.reach);
+    game.comfort = header.comfort;
+    game.world.renderRadius = header.renderRadius;
+    game.supply = ChunkSupply.onDemand;
+    Replay replay = Replay.of(&game, bytes);
+    double elapsed = 0;
+    double due = 0;
+    uint written = 0;
+    uint failures = 0;
+    Advance advanced = replay.next();
+    while (advanced == Advance.stepped) {
+        elapsed += replay.dt.value;
+        while (!(due > elapsed)) {
+            if (settleWorld(game, report) != ExitStatus.ok) {
+                failures += 1;
+            }
+            replay.hud.buildMarkers(game);
+            replay.hud.build(game, replay.controls, replay.width, replay.height);
+            drawSettled(renderer, game, replay.hud);
+            char[PATH_CAPACITY] path;
+            snprintf(path.ptr, path.length, "%s/frame%05u.png", arguments.filmPath, written);
+            if (!writePng(path.ptr, header.width, header.height, renderer.capture())) {
+                fprintf(report, "replay: could not write %s\n", path.ptr);
+                failures += 1;
+            }
+            written += 1;
+            due += REPLAY_FRAME_SECONDS;
+        }
+        advanced = replay.next();
+    }
+    if (advanced == Advance.failed) {
+        fprintf(report, "replay: the capture %s\n", replay.problem.ptr);
+        failures += 1;
+    }
+    fprintf(report, "replay: %u frames in %s\n", written, arguments.filmPath);
+    replay.release();
+    game.release();
+    return exitStatus(failures == 0);
 }
 
 struct FilmRoll {
@@ -2672,6 +2865,8 @@ extern (C) int main(int argc, char** argv) {
         return benchLoad(arguments);
     } else if (arguments.screenshotPath !is null) {
         return renderScreenshot(arguments);
+    } else if (arguments.replayPath !is null) {
+        return renderReplay(arguments);
     } else if (arguments.filmPath !is null) {
         return renderFilm(arguments);
     } else {
