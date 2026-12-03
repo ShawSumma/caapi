@@ -1,6 +1,6 @@
 module plugins.connector.connector;
 
-import core.stdc.math : cos, floor, sin, sqrt, tan;
+import core.stdc.math : atan2, cos, exp, floor, sin, sqrt;
 import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Site, SitePart, Span, dataOf;
 import plugins.api.binding : List, Named, bound;
 import plugins.api.content : Content;
@@ -16,8 +16,14 @@ enum int TUNNEL_GAP = 5;
 enum int SPIRAL_HALF = 9;
 enum int DOOR_TOP = 3;
 enum int APRON = 2;
-enum double FLIGHT_SLOPE = 45;
+enum double FLIGHT_SLOPE = 33;
 enum double FLIGHT_STEP = 2;
+enum double CREST_SHARE = 0.3;
+enum uint CREST_STEPS = 6;
+enum double FLIGHT_SPREAD = 0.95;
+enum uint MOST_FLIGHT_EDGES = 3;
+enum uint MOST_FLIGHT_STEPS = 96;
+enum double BLEND_EDGES = 0.14;
 enum double FLIGHT_OUTER = 5.5;
 enum double FLIGHT_INNER = 4;
 enum double FLOOR_DOWN = 3;
@@ -374,12 +380,24 @@ enum Pass : ubyte {
     floors,
 }
 
-Drawing flipOf(Turtle tower, Layout layout) {
-    return tower.openPen().forward(layout.base + layout.flip + 0.5).turn(QUARTER_TURN, 0);
+Drawing crestOf(Turtle tower, Layout layout) {
+    return tower.openPen().forward((layout.base + layout.top) / 2.0).turn(QUARTER_TURN, 0).forward(CREST_SHARE * layout.top).turn(-QUARTER_TURN, 0);
+}
+
+double balanceShift(Layout layout) {
+    return 2.0 * (layout.base + layout.flip + 1) - (layout.base + layout.top);
 }
 
 double footSpread() {
-    return 0.5 / tan(FLIGHT_SLOPE * PI / HALF_TURN);
+    return FLIGHT_SPREAD;
+}
+
+double spreadFor(ref const Connection how) {
+    if (how.pick == StylePick.forced && how.style == Style.straight) {
+        return FLIGHT_SPREAD;
+    } else {
+        return 0;
+    }
 }
 
 double liftSign(Drawing pen) {
@@ -415,12 +433,21 @@ struct Mirrored {
     Drawing upper;
     Drawing lower;
 
-    static Mirrored of(Drawing flip) {
-        return Mirrored(flip, flip.turn(HALF_TURN, 0));
+    static Mirrored of(Drawing crest) {
+        return Mirrored(crest, crest.turn(HALF_TURN, 0));
     }
 
     Mirrored turned(double yaw) const {
-        return Mirrored(upper.turn(yaw, 0), lower.turn(yaw, 0));
+        return Mirrored(upper.turn(yaw, 0), lower.turn(-yaw, 0));
+    }
+
+    double blendedRise(double blend, double shift) const {
+        double own = upper.rise() * PI / HALF_TURN;
+        double other = lower.rise() * PI / HALF_TURN;
+        double nearer = 1 / (1 + exp((upper.height() - lower.height() + shift) / blend));
+        double along = nearer * sin(own) + (1 - nearer) * sin(other);
+        double lifted = nearer * cos(own) + (1 - nearer) * cos(other);
+        return atan2(along, lifted) * HALF_TURN / PI;
     }
 
     Mirrored forward(double cells) const {
@@ -428,60 +455,97 @@ struct Mirrored {
     }
 }
 
-Mirrored leveled(Mirrored at, double sign, double slope) {
-    return at.turned(sign * (slope - at.upper.rise()));
-}
+struct Curve {
+    Drawing crest;
+    double sign;
+    double blend;
+    double shift;
 
-Mirrored sloped(Mirrored at, double sign) {
-    return leveled(at, sign, -FLIGHT_SLOPE);
-}
-
-uint stepsOf(Drawing flip, double sign) {
-    Mirrored at = Mirrored.of(flip);
-    uint steps = 0;
-    while (at.upper.height() > FLOOR_LEVEL) {
-        at = sloped(at, sign).forward(FLIGHT_STEP);
-        steps += 1;
+    Mirrored leveled(Mirrored at, double slope) const {
+        return at.turned(sign * (slope - at.blendedRise(blend, shift)));
     }
-    return steps;
-}
 
-Mirrored flightAt(Drawing flip, double sign, uint steps) {
-    Mirrored at = Mirrored.of(flip);
-    foreach (_; 0 .. steps) {
-        at = sloped(at, sign).forward(FLIGHT_STEP);
+    Mirrored sloped(Mirrored at, uint step) const {
+        return leveled(at, -FLIGHT_SLOPE * lowerOf(step, CREST_STEPS) / CREST_STEPS);
     }
-    return at;
 }
 
-void flightPass(Drawing flip, double sign, uint steps, Pass pass, Palette palette) {
-    Mirrored at = Mirrored.of(flip);
-    foreach (_; 0 .. steps) {
-        Mirrored piece = sloped(at, sign);
-        flightPiece(piece.upper, sign, pass, palette, palette.floor, FLIGHT_STEP);
-        flightPiece(piece.lower, sign, pass, palette, palette.floor, FLIGHT_STEP);
-        at = piece.forward(FLIGHT_STEP);
+struct Flight {
+    Drawing[MOST_FLIGHT_STEPS + 1][End.max + 1] pieces;
+    uint[End.max + 1] steps;
+    double sign = 1;
+
+    void lay(Drawing crest, double blend, double shift) {
+        sign = liftSign(crest);
+        layEnd(End.upper, Curve(crest, sign, blend, shift));
+        layEnd(End.lower, Curve(crest, sign, blend, -shift));
     }
-    Mirrored door = leveled(at, sign, 0);
-    flightPiece(door.upper, sign, pass, palette, materials.landing, DOOR_RUN);
-    flightPiece(door.lower, sign, pass, palette, materials.landing, DOOR_RUN);
-}
 
-Drawing flightStop(Drawing flip, double sign, uint steps, uint index) {
-    Mirrored door = leveled(flightAt(flip, sign, steps), sign, 0);
-    uint last = 2 * steps + 2;
-    if (index == 0) {
-        return door.lower.forward(DOOR_RUN - DOOR_STAND_IN).turn(HALF_TURN, 0);
-    } else if (index == 1) {
-        return door.lower;
-    } else if (index <= steps + 1) {
-        return sloped(flightAt(flip, sign, steps + 1 - index), sign).lower;
-    } else if (index < last - 1) {
-        return sloped(flightAt(flip, sign, index - steps - 1), sign).upper;
-    } else if (index == last - 1) {
-        return door.upper;
-    } else {
-        return door.upper.forward(DOOR_RUN - DOOR_STAND_IN);
+    void layEnd(End end, Curve curve) {
+        Mirrored at = Mirrored.of(curve.crest);
+        while (at.upper.height() > FLOOR_LEVEL && steps[end] < MOST_FLIGHT_STEPS) {
+            Mirrored piece = curve.sloped(at, steps[end]);
+            pieces[end][steps[end]] = sideOf(piece, end);
+            steps[end] += 1;
+            at = piece.forward(FLIGHT_STEP);
+        }
+        pieces[end][steps[end]] = sideOf(curve.leveled(at, 0), end);
+    }
+
+    static Drawing sideOf(Mirrored at, End end) {
+        final switch (end) {
+            case End.upper:
+                return at.upper;
+            case End.lower:
+                return at.lower;
+        }
+    }
+
+    double signAt(End end) const {
+        final switch (end) {
+            case End.upper:
+                return sign;
+            case End.lower:
+                return -sign;
+        }
+    }
+
+    Drawing pieceAt(End end, uint step) const {
+        return pieces[end][step];
+    }
+
+    Drawing doorAt(End end) const {
+        return pieces[end][steps[end]];
+    }
+
+    void draw(Pass pass, Palette palette) const {
+        foreach (end; End.min .. End.max + 1) {
+            foreach (step; 0 .. steps[end]) {
+                flightPiece(pieceAt(cast(End) end, step), signAt(cast(End) end), pass, palette, palette.floor, FLIGHT_STEP);
+            }
+            flightPiece(doorAt(cast(End) end), signAt(cast(End) end), pass, palette, materials.landing, DOOR_RUN);
+        }
+    }
+
+    uint stops() const {
+        return steps[End.lower] + steps[End.upper] + 4;
+    }
+
+    Drawing stopAt(uint index) const {
+        uint below = steps[End.lower];
+        if (index == 0) {
+            return doorAt(End.lower).forward(DOOR_RUN - DOOR_STAND_IN).turn(HALF_TURN, 0);
+        } else if (index == 1) {
+            return doorAt(End.lower).turn(HALF_TURN, 0);
+        } else if (index < below + 2) {
+            return pieceAt(End.lower, below + 1 - index).turn(HALF_TURN, 0);
+        } else if (index < stops() - 2) {
+            return pieceAt(End.upper, index - below - 2);
+        } else if (index == stops() - 2) {
+            return doorAt(End.upper);
+        } else {
+            return doorAt(End.upper).forward(DOOR_RUN - DOOR_STAND_IN);
+        }
     }
 }
 
@@ -490,21 +554,23 @@ void standOver(Drawing axis, double sign) {
 }
 
 void straight(Turtle tower, Palette palette, Layout layout, Routing routing) {
-    Drawing flip = flipOf(tower, layout);
-    double sign = liftSign(flip);
-    uint steps = stepsOf(flip, sign);
-    flightPass(flip, sign, steps, Pass.walls, palette);
-    flightPass(flip, sign, steps, Pass.bore, palette);
-    flightPass(flip, sign, steps, Pass.floors, palette);
-    uint stops = 2 * steps + 3;
+    Drawing crest = crestOf(tower, layout);
+    Flight flight;
+    flight.lay(crest, BLEND_EDGES * tower.edgeCells(), balanceShift(layout));
+    if (flight.steps[End.upper] == MOST_FLIGHT_STEPS || flight.steps[End.lower] == MOST_FLIGHT_STEPS) {
+        tower.fail("a curved flight did not come down to its ground");
+    }
+    flight.draw(Pass.walls, palette);
+    flight.draw(Pass.bore, palette);
+    flight.draw(Pass.floors, palette);
     if (routing != Routing.unrouted) {
-        foreach (index; 0 .. stops) {
-            standOver(flightStop(flip, sign, steps, index), sign);
+        foreach (index; 0 .. flight.stops()) {
+            standOver(flight.stopAt(index), flight.signAt(End.upper));
         }
     }
     if (routing == Routing.roundTrip) {
-        foreach_reverse (index; 0 .. stops) {
-            standOver(flightStop(flip, sign, steps, index), sign);
+        foreach_reverse (index; 0 .. flight.stops()) {
+            standOver(flight.stopAt(index), flight.signAt(End.upper));
         }
     }
 }
@@ -930,11 +996,21 @@ Layout layoutOf(Turtle site, ref const Risen risen, int upper, int lower) {
     return Layout(base, length - upper - base, length - risen.balance - base - 1);
 }
 
+bool probeRisingAlong(Turtle site, ref const Risen risen) {
+    Turtle along = towerOf(site, risen).forward(risen.edges).right();
+    return along.forward(1).probeRising().exists || along.forward(2).probeRising().exists;
+}
+
 Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection how) {
     if (how.pick == StylePick.forced) {
         return how.style;
     } else {
-        return styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex));
+        Style rolled = styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex));
+        if (rolled == Style.straight && (risen.edges > MOST_FLIGHT_EDGES || probeRisingAlong(site, risen))) {
+            return Style.spiral;
+        } else {
+            return rolled;
+        }
     }
 }
 

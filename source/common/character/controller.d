@@ -197,7 +197,7 @@ struct CharacterState {
             return unsupportedMove(mover, at, wish, dt);
         } else if (isOnGround) {
             return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
-        } else if (input.jump == Jump.pressed && input.kick == Kick.able) {
+        } else if (input.jump == Jump.pressed && input.kick == Kick.able && input.movement.magnitude == 0) {
             kickOff(mover, at);
             return unsupportedMove(mover, at, wish, dt);
         } else {

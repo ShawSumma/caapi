@@ -88,7 +88,7 @@ Use the smallest check that answers the present engineering question. A check sh
 | Integrate | Test the feature in its intended context, boundary cases, interactions and affected front ends. Run visual checks for visual work. |
 | Accept | Once related changes stabilize, run the applicable regression gates below. Fix failures, then repeat the affected checks and the relevant final gate. |
 
-Do not rerun a successful expensive check without a reason that makes its result stale. Do not use unrelated green tests to compensate for a missing acceptance test. Keep enough of the test output to identify the executable, scope and result. A timeout, failed build, denied command or aborted run is not a pass. If an unrelated baseline failure is confirmed, do not conceal it or weaken its test; distinguish it from a regression and keep the affected requirement open if it prevents verification.
+Do not rerun tests obsessively. Do not rerun a successful expensive check without a reason that makes its result stale. Do not use unrelated green tests to compensate for a missing acceptance test. Keep enough of the test output to identify the executable, scope and result. A timeout, failed build, denied command or aborted run is not a pass. If an unrelated baseline failure is confirmed, do not conceal it or weaken its test; distinguish it from a regression and keep the affected requirement open if it prevents verification.
 
 ### Regression gates
 
@@ -162,6 +162,8 @@ The arguments to `tests` are name prefixes; `claims` accepts topics or prefixes.
 - `CLAUDE.md` is enduring design and working guidance, not a record of what happened. `ARCHITECTURE.md` describes technical contracts, conventions and current implementation. Read the source if the description is stale. Do not treat an existing implementation as approved design merely because it is documented.
 - `notes.md` contains outstanding requests, not a changelog. A user-approved design specification describes desired behavior, not implementation history. The generated wiki describes demonstrated behavior. `README.md` explains the current game and how to run it. Keep these roles distinct. Do not keep histories or "used to do X" narratives in source or documentation.
 - Do not change this guidance or the design specification to authorize a decision the user has not made. Changes to `CLAUDE.md` need the user's approval: propose them. `ARCHITECTURE.md` may be changed whenever the work needs it, without asking. Update implementation references affected by completed changes, without preserving obsolete instructions as history.
+- Section titles have no parentheses and no asides.
+- A rejected run is not a thing. What the user decided is what the user's own text says; anything else is made up. Do not attribute a refusal, a priority or a preference to the user without words of theirs that say it.
 - Report the requested outcomes, whether they are complete, and evidence that bears on them. Name the actual failure or blocker where one remains, its consequence, and what remains to implement or verify. State relevant unrun checks with the reason. Avoid vague deferred hedging, performative caution and lists of unrelated activities. Be direct about what is known and what is not.
 - Before concluding, compare the current result with the original request and the outstanding ledger. If a requested condition is not met, do not call the feature done. Do not make the user rediscover a missing feature that you already know about.
 

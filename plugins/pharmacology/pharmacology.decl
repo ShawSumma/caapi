@@ -1,11 +1,13 @@
+type pocket-cells = words "wall" | "brake" | "trigger-0" | "trigger-1" | "open-polar" | "open-charged" | "open-bulky" | "polar" | "charged" | "bulky"
+
 kind receptor-half {
-    cells: text
+    cells: pocket-cells "thirteen cells: the nine of one face of the pocket, then the four of its ring"
     expression: number 0.. = 1
 }
 
 kind enzyme {
     operation: "oxidize" | "conjugate" | "cleave" | "attach"
-    wants: text
+    wants: words "polar" | "charged" | "bulky"
     expression: number 0.. = 1
 }
 
@@ -28,17 +30,17 @@ kind chemistry {
 }
 
 extend material {
-    living: integer 0..1 = 0
-    quenches: integer 0..1 = 0
-    purges: integer 0..1 = 0
-    plant: integer 0..1 = 0
+    living: flag
+    quenches: flag
+    purges: flag
+    plant: flag
     thrives: "mild" | "cold" | "wet" | "arid" = "mild"
     makes: optional -> chemistry
     fumes: number 0.. = 0
 }
 
-extend upgrade {
-    assays: integer 0..1 = 0
+extend ware {
+    assays: flag
 }
 
 kind signal-drive {
@@ -56,7 +58,7 @@ kind receptor-drive {
 }
 
 kind vital-site {
-    cells: text
+    cells: pocket-cells
 }
 
 kind harm-drive {
@@ -66,8 +68,7 @@ kind harm-drive {
 
 kind synthesis {
     title: text
-    operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach"
-    fragment: "polar" | "charged" | "bulky"?
+    operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach" { fragment: "polar" | "charged" | "bulky" }
     seconds: number 0.. = 1
     extract: number 0.. = 1
     at: optional -> station

@@ -47,12 +47,12 @@ subway-palette blocks:crosstown { wall -> base:limestone, band -> base:grey-bric
 subway-palette blocks:abandoned { wall -> base:wet-concrete, band -> base:grey-brick, trim -> base:basalt }
 
 connector-ground blocks:ground {
-    tag: "horospheres:city"
+    tag: horospheres:city
     level: 1
 }
 
-connector-materials connector:materials {
-    grounds -> blocks:ground
+extend connector-materials connector:materials {
+    grounds += blocks:ground
 }
 
 blocks-zoning blocks:zoning {
@@ -102,61 +102,30 @@ blocks-district blocks:green {
     island -> blocks:green-island
 }
 
-blocks-lot blocks:tower-corner { lots: 1, shape: corner, most-stories: 26, types -> [buildings:deco buildings:glass buildings:glass buildings:modern] }
-blocks-lot blocks:tower-slab { lots: 2, shape: run, most-stories: 34, types -> [buildings:deco buildings:glass buildings:glass buildings:modern] }
-blocks-lot blocks:tower-wide { lots: 3, shape: run, most-stories: 38, types -> [buildings:deco buildings:glass buildings:glass buildings:modern] }
-blocks-lot blocks:tower-around { lots: 4, shape: run, most-stories: 38, types -> [buildings:deco buildings:glass buildings:modern] }
-blocks-lot blocks:tower-island { lots: 5, shape: run, most-stories: 38, types -> [buildings:deco buildings:glass buildings:modern] }
-
-blocks-lot blocks:row-corner { lots: 1, shape: corner, most-stories: 6, types -> [buildings:rowhouse buildings:rowhouse buildings:tenement] }
-blocks-lot blocks:row-slab { lots: 2, shape: run, most-stories: 6, types -> [buildings:brownstone buildings:brownstone buildings:rowhouse buildings:tenement] }
-blocks-lot blocks:row-wide { lots: 3, shape: run, most-stories: 7, types -> [buildings:tenement buildings:tenement buildings:civic] }
-blocks-lot blocks:row-around { lots: 4, shape: run, most-stories: 7, types -> [buildings:tenement buildings:civic] }
-blocks-lot blocks:row-island { lots: 5, shape: run, most-stories: 6, types -> [buildings:civic] }
-
-blocks-lot blocks:works-corner { lots: 1, shape: corner, most-stories: 8, types -> [buildings:tenement buildings:modern] }
-blocks-lot blocks:works-slab { lots: 2, shape: run, most-stories: 6, types -> [buildings:warehouse buildings:warehouse buildings:warehouse buildings:tenement] }
-blocks-lot blocks:works-wide { lots: 3, shape: run, most-stories: 8, types -> [buildings:warehouse buildings:warehouse buildings:modern] }
-blocks-lot blocks:works-around { lots: 4, shape: run, most-stories: 10, types -> [buildings:modern buildings:tenement] }
-blocks-lot blocks:works-island { lots: 5, shape: run, most-stories: 10, types -> [buildings:modern] }
-
-blocks-lot blocks:green-corner { lots: 1, shape: corner, most-stories: 6, types -> [buildings:civic buildings:civic buildings:rowhouse] }
-blocks-lot blocks:green-slab { lots: 2, shape: run, most-stories: 5, types -> [buildings:brownstone buildings:rowhouse] }
-blocks-lot blocks:green-wide { lots: 3, shape: run, most-stories: 6, types -> [buildings:civic buildings:civic buildings:tenement] }
-blocks-lot blocks:green-around { lots: 4, shape: run, most-stories: 6, types -> [buildings:civic] }
-blocks-lot blocks:green-island { lots: 5, shape: run, most-stories: 6, types -> [buildings:civic] }
-
-blocks-lot blocks:corner {
-    lots: 1
-    shape: corner
-    most-stories: 22
-    types -> [buildings:tenement buildings:tenement buildings:rowhouse buildings:rowhouse buildings:deco buildings:glass buildings:modern buildings:civic]
-}
-
-blocks-lot blocks:slab {
-    lots: 2
-    shape: run
-    most-stories: 30
-    types -> [buildings:brownstone buildings:brownstone buildings:rowhouse buildings:tenement buildings:warehouse buildings:deco buildings:glass buildings:modern]
-}
-
-blocks-lot blocks:wide {
-    lots: 3
-    shape: run
-    most-stories: 38
-    types -> [buildings:deco buildings:glass buildings:glass buildings:tenement buildings:modern buildings:warehouse buildings:civic]
-}
-
-blocks-lot blocks:around {
-    lots: 4
-    shape: run
-    most-stories: 38
-    types -> [buildings:deco buildings:glass buildings:tenement buildings:modern buildings:civic]
-}
-
-blocks-lot blocks:island {
-    lots: 5
-    shape: run
-    most-stories: 38
-    types -> [buildings:deco buildings:glass buildings:modern buildings:civic]
+table blocks-lot [lots: shape: most-stories: types ->] {
+    tower-corner [1 corner 26 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
+    tower-slab [2 run 34 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
+    tower-wide [3 run 38 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
+    tower-around [4 run 38 [buildings:deco buildings:glass buildings:modern]]
+    tower-island [5 run 38 [buildings:deco buildings:glass buildings:modern]]
+    row-corner [1 corner 6 [buildings:rowhouse { weight: 2 } buildings:tenement]]
+    row-slab [2 run 6 [buildings:brownstone { weight: 2 } buildings:rowhouse buildings:tenement]]
+    row-wide [3 run 7 [buildings:tenement { weight: 2 } buildings:civic]]
+    row-around [4 run 7 [buildings:tenement buildings:civic]]
+    row-island [5 run 6 buildings:civic]
+    works-corner [1 corner 8 [buildings:tenement buildings:modern]]
+    works-slab [2 run 6 [buildings:warehouse { weight: 3 } buildings:tenement]]
+    works-wide [3 run 8 [buildings:warehouse { weight: 2 } buildings:modern]]
+    works-around [4 run 10 [buildings:modern buildings:tenement]]
+    works-island [5 run 10 buildings:modern]
+    green-corner [1 corner 6 [buildings:civic { weight: 2 } buildings:rowhouse]]
+    green-slab [2 run 5 [buildings:brownstone buildings:rowhouse]]
+    green-wide [3 run 6 [buildings:civic { weight: 2 } buildings:tenement]]
+    green-around [4 run 6 buildings:civic]
+    green-island [5 run 6 buildings:civic]
+    corner [1 corner 22 [buildings:tenement { weight: 2 } buildings:rowhouse { weight: 2 } buildings:deco buildings:glass buildings:modern buildings:civic]]
+    slab [2 run 30 [buildings:brownstone { weight: 2 } buildings:rowhouse buildings:tenement buildings:warehouse buildings:deco buildings:glass buildings:modern]]
+    wide [3 run 38 [buildings:deco buildings:glass { weight: 2 } buildings:tenement buildings:modern buildings:warehouse buildings:civic]]
+    around [4 run 38 [buildings:deco buildings:glass buildings:tenement buildings:modern buildings:civic]]
+    island [5 run 38 [buildings:deco buildings:glass buildings:modern buildings:civic]]
 }

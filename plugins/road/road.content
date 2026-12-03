@@ -1,4 +1,4 @@
-road-materials road:materials {
+road-materials materials {
     surface -> base:basalt
     stripe -> base:white-brick
     deck -> base:grey-brick

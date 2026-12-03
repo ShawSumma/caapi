@@ -1,15 +1,15 @@
-connector-ground rooms:ground {
-    tag: "horospheres:backrooms"
+connector-ground ground {
+    tag: horospheres:backrooms
     level: -1
     dress: stairwell
 }
 
-connector-materials connector:materials {
-    grounds -> rooms:ground
+extend connector-materials connector:materials {
+    grounds += ground
 }
 
-rooms-materials rooms:materials {
-    ground -> rooms:ground
+rooms-materials materials {
+    ground -> ground
     vent -> base:steel
     roof -> base:steel
     window -> base:glass
@@ -21,16 +21,16 @@ rooms-materials rooms:materials {
     trunk -> base:oak-wood
     leaves -> base:oak-leaves
     sign -> base:sunlight
-    levels -> [rooms:offices rooms:houses rooms:mazes rooms:works]
+    levels -> [offices houses mazes works]
 }
 
-rooms-level rooms:works {
+rooms-level works {
     room: 3
     kind: maze
-    biomes -> [rooms:boiler rooms:pipeworks rooms:cistern]
+    biomes -> [boiler pipeworks cistern]
 }
 
-rooms-biome rooms:boiler {
+rooms-biome boiler {
     wall -> base:grey-brick
     floor -> base:concrete
     ceiling -> base:steel
@@ -38,21 +38,20 @@ rooms-biome rooms:boiler {
     stair -> base:steel
     nowhere: 0.15
     well: 0.03
-    wetness-below: 0.5
+    wetness: ..0.5
 }
 
-rooms-biome rooms:pipeworks {
+rooms-biome pipeworks {
     wall -> base:steel
     floor -> base:concrete
     ceiling -> base:steel
     light -> base:light-panel
     stair -> base:steel
     nowhere: 0.1
-    wetness-above: 0.5
-    wetness-below: 0.67
+    wetness: 0.5..0.67
 }
 
-rooms-biome rooms:cistern {
+rooms-biome cistern {
     wall -> base:wet-concrete
     floor -> base:water
     ceiling -> base:wet-concrete
@@ -60,99 +59,57 @@ rooms-biome rooms:cistern {
     stair -> base:wet-concrete
     nowhere: 0.3
     well: 0.09
-    wetness-above: 0.67
+    wetness: 0.67..
 }
 
-rooms-level rooms:offices {
+rooms-level offices {
     halls: grid
     hall-width: 2
     solid: 0.6
     rings: 0.02
     chapel: 0.04
     stairs: 0.24
-    hall -> rooms:office-hall
-    biomes -> [rooms:office rooms:sodden rooms:stained rooms:archive rooms:red-room rooms:tiled rooms:open-hall rooms:atrium]
-    rare -> [rooms:garden-hall rooms:drowned-hall]
+    hall -> office-hall
+    biomes -> [office sodden stained archive red-room tiled open-hall atrium]
+    rare -> [garden-hall drowned-hall]
 }
 
-rooms-plan rooms:plain-rooms {
-    plan: rooms
-}
+rooms-plan plain-rooms { plan: rooms }
+rooms-plan pillar-hall { plan: pillars }
+rooms-plan wide-pillars { plan: pillars { pillar-every: 6 } }
+rooms-plan pool-room { plan: pool }
+rooms-plan courtyard { plan: court }
 
-rooms-plan rooms:pillar-hall {
-    plan: pillars
-}
+rooms-use pallets { material -> base:wood-planks, odds: 0.15 }
+rooms-use lamps { material -> base:light-panel, odds: 0.05 }
+rooms-use steel { material -> base:steel, odds: 0.08, height: 2 }
 
-rooms-plan rooms:wide-pillars {
-    plan: pillars
-    pillar-every: 6
-}
+rooms-rare garden-hall { plan: court, one-in: 27 }
+rooms-rare drowned-hall { plan: pool, one-in: 27 }
+rooms-rare pillared-hall { plan: pillars, one-in: 27 }
+rooms-rare ringed-hall { plan: rings, one-in: 81 }
 
-rooms-plan rooms:pool-room {
-    plan: pool
-}
-
-rooms-plan rooms:courtyard {
-    plan: court
-}
-
-rooms-use rooms:pallets {
-    material -> base:wood-planks
-    odds: 0.15
-}
-
-rooms-use rooms:lamps {
-    material -> base:light-panel
-    odds: 0.05
-}
-
-rooms-use rooms:steel {
-    material -> base:steel
-    odds: 0.08
-    height: 2
-}
-
-rooms-rare rooms:garden-hall {
-    plan: court
-    one-in: 27
-}
-
-rooms-rare rooms:drowned-hall {
-    plan: pool
-    one-in: 27
-}
-
-rooms-rare rooms:pillared-hall {
-    plan: pillars
-    one-in: 27
-}
-
-rooms-rare rooms:ringed-hall {
-    plan: rings
-    one-in: 81
-}
-
-rooms-hall rooms:office-hall {
+rooms-hall office-hall {
     floor -> base:carpet
     ceiling -> base:ceiling-tile
     light -> base:light-panel
     skylight: 0.25
 }
 
-rooms-level rooms:houses {
+rooms-level houses {
     missing: 0.03
     stairs: 0.24
-    biomes -> [rooms:parlor rooms:study rooms:attic rooms:conservatory rooms:gallery]
-    rare -> [rooms:pillared-hall rooms:ringed-hall]
+    biomes -> [parlor study attic conservatory gallery]
+    rare -> [pillared-hall ringed-hall]
 }
 
-rooms-level rooms:mazes {
+rooms-level mazes {
     room: 3
     kind: maze
-    biomes -> [rooms:bunker rooms:cellar rooms:sump rooms:catacomb rooms:hedge]
+    biomes -> [bunker cellar sump catacomb hedge]
 }
 
-rooms-biome rooms:archive {
+rooms-biome archive {
     wall -> base:concrete
     floor -> base:concrete
     ceiling -> base:ceiling-tile
@@ -160,18 +117,17 @@ rooms-biome rooms:archive {
     stair -> base:concrete
     shelf -> base:steel
     boxes -> base:wood-planks
-    uses -> [rooms:steel rooms:pallets]
+    uses -> [steel pallets]
     big: 0.8
     box-odds: 0.4
     box-height: 4
-    plans -> rooms:pillar-hall { weight: 0.1 }
-    plans -> rooms:plain-rooms { weight: 0.9 }
-    grandeur-above: 0.5
-    age-above: 0.5
-    darkness-above: 0.5
+    plans -> [pillar-hall { weight: 0.1 } plain-rooms { weight: 0.9 }]
+    grandeur: 0.5..
+    age: 0.5..
+    darkness: 0.5..
 }
 
-rooms-biome rooms:red-room {
+rooms-biome red-room {
     wall -> base:red-carpet
     floor -> base:red-carpet
     ceiling -> base:plaster
@@ -180,14 +136,13 @@ rooms-biome rooms:red-room {
     stair -> base:red-carpet
     big: 0.5
     open: 0.3
-    plans -> rooms:pillar-hall { weight: 0.35 }
-    plans -> rooms:plain-rooms { weight: 0.65 }
-    grandeur-above: 0.5
-    age-below: 0.5
-    darkness-above: 0.5
+    plans -> [pillar-hall { weight: 0.35 } plain-rooms { weight: 0.65 }]
+    grandeur: 0.5..
+    age: ..0.5
+    darkness: 0.5..
 }
 
-rooms-biome rooms:tiled {
+rooms-biome tiled {
     wall -> base:white-brick
     floor -> base:marble
     ceiling -> base:white-brick
@@ -197,15 +152,13 @@ rooms-biome rooms:tiled {
     big: 0.6
     open: 0.6
     skylight: 0.3
-    plans -> rooms:pillar-hall { weight: 0.2 }
-    plans -> rooms:pool-room { weight: 0.55 }
-    plans -> rooms:plain-rooms { weight: 0.25 }
-    grandeur-below: 0.5
-    wetness-above: 0.5
-    age-below: 0.5
+    plans -> [pillar-hall { weight: 0.2 } pool-room { weight: 0.55 } plain-rooms { weight: 0.25 }]
+    grandeur: ..0.5
+    wetness: 0.5..
+    age: ..0.5
 }
 
-rooms-biome rooms:conservatory {
+rooms-biome conservatory {
     wall -> base:glass
     floor -> base:grass
     ceiling -> base:glass
@@ -215,14 +168,13 @@ rooms-biome rooms:conservatory {
     room-floors -> [base:grass base:lush-grass]
     big: 0.5
     open: 0.4
-    plans -> rooms:pillar-hall { weight: 0.3 }
-    plans -> rooms:plain-rooms { weight: 0.7 }
-    grandeur-above: 0.4
-    wetness-above: 0.5
-    darkness-below: 0.67
+    plans -> [pillar-hall { weight: 0.3 } plain-rooms { weight: 0.7 }]
+    grandeur: 0.4..
+    wetness: 0.5..
+    darkness: ..0.67
 }
 
-rooms-biome rooms:gallery {
+rooms-biome gallery {
     wall -> base:white-brick
     floor -> base:marble
     ceiling -> base:plaster
@@ -232,38 +184,37 @@ rooms-biome rooms:gallery {
     room-floors -> base:marble
     big: 0.7
     open: 0.2
-    plans -> rooms:wide-pillars { weight: 0.5 }
-    plans -> rooms:plain-rooms { weight: 0.5 }
-    grandeur-above: 0.4
-    wetness-below: 0.5
-    darkness-below: 0.67
+    plans -> [wide-pillars { weight: 0.5 } plain-rooms { weight: 0.5 }]
+    grandeur: 0.4..
+    wetness: ..0.5
+    darkness: ..0.67
 }
 
-rooms-biome rooms:catacomb {
+rooms-biome catacomb {
     wall -> base:limestone
     floor -> base:gravel
     ceiling -> base:limestone
     light -> base:sunlight
     stair -> base:limestone
     nowhere: 0.3
-    wetness-below: 0.67
-    age-above: 0.4
-    darkness-above: 0.5
+    wetness: ..0.67
+    age: 0.4..
+    darkness: 0.5..
 }
 
-rooms-biome rooms:hedge {
+rooms-biome hedge {
     wall -> base:oak-leaves
     floor -> base:grass
     ceiling -> base:oak-leaves
     light -> base:sunlight
     stair -> base:wood-planks
     nowhere: 0.1
-    wetness-below: 0.67
-    age-above: 0.4
-    darkness-below: 0.5
+    wetness: ..0.67
+    age: 0.4..
+    darkness: ..0.5
 }
 
-rooms-biome rooms:office {
+rooms-biome office {
     wall -> base:wallpaper
     floor -> base:carpet
     ceiling -> base:ceiling-tile
@@ -272,19 +223,18 @@ rooms-biome rooms:office {
     damp -> base:damp-carpet
     stair -> base:carpet
     boxes -> base:wallpaper
-    uses -> rooms:lamps
+    uses -> lamps
     vents: some
     box-odds: 0.15
     box-height: 4
     skylight: 0.2
-    plans -> rooms:pillar-hall { weight: 0.08 }
-    plans -> rooms:plain-rooms { weight: 0.92 }
-    grandeur-below: 0.5
-    wetness-below: 0.5
-    age-below: 0.5
+    plans -> [pillar-hall { weight: 0.08 } plain-rooms { weight: 0.92 }]
+    grandeur: ..0.5
+    wetness: ..0.5
+    age: ..0.5
 }
 
-rooms-biome rooms:open-hall {
+rooms-biome open-hall {
     wall -> base:wallpaper
     floor -> base:carpet
     ceiling -> base:ceiling-tile
@@ -294,14 +244,13 @@ rooms-biome rooms:open-hall {
     vents: some
     big: 0.6
     open: 0.5
-    plans -> rooms:pillar-hall { weight: 0.75 }
-    plans -> rooms:plain-rooms { weight: 0.25 }
-    grandeur-above: 0.5
-    wetness-below: 0.5
-    darkness-below: 0.5
+    plans -> [pillar-hall { weight: 0.75 } plain-rooms { weight: 0.25 }]
+    grandeur: 0.5..
+    wetness: ..0.5
+    darkness: ..0.5
 }
 
-rooms-biome rooms:atrium {
+rooms-biome atrium {
     wall -> base:white-brick
     floor -> base:wood-planks
     ceiling -> base:plaster
@@ -310,15 +259,13 @@ rooms-biome rooms:atrium {
     stair -> base:wood-planks
     big: 0.5
     skylight: 0.5
-    plans -> rooms:pillar-hall { weight: 0.15 }
-    plans -> rooms:courtyard { weight: 0.7 }
-    plans -> rooms:plain-rooms { weight: 0.15 }
-    grandeur-above: 0.5
-    wetness-above: 0.5
-    darkness-below: 0.5
+    plans -> [pillar-hall { weight: 0.15 } courtyard { weight: 0.7 } plain-rooms { weight: 0.15 }]
+    grandeur: 0.5..
+    wetness: 0.5..
+    darkness: ..0.5
 }
 
-rooms-biome rooms:sodden {
+rooms-biome sodden {
     wall -> base:wallpaper
     floor -> base:damp-carpet
     ceiling -> base:ceiling-tile
@@ -330,14 +277,13 @@ rooms-biome rooms:sodden {
     box-odds: 0.25
     box-height: 3
     skylight: 0.1
-    plans -> rooms:pool-room { weight: 0.2 }
-    plans -> rooms:plain-rooms { weight: 0.8 }
-    grandeur-below: 0.5
-    wetness-above: 0.5
-    age-above: 0.5
+    plans -> [pool-room { weight: 0.2 } plain-rooms { weight: 0.8 }]
+    grandeur: ..0.5
+    wetness: 0.5..
+    age: 0.5..
 }
 
-rooms-biome rooms:stained {
+rooms-biome stained {
     wall -> base:stained-wallpaper
     floor -> base:carpet
     ceiling -> base:ceiling-tile
@@ -346,25 +292,25 @@ rooms-biome rooms:stained {
     stair -> base:carpet
     vents: some
     skylight: 0.15
-    grandeur-below: 0.5
-    wetness-below: 0.5
-    age-above: 0.5
+    grandeur: ..0.5
+    wetness: ..0.5
+    age: 0.5..
 }
 
-rooms-biome rooms:parlor {
+rooms-biome parlor {
     wall -> base:plaster
     floor -> base:wood-planks
     ceiling -> base:plaster
     light -> base:light-panel
     trim -> base:spruce-wood
     stair -> base:wood-planks
-    room-floors -> [base:wood-planks base:wood-planks base:carpet]
+    room-floors -> [base:wood-planks { weight: 2 } base:carpet]
     big: 0.35
-    grandeur-below: 0.4
-    age-below: 0.5
+    grandeur: ..0.4
+    age: ..0.5
 }
 
-rooms-biome rooms:study {
+rooms-biome study {
     wall -> base:birch-wood
     floor -> base:wood-planks
     ceiling -> base:plaster
@@ -374,11 +320,11 @@ rooms-biome rooms:study {
     shelf -> base:spruce-wood
     room-floors -> [base:wood-planks base:spruce-wood]
     big: 0.3
-    grandeur-above: 0.4
-    darkness-above: 0.67
+    grandeur: 0.4..
+    darkness: 0.67..
 }
 
-rooms-biome rooms:attic {
+rooms-biome attic {
     wall -> base:plaster
     floor -> base:spruce-wood
     ceiling -> base:plaster
@@ -387,24 +333,24 @@ rooms-biome rooms:attic {
     damp -> base:damp-carpet
     stair -> base:spruce-wood
     room-floors -> [base:spruce-wood base:carpet base:damp-carpet]
-    uses -> rooms:pallets
+    uses -> pallets
     big: 0.4
-    grandeur-below: 0.4
-    age-above: 0.5
+    grandeur: ..0.4
+    age: 0.5..
 }
 
-rooms-biome rooms:bunker {
+rooms-biome bunker {
     wall -> base:concrete
     floor -> base:concrete
     ceiling -> base:concrete
     light -> base:light-panel
     stair -> base:concrete
     nowhere: 0.15
-    wetness-below: 0.5
-    age-below: 0.4
+    wetness: ..0.5
+    age: ..0.4
 }
 
-rooms-biome rooms:cellar {
+rooms-biome cellar {
     wall -> base:grey-brick
     floor -> base:wet-concrete
     ceiling -> base:concrete
@@ -412,17 +358,17 @@ rooms-biome rooms:cellar {
     stair -> base:concrete
     nowhere: 0.2
     well: 0.06
-    wetness-above: 0.5
-    age-below: 0.4
+    wetness: 0.5..
+    age: ..0.4
 }
 
-rooms-biome rooms:sump {
+rooms-biome sump {
     wall -> base:concrete
     floor -> base:wet-concrete
     ceiling -> base:wet-concrete
     stair -> base:wet-concrete
     nowhere: 0.25
     well: 0.09
-    wetness-above: 0.67
-    age-above: 0.4
+    wetness: 0.67..
+    age: 0.4..
 }

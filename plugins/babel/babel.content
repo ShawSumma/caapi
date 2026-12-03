@@ -1,6 +1,6 @@
-look babel:look { red: 0.82, green: 0.74, blue: 0.58, tint: fog }
+look look { color: #d1bd94, tint: fog }
 
-babel-materials babel:materials {
+babel-materials materials {
     wall -> base:sandstone
     step -> base:red-sandstone
     band -> base:marble

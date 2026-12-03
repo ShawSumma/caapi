@@ -12,7 +12,7 @@ STAGE_LINK(1) out vec2 texel;
 #if defined(GL_ES)
     layout(location = 0) in vec2 vertex_at;
     layout(location = 1) in vec4 vertex_written;
-    layout(location = 2) in vec2 vertex_texel;
+    layout(location = 2) in uvec2 vertex_texel;
 
     vec2 position_of_vertex() {
         return vertex_at;
@@ -23,7 +23,7 @@ STAGE_LINK(1) out vec2 texel;
     }
 
     vec2 texel_of_vertex() {
-        return vertex_texel;
+        return vec2(vertex_texel);
     }
 #else
     struct Vertex {

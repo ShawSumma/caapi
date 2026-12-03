@@ -192,6 +192,9 @@ struct Controls {
             case Action.journal:
                 game.toggle(Screen.journal);
                 return Request.nothing;
+            case Action.guide:
+                game.toggle(Screen.guide);
+                return Request.nothing;
             case Action.previousSlot:
                 game.inventory.cycle(Cycle.back);
                 return Request.nothing;
@@ -248,7 +251,9 @@ struct TypedKey {
     char typed;
 }
 
-immutable TypedKey[5] TYPED_KEYS = [
+immutable TypedKey[7] TYPED_KEYS = [
+    TypedKey("equal", '='),
+    TypedKey("slash", '/'),
     TypedKey("space", ' '),
     TypedKey("minus", '-'),
     TypedKey("period", '.'),

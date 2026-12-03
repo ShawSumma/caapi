@@ -61,9 +61,10 @@ Default keys:
 - Hold the left mouse button to mine. The right button places the block you hold, or uses the block you aim at.
 - 1 to 9, 0, - and = pick one of the twelve hotbar slots, and the mouse wheel steps through them.
 - E opens the inventory: the hotbar plus 36 more slots, 81 to a stack. Its other tabs show your body, the compounds you hold, a microscope on your receptors and your surroundings.
+- H opens the guide: a page for every system, and one for each thing you carry or look at.
 - J opens the journal of what you have noticed.
 - M opens and closes the map, where you mark places, rename or remove marks, and turn the route on or off. G moves the route on: off, home, each mark and off again.
-- Hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
+- With a glider equipped, hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
 - R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.
 - The game opens on the list of your saved worlds; nothing is generated until you continue one or start a new one. In play, Esc opens the same menu, and Esc again closes it. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
 - Q drops one of what you hold, and with crouch held the whole stack; clicking outside a window drops the stack on the cursor. Walk onto a dropped stack to pick it up.
@@ -72,9 +73,12 @@ Default keys:
 
 What there is to do:
 
-- **Mining** takes time. Harder blocks need a better pickaxe carried in the inventory, and a better pickaxe also mines faster.
+- **Mining** takes time. Harder blocks need a better pickaxe, equipped or in your hand, and a better pickaxe also mines faster.
+- **Equipment** has six slots: a tool, a frame and four instruments. Gliders and kick-frames push you off walls, and pencils, tag readers, air cells and assay kits work while equipped.
+- **Signals** are blocks that hold many named numbers at once. Levers and tallies give them, logic blocks make new ones from lines you write, and lamps, doors, inlets and outlets react to them.
+- **Pipes** move items from chest to chest.
 - **Crafting** is a queue with no size. Queue a recipe and the recipes that make its missing ingredients are queued ahead of it; what the whole job needs leaves your inventory at once, and cancelling any step gives the whole job back, with a note if some of it no longer fits. A click on a recipe queues one, a right click three, and a click with crouch held as many as you can pay for. Work that needs a station only moves while you are near one you have used. The queue is part of the save. No recipe is locked: breaking the right block or working at a station makes you notice something, and the journal keeps what you noticed.
-- **Living blocks** carry genes, and their genes make a compound. A press extracts it and a lab changes it with reagents. A dose can be swallowed, inhaled or injected. What a living block makes is unidentified until you hold that compound or own an assay kit. Unidentified blocks of one species share a stack, each keeping its own genes, and the ones you identify move to a stack of their own. A stack that holds several kinds is a bundle: its slot shows a mark for each kind, and pointing at it lists them by their genes, so you can tell them apart without knowing what any of them makes.
+- **Living blocks** carry genes, and their genes make a compound. A press extracts it and a lab changes it with reagents. A dose can be swallowed, inhaled or injected. What a living block makes is unidentified until you hold that compound or have an assay kit equipped. Unidentified blocks of one species share a stack, each keeping its own genes, and the ones you identify move to a stack of their own. A stack that holds several kinds is a bundle: its slot shows a mark for each kind, and pointing at it lists them by their genes, so you can tell them apart without knowing what any of them makes.
 - **Your body** has receptors, and what a compound does depends on which of them it binds. It can change how fast you walk, how hard gravity pulls, how high you jump and how the world looks, and it can reveal blocks that were not there before.
 - **Plants** grow from what you plant, ripen in a minute, and yield more where the climate suits them. A plant found growing wild gives just one. At a bench you can cross two plants, or splice a plant's enzyme into yourself. A collector fills with the local air, which you can then breathe.
 - **Beacons** and marks keep places so that you can find them again.

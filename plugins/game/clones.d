@@ -22,9 +22,10 @@ import geometry.honeycomb : cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.api.api : Material;
 import plugins.api.flags : Flags;
-import plugins.crafting.inventory : Inventory, Stack;
+import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.bindings : Rules;
+import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
 import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf;
 import plugins.game.chipping : chipStep;
@@ -65,10 +66,11 @@ struct Tape {
     CharacterConfig body;
     Maybe!Ratio weight;
     uint copies;
+    Vec3!float offCenter = Vec3!float(0, 0, 0);
     Array!CloneFrame frames;
 
     Tape copy() const {
-        Tape made = Tape(start, startCamera, body, weight, copies);
+        Tape made = Tape(start, startCamera, body, weight, copies, offCenter);
         made.frames.appendAll(frames.slice());
         return made;
     }
@@ -190,11 +192,11 @@ void toggleRecording(ref Game game) {
     final switch (game.taping) {
         case Taping.idle:
             Ratio weight = Ratio(game.world.graph.ensureGravityAt(game.characterState.position).strength);
-            game.snapToCell();
             CharacterConfig body = game.character.effectiveFor(game.perception);
             body.solid = game.bodySolid();
-            game.recording = Tape(game.characterState, game.camera, body, Maybe!Ratio.of(weight));
+            game.recording = Tape(game.characterState, game.camera, body, Maybe!Ratio.of(weight), 0, offCellCenter(game));
             game.taping = Taping.recording;
+            setAside(game);
             game.post(NoteKind.recording);
             break;
         case Taping.recording:
@@ -203,8 +205,44 @@ void toggleRecording(ref Game game) {
     }
 }
 
+Vec3!float offCellCenter(ref const Game game) {
+    Position at = game.characterState.position;
+    Vec3!float toward = (at.local.inverse() * game.onCellCenter(at).local * Point!float.origin()).v.spatial();
+    return toward.rejectAlong(game.characterState.up).negated;
+}
+
+void setAside(ref Game game) {
+    uint selected = game.inventory.selected;
+    game.aside = game.inventory;
+    game.inventory = Inventory.init;
+    game.inventory.selected = selected;
+}
+
+void bringTogether(ref Game game, Inventory aside) {
+    Inventory gathered = game.inventory;
+    game.inventory = aside;
+    game.inventory.selected = gathered.selected;
+    foreach (ref stack; gathered.slots) {
+        game.inventory.pourWithin(0, SLOT_COUNT, stack);
+        dropStack(game, stack);
+    }
+}
+
+void bringBack(ref Game game) {
+    final switch (game.taping) {
+        case Taping.idle:
+            break;
+        case Taping.recording:
+            Inventory aside = game.aside;
+            game.aside = Inventory.init;
+            game.taping = Taping.idle;
+            bringTogether(game, aside);
+            break;
+    }
+}
+
 void finishRecording(ref Game game) {
-    game.taping = Taping.idle;
+    bringBack(game);
     if (game.recording.frames.length > 0) {
         game.recording.retime(higherOf(game.recording.wholeSeconds(), LEAST_LOOP_SECONDS));
     }
@@ -299,9 +337,9 @@ void startCloneOnSpool(ref Game game, uint index, ChunkId chunk, Cell coords) {
         Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
         Position on = game.world.graph.ensureNormalized(Position(chunk.node, Motion!float.shiftTo(inNode)));
         Vec3!float up = game.world.graph.ensureGravityAt(on).up;
-        Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value))).orthonormalized()));
+        Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value)) * Motion!float.shift(game.tapes.ptr[index].offCenter)).orthonormalized()));
         Tape played = game.tapes.ptr[index].copy();
-        played.start = CharacterState(stood, ZERO_VECTOR, up, up, up);
+        played.start = CharacterState(stood, played.start.velocity, up, up, up);
         Clone* made = startClone(game, played);
         made.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
     }

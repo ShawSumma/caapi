@@ -79,13 +79,13 @@ enum Form : ubyte {
 
 struct Traits {
     Form form;
-    int leastStories;
-    int mostStories;
+    int storiesAbove;
+    int storiesBelow;
     Material roof;
     List!(Palette, MOST_PALETTES) palettes;
 
     Span stories() const {
-        return Span(leastStories, mostStories);
+        return Span(storiesAbove, storiesBelow);
     }
 }
 

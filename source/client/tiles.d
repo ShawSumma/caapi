@@ -410,10 +410,34 @@ struct TilePainter {
         }
     }
 
+    void keepKnowing(ref GraphView view, uint reachStart) {
+        size_t kept = reachStart;
+        foreach (index; reachStart .. reaches.length) {
+            StrokeReached reached = reaches.ptr[index];
+            if (isKnownAt(view, view.slotOf(reached.node).value)) {
+                reaches.ptr[kept] = reached;
+                kept += 1;
+            }
+        }
+        reaches.length = kept;
+    }
+
+    bool isKnownAt(ref GraphView view, uint slot) {
+        const(HorosphereRef)[] near = view.ensureHorospheresAt(slot);
+        size_t index = 0;
+        while (index < near.length && near[index].horosphere != ground) {
+            index += 1;
+        }
+        return index < near.length;
+    }
+
     void stroke(ref GraphView view, PenFrame pen, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
         Stroke drawn = Stroke.make(pen.frame, length, startRadius, endRadius, material, form);
         uint reachStart = cast(uint) reaches.length;
         walk.reach(view, pen.node, drawn, reaches);
+        if (form == StrokeForm.built && ground != ROOT) {
+            keepKnowing(view, reachStart);
+        }
         strokes.append(StrokeOutput(drawn, view.idAt(pen.node), reachStart, cast(uint) reaches.length - reachStart));
     }
 

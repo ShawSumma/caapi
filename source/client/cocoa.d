@@ -4,14 +4,10 @@ version (OSX):
 
 import base.maybe : Maybe;
 import bindings.platform : CAMetalLayer;
+import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
 alias id = void*;
 alias SEL = void*;
-
-enum uint Button1 = 1;
-enum uint Button3 = 3;
-enum uint Button4 = 4;
-enum uint Button5 = 5;
 
 enum ulong NS_WINDOW_TITLED = 1 << 0;
 enum ulong NS_WINDOW_CLOSABLE = 1 << 1;
@@ -115,31 +111,6 @@ Maybe!string keyNameOf(ushort code) {
     } else {
         return Maybe!string.init;
     }
-}
-
-enum KeyAction : ubyte {
-    released,
-    pressed,
-    repeated,
-}
-
-struct KeyEvent {
-    string name;
-    KeyAction action;
-}
-
-struct ButtonEvent {
-    double x = 0;
-    double y = 0;
-    uint button;
-    KeyAction action;
-}
-
-struct WindowEvents {
-    void delegate(KeyEvent key) onKey;
-    void delegate(ButtonEvent button) onButton;
-    void delegate(double dx, double dy) onMotion;
-    void delegate(double x, double y) onPointer;
 }
 
 struct CocoaWindow {
@@ -278,8 +249,9 @@ struct CocoaWindow {
         }
     }
 
-    CGSize contentSize() {
-        return send!CGRect(view, "bounds").size;
+    WindowSize contentSize() {
+        CGSize size = send!CGRect(view, "bounds").size;
+        return WindowSize(size.width, size.height);
     }
 
     CGPoint pointOf(id event) {

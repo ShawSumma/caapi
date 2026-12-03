@@ -1,4 +1,4 @@
-palace-materials palace:materials {
+palace-materials materials {
     stone -> base:limestone
     floor -> base:marble
     tread -> base:white-brick

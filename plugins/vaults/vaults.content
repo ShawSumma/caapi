@@ -1,12 +1,12 @@
-look vaults:look { red: 0.6, green: 0.52, blue: 0.4, tint: fog }
+look look { color: #998566, tint: fog }
 
-connector-ground vaults:ground {
-    tag: "vaults:vaults"
+connector-ground ground {
+    tag: vaults:vaults
     bridge: hidden
 }
 
-connector-materials connector:materials {
-    grounds -> vaults:ground
+extend connector-materials connector:materials {
+    grounds += ground
 }
 
 vaults-materials vaults:materials {

@@ -1,26 +1,16 @@
-look skies:terraces { red: 0.86, green: 0.8, blue: 0.9, tint: fog }
-look skies:garden { red: 0.16, green: 0.17, blue: 0.24, tint: fog }
-look skies:trellis { red: 0.62, green: 0.84, blue: 0.86, tint: fog }
+look terraces { color: #dbcce6, tint: fog }
+look garden { color: #292b3d, tint: fog }
+look trellis { color: #9ed6db, tint: fog }
 
-connector-ground skies:terraces-ground {
-    tag: "skies:terraces"
+table connector-pair [lower: upper: straight: spiral:] {
+    wild-terraces [horospheres:wild skies:terraces 60 40]
+    wild-garden [horospheres:wild skies:garden 30 70]
+    wild-trellis [horospheres:wild skies:trellis 70 30]
 }
 
-connector-ground skies:garden-ground {
-    tag: "skies:garden"
-}
-
-connector-ground skies:trellis-ground {
-    tag: "skies:trellis"
-}
-
-connector-pair skies:wild-terraces { lower: "horospheres:wild", upper: "skies:terraces", straight: 60, spiral: 40 }
-connector-pair skies:wild-garden { lower: "horospheres:wild", upper: "skies:garden", straight: 30, spiral: 70 }
-connector-pair skies:wild-trellis { lower: "horospheres:wild", upper: "skies:trellis", straight: 70, spiral: 30 }
-
-connector-materials connector:materials {
-    grounds -> [skies:terraces-ground skies:garden-ground skies:trellis-ground]
-    pairs -> [skies:wild-terraces skies:wild-garden skies:wild-trellis]
+extend connector-materials connector:materials {
+    grounds += [{ tag: skies:terraces } { tag: skies:garden } { tag: skies:trellis }]
+    pairs += [wild-terraces wild-garden wild-trellis]
 }
 
 skies-materials skies:materials {

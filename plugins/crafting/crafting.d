@@ -251,10 +251,10 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
         if (graph.isKind(cast(uint) node, "insight")) {
             ContentRef at = nodeRef(cast(uint) node);
             InsightRule rule = InsightRule(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), graph.textAt(at, "notice"));
-            MaybeIndex!uint station = targetOf(graph, cast(uint) node, "noticed-working");
-            MaybeIndex!uint noticed = targetOf(graph, cast(uint) node, "noticed-breaking");
-            MaybeIndex!uint read = targetOf(graph, cast(uint) node, "noticed-reading");
-            MaybeIndex!uint revealing = targetOf(graph, cast(uint) node, "noticed-revealing");
+            MaybeIndex!uint station = targetOf(graph, cast(uint) node, "worked");
+            MaybeIndex!uint noticed = targetOf(graph, cast(uint) node, "broken");
+            MaybeIndex!uint read = targetOf(graph, cast(uint) node, "read");
+            MaybeIndex!uint revealing = targetOf(graph, cast(uint) node, "revealed");
             Pending items = Pending(0, 0);
             if (station.exists) {
                 rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
@@ -268,8 +268,8 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
             } else if (revealing.exists) {
                 rule.family = familyNamed(graph.nameOf(revealing.value)).value;
                 rule.trigger = Trigger.revealed;
-            } else if (graph.textAt(at, "noticed-landing").length > 0) {
-                rule.ground = tagNamed(graph.textAt(at, "noticed-landing"));
+            } else if (graph.textAt(at, "landed").length > 0) {
+                rule.ground = tagNamed(graph.textAt(at, "landed"));
                 rule.trigger = Trigger.landed;
             }
             MaybeIndex!uint earned = targetOf(graph, cast(uint) node, "earns");

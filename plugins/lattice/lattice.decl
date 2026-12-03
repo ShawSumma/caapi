@@ -1,3 +1,7 @@
+type odds = number 0..1
+names ground [lattice:maze]
+names void [lattice:hang lattice:drift lattice:branch lattice:stars lattice:colossus]
+
 kind lattice-materials {
     pole: one -> material
     girder: one -> material
@@ -26,10 +30,10 @@ kind lattice-materials {
 
 kind lattice-weave {
     beam: integer 1..3 = 1
-    keep: number 0..1 = 1
-    broken: number 0..1 = 0
-    doubled: number 0..1 = 0
-    platform-odds: number 0..1 = 0.12
-    stair-odds: number 0..1 = 0.2
+    keep: odds = 1
+    broken: odds = 0
+    doubled: odds = 0
+    platform-odds: odds = 0.12
+    stair-odds: odds = 0.2
     regular: "rolled" | "regular" = "rolled"
 }

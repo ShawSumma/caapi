@@ -42,13 +42,16 @@ import plugins.game.bindings : Action, Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
 import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, USABLES, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor, usableOf;
+import plugins.game.guide : buildGoalPanel;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.mining : materialTitles;
 import plugins.game.plaques : isPlaque;
 import plugins.game.records : failingPart, gaugeSenseUpgrade, gauges, isFailingInside, isGauge;
 import plugins.game.screens : buildScreen, isOverWorld;
+import plugins.game.signals : isSignalBlock, signalText;
 import plugins.game.switching : isCard;
 import plugins.game.turning : isSprung, isTurnable, turnedInto;
+import plugins.game.weighing : isWeighing, weightText;
 
 enum uint GROWTH_STEPS = 5;
 enum float SENSE_BLOCKS = 12;
@@ -350,6 +353,10 @@ Maybe!Item blockItemOf(Station station) {
     }
 }
 
+const(char)[] signalTitle(const(char)[] name, const(char)[] signals, char[] buffer) {
+    return printed(buffer, "%.*s: %.*s", cast(int) name.length, name.ptr, cast(int) signals.length, signals.ptr);
+}
+
 const(char)[] describe(ref const Note note, char[] buffer) {
     char[NAME_CAPACITY] storage;
     char[NAME_CAPACITY] itemStorage;
@@ -377,7 +384,7 @@ const(char)[] describe(ref const Note note, char[] buffer) {
             return printed(buffer, "need %.0f more %.*s", cast(double) note.amount, cast(int) missing.length, missing.ptr);
         case NoteKind.needsTier:
             const(char)[] tool = toolName(note.item, itemStorage[]);
-            return printed(buffer, "%.*s needs %.*s carried", length, name.ptr, cast(int) tool.length, tool.ptr);
+            return printed(buffer, "%.*s needs %.*s equipped", length, name.ptr, cast(int) tool.length, tool.ptr);
         case NoteKind.upgradeQueued:
             return printed(buffer, "the %.*s is already yours or queued", labelLength, note.label.ptr);
         case NoteKind.learned:
@@ -800,6 +807,8 @@ struct Hud {
     float scale = 1;
     Screen shownScreen;
     uint shownSheet;
+    uint shownPage;
+    Maybe!Item shownItem;
     Pointing pointing;
     Overruns overruns;
     ClientConfig config;
@@ -1212,6 +1221,11 @@ struct Hud {
                 kept.above = 0;
             }
         }
+        if (game.guidePage != shownPage || game.guideItem != shownItem) {
+            scrolled[Column.second].above = 0;
+        }
+        shownPage = game.guidePage;
+        shownItem = game.guideItem;
         shownScreen = game.screen;
         shownSheet = game.sheet;
         width = pixelsWide;
@@ -1233,6 +1247,7 @@ struct Hud {
             buildEffects(game);
             buildTarget(game, controls);
             buildRecording(game, controls);
+            buildGoalPanel(this, game, controls);
             buildCrafting(game);
             buildNotes(game, MOST_NOTES);
         } else {
@@ -1323,6 +1338,7 @@ struct Hud {
     void buildTarget(ref const Game game, ref const Controls controls) {
         char[NAME_CAPACITY] storage;
         char[LINE_CAPACITY] buffer;
+        char[2 * LINE_CAPACITY] titled;
         const(char)[] name = materialName(game.aim.material, storage[]);
         const(char)[] use = keyLabel(controls.bindings.keys[Action.use].slice());
         uint drawn = 0;
@@ -1347,6 +1363,10 @@ struct Hud {
                     break;
                 case AimKind.usable:
                     const(char)[] verb = useVerb(game.aim.material);
+                    if (isSignalBlock(game.aim.material)) {
+                        char[LINE_CAPACITY] signals;
+                        name = signalTitle(name, signalText(game, game.aim.spot.value, signals[]), titled[]);
+                    }
                     targetLines(name, printed(buffer[], "%.*s: %.*s", cast(int) use.length, use.ptr, cast(int) verb.length, verb.ptr));
                     break;
                 case AimKind.readable:
@@ -1360,6 +1380,8 @@ struct Hud {
         char[LINE_CAPACITY] buffer;
         if (game.inventory.held() == chiselItem && isChippable(game.aim.material)) {
             targetLines(name, printed(buffer[], "hold %.*s: chip a piece off", cast(int) use.length, use.ptr));
+        } else if (isWeighing(game.aim.material)) {
+            targetLines(name, weightText(game, game.aim.spot.value, buffer[]));
         } else {
             final switch (game.mineableOf(game.aim.material)) {
                 case Mineable.yes:
@@ -1368,7 +1390,7 @@ struct Hud {
                 case Mineable.tooHard:
                     char[NAME_CAPACITY] named;
                     const(char)[] tool = toolName(toolFor(requiredTierOf(game.aim.material)), named[]);
-                    targetLines(name, printed(buffer[], "needs %.*s carried", cast(int) tool.length, tool.ptr));
+                    targetLines(name, printed(buffer[], "needs %.*s equipped", cast(int) tool.length, tool.ptr));
                     break;
                 case Mineable.never:
                     targetLines(name, "cannot be broken");

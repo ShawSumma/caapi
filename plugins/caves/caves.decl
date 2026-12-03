@@ -1,33 +1,36 @@
+type odds = number 0..1
+
 kind caves-theme {
-    floor-threshold: number
+    floor-threshold: number "how much of the floor is patched"
     patched: optional -> material
     elsewhere: optional -> material
-    ceiling-odds: number 0..1
-    patchiness: number 0..1 = 0
-    vein-odds: number 0..1 = 0
+    ceiling-odds: odds
+    patchiness: odds = 0
+    vein-odds: odds = 0
     lit: one -> material
     veined: optional -> material
-    hanging: optional -> material
-    standing: optional -> material
-    chandelier: optional -> material
-    beam: optional -> material
-    formations: "none" | "icicles" | "dripstone" | "chandelier" | "beams" | "columns" | "pillars" | "roots" = "none"
+    formations: "none"
+        | "icicles" { hanging: one -> material }
+        | "dripstone" { hanging: one -> material standing: one -> material }
+        | "chandelier" { hanging: one -> material chandelier: one -> material }
+        | "beams" { beam: one -> material }
+        | "columns" { hanging: one -> material standing: one -> material }
+        | "pillars" { standing: one -> material }
+        | "roots" { hanging: one -> material standing: one -> material }
+        = "none"
     dome: number 0.. = 0
 }
 
-kind caves-layer {
-    from: number 0.. = 0
-    theme: one -> caves-theme
-}
-
 kind caves-stack {
-    ground: text?
+    ground: name ground?
     over: "anywhere" | "risen" = "anywhere"
-    layers: some -> caves-layer
+    layers: some -> caves-theme {
+        from: number 0.. = 0 "edges below the ground where the layer begins"
+    }
 }
 
 kind caves-well {
-    ground: text
+    ground: name ground
     stair: one -> material
     lining: one -> material
     lining-below: integer 0.. = 0

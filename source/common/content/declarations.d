@@ -16,6 +16,43 @@ enum ValueType : ubyte {
     integer,
     text,
     choice,
+    words,
+    name,
+}
+
+enum string RANGE_ABOVE = "-above";
+enum string RANGE_BELOW = "-below";
+enum string ORDER_KEY = "order";
+enum string AFTER_KEY = "after";
+enum string BEFORE_KEY = "before";
+enum double COLOR_HIGH = 255;
+enum double LIGHT_HIGH = 1;
+enum uint MOST_CHOICES = 64;
+
+enum Ordering : ubyte {
+    unordered,
+    ordered,
+}
+
+struct Guard {
+    uint key;
+    uint choice;
+}
+
+struct Space {
+    uint name;
+    uint member;
+}
+
+struct Extern {
+    uint kind;
+    uint name;
+    uint owner;
+}
+
+struct ScalarAlias {
+    uint name;
+    FieldDecl field;
 }
 
 enum Presence : ubyte {
@@ -33,6 +70,7 @@ struct KindDecl {
     uint name;
     uint owner;
     Openness openness;
+    Ordering ordering;
 }
 
 struct FieldDecl {
@@ -48,6 +86,9 @@ struct FieldDecl {
     Holder holding;
     ValueType type;
     Presence presence;
+    Maybe!Guard guard;
+    uint space;
+    MaybeIndex!uint doc;
 }
 
 struct EdgeDecl {
@@ -58,6 +99,8 @@ struct EdgeDecl {
     uint least;
     uint most;
     uint owner;
+    Maybe!Guard guard;
+    MaybeIndex!uint doc;
 }
 
 struct Alias {
@@ -72,6 +115,29 @@ struct Declarations {
     Array!EdgeDecl edges;
     Array!Alias aliases;
     Array!uint pool;
+    Array!Space spaces;
+    Array!Extern externs;
+    Array!ScalarAlias scalars;
+
+    bool isInSpace(uint space, uint member) const {
+        size_t index = 0;
+        while (index < spaces.length && !(spaces.ptr[index].name == space && spaces.ptr[index].member == member)) {
+            index += 1;
+        }
+        return index < spaces.length;
+    }
+
+    MaybeIndex!uint scalarNamed(uint name) const {
+        uint index = 0;
+        while (index < scalars.length && scalars.ptr[index].name != name) {
+            index += 1;
+        }
+        if (index < scalars.length) {
+            return MaybeIndex!uint.of(index);
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
 
     MaybeIndex!uint kindOf(uint name) const {
         uint index = 0;
@@ -139,14 +205,20 @@ struct Declarations {
         edges.release();
         aliases.release();
         pool.release();
+        spaces.release();
+        externs.release();
+        scalars.release();
     }
 }
 
 immutable string[4] CARDINALITIES = ["one", "optional", "many", "some"];
 
+immutable string[3] COLOR_PARTS = ["red", "green", "blue"];
+
 struct DeclarationParser {
     mixin Lexing;
     ContentGraph* graph;
+    Maybe!Guard guard;
 
     uint name() {
         if (token != Token.word) {
@@ -166,14 +238,21 @@ struct DeclarationParser {
                 advance();
                 uint kind = name();
                 Openness openness = Openness.closed;
+                Ordering ordering = Ordering.unordered;
                 if (isWord("open")) {
                     openness = Openness.open;
+                    advance();
+                } else if (isWord("ordered")) {
+                    ordering = Ordering.ordered;
                     advance();
                 }
                 if (graph.declarations.kindOf(kind).exists) {
                     reportTwice(kind);
                 }
-                graph.declarations.kinds.append(KindDecl(kind, graph.owner, openness));
+                graph.declarations.kinds.append(KindDecl(kind, graph.owner, openness, ordering));
+                if (ordering == Ordering.ordered) {
+                    declareOrder(kind);
+                }
                 fields(Holder.node, kind);
             } else if (isWord("extend")) {
                 advance();
@@ -182,12 +261,59 @@ struct DeclarationParser {
                 advance();
                 uint named = name();
                 expect("=");
-                uint first = cast(uint) graph.declarations.pool.length;
-                targets();
-                graph.declarations.aliases.append(Alias(named, first, cast(uint) graph.declarations.pool.length - first));
+                if (isScalar()) {
+                    graph.declarations.scalars.append(ScalarAlias(named, scalar(FieldDecl.init)));
+                } else {
+                    uint first = cast(uint) graph.declarations.pool.length;
+                    targets();
+                    graph.declarations.aliases.append(Alias(named, first, cast(uint) graph.declarations.pool.length - first));
+                }
+            } else if (isWord("names")) {
+                advance();
+                uint space = name();
+                expect("[");
+                while (isGoing() && token == Token.word) {
+                    graph.declarations.spaces.append(Space(space, name()));
+                }
+                expect("]");
+            } else if (isWord("extern")) {
+                advance();
+                uint kind = name();
+                expect("[");
+                while (isGoing() && token == Token.word) {
+                    graph.declarations.externs.append(Extern(kind, name(), graph.owner));
+                }
+                expect("]");
             } else {
-                fail("a declaration starts with kind, extend or type");
+                fail("a declaration starts with kind, extend, type, names or extern");
             }
+        }
+    }
+
+    void declareOrder(uint kind) {
+        FieldDecl order;
+        order.holder = kind;
+        order.key = graph.intern(ORDER_KEY);
+        order.owner = graph.owner;
+        order.presence = Presence.defaulted;
+        graph.declarations.fields.append(order);
+        uint first = cast(uint) graph.declarations.pool.length;
+        graph.declarations.pool.append(kind);
+        graph.declarations.edges.append(EdgeDecl(kind, graph.intern(AFTER_KEY), first, 1, 0, 1, graph.owner));
+        graph.declarations.edges.append(EdgeDecl(kind, graph.intern(BEFORE_KEY), first, 1, 0, 1, graph.owner));
+    }
+
+    bool isScalar() const {
+        return isWord("number") || isWord("integer") || isWord("text") || isWord("flag") || isWord("words") || isWord("name") || token == Token.text;
+    }
+
+    MaybeIndex!uint documentation() {
+        if (isGoing() && token == Token.text) {
+            MaybeIndex!uint made = MaybeIndex!uint.of(graph.intern(current()));
+            advance();
+            return made;
+        } else {
+            return MaybeIndex!uint.init;
         }
     }
 
@@ -245,10 +371,11 @@ struct DeclarationParser {
         uint first = cast(uint) graph.declarations.pool.length;
         targets();
         uint index = cast(uint) graph.declarations.edges.length;
-        graph.declarations.edges.append(EdgeDecl(kind, key, first, cast(uint) graph.declarations.pool.length - first, least, most, graph.owner));
+        graph.declarations.edges.append(EdgeDecl(kind, key, first, cast(uint) graph.declarations.pool.length - first, least, most, graph.owner, guard));
         if (isSymbol("{")) {
             fields(Holder.edge, index);
         }
+        graph.declarations.edges.ptr[index].doc = documentation();
     }
 
     void targets() {
@@ -265,33 +392,118 @@ struct DeclarationParser {
         made.holder = holder;
         made.key = key;
         made.owner = graph.owner;
-        if (isWord("number") || isWord("integer")) {
+        made.guard = guard;
+        if (isWord("color")) {
+            advance();
+            color(made);
+        } else if (isWord("range")) {
+            advance();
+            rangeField(made);
+        } else {
+            made = scalar(made);
+            made.doc = documentation();
+            graph.declarations.fields.append(made);
+        }
+    }
+
+    void color(FieldDecl made) {
+        made.type = ValueType.integer;
+        made.low = 0;
+        made.high = COLOR_HIGH;
+        made.presence = Presence.defaulted;
+        if (isWord("light")) {
+            made.type = ValueType.number;
+            made.high = LIGHT_HIGH;
+            advance();
+        }
+        made.doc = documentation();
+        const(char)[] key = graph.textOf(made.key);
+        foreach (part; COLOR_PARTS) {
+            char[PROBLEM_CAPACITY] buffer;
+            FieldDecl field = made;
+            if (key == "color") {
+                field.key = graph.intern(part);
+            } else {
+                field.key = graph.intern(printed(buffer[], "%.*s-%.*s", cast(int) key.length, key.ptr, cast(int) part.length, part.ptr));
+            }
+            graph.declarations.fields.append(field);
+        }
+    }
+
+    void rangeField(FieldDecl made) {
+        char[PROBLEM_CAPACITY] buffer;
+        const(char)[] key = graph.textOf(made.key);
+        made.type = ValueType.number;
+        if (isWord("integer")) {
+            made.type = ValueType.integer;
+            advance();
+        }
+        range(made);
+        FieldDecl above = made;
+        FieldDecl below = made;
+        above.key = graph.intern(printed(buffer[], "%.*s%s", cast(int) key.length, key.ptr, RANGE_ABOVE.ptr));
+        below.key = graph.intern(printed(buffer[], "%.*s%s", cast(int) key.length, key.ptr, RANGE_BELOW.ptr));
+        if (isSymbol("?")) {
+            above.presence = Presence.optional;
+            below.presence = Presence.optional;
+            advance();
+        } else if (isSymbol("=")) {
+            advance();
+            above.presence = Presence.defaulted;
+            below.presence = Presence.defaulted;
+            above.fallbackNumber = number();
+            expect("..");
+            below.fallbackNumber = number();
+        }
+        above.doc = documentation();
+        below.doc = above.doc;
+        graph.declarations.fields.append(above);
+        graph.declarations.fields.append(below);
+    }
+
+    FieldDecl scalar(FieldDecl given) {
+        FieldDecl made = given;
+        MaybeIndex!uint named;
+        if (token == Token.word) {
+            named = graph.declarations.scalarNamed(graph.intern(current()));
+        }
+        if (named.exists) {
+            made = graph.declarations.scalars.ptr[named.value].field;
+            made.holding = given.holding;
+            made.holder = given.holder;
+            made.key = given.key;
+            made.owner = given.owner;
+            made.guard = given.guard;
+            advance();
+        } else if (isWord("number") || isWord("integer")) {
             made.type = ValueType.number;
             if (isWord("integer")) {
                 made.type = ValueType.integer;
             }
             advance();
             range(made);
+        } else if (isWord("flag")) {
+            made.type = ValueType.integer;
+            made.low = 0;
+            made.high = 1;
+            made.presence = Presence.defaulted;
+            advance();
         } else if (isWord("text")) {
             made.type = ValueType.text;
             advance();
+        } else if (isWord("name")) {
+            made.type = ValueType.name;
+            advance();
+            made.space = name();
+        } else if (isWord("words")) {
+            made.type = ValueType.words;
+            advance();
+            choices(made);
         } else if (token == Token.text) {
             made.type = ValueType.choice;
-            made.firstChoice = cast(uint) graph.declarations.pool.length;
-            graph.declarations.pool.append(graph.intern(current()));
-            advance();
-            while (isGoing() && isSymbol("|")) {
-                advance();
-                if (token != Token.text) {
-                    fail("a choice is a quoted string");
-                } else {
-                    graph.declarations.pool.append(graph.intern(current()));
-                    advance();
-                }
-            }
-            made.choiceCount = cast(uint) graph.declarations.pool.length - made.firstChoice;
+            choices(made);
         } else {
-            fail("a field is number, integer, text, quoted choices, or an edge");
+            fail("a field is number, integer, flag, text, name, words, color, range, a type's name, quoted choices, or an edge");
         }
         if (isSymbol("?")) {
             made.presence = Presence.optional;
@@ -308,7 +520,37 @@ struct DeclarationParser {
                 fail("a default is a number or a quoted string");
             }
         }
-        graph.declarations.fields.append(made);
+        return made;
+    }
+
+    void choices(ref FieldDecl made) {
+        uint[MOST_CHOICES] found;
+        uint count = 0;
+        bool more = true;
+        while (isGoing() && more) {
+            if (token != Token.text || count == MOST_CHOICES) {
+                fail("a choice is a quoted string, and there are at most 64 of them");
+            } else {
+                found[count] = graph.intern(current());
+                count += 1;
+                advance();
+                if (isSymbol("{")) {
+                    Maybe!Guard outer = guard;
+                    guard = Maybe!Guard.of(Guard(made.key, found[count - 1]));
+                    fields(made.holding, made.holder);
+                    guard = outer;
+                }
+            }
+            more = isSymbol("|");
+            if (more) {
+                advance();
+            }
+        }
+        made.firstChoice = cast(uint) graph.declarations.pool.length;
+        made.choiceCount = count;
+        foreach (choice; found[0 .. count]) {
+            graph.declarations.pool.append(choice);
+        }
     }
 
     void range(ref FieldDecl made) {
@@ -371,7 +613,56 @@ struct Checking {
                     index += 1;
                 }
                 return index < field.choiceCount;
+            case ValueType.words:
+                return attribute.value == ValueKind.text && areWordsOf(field, graph.textOf(attribute.text));
+            case ValueType.name:
+                return attribute.value == ValueKind.text && isNameIn(field.space, attribute.text);
         }
+    }
+
+    bool areWordsOf(ref const FieldDecl field, const(char)[] text) const {
+        size_t start = 0;
+        bool fits = true;
+        while (fits && start < text.length) {
+            size_t end = start;
+            while (end < text.length && text[end] != ' ' && text[end] != '+') {
+                end += 1;
+            }
+            uint index = 0;
+            while (index < field.choiceCount && spelled(graph.declarations.pool.ptr[field.firstChoice + index]) != text[start .. end]) {
+                index += 1;
+            }
+            fits = index < field.choiceCount;
+            start = end + 1;
+        }
+        return fits;
+    }
+
+    bool isNameIn(uint space, uint name) const {
+        MaybeIndex!uint node = graph.nodeNamed(spelled(name));
+        return graph.declarations.isInSpace(space, name) || (node.exists && graph.nodes.ptr[node.value].standing == Standing.kept && graph.nodes.ptr[node.value].kind == space);
+    }
+
+    bool isMet(ref const Maybe!Guard guard, uint node) const {
+        if (!guard.exists) {
+            return true;
+        } else {
+            const(Attribute)* held = graph.attributeIn(ContentRef(node, Holder.node), guard.value.key);
+            if (held !is null) {
+                return held.text == guard.value.choice;
+            } else {
+                MaybeIndex!uint field = graph.declarations.fieldOf(Holder.node, graph.nodes.ptr[node].kind, guard.value.key);
+                return field.exists && graph.declarations.fields.ptr[field.value].fallbackText == guard.value.choice;
+            }
+        }
+    }
+
+    bool isAnyMet(uint kind, uint edge, uint node) const {
+        size_t index = 0;
+        while (index < graph.declarations.edges.length && !(graph.declarations.edges.ptr[index].kind == kind && graph.declarations.edges.ptr[index].edge == edge && isMet(graph.declarations.edges.ptr[index].guard, node))) {
+            index += 1;
+        }
+        return index < graph.declarations.edges.length;
     }
 
     bool checkAttributes(Holder holding, uint holder, uint declHolder, Openness openness, const(char)[] subject, uint owner) {
@@ -383,12 +674,19 @@ struct Checking {
             if (!field.exists && openness == Openness.closed) {
                 report(owner, printed(buffer[], "'%.*s' has '%.*s', which its declaration does not have", cast(int) subject.length, subject.ptr, cast(int) key.length, key.ptr));
             } else if (field.exists && !isValueOf(declarations.fields.ptr[field.value], attribute)) {
-                report(owner, printed(buffer[], "'%.*s' has a '%.*s' its declaration does not allow", cast(int) subject.length, subject.ptr, cast(int) key.length, key.ptr));
+                const(char)[] doc = "";
+                if (declarations.fields.ptr[field.value].doc.exists) {
+                    doc = spelled(declarations.fields.ptr[field.value].doc.value);
+                }
+                report(owner, printed(buffer[], "'%.*s' has a '%.*s' its declaration does not allow %.*s", cast(int) subject.length, subject.ptr, cast(int) key.length, key.ptr, cast(int) doc.length, doc.ptr));
+                fits = false;
+            } else if (field.exists && holding == Holder.node && !isMet(declarations.fields.ptr[field.value].guard, holder)) {
+                report(owner, printed(buffer[], "'%.*s' has a '%.*s', which belongs to another choice than the one it makes", cast(int) subject.length, subject.ptr, cast(int) key.length, key.ptr));
                 fits = false;
             }
         }
         foreach (ref field; declarations.fields.slice()) {
-            if (field.holding == holding && field.holder == declHolder && field.presence == Presence.required && graph.attributeIn(ContentRef(holder, holding), field.key) is null) {
+            if (field.holding == holding && field.holder == declHolder && field.presence == Presence.required && (holding == Holder.edge || isMet(field.guard, holder)) && graph.attributeIn(ContentRef(holder, holding), field.key) is null) {
                 const(char)[] key = spelled(field.key);
                 report(owner, printed(buffer[], "'%.*s' has no '%.*s', which its declaration requires", cast(int) subject.length, subject.ptr, cast(int) key.length, key.ptr));
                 fits = false;
@@ -455,7 +753,14 @@ struct Checking {
                         lapsed += 1;
                     }
                 }
-                if (kept < decl.least || kept > decl.most) {
+                if (!isMet(decl.guard, node)) {
+                    if (kept > 0 && !isAnyMet(kind, decl.edge, node)) {
+                        char[PROBLEM_CAPACITY] buffer;
+                        const(char)[] edge = spelled(decl.edge);
+                        report(graph.nodes.ptr[node].owner, printed(buffer[], "'%.*s' has a %.*s edge, which belongs to another choice than the one it makes", cast(int) name.length, name.ptr, cast(int) edge.length, edge.ptr));
+                        fit = Fit.broken;
+                    }
+                } else if (kept < decl.least || kept > decl.most) {
                     if (lapsed > 0) {
                         if (fit == Fit.whole) {
                             fit = Fit.lapsed;
@@ -504,6 +809,14 @@ enum Fit : ubyte {
 
 void checkDeclarations(ref ContentGraph graph) {
     char[PROBLEM_CAPACITY] buffer;
+    foreach (ref named; graph.declarations.externs.slice()) {
+        MaybeIndex!uint node = graph.nodeNamed(graph.textOf(named.name));
+        if (!node.exists || graph.nodes.ptr[node.value].kind != named.kind) {
+            const(char)[] kind = graph.textOf(named.kind);
+            const(char)[] name = graph.textOf(named.name);
+            graph.report(named.owner, printed(buffer[], "expects a %.*s named '%.*s' from outside, and there is none", cast(int) kind.length, kind.ptr, cast(int) name.length, name.ptr));
+        }
+    }
     foreach (ref field; graph.declarations.fields.slice()) {
         if (field.holding == Holder.node && !graph.declarations.kindOf(field.holder).exists) {
             const(char)[] kind = graph.textOf(field.holder);

@@ -21,12 +21,12 @@ import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, re
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, CloneFrame, Tape, keepClone;
+import plugins.game.clones : Clone, CloneFrame, Tape, Taping, bringTogether, keepClone;
 import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS, Mark, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 28;
+enum uint SAVE_FORMAT = 29;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 6;
@@ -347,6 +347,9 @@ void remapData(ref SaveData data) {
     foreach (ref stack; data.inventory.slots) {
         stack = data.remap.stack(stack);
     }
+    foreach (ref stack; data.aside.slots) {
+        stack = data.remap.stack(stack);
+    }
     foreach (ref clone; data.clones.slice()) {
         foreach (ref stack; clone.inventory.slots) {
             stack = data.remap.stack(stack);
@@ -374,6 +377,8 @@ struct SaveData {
     Array!Face path;
     Motion!float local;
     Inventory inventory;
+    Taping taping;
+    Inventory aside;
     Stack carried;
     IdSet owned;
     IdSet noticed;
@@ -599,10 +604,12 @@ bool readPlaces(T)(ref Reader reader, uint most, ref Array!T places, ref Array!F
 }
 
 void putTape(ref Writer writer, ref const Tape tape) {
+    writer.put(tape.start.velocity);
     writer.put(tape.startCamera);
     writer.put(tape.body);
     writer.put(tape.weight);
     writer.put(tape.copies);
+    writer.put(tape.offCenter);
     uint count = cast(uint) tape.frames.length;
     writer.put(count);
     writer.putAll(tape.frames.slice());
@@ -610,7 +617,7 @@ void putTape(ref Writer writer, ref const Tape tape) {
 
 bool takeTape(ref Reader reader, ref Tape tape) {
     uint count;
-    if (!reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(tape.weight) || !reader.take(tape.copies) || !reader.take(count)) {
+    if (!reader.take(tape.start.velocity) || !reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(tape.weight) || !reader.take(tape.copies) || !reader.take(tape.offCenter) || !reader.take(count)) {
         return false;
     } else {
         foreach (_; 0 .. count) {
@@ -653,6 +660,7 @@ bool readTapes(ref Reader reader, ref SaveData data) {
 Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap) {
     Tape made = saved.copy();
     made.start = start;
+    made.start.velocity = saved.start.velocity;
     foreach (ref frame; made.frames.slice()) {
         frame.placed = remap.item(frame.placed);
     }
@@ -672,6 +680,8 @@ void writeGame(ref const Game game, ref Writer writer) {
     writer.put(body.local);
     path.release();
     writer.put(game.inventory);
+    writer.put(game.taping);
+    writer.put(game.aside);
     writer.put(game.carried);
     writer.put(game.owned);
     writer.put(game.noticed);
@@ -756,7 +766,7 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
 const(char)* readBody(ref Reader reader, ref SaveData data) {
     if (!readPath(reader, data)) {
         return "is cut short in the body's place";
-    } else if (!reader.take(data.local) || !reader.take(data.inventory) || !reader.take(data.carried) || !reader.take(data.owned) || !reader.take(data.noticed) || !reader.take(data.time)) {
+    } else if (!reader.take(data.local) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !reader.take(data.noticed) || !reader.take(data.time)) {
         return "is cut short in the inventory";
     } else if (!readJobs(reader, data) || !readSteps(reader, data)) {
         return "is cut short in the crafting queue";
@@ -1033,5 +1043,8 @@ void applyState(ref Game game, ref const SaveData data) {
     }
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));
+    if (data.taping == Taping.recording) {
+        bringTogether(game, data.aside);
+    }
 }
 

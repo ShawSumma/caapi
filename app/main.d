@@ -5,12 +5,8 @@ import core.bitop : bsf;
 import core.stdc.math : asinf, coshf, floorf, sinhf, tanf;
 import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fflush, fopen, fprintf, fread, fscanf, fseek, ftell, fwrite, printf, remove, snprintf, stderr;
 import core.stdc.stdlib : free, malloc;
-import core.sys.posix.dirent : DIR, closedir, dirent, opendir, readdir;
-import core.sys.posix.signal : SA_RESETHAND, SIGINT, SIGTERM, sigaction, sigaction_t, sigemptyset;
-import core.sys.posix.sys.stat : mkdir;
-import core.sys.posix.time : nanosleep, timespec;
 import base.array : Array;
-import base.clock : FrameClock, MILLISECONDS_PER_SECOND, NANOSECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
+import base.clock : FrameClock, MILLISECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
 import base.crash : reportCrashes, reportHangAfter;
 import base.flags : Bits, Readiness;
 import base.hashmap : HashMap, HashSlot;
@@ -35,6 +31,7 @@ import client.png : writePng;
 import client.sampler : Sampler;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureHost, StructureProblem, TileCounts, WorldStep, growthProblem, tileCounts;
+import client.system : handleStopSignals, makeDirectory, pauseFor, visitFiles;
 import client.tasks : TaskQueues;
 import client.tiles : PlanOutputs, TileHost, TilePainter, TileWork;
 import client.world : LocalWorld, NearbyStage, NearbyStats, RENDER_RADIUS, StepPhases, fogVisibility;
@@ -65,7 +62,7 @@ import plugins.game.screens : settingOf, settingValueOf;
 import app.capture : Advance, CaptureHeader, CaptureWriter, Replay, captureHeaderOf, headerProblem;
 import plugins.game.clicks : HudClick, clickHud, hudClickOf;
 import plugins.game.restart : placeStructure;
-import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
+import app.drive : DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
 import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
@@ -162,9 +159,42 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
 ];
 
 version (OSX) {
-    import client.cocoa : Button1, Button3, Button4, Button5, ButtonEvent, CGSize, CocoaWindow, KeyAction, KeyEvent, WindowEvents;
+    version = OwnWindow;
+} else version (Windows) {
+    version = OwnWindow;
+}
+
+version (OwnWindow) {
+    import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
     enum string WINDOW_REQUIREMENT = "cannot open a window";
+}
+
+version (Windows) {
+    import core.sys.windows.psapi : GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS;
+    import core.sys.windows.winbase : GetCurrentProcess;
+    import client.win32 : NativeWindow = Win32Window;
+
+    PROCESS_MEMORY_COUNTERS memoryCounters() {
+        PROCESS_MEMORY_COUNTERS counters;
+        GetProcessMemoryInfo(GetCurrentProcess(), &counters, PROCESS_MEMORY_COUNTERS.sizeof);
+        return counters;
+    }
+
+    size_t residentBytes() {
+        return memoryCounters().WorkingSetSize;
+    }
+
+    size_t peakResidentBytes() {
+        return memoryCounters().PeakWorkingSetSize;
+    }
+
+    HeapBytes heapBytes() {
+        return HeapBytes(memoryCounters().PagefileUsage, 0);
+    }
+} else version (OSX) {
+    import client.cocoa : NativeWindow = CocoaWindow;
+
     enum int MACH_TASK_BASIC_INFO = 20;
 
     struct MachTaskBasicInfo {
@@ -342,8 +372,6 @@ enum Interruption : ubyte {
     asked,
 }
 
-immutable int[2] STOP_SIGNALS = [SIGINT, SIGTERM];
-
 shared Interruption interruption;
 
 extern (C) void askToStop(int signal) nothrow @nogc {
@@ -351,13 +379,7 @@ extern (C) void askToStop(int signal) nothrow @nogc {
 }
 
 void stopOnSignals() {
-    foreach (signal; STOP_SIGNALS) {
-        sigaction_t action;
-        action.sa_handler = &askToStop;
-        sigemptyset(&action.sa_mask);
-        action.sa_flags = SA_RESETHAND;
-        sigaction(signal, &action, null);
-    }
+    handleStopSignals(&askToStop);
 }
 
 bool isInterrupted() {
@@ -628,18 +650,12 @@ void currentPathOf(ref const Session own, SaveName name, ref char[PATH_CAPACITY]
 }
 
 void savedNames(void* host, ref Array!SaveName names) {
-    DIR* directory = opendir(SAVE_DIRECTORY.ptr);
-    if (directory !is null) {
-        dirent* found = readdir(directory);
-        while (found !is null) {
-            const(char)[] file = sliceOf(found.d_name.ptr);
-            if (file.length > SAVE_SUFFIX.length && file[$ - SAVE_SUFFIX.length .. $] == SAVE_SUFFIX) {
-                names.append(SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]));
-            }
-            found = readdir(directory);
+    void add(const(char)[] file) {
+        if (file.length > SAVE_SUFFIX.length && file[$ - SAVE_SUFFIX.length .. $] == SAVE_SUFFIX) {
+            names.append(SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]));
         }
-        closedir(directory);
     }
+    visitFiles(SAVE_DIRECTORY.ptr, &add);
 }
 
 size_t savedStart(void* host, SaveName name, ubyte[] into) {
@@ -659,7 +675,7 @@ void saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
     if (!own.isDriven) {
         char[PATH_CAPACITY] path = 0;
         currentPathOf(*own, name, path);
-        mkdir(SAVE_DIRECTORY.ptr, DIRECTORY_MODE);
+        makeDirectory(SAVE_DIRECTORY.ptr);
         if (!writeFile(path.ptr, bytes)) {
             fprintf(stderr, "cannot write the save %s\n", path.ptr);
         }
@@ -723,8 +739,8 @@ struct Session {
     Renderer renderer;
     Hud hud;
     ScriptRecorder recorder;
-    version (OSX) {
-        CocoaWindow window;
+    version (OwnWindow) {
+        NativeWindow window;
     } else {
         Display* display;
         Window window;
@@ -955,13 +971,19 @@ struct Session {
         text.release();
     }
 
-    version (OSX) {
+    version (OwnWindow) {
         ExitStatus openWindow() {
             return exitStatus(window.open(WINDOW_WIDTH, WINDOW_HEIGHT));
         }
 
-        SurfaceSource surfaceSource() const {
-            return SurfaceSource(window.metalLayer());
+        version (OSX) {
+            SurfaceSource surfaceSource() const {
+                return SurfaceSource(window.metalLayer());
+            }
+        } else {
+            SurfaceSource surfaceSource() {
+                return SurfaceSource(window.instance, window.handle);
+            }
         }
 
         void closeWindow() {
@@ -972,7 +994,7 @@ struct Session {
         }
 
         void pointAtWindow(double x, double y) {
-            CGSize size = window.contentSize();
+            WindowSize size = window.contentSize();
             pointHudAt(cast(float)(x * renderer.swapchain.extent.width / size.width), cast(float)(y * renderer.swapchain.extent.height / size.height));
         }
 
@@ -1555,8 +1577,7 @@ void paceFrame(ref LocalWorld world, double frameStart) {
 void sleepUntilFrameEnd(double frameStart) {
     double remaining = BENCH_FRAME_SECONDS - (nowSeconds() - frameStart);
     if (remaining > 0) {
-        timespec pause = timespec(0, cast(long)(remaining * NANOSECONDS_PER_SECOND));
-        nanosleep(&pause, null);
+        pauseFor(remaining);
     }
 }
 
@@ -1626,7 +1647,7 @@ void makeParentDirectories(const(char)* path) {
     size_t index = 0;
     while (path[index] != '\0' && index + 1 < prefix.length) {
         if (path[index] == '/' && index > 0) {
-            mkdir(prefix.ptr, DIRECTORY_MODE);
+            makeDirectory(prefix.ptr);
         }
         prefix[index] = path[index];
         index += 1;
@@ -1732,7 +1753,7 @@ ExitStatus renderReplay(Arguments arguments) {
         fprintf(stderr, "%s: the capture %s %s\n", arguments.program, arguments.replayPath, problem);
     } else {
         makeParentDirectories(arguments.filmPath);
-        mkdir(arguments.filmPath, DIRECTORY_MODE);
+        makeDirectory(arguments.filmPath);
         ExitStatus work(FILE* report, ref Renderer renderer) {
             return replayFrames(arguments, report, renderer, header, bytes.value.slice());
         }
@@ -1810,7 +1831,7 @@ void filmFrame(ref Script script, void* context) {
 
 ExitStatus renderFilm(Arguments arguments) {
     makeParentDirectories(arguments.filmPath);
-    mkdir(arguments.filmPath, DIRECTORY_MODE);
+    makeDirectory(arguments.filmPath);
     ExitStatus work(FILE* report, ref Renderer renderer, ref Game game) {
         return filmShots(arguments, report, renderer, game);
     }

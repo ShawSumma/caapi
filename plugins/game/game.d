@@ -3,7 +3,7 @@ module plugins.game.game;
 import core.stdc.math : asinh, asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, log, sinh, sinhf, sqrt, sqrtf, tanhf;
 import core.stdc.string : memcpy;
 import base.array : Array;
-import base.flags : Readiness;
+import base.flags : Bits, Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
@@ -45,7 +45,7 @@ import plugins.api.binding : settingsOf;
 import plugins.api.content : Happening;
 import plugins.api.flags : Flags;
 import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Trigger, Upgrade, canCraft, insights, jobFor, planRecipe, recipes, stationOf, stations, takeIngredients, upgrades;
-import plugins.crafting.inventory : Cycle, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, isAmong, isSameKind, sectionOf;
+import plugins.crafting.inventory : Cycle, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, fitsIn, isAmong, isSameKind, sectionOf;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock, wareItem;
 import plugins.game.air : airBoardScreen, isAirBoard, isUnlit, paceOf;
 import plugins.game.catches : catchScreen, isCatchScale;
@@ -53,7 +53,7 @@ import plugins.game.stacking : KeptStack, isStackConsole, stackScreen;
 import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer, openChest, openedChest;
 import plugins.game.dropping : Dropped, stepDropped;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, Tape, Taping, Use, canTradeWith, cloneInView, cloneIndexOf, collateSpool, recordFrame, releaseClones, spoolEditorScreen, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
+import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, canTradeWith, cloneInView, cloneIndexOf, collateSpool, recordFrame, releaseClones, spoolEditorScreen, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.config : ClientConfig, pitchSign;
 import plugins.game.mining : breakSeconds, miningTiers, toolTiers, unbreakable;
 import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
@@ -65,10 +65,15 @@ import plugins.game.records : LogRow, Trim, dropRows, gaugeScreen, isGauge, isLo
 import plugins.game.switching : CardState, cardScreen, followCards, isCard;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
 import plugins.game.chipping : CHIP_SECONDS, chipStep;
-import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, gliderItem, lensItem, motionStripItem, spoolEditorBlock, tagReaderUpgrade;
+import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, lensItem, motionStripItem, spoolEditorBlock, tagReaderItem;
 import plugins.game.turning : isSprung, isTurnable, turnedInto, turningTogether;
 import plugins.game.holding : keepSprung, releaseUnheld;
+import plugins.game.equipment : Power, hasPower;
+import plugins.game.craftable : noticeCraftable;
+import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
+import plugins.game.signals : SignalWork, forgetSignalBlock, keepLine, keepSignalBlock, openSignals, opensSignals, restingForm, stepSignals;
 import plugins.game.finding : SightVisit;
+import plugins.game.guide : noticeBroke, noticeMade, noticeOpened, noticePlaced;
 import plugins.game.landing : grantEarned, noticeLanding;
 
 enum uint MOST_BODY_SECTIONS = 64;
@@ -226,9 +231,9 @@ uint tierOf(Item item) {
     }
 }
 
-uint tierCarried(ref const Inventory inventory) {
-    uint tier = 0;
-    foreach (ref stack; inventory.slots) {
+uint tierInUse(ref const Inventory inventory) {
+    uint tier = tierOf(inventory.held());
+    foreach (ref stack; inventory.slots[SLOT_COUNT .. $]) {
         if (!stack.isEmpty) {
             tier = higherOf(tier, tierOf(stack.item));
         }
@@ -402,6 +407,7 @@ enum Screen : ubyte {
     clone,
     senses,
     settings,
+    guide,
 }
 
 enum MenuStage : ubyte {
@@ -791,6 +797,7 @@ struct Aim {
     Material material;
     AimKind kind;
     uint clone;
+    Maybe!BlockSpot spot;
 }
 
 enum size_t LABEL_CAPACITY = 24;
@@ -829,6 +836,7 @@ enum NameOwner : ubyte {
     logRow,
     cardMark,
     search,
+    program,
 }
 
 struct Naming {
@@ -918,6 +926,7 @@ struct Game {
     HashMap!(NodeId, Present) explored;
     Aim aim;
     Inventory inventory;
+    Inventory aside;
     Stack carried;
     Maybe!Mining mining;
     Maybe!Mining chipping;
@@ -935,11 +944,18 @@ struct Game {
     Array!BlockSpot sprung;
     Array!Chest chests;
     Array!Dropped dropped;
+    SignalWork signals;
+    PipeWork pipes;
     Array!Placing placings;
     HashMap!(BlockSpot, uint) placingOf;
     Vec3!float compass = Vec3!float(0, 0, -1);
     IdSet owned;
     IdSet noticed;
+    IdSet goalsDone;
+    Bits beenCraftable;
+    uint nextCraftable;
+    uint guidePage;
+    Maybe!Item guideItem;
     MovementMode mode = MovementMode.walk;
     IdSet seeing;
     Ratio[CHANNEL_COUNT] dialed;
@@ -1204,6 +1220,7 @@ struct Game {
         float tanhReach = world.tanhReach;
         float renderRadius = world.renderRadius;
         uint epoch = world.epoch;
+        bringBack(this);
         thrown.clear();
         beacons.clear();
         conditioning = Conditioning.init;
@@ -1215,6 +1232,8 @@ struct Game {
         sprung.clear();
         chests.clear();
         dropped.clear();
+        signals.clear();
+        pipes.clear();
         forgetPlacings(this);
         marks.clear();
         visits.clear();
@@ -1239,6 +1258,8 @@ struct Game {
         carried = Stack.init;
         owned = IdSet.init;
         noticed = IdSet.init;
+        goalsDone = IdSet.init;
+        beenCraftable.release();
         crafts.clear();
         jobs.clear();
         notes.clear();
@@ -1267,6 +1288,9 @@ struct Game {
         sprung.release();
         chests.release();
         dropped.release();
+        signals.release();
+        pipes.release();
+        beenCraftable.release();
         placings.release();
         placingOf.release();
         sought.release();
@@ -1293,7 +1317,7 @@ struct Game {
         if (rules == Rules.creative) {
             return highestMiningTier();
         } else {
-            return tierCarried(carrying);
+            return tierInUse(carrying);
         }
     }
 
@@ -1673,6 +1697,7 @@ struct Game {
         final switch (crafting.kind) {
             case CraftKind.recipe:
                 const(Recipe)* recipe = &recipes()[crafting.index];
+                noticeMade(this, recipe.made.item);
                 final switch (crafting.step) {
                     case Step.feeding:
                         jobs.ptr[jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield));
@@ -1812,7 +1837,7 @@ struct Game {
     void moveStack(ref Stack from, ref Inventory into) {
         Stack moving = from;
         from = Stack.init;
-        into.pourWithin(0, SLOT_COUNT, moving);
+        into.receive(moving);
         from = moving;
     }
 
@@ -1821,8 +1846,36 @@ struct Game {
         shownClone = id;
     }
 
+    void clickEquipment(ref Stack clicked, uint slot, Click click) {
+        final switch (click) {
+            case Click.primary:
+            case Click.secondary:
+                if (carried.isEmpty) {
+                    carried = clicked;
+                    clicked = Stack.init;
+                } else if (fitsIn(carried.item, slot) && clicked.isEmpty) {
+                    clicked = carried.draw(1);
+                } else if (fitsIn(carried.item, slot) && carried.count == 1) {
+                    Stack swapped = clicked;
+                    clicked = carried;
+                    carried = swapped;
+                }
+                break;
+            case Click.quick:
+                Stack moving = clicked;
+                clicked = Stack.init;
+                inventory.pourWithin(0, SLOT_COUNT, moving);
+                clicked = moving;
+                break;
+        }
+    }
+
     void clickStack(ref Stack clicked, uint slot, Click click) {
         Stack* stack = &clicked;
+        if (slot >= SLOT_COUNT) {
+            clickEquipment(clicked, slot, click);
+            return;
+        }
         final switch (click) {
             case Click.primary:
                 uint held = carried.count;
@@ -1846,6 +1899,7 @@ struct Game {
                 break;
             case Click.quick:
                 if (!stack.isEmpty) {
+                    inventory.equip(*stack);
                     Section other = Section.hotbar;
                     if (sectionOf(slot) == Section.hotbar) {
                         other = Section.pack;
@@ -1873,6 +1927,7 @@ struct Game {
     void openScreen(Screen chosen) {
         closeScreen();
         screen = chosen;
+        noticeOpened(this, chosen);
         sheet = 0;
         worlds.pickedSave = MaybeIndex!uint.init;
         worlds.picked = Maybe!WorldPick.init;
@@ -1941,6 +1996,9 @@ struct Game {
                 break;
             case NameOwner.search:
                 search = done.text;
+                break;
+            case NameOwner.program:
+                keepLine(this, done.id, done.text);
                 break;
         }
         naming = Maybe!Naming.init;
@@ -2032,9 +2090,12 @@ struct Game {
             world.graph.edits.dropRecord(chunk, cell);
             stopClonesFrom(this, chunk, cell);
         } else if (yielded == 0) {
-            storeInto(into, Stack(itemOf(broken), 1));
+            storeInto(into, Stack(itemOf(restingForm(broken)), 1));
         }
+        breakPipe(this, into, BlockSpot(chunk, cell));
+        forgetSignalBlock(this, BlockSpot(chunk, cell));
         noticeBreaking(broken);
+        noticeBroke(this, broken);
         happen(BROKE, materialNames.ptr[broken.id]);
         if (broken == beaconBlock) {
             removeBeacon(chunk, cell);
@@ -2048,7 +2109,7 @@ struct Game {
     }
 
     bool readTag(BlockSpot at) {
-        if (inventory.held().kind != ItemKind.nothing || !owned.has(tagReaderUpgrade.id)) {
+        if (inventory.held().kind != ItemKind.nothing || !inventory.isWearing(tagReaderItem)) {
             return false;
         } else {
             char[TAG_CAPACITY] buffer;
@@ -2066,12 +2127,15 @@ struct Game {
             world.graph.edits.keepRecord(spot.chunk, BlockRecord(written, time, cell, SPOOL_RECORD));
             startCloneOnSpool(this, kind.tape.value, spot.chunk, spot.coords);
         }
+        keepSignalBlock(this, BlockSpot(spot.chunk, cell), held);
+        keepPipe(this, BlockSpot(spot.chunk, cell), held);
         if (held == beaconBlock) {
             addBeacon(spot.chunk, cell);
         }
         foreach (ref extension; extensions.slice()) {
             extension.placed(this, spot.chunk, cell, kind);
         }
+        noticePlaced(this, held);
         happen(PLACED, materialNames.ptr[held.id]);
     }
 
@@ -2096,9 +2160,11 @@ struct Game {
             aim.material = target.value;
             aim.kind = AimKind.block;
             Cell coords = hit.value.voxelCoords;
+            BlockSpot spot = BlockSpot(hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z));
+            aim.spot = Maybe!BlockSpot.of(spot);
             if (isUsable(target.value)) {
                 aim.kind = AimKind.usable;
-            } else if (rumorAt(target.value, hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z)).exists) {
+            } else if (rumorAt(target.value, spot.chunk, spot.cell).exists) {
                 aim.kind = AimKind.readable;
             }
             foreach (ref extension; extensions.slice()) {
@@ -2557,14 +2623,6 @@ struct Game {
         return Position(at.node, Motion!float.shiftTo(inNode));
     }
 
-    void snapToCell() {
-        Camera kept = camera;
-        placeAt(world.graph.ensureNormalized(onCellCenter(characterState.position)), Length(0));
-        camera = kept;
-        followBody();
-        updateView();
-    }
-
     void seekOres(Time dt) {
         if (!(world.view.oreSight.strength > 0)) {
             sought.clear();
@@ -2586,7 +2644,7 @@ struct Game {
     }
 
     bool hasGlider(ref const Inventory carrying) const {
-        return rules == Rules.creative || carrying.countOf(gliderItem) > 0;
+        return rules == Rules.creative || hasPower(carrying, Power.glides);
     }
 
     bool canGlide() const {
@@ -2806,6 +2864,9 @@ struct Game {
         updateView();
         stepThrown(dt);
         stepDropped(this, dt);
+        stepSignals(this, dt);
+        stepPipes(this, dt);
+        noticeCraftable(this);
         stepClones(this);
         releaseUnheld(this, input.held);
         seekOres(dt);
@@ -2910,7 +2971,7 @@ struct Game {
     }
 
     Kick kickOf(ref const Inventory carrying) const {
-        if (hasGlider(carrying)) {
+        if (rules == Rules.creative || hasPower(carrying, Power.kicks)) {
             return Kick.able;
         } else {
             return Kick.unable;
@@ -2998,7 +3059,8 @@ void useStation(ref Game game) {
     game.openScreen(Screen.station);
 }
 
-immutable Usable[11] USABLES = [
+immutable Usable[12] USABLES = [
+    Usable(&opensSignals, &openSignals, "open"),
     Usable(&isSpoolEditor, &openSpoolEditor, "open"),
     Usable(&isCollatingDesk, &collating, "use"),
     Usable(&isGauge, &openGauge, "read"),

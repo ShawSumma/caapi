@@ -409,6 +409,28 @@ void chemistryColumns(ref Hud hud, ref const Game game, ref Panel left, ref Pane
     }
 }
 
+enum SynthesisStanding : ubyte {
+    ready,
+    lacking,
+    useless,
+}
+
+immutable SynthesisStanding[3] SYNTHESIS_ORDER = [SynthesisStanding.ready, SynthesisStanding.lacking, SynthesisStanding.useless];
+
+SynthesisStanding standingOf(ref const Game game, ref const Compound compound, Synthesis synthesis) {
+    const(SynthesisRule)* rule = &syntheses()[synthesis.id];
+    Maybe!Molecule product = synthesized(compound.molecule, synthesis);
+    if (rule.reaction == Reaction.press) {
+        return SynthesisStanding.ready;
+    } else if (!product.exists || product.value == compound.molecule) {
+        return SynthesisStanding.useless;
+    } else if (game.inventory.countOf(rule.reagent) == 0) {
+        return SynthesisStanding.lacking;
+    } else {
+        return SynthesisStanding.ready;
+    }
+}
+
 bool hasSyntheses(Station station) {
     uint index = 0;
     while (index < syntheses().length && syntheses()[index].station != station) {
@@ -429,9 +451,11 @@ bool station(ref Hud hud, ref const Game game, Box content, Station station) {
         compoundDetail(hud, game, left);
         const(Compound)* compound = chosenOf(game);
         if (compound !is null) {
-            foreach (index, ref rule; syntheses()) {
-                if (rule.station == station && rule.actsOnCompounds) {
-                    synthesisButton(hud, game, left, *compound, Synthesis(cast(ubyte) index));
+            foreach (wanted; SYNTHESIS_ORDER) {
+                foreach (index, ref rule; syntheses()) {
+                    if (rule.station == station && rule.actsOnCompounds && standingOf(game, *compound, Synthesis(cast(ubyte) index)) == wanted) {
+                        synthesisButton(hud, game, left, *compound, Synthesis(cast(ubyte) index));
+                    }
                 }
             }
         }
@@ -478,21 +502,20 @@ void synthesisButton(ref Hud hud, ref const Game game, ref Panel panel, ref cons
     const(SynthesisRule)* rule = &syntheses()[synthesis.id];
     const(char)[] label = rule.title;
     Maybe!Molecule product = synthesized(compound.molecule, synthesis);
-    Maybe!UiAction action = Maybe!UiAction.of(acting(&actSynthesize, synthesis.id));
+    Maybe!UiAction action;
+    if (standingOf(game, compound, synthesis) == SynthesisStanding.ready) {
+        action = Maybe!UiAction.of(acting(&actSynthesize, synthesis.id));
+    }
     const(char)[] shown;
     if (rule.reaction == Reaction.press) {
         shown = printed(buffer[], "%.*s from %.0f extract", cast(int) label.length, label.ptr, cast(double) rule.extract);
     } else if (!product.exists || product.value == compound.molecule) {
         shown = printed(buffer[], "%.*s: no effect on it", cast(int) label.length, label.ptr);
-        action = Maybe!UiAction.init;
     } else {
         const(char)[] name = moleculeName(product.value, storage[]);
         const(char)[] reagent = itemName(rule.reagent, reagentStorage[]);
         uint held = game.inventory.countOf(rule.reagent);
         shown = printed(buffer[], "%.*s -> %.*s, %u/1 %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr, lowerOf(held, 1u), cast(int) reagent.length, reagent.ptr);
-        if (held == 0) {
-            action = Maybe!UiAction.init;
-        }
     }
     buttonRow(hud, panel, shown, action);
 }

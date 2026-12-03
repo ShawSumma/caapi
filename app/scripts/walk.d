@@ -5,6 +5,7 @@ import base.maybe : Maybe;
 import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
+import client.camera : Camera;
 import client.sights : nearestBlock;
 import client.structures : ensureRisingTag, probeWorldPort;
 import common.character.controller : Footing, MovementMode, movedBy, perpendicularTo;
@@ -21,6 +22,14 @@ import plugins.api.api : KindTag, Material, Turn, tagNamed;
 import plugins.game.game : Key;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+
+void snapToCell(ref Script world) {
+    Camera kept = world.game.camera;
+    world.game.placeAt(world.game.world.graph.ensureNormalized(world.game.onCellCenter(world.game.characterState.position)), Length(0));
+    world.game.camera = kept;
+    world.game.followBody();
+    world.game.updateView();
+}
 
 enum float SPEED = 0.225f;
 enum float SPEED_TOLERANCE = 0.0025f;

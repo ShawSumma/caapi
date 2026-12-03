@@ -4,7 +4,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : MATERIAL_KIND, MaterialSet, has;
 import common.position : Position;
 import common.worldgen.horospheres : NearGround, isGravityKnown, nearestGround;
 import common.worldgen.palette : dressNamed;
@@ -19,7 +19,7 @@ import plugins.game.bindings : Rules;
 import plugins.game.game : Game, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.records : canWriteDown, catchLie, hasLogbookNear, isLyingGauge;
-import plugins.game.roles : airCellUpgrade;
+import plugins.game.roles : AIR_BOARD_ROLE, airCellItem, blocksFilling;
 import plugins.game.screens : actOn, buttonRow, titled;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
@@ -94,13 +94,11 @@ AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
 }
 
 void buildAir(ref ContentGraph graph) {
+    airBoards = blocksFilling(graph, AIR_BOARD_ROLE);
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
             fires.append(cast(Fire) cast(ubyte) graph.number(at, "burns"));
-            if (graph.number(at, "air-board") != 0) {
-                airBoards = airBoards.including(graph.materialOfNode(node));
-            }
         } else if (graph.isKind(node, GROUND_DRESS_KIND)) {
             ubyte dress = dressNamed(graph.nameOf(node)).value;
             foreach (edge; graph.edgesFrom(node)) {
@@ -184,7 +182,7 @@ void buildAirBoard(ref Hud hud, ref const Game game, Box area) {
 }
 
 bool hasAirCell(ref const Game game) {
-    return game.rules == Rules.creative || game.owned.has(airCellUpgrade.id);
+    return game.rules == Rules.creative || game.inventory.isWearing(airCellItem);
 }
 
 void writeBoardAgainstCell(ref Game game, uint index) {

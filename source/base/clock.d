@@ -27,6 +27,42 @@ version (WebAssembly) {
     double threadCpuMilliseconds() {
         return web_now();
     }
+} else version (Windows) {
+    import core.stdc.time : time;
+    import core.sys.windows.winbase : FILETIME, GetCurrentThread, GetThreadTimes, QueryPerformanceCounter, QueryPerformanceFrequency;
+    import core.sys.windows.winnt : LARGE_INTEGER;
+
+    enum double FILETIME_TICKS_PER_MILLISECOND = 1e4;
+    enum uint WORD_BITS = 32;
+
+    double wallSeconds() {
+        return cast(double) time(null);
+    }
+
+    double nowSeconds() {
+        LARGE_INTEGER count;
+        LARGE_INTEGER frequency;
+        QueryPerformanceCounter(&count);
+        QueryPerformanceFrequency(&frequency);
+        return cast(double) count.QuadPart / frequency.QuadPart;
+    }
+
+    double nowMilliseconds() {
+        return nowSeconds() * MILLISECONDS_PER_SECOND;
+    }
+
+    double ticksOf(FILETIME used) {
+        return cast(double)(cast(ulong) used.dwHighDateTime << WORD_BITS | used.dwLowDateTime);
+    }
+
+    double threadCpuMilliseconds() {
+        FILETIME created;
+        FILETIME exited;
+        FILETIME kernel;
+        FILETIME user;
+        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+        return (ticksOf(kernel) + ticksOf(user)) / FILETIME_TICKS_PER_MILLISECOND;
+    }
 } else {
     version (OSX) {
         import core.sys.posix.time : timespec;

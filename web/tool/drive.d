@@ -20,10 +20,10 @@ enum string CHECK_PAGE = "obj/web/check.html";
 enum string PLAY_COMMAND = "play";
 enum string CHECK_COMMAND = "check";
 enum string HELP_OPTION = "--help";
-immutable string[8] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens"];
+immutable string[9] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens", "signals"];
 enum string MODE_QUERY = "?mode=%s";
 enum string VALUE_QUERY = "&%s";
-enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens\n    values: width height frames worlds shots index pitch; lens takes the catalog tab and the item at canvas points tabx taby itemx itemy (default the rising lens), and stop=catalog shows the catalog\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
+enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens signals\n    values: width height frames worlds shots index pitch; lens takes the catalog tab and the item at canvas points tabx taby itemx itemy (default the rising lens), and stop=catalog shows the catalog\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
 enum int USAGE_STATUS = 2;
 enum uint CONNECT_ATTEMPTS = 120;
 enum uint CONNECT_PAUSE_MILLISECONDS = 500;
@@ -74,6 +74,7 @@ enum string SHEET_WINDOW = `{"x":0,"y":0,"width":1940,"height":1200}`;
 enum string STATE_SCRIPT = "return document.title + ' | failure: ' + document.getElementById('failure').textContent + ' | locked: ' + (document.pointerLockElement !== null)";
 enum string RESULT_SCRIPT = "return document.getElementById('status').textContent + ' | failure: ' + document.getElementById('failure').textContent";
 enum string CANVAS_SCRIPT = "const c = document.getElementById('game'); return c.width + 'x' + c.height";
+enum string LOSE_SCRIPT = "document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); return 'lost'";
 enum string RELEASE_SCRIPT = "document.exitPointerLock(); return 'released'";
 enum string REFUSED_SCRIPT = "const c = document.getElementById('game'); const p = document.createElement('div').requestPointerLock(); const kind = (p && typeof p.then === 'function') ? 'returns a promise' : 'returns no promise'; if (p && p.catch) { p.catch(() => 0); } const parent = c.parentNode; const next = c.nextSibling; parent.removeChild(c); c.dispatchEvent(new MouseEvent('mousedown', {button: 0})); parent.insertBefore(c, next); return 'requestPointerLock ' + kind + '; asked for the mouse from a detached canvas'";
 enum string SHOT_START = "{\"full\":false,\"hash\":false}";
@@ -362,6 +363,10 @@ void playThrough(ref Marionette browser) {
     browser.state("resized");
     browser.report("canvas", CANVAS_SCRIPT);
     browser.shot("play-resized");
+    browser.report("lose the context", LOSE_SCRIPT);
+    pause(SETTLE_MILLISECONDS);
+    browser.state("after losing the context");
+    browser.shot("play-lost");
 }
 
 enum Task : ubyte {

@@ -1,3 +1,5 @@
+names ground [library:library library:stacks]
+
 kind library-piece {
     material: optional -> material
     x: integer 1..7
@@ -9,7 +11,6 @@ kind library-piece {
 }
 
 kind library-room {
-    weight: number 0.. = 1
     level: "main" | "basement"
     wall: one -> material
     floor: optional -> material
@@ -50,5 +51,7 @@ kind library-materials {
     tallies: 4..4 -> material
     floors: some -> material
     books: some -> material
-    rooms: some -> library-room
+    rooms: some -> library-room {
+        weight: number 0.. = 1
+    }
 }

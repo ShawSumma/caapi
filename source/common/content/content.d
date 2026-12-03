@@ -22,9 +22,7 @@ kind channel {
 }
 
 kind look {
-    red: number 0..1 = 0
-    green: number 0..1 = 0
-    blue: number 0..1 = 0
+    color: color light
     tint: "sky" | "fog" = "sky"
 }
 `;
@@ -186,6 +184,8 @@ FieldShape shapeOfValue(ValueType type) {
             return FieldShape.number;
         case ValueType.text:
         case ValueType.choice:
+        case ValueType.words:
+        case ValueType.name:
             return FieldShape.text;
     }
 }

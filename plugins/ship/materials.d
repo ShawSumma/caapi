@@ -56,13 +56,10 @@ struct Materials {
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;
     List!(Material, DIGITS) digits;
-    List!(Material, MOST_BAND_NUMBERS) groundBands;
-    List!(Material, MOST_BAND_NUMBERS) ochreBands;
-    List!(Material, MOST_BAND_NUMBERS) monuBands;
+    Material weightBand;
 }
 
 enum size_t DIGITS = 10;
-enum size_t MOST_BAND_NUMBERS = 8;
 enum size_t MOST_CROPS = 8;
 enum size_t MOST_SHOP_PIECES = 4;
 

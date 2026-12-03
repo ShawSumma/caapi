@@ -130,7 +130,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, HUD_VERTEX_BYTES, HUD_COLOR_OFFSET);
     gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, false, HUD_VERTEX_BYTES, HUD_TEXEL_OFFSET);
+    gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_SHORT, HUD_VERTEX_BYTES, HUD_TEXEL_OFFSET);
     gl.bindVertexArray(emptyVertices);
     let atlasTexture = null;
 
@@ -646,6 +646,7 @@ const createGame = (canvas, showStatus, showFailure, contextOptions) => {
         showFailure("this browser or machine has no WebGL2, which caapi needs to draw");
         return null;
     } else {
+        canvas.addEventListener("webglcontextlost", () => showFailure("the browser lost the WebGL context caapi draws with; reload the page to go on"));
         return gameOn(canvas, gl, showStatus, showFailure);
     }
 };

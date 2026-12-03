@@ -2,7 +2,7 @@ module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
 import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
-import plugins.api.binding : List, Named, bound, settingsOf;
+import plugins.api.binding : List, Named, bound, onEdge, settingsOf;
 import plugins.api.content : Content;
 import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
 import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, lowerOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
@@ -99,11 +99,7 @@ struct Rules {
     Material beam;
     Formations formations;
     double dome = 0;
-}
-
-struct Layer {
-    double from = 0;
-    Rules theme;
+    @onEdge double from = 0;
 }
 
 enum Over : ubyte {
@@ -114,7 +110,7 @@ enum Over : ubyte {
 struct Stack {
     Named ground;
     Over over;
-    List!(Layer, MOST_LAYERS) layers;
+    List!(Rules, MOST_LAYERS) layers;
 
     bool isUnder(KindTag tag, Rising rising) const {
         return KindTag.of(ground.tag) == tag && (over == Over.anywhere || rising == Rising.risen);
@@ -159,7 +155,7 @@ const(Rules)* themeIn(ref const Stack stack, double depth) {
     while (index + 1 < stack.layers.count && depth >= stack.layers.items[index + 1].from) {
         index += 1;
     }
-    return &stack.layers.items[index].theme;
+    return &stack.layers.items[index];
 }
 
 Well wellUnder(KindTag ground) {

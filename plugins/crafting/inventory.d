@@ -1,5 +1,6 @@
 module plugins.crafting.inventory;
 
+import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import common.worldgen.lineage : Heft, Lineage;
@@ -19,6 +20,7 @@ enum Cycle : ubyte {
 enum Section : ubyte {
     hotbar,
     pack,
+    equipment,
 }
 
 struct Strain {
@@ -247,8 +249,10 @@ Stack emptied(Stack stack) {
 Section sectionOf(uint slot) {
     if (slot < HOTBAR_SLOTS) {
         return Section.hotbar;
-    } else {
+    } else if (slot < SLOT_COUNT) {
         return Section.pack;
+    } else {
+        return Section.equipment;
     }
 }
 
@@ -260,9 +264,52 @@ bool isAmong(Item item, const(Item)[] options) {
     return index < options.length;
 }
 
+enum Wears : ubyte {
+    nothing,
+    tool,
+    frame,
+    instrument,
+}
+
+enum uint EQUIPMENT_SLOTS = 6;
+enum uint ALL_SLOTS = SLOT_COUNT + EQUIPMENT_SLOTS;
+immutable Wears[EQUIPMENT_SLOTS] EQUIPMENT = [Wears.tool, Wears.frame, Wears.instrument, Wears.instrument, Wears.instrument, Wears.instrument];
+
+__gshared Array!Wears wornAs;
+
+Wears wearsOf(Item item) {
+    if (item.id < wornAs.length) {
+        return wornAs.ptr[item.id];
+    } else {
+        return Wears.nothing;
+    }
+}
+
+bool fitsIn(Item item, uint slot) {
+    return slot < SLOT_COUNT || wearsOf(item) == EQUIPMENT[slot - SLOT_COUNT];
+}
+
 struct Inventory {
-    Stack[SLOT_COUNT] slots;
+    Stack[ALL_SLOTS] slots;
     uint selected;
+
+    bool isWearing(Item item) const {
+        uint slot = SLOT_COUNT;
+        while (slot < ALL_SLOTS && (slots[slot].isEmpty || slots[slot].item != item)) {
+            slot += 1;
+        }
+        return slot < ALL_SLOTS;
+    }
+
+    void equip(ref Stack stack) {
+        uint slot = SLOT_COUNT;
+        while (slot < ALL_SLOTS && !(slots[slot].isEmpty && fitsIn(stack.item, slot))) {
+            slot += 1;
+        }
+        if (!stack.isEmpty && slot < ALL_SLOTS && !isWearing(stack.item)) {
+            slots[slot] = stack.draw(1);
+        }
+    }
 
     Item held() const {
         return slots[selected].item;
@@ -280,7 +327,7 @@ struct Inventory {
 
     uint countOfKind(Stack kind) const {
         uint total = 0;
-        foreach (ref stack; slots) {
+        foreach (ref stack; slots[0 .. SLOT_COUNT]) {
             total += stack.countLike(kind);
         }
         return total;
@@ -301,7 +348,7 @@ struct Inventory {
 
     uint countAmong(const(Item)[] options) const {
         uint total = 0;
-        foreach (ref stack; slots) {
+        foreach (ref stack; slots[0 .. SLOT_COUNT]) {
             if (stack.isIngredient(options)) {
                 total += stack.count;
             }
@@ -330,15 +377,26 @@ struct Inventory {
 
     uint gain(Stack stack) {
         Stack left = stack;
-        pourWithin(0, SLOT_COUNT, left);
+        receive(left);
         return left.count;
     }
 
+    void receive(ref Stack stack) {
+        equip(stack);
+        pourWithin(0, SLOT_COUNT, stack);
+    }
+
     void pour(Section section, ref Stack stack) {
-        if (section == Section.pack) {
-            pourWithin(HOTBAR_SLOTS, SLOT_COUNT, stack);
-        } else {
-            pourWithin(0, HOTBAR_SLOTS, stack);
+        final switch (section) {
+            case Section.hotbar:
+                pourWithin(0, HOTBAR_SLOTS, stack);
+                break;
+            case Section.pack:
+                pourWithin(HOTBAR_SLOTS, SLOT_COUNT, stack);
+                break;
+            case Section.equipment:
+                equip(stack);
+                break;
         }
     }
 

@@ -20,10 +20,13 @@ import common.worldgen.climate : Climate;
 import common.worldgen.structure : edgeCells, edgeLength;
 import plugins.api.api : Parameter;
 import plugins.crafting.crafting : HAND, Insight, Product, Recipe, Reward, Station, Taken, canCraft, insights, recipes, upgrades;
-import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, PACK_ROWS, Stack;
+import plugins.crafting.inventory : ALL_SLOTS, HOTBAR_SLOTS, Inventory, PACK_ROWS, SLOT_COUNT, Stack, Wears, wearsOf;
 import plugins.crafting.items : Item, ItemKind, itemCount;
 import plugins.api.flags : Flags;
 import plugins.game.finding : SightVisit, goToSight, visitOf;
+import plugins.game.equipment : slotTitle;
+import plugins.game.craftable : CRAFTABLE_COUNT, Craftable, Listing, headingOf, listingsAt;
+import plugins.game.guide : aboutOf, buildGuideScreen;
 import plugins.game.landing : Earning, earningOf, isFirstEarning;
 import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, hasAirCell, isUnlit;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
@@ -41,6 +44,7 @@ enum uint WINDOW_COLUMNS = 80;
 enum uint CONTROL_COLUMNS = 34;
 enum uint LABEL_COLUMNS = 10;
 enum float WAITING_SHADE = 0.35f;
+enum float NEVER_SHADE = 0.55f;
 enum float WARM = 0.3f;
 enum float WET = 0.3f;
 enum uint MENU_FIXED_ROWS = 3;
@@ -408,6 +412,9 @@ void buildClone(ref Hud hud, ref const Game game, Box area) {
         slotGrid(hud, clone.inventory, UiKind.cloneSlot, content.x, top + row, cell, hovered);
         hud.clippedText(right, top, wide, "what you have", GOLD);
         slotGrid(hud, game.inventory, UiKind.slot, right, top + row, cell, hovered);
+        float worn = top + row + (PACK_ROWS + 1) * (cell + pad) + 2 * pad;
+        hud.clippedText(content.x, worn, wide, "what the clone has equipped", GOLD);
+        equipmentRow(hud, clone.inventory, UiKind.cloneSlot, content.x, worn + row, cell, hovered);
         if (hovered.exists && !hovered.value.isEmpty) {
             stackTooltip(hud, game, hovered.value);
         }
@@ -703,6 +710,9 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
         case Screen.character:
             buildCharacter(hud, game, area);
             break;
+        case Screen.guide:
+            buildGuideScreen(hud, game, controls, area);
+            break;
         case Screen.journal:
             buildJournal(hud, game, area);
             break;
@@ -752,7 +762,7 @@ void frame(ref Hud hud, Box box) {
 Box tooltipBox(ref Hud hud, float w, float h) {
     float x = lowerOf(hud.cursor.x + 2 * hud.margin(), hud.width - hud.margin() - w);
     float y = lowerOf(hud.cursor.y + 2 * hud.margin(), hud.height - hud.margin() - h);
-    hud.rect(x, y, w, h, RAISED);
+    hud.rect(x, y, w, h, SOLID | 0xFF000000);
     hud.outline(Box(x, y, w, h), hud.scale, RIM);
     return Box(x, y, w, h);
 }
@@ -762,6 +772,74 @@ void tooltip(ref Hud hud, const(char)[] shown) {
     const(char)[] line = hud.fitting(shown, hud.width - 2 * hud.margin() - 2 * pad);
     Box box = tooltipBox(hud, hud.textWidth(line) + 2 * pad, hud.rowHeight() + pad);
     hud.text(box.x + pad, box.y + pad, line, WHITE);
+}
+
+enum uint TIP_COLUMNS = 44;
+enum uint MOST_TIPS = 8;
+
+struct Tip {
+    const(char)[] text;
+    uint color;
+}
+
+const(char)[] nextTipLine(const(char)[] text, size_t room, ref size_t start) {
+    size_t from = start;
+    size_t end = text.length;
+    if (end - from > room) {
+        end = from + room;
+        while (end > from && text[end] != ' ') {
+            end -= 1;
+        }
+        if (end == from) {
+            end = from + room;
+        }
+    }
+    start = end;
+    while (start < text.length && text[start] == ' ') {
+        start += 1;
+    }
+    return text[from .. end];
+}
+
+void tooltipLines(ref Hud hud, const(Tip)[] tips) {
+    float pad = hud.padding();
+    size_t room = lowerOf(hud.charactersIn(hud.width - 2 * hud.margin() - 2 * pad), cast(size_t) TIP_COLUMNS);
+    uint lines = 0;
+    float wide = 0;
+    foreach (ref tip; tips) {
+        size_t start = 0;
+        while (start < tip.text.length) {
+            wide = higherOf(wide, hud.textWidth(nextTipLine(tip.text, room, start)));
+            lines += 1;
+        }
+    }
+    Box box = tooltipBox(hud, wide + 2 * pad, lines * hud.rowHeight() + pad);
+    float y = box.y + pad;
+    foreach (ref tip; tips) {
+        size_t start = 0;
+        while (start < tip.text.length) {
+            hud.text(box.x + pad, y, nextTipLine(tip.text, room, start), tip.color);
+            y += hud.rowHeight();
+        }
+    }
+}
+
+const(char)[] wearText(Item item) {
+    final switch (wearsOf(item)) {
+        case Wears.nothing:
+            return null;
+        case Wears.tool:
+            return "goes in the tool slot";
+        case Wears.frame:
+            return "goes in the frame slot";
+        case Wears.instrument:
+            return "goes in an instrument slot";
+    }
+}
+
+void itemTooltip(ref Hud hud, const(char)[] title, Item item) {
+    Tip[3] tips = [Tip(title, WHITE), Tip(aboutOf(item), DIM), Tip(wearText(item), CYAN)];
+    tooltipLines(hud, tips[]);
 }
 
 void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
@@ -798,7 +876,7 @@ void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
             }
         }
     } else {
-        tooltip(hud, title);
+        itemTooltip(hud, title, stack.item);
     }
 }
 
@@ -1301,7 +1379,7 @@ void catalogTooltip(ref Hud hud, Item item, const(char)[] name) {
         char[LINE_CAPACITY] buffer;
         tooltip(hud, printed(buffer[], "%.*s, hidden: unseen until its sense is on (cheats, see)", cast(int) name.length, name.ptr));
     } else {
-        tooltip(hud, name);
+        itemTooltip(hud, name, item);
     }
 }
 
@@ -1345,6 +1423,23 @@ void slotGrid(ref Hud hud, ref const Inventory inventory, UiKind kind, float x, 
     }
 }
 
+void equipmentRow(ref Hud hud, ref const Inventory inventory, UiKind kind, float x, float y, float cell, ref Maybe!Stack hovered) {
+    float pad = hud.padding();
+    foreach (slot; SLOT_COUNT .. ALL_SLOTS) {
+        Box box = Box(x + (slot - SLOT_COUNT) * (cell + pad), y, cell, cell);
+        hud.stackCell(box, inventory.slots[slot], RAISED);
+        UiAction click = {kind: kind, index: slot};
+        hud.hotspot(box, click);
+        if (hud.isUnderCursor(box)) {
+            hud.outline(box, hud.scale, WHITE);
+            hovered = Maybe!Stack.of(inventory.slots[slot]);
+            if (inventory.slots[slot].isEmpty) {
+                tooltip(hud, slotTitle(slot));
+            }
+        }
+    }
+}
+
 void buildItems(ref Hud hud, ref const Game game, Box content, Station station) {
     float pad = hud.padding();
     float row = hud.rowHeight();
@@ -1352,7 +1447,7 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     float craftWidth = hud.columns(CRAFT_COLUMNS);
     uint gridRows = PACK_ROWS + 1;
     float beside = (content.w - craftWidth - 2 * pad) / HOTBAR_SLOTS - pad;
-    float cell = lowerOf(hud.hotbarSide(), (content.h - 2 * row - pad) / gridRows - pad);
+    float cell = lowerOf(hud.hotbarSide(), (content.h - 3 * row - 2 * pad) / (gridRows + 1) - pad);
     Box crafting;
     if (lowerOf(beside, cell) >= least) {
         cell = lowerOf(beside, cell);
@@ -1360,7 +1455,7 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
         crafting = Box(content.x + gridWidth + pad, content.y, content.w - gridWidth - pad, content.h);
     } else {
         cell = higherOf(lowerOf(cell, (content.w / HOTBAR_SLOTS) - pad), least);
-        float gridHigh = 2 * row + gridRows * (cell + pad) + pad;
+        float gridHigh = 3 * row + (gridRows + 1) * (cell + pad) + 2 * pad;
         crafting = Box(content.x, content.y + gridHigh + pad, content.w, content.h - gridHigh - pad);
     }
     char[NAME_CAPACITY] storage;
@@ -1375,6 +1470,9 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     hud.clippedText(content.x, content.y + row, gridWidth, printed(buffer[], "mining with %.*s", cast(int) tool.length, tool.ptr), DIM);
     Maybe!Stack hovered;
     slotGrid(hud, game.inventory, UiKind.slot, content.x, content.y + 2 * row, cell, hovered);
+    float worn = content.y + 2 * row + gridRows * (cell + pad) + 2 * pad;
+    hud.clippedText(content.x, worn, gridWidth, "equipped: tool, frame, instruments", GOLD);
+    equipmentRow(hud, game.inventory, UiKind.slot, content.x, worn + row, cell, hovered);
     Panel panel = hud.scrollPanel(crafting, Column.first);
     buildQueue(hud, game, panel);
     Maybe!uint recipe = buildRecipes(hud, game, panel, station);
@@ -1390,18 +1488,33 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
 }
 
 void recipeTooltip(ref Hud hud, ref const Game game, uint recipe) {
-    char[LINE_CAPACITY] buffer;
+    char[LINE_CAPACITY] titled;
+    char[LINE_CAPACITY] planned;
+    char[LINE_CAPACITY] hinted;
     RecipePlan plan = game.planOf(recipe);
-    double time = recipes()[recipe].time.value;
+    Crafting shown = Crafting(Taken.init, recipes()[recipe].time, recipe);
+    Tip[MOST_TIPS] tips;
+    uint count = 2;
+    tips[0] = Tip(craftLabel(shown, titled[]), WHITE);
+    if (recipes()[recipe].made.product == Product.item) {
+        tips[1] = Tip(aboutOf(recipes()[recipe].made.item), DIM);
+    }
     if (plan.shortfall.count > 0) {
         char[NAME_CAPACITY] storage;
         const(char)[] missing = displayName(plan.shortfall.label, storage[]);
-        tooltip(hud, printed(buffer[], "takes %.1fs; short %u %.*s", time, plan.shortfall.count, cast(int) missing.length, missing.ptr));
+        tips[count] = Tip(printed(planned[], "short %u %.*s", plan.shortfall.count, cast(int) missing.length, missing.ptr), RED);
+        count += 1;
     } else if (plan.steps > 1) {
-        tooltip(hud, printed(buffer[], "takes %.1fs; queues %u steps first; right click makes %u, crouch click all it can", time, plan.steps - 1, FEW_CRAFTS));
-    } else {
-        tooltip(hud, printed(buffer[], "takes %.1fs; right click makes %u, crouch click all it can", time, FEW_CRAFTS));
+        tips[count] = Tip(printed(planned[], "%u steps to its ingredients are queued first", plan.steps - 1), CYAN);
+        count += 1;
     }
+    if (plan.shortfall.count == 0) {
+        tips[count] = Tip(printed(hinted[], "takes %.1fs; right click makes %u, crouch click all it can", cast(double) recipes()[recipe].time.value, FEW_CRAFTS), GOLD);
+    } else {
+        tips[count] = Tip(printed(hinted[], "takes %.1fs", cast(double) recipes()[recipe].time.value), GOLD);
+    }
+    count += 1;
+    tooltipLines(hud, tips[0 .. count]);
 }
 
 string ownership(ref const Game game, ref const Recipe recipe) {
@@ -1413,17 +1526,37 @@ string ownership(ref const Game game, ref const Recipe recipe) {
 }
 
 Maybe!uint buildRecipes(ref Hud hud, ref const Game game, ref Panel panel, Station station) {
+    Maybe!uint hovered;
+    Array!Listing listings = listingsAt(game, station);
+    foreach (standing; 0 .. CRAFTABLE_COUNT) {
+        Maybe!uint chosen = recipesIn(hud, game, panel, listings.slice(), cast(Craftable) standing);
+        if (chosen.exists) {
+            hovered = chosen;
+        }
+    }
+    listings.release();
+    return hovered;
+}
+
+Maybe!uint recipesIn(ref Hud hud, ref const Game game, ref Panel panel, const(Listing)[] listings, Craftable standing) {
     float swatch = hud.atlas.lineHeight;
     Maybe!uint hovered;
-    foreach (index, ref recipe; recipes()) {
-        if (recipe.station == station) {
+    uint listed = 0;
+    foreach (listing; listings) {
+        uint index = listing.recipe;
+        const(Recipe)* recipe = &recipes()[index];
+        if (listing.standing == standing) {
+            if (listed == 0) {
+                heading(hud, panel, headingOf(standing));
+            }
+            listed += 1;
             char[LINE_CAPACITY] storage;
             char[LINE_CAPACITY] owning;
             char[LINE_CAPACITY] buffer;
-            Crafting shown = Crafting(Taken.init, recipe.time, cast(uint) index);
+            Crafting shown = Crafting(Taken.init, recipe.time, index);
             const(char)[] title = craftLabel(shown, storage[]);
-            if (game.isRepeatedUpgrade(cast(uint) index)) {
-                string owned = ownership(game, recipe);
+            if (game.isRepeatedUpgrade(index)) {
+                string owned = ownership(game, *recipe);
                 title = printed(owning[], "%.*s, %.*s", cast(int) title.length, title.ptr, cast(int) owned.length, owned.ptr);
             }
             size_t length = 0;
@@ -1441,27 +1574,38 @@ Maybe!uint buildRecipes(ref Hud hud, ref const Game game, ref Panel panel, Stati
             uint lines = hud.linesIn(title, panel.width - indent) + hud.linesIn(buffer[0 .. length], panel.width - indent);
             if (panel.takes(lines)) {
                 Box line = Box(panel.x, panel.y, panel.width, lines * panel.row);
-                RecipePlan plan = game.planOf(cast(uint) index);
                 uint color = DIM;
-                if (!game.isRepeatedUpgrade(cast(uint) index) && plan.shortfall.count == 0) {
-                    color = WHITE;
-                    hud.rect(line.x, line.y, line.w, line.h - hud.scale, RAISED);
-                }
                 uint needColor = RED;
-                if (game.isRepeatedUpgrade(cast(uint) index) || game.inventory.canCraft(recipe)) {
-                    needColor = DIM;
-                } else if (plan.shortfall.count == 0) {
-                    needColor = CYAN;
+                uint swatchColor = craftSwatch(shown);
+                final switch (standing) {
+                    case Craftable.now:
+                        color = WHITE;
+                        needColor = CYAN;
+                        if (game.inventory.canCraft(*recipe)) {
+                            needColor = DIM;
+                        }
+                        hud.rect(line.x, line.y, line.w, line.h - hud.scale, RAISED);
+                        break;
+                    case Craftable.lacking:
+                        if (game.isRepeatedUpgrade(index)) {
+                            needColor = DIM;
+                        }
+                        break;
+                    case Craftable.never:
+                        color = faded(DIM, NEVER_SHADE);
+                        needColor = faded(DIM, NEVER_SHADE);
+                        swatchColor = faded(swatchColor, WAITING_SHADE);
+                        break;
                 }
-                hud.rect(panel.x, panel.y, swatch, swatch, craftSwatch(shown));
+                hud.rect(panel.x, panel.y, swatch, swatch, swatchColor);
                 hud.wrapTaken(panel, indent, title, color);
                 hud.wrapTaken(panel, indent, buffer[0 .. length], needColor);
-                if (!game.isRepeatedUpgrade(cast(uint) index)) {
-                    UiAction make = {kind: UiKind.craft, index: cast(uint) index};
+                if (!game.isRepeatedUpgrade(index)) {
+                    UiAction make = {kind: UiKind.craft, index: index};
                     hud.hotspot(line, make);
                     if (hud.isUnderCursor(line)) {
                         hud.outline(line, hud.scale, WHITE);
-                        hovered = Maybe!uint.of(cast(uint) index);
+                        hovered = Maybe!uint.of(index);
                     }
                 }
             }

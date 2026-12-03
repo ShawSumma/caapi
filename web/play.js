@@ -20,6 +20,7 @@ const play = async () => {
     if (game !== null) {
         const module = await WebAssembly.compile(wasmFromBase64(CAAPI_WASM));
         game.attach(await WebAssembly.instantiate(module, game.imports));
+        resizeCanvas(canvas);
         game.exports.web_start(canvas.width, canvas.height, renderRadiusFromAddress(), creativeFromAddress());
         status.hidden = true;
         const isCaptured = () => document.pointerLockElement === canvas;

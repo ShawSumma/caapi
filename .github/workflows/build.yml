@@ -1,0 +1,136 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes --no-install-recommends ldc dub lld wasi-libc
+      - run: dub build -q -b release --compiler=ldc2 :web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caapi-web
+          path: caapi.html
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: check-page
+          path: obj/web/check.html
+          if-no-files-found: error
+
+  web-direct3d:
+    needs: web
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: check-page
+          path: page
+      - name: Run the page through ANGLE's Direct3D 11 backend
+        shell: pwsh
+        run: |
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          $page = "file:///" + ((Get-Location).Path -replace "\\", "/") + "/page/check.html?mode=actions"
+          $arguments = @("--headless", "--use-angle=d3d11-warp", "--ignore-gpu-blocklist", "--enable-logging", "--log-level=0", "--log-file=$PWD\chrome.log", "--user-data-dir=$PWD\profile", "--timeout=1200000", "--dump-dom", $page)
+          Start-Process -FilePath $chrome -ArgumentList $arguments -Wait -NoNewWindow -RedirectStandardOutput dom.html -RedirectStandardError errors.txt
+          $dom = Get-Content dom.html -Raw
+          $start = $dom.IndexOf('id="status"')
+          if ($start -lt 0) { throw "the page never loaded" }
+          $dom.Substring($start, [Math]::Min(2000, $dom.Length - $start))
+          if ($dom -notmatch "renderer: [^\n]*Direct3D11") { throw "the page was not drawn through Direct3D 11" }
+          if ($dom -notmatch "gl error 0") { throw "the page did not run to its end without a GL error" }
+          if ($dom -notmatch 'id="failure" hidden') { throw "the page reported a failure" }
+      - name: Show what the shader compiler said
+        if: always()
+        shell: pwsh
+        run: Get-Content chrome.log, errors.txt -ErrorAction SilentlyContinue | Select-String "dynamic|HLSL|D3D|error X|WebGL|CONSOLE" | Select-Object -First 200
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: direct3d-log
+          path: |
+            dom.html
+            errors.txt
+            chrome.log
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update
+      - run: sudo apt-get install --yes --no-install-recommends ldc dub glslc libvulkan-dev libx11-dev libxi-dev
+      - run: dub build -q -b release --compiler=ldc2
+      - run: dub build -q -b release --compiler=ldc2 -c headless
+      - run: tar -czf caapi-linux-x86_64.tar.gz caapi caapi-headless lib README.md LICENSE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caapi-linux-x86_64
+          path: caapi-linux-x86_64.tar.gz
+          if-no-files-found: error
+      - run: ./caapi-headless content-check
+      - run: ./caapi-headless --out laws.txt laws
+      - run: ./caapi-headless views
+      - run: ./caapi-headless films
+      - run: ./caapi-headless --worldgen structure worlds check-repaint
+      - run: ./caapi-headless --worldgen structure lattice check-forget
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dlang-community/setup-dlang@v2
+        with:
+          compiler: ldc-1.36.0
+      - uses: jakoch/install-vulkan-sdk-action@v1
+      - name: Let the compiler and linker see the Vulkan SDK
+        shell: pwsh
+        run: |
+          "INCLUDE=$env:VULKAN_SDK\Include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "LIB=$env:VULKAN_SDK\Lib;$env:LIB" >> $env:GITHUB_ENV
+          "$env:VULKAN_SDK\Bin" >> $env:GITHUB_PATH
+      - run: dub build -b release --compiler=ldc2 -c headless
+      - run: dub build -b release --compiler=ldc2
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caapi-windows-x86_64
+          path: |
+            caapi.exe
+            caapi-headless.exe
+            lib/*.dll
+            README.md
+            LICENSE
+          if-no-files-found: error
+      - run: .\caapi-headless.exe content-check
+      - run: .\caapi-headless.exe tests flat/ structure/straight signals/ pipes/ gene/ ui/
+
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install ldc dub shaderc vulkan-headers vulkan-loader molten-vk
+      - run: dub build -q -b release --compiler=ldc2
+      - run: dub build -q -b release --compiler=ldc2 -c headless
+      - run: tar -czf caapi-macos-arm64.tar.gz caapi caapi-headless lib README.md LICENSE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: caapi-macos-arm64
+          path: caapi-macos-arm64.tar.gz
+          if-no-files-found: error
+      - run: ./caapi-headless content-check
+      - run: ./caapi-headless tests flat/ structure/straight signals/ pipes/ gene/ ui/

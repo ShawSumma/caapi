@@ -1,5 +1,23 @@
 module client.sampler;
 
+version (Windows) {
+    import core.stdc.stdio : FILE, fprintf;
+
+    struct Sampler {
+        void start() {
+        }
+
+        void report(FILE* output, const(char)* title) {
+            fprintf(output, "profile %s: there is no profiler on Windows\n", title);
+        }
+
+        void release() {
+        }
+    }
+}
+
+version (Posix):
+
 import core.atomic : atomicLoad, atomicOp, atomicStore;
 import core.stdc.stdio : FILE, fprintf, snprintf;
 import core.stdc.stdlib : calloc, free;
