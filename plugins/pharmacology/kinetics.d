@@ -1,6 +1,6 @@
 module plugins.pharmacology.kinetics;
 
-import core.stdc.math : expf;
+import core.stdc.math : expf, expm1f;
 import base.units : Rate, Ratio, Time;
 import plugins.pharmacology.molecule : GRID_CELLS, Molecule, Property, fragmentAt, isConjugated;
 
@@ -44,9 +44,9 @@ float absorbedInto(float held, Rate absorption, Rate clearance, Time step) {
     float k = clearance.value;
     float t = step.value;
     if (a == k) {
-        return a * held * t * expf(-k * t);
+        return a * held * t * expf(-a * t);
     } else {
-        return a * held * (expf(-a * t) - expf(-k * t)) / (k - a);
+        return a * held * expf(-a * t) * -expm1f(-(k - a) * t) / (k - a);
     }
 }
 

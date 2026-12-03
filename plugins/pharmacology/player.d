@@ -650,6 +650,18 @@ void doseNext(ref Game game) {
     }
 }
 
+const(char)[] doseNextName(ref const Game game, uint index, char[] buffer) {
+    if (starterDoses.length == 0) {
+        return printed(buffer, "take a test dose (no mod defines one)");
+    } else {
+        char[NAME_CAPACITY] storage;
+        Dose given = starterDoses.ptr[pharma(game).doses % starterDoses.length];
+        const(char)[] name = moleculeName(given.molecule, storage[]);
+        string how = ROUTE_WORDS[given.route];
+        return printed(buffer, "take a test dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr);
+    }
+}
+
 void clearBody(ref Game game) {
     Pharma* own = &pharma(game);
     Genome genome = own.organism.genome;

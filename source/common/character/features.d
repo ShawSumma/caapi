@@ -7,7 +7,7 @@ import base.maybe : Maybe;
 import base.numbers : clamped, higherOf, isNan, lowerOf;
 import base.units : Length, LocalBlock;
 import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled;
-import common.character.chart : Matrix3, chunkPointInNode, gridJacobian, inverted;
+import common.character.chart : Matrix3, gridJacobian, inverted;
 import common.graph : Graph;
 import common.material : MaterialSet, has;
 import common.neighbors : chunkNeighborSlot, indexIn, isInside, materialNear;
@@ -15,8 +15,8 @@ import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
 import common.position : Position;
 import common.traversal : NodeVisit, VisitQueue;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
-import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, faces, mirror, nodeToCorner;
-import geometry.lorentz : Motion, Point, Vec4;
+import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, faces, mirror, nodeToCorner;
+import geometry.lorentz : Mat4, Motion, Point, Vec4;
 import plugins.api.api : Material;
 
 enum uint FEATURE_MAX_NODES = 64;
@@ -55,9 +55,58 @@ struct Quad {
     }
 }
 
+struct Box {
+    Vec3!float low;
+    Vec3!float high;
+
+    static Box around(const(Vec3!float)[] points) {
+        Box box = Box(points[0], points[0]);
+        foreach (point; points[1 .. $]) {
+            foreach (axis; 0 .. 3) {
+                box.low[axis] = lowerOf(box.low[axis], point[axis]);
+                box.high[axis] = higherOf(box.high[axis], point[axis]);
+            }
+        }
+        return box;
+    }
+
+    static Box swept(Vec3!float from, Vec3!float to, float pad) {
+        Box box;
+        foreach (axis; 0 .. 3) {
+            box.low[axis] = lowerOf(from[axis], to[axis]) - pad;
+            box.high[axis] = higherOf(from[axis], to[axis]) + pad;
+        }
+        return box;
+    }
+
+    Box joined(Box other) const {
+        Box both;
+        foreach (axis; 0 .. 3) {
+            both.low[axis] = lowerOf(low[axis], other.low[axis]);
+            both.high[axis] = higherOf(high[axis], other.high[axis]);
+        }
+        return both;
+    }
+
+    bool overlaps(ref const Box other) const {
+        return !(other.high.x < low.x || other.low.x > high.x || other.high.y < low.y || other.low.y > high.y || other.high.z < low.z || other.low.z > high.z);
+    }
+
+    bool contains(Vec3!float point) const {
+        return !(point.x < low.x || point.x > high.x || point.y < low.y || point.y > high.y || point.z < low.z || point.z > high.z);
+    }
+}
+
 struct Edge {
-    Vec3!float start;
-    Vec3!float end;
+    Vec3!float[2] ends;
+
+    Vec3!float start() const {
+        return ends[0];
+    }
+
+    Vec3!float end() const {
+        return ends[1];
+    }
 }
 
 struct Hexahedron {
@@ -121,15 +170,48 @@ struct LocalFrame {
     }
 
     Hexahedron cell(ref const ChunkLayout layout, Corner corner, Vec3!int cell) const {
+        Vec3!float low;
+        Vec3!float high;
+        foreach (axis; 0 .. 3) {
+            low[axis] = layout.gridToCube(cell[axis]);
+            high[axis] = layout.gridToCube(cell[axis] + 1);
+        }
+        return between(corner.cubeToNode, low, high);
+    }
+
+    Hexahedron between(Mat4!float toNode, Vec3!float low, Vec3!float high) const {
         Hexahedron result;
         foreach (cellCorner; 0 .. CELL_CORNERS) {
             Vec3!float chunk;
             foreach (axis; 0 .. 3) {
-                chunk[axis] = layout.gridToCube(cell[axis] + ((cellCorner >> axis) & 1));
+                chunk[axis] = low[axis];
+                if (((cellCorner >> axis) & 1) == 1) {
+                    chunk[axis] = high[axis];
+                }
             }
-            result.corners[cellCorner] = klein(chunkPointInNode(corner, chunk));
+            result.corners[cellCorner] = klein((toNode * Vec4!float([chunk.x, chunk.y, chunk.z, 1.0f])).toPoint());
         }
         return result;
+    }
+}
+
+struct ChunkWalls {
+    float[ubyte.max + 2] cube;
+
+    static ChunkWalls of(ref const ChunkLayout layout) {
+        ChunkWalls walls = void;
+        foreach (wall; 0 .. layout.dimension + 1) {
+            walls.cube[wall] = layout.gridToCube(wall);
+        }
+        return walls;
+    }
+
+    Vec3!float low(Vec3!int cell) const {
+        return Vec3!float(cube[cell.x], cube[cell.y], cube[cell.z]);
+    }
+
+    Vec3!float high(Vec3!int cell) const {
+        return Vec3!float(cube[cell.x + 1], cube[cell.y + 1], cube[cell.z + 1]);
     }
 }
 
@@ -156,7 +238,9 @@ struct CellRange {
 
 struct Features {
     Array!Quad quads;
+    Array!Box quadBounds;
     Array!Edge edges;
+    Array!Box edgeBounds;
     Array!(Vec3!float) corners;
     MaterialSet solid;
     uint unloaded;
@@ -167,13 +251,17 @@ struct Features {
 
     void release() {
         quads.release();
+        quadBounds.release();
         edges.release();
+        edgeBounds.release();
         corners.release();
     }
 
     void collect(ref const Graph graph, Position body, Length reach, MaterialSet chosen) {
         quads.clear();
+        quadBounds.clear();
         edges.clear();
+        edgeBounds.clear();
         corners.clear();
         unloaded = 0;
         solid = chosen;
@@ -185,12 +273,14 @@ struct Features {
         if (cells.chunk.state != ChunkState.populated || !graph.areNeighborsPopulated(slot, range)) {
             unloaded += 1;
         } else {
+            ChunkWalls walls = ChunkWalls.of(graph.layout);
+            Mat4!float toNode = slot.corner.cubeToNode;
             foreach (x; range.low.x .. range.high.x + 1) {
                 foreach (y; range.low.y .. range.high.y + 1) {
                     foreach (z; range.low.z .. range.high.z + 1) {
                         Vec3!int cell = Vec3!int(x, y, z);
                         if (cells.isSolid(cell, Vec3!int(0, 0, 0)) && cells.hasExposedFace(cell)) {
-                            addCell(cells, frame.cell(graph.layout, slot.corner, cell), cell);
+                            addCell(cells, frame.between(toNode, walls.low(cell), walls.high(cell)), cell);
                         }
                     }
                 }
@@ -209,6 +299,7 @@ struct Features {
                 if (!cells.isSolid(cell, offsetAlong(axis, sign))) {
                     Quad quad = hexahedron.face(axis, sign);
                     quads.append(quad);
+                    quadBounds.append(Box.around(quad.corners[]));
                     addBoundary(quad);
                 }
             }
@@ -217,7 +308,9 @@ struct Features {
 
     void addBoundary(Quad quad) {
         foreach (index; 0 .. QUAD_CORNERS) {
-            edges.append(Edge(quad.corners[index], quad.corners[(index + 1) % QUAD_CORNERS]));
+            Edge edge = Edge([quad.corners[index], quad.corners[(index + 1) % QUAD_CORNERS]]);
+            edges.append(edge);
+            edgeBounds.append(Box.around(edge.ends[]));
             corners.append(quad.corners[index]);
         }
     }

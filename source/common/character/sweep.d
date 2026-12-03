@@ -2,13 +2,15 @@ module common.character.sweep;
 
 import core.math : sqrt;
 import core.stdc.math : ceilf;
+import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, plus, scaled;
-import common.character.features : Edge, Features, Quad, unit;
+import common.character.features : Box, Edge, Features, Quad, unit;
 
 enum double LEAST_DISPLACEMENT_SQUARED = 1e-16;
 enum float LEAST_CREASE_SINE = 1e-3f;
+enum float ROUNDING_SLACK = 1e-4f;
 
 struct Capsule {
     Vec3!float axis;
@@ -186,25 +188,75 @@ Maybe!float contactTime(float separationSquared, float approach, float direction
     }
 }
 
+struct Candidates {
+    Array!uint quads;
+    Array!uint edges;
+    Array!uint corners;
+
+    static Candidates within(ref const Features features, Box box) {
+        Candidates found;
+        foreach (index, ref bounds; features.quadBounds.slice()) {
+            if (box.overlaps(bounds)) {
+                found.quads.append(cast(uint) index);
+            }
+        }
+        foreach (index, ref bounds; features.edgeBounds.slice()) {
+            if (box.overlaps(bounds)) {
+                found.edges.append(cast(uint) index);
+            }
+        }
+        foreach (index, corner; features.corners.slice()) {
+            if (box.contains(corner)) {
+                found.corners.append(cast(uint) index);
+            }
+        }
+        return found;
+    }
+
+    void release() {
+        quads.release();
+        edges.release();
+        corners.release();
+    }
+}
+
+float slackOf(float distance, float stopRadius) {
+    return stopRadius + (distance + stopRadius) * ROUNDING_SLACK;
+}
+
 Maybe!Contact capsuleContact(ref const Features features, Capsule capsule, Vec3!float start, Vec3!float direction, float distance, const(ContactPlane)[] clipped) {
     uint count = capsule.sectionCount();
+    float stopRadius = capsule.radius + capsule.skin;
+    Vec3!float travel = direction.scaled(distance);
+    Vec3!float lowest = capsule.sectionCenter(start, 0, count);
+    Vec3!float highest = capsule.sectionCenter(start, count - 1, count);
+    Box whole = Box.swept(lowest, highest, slackOf(distance, stopRadius)).joined(Box.swept(lowest.plus(travel), highest.plus(travel), slackOf(distance, stopRadius)));
+    Candidates near = Candidates.within(features, whole);
     Maybe!Contact best;
     foreach (index; 0 .. count) {
         SectionRank rank = SectionRank.upper;
         if (index == 0) {
             rank = SectionRank.lowest;
         }
-        Section section = Section(clipped, capsule.sectionCenter(start, index, count), capsule.radius, capsule.radius + capsule.skin, rank);
-        foreach (ref quad; features.quads.slice()) {
-            best = section.quadContact(quad, direction, distance, best);
+        Section section = Section(clipped, capsule.sectionCenter(start, index, count), capsule.radius, stopRadius, rank);
+        Box box = Box.swept(section.center, section.center.plus(travel), slackOf(distance, stopRadius));
+        foreach (quad; near.quads.slice()) {
+            if (box.overlaps(features.quadBounds.ptr[quad])) {
+                best = section.quadContact(features.quads.ptr[quad], direction, distance, best);
+            }
         }
-        foreach (ref edge; features.edges.slice()) {
-            best = section.edgeContact(edge, direction, distance, best);
+        foreach (edge; near.edges.slice()) {
+            if (box.overlaps(features.edgeBounds.ptr[edge])) {
+                best = section.edgeContact(features.edges.ptr[edge], direction, distance, best);
+            }
         }
-        foreach (corner; features.corners.slice()) {
-            best = section.cornerContact(corner, direction, distance, best);
+        foreach (corner; near.corners.slice()) {
+            if (box.contains(features.corners.ptr[corner])) {
+                best = section.cornerContact(features.corners.ptr[corner], direction, distance, best);
+            }
         }
     }
+    near.release();
     return best;
 }
 

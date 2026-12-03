@@ -11,6 +11,7 @@ import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
 import app.meals : Breadth, FEW_EFFECTS, MealTally;
+import app.stress : benchEdits;
 import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printHeightCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
@@ -102,6 +103,7 @@ enum Command : ubyte {
     benchDrive,
     benchNearby,
     benchHashMap,
+    benchEdits,
     biologyTables,
     wildCensus,
     contentGraph,
@@ -134,6 +136,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.benchDrive: OptionSpec("bench-drive", "", "benchmark streaming the world around its root"),
     Command.benchNearby: OptionSpec("bench-nearby", "", "benchmark the nearby traversal"),
     Command.benchHashMap: OptionSpec("bench-hashmap", "", "benchmark the hash map"),
+    Command.benchEdits: OptionSpec("bench-edits", "", "benchmark many player edits around spawn, then many clones mining and placing while the game steps"),
     Command.biologyTables: OptionSpec("biology-tables", "", "print dose-response and time-course tables for the starter body and doses"),
     Command.wildCensus: OptionSpec("wild-census", "", "print how far wild genomes drift from the root's with depth, and what a meal of their products does to the starter body"),
     Command.contentGraph: OptionSpec("content-graph", "", "print the content graph of every loaded mod as JSON"),
@@ -465,6 +468,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
             break;
         case Command.laws:
             status = runClaims(arguments, output, ClaimForm.laws);
+            break;
+        case Command.benchEdits:
+            status = benchEdits(output, arguments.worldgen);
             break;
         case Command.worldDigest:
             status = printWorldDigest(output, radius, CHUNK_DIMENSION, arguments.worldgen);

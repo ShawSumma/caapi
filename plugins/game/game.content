@@ -334,8 +334,11 @@ material game:failing-part {
     hidden-in -> game:inner-works
 }
 
-upgrade game:wall-kick {
-    title: "the wall kick"
+ware game:glider {
+    red: 196
+    green: 150
+    blue: 92
+    fills -> game:glider-role
 }
 
 upgrade game:gauge-sense {
@@ -348,10 +351,6 @@ insight game:caught-lies {
     earns -> game:gauge-sense
 }
 
-upgrade game:glide {
-    title: "the glide"
-}
-
 upgrade game:tag-reader {
     title: "tag reader"
 }
@@ -360,23 +359,31 @@ upgrade game:air-cell {
     title: "air cell"
 }
 
-upgrade game:wooden-pickaxe {
-    title: "wooden pickaxe"
+ware game:wooden-pickaxe {
+    red: 166
+    green: 124
+    blue: 72
     mining-tier: 1
 }
 
-upgrade game:stone-pickaxe {
-    title: "stone pickaxe"
+ware game:stone-pickaxe {
+    red: 128
+    green: 126
+    blue: 122
     mining-tier: 2
 }
 
-upgrade game:copper-pickaxe {
-    title: "copper pickaxe"
+ware game:copper-pickaxe {
+    red: 200
+    green: 120
+    blue: 70
     mining-tier: 3
 }
 
-upgrade game:iron-pickaxe {
-    title: "iron pickaxe"
+ware game:iron-pickaxe {
+    red: 175
+    green: 175
+    blue: 180
     mining-tier: 4
 }
 

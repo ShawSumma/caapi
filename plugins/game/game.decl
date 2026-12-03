@@ -62,6 +62,10 @@ kind instrument {
     fault-share: number 0..1
 }
 
-extend upgrade {
+extend ware {
     mining-tier: integer 0.. = 0
+}
+
+extend material {
+    title: text?
 }

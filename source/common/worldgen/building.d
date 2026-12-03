@@ -1,6 +1,7 @@
 module common.worldgen.building;
 
 import core.stdc.stdlib : calloc, free, malloc;
+import core.stdc.string : memcpy;
 import base.array : Array;
 import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3;
@@ -13,6 +14,7 @@ import geometry.lorentz : Vec4;
 import plugins.api.api : Material;
 
 enum uint MAX_LINES_AT_CORNER = 3;
+enum size_t NARROW_PAINTS = ubyte.max + 1;
 
 struct NodeCells {
     ubyte dimension;
@@ -125,23 +127,32 @@ struct BrushUse {
     uint chunk;
 }
 
+enum PaintWidth : ubyte {
+    narrow,
+    wide,
+}
+
 struct Building {
-    Paint** chunkPaints;
+    void** chunkCells;
+    Array!Paint palette;
     Array!Material materials;
     Array!Stroke strokes;
     NodeCells cells;
+    PaintWidth width;
 
     static Building make(ref const BuildingPlan plan) {
         Building building;
         building.cells = NodeCells(plan.dimension);
         building.materials.appendAll(plan.materials.slice());
         building.strokes.appendAll(plan.strokes.slice());
+        building.palette.append(Paint.init);
         building.stamp(plan);
         return building;
     }
 
     void stamp(ref const BuildingPlan plan) {
         Array!BrushUse uses;
+        Paint* paints = cast(Paint*) malloc(cells.cellsPerChunk() * Paint.sizeof);
         foreach (index; 0 .. CORNER_COUNT) {
             Corner corner = cast(Corner) index;
             ChunkLines found = ChunkLines.make(plan, corner);
@@ -156,44 +167,116 @@ struct Building {
             }
             if (uses.length > 0) {
                 sortByRank(uses.slice(), plan.ranks.slice());
-                stampChunk(corner, found, uses.slice(), plan.brushes.slice());
+                stampChunk(paints, found, uses.slice(), plan.brushes.slice());
+                keepChunk(corner, paints[0 .. cells.cellsPerChunk()]);
             }
         }
+        free(paints);
         uses.release();
     }
 
-    void stampChunk(Corner corner, ref const ChunkLines found, const(BrushUse)[] uses, const(Brush)[] brushes) {
-        if (chunkPaints is null) {
-            chunkPaints = cast(Paint**) calloc(CORNER_COUNT, (Paint*).sizeof);
+    void keepChunk(Corner corner, const(Paint)[] paints) {
+        size_t cell = 0;
+        while (cell < paints.length && paints[cell] == Paint.init) {
+            cell += 1;
         }
-        Paint* paints = cast(Paint*) malloc(cells.cellsPerChunk() * Paint.sizeof);
-        chunkPaints[corner] = paints;
-        Vec3!int[MAX_LINES_AT_CORNER] columns = void;
-        foreach (x; 0 .. cells.dimension) {
-            foreach (y; 0 .. cells.dimension) {
-                foreach (z; 0 .. cells.dimension) {
-                    Vec3!int cell = Vec3!int(x, y, z);
-                    foreach (chunk; 0 .. found.count) {
-                        columns[chunk] = found.columns[chunk].columnOf(cell);
+        if (cell < paints.length) {
+            if (chunkCells is null) {
+                chunkCells = cast(void**) calloc(CORNER_COUNT, (void*).sizeof);
+            }
+            if (width == PaintWidth.narrow && !fitsNarrow(paints)) {
+                widen();
+            }
+            final switch (width) {
+                case PaintWidth.narrow:
+                    ubyte* kept = cast(ubyte*) malloc(paints.length);
+                    foreach (index, paint; paints) {
+                        kept[index] = cast(ubyte) paletteIndex(paint);
                     }
-                    Paint paint = Paint.init;
-                    foreach (use; uses) {
-                        if (brushes[use.brush].covers(columns[use.chunk])) {
-                            paint = brushes[use.brush].paint;
+                    chunkCells[corner] = kept;
+                    break;
+                case PaintWidth.wide:
+                    Paint* kept = cast(Paint*) malloc(paints.length * Paint.sizeof);
+                    memcpy(kept, paints.ptr, paints.length * Paint.sizeof);
+                    chunkCells[corner] = kept;
+                    break;
+            }
+        }
+    }
+
+    bool fitsNarrow(const(Paint)[] paints) {
+        foreach (paint; paints) {
+            paletteIndex(paint);
+        }
+        return palette.length <= NARROW_PAINTS;
+    }
+
+    uint paletteIndex(Paint paint) {
+        uint index = 0;
+        while (index < palette.length && palette.ptr[index] != paint) {
+            index += 1;
+        }
+        if (index == palette.length) {
+            palette.append(paint);
+        }
+        return index;
+    }
+
+    void widen() {
+        width = PaintWidth.wide;
+        foreach (corner; 0 .. CORNER_COUNT) {
+            const(ubyte)* narrow = cast(const(ubyte)*) chunkCells[corner];
+            if (narrow !is null) {
+                Paint* wide = cast(Paint*) malloc(cells.cellsPerChunk() * Paint.sizeof);
+                foreach (cell; 0 .. cells.cellsPerChunk()) {
+                    wide[cell] = palette.ptr[narrow[cell]];
+                }
+                free(chunkCells[corner]);
+                chunkCells[corner] = wide;
+            }
+        }
+    }
+
+    Paint paintAt(Corner corner, int cell) const {
+        if (chunkCells is null || chunkCells[corner] is null) {
+            return Paint.init;
+        } else {
+            final switch (width) {
+                case PaintWidth.narrow:
+                    return palette.ptr[(cast(const(ubyte)*) chunkCells[corner])[cell]];
+                case PaintWidth.wide:
+                    return (cast(const(Paint)*) chunkCells[corner])[cell];
+            }
+        }
+    }
+
+    void stampChunk(Paint* paints, ref const ChunkLines found, const(BrushUse)[] uses, const(Brush)[] brushes) {
+        paints[0 .. cells.cellsPerChunk()] = Paint.init;
+        foreach (use; uses) {
+            const(Brush)* brush = &brushes[use.brush];
+            CellBox reach = clippedTo(brush.box, found.bounds[use.chunk]);
+            foreach (z; reach.low.z .. reach.high.z + 1) {
+                if (brush.rhythm.includes(z)) {
+                    foreach (y; reach.low.y .. reach.high.y + 1) {
+                        foreach (x; reach.low.x .. reach.high.x + 1) {
+                            paints[cells.cellIndex(found.columns[use.chunk].cellOf(Vec3!int(x, y, z)))] = brush.paint;
                         }
                     }
-                    paints[cells.cellIndex(cell)] = paint;
                 }
             }
         }
     }
 
     size_t paintBytes() const {
-        size_t bytes = 0;
-        if (chunkPaints !is null) {
-            foreach (paints; chunkPaints[0 .. CORNER_COUNT]) {
-                if (paints !is null) {
-                    bytes += cells.cellsPerChunk() * Paint.sizeof;
+        size_t bytes = palette.length * Paint.sizeof;
+        size_t perCell = ubyte.sizeof;
+        if (width == PaintWidth.wide) {
+            perCell = Paint.sizeof;
+        }
+        if (chunkCells !is null) {
+            foreach (kept; chunkCells[0 .. CORNER_COUNT]) {
+                if (kept !is null) {
+                    bytes += cells.cellsPerChunk() * perCell;
                 }
             }
         }
@@ -201,22 +284,20 @@ struct Building {
     }
 
     void release() {
-        if (chunkPaints !is null) {
-            foreach (paints; chunkPaints[0 .. CORNER_COUNT]) {
-                free(paints);
+        if (chunkCells !is null) {
+            foreach (kept; chunkCells[0 .. CORNER_COUNT]) {
+                free(kept);
             }
-            free(chunkPaints);
-            chunkPaints = null;
+            free(chunkCells);
+            chunkCells = null;
         }
+        palette.release();
         materials.release();
         strokes.release();
     }
 
     Material materialAt(Corner corner, Vec3!int cell, Material existing) const {
-        Paint paint = Paint.init;
-        if (chunkPaints !is null && chunkPaints[corner] !is null) {
-            paint = chunkPaints[corner][cells.cellIndex(cell)];
-        }
+        Paint paint = paintAt(corner, cells.cellIndex(cell));
         if (!paint.material.exists || (paint.cover == Cover.intoAir && existing != Material.none) || (paint.cover == Cover.intoSolid && existing == Material.none)) {
             return existing;
         } else {
@@ -235,6 +316,19 @@ void sortByRank(BrushUse[] uses, const(BrushRank)[] ranks) {
         }
         uses[slot] = held;
     }
+}
+
+CellBox clippedTo(ref const CellBox box, ref const CellBox bounds) {
+    CellBox clipped = bounds;
+    foreach (axis; 0 .. 2) {
+        clipped.low[axis] = higherOf(box.low[axis], bounds.low[axis]);
+        clipped.high[axis] = lowerOf(box.high[axis], bounds.high[axis]);
+    }
+    if (!box.isEndless) {
+        clipped.low.z = higherOf(box.low.z, bounds.low.z);
+        clipped.high.z = lowerOf(box.high.z, bounds.high.z);
+    }
+    return clipped;
 }
 
 CellBox boundsOf(ref const ColumnChunk column, ubyte dimension) {

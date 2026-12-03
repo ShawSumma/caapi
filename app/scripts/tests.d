@@ -5,7 +5,7 @@ import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cosf, coshf, exp, fabs
 import app.caves : CaveBand, CaveCell, CaveCount, Cover, Ledges, UPPER_CAVES, VertexCount, WALKED_CAVES, WalkCount, WalkReach, WalkSpread, cellFloor, countCaves, countVertices, countWalks, isOpenCell, isRoofed, overOf, standingUnder, walkFrom, caveIndexOf;
 import common.worldgen.blueprint : RouteStop;
 import app.meals : Breadth, MealTally;
-import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed, upgradeNamed;
+import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk : Across, ClimbGoal, Motion;
@@ -21,7 +21,7 @@ import client.camera : CAMERA_FORWARD;
 import common.perception : presetNamed;
 import client.plugins : sceneCount, sceneNameAt, sceneParametersAt, worldCount, worldNameAt;
 import plugins.api.api : Choices, Parameter;
-import plugins.game.game : MOST_CHOICES, PickKind, WorldPick;
+import plugins.game.game : MOST_CHOICES, MenuStage, PickKind, WorldPick, highestMiningTier, toolFor;
 import client.laws : LawStanding, keepLaws, keptLaws, standingOf;
 import client.stencil : STENCIL_MARGIN, STENCIL_SIDE, Stencil;
 import plugins.game.plaques : plaqueLaws;
@@ -29,7 +29,7 @@ import plugins.game.roles : tagReaderUpgrade;
 import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
 import base.stdio : printed;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, probeBottom;
-import plugins.game.clones : COLLATING_DRAFTS, COPIES_THAT_STAY, Clone, Tape, Use, copySpool;
+import plugins.game.clones : COLLATING_DRAFTS, COPIES_THAT_STAY, Clone, Tape, Use, copySpool, spoolEditorScreen;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.conditioning : Conditioning;
 import plugins.game.catches : Catches, caughtBy;
@@ -48,7 +48,9 @@ import plugins.pharmacology.player : wildGenesAt;
 import client.structures : ensureRisingTag;
 import common.worldgen.horospheres : ensureHorosphereOver;
 import plugins.api.api : KindTag;
-import plugins.game.roles : glideUpgrade, wallKickUpgrade;
+import plugins.game.roles : gliderItem;
+import plugins.game.dropping : DropAmount, dropHeld;
+import plugins.game.game : ThrownMotion;
 import plugins.game.hud : stackName;
 import plugins.crafting.items : ItemKind;
 import client.tiles : Census, FootprintCount, footprintCensus, footprintTotal;
@@ -85,7 +87,8 @@ import plugins.crafting.crafting : IdSet, Insight, Recipe, Station, Upgrade, ins
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, MOST_STRAINS, SLOT_COUNT, STACK_LIMIT, Stack, isSameKind;
 import plugins.crafting.items : Item, itemCount, itemNamed, itemOf;
 import plugins.game.storage : CHESTS, Chest, openedChest;
-import app.capture : Advance, CaptureWriter, HudClick, Pressed, Replay, captureHeaderOf, clickHud;
+import app.capture : Advance, CaptureWriter, Replay, captureHeaderOf;
+import plugins.game.clicks : HudClick, Pressed, clickHud;
 import plugins.pharmacology.player : LivingReading, livingReadingAt;
 import plugins.pharmacology.player : FoundCompound, ShapeFilter, gatherCompounds, isFoundBy, isWithinText, mixtureText, moleculeName, takeFound;
 import plugins.game.hud : LINE_CAPACITY, NAME_CAPACITY;
@@ -165,6 +168,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/items", &flatItems),
     NamedScript("flat/mining", &flatMining),
     NamedScript("flat/crafting", &flatCrafting),
+    NamedScript("flat/drop", &flatDrop),
+    NamedScript("clone/loop-seconds", &cloneLoopSeconds),
     NamedScript("flat/queue", &flatQueue),
     NamedScript("flat/refund", &flatRefund),
     NamedScript("flat/several", &flatSeveral),
@@ -2261,16 +2266,16 @@ void cloneWalk(ref Script world) {
     Position firstFrame = world.game.characterState.position;
     world.wait(CLONE_WALK_SECONDS);
     world.release(Key.forward);
-    Position walked = world.game.characterState.position;
     world.game.toggleRecording();
     size_t frames = world.game.clones.ptr[0].tape.frames.length;
     foreach (_; 0 .. frames) {
         world.step();
     }
+    Position walked = world.game.characterState.position;
     float apart = apartOn(world, world.game.clones.ptr[0].state.position, walked);
     world.step();
     float back = apartOn(world, world.game.clones.ptr[0].state.position, firstFrame);
-    world.claim(Topic.clones, "A clone does what was recorded, through the same physics: at the end of its loop it stands where the player stood when the recording stopped, and then it starts over where the recording began, its first frame taking it where the player's first frame took the player.", world.game.clones.length == 1 && apart < CLONE_AGREES && back < CLONE_AGREES, Measure.of("frames recorded", frames), Measure.of("clone this far from where the player ended", apart), Measure.of("after starting over, this far from the player's first frame", back));
+    world.claim(Topic.clones, "A clone does what was recorded, through the same physics: at the end of its loop, stood out to a whole second, it stands where the player came to stand after the recording stopped, and then it starts over where the recording began, its first frame taking it where the player's first frame took the player.", world.game.clones.length == 1 && apart < CLONE_AGREES && back < CLONE_AGREES, Measure.of("frames recorded", frames), Measure.of("clone this far from where the player ended", apart), Measure.of("after starting over, this far from the player's first frame", back));
 }
 
 enum double LONG_RECORDING_SECONDS = 300;
@@ -2285,7 +2290,7 @@ void cloneUnlimited(ref Script world) {
     Taping still = world.game.taping;
     world.game.toggleRecording();
     float lasted = world.game.clones.ptr[0].tape.duration().value;
-    world.claim(Topic.clones, "A recording is as long as the player makes it: it goes on until the record key is pressed again, and the clone's loop is that long.", still == Taping.recording && fabs(lasted - LONG_RECORDING_SECONDS) < LONG_RECORDING_SLACK, Measure.of("seconds recorded", LONG_RECORDING_SECONDS), Measure.of("seconds the clone loops over", lasted));
+    world.claim(Topic.clones, "A recording is as long as the player makes it: it goes on until the record key is pressed again, and the clone's loop is that long, stood out to the next whole second.", still == Taping.recording && fabs(lasted - ceil(lasted - LONG_RECORDING_SLACK)) < LONG_RECORDING_SLACK && lasted >= LONG_RECORDING_SECONDS && lasted < LONG_RECORDING_SECONDS + 1 + LONG_RECORDING_SLACK, Measure.of("seconds recorded", LONG_RECORDING_SECONDS), Measure.of("seconds the clone loops over", lasted));
     foreach (_; 1 .. MANY_CLONES) {
         world.game.toggleRecording();
         world.step();
@@ -4534,10 +4539,10 @@ void wallKick(ref Script world) {
     kickWall(world);
     float plain = kickedAway(world);
     world.wait(walk.LANDING_SECONDS);
-    world.game.owned.set(wallKickUpgrade.id);
+    world.game.store(Stack(gliderItem, 1));
     float kicked = kickedAway(world);
     float jump = world.game.character.jumpSpeed.value;
-    world.claim(Topic.movement, "A kick-frame turns a jump in the air beside a wall into a push off it: jumping again next to a wall sends the body away from it about as fast as a jump leaves the ground, and without the frame the same jump does nothing.", kicked > jump / 2 && plain < jump / 10, Measure.of("speed away from the wall with the frame", kicked), Measure.of("without it", plain), Measure.of("speed of a jump", jump));
+    world.claim(Topic.movement, "A carried glider turns a jump in the air beside a wall into a push off it: jumping again next to a wall sends the body away from it about as fast as a jump leaves the ground, and without the glider the same jump does nothing.", kicked > jump / 2 && plain < jump / 10, Measure.of("speed away from the wall with the glider", kicked), Measure.of("without it", plain), Measure.of("speed of a jump", jump));
 }
 
 enum float GAUGES_BEHIND = 2;
@@ -5576,9 +5581,7 @@ void trunkHull(ref Script world) {
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     world.game.inventory = Inventory.init;
-    foreach (index; 0 .. upgrades().length) {
-        world.game.owned.set(cast(uint) index);
-    }
+    world.game.inventory.gain(Stack(toolFor(highestMiningTier()), 1));
     uint turns = 0;
     while (turns < HULL_TURNS && !walk.isMaterial(world.targetMaterial(), "ship:hull")) {
         world.look(degrees(HULL_TURN_DEGREES), degrees(0));
@@ -5864,8 +5867,8 @@ void moveDolly(ref Script world) {
     float before = viewDistance(world);
     world.press(DOLLY_ZOOM_SECONDS, Key.zoom);
     bool still = world.game.dolly.zoom.value == 1 && world.game.dolly.stage == DollyStage.idle;
-    world.claim(Topic.movement, "Without the glide, which only the ending of these worlds gives, holding the zoom does nothing in survival.", still && world.game.rules == Rules.survival, Measure.of("zoom", world.game.dolly.zoom.value));
-    world.game.owned.set(glideUpgrade.id);
+    world.claim(Topic.movement, "Without a glider carried, holding the zoom does nothing in survival.", still && world.game.rules == Rules.survival, Measure.of("zoom", world.game.dolly.zoom.value));
+    world.game.inventory.gain(Stack(gliderItem, 1));
     world.press(DOLLY_ZOOM_SECONDS, Key.zoom);
     float zoom = world.game.dolly.zoom.value;
     world.step();
@@ -5877,7 +5880,7 @@ void moveDolly(ref Script world) {
     float after = viewDistance(world);
     float seenBefore = sinhf(before) * zoom;
     float seenAfter = sinhf(after) * world.game.dolly.zoom.value;
-    world.claim(Topic.movement, "With the glide, zooming in and letting go with a lens carries the body forward while the view widens, so what was zoomed on keeps its size: the sinh of the distance to it times the zoom is the same before and after, the zoom ends at one, and the lens is spent.", fabs(seenAfter - seenBefore) < DOLLY_AGREES * seenBefore && world.game.dolly.zoom.value == 1 && after < before && world.game.inventory.countOf(lensItem) == 0, Measure.of("distance before", before), Measure.of("zoom", zoom), Measure.of("distance after", after), Measure.of("size before", seenBefore), Measure.of("size after", seenAfter), Measure.of("seconds gliding", glided));
+    world.claim(Topic.movement, "With a glider carried, zooming in and letting go with a lens carries the body forward while the view widens, so what was zoomed on keeps its size: the sinh of the distance to it times the zoom is the same before and after, the zoom ends at one, and the lens is spent.", fabs(seenAfter - seenBefore) < DOLLY_AGREES * seenBefore && world.game.dolly.zoom.value == 1 && after < before && world.game.inventory.countOf(lensItem) == 0, Measure.of("distance before", before), Measure.of("zoom", zoom), Measure.of("distance after", after), Measure.of("size before", seenBefore), Measure.of("size after", seenAfter), Measure.of("seconds gliding", glided));
 }
 
 enum double ROUTE_LEG_SECONDS = 8;
@@ -6321,7 +6324,7 @@ void flatTiers(ref Script world) {
     world.claim(Topic.blocks, "A block that needs a pickaxe cannot be mined by hand, however long the key is held.", world.game.inventory.countOf(named(SANDSTONE)) == 0 && world.game.mineableOf(materialNamed(SANDSTONE)) == Mineable.tooHard, Measure.of("block", SANDSTONE), Measure.of("seconds held", needed + MINING_SLACK_SECONDS));
     world.check(world.game.notes.length > 0 && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.needsTier, "mining sandstone by hand left no note saying what it needs");
     world.release(Key.mine);
-    world.game.owned.set(upgradeNamed(WOODEN_PICKAXE).id);
+    world.game.inventory.gain(Stack(named(WOODEN_PICKAXE), 1));
     double picked = world.game.breakTimeOf(materialNamed(SANDSTONE)).value;
     world.claim(Topic.blocks, "A pickaxe shortens a block's break time.", picked < needed, Measure.of("block", SANDSTONE), Measure.of("by hand (seconds)", needed), Measure.of("with a wooden pickaxe (seconds)", picked));
     world.hold(Key.mine);
@@ -6394,6 +6397,7 @@ double secondsOf(const(char)[] recipe) {
 void flatCrafting(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
+    checkStationsPlanned(world);
     world.game.inventory = Inventory.init;
     world.check(!world.game.craft(recipeNamed(WORKBENCH_RECIPE)), "made a workbench from nothing");
     const(Recipe)* sawing = &recipes()[recipeNamed(PLANKS_RECIPE)];
@@ -6413,9 +6417,9 @@ void flatCrafting(ref Script world) {
     world.game.cancelCraft(0);
     world.claim(Topic.crafting, "Cancelling a craft that has started gives back exactly the ingredients it took.", world.game.inventory.countOf(named("base:spruce-wood")) == 1 && world.game.inventory.countOf(named("base:oak-wood")) == 0 && world.game.crafts.length == 0, Measure.of("spruce wood back", world.game.inventory.countOf(named("base:spruce-wood"))), Measure.of("oak wood back", world.game.inventory.countOf(named("base:oak-wood"))));
     world.check(world.game.craft(recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2, "%u spare planks and a wood queued %zu steps for a wooden pickaxe, not planks and the pickaxe", spare, world.game.crafts.length);
-    world.check(!world.game.craft(recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2 && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.upgradeQueued, "a second wooden pickaxe was queued while the first waits");
+    world.check(!world.game.craft(recipeNamed(WOOD_PICK_RECIPE)) && world.game.crafts.length == 2 && world.game.notes.ptr[world.game.notes.length - 1].kind == NoteKind.missingIngredients, "a second wooden pickaxe was queued with nothing left to make it from");
     world.wait(secondsOf(PLANKS_RECIPE) + secondsOf(WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
-    world.claim(Topic.crafting, "Work for a station waits while the player has used no station of that kind nearby.", !world.game.owned.has(upgradeNamed(WOODEN_PICKAXE).id) && world.game.crafts.length == 1, Measure.of("crafts still waiting", world.game.crafts.length));
+    world.claim(Topic.crafting, "Work for a station waits while the player has used no station of that kind nearby.", world.game.inventory.countOf(named(WOODEN_PICKAXE)) == 0 && world.game.crafts.length == 1, Measure.of("crafts still waiting", world.game.crafts.length));
     world.check(world.game.inventory.spend(named("game:workbench"), 1), "the workbench left the inventory");
     world.game.inventory.slots[STATION_SLOT] = Stack(named("game:workbench"), 1);
     world.material(STATION_SLOT + 1);
@@ -6424,7 +6428,58 @@ void flatCrafting(ref Script world) {
     world.interact();
     world.check(world.game.screen == Screen.station && world.game.workstation == stationNamed(WORKBENCH_STATION), "using the workbench did not open it");
     world.wait(secondsOf(WOOD_PICK_RECIPE) + MINING_SLACK_SECONDS);
-    world.claim(Topic.crafting, "Once the player has placed and used the station, the work that waited for it is done.", world.game.owned.has(upgradeNamed(WOODEN_PICKAXE).id) && world.game.crafts.length == 0, Measure.of("crafts still waiting", world.game.crafts.length));
+    world.claim(Topic.crafting, "Once the player has placed and used the station, the work that waited for it is done, and a pickaxe made there is an item in the inventory.", world.game.inventory.countOf(named(WOODEN_PICKAXE)) == 1 && world.game.crafts.length == 0, Measure.of("crafts still waiting", world.game.crafts.length));
+}
+
+enum uint DROPPED_PLANKS = 3;
+enum double DROP_LANDING_SECONDS = 3;
+
+void flatDrop(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory = Inventory.init;
+    Item planks = named("base:wood-planks");
+    world.game.inventory.slots[0] = Stack(planks, DROPPED_PLANKS);
+    world.material(1);
+    world.look(degrees(0), degrees(0));
+    dropHeld(world.game, DropAmount.one);
+    dropHeld(world.game, DropAmount.stack);
+    uint held = world.game.inventory.countOf(planks);
+    size_t thrown = world.game.dropped.length;
+    world.wait(DROP_LANDING_SECONDS);
+    bool landed = world.game.dropped.length == thrown && world.game.dropped.ptr[0].motion == ThrownMotion.resting;
+    world.claim(Topic.crafting, "Dropping puts what is held into the world: one at a time, or the whole stack, and what was dropped flies off and comes to rest out of reach.", held == 0 && thrown == 2 && landed && world.game.inventory.countOf(planks) == 0, Measure.of("held after dropping", held), Measure.of("stacks in the world", thrown), Measure.of("resting", landed));
+    foreach (index; 0 .. thrown) {
+        world.game.placeAt(world.game.dropped.ptr[0].position, Length(0));
+        world.wait(walk.SETTLE_SECONDS);
+    }
+    world.claim(Topic.crafting, "A dropped stack is picked up again by walking onto it.", world.game.inventory.countOf(planks) == DROPPED_PLANKS && world.game.dropped.length == 0, Measure.of("planks back", world.game.inventory.countOf(planks)), Measure.of("stacks left in the world", world.game.dropped.length));
+}
+
+enum double RECORDED_SECONDS = 1.3;
+
+void cloneLoopSeconds(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory = Inventory.init;
+    world.game.toggleRecording();
+    world.press(RECORDED_SECONDS, Key.forward);
+    world.game.toggleRecording();
+    const(Clone)* clone = world.game.clones.ptr[world.game.clones.length - 1];
+    double loop = clone.tape.duration().value;
+    world.claim(Topic.clones, "A clone's loop lasts a whole number of seconds: a recording is stood out to the next whole second, so clones on loops of different lengths meet again.", fabs(loop - ceil(RECORDED_SECONDS)) < 1e-3, Measure.of("seconds recorded", RECORDED_SECONDS), Measure.of("loop", loop));
+}
+
+enum string PENCIL_RECIPE = "game:make-pencil";
+enum uint PENCIL_PLANKS = 9;
+
+void checkStationsPlanned(ref Script world) {
+    world.game.inventory = Inventory.init;
+    world.game.inventory.gain(Stack(named("base:wood-planks"), PENCIL_PLANKS));
+    world.game.inventory.gain(Stack(named("base:oak-wood"), PENCIL_PLANKS));
+    bool queued = world.game.craft(recipeNamed(PENCIL_RECIPE));
+    Note last = world.game.notes.ptr[world.game.notes.length - 1];
+    world.claim(Topic.crafting, "A recipe's missing ingredients are only planned from stations the player has: with wood and planks but no furnace, a pencil cannot be queued and is short its charcoal.", !queued && world.game.crafts.length == 0 && last.kind == NoteKind.missingIngredients && last.label == "game:charcoal", Measure.of("queued", queued), Measure.of("steps queued", world.game.crafts.length));
 }
 
 void geneRipening(ref Script world) {
@@ -7191,6 +7246,16 @@ void uiKeys(ref Script world) {
     Request closed = controls.keyDown(world.game, ESCAPE_KEY, KeyStroke.first);
     Request asked = controls.keyDown(world.game, ESCAPE_KEY, KeyStroke.first);
     world.check(closed == Request.nothing && world.game.screen == Screen.none && asked == Request.menu, "Escape did not close the journal and then ask for the menu");
+    world.game.openScreen(Screen.menu);
+    world.game.worlds.stage = MenuStage.opening;
+    controls.keyDown(world.game, ESCAPE_KEY, KeyStroke.first);
+    controls.keyDown(world.game, inventory, KeyStroke.first);
+    UiAction closing = {kind: UiKind.close};
+    world.game.apply(closing, Click.primary);
+    bool kept = world.game.screen == Screen.menu;
+    world.game.worlds.stage = MenuStage.playing;
+    controls.keyDown(world.game, ESCAPE_KEY, KeyStroke.first);
+    world.check(kept && world.game.screen == Screen.none, "the opening menu, with no world behind it, closed to nothing, or the menu over a world did not close");
 }
 
 enum double SCREEN_WALK_SECONDS = 1;
@@ -7358,18 +7423,18 @@ void glideEnding(ref Script world) {
     world.defaultWorld();
     Insight ochre = insightNamed("ship:ochre-landfall");
     Insight monu = insightNamed("ship:monu-landfall");
-    uint glide = glideUpgrade.id;
     world.wait(1);
     world.check(!world.game.noticed.has(ochre.id) && !world.game.noticed.has(monu.id), "a landfall was learned at the start");
     checkMoon(world, "Ochre, a moon", "ship:ochre");
     if (!world.isFailed) {
         landOn(world);
         bool first = world.game.noticed.has(ochre.id);
-        bool early = world.game.owned.has(glide) || world.game.canGlide();
+        uint early = world.game.inventory.countOf(gliderItem);
         checkMoon(world, "Monu, a moon", "ship:monu");
         if (!world.isFailed) {
             landOn(world);
-            world.claim(Topic.movement, "The glide is the reward for walking out onto both moons: one landfall alone does not give it, and the second does.", first && !early && world.game.noticed.has(monu.id) && world.game.owned.has(glide) && world.game.canGlide(), Measure.of("Ochre walked", first), Measure.of("glide after one moon", early), Measure.of("glide after both", world.game.canGlide()));
+            uint gliders = world.game.inventory.countOf(gliderItem);
+            world.claim(Topic.movement, "A glider is the reward for walking out onto both moons: one landfall alone does not give it, the second puts one in the inventory, and carrying it lets the body glide.", first && early == 0 && world.game.noticed.has(monu.id) && gliders == 1 && world.game.canGlide(), Measure.of("Ochre walked", first), Measure.of("gliders after one moon", early), Measure.of("gliders after both", gliders));
         }
     }
 }
@@ -10096,7 +10161,9 @@ void useSpoolCopies(ref Script world) {
         world.check(holding.exists && holding.value < HOTBAR_SLOTS, "the spool to copy is not in the hand's row");
         if (!world.isFailed) {
             world.game.inventory.selected = holding.value;
-            world.check(world.interact(), "using the spool editor made no copy");
+            world.check(world.interact() && world.game.screen == Screen.machine && world.game.machineScreen == spoolEditorScreen, "using the spool editor did not open it");
+            world.check(copySpool(world.game), "the spool editor made no copy");
+            world.game.closeScreen();
             world.step();
         }
     }

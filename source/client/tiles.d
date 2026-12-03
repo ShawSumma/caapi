@@ -73,9 +73,9 @@ enum Reached : ubyte {
     beyond,
 }
 
-enum Planning : ubyte {
+enum AheadStage : ubyte {
     idle,
-    started,
+    painting,
 }
 
 enum Census : ubyte {
@@ -1336,7 +1336,11 @@ struct TileWork {
     const(TileCalls)* calls;
     TileJob planContext;
     ParallelJob planJob;
-    Planning ahead;
+    TileJob paintContext;
+    ParallelJob paintJob;
+    AheadStage ahead;
+    double aheadStart = 0;
+    size_t aheadTasks;
     double msPerTask = INITIAL_MS_PER_TASK;
     double tasksPerCandidate = INITIAL_TASKS_PER_CANDIDATE;
     uint preparedTiles;
@@ -1367,10 +1371,7 @@ struct TileWork {
         return cast(size_t) higherOf(PLAN_MARGIN * room / higherOf(tasksPerCandidate, LEAST_TASKS_PER_CANDIDATE), LEAST_PLANNED);
     }
 
-    void paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, double allowance) {
-        assert(ahead == Planning.idle);
-        double start = nowMilliseconds();
-        size_t budget = taskBudget(allowance);
+    void planTasks(ref Graph target, const(uint)[] candidates, Executor executor, size_t budget) {
         ensureHosts(executor.workers);
         covered.clear();
         planning.clear();
@@ -1388,38 +1389,48 @@ struct TileWork {
             }
             round += 1;
         }
-        size_t painted = tasks.length;
-        preparedTiles += cast(uint) painted;
-        runTasks(target, executor);
-        markCovered(target);
+        preparedTiles += cast(uint) tasks.length;
+    }
+
+    void learnPace(double start, size_t painted) {
         if (painted >= TILE_TASK_LEAST) {
             msPerTask = (nowMilliseconds() - start) / painted;
         }
     }
 
-    void startAhead(ref Graph target, const(uint)[] candidates, Executor executor) {
-        assert(ahead == Planning.idle);
-        ensureHosts(executor.workers);
-        planning.clear();
-        planning.appendAll(candidates);
-        if (planning.length > 0 && !hasFailed) {
-            preparePlanning(target, executor);
-            executor.start(&planJob);
-            ahead = Planning.started;
+    void paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, double allowance) {
+        assert(ahead == AheadStage.idle);
+        double start = nowMilliseconds();
+        planTasks(target, candidates, executor, taskBudget(allowance));
+        size_t painted = tasks.length;
+        runTasks(target, executor);
+        markCovered(target);
+        learnPace(start, painted);
+    }
+
+    void startAhead(ref Graph target, const(uint)[] candidates, Executor executor, double allowance) {
+        assert(ahead == AheadStage.idle);
+        aheadStart = nowMilliseconds();
+        planTasks(target, candidates, executor, taskBudget(allowance));
+        aheadTasks = tasks.length;
+        if (tasks.length > 0 && !hasFailed) {
+            beginTasks(target, executor);
+            executor.start(&paintJob);
+            ahead = AheadStage.painting;
+        } else {
+            clearTasks();
+            markCovered(target);
         }
     }
 
-    AheadPass finishAhead(ref Graph target, Executor executor, double allowance) {
-        if (ahead == Planning.started) {
-            ahead = Planning.idle;
-            executor.join(&planJob);
-            collectPlanning(target);
-            covered.clear();
-            takePlans(target, taskBudget(allowance));
-            planning.clear();
-            preparedTiles += cast(uint) tasks.length;
-            runTasks(target, executor);
+    AheadPass finishAhead(ref Graph target, Executor executor) {
+        if (ahead == AheadStage.painting) {
+            ahead = AheadStage.idle;
+            executor.join(&paintJob);
+            endTasks(target);
+            clearTasks();
             markCovered(target);
+            learnPace(aheadStart, aheadTasks);
             return AheadPass.finished;
         } else {
             return AheadPass.none;
@@ -1559,54 +1570,62 @@ struct TileWork {
     }
 
     void runTasks(ref Graph target, Executor executor) {
-        assert(ahead == Planning.idle);
-        ensureHosts(executor.workers);
+        assert(ahead == AheadStage.idle);
         if (tasks.length > 0 && !hasFailed) {
-            foreach (host; hosts.slice()) {
-                host.painter.clear();
-            }
-            target.threadViews.begin(target, executor.workers, Foresight.provisional);
-            TileJob context = TileJob(&target, hosts.ptr, tasks.ptr, paths.ptr, null);
-            ParallelJob job = ParallelJob(&runTileTask, &context, Deadline.init, tasks.length);
-            executor.run(&job);
-            target.threadViews.finish(target);
-            foreach (host; hosts.slice()) {
-                footprintTotal.brushes += host.painter.brushesCounted;
-                footprintTotal.strays += host.painter.strays;
-                host.painter.brushesCounted = 0;
-                host.painter.strays = 0;
-            }
-            outputOf.resize(tasks.length);
-            foreach (hostIndex, host; hosts.slice()) {
-                foreach (outputIndex, output; host.painter.outputs.slice()) {
-                    outputOf.ptr[output.task] = TaskOutput(cast(uint) hostIndex, cast(uint) outputIndex);
-                }
-            }
-            size_t index = 0;
-            while (index < tasks.length && !hasFailed) {
-                TileHost* host = hosts.ptr[outputOf.ptr[index].host];
-                TileOutput output = host.painter.outputs.ptr[outputOf.ptr[index].output];
-                if (output.end == TaskEnd.blocked) {
-                    output = runHere(target, host, cast(uint) index);
-                }
-
-                final switch (output.end) {
-                    case TaskEnd.failed:
-                        takeFailure(host);
-                        break;
-                    case TaskEnd.painted:
-                        apply(target, tasks.ptr[index], host.painter, output);
-                        break;
-                    case TaskEnd.blocked:
-                        assert(false);
-                }
-                index += 1;
-            }
-            foreach (host; hosts.slice()) {
-                host.painter.reaches.release();
-            }
+            beginTasks(target, executor);
+            executor.run(&paintJob);
+            endTasks(target);
         }
         clearTasks();
+    }
+
+    void beginTasks(ref Graph target, Executor executor) {
+        ensureHosts(executor.workers);
+        foreach (host; hosts.slice()) {
+            host.painter.clear();
+        }
+        target.threadViews.begin(target, executor.workers, Foresight.provisional);
+        paintContext = TileJob(&target, hosts.ptr, tasks.ptr, paths.ptr, null);
+        paintJob = ParallelJob(&runTileTask, &paintContext, Deadline.init, tasks.length);
+    }
+
+    void endTasks(ref Graph target) {
+        target.threadViews.finish(target);
+        foreach (host; hosts.slice()) {
+            footprintTotal.brushes += host.painter.brushesCounted;
+            footprintTotal.strays += host.painter.strays;
+            host.painter.brushesCounted = 0;
+            host.painter.strays = 0;
+        }
+        outputOf.resize(tasks.length);
+        foreach (hostIndex, host; hosts.slice()) {
+            foreach (outputIndex, output; host.painter.outputs.slice()) {
+                outputOf.ptr[output.task] = TaskOutput(cast(uint) hostIndex, cast(uint) outputIndex);
+            }
+        }
+        size_t index = 0;
+        while (index < tasks.length && !hasFailed) {
+            TileHost* host = hosts.ptr[outputOf.ptr[index].host];
+            TileOutput output = host.painter.outputs.ptr[outputOf.ptr[index].output];
+            if (output.end == TaskEnd.blocked) {
+                output = runHere(target, host, cast(uint) index);
+            }
+
+            final switch (output.end) {
+                case TaskEnd.failed:
+                    takeFailure(host);
+                    break;
+                case TaskEnd.painted:
+                    apply(target, tasks.ptr[index], host.painter, output);
+                    break;
+                case TaskEnd.blocked:
+                    assert(false);
+            }
+            index += 1;
+        }
+        foreach (host; hosts.slice()) {
+            host.painter.reaches.release();
+        }
     }
 
     TileOutput runHere(ref Graph target, TileHost* host, uint index) {

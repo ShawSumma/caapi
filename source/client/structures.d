@@ -606,18 +606,21 @@ struct StructureHost {
         }
     }
 
-    void startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen) {
+    void startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, double allowance) {
         executor = chosen;
         builder.graph = &graph;
         if (!problem.isPresent && hasCover()) {
-            tiles.startAhead(graph, candidates, executor);
+            tiles.startAhead(graph, candidates, executor, allowance);
+            if (tiles.hasFailed) {
+                fail(tiles.failure.ptr);
+            }
         }
     }
 
-    AheadPass finishAhead(ref Graph graph, Executor chosen, double allowance) {
+    AheadPass finishAhead(ref Graph graph, Executor chosen) {
         executor = chosen;
         builder.graph = &graph;
-        AheadPass pass = tiles.finishAhead(graph, executor, allowance);
+        AheadPass pass = tiles.finishAhead(graph, executor);
         if (tiles.hasFailed) {
             fail(tiles.failure.ptr);
         }
@@ -1715,12 +1718,12 @@ void paintStructuresAhead(void* context, ref Graph graph, const(uint)[] candidat
     (cast(StructureHost*) context).paintAhead(graph, candidates, executor, allowance);
 }
 
-void startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor) {
-    (cast(StructureHost*) context).startAhead(graph, candidates, executor);
+void startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) {
+    (cast(StructureHost*) context).startAhead(graph, candidates, executor, allowance);
 }
 
-AheadPass finishStructuresAhead(void* context, ref Graph graph, Executor executor, double allowance) {
-    return (cast(StructureHost*) context).finishAhead(graph, executor, allowance);
+AheadPass finishStructuresAhead(void* context, ref Graph graph, Executor executor) {
+    return (cast(StructureHost*) context).finishAhead(graph, executor);
 }
 
 void releaseStructureHost(void* context) {

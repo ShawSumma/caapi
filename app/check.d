@@ -1,6 +1,7 @@
 module app.check;
 
 import base.flags : Bits;
+import base.numbers : higherOf;
 import base.stdio : FILE, fprintf;
 import common.material : MaterialSet, has, including, materialCount;
 import common.perception : Sense, isLens;
@@ -8,9 +9,10 @@ import common.worldgen.palette : palette;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : HAND, IdSet, Product, Station, Trigger, insights, recipes, stations;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareCount, wareItem;
-import plugins.game.mining : miningTiers, toolTiers, unbreakable;
+import plugins.game.game : tierOf;
+import plugins.game.mining : miningTiers, unbreakable;
 import plugins.game.records : gaugeSenseInsight, isGauge, isLogbook, partsInsight;
-import plugins.game.roles : beaconBlock, chiselItem, motionStripItem, spoolEditorBlock;
+import plugins.game.roles : beaconBlock, chiselItem, gliderItem, motionStripItem, spoolEditorBlock;
 import plugins.game.storage : isContainer;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
@@ -134,10 +136,9 @@ struct Reach {
                 recipes.set(index);
                 worked.set(recipe.station.id);
                 opened += 1;
-                if (recipe.product == Product.item) {
-                    items.set(recipe.made.id);
-                } else if (toolTiers.ptr[recipe.upgrade.id] > tier) {
-                    tier = toolTiers.ptr[recipe.upgrade.id];
+                if (recipe.made.product == Product.item) {
+                    items.set(recipe.made.item.id);
+                    tier = higherOf(tier, tierOf(recipe.made.item));
                 }
             }
         }
@@ -216,6 +217,10 @@ bool isDevice(Item item) {
     return index < doseRoutes().length;
 }
 
+bool isHeldTool(Item item) {
+    return item == motionStripItem || item == chiselItem || item == gliderItem || tierOf(item) > 0;
+}
+
 void reportName(FILE* report, const(char)* what, const(char)[] name) {
     fprintf(report, what, cast(int) name.length, name.ptr);
 }
@@ -260,7 +265,7 @@ uint checkUses(FILE* report) {
     }
     foreach (ware; 0 .. wareCount()) {
         Item item = wareItem(ware);
-        if (!isDevice(item) && item != motionStripItem && item != chiselItem && usesOf(item) < LEAST_WARE_USES) {
+        if (!isDevice(item) && !isHeldTool(item) && usesOf(item) < LEAST_WARE_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }

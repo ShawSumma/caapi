@@ -518,6 +518,8 @@ struct Parent {
 struct Tube {
     Vec axis;
     Vec upFar;
+    Vec liftNear;
+    Vec liftFar;
     Vec start;
     Vec turn;
     Vec side;
@@ -1217,6 +1219,8 @@ Tube tubeTo(ref const Vertex at, ref const Vertex to, Way way, Joint joint, ref 
     Tube tube;
     tube.axis = axisOf(way);
     tube.upFar = to.up;
+    tube.liftNear = at.up.rejected(tube.axis);
+    tube.liftFar = to.up.rejected(tube.axis);
     final switch (joint) {
         case Joint.level:
             shapePassage(tube, at, to, way);
@@ -1554,7 +1558,7 @@ void addFormations(ref Scene scene) {
 }
 
 Vec liftedAt(ref const Tube tube, Vec up, double share) {
-    return mixed(up, tube.upFar, share).normalized.rejected(tube.axis).normalized;
+    return mixed(tube.liftNear, tube.liftFar, share).normalized;
 }
 
 double floorHeight(ref const Tube tube, Vec point, Vec up, double edge) {
@@ -1601,12 +1605,12 @@ Space passageSpace(ref const Tube tube, Vec point, Vec up, double edge) {
     if (!(point.squared - along * along < tube.reach * tube.reach)) {
         return Space.rock;
     }
-    Vec straight = straightened(tube, point, up, edge);
+    Vec straight = point.minus(strayAt(tube, up, along, edge));
     along = straight.dot(tube.axis);
     Vec across = straight.minus(tube.axis.scaled(along));
     double height = -1;
     if (across.squared < tube.reach * tube.reach) {
-        height = floorHeight(tube, straight, up, edge);
+        height = across.dot(liftedAt(tube, up, along / edge));
     }
     if (height < 0) {
         return Space.rock;

@@ -1,16 +1,16 @@
 module plugins.game.clones;
 
-import core.stdc.math : acoshf, sqrtf, tanhf;
+import core.stdc.math : acoshf, ceilf, sqrtf, tanhf;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import base.units : Angle, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD, Camera;
 import client.world : Placement;
 import common.character.controller : CharacterInput, CharacterState, Jump, MovementMode, Stepped;
-import common.node : ChunkId, cellIndex;
+import common.node : ChunkId, ChunkSlot, cellIndex;
 import common.perception : effectiveFor;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
@@ -34,6 +34,11 @@ import plugins.game.tags : Placer;
 enum uint COPIES_THAT_PLACE_NOTHING = 2;
 enum uint COPIES_THAT_STAY = 3;
 enum uint COLLATING_DRAFTS = 3;
+enum Time LOOP_UNIT = Time(1);
+enum float LOOP_SLACK = 1e-3f;
+enum uint LEAST_LOOP_SECONDS = 1;
+enum string NO_SPOOL_HELD = "hold a written spool to edit or copy it";
+enum string NO_BLANK_SPOOL = "a copy needs a blank spool in your inventory";
 enum string COLLATED = "collated from three drafts: nothing is lost";
 enum string NOT_COLLATED = "the desk wants a written spool in your hand and three blank ones";
 immutable Key[4] WALKING_KEYS = [Key.forward, Key.back, Key.left, Key.right];
@@ -51,6 +56,7 @@ struct CloneFrame {
 enum Use : ubyte {
     none,
     used,
+    chipping,
 }
 
 struct Tape {
@@ -92,6 +98,24 @@ struct Tape {
             total = total + frame.dt;
         }
         return total;
+    }
+
+    uint wholeSeconds() const {
+        return cast(uint) ceilf(duration().value / LOOP_UNIT.value - LOOP_SLACK);
+    }
+
+    void retime(uint seconds) {
+        Time wanted = LOOP_UNIT * cast(float) seconds;
+        while (frames.length > 1 && duration() > wanted) {
+            frames.length -= 1;
+        }
+        Time step = frames.ptr[frames.length - 1].dt;
+        Time missing = wanted - duration();
+        while (missing > Time(0)) {
+            Time stood = lowerOf(step, missing);
+            frames.append(CloneFrame(stood));
+            missing = missing - stood;
+        }
     }
 }
 
@@ -181,6 +205,9 @@ void toggleRecording(ref Game game) {
 
 void finishRecording(ref Game game) {
     game.taping = Taping.idle;
+    if (game.recording.frames.length > 0) {
+        game.recording.retime(higherOf(game.recording.wholeSeconds(), LEAST_LOOP_SECONDS));
+    }
     if (game.recording.frames.length == 0) {
         game.recording.frames.release();
     } else if (game.inventory.spendKind(Stack(spoolItem, 1))) {
@@ -206,9 +233,19 @@ void recordFrame(ref Game game, Angle yaw, Angle pitch, Flags!Key held, Time dt)
     game.pendingUse = Use.none;
 }
 
+__gshared uint spoolEditorScreen;
+
+MaybeIndex!uint heldTape(ref const Game game) {
+    return game.inventory.slots[game.inventory.selected].tape;
+}
+
 bool copySpool(ref Game game) {
     Stack held = game.inventory.slots[game.inventory.selected];
-    if (held.tape.exists && game.inventory.spendKind(Stack(spoolItem, 1))) {
+    if (!held.tape.exists) {
+        Note told = {kind: NoteKind.told, label: NO_SPOOL_HELD};
+        game.post(told);
+        return false;
+    } else if (game.inventory.spendKind(Stack(spoolItem, 1))) {
         CharacterConfig plain = game.character;
         plain.solid = game.bodySolid();
         Tape made = game.tapes.ptr[held.tape.value].worn(plain);
@@ -217,7 +254,16 @@ bool copySpool(ref Game game) {
         game.post(NoteKind.spooled);
         return true;
     } else {
+        Note told = {kind: NoteKind.told, label: NO_BLANK_SPOOL};
+        game.post(told);
         return false;
+    }
+}
+
+void retimeHeld(ref Game game, uint seconds) {
+    MaybeIndex!uint tape = heldTape(game);
+    if (tape.exists) {
+        game.tapes.ptr[tape.value].retime(higherOf(seconds, LEAST_LOOP_SECONDS));
     }
 }
 
@@ -286,7 +332,7 @@ void stepClone(ref Game game, ref Clone clone) {
         jump = Jump.pressed;
     }
     CharacterState trial = clone.state;
-    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf()), at.dt);
+    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf(clone.inventory)), at.dt);
     if (!stepped.isStalled) {
         clone.state = trial;
     }
@@ -306,7 +352,7 @@ void stepClone(ref Game game, ref Clone clone) {
     if (hit.exists && at.use == Use.used) {
         useAs(game, hit.value);
     }
-    if (hit.exists && at.held.has(Key.use) && clone.inventory.countOf(chiselItem) > 0) {
+    if (hit.exists && at.use == Use.chipping && clone.inventory.countOf(chiselItem) > 0) {
         chipStep(game, clone.inventory, clone.chipping, hit.value.chunk, hit.value.voxelCoords, at.dt);
     } else {
         clone.chipping = Maybe!Mining.init;
@@ -315,7 +361,7 @@ void stepClone(ref Game game, ref Clone clone) {
 }
 
 ArmWork armWorkOf(ref const Clone clone, CloneFrame at) {
-    if (at.placed.kind != ItemKind.nothing || at.use == Use.used) {
+    if (at.placed.kind != ItemKind.nothing || at.use != Use.none) {
         return ArmWork.reaching;
     } else if (clone.mining.exists || clone.chipping.exists) {
         return ArmWork.mining;
@@ -331,9 +377,9 @@ void mineAs(ref Game game, ref Clone clone, GraphCastHit hit, Time dt) {
         clone.mining = Maybe!Mining.init;
     } else if (!(clone.mining.exists && clone.mining.value.chunk == hit.chunk && clone.mining.value.cell == hit.voxelCoords)) {
         clone.mining = Maybe!Mining.of(Mining(hit.chunk, hit.voxelCoords, Time(0)));
-    } else if (game.mineableOf(target.value) == Mineable.yes) {
+    } else if (game.mineableWith(target.value, game.miningTierOf(clone.inventory)) == Mineable.yes) {
         clone.mining.value.spent = clone.mining.value.spent + dt;
-        if (clone.mining.value.spent >= game.breakTimeOf(target.value) && game.world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
+        if (clone.mining.value.spent >= game.breakTimeWith(target.value, game.miningTierOf(clone.inventory)) &&game.world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
             game.collectBroken(clone.inventory, hit.chunk, cell, target.value);
             clone.mining = Maybe!Mining.init;
         }
@@ -359,11 +405,16 @@ void placeAs(ref Game game, ref Clone clone, GraphCastHit hit, CloneFrame at) {
     }
     Maybe!Placement spot = game.world.placementBeside(hit);
     Material held = placedBlock(at.placed);
-    if (slot < clone.inventory.slots.length && spot.exists && game.world.isEmptyAt(spot.value) && game.world.setVoxel(spot.value.chunk, spot.value.coords, held)) {
+    if (slot < clone.inventory.slots.length && spot.exists && game.world.isEmptyAt(spot.value) && !isAnyBodyIn(game, clone, spot.value) && game.world.setVoxel(spot.value.chunk, spot.value.coords, held)) {
         Stack kind = clone.inventory.slots[slot].front();
         clone.inventory.slots[slot].takeLike(kind, 1);
         game.settlePlaced(kind, held, spot.value, Placer(clone.id, clone.name));
     }
+}
+
+bool isAnyBodyIn(ref const Game game, ref const Clone clone, Placement spot) {
+    ChunkSlot slot = ChunkSlot(game.world.graph.slotOf(spot.chunk.node).value, spot.chunk.corner);
+    return game.isBodyOverlapping(slot, spot) || game.isOverlapping(clone.state, clone.tape.body, slot, spot);
 }
 
 void stopClonesFrom(ref Game game, ChunkId chunk, uint cell) {

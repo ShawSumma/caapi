@@ -14,7 +14,7 @@ enum ulong SPIRE_TALL_SALT = 0x5441_4C4C;
 enum ulong TOWER_SALT = 0x544F_5752;
 enum ulong TOWER_TALL_SALT = 0x5354_4F52;
 enum double SPIRE_ODDS = 0.35;
-enum double TOWER_ODDS = 0.08;
+enum double TOWER_ODDS = 0.02;
 enum int LEAST_SPIRE = 10;
 enum uint SPIRE_CHOICES = 21;
 enum int SPIRE_HALF = 2;
@@ -23,7 +23,7 @@ enum int STORY = 4;
 enum int LEAST_STORIES = 6;
 enum uint STORY_CHOICES = 6;
 enum int DOOR_HEIGHT = 3;
-enum Span DOOR_ALONG = Span(6, 7);
+enum int HATCH_LENGTH = 3;
 
 struct Moon {
 }
@@ -35,15 +35,6 @@ struct Lows {
 
 bool isFootAt(Turtle corner, ref const Risen risen) {
     return risen.hasRisen && corner.probeHash(SitePart.vertex) == Turtle(corner.api, risen.foot).probeHash(SitePart.vertex);
-}
-
-bool isFootFace(Turtle face, ref const Risen risen) {
-    foreach (corner; cornersOf(face)) {
-        if (isFootAt(corner, risen)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 double reliefCellsAt(Turtle corner) {
@@ -180,21 +171,64 @@ void spire(Turtle quarter, int low, int base, int tall) {
     quarter.fill(materials.ochreSpire, boxOf(Span(middle - SPIRE_HALF + 1, middle + SPIRE_HALF - 1), Span(middle - SPIRE_HALF + 1, middle + SPIRE_HALF - 1), Span(base + tall / 2 + 1, base + tall)));
 }
 
-void towerQuarter(Turtle quarter, int low, int floorLevel, int stories) {
+struct Tread {
+    int x;
+    int y;
+}
+
+struct Ring {
+    int low;
+    int high;
+
+    int length() const {
+        return 4 * (high - low);
+    }
+
+    Tread at(int index) const {
+        int side = high - low;
+        int along = index % length();
+        if (along < side) {
+            return Tread(low + along, low);
+        } else if (along < 2 * side) {
+            return Tread(high, low + along - side);
+        } else if (along < 3 * side) {
+            return Tread(high - (along - 2 * side), high);
+        } else {
+            return Tread(low, high - (along - 3 * side));
+        }
+    }
+}
+
+void tower(Turtle quarter, int low, int floorLevel, int stories) {
     int far = quarter.column().high;
+    int near = TOWER_INSET;
+    int edge = far - TOWER_INSET;
     int roof = floorLevel + stories * STORY;
     Span rise = Span(floorLevel + 1, roof);
-    quarter.paint(materials.deck, bay(TOWER_INSET, far, Span(low, floorLevel)));
-    quarter.paint(materials.metal, bay(TOWER_INSET, far, rise));
-    quarter.paint(materials.window, boxOf(Span(TOWER_INSET, TOWER_INSET), Span(TOWER_INSET + 1, far), rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 1));
-    quarter.paint(materials.window, boxOf(Span(TOWER_INSET + 1, far), Span(TOWER_INSET, TOWER_INSET), rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 1));
-    quarter.paint(Material.none, bay(TOWER_INSET + 1, far, rise));
-    quarter.paint(materials.deck, bay(TOWER_INSET + 1, far, rise), Rhythm(STORY, floorLevel % STORY, 1));
-    quarter.paint(materials.lamp, boxOf(Span(TOWER_INSET + 1, TOWER_INSET + 1), Span(TOWER_INSET + 1, far), rise), Rhythm(STORY, (floorLevel + STORY - 1) % STORY, 1));
-    quarter.paint(materials.metal, bay(TOWER_INSET, far, Span(roof, roof)));
-    quarter.paint(materials.lamp, bay(far - 1, far, Span(roof + 1, roof + 1)));
-    quarter.paint(materials.kickFrame, bay(TOWER_INSET + 1, TOWER_INSET + 1, Span(roof + 1, roof + 1)));
-    quarter.paint(Material.none, boxOf(Span(TOWER_INSET, TOWER_INSET), DOOR_ALONG, Span(floorLevel + 1, floorLevel + DOOR_HEIGHT)));
+    Span inside = Span(near + 1, edge - 1);
+    Span across = Span(near, edge);
+    quarter.fill(materials.deck, boxOf(across, across, Span(low, floorLevel)));
+    quarter.paint(materials.metal, boxOf(across, across, rise));
+    quarter.paint(materials.window, boxOf(Span(near, near), inside, rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 2));
+    quarter.paint(materials.window, boxOf(Span(edge, edge), inside, rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 2));
+    quarter.paint(materials.window, boxOf(inside, Span(near, near), rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 2));
+    quarter.paint(materials.window, boxOf(inside, Span(edge, edge), rise), Rhythm(STORY, (floorLevel + 2) % STORY, STORY - 2));
+    quarter.paint(Material.none, boxOf(inside, inside, rise));
+    quarter.paint(materials.deck, boxOf(inside, inside, Span(floorLevel, floorLevel)));
+    quarter.paint(materials.metal, boxOf(across, across, Span(roof, roof)));
+    Ring stair = Ring(near + 1, edge - 1);
+    foreach (step; 0 .. roof - floorLevel) {
+        Tread tread = stair.at(step);
+        quarter.paint(materials.deck, boxOf(Span(tread.x, tread.x), Span(tread.y, tread.y), Span(floorLevel + 1 + step, floorLevel + 1 + step)));
+    }
+    foreach (hatch; roof - floorLevel - 1 - HATCH_LENGTH .. roof - floorLevel - 1) {
+        Tread open = stair.at(hatch);
+        quarter.paint(Material.none, boxOf(Span(open.x, open.x), Span(open.y, open.y), Span(roof, roof)));
+    }
+    int middle = (near + edge) / 2;
+    quarter.paint(materials.lamp, boxOf(Span(middle, middle), Span(middle, middle), Span(roof - 1, roof - 1)));
+    quarter.paint(materials.kickFrame, boxOf(Span(middle, middle), Span(middle, middle), Span(roof + 1, roof + 1)));
+    quarter.paint(Material.none, boxOf(Span(near, near), Span(middle - 1, middle), Span(floorLevel + 1, floorLevel + DOOR_HEIGHT)));
 }
 
 void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const Moon moon) {
@@ -203,19 +237,14 @@ void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const M
     ulong hash = face.probeHash(SitePart.face);
     Lows reliefs = reliefsOf(face);
     int low = cast(int) floor(reliefs.lowest) - FOOTING;
-    int floorLevel = cast(int) ceil(higherOf(reliefs.highest, 0.0));
-    if (roll(hash, TOWER_SALT) < TOWER_ODDS && !isFootFace(face, risen)) {
-        int stories = LEAST_STORIES + cast(int)(mixed(hash, TOWER_TALL_SALT) % STORY_CHOICES);
-        foreach (corner; cornersOf(face)) {
-            towerQuarter(upright(corner), low, floorLevel, stories);
-        }
-    } else if (isDry(reliefs)) {
-        foreach (corner; cornersOf(face)) {
-            ulong spot = corner.probeHash(SitePart.vertex) ^ hash;
-            if (!isFootAt(corner, risen) && roll(spot, SPIRE_SALT) < SPIRE_ODDS) {
-                int tall = LEAST_SPIRE + cast(int)(mixed(spot, SPIRE_TALL_SALT) % SPIRE_CHOICES);
-                spire(upright(corner), low, cast(int) ceil(reliefCellsAt(corner)), tall);
-            }
+    foreach (corner; cornersOf(face)) {
+        ulong spot = corner.probeHash(SitePart.vertex) ^ hash;
+        if (!isFootAt(corner, risen) && roll(spot, TOWER_SALT) < TOWER_ODDS) {
+            int stories = LEAST_STORIES + cast(int)(mixed(spot, TOWER_TALL_SALT) % STORY_CHOICES);
+            tower(upright(corner), low, cast(int) ceil(higherOf(reliefCellsAt(corner), 0.0)), stories);
+        } else if (isDry(reliefs) && !isFootAt(corner, risen) && roll(spot, SPIRE_SALT) < SPIRE_ODDS) {
+            int tall = LEAST_SPIRE + cast(int)(mixed(spot, SPIRE_TALL_SALT) % SPIRE_CHOICES);
+            spire(upright(corner), low, cast(int) ceil(reliefCellsAt(corner)), tall);
         }
     }
 }

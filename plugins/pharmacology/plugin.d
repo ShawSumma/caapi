@@ -9,13 +9,13 @@ import plugins.game.game : extend;
 import plugins.game.hud : displays;
 import game = plugins.game.plugin;
 import plugins.game.save : sections;
-import plugins.game.screens : Cheat, Sheet, addMachineScreen, cheats, extraSheets;
+import plugins.game.screens : Cheat, Sheet, addMachineScreen, cheats, extraSheets, fixedName;
 import plugins.pharmacology.breeding : buildHabits;
 import plugins.pharmacology.drives : buildDrives, buildHarmDrives, buildReceptorDrives;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
-import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, buildFumes, catalogScreen, clearBody, collectorScreen, doseNext, guest;
+import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, buildFumes, catalogScreen, clearBody, collectorScreen, doseNext, doseNextName, guest;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : buildRoutes, buildSyntheses;
 
@@ -50,6 +50,6 @@ void plugin(const(Registry)* registry) {
     sections.append(SECTION);
     addAction(EAT);
     addAction(DOSE);
-    cheats.append(Cheat("take a test dose", &doseNext));
-    cheats.append(Cheat("clear your body", &clearBody));
+    cheats.append(Cheat(&doseNextName, &doseNext));
+    cheats.append(Cheat(&fixedName!"clear your body", &clearBody));
 }

@@ -8,16 +8,16 @@ material ship:hull {
 
 insight ship:ochre-landfall {
     title: "landfall: Ochre"
-    notice: "You have walked out onto Ochre, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: the glide is yours."
+    notice: "You have walked out onto Ochre, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: a glider is yours. Carried, it pushes you off walls you jump beside, and with a lens it carries you to what you zoom in on."
     noticed-landing: "ship:ochre"
-    earns -> game:glide
+    earns -> game:glider
 }
 
 insight ship:monu-landfall {
     title: "landfall: Monu"
-    notice: "You have walked out onto Monu, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: the glide is yours."
+    notice: "You have walked out onto Monu, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: a glider is yours. Carried, it pushes you off walls you jump beside, and with a lens it carries you to what you zoom in on."
     noticed-landing: "ship:monu"
-    earns -> game:glide
+    earns -> game:glider
 }
 
 look ship:ochre-sky {
@@ -266,14 +266,14 @@ material ship:kick-frame {
 
 insight ship:kick-frame-found {
     title: "the kick-frame"
-    notice: "A light frame of struts the size of a leg, left on an Ochre roof. Strapped on, it turns a jump into a push off any wall beside you: in the air next to a face, jump and you go off it sideways as hard as you would jump from the ground, and the weak pull up here does the rest."
+    notice: "A light frame of struts the size of a leg, left on an Ochre roof. Strapped into a glider and carried, it turns a jump into a push off any wall beside you: in the air next to a face, jump and you go off it sideways as hard as you would jump from the ground, and the weak pull up here does the rest. With a lens it also carries you to what you zoom in on."
     noticed-breaking -> ship:kick-frame
 }
 
-recipe ship:strap-on-kick-frame {
+recipe ship:strap-glider {
     seconds: 1
     at -> crafting:hand
-    produces -> game:wall-kick
+    produces -> game:glider
     consumes -> ship:kick-frame
 }
 
@@ -641,6 +641,7 @@ material ship:stencil-9 {
 }
 
 material ship:band-1-1 {
+    title: "weight band 1.1"
     red: 226
     green: 224
     blue: 214
@@ -649,6 +650,7 @@ material ship:band-1-1 {
 }
 
 material ship:band-1-2 {
+    title: "weight band 1.2"
     red: 226
     green: 224
     blue: 214
@@ -657,6 +659,7 @@ material ship:band-1-2 {
 }
 
 material ship:band-1-3 {
+    title: "weight band 1.3"
     red: 226
     green: 224
     blue: 214
@@ -665,6 +668,7 @@ material ship:band-1-3 {
 }
 
 material ship:band-1-4 {
+    title: "weight band 1.4"
     red: 226
     green: 224
     blue: 214
@@ -673,6 +677,7 @@ material ship:band-1-4 {
 }
 
 material ship:band-1-9 {
+    title: "weight band 1.9"
     red: 226
     green: 150
     blue: 168
@@ -681,6 +686,7 @@ material ship:band-1-9 {
 }
 
 material ship:band-0-3 {
+    title: "weight band 0.3"
     red: 226
     green: 224
     blue: 214
@@ -689,6 +695,7 @@ material ship:band-0-3 {
 }
 
 material ship:band-0-4 {
+    title: "weight band 0.4"
     red: 226
     green: 224
     blue: 214
@@ -697,6 +704,7 @@ material ship:band-0-4 {
 }
 
 material ship:band-0-5 {
+    title: "weight band 0.5"
     red: 226
     green: 224
     blue: 214
@@ -705,6 +713,7 @@ material ship:band-0-5 {
 }
 
 material ship:band-0-6 {
+    title: "weight band 0.6"
     red: 226
     green: 224
     blue: 214
@@ -713,6 +722,7 @@ material ship:band-0-6 {
 }
 
 material ship:band-0-7 {
+    title: "weight band 0.7"
     red: 226
     green: 224
     blue: 214
@@ -721,6 +731,7 @@ material ship:band-0-7 {
 }
 
 material ship:band-0-8 {
+    title: "weight band 0.8"
     red: 226
     green: 224
     blue: 214
@@ -729,6 +740,7 @@ material ship:band-0-8 {
 }
 
 material ship:band-0-9 {
+    title: "weight band 0.9"
     red: 226
     green: 224
     blue: 214

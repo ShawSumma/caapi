@@ -267,7 +267,7 @@ struct LocalWorld {
                 next.collectUnpainted(graph, candidates);
             }
             streamer.collectUnstructured(graph, cachedNodes, candidates, candidates.length + paintCandidates());
-            graph.startAhead(candidates.slice(), streamer.executor());
+            graph.startAhead(candidates.slice(), streamer.executor(), paintAllowance());
             ahead = Ahead.started;
         }
     }
@@ -275,7 +275,7 @@ struct LocalWorld {
     void joinAhead() {
         if (ahead == Ahead.started) {
             double start = nowMilliseconds();
-            AheadPass pass = graph.finishAhead(streamer.executor(), paintAllowance());
+            AheadPass pass = graph.finishAhead(streamer.executor());
             aheadMilliseconds = nowMilliseconds() - start;
             if (pass == AheadPass.finished) {
                 ahead = Ahead.finished;

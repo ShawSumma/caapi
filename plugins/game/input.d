@@ -7,6 +7,7 @@ import plugins.api.flags : Flags;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, extras, isExtra, isSameKey;
 import plugins.game.clones : toggleRecording;
+import plugins.game.dropping : DropAmount, dropHeld;
 import plugins.game.game : Game, Key, KeyStroke, Naming, Screen;
 
 enum string ESCAPE_KEY = "Escape";
@@ -104,7 +105,7 @@ struct Controls {
             awaiting = Maybe!Bound.init;
             return Request.bindingsChanged;
         } else if (isSameKey(name, ESCAPE_KEY) && game.screen != Screen.none) {
-            game.closeScreen();
+            game.leaveScreen();
             return Request.nothing;
         } else if (isSameKey(name, ESCAPE_KEY)) {
             return Request.menu;
@@ -230,6 +231,13 @@ struct Controls {
                 return Request.nothing;
             case Action.turnBundle:
                 game.turnHeldBundle();
+                return Request.nothing;
+            case Action.drop:
+                if (held.has(Key.down)) {
+                    dropHeld(game, DropAmount.stack);
+                } else {
+                    dropHeld(game, DropAmount.one);
+                }
                 return Request.nothing;
         }
     }

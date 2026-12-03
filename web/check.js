@@ -16,6 +16,7 @@ const FLIGHT_FRAMES_PER_SHOT = 400;
 const LEFT_BUTTON = 1;
 const RIGHT_BUTTON = 3;
 const CREATIVE = 1;
+const FIRST_WORLD = 0;
 const MINING_FRAMES = 60;
 const BYTES_PER_MEGABYTE = 1048576;
 const QUIET_FRAMES = 60;
@@ -88,6 +89,7 @@ const check = () => {
     game.attach(new WebAssembly.Instance(module, game.imports));
     const started = performance.now();
     game.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+    game.exports.web_enter(FIRST_WORLD);
     note("started in " + Math.round(performance.now() - started) + "ms");
     game.exports.web_capture(1);
 
@@ -182,6 +184,7 @@ const check = () => {
         }, failures.show, {antialias: false, alpha: false, depth: false, stencil: false});
         again.attach(new WebAssembly.Instance(module, again.imports));
         again.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+        again.exports.web_enter(FIRST_WORLD);
         for (let frame = 0; frame < SETTLE_FRAMES; frame += 1) {
             again.exports.web_frame();
         }
@@ -285,6 +288,8 @@ const check = () => {
         const frameEnd = performance.now();
         game.gl.readPixels(0, 0, 1, 1, game.gl.RGBA, game.gl.UNSIGNED_BYTE, pixel);
         const gpuEnd = performance.now();
+        while (performance.now() - phase.frameStart < FRAME_INTERVAL_MILLISECONDS) {
+        }
         samples.total.push(frameEnd - phase.frameStart);
         samples.gpu.push(gpuEnd - frameEnd);
         samples.before.push(phase.beforeBegin - phase.uploads);
@@ -300,7 +305,8 @@ const check = () => {
     const newSamples = () => ({total: [], gpu: [], before: [], uploads: [], voxels: [], finish: [], others: [], after: [], visible: []});
 
     const report = (label, samples) => {
-        note(label + " (" + samples.total.length + " frames, " + samples.total.reduce((sum, value) => sum + value, 0).toFixed(0) + "ms, visible " + summary(samples.visible) + ")");
+        const late = samples.total.filter((value) => value > FRAME_INTERVAL_MILLISECONDS).length;
+        note(label + " (" + samples.total.length + " frames, " + late + " over " + FRAME_INTERVAL_MILLISECONDS.toFixed(1) + "ms, " + samples.total.reduce((sum, value) => sum + value, 0).toFixed(0) + "ms, visible " + summary(samples.visible) + ")");
         for (const name of Object.keys(samples)) {
             if (name !== "visible") {
                 note("  " + name + ": " + summary(samples[name]));

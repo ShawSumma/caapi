@@ -380,11 +380,10 @@ Maybe!ParentEntry parentThrough(ParentList parents, Face first, Face second) {
 }
 
 RootedCorner rootedCorner(ref const GraphView view, uint node, Corner corner) {
+    ushort cornerFaces = cast(ushort)(faceBit(corner.faces[0]) | faceBit(corner.faces[1]) | faceBit(corner.faces[2]));
     uint slot = node;
-    Maybe!ParentEntry lower = parentOnCorner(view.parents(slot), corner);
-    while (lower.exists) {
-        slot = lower.value.slot;
-        lower = parentOnCorner(view.parents(slot), corner);
+    while ((view.parentFacesOf(slot) & cornerFaces) != 0) {
+        slot = parentOnCorner(view.parents(slot), corner).value.slot;
     }
     return RootedCorner(ClaimKey(slot, corner, SitePart.vertex), view.depthOf(slot));
 }
@@ -587,6 +586,14 @@ struct ColumnChunk {
 
     Vec3!int columnOf(Vec3!int cell) const {
         return Vec3!int(signedIndex(cell[xAxis], xSign), signedIndex(cell[yAxis], ySign), bottom + signedIndex(cell[zAxis], zSign));
+    }
+
+    Vec3!int cellOf(Vec3!int column) const {
+        Vec3!int cell;
+        cell[xAxis] = signedIndex(column.x, xSign);
+        cell[yAxis] = signedIndex(column.y, ySign);
+        cell[zAxis] = signedIndex(column.z - bottom, zSign);
+        return cell;
     }
 }
 

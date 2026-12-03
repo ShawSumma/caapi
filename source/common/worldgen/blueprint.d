@@ -202,15 +202,53 @@ struct LineRun {
     uint author;
 }
 
+struct StoredBrush {
+    short[2] low;
+    short[2] high;
+    int lowZ;
+    int highZ;
+    uint order;
+    MaybeIndex!uint rhythm;
+    Paint paint;
+    Extent extent;
+}
+
+short columnCell(int cell) {
+    assert(cell >= short.min && cell <= short.max);
+    return cast(short) cell;
+}
+
 struct Painted {
-    Array!Brush brushes;
+    Array!StoredBrush brushes;
+    Array!Rhythm rhythms;
     Array!LineRun runs;
     Array!Stroke strokes;
     Array!StrokeRun strokeRuns;
     Array!NodeId reached;
 
+    void keepBrush(Brush brush) {
+        MaybeIndex!uint rhythm;
+        if (brush.rhythm.repeat != Repeat.always) {
+            rhythm = MaybeIndex!uint.of(cast(uint) rhythms.length);
+            rhythms.append(brush.rhythm);
+        }
+        CellBox box = brush.box;
+        brushes.append(StoredBrush([columnCell(box.low.x), columnCell(box.low.y)], [columnCell(box.high.x), columnCell(box.high.y)], box.low.z, box.high.z, brush.order, rhythm, brush.paint, box.extent));
+    }
+
+    Brush brushAt(size_t index) const {
+        StoredBrush stored = brushes.ptr[index];
+        Rhythm rhythm = EVERY_HEIGHT;
+        if (stored.rhythm.exists) {
+            rhythm = rhythms.ptr[stored.rhythm.value];
+        }
+        CellBox box = CellBox(Vec3!int(stored.low[0], stored.low[1], stored.lowZ), Vec3!int(stored.high[0], stored.high[1], stored.highZ), stored.extent);
+        return Brush(box, rhythm, stored.order, stored.paint);
+    }
+
     void release() {
         brushes.release();
+        rhythms.release();
         runs.release();
         strokes.release();
         strokeRuns.release();
@@ -609,7 +647,7 @@ struct Blueprint {
             }
         }
         painted.runs.ptr[run].count += 1;
-        painted.brushes.append(brush);
+        painted.keepBrush(brush);
     }
 
     void dropTile(uint tile) {
@@ -635,7 +673,8 @@ struct Blueprint {
                 const(Painted)* painted = &paintedBy(listed.owner);
                 LineRun run = painted.runs.ptr[listed.run];
                 ulong tile = tileRank(listed.owner);
-                foreach (brush; painted.brushes.ptr[run.first .. run.first + run.count]) {
+                foreach (index; run.first .. run.first + run.count) {
+                    Brush brush = painted.brushAt(index);
                     if (brush.box.reachesEdge(level, dimension)) {
                         into.append(brush);
                         ranks.append(BrushRank(tile, authors.ptr[run.author], brush.order));

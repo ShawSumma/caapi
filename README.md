@@ -65,25 +65,26 @@ Default keys:
 - M opens and closes the map, where you mark places, rename or remove marks, and turn the route on or off. G moves the route on: off, home, each mark and off again.
 - Hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
 - R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.
-- Esc opens the menu. It lists your saved games, which you can continue or delete, and leads to the new-world screen and the key bindings. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
+- The game opens on the list of your saved worlds; nothing is generated until you continue one or start a new one. In play, Esc opens the same menu, and Esc again closes it. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
+- Q drops one of what you hold, and with crouch held the whole stack; clicking outside a window drops the stack on the cursor. Walk onto a dropped stack to pick it up.
 - Hold F to eat what you hold.
 - In any screen the mouse wheel scrolls a list that is longer than its panel.
 
 What there is to do:
 
-- **Mining** takes time. Harder blocks need a better pickaxe, and a better pickaxe also mines faster.
+- **Mining** takes time. Harder blocks need a better pickaxe carried in the inventory, and a better pickaxe also mines faster.
 - **Crafting** is a queue with no size. Queue a recipe and the recipes that make its missing ingredients are queued ahead of it; what the whole job needs leaves your inventory at once, and cancelling any step gives the whole job back, with a note if some of it no longer fits. A click on a recipe queues one, a right click three, and a click with crouch held as many as you can pay for. Work that needs a station only moves while you are near one you have used. The queue is part of the save. No recipe is locked: breaking the right block or working at a station makes you notice something, and the journal keeps what you noticed.
 - **Living blocks** carry genes, and their genes make a compound. A press extracts it and a lab changes it with reagents. A dose can be swallowed, inhaled or injected. What a living block makes is unidentified until you hold that compound or own an assay kit. Unidentified blocks of one species share a stack, each keeping its own genes, and the ones you identify move to a stack of their own. A stack that holds several kinds is a bundle: its slot shows a mark for each kind, and pointing at it lists them by their genes, so you can tell them apart without knowing what any of them makes.
 - **Your body** has receptors, and what a compound does depends on which of them it binds. It can change how fast you walk, how hard gravity pulls, how high you jump and how the world looks, and it can reveal blocks that were not there before.
 - **Plants** grow from what you plant, ripen in a minute, and yield more where the climate suits them. A plant found growing wild gives just one. At a bench you can cross two plants, or splice a plant's enzyme into yourself. A collector fills with the local air, which you can then breathe.
 - **Beacons** and marks keep places so that you can find them again.
-- **Clones** repeat what you did: they walk your path, mine and place, over and over. A recording is as long as you like, and there can be any number of clones. Each has its own inventory, which starts empty: it keeps what it mines and places only what it holds. On its screen you can rename it, delete it, or trade with it while you stand near. A recording can be kept on a spool and set down again.
+- **Clones** repeat what you did: they walk your path, mine and place, over and over. A recording is as long as you like, stood out to a whole number of seconds so that clones on different loops meet again (a spool editor lengthens or shortens a spool's loop and copies it), and there can be any number of clones. Each has its own inventory, which starts empty: it keeps what it mines and places only what it holds. On its screen you can rename it, delete it, or trade with it while you stand near. A recording can be kept on a spool and set down again.
 
 `--creative` starts you with blocks and mines fast. It also adds these keys: V to switch between walking and flying, N for noclip, [ and ] for the previous and next world, T to throw a block, O to take a test dose, P for the next perception preset and C for cheats.
 
 The game saves to `saves/<world>-<number>.save`. A world can have several saves, and starting it continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
 
-In the browser the page opens on the menu: click any empty spot to play, and Esc brings the menu back. The saves are kept in the page's local storage, and the page reopens in the world you last started.
+In the browser the page opens on the list of saved worlds. Once you are playing, Esc brings the menu back and Esc again closes it; click the game to take the mouse again. The saves are kept in the page's local storage.
 
 Settings are read from `caapi.cfg` in the working directory, one `key = value` per line:
 

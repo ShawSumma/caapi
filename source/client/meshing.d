@@ -8,7 +8,7 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.detail : DetailSampler, DetailZone, FaceDetail;
 import common.graph : Graph;
-import common.material : isOccluding, isShownAgainst;
+import common.material : isHidden, isOccluding, isSeeThrough, isShownAgainst;
 import common.neighbors : acrossBorder, chunkNeighborSlot, indexIn, isCellOccupied, isOutside;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import geometry.cube : AXIS_COUNT, DIRECTIONS, beyondBoundary, boundaryOf;
@@ -75,7 +75,24 @@ struct Quad {
     }
 }
 
+enum CellClass : ubyte {
+    empty,
+    plain,
+    special,
+}
+
+CellClass classOf(Material material) {
+    if (material == Material.none) {
+        return CellClass.empty;
+    } else if (isSeeThrough(material) || isHidden(material)) {
+        return CellClass.special;
+    } else {
+        return CellClass.plain;
+    }
+}
+
 struct ChunkCells {
+    const(CellClass)* classes;
     const(Material)* padded;
     const(Graph)* graph;
     ChunkSlot chunk;
@@ -155,6 +172,22 @@ struct ChunkCells {
     }
 
     Maybe!Facing facingAt(Material self, Material other, uint a) const {
+        CellClass own = classes[self.id];
+        CellClass beside = classes[other.id];
+        if (own == CellClass.special || beside == CellClass.special) {
+            return shownFacing(self, other, a);
+        } else if (own == beside) {
+            return Maybe!Facing.init;
+        } else if (own == CellClass.plain && a > 0) {
+            return Maybe!Facing.of(Facing.outward);
+        } else if (own == CellClass.empty && a < dimension) {
+            return Maybe!Facing.of(Facing.inward);
+        } else {
+            return Maybe!Facing.init;
+        }
+    }
+
+    Maybe!Facing shownFacing(Material self, Material other, uint a) const {
         bool otherShows = isShownAgainst(other, self);
         bool selfShows = isShownAgainst(self, other);
         if (otherShows && (a < dimension || selfShows)) {
@@ -178,10 +211,14 @@ struct ChunkCells {
 struct Mesher {
     Quad* quads;
     Material* padded;
+    CellClass[ubyte.max + 1] classes;
 
     void setup(ubyte dimension) {
         quads = cast(Quad*) malloc(maxQuads(dimension) * Quad.sizeof);
         padded = cast(Material*) malloc(paddedCellCount(dimension));
+        foreach (id; 0 .. classes.length) {
+            classes[id] = classOf(Material(cast(ubyte) id));
+        }
     }
 
     void release() {
@@ -198,7 +235,7 @@ struct Mesher {
         if (graph.chunks.at(chunk).voxels.isUniform()) {
             stride = graph.layout.dimension;
         }
-        ChunkCells cells = ChunkCells(padded, &graph, chunk, graph.layout.dimension, stride, seed);
+        ChunkCells cells = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed);
         return quads[0 .. cells.extractQuads(quads)];
     }
 

@@ -1867,6 +1867,7 @@ void shipDoorView(Use use)(ref Script view) {
     pushToward(view, inside);
     final switch (use) {
         case Use.none:
+        case Use.chipping:
             break;
         case Use.used:
             view.interact();

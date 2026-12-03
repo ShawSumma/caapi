@@ -22,6 +22,7 @@ enum uint LISTED_CALLERS = 4;
 enum double SHARED_FRAME_PERCENT = 90.0;
 enum size_t NAME_CAPACITY = 160;
 enum long NANOSECONDS_PER_MICROSECOND = 1000;
+enum size_t BACK_REFERENCE_BASE = 26;
 
 version (OSX) {
     import core.sys.darwin.dlfcn : Dl_info, dladdr;
@@ -286,29 +287,45 @@ void readableName(const(char)* symbol, size_t start, ref char[NAME_CAPACITY] nam
     } else if (symbol[0] == '_' && symbol[1] == 'D' && symbol[2] >= '0' && symbol[2] <= '9') {
         size_t written = 0;
         const(char)* cursor = symbol + 2;
-        while (written + 1 < NAME_CAPACITY && (isDigit(*cursor) || isTemplateMark(cursor))) {
+        while (written + 1 < NAME_CAPACITY && (isDigit(*cursor) || isTemplateMark(cursor) || isBackReference(cursor))) {
             char joiner = '.';
             if (isTemplateMark(cursor)) {
                 joiner = '!';
                 cursor += 3;
             }
-            size_t length = 0;
-            while (isDigit(*cursor)) {
-                length = length * 10 + (*cursor - '0');
+            const(char)* named = cursor;
+            if (isBackReference(cursor)) {
+                const(char)* reference = cursor;
                 cursor += 1;
+                size_t back = 0;
+                while (*cursor >= 'A' && *cursor <= 'Z') {
+                    back = back * BACK_REFERENCE_BASE + (*cursor - 'A');
+                    cursor += 1;
+                }
+                back = back * BACK_REFERENCE_BASE + (*cursor - 'a');
+                cursor += 1;
+                named = reference - back;
+            }
+            size_t length = 0;
+            while (isDigit(*named)) {
+                length = length * 10 + (*named - '0');
+                named += 1;
             }
             if (written > 0) {
                 name[written] = joiner;
                 written += 1;
             }
             foreach (_; 0 .. length) {
-                if (*cursor != 0 && written + 1 < NAME_CAPACITY) {
-                    name[written] = *cursor;
+                if (*named != 0 && written + 1 < NAME_CAPACITY) {
+                    name[written] = *named;
                     written += 1;
                 }
-                if (*cursor != 0) {
-                    cursor += 1;
+                if (*named != 0) {
+                    named += 1;
                 }
+            }
+            if (cursor < named) {
+                cursor = named;
             }
             if (joiner == '!') {
                 break;
@@ -394,6 +411,10 @@ void listCallersOf(FILE* output, ref Array!FunctionCounts functions, ref Array!C
 
 bool isDigit(char text) {
     return text >= '0' && text <= '9';
+}
+
+bool isBackReference(const(char)* text) {
+    return text[0] == 'Q' && ((text[1] >= 'a' && text[1] <= 'z') || (text[1] >= 'A' && text[1] <= 'Z'));
 }
 
 bool isTemplateMark(const(char)* text) {

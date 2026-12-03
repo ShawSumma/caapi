@@ -13,6 +13,7 @@ import plugins.crafting.crafting : IdSet;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.clones : cloneIndexOf;
+import plugins.game.clicks : HudClick, clickHud;
 import plugins.game.game : Click, FrameInput, Game, Key, KeyStroke, MenuStage, NoteKind, SaveEntry, Saving, Screen, UiAction, UiKind, WorldMenu;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
@@ -37,16 +38,6 @@ enum Captured : ubyte {
     note,
 }
 
-enum Pressed : ubyte {
-    button,
-    wheelBack,
-    wheelAhead,
-}
-
-struct HudClick {
-    Pressed pressed;
-    Click click;
-}
 
 struct CaptureHeader {
     uint magic;
@@ -124,36 +115,6 @@ const(char)* headerProblem(const(ubyte)[] bytes, ref CaptureHeader header) {
     }
 }
 
-Maybe!UiAction clickHud(ref Game game, ref Hud hud, ref Controls controls, HudClick clicked) {
-    final switch (clicked.pressed) {
-        case Pressed.wheelBack:
-            hud.wheel(game, Cycle.back);
-            return Maybe!UiAction.init;
-        case Pressed.wheelAhead:
-            hud.wheel(game, Cycle.ahead);
-            return Maybe!UiAction.init;
-        case Pressed.button:
-            return clickButton(game, hud, controls, clicked.click);
-    }
-}
-
-Maybe!UiAction clickButton(ref Game game, ref Hud hud, ref Controls controls, Click click) {
-    Maybe!UiAction action = hud.actionAt();
-    if (!action.exists) {
-        return action;
-    } else if (action.value.kind == UiKind.rebind) {
-        controls.awaiting = Maybe!Bound.of(Bound(cast(ubyte) action.value.index));
-        return Maybe!UiAction.init;
-    } else if (action.value.kind == UiKind.resetBindings) {
-        controls.bindings = Bindings.defaults();
-        return action;
-    } else if (action.value.kind == UiKind.continueSave || action.value.kind == UiKind.startWorld || action.value.kind == UiKind.deleteSave || action.value.kind == UiKind.setting) {
-        return action;
-    } else {
-        game.apply(action.value, click);
-        return Maybe!UiAction.init;
-    }
-}
 
 struct CaptureWriter {
     Writer written;

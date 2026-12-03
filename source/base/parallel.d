@@ -37,6 +37,9 @@ version (WebAssembly) {
     void wakeSome(ref shared uint word, uint count) {
         os_sync_wake_by_address_all(&word, uint.sizeof, OS_SYNC_NONE);
     }
+
+    void shareWorkerHeap() {
+    }
 } else {
     import core.sys.posix.pthread : pthread_create, pthread_join, pthread_t;
     import bindings.kernel : CALL_FUTEX, FUTEX_WAIT_HERE, FUTEX_WAKE_HERE;
@@ -55,6 +58,15 @@ version (WebAssembly) {
 
     void wakeSome(ref shared uint word, uint count) {
         syscall(CALL_FUTEX, &word, FUTEX_WAKE_HERE, cast(int) count, null, null, 0);
+    }
+
+    enum int M_ARENA_MAX = -8;
+    enum int MAIN_AND_WORKER_ARENAS = 2;
+
+    extern (C) int mallopt(int param, int value) nothrow @nogc;
+
+    void shareWorkerHeap() {
+        mallopt(M_ARENA_MAX, MAIN_AND_WORKER_ARENAS);
     }
 }
 
@@ -145,6 +157,7 @@ struct WorkerPool {
         } else {
             pool.threads = cast(pthread_t*) calloc(workers, pthread_t.sizeof);
             pool.starts = cast(WorkerStart*) calloc(workers, WorkerStart.sizeof);
+            shareWorkerHeap();
             foreach (index; 0 .. workers) {
                 pool.starts[index] = WorkerStart(pool, index + 1);
                 pthread_create(&pool.threads[index], null, &workerMain, &pool.starts[index]);

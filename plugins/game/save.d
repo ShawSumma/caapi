@@ -576,12 +576,12 @@ void putPlaces(ref Writer writer, ref const Graph graph, const(Position)[] place
     path.release();
 }
 
-bool readPlaces(ref Reader reader, uint most, ref Array!SavedPlace places, ref Array!Face paths) {
+bool readPlaces(T)(ref Reader reader, uint most, ref Array!T places, ref Array!Face paths) {
     uint count;
     bool counted = reader.take(count) && count <= most;
     if (counted) {
         foreach (_; 0 .. count) {
-            SavedPlace saved;
+            T saved;
             if (!reader.take(saved) || saved.faces > MOST_PATH_FACES) {
                 return false;
             }
@@ -830,25 +830,8 @@ bool readSteps(ref Reader reader, ref SaveData data) {
 }
 
 bool readBeacons(ref Reader reader, ref SaveData data) {
-    uint count;
-    bool counted = reader.take(count);
-    if (counted) {
-        foreach (_; 0 .. count) {
-            SavedBeacon saved;
-            if (!reader.take(saved) || saved.faces > MOST_PATH_FACES) {
-                return false;
-            }
-            data.beacons.append(saved);
-            foreach (face; 0 .. saved.faces) {
-                Face along;
-                if (!reader.take(along)) {
-                    return false;
-                }
-                data.beaconPaths.append(along);
-            }
-        }
-    }
-    return counted;
+    uint fitting = cast(uint)((reader.bytes.length - reader.at) / SavedBeacon.sizeof);
+    return readPlaces(reader, fitting, data.beacons, data.beaconPaths);
 }
 
 bool readPath(ref Reader reader, ref SaveData data) {

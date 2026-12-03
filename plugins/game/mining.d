@@ -5,10 +5,11 @@ import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, including;
 import plugins.api.api : Material;
 import plugins.api.content : ContentRef, Holder;
-import plugins.crafting.crafting : UPGRADE_KIND;
+import plugins.crafting.items : WARE_KIND;
 
 __gshared Array!float breakSeconds;
 __gshared Array!uint miningTiers;
+__gshared Array!(const(char)[]) materialTitles;
 __gshared Array!uint toolTiers;
 __gshared MaterialSet unbreakable;
 
@@ -21,7 +22,8 @@ void buildMining(ref ContentGraph graph) {
             }
             breakSeconds.append(cast(float) graph.number(at, "break-seconds"));
             miningTiers.append(cast(uint) graph.number(at, "mining-tier"));
-        } else if (graph.isKind(node, UPGRADE_KIND)) {
+            materialTitles.append(graph.textAt(at, "title"));
+        } else if (graph.isKind(node, WARE_KIND)) {
             toolTiers.append(cast(uint) graph.number(at, "mining-tier"));
         }
     }

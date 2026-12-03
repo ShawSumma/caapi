@@ -54,6 +54,11 @@ enum SubmitKind : ubyte {
     presenting,
 }
 
+enum Scene : ubyte {
+    world,
+    none,
+}
+
 struct GpuTimes {
     double frameMs = 0;
     double cullMs = 0;
@@ -242,6 +247,19 @@ struct Renderer {
         acquiredImage = MaybeIndex!uint.init;
     }
 
+    void renderHudOnly() {
+        captureMarks.clear(CaptureMark.ready);
+        if (!swapchain.isMinimized()) {
+            frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
+            if (captureMarks.has(CaptureMark.copying)) {
+                takeCopy();
+            }
+            hud.upload(hudVertices);
+            submitFrame(Maybe!HighlightTarget.init, PostSettings.init, Scene.none);
+        }
+        acquiredImage = MaybeIndex!uint.init;
+    }
+
     uint meshBacklog() const {
         return backlog;
     }
@@ -264,14 +282,18 @@ struct Renderer {
         world.planAhead();
         Maybe!HighlightTarget target = findHighlightTarget(world);
         PostSettings settings = postSettings(world, frameTime(updateStart));
+        submitFrame(target, settings, Scene.world);
+    }
+
+    void submitFrame(Maybe!HighlightTarget target, PostSettings settings, Scene scene) {
         if (swapchain.isOffscreen) {
             expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
-            recordCommands(OFFSCREEN_IMAGE, target, settings);
+            recordCommands(OFFSCREEN_IMAGE, target, settings, scene);
             submit(SubmitKind.offscreen, OFFSCREEN_IMAGE);
         } else if (acquiredImage.exists) {
             double presentStart = nowMilliseconds();
             expectSuccess(vkResetFences(core.device, 1, &swapchain.inFlightFence));
-            recordCommands(acquiredImage.value, target, settings);
+            recordCommands(acquiredImage.value, target, settings, scene);
             submit(SubmitKind.presenting, acquiredImage.value);
             present(acquiredImage.value);
             frameTimes.presentMs = nowMilliseconds() - presentStart;
@@ -319,15 +341,17 @@ struct Renderer {
         backlog = cast(uint) world.graph.chunks.pending().length;
     }
 
-    void recordCommands(uint imageIndex, Maybe!HighlightTarget target, PostSettings settings) {
+    void recordCommands(uint imageIndex, Maybe!HighlightTarget target, PostSettings settings, Scene scene) {
         VkCommandBuffer commands = swapchain.commandBuffer;
         vkResetCommandBuffer(commands, 0);
         VkCommandBufferBeginInfo beginInfo;
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         vkBeginCommandBuffer(commands, &beginInfo);
         timer.begin(commands);
-        meshes.recordUploads(commands);
-        cull.record(commands, meshes.drawableCount);
+        if (scene == Scene.world) {
+            meshes.recordUploads(commands);
+            cull.record(commands, meshes.drawableCount);
+        }
         timer.markCullEnd(commands);
         if (atlas !is null) {
             hud.recordAtlasUpload(commands, *atlas);
@@ -348,6 +372,34 @@ struct Renderer {
         VkRect2D scissor;
         scissor.extent = swapchain.extent;
         vkCmdSetScissor(commands, 0, 1, &scissor);
+        if (scene == Scene.world) {
+            recordScene(commands, target);
+        }
+        vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
+        if (scene == Scene.world) {
+            fog.draw(commands, voxels.commonSet);
+        }
+        vkCmdEndRenderPass(commands);
+        post.beginComposite(commands, imageIndex, swapchain.extent, settings);
+        vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
+        if (scene == Scene.world) {
+            crosshair.draw(commands, cast(float) swapchain.extent.width / cast(float) swapchain.extent.height);
+        }
+        hud.draw(commands);
+        vkCmdEndRenderPass(commands);
+        post.advance();
+        if (swapchain.isOffscreen) {
+            recordReadback(commands, swapchain.offscreenImage);
+        } else if (captureMarks.has(CaptureMark.wanted) && swapchain.isReadable) {
+            recordPresentedReadback(commands, swapchain.images[imageIndex]);
+            captureMarks.set(CaptureMark.copying);
+            copiedExtent = swapchain.extent;
+        }
+        timer.end(commands);
+        vkEndCommandBuffer(commands);
+    }
+
+    void recordScene(VkCommandBuffer commands, Maybe!HighlightTarget target) {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, voxels.pipeline);
         VkDescriptorSet[2] sets = [
             voxels.commonSet,
@@ -366,24 +418,6 @@ struct Renderer {
             highlight.draw(commands, voxels.commonSet, target.value.model, target.value.low, target.value.high);
         }
         marker.draw(commands, voxels.commonSet, markers);
-        vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
-        fog.draw(commands, voxels.commonSet);
-        vkCmdEndRenderPass(commands);
-        post.beginComposite(commands, imageIndex, swapchain.extent, settings);
-        vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
-        crosshair.draw(commands, cast(float) swapchain.extent.width / cast(float) swapchain.extent.height);
-        hud.draw(commands);
-        vkCmdEndRenderPass(commands);
-        post.advance();
-        if (swapchain.isOffscreen) {
-            recordReadback(commands, swapchain.offscreenImage);
-        } else if (captureMarks.has(CaptureMark.wanted) && swapchain.isReadable) {
-            recordPresentedReadback(commands, swapchain.images[imageIndex]);
-            captureMarks.set(CaptureMark.copying);
-            copiedExtent = swapchain.extent;
-        }
-        timer.end(commands);
-        vkEndCommandBuffer(commands);
     }
 
     void takeCopy() {

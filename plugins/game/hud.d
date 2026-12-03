@@ -29,7 +29,7 @@ import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerLook, OPEN_CORNE
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
 import client.world : LocalWorld;
 import plugins.api.api : Material;
-import plugins.crafting.crafting : Product, Recipe, Station, recipes, stations, upgrades;
+import plugins.crafting.crafting : Product, Recipe, Reward, Station, recipes, stations, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
 import plugins.game.air : airAround, airBoards, isAirBoard, isLyingInstrument, isUnlit;
@@ -41,8 +41,9 @@ import plugins.game.roles : chiselItem;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
-import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor;
+import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, USABLES, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor, usableOf;
 import plugins.game.input : Controls, keyLabel;
+import plugins.game.mining : materialTitles;
 import plugins.game.plaques : isPlaque;
 import plugins.game.records : failingPart, gaugeSenseUpgrade, gauges, isFailingInside, isGauge;
 import plugins.game.screens : buildScreen, isOverWorld;
@@ -64,6 +65,12 @@ enum float HOTBAR_SHARE = 0.07f;
 enum float BEACON_NEEDLE_SHARE = 0.7f;
 enum uint EFFECT_COLUMNS = 18;
 enum float SWATCH_INSET_SHARE = 0.15f;
+enum float DROPPED_SHARE = 0.4f;
+enum float ICON_SLANT = 0.25f;
+enum float ICON_WARE_REACH = 0.38f;
+enum float ICON_TOP_SHADE = 1.0f;
+enum float ICON_LEFT_SHADE = 0.78f;
+enum float ICON_RIGHT_SHADE = 0.58f;
 enum size_t COUNT_LABEL_CAPACITY = 12;
 enum float BAR_BACK_SHARE = 0.25f;
 enum size_t LINE_CAPACITY = 128;
@@ -145,6 +152,13 @@ uint faded(uint color, float share) {
     return (color & 0x00FFFFFF) | (cast(uint)((color >> 24) * share) << 24);
 }
 
+uint shaded(uint color, float share) {
+    uint red = cast(uint)((color & 0xFF) * share);
+    uint green = cast(uint)(((color >> 8) & 0xFF) * share);
+    uint blue = cast(uint)(((color >> 16) & 0xFF) * share);
+    return rgba(red, green, blue, color >> 24);
+}
+
 uint swatchOf(Item item) {
     ByteColor color = colorOf(item);
     return rgba(color.red, color.green, color.blue, 255);
@@ -189,7 +203,11 @@ const(char)[] spacedName(const(char)[] name, char[] buffer) {
 }
 
 const(char)[] materialName(Material material, char[] buffer) {
-    return displayName(materialNames.ptr[material.id], buffer);
+    if (materialTitles.ptr[material.id].length > 0) {
+        return materialTitles.ptr[material.id];
+    } else {
+        return displayName(materialNames.ptr[material.id], buffer);
+    }
 }
 
 const(char)[] displayName(const(char)[] name, char[] buffer) {
@@ -226,8 +244,19 @@ const(char)[] itemName(Item item, char[] buffer) {
         case ItemKind.nothing:
             return printed(buffer, "nothing");
         case ItemKind.block:
+            return materialName(item.block, buffer);
         case ItemKind.ware:
             return displayName(contentNameOf(item), buffer);
+    }
+}
+
+const(char)[] toolName(Item tool, char[] buffer) {
+    if (tool.kind == ItemKind.nothing) {
+        return "a tool no recipe makes";
+    } else {
+        char[NAME_CAPACITY] storage;
+        const(char)[] name = itemName(tool, storage[]);
+        return printed(buffer, "a %.*s", cast(int) name.length, name.ptr);
     }
 }
 
@@ -261,22 +290,43 @@ const(char)[] craftLabel(ref const Crafting crafting, char[] buffer) {
     final switch (crafting.kind) {
         case CraftKind.recipe:
             const(Recipe)* recipe = &recipes()[crafting.index];
-            final switch (recipe.product) {
+            const(char)[] name = rewardTitle(recipe.made, storage[]);
+            final switch (recipe.made.product) {
                 case Product.item:
-                    const(char)[] name = itemName(recipe.made, storage[]);
                     return printed(buffer, "%u %.*s", recipe.yield, cast(int) name.length, name.ptr);
                 case Product.upgrade:
-                    const(char)[] upgrade = upgrades()[recipe.upgrade.id].title;
-                    return printed(buffer, "%.*s", cast(int) upgrade.length, upgrade.ptr);
+                    return printed(buffer, "%.*s", cast(int) name.length, name.ptr);
             }
         case CraftKind.work:
             return crafting.work.label(crafting, buffer);
     }
 }
 
+const(char)[] rewardTitle(Reward reward, char[] buffer) {
+    final switch (reward.product) {
+        case Product.upgrade:
+            return upgrades()[reward.upgrade.id].title;
+        case Product.item:
+            return itemName(reward.item, buffer);
+    }
+}
+
+const(char)[] craftWait(ref const Game game, ref const Crafting crafting, const(char)[] name, char[] buffer) {
+    Station station = craftStationOf(crafting);
+    char[NAME_CAPACITY] place;
+    const(char)[] where = stationName(station, place[]);
+    if (!game.isStationReady(station)) {
+        return printed(buffer, "%.*s waits for you at a %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+    } else if (isUnlit(game, station)) {
+        return printed(buffer, "%.*s waits for air that will light a %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+    } else {
+        return printed(buffer, "%.*s waits for the steps before it", cast(int) name.length, name.ptr);
+    }
+}
+
 uint craftSwatch(ref const Crafting crafting) {
-    if (crafting.kind == CraftKind.recipe && recipes()[crafting.index].product == Product.item) {
-        return swatchOf(recipes()[crafting.index].made);
+    if (crafting.kind == CraftKind.recipe && recipes()[crafting.index].made.product == Product.item) {
+        return swatchOf(recipes()[crafting.index].made.item);
     } else {
         return CYAN;
     }
@@ -326,7 +376,8 @@ const(char)[] describe(ref const Note note, char[] buffer) {
             const(char)[] missing = displayName(note.label, familyStorage[]);
             return printed(buffer, "need %.0f more %.*s", cast(double) note.amount, cast(int) missing.length, missing.ptr);
         case NoteKind.needsTier:
-            return printed(buffer, "%.*s needs %.*s", length, name.ptr, labelLength, note.label.ptr);
+            const(char)[] tool = toolName(note.item, itemStorage[]);
+            return printed(buffer, "%.*s needs %.*s carried", length, name.ptr, cast(int) tool.length, tool.ptr);
         case NoteKind.upgradeQueued:
             return printed(buffer, "the %.*s is already yours or queued", labelLength, note.label.ptr);
         case NoteKind.learned:
@@ -673,14 +724,13 @@ struct Panel {
 }
 
 string useVerb(Material material) {
-    if (isTurnable(material) && isSprung(turnedInto.ptr[material.id])) {
+    MaybeIndex!uint usable = usableOf(material);
+    if (usable.exists) {
+        return USABLES[usable.value].verb;
+    } else if (isSprung(turnedInto.ptr[material.id])) {
         return "hold";
-    } else if (isTurnable(material)) {
-        return "use";
-    } else if (isGauge(material) || isCard(material) || isPlaque(material) || isAirBoard(material) || isCatchScale(material)) {
-        return "read";
     } else {
-        return "open";
+        return "use";
     }
 }
 
@@ -739,6 +789,7 @@ struct Hud {
     Array!Marker markers;
     Array!DiskPoint disk;
     Array!Hotspot hotspots;
+    Array!Box windows;
     Growth growth;
     GlyphAtlas atlas;
     float[ANCHOR_COUNT] used = 0;
@@ -1023,6 +1074,14 @@ struct Hud {
         pointing = Pointing.known;
     }
 
+    bool isOverWindow() const {
+        size_t index = 0;
+        while (index < windows.length && !windows.ptr[index].holds(cursor)) {
+            index += 1;
+        }
+        return index < windows.length;
+    }
+
     Maybe!UiAction actionAt() const {
         size_t index = hotspots.length;
         while (index > 0 && !hotspots.ptr[index - 1].box.holds(cursor)) {
@@ -1045,6 +1104,9 @@ struct Hud {
             addFigure(game, nearby, *clone);
         }
         float cellHalf = game.blockLength().value / 2;
+        foreach (ref item; game.dropped.slice()) {
+            addMarker(game, nearby, item.position, cellHalf * DROPPED_SHARE, swatchOf(item.stack.item), MarkerLook.block);
+        }
         foreach (ref place; game.sought.slice()) {
             addMarker(game, nearby, place, cellHalf, WHITE, MarkerLook.sought);
         }
@@ -1138,6 +1200,7 @@ struct Hud {
     void build(ref const Game game, ref const Controls controls, uint pixelsWide, uint pixelsHigh) {
         vertices.clear();
         hotspots.clear();
+        windows.clear();
         overruns = Overruns.init;
         used[] = 0;
         if (game.screen != shownScreen) {
@@ -1158,9 +1221,12 @@ struct Hud {
         if (game.screen == Screen.none) {
             buildCold(game);
         }
-        float band = buildHotbar(game, controls);
-        buildCompass(game, band);
-        buildPoincareDisk(game);
+        float band = 0;
+        if (!game.isOutsideWorld()) {
+            band = buildHotbar(game, controls);
+            buildCompass(game, band);
+            buildPoincareDisk(game);
+        }
         if (game.screen == Screen.none) {
             buildMiningRing(game);
             buildMode(game);
@@ -1300,8 +1366,9 @@ struct Hud {
                     targetLines(name, null);
                     break;
                 case Mineable.tooHard:
-                    const(char)[] tool = toolFor(requiredTierOf(game.aim.material));
-                    targetLines(name, printed(buffer[], "needs %.*s", cast(int) tool.length, tool.ptr));
+                    char[NAME_CAPACITY] named;
+                    const(char)[] tool = toolName(toolFor(requiredTierOf(game.aim.material)), named[]);
+                    targetLines(name, printed(buffer[], "needs %.*s carried", cast(int) tool.length, tool.ptr));
                     break;
                 case Mineable.never:
                     targetLines(name, "cannot be broken");
@@ -1331,14 +1398,8 @@ struct Hud {
             const(char)[] shown;
             if (active.exists) {
                 shown = printed(buffer[], "making %.*s, %zu in the queue", cast(int) name.length, name.ptr, game.crafts.length);
-            } else if (game.isStationReady(craftStationOf(*shownCraft)) && isUnlit(game, craftStationOf(*shownCraft))) {
-                shown = printed(buffer[], "%.*s waits for air that will light the furnace", cast(int) name.length, name.ptr);
-            } else if (game.isStationReady(craftStationOf(*shownCraft))) {
-                shown = printed(buffer[], "%.*s waits for ingredients", cast(int) name.length, name.ptr);
             } else {
-                char[NAME_CAPACITY] place;
-                const(char)[] station = stationName(craftStationOf(*shownCraft), place[]);
-                shown = printed(buffer[], "%.*s waits for you at a %.*s", cast(int) name.length, name.ptr, cast(int) station.length, station.ptr);
+                shown = craftWait(game, *shownCraft, name, buffer[]);
             }
             shown = fitting(shown, columnLimit() - 2 * padding());
             float w = higherOf(textWidth(shown), columns(EFFECT_COLUMNS));
@@ -1394,11 +1455,54 @@ struct Hud {
         }
     }
 
+    void blockIcon(Box box, uint color) {
+        float side = box.w;
+        float middle = box.x + side / 2;
+        ScreenPoint top = ScreenPoint(middle, box.y);
+        ScreenPoint upperRight = ScreenPoint(box.x + side, box.y + side * ICON_SLANT);
+        ScreenPoint lowerRight = ScreenPoint(box.x + side, box.y + side * (1 - ICON_SLANT));
+        ScreenPoint bottom = ScreenPoint(middle, box.y + side);
+        ScreenPoint lowerLeft = ScreenPoint(box.x, box.y + side * (1 - ICON_SLANT));
+        ScreenPoint upperLeft = ScreenPoint(box.x, box.y + side * ICON_SLANT);
+        ScreenPoint center = ScreenPoint(middle, box.y + side / 2);
+        quad(top, upperRight, center, upperLeft, shaded(color, ICON_TOP_SHADE));
+        quad(upperLeft, center, bottom, lowerLeft, shaded(color, ICON_LEFT_SHADE));
+        quad(center, upperRight, lowerRight, bottom, shaded(color, ICON_RIGHT_SHADE));
+    }
+
+    void wareIcon(Box box, uint color) {
+        float side = box.w;
+        float middle = box.x + side / 2;
+        float level = box.y + side / 2;
+        float reach = side * ICON_WARE_REACH;
+        ScreenPoint top = ScreenPoint(middle, level - reach);
+        ScreenPoint right = ScreenPoint(middle + reach, level);
+        ScreenPoint bottom = ScreenPoint(middle, level + reach);
+        ScreenPoint left = ScreenPoint(middle - reach, level);
+        ScreenPoint center = ScreenPoint(middle, level);
+        quad(top, right, center, left, shaded(color, ICON_TOP_SHADE));
+        quad(left, center, bottom, left, shaded(color, ICON_LEFT_SHADE));
+        quad(center, right, bottom, center, shaded(color, ICON_RIGHT_SHADE));
+    }
+
+    void itemIcon(Box box, Item item) {
+        final switch (item.kind) {
+            case ItemKind.nothing:
+                break;
+            case ItemKind.block:
+                blockIcon(box, swatchOf(item));
+                break;
+            case ItemKind.ware:
+                wareIcon(box, swatchOf(item));
+                break;
+        }
+    }
+
     void stackCell(Box box, Stack stack, uint fill) {
         rect(box.x, box.y, box.w, box.h, fill);
         if (!stack.isEmpty) {
             float inset = box.w * SWATCH_INSET_SHARE;
-            rect(box.x + inset, box.y + inset, box.w - 2 * inset, box.h - 2 * inset, swatchOf(stack.item));
+            itemIcon(Box(box.x + inset, box.y + inset, box.w - 2 * inset, box.h - 2 * inset), stack.item);
             if (stack.isBundle) {
                 float wide = (box.w - 2 * inset) / stack.strainCount;
                 foreach (index, ref run; stack.strains[0 .. stack.strainCount]) {
@@ -1619,6 +1723,7 @@ struct Hud {
         markers.release();
         disk.release();
         hotspots.release();
+        windows.release();
         growth.release();
         atlas.release();
     }
