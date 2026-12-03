@@ -49,10 +49,11 @@ jobs:
           $dom = Get-Content dom.html -Raw
           $start = $dom.IndexOf('id="status"')
           if ($start -lt 0) { throw "the page never loaded" }
-          $dom.Substring($start, [Math]::Min(2000, $dom.Length - $start))
+          $dom.Substring($start, $dom.IndexOf("<script>", $start) - $start)
           if ($dom -notmatch "renderer: [^\n]*Direct3D11") { throw "the page was not drawn through Direct3D 11" }
           if ($dom -notmatch "gl error 0") { throw "the page did not run to its end without a GL error" }
           if ($dom -notmatch 'id="failure" hidden') { throw "the page reported a failure" }
+          if (Select-String -Path chrome.log, errors.txt -Pattern "error X\d|dynamic (vertex|pixel) executable" -Quiet) { throw "Direct3D refused a shader" }
       - name: Show what the shader compiler said
         if: always()
         shell: pwsh

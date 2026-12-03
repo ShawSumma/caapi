@@ -130,7 +130,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, HUD_VERTEX_BYTES, HUD_COLOR_OFFSET);
     gl.enableVertexAttribArray(2);
-    gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_SHORT, HUD_VERTEX_BYTES, HUD_TEXEL_OFFSET);
+    gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, false, HUD_VERTEX_BYTES, HUD_TEXEL_OFFSET);
     gl.bindVertexArray(emptyVertices);
     let atlasTexture = null;
 

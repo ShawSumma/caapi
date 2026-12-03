@@ -8,7 +8,7 @@ bool is_in_set(uvec4 low, uvec4 high, uint material) {
     if (material >= 128u) {
         words = high;
     }
-    return ((words[(material % 128u) / 32u] >> (material % 32u)) & 1u) != 0u;
+    return ((word_of(words, (material % 128u) / 32u) >>(material % 32u)) & 1u) != 0u;
 }
 
 float lens_entry(int cell, vec4 point) {
@@ -33,7 +33,7 @@ float lens_entry(int cell, vec4 point) {
 }
 
 float lens_map_at(int cell, int index) {
-    return lens_maps[cell * MAP_VECTORS + index / 4][index % 4];
+    return part_of(lens_maps[cell * MAP_VECTORS + index / 4], uint(index % 4));
 }
 
 bool is_lens_only(uint material) {
@@ -60,7 +60,7 @@ vec3 seen_through_lenses(vec3 linear, vec4 point) {
     int count = int(lens_count);
     for (int cell = 0; cell < count; cell++) {
         float entry = lens_entry(cell, point);
-        int element = int(lens_elements[cell / 4][cell % 4]);
+        int element = int(word_of(lens_elements[cell / 4], uint(cell % 4)));
         if (entry >= 0.0 && (entries[element] < 0.0 || entry < entries[element])) {
             entries[element] = entry;
             chosen[element] = cell;

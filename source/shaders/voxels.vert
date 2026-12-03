@@ -116,13 +116,9 @@ vec3 within_face(vec3 direction, vec3 normal) {
 }
 
 vec2 lettering_corner(DrawTransform draw, uvec3 base, uint axis, uvec2 corner) {
-    uvec3 first_step = uvec3(0u);
-    uvec3 second_step = uvec3(0u);
-    first_step[(axis + 1u) % 3u] = 1u;
-    second_step[(axis + 2u) % 3u] = 1u;
     vec3 origin = seen_at(draw, base);
-    vec3 first = seen_at(draw, base + first_step) - origin;
-    vec3 second = seen_at(draw, base + second_step) - origin;
+    vec3 first = seen_at(draw, base + step_along((axis + 1u) % 3u)) - origin;
+    vec3 second = seen_at(draw, base + step_along((axis + 2u) % 3u)) - origin;
     vec3 middle = origin + 0.5 * (first + second);
     vec3 normal = normalize(cross(first, second));
     if (dot(normal, middle) > 0.0) {
@@ -166,7 +162,7 @@ void main() {
     vec2 on_layer = vec2(corner);
     uint window = face_window(face);
     grain_uv = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
-    uint lettered_word = lettered_materials[material / BITS_PER_VECTOR][(material % BITS_PER_VECTOR) / BITS_PER_WORD];
+    uint lettered_word = word_of(lettered_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);
     if (((lettered_word >> (material % BITS_PER_WORD)) & 1u) != 0u) {
         on_layer = lettering_corner(draw, grid, axis, corner);
     } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
@@ -175,8 +171,7 @@ void main() {
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
     face_uv = vec2(corner);
-    grid[(axis + 1u) % 3u] += corner.x;
-    grid[(axis + 2u) % 3u] += corner.y;
+    grid += step_along((axis + 1u) % 3u) * corner.x + step_along((axis + 2u) % 3u) * corner.y;
     vec4 placed = vec4(cube_of(grid), 1.0);
     vec4 shaped_normal = vec4(0.0);
     float smoothness = 0.0;
@@ -196,7 +191,7 @@ void main() {
     vec4 point = draw.transform * placed;
     world_point = point;
     float occlusion = mix(pow(face_occlusion(face, corner), corner_power), 1.0, smoothness);
-    float shade = shade_facing(point, cross4(point, draw.transform[(axis + 1u) % 3u], draw.transform[(axis + 2u) % 3u]));
+    float shade = shade_facing(point, cross4(point, column_of(draw.transform, (axis + 1u) % 3u), column_of(draw.transform, (axis + 2u) % 3u)));
     if (smoothness > 0.0) {
         shade = mix(shade, shade_facing(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
     }

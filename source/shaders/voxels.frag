@@ -42,15 +42,21 @@ vec3 seen_with_sight(vec3 lit) {
     return mix(lit, vec3(grey + star), sight_seed.w);
 }
 
+vec4 grain_at(float scale, float offset, float bias) {
+    return texture(grain_noise, vec3(grain_uv * scale + offset, 0.0), bias);
+}
+
 vec4 grain_octaves(float bias) {
     float offset = fract(texcoords.z * GRAIN_LAYER_SHIFT);
     if (grain_scales == vec4(1.0)) {
         return texture(grain_noise, vec3(grain_uv + offset, 0.0), bias) * 2.0 - 1.0;
     }
-    vec4 made;
-    for (int octave = 0; octave < 4; octave++) {
-        made[octave] = texture(grain_noise, vec3(grain_uv * grain_scales[octave] + offset, 0.0), bias)[octave];
-    }
+    vec4 made = vec4(
+        grain_at(grain_scales.x, offset, bias).x,
+        grain_at(grain_scales.y, offset, bias).y,
+        grain_at(grain_scales.z, offset, bias).z,
+        grain_at(grain_scales.w, offset, bias).w
+    );
     return made * 2.0 - 1.0;
 }
 

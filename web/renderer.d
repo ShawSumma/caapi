@@ -40,7 +40,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[11] SHADER_HEADERS = [
+immutable ShaderHeader[12] SHADER_HEADERS = [
+    ShaderHeader("pick.h", import("pick.h")),
     ShaderHeader("lens.h", import("lens.h")),
     ShaderHeader("scene.h", import("scene.h")),
     ShaderHeader("srgb.h", import("srgb.h")),

@@ -66,9 +66,10 @@ vec3 rainbow(float turn) {
 }
 
 float corner_occlusion(int side, int axis, vec3 corner) {
-    uint along = uint(corner[(axis + 1) % 3] > 0.0) | uint(corner[(axis + 2) % 3] > 0.0) << 1u;
+    vec4 signs = vec4(corner, 0.0);
+    uint along = uint(part_of(signs, uint((axis + 1) % 3)) > 0.0) | uint(part_of(signs, uint((axis + 2) % 3)) > 0.0) << 1u;
     uint number = uint(side) * CORNERS_PER_SIDE + along;
-    uint level = (marker_occlusion[number / CORNERS_PER_WORD] >> (OCCLUSION_BITS * (number % CORNERS_PER_WORD))) & OCCLUSION_MASK;
+    uint level = (word_of(uvec4(marker_occlusion, 0u, 0u), number / CORNERS_PER_WORD) >>(OCCLUSION_BITS * (number % CORNERS_PER_WORD))) & OCCLUSION_MASK;
     return mix(OCCLUSION_DARKEST, 1.0, float(level) / float(OCCLUSION_LEVELS));
 }
 
@@ -84,7 +85,7 @@ void main() {
     shade = seen_color(pow(written_color(), vec3(SRGB_POWER)));
     brightness = 1.0;
     if (marker_look == LOOK_BLOCK) {
-        float facing = shade_facing(placed, cross4(placed, model[(axis + 1) % 3], model[(axis + 2) % 3]));
+        float facing = shade_facing(placed, cross4(placed, column_of(model, uint((axis + 1) % 3)), column_of(model, uint((axis + 2) % 3))));
         brightness = pow(corner_occlusion(side, axis, corner), corner_power) * facing;
     }
     vec4 clip = projection * warped(flattened(camera_inverse * placed));
