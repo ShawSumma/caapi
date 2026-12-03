@@ -447,6 +447,25 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.useProgram(crosshair.made);
         gl.uniform1f(crosshair.uniforms.width_over_height, widthOverHeight);
         gl.drawArrays(gl.TRIANGLES, 0, CROSSHAIR_VERTICES);
+        drawHudAndPresent(hud, hudCount);
+    };
+
+    const web_gl_hud_only = (hud, hudCount) => {
+        refreshViews();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shownFramebuffer);
+        gl.viewport(0, 0, targetWidth, targetHeight);
+        gl.disable(gl.DEPTH_TEST);
+        gl.depthMask(false);
+        gl.colorMask(true, true, true, true);
+        gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
+        gl.bindVertexArray(emptyVertices);
+        gl.enable(gl.BLEND);
+        gl.colorMask(true, true, true, false);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        drawHudAndPresent(hud, hudCount);
+    };
+
+    const drawHudAndPresent = (hud, hudCount) => {
         if (hudCount > 0) {
             gl.useProgram(programs[PROGRAM_HUD].made);
             gl.bindVertexArray(hudVertices);
@@ -603,7 +622,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return WASI_ERRNO_SUCCESS;
     };
 
-    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_atlas}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
+    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
     const game = {gl, imports, makeTargets, exports: null};
     game.name = (text) => {
         refreshViews();
@@ -627,6 +646,7 @@ const createGame = (canvas, showStatus, showFailure, contextOptions) => {
         showFailure("this browser or machine has no WebGL2, which caapi needs to draw");
         return null;
     } else {
+        canvas.addEventListener("webglcontextlost", () => showFailure("the browser lost the WebGL context caapi draws with; reload the page to go on"));
         return gameOn(canvas, gl, showStatus, showFailure);
     }
 };
@@ -674,7 +694,7 @@ const failuresGoTo = (failure) => {
         failure.textContent = text;
         failure.hidden = false;
     };
-    window.addEventListener("error", (event) => state.show("the game stopped: " + event.message));
+    window.addEventListener("error", (event) => state.show("the game stopped: " + event.message + (event.error && event.error.stack ? "\n" + event.error.stack : "")));
     window.addEventListener("unhandledrejection", (event) => state.show("the game stopped: " + event.reason));
     return state;
 };

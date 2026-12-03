@@ -6,12 +6,12 @@ import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : MaterialSet, has;
 import common.node : ChunkId;
 import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
 import plugins.game.game : Game, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.roles : CATCH_SCALE_ROLE, blocksFilling;
 import plugins.game.screens : titled;
 
 enum Time FIRST_CATCH_AFTER = Time(10800);
@@ -42,11 +42,7 @@ bool isCatchScale(Material material) {
 }
 
 void buildCatches(ref ContentGraph graph) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "catch-scale") != 0) {
-            catchScales = catchScales.including(graph.materialOfNode(node));
-        }
-    }
+    catchScales = blocksFilling(graph, CATCH_SCALE_ROLE);
 }
 
 Catches caughtBy(ChunkId chunk, uint cell, Time time) {

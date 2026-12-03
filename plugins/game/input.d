@@ -7,6 +7,7 @@ import plugins.api.flags : Flags;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, extras, isExtra, isSameKey;
 import plugins.game.clones : toggleRecording;
+import plugins.game.dropping : DropAmount, dropHeld;
 import plugins.game.game : Game, Key, KeyStroke, Naming, Screen;
 
 enum string ESCAPE_KEY = "Escape";
@@ -104,7 +105,7 @@ struct Controls {
             awaiting = Maybe!Bound.init;
             return Request.bindingsChanged;
         } else if (isSameKey(name, ESCAPE_KEY) && game.screen != Screen.none) {
-            game.closeScreen();
+            game.leaveScreen();
             return Request.nothing;
         } else if (isSameKey(name, ESCAPE_KEY)) {
             return Request.menu;
@@ -191,6 +192,9 @@ struct Controls {
             case Action.journal:
                 game.toggle(Screen.journal);
                 return Request.nothing;
+            case Action.guide:
+                game.toggle(Screen.guide);
+                return Request.nothing;
             case Action.previousSlot:
                 game.inventory.cycle(Cycle.back);
                 return Request.nothing;
@@ -231,6 +235,16 @@ struct Controls {
             case Action.turnBundle:
                 game.turnHeldBundle();
                 return Request.nothing;
+            case Action.pick:
+                game.pickBlock();
+                return Request.nothing;
+            case Action.drop:
+                if (held.has(Key.down)) {
+                    dropHeld(game, DropAmount.stack);
+                } else {
+                    dropHeld(game, DropAmount.one);
+                }
+                return Request.nothing;
         }
     }
 }
@@ -240,7 +254,9 @@ struct TypedKey {
     char typed;
 }
 
-immutable TypedKey[5] TYPED_KEYS = [
+immutable TypedKey[7] TYPED_KEYS = [
+    TypedKey("equal", '='),
+    TypedKey("slash", '/'),
     TypedKey("space", ' '),
     TypedKey("minus", '-'),
     TypedKey("period", '.'),

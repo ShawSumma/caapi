@@ -20,10 +20,10 @@ enum string CHECK_PAGE = "obj/web/check.html";
 enum string PLAY_COMMAND = "play";
 enum string CHECK_COMMAND = "check";
 enum string HELP_OPTION = "--help";
-immutable string[7] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench"];
+immutable string[9] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens", "signals"];
 enum string MODE_QUERY = "?mode=%s";
 enum string VALUE_QUERY = "&%s";
-enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench\n    values: width height frames worlds shots index pitch\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
+enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens signals\n    values: width height frames worlds shots index pitch; lens takes the catalog tab and the item at canvas points tabx taby itemx itemy (default the rising lens), and stop=catalog shows the catalog\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
 enum int USAGE_STATUS = 2;
 enum uint CONNECT_ATTEMPTS = 120;
 enum uint CONNECT_PAUSE_MILLISECONDS = 500;
@@ -39,6 +39,12 @@ enum int RIGHT_BUTTON = 2;
 enum int CENTER_X = 640;
 enum int CENTER_Y = 360;
 enum int EMPTY_X = 40;
+enum int NEW_WORLD_X = 930;
+enum int NEW_WORLD_Y = 654;
+enum int FIRST_WORLD_X = 245;
+enum int FIRST_WORLD_Y = 133;
+enum int START_X = 365;
+enum int START_Y = 654;
 enum long NANOSECONDS_PER_MILLISECOND = 1_000_000;
 enum uint MILLISECONDS_PER_SECOND = 1000;
 enum size_t RECEIVE_BYTES = 65536;
@@ -53,7 +59,7 @@ enum string NAVIGATE = "WebDriver:Navigate";
 enum string EXECUTE_SCRIPT = "WebDriver:ExecuteScript";
 enum string TAKE_SCREENSHOT = "WebDriver:TakeScreenshot";
 enum string PERFORM_ACTIONS = "WebDriver:PerformActions";
-enum string QUIT = "Marionette:Quit";
+enum string END_SESSION = "WebDriver:DeleteSession";
 enum string NO_PARAMETERS = "{}";
 enum string REQUEST_FORMAT = "[0,%u,\"%s\",%s]";
 enum string SCRIPT_FORMAT = "{\"script\":\"%.*s\",\"args\":[]}";
@@ -68,6 +74,7 @@ enum string SHEET_WINDOW = `{"x":0,"y":0,"width":1940,"height":1200}`;
 enum string STATE_SCRIPT = "return document.title + ' | failure: ' + document.getElementById('failure').textContent + ' | locked: ' + (document.pointerLockElement !== null)";
 enum string RESULT_SCRIPT = "return document.getElementById('status').textContent + ' | failure: ' + document.getElementById('failure').textContent";
 enum string CANVAS_SCRIPT = "const c = document.getElementById('game'); return c.width + 'x' + c.height";
+enum string LOSE_SCRIPT = "document.getElementById('game').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); return 'lost'";
 enum string RELEASE_SCRIPT = "document.exitPointerLock(); return 'released'";
 enum string REFUSED_SCRIPT = "const c = document.getElementById('game'); const p = document.createElement('div').requestPointerLock(); const kind = (p && typeof p.then === 'function') ? 'returns a promise' : 'returns no promise'; if (p && p.catch) { p.catch(() => 0); } const parent = c.parentNode; const next = c.nextSibling; parent.removeChild(c); c.dispatchEvent(new MouseEvent('mousedown', {button: 0})); parent.insertBefore(c, next); return 'requestPointerLock ' + kind + '; asked for the mouse from a detached canvas'";
 enum string SHOT_START = "{\"full\":false,\"hash\":false}";
@@ -299,8 +306,8 @@ struct Marionette {
         call(PERFORM_ACTIONS, parameters.ptr);
     }
 
-    void quit() {
-        call(QUIT, NO_PARAMETERS);
+    void endSession() {
+        call(END_SESSION, NO_PARAMETERS);
     }
 }
 
@@ -310,6 +317,14 @@ void playThrough(ref Marionette browser) {
     pause(LOAD_MILLISECONDS);
     browser.state("loaded for a while, nothing pressed");
     browser.shot("play-start");
+    browser.clickAt(NEW_WORLD_X, NEW_WORLD_Y, LEFT_BUTTON);
+    pause(SETTLE_MILLISECONDS);
+    browser.shot("play-new-world");
+    browser.clickAt(FIRST_WORLD_X, FIRST_WORLD_Y, LEFT_BUTTON);
+    pause(SETTLE_MILLISECONDS);
+    browser.clickAt(START_X, START_Y, LEFT_BUTTON);
+    pause(LOAD_MILLISECONDS);
+    browser.state("started the first world");
     browser.clickAt(EMPTY_X, CENTER_Y, LEFT_BUTTON);
     pause(SETTLE_MILLISECONDS);
     browser.state("clicked beside the menu to capture");
@@ -348,6 +363,10 @@ void playThrough(ref Marionette browser) {
     browser.state("resized");
     browser.report("canvas", CANVAS_SCRIPT);
     browser.shot("play-resized");
+    browser.report("lose the context", LOSE_SCRIPT);
+    pause(SETTLE_MILLISECONDS);
+    browser.state("after losing the context");
+    browser.shot("play-lost");
 }
 
 enum Task : ubyte {
@@ -397,7 +416,7 @@ Outcome driveTo(const(char)* page, const(char)* query, Task task) {
             }
             printf("driven to the end\n");
         }
-        browser.quit();
+        browser.endSession();
         return navigated;
     }
 }

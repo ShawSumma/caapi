@@ -5,12 +5,8 @@ import core.bitop : bsf;
 import core.stdc.math : asinf, coshf, floorf, sinhf, tanf;
 import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fflush, fopen, fprintf, fread, fscanf, fseek, ftell, fwrite, printf, remove, snprintf, stderr;
 import core.stdc.stdlib : free, malloc;
-import core.sys.posix.dirent : DIR, closedir, dirent, opendir, readdir;
-import core.sys.posix.signal : SA_RESETHAND, SIGINT, SIGTERM, sigaction, sigaction_t, sigemptyset;
-import core.sys.posix.sys.stat : mkdir;
-import core.sys.posix.time : nanosleep, timespec;
 import base.array : Array;
-import base.clock : FrameClock, MILLISECONDS_PER_SECOND, NANOSECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
+import base.clock : FrameClock, MILLISECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
 import base.crash : reportCrashes, reportHangAfter;
 import base.flags : Bits, Readiness;
 import base.hashmap : HashMap, HashSlot;
@@ -35,6 +31,7 @@ import client.png : writePng;
 import client.sampler : Sampler;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureHost, StructureProblem, TileCounts, WorldStep, growthProblem, tileCounts;
+import client.system : handleStopSignals, makeDirectory, pauseFor, visitFiles;
 import client.tasks : TaskQueues;
 import client.tiles : PlanOutputs, TileHost, TilePainter, TileWork;
 import client.world : LocalWorld, NearbyStage, NearbyStats, RENDER_RADIUS, StepPhases, fogVisibility;
@@ -62,13 +59,15 @@ import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Action, Bindings, Bound, Rules, extraOf, isExtra;
 import plugins.game.config : ClientConfig, PitchAxis;
 import plugins.game.screens : settingOf, settingValueOf;
-import app.capture : Advance, CaptureHeader, CaptureWriter, HudClick, Pressed, Replay, captureHeaderOf, clickHud, headerProblem;
-import app.drive : DIRECTORY_MODE, DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
+import app.capture : Advance, CaptureHeader, CaptureWriter, Replay, captureHeaderOf, headerProblem;
+import plugins.game.clicks : HudClick, clickHud, hudClickOf;
+import plugins.game.restart : placeStructure;
+import app.drive : DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
 import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
-import plugins.game.restart : pickOf, pickWorldName, placeStructure, restartGame, stepped, worldIndexNamed, worldgenOf;
-import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, latestOf, readGame, sortByRecent, writeGame;
+import plugins.game.restart : pickOf, restartGame;
+import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import app.script : NamedScript, Script, ScriptRecorder, StepHook, named;
 import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
@@ -160,9 +159,42 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
 ];
 
 version (OSX) {
-    import client.cocoa : Button1, Button3, Button4, Button5, ButtonEvent, CGSize, CocoaWindow, KeyAction, KeyEvent, WindowEvents;
+    version = OwnWindow;
+} else version (Windows) {
+    version = OwnWindow;
+}
+
+version (OwnWindow) {
+    import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
     enum string WINDOW_REQUIREMENT = "cannot open a window";
+}
+
+version (Windows) {
+    import core.sys.windows.psapi : GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS;
+    import core.sys.windows.winbase : GetCurrentProcess;
+    import client.win32 : NativeWindow = Win32Window;
+
+    PROCESS_MEMORY_COUNTERS memoryCounters() {
+        PROCESS_MEMORY_COUNTERS counters;
+        GetProcessMemoryInfo(GetCurrentProcess(), &counters, PROCESS_MEMORY_COUNTERS.sizeof);
+        return counters;
+    }
+
+    size_t residentBytes() {
+        return memoryCounters().WorkingSetSize;
+    }
+
+    size_t peakResidentBytes() {
+        return memoryCounters().PeakWorkingSetSize;
+    }
+
+    HeapBytes heapBytes() {
+        return HeapBytes(memoryCounters().PagefileUsage, 0);
+    }
+} else version (OSX) {
+    import client.cocoa : NativeWindow = CocoaWindow;
+
     enum int MACH_TASK_BASIC_INFO = 20;
 
     struct MachTaskBasicInfo {
@@ -340,8 +372,6 @@ enum Interruption : ubyte {
     asked,
 }
 
-immutable int[2] STOP_SIGNALS = [SIGINT, SIGTERM];
-
 shared Interruption interruption;
 
 extern (C) void askToStop(int signal) nothrow @nogc {
@@ -349,17 +379,16 @@ extern (C) void askToStop(int signal) nothrow @nogc {
 }
 
 void stopOnSignals() {
-    foreach (signal; STOP_SIGNALS) {
-        sigaction_t action;
-        action.sa_handler = &askToStop;
-        sigemptyset(&action.sa_mask);
-        action.sa_flags = SA_RESETHAND;
-        sigaction(signal, &action, null);
-    }
+    handleStopSignals(&askToStop);
 }
 
 bool isInterrupted() {
     return atomicLoad(interruption) == Interruption.asked;
+}
+
+enum WorldChoice : ubyte {
+    picked,
+    given,
 }
 
 struct Arguments {
@@ -387,6 +416,11 @@ struct Arguments {
     Profiling profiling;
     Detail detail;
     Rules rules;
+    WorldChoice worldChoice;
+
+    bool isWorldGiven() const {
+        return worldChoice == WorldChoice.given || savePath !is null;
+    }
 
     static Arguments fromArgv(int argc, char** argv) {
         Arguments arguments = Arguments(StartupError.init, argv[0]);
@@ -484,6 +518,7 @@ struct Arguments {
         WorldgenArgument parsed = WorldgenArgument.from(cursor);
         worldgen = parsed.worldgen;
         error = parsed.error;
+        worldChoice = WorldChoice.given;
     }
 
     void parseDrive(const(char)* text) {
@@ -602,24 +637,101 @@ uint driveButton(uint button) {
     }
 }
 
-Pressed pressedOf(uint button) {
-    if (button == Button4) {
-        return Pressed.wheelBack;
-    } else if (button == Button5) {
-        return Pressed.wheelAhead;
+void savePathOf(SaveName name, ref char[PATH_CAPACITY] path) {
+    snprintf(path.ptr, path.length, "%s/%.*s%s", SAVE_DIRECTORY.ptr, cast(int) name.length, name.text.ptr, SAVE_SUFFIX.ptr);
+}
+
+void currentPathOf(ref const Session own, SaveName name, ref char[PATH_CAPACITY] path) {
+    if (own.chosenSave !is null) {
+        snprintf(path.ptr, path.length, "%s", own.chosenSave);
     } else {
-        return Pressed.button;
+        savePathOf(name, path);
     }
 }
 
-Click clickOf(uint button, ref const Controls controls) {
-    if (button == Button3) {
-        return Click.secondary;
-    } else if (controls.held.has(Key.down)) {
-        return Click.quick;
-    } else {
-        return Click.primary;
+void savedNames(void* host, ref Array!SaveName names) {
+    void add(const(char)[] file) {
+        if (file.length > SAVE_SUFFIX.length && file[$ - SAVE_SUFFIX.length .. $] == SAVE_SUFFIX) {
+            names.append(SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]));
+        }
     }
+    visitFiles(SAVE_DIRECTORY.ptr, &add);
+}
+
+size_t savedStart(void* host, SaveName name, ubyte[] into) {
+    char[PATH_CAPACITY] path = 0;
+    savePathOf(name, path);
+    return readStart(path.ptr, into);
+}
+
+Maybe!(Array!ubyte) savedGame(void* host, SaveName name) {
+    char[PATH_CAPACITY] path = 0;
+    currentPathOf(*cast(Session*) host, name, path);
+    return readFile(path.ptr);
+}
+
+void saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
+    Session* own = cast(Session*) host;
+    if (!own.isDriven) {
+        char[PATH_CAPACITY] path = 0;
+        currentPathOf(*own, name, path);
+        makeDirectory(SAVE_DIRECTORY.ptr);
+        if (!writeFile(path.ptr, bytes)) {
+            fprintf(stderr, "cannot write the save %s\n", path.ptr);
+        }
+    }
+}
+
+void removeSaved(void* host, SaveName name) {
+    char[PATH_CAPACITY] path = 0;
+    savePathOf(name, path);
+    remove(path.ptr);
+}
+
+void menuOpened(void* host, MenuStage stage) {
+    Session* own = cast(Session*) host;
+    if (own.isCapturing) {
+        own.capture.menu(stage);
+    }
+}
+
+void listed(void* host, ref const Game game) {
+    Session* own = cast(Session*) host;
+    if (own.isCapturing) {
+        own.capture.listed(game.worlds);
+    }
+}
+
+void failed(void* host, StructureProblem problem) {
+    Session* own = cast(Session*) host;
+    fprintf(stderr, "%s\n", problem.text.ptr);
+    own.chosenSave = null;
+    if (own.isCapturing) {
+        own.capture.failure(problem);
+    }
+}
+
+void noted(void* host, NoteKind note) {
+    Session* own = cast(Session*) host;
+    if (own.isCapturing) {
+        own.capture.note(note);
+    }
+}
+
+void entered(void* host, ref const Game game) {
+    Session* own = cast(Session*) host;
+    own.captureKeyframe();
+    own.marks.set(SessionMark.titleStale);
+}
+
+void stopped(void* host, StructureProblem problem) {
+    Session* own = cast(Session*) host;
+    fprintf(stderr, "%s\n", problem.text.ptr);
+    own.marks.set(SessionMark.stopped);
+}
+
+void refused(void* host, const(char)* problem) {
+    fprintf(stderr, "the save %s; playing without saving so it is kept\n", problem);
 }
 
 struct Session {
@@ -627,8 +739,8 @@ struct Session {
     Renderer renderer;
     Hud hud;
     ScriptRecorder recorder;
-    version (OSX) {
-        CocoaWindow window;
+    version (OwnWindow) {
+        NativeWindow window;
     } else {
         Display* display;
         Window window;
@@ -647,16 +759,10 @@ struct Session {
     FrameMeter meter;
     const(char)* configPath;
     const(char)* chosenSave;
-    char[PATH_CAPACITY] savePath = 0;
-    SaveName saveName;
-    WorldPick current;
-    WorldPick standing;
-    Rules standingRules;
+    WorldFlow flow;
     Flags!SessionMark marks;
     MouseCapture mouse;
     PointerGrab grab;
-    Rules rules;
-    Saving saving;
     CaptureWriter capture;
     FILE* captureFile;
 
@@ -678,6 +784,10 @@ struct Session {
 
     bool isRunning() const {
         return !marks.has(SessionMark.stopped);
+    }
+
+    bool isInWorld() const {
+        return flow.isInWorld();
     }
 
     ExitStatus run(Arguments arguments) {
@@ -806,179 +916,48 @@ struct Session {
         if (isDriven) {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
+        flow.store = SaveStore(&this, &savedNames, &savedStart, &savedGame, &saveGame, &removeSaved);
+        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused);
         game = Game.make(arguments.worldgen, config.reach);
         game.comfort = config.comfort;
-        game.rules = rules;
+        game.rules = flow.rules;
         game.world.graph.bindView();
-        current = pickOf(arguments.worldgen);
+        flow.current = pickOf(arguments.worldgen);
+        flow.standingRules = flow.rules;
         game.world.renderRadius = arguments.renderRadius;
         if (isCapturing) {
-            capture.start(captureHeaderOf(config.reach, config.comfort, arguments.renderRadius, renderer.swapchain.extent.width, renderer.swapchain.extent.height));
+            capture.start(captureHeaderOf(game, config.reach, renderer.swapchain.extent.width, renderer.swapchain.extent.height));
         }
-        listSaves();
-        chooseSave();
-        standingRules = rules;
-        SaveData saved;
-        Saved loaded = loadEdits(saved);
+        flow.listSaves(game);
         ExitStatus status = ExitStatus.ok;
-        StructureProblem problem = placeStructure(game);
-        if (!problem.isPresent) {
-            if (loaded == Saved.present) {
-                applyState(game, saved);
-            }
-            standing = current;
-            captureKeyframe();
-            listSaves();
-            if (!isDriven) {
-                openMenuScreen(MenuStage.opening);
-            }
-        } else if (!isDriven) {
-            retreat(problem);
+        if (!isDriven && !arguments.isWorldGiven()) {
+            flow.openMenu(game, MenuStage.opening);
         } else {
-            fprintf(stderr, "%s\n", problem.text.ptr);
-            status = ExitStatus.failed;
+            StructureProblem problem = flow.startIn(game);
+            if (problem.isPresent && !isDriven) {
+                flow.retreat(game, problem);
+            } else if (problem.isPresent) {
+                fprintf(stderr, "%s\n", problem.text.ptr);
+                status = ExitStatus.failed;
+            }
         }
         if (status == ExitStatus.ok) {
             runLoop();
             status = grownStatus(game, arguments);
             writeSave();
         }
-        saved.release();
         hud.release();
         game.release();
         return status;
     }
 
     void openMenu() {
-        writeSave();
-        listSaves();
-        openMenuScreen(MenuStage.playing);
-    }
-
-    void openMenuScreen(MenuStage stage) {
-        if (isCapturing) {
-            capture.menu(stage);
-        }
-        game.openScreen(Screen.menu);
-        game.worlds.stage = stage;
-    }
-
-    void setFailure(StructureProblem failure) {
-        if (isCapturing) {
-            capture.failure(failure);
-        }
-        game.worlds.failure = failure;
-    }
-
-    void pathFor(SaveName name, ref char[PATH_CAPACITY] path) const {
-        snprintf(path.ptr, path.length, "%s/%.*s%s", SAVE_DIRECTORY.ptr, cast(int) name.length, name.text.ptr, SAVE_SUFFIX.ptr);
-    }
-
-    void listSaves() {
-        game.worlds.saves.clear();
-        DIR* directory = opendir(SAVE_DIRECTORY.ptr);
-        if (directory !is null) {
-            dirent* found = readdir(directory);
-            while (found !is null) {
-                listSave(sliceOf(found.d_name.ptr));
-                found = readdir(directory);
-            }
-            closedir(directory);
-        }
-        sortByRecent(game.worlds.saves.slice());
-        game.worlds.current = MaybeIndex!uint.init;
-        if (chosenSave is null && saving != Saving.scene) {
-            game.worlds.current = indexNamed(game.worlds.saves.slice(), saveName.slice());
-        }
-        game.worlds.saving = saving;
-        if (isCapturing) {
-            capture.listed(game.worlds);
-        }
-    }
-
-    void listSave(const(char)[] file) {
-        if (file.length > SAVE_SUFFIX.length && file[$ - SAVE_SUFFIX.length .. $] == SAVE_SUFFIX) {
-            SaveName name = SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]);
-            char[PATH_CAPACITY] path = 0;
-            pathFor(name, path);
-            ubyte[SaveHeader.sizeof] start;
-            size_t length = readStart(path.ptr, start[]);
-            Maybe!SaveEntry entry = entryOf(name.slice(), start[0 .. length]);
-            if (entry.exists) {
-                game.worlds.saves.append(entry.value);
-            }
-        }
-    }
-
-    void useName(SaveName name) {
-        saveName = name;
-        mkdir(SAVE_DIRECTORY.ptr, DIRECTORY_MODE);
-        pathFor(name, savePath);
-        saving = Saving.enabled;
-    }
-
-    void chooseSave() {
-        const(char)[] world = pickWorldName(current);
-        MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
-        if (current.kind == PickKind.scene) {
-            saving = Saving.scene;
-        } else if (chosenSave !is null) {
-            snprintf(savePath.ptr, savePath.length, "%s", chosenSave);
-            saving = Saving.enabled;
-        } else if (latest.exists) {
-            useName(game.worlds.saves.ptr[latest.value].name);
-        } else {
-            useName(freshName(game.worlds.saves.slice(), world));
-        }
-    }
-
-    void deleteSave(uint index) {
-        char[PATH_CAPACITY] path = 0;
-        pathFor(game.worlds.saves.ptr[index].name, path);
-        remove(path.ptr);
-        if (game.worlds.current == MaybeIndex!uint.of(index)) {
-            saving = Saving.enabled;
-            begin();
-        }
-        game.worlds.pickedSave = MaybeIndex!uint.init;
-        listSaves();
-    }
-
-    Saved loadEdits(ref SaveData saved) {
-        if (saving != Saving.enabled) {
-            return Saved.absent;
-        } else {
-            return loadWorldEdits(saved);
-        }
-    }
-
-    Saved loadWorldEdits(ref SaveData saved) {
-        Maybe!(Array!ubyte) bytes = readFile(savePath.ptr);
-        if (!bytes.exists) {
-            return Saved.absent;
-        } else {
-            const(char)* problem = readGame(bytes.value.slice(), game, saved);
-            bytes.value.release();
-            if (problem !is null) {
-                fprintf(stderr, "the save %s %s; playing without saving so it is kept\n", savePath.ptr, problem);
-                saving = Saving.refused;
-                return Saved.absent;
-            } else {
-                applyEdits(game, saved);
-                return Saved.present;
-            }
-        }
+        flow.pause(game);
+        lastSave = nowSeconds();
     }
 
     void writeSave() {
-        if (saving == Saving.enabled && !isDriven) {
-            Writer writer;
-            writeGame(game, writer);
-            if (!writeFile(savePath.ptr, writer.bytes.slice())) {
-                fprintf(stderr, "cannot write the save %s\n", savePath.ptr);
-            }
-            writer.bytes.release();
-        }
+        flow.writeSave(game);
         lastSave = nowSeconds();
     }
 
@@ -992,13 +971,19 @@ struct Session {
         text.release();
     }
 
-    version (OSX) {
+    version (OwnWindow) {
         ExitStatus openWindow() {
             return exitStatus(window.open(WINDOW_WIDTH, WINDOW_HEIGHT));
         }
 
-        SurfaceSource surfaceSource() const {
-            return SurfaceSource(window.metalLayer());
+        version (OSX) {
+            SurfaceSource surfaceSource() const {
+                return SurfaceSource(window.metalLayer());
+            }
+        } else {
+            SurfaceSource surfaceSource() {
+                return SurfaceSource(window.instance, window.handle);
+            }
         }
 
         void closeWindow() {
@@ -1009,7 +994,7 @@ struct Session {
         }
 
         void pointAtWindow(double x, double y) {
-            CGSize size = window.contentSize();
+            WindowSize size = window.contentSize();
             pointHudAt(cast(float)(x * renderer.swapchain.extent.width / size.width), cast(float)(y * renderer.swapchain.extent.height / size.height));
         }
 
@@ -1360,7 +1345,7 @@ struct Session {
     }
 
     void clickScreen(uint button) {
-        HudClick clicked = HudClick(pressedOf(button), clickOf(button, controls));
+        HudClick clicked = hudClickOf(button, controls);
         if (isCapturing) {
             capture.click(clicked);
         }
@@ -1372,14 +1357,10 @@ struct Session {
         } else if (action.value.kind == UiKind.setting) {
             config.set(settingOf(action.value.index), settingValueOf(action.value.index));
             saveConfig();
-        } else if (action.value.kind == UiKind.continueSave) {
-            writeSave();
-            enterSave(action.value.index);
-        } else if (action.value.kind == UiKind.startWorld) {
-            writeSave();
-            enterFresh(game.worlds.picked.value, game.worlds.newRules);
         } else {
-            deleteSave(action.value.index);
+            chosenSave = null;
+            flow.takeAction(game, action.value);
+            lastSave = nowSeconds();
         }
     }
 
@@ -1403,12 +1384,12 @@ struct Session {
                 break;
             case Request.previousWorld:
                 if (!isRecording) {
-                    switchWorld(WorldStep.previous);
+                    flow.switchWorld(game, WorldStep.previous);
                 }
                 break;
             case Request.nextWorld:
                 if (!isRecording) {
-                    switchWorld(WorldStep.next);
+                    flow.switchWorld(game, WorldStep.next);
                 }
                 break;
             case Request.menu:
@@ -1452,101 +1433,6 @@ struct Session {
         marks.clear(SessionMark.titleStale);
     }
 
-    void switchWorld(WorldStep direction) {
-        writeSave();
-        current = stepped(current, direction);
-        chooseSave();
-        begin();
-    }
-
-    void enterSave(uint index) {
-        SaveEntry entry = game.worlds.saves.ptr[index];
-        MaybeIndex!uint world = worldIndexNamed(entry.worldName());
-        if (!world.exists) {
-            if (isCapturing) {
-                capture.note(NoteKind.worldMissing);
-            }
-            game.post(NoteKind.worldMissing);
-        } else {
-            current = WorldPick(world.value, PickKind.world);
-            rules = entry.rules;
-            chosenSave = null;
-            useName(entry.name);
-            begin();
-        }
-    }
-
-    void enterFresh(WorldPick pick, Rules chosen) {
-        current = pick;
-        rules = chosen;
-        chosenSave = null;
-        if (pick.kind == PickKind.scene) {
-            saving = Saving.scene;
-        } else {
-            useName(freshName(game.worlds.saves.slice(), pickWorldName(pick)));
-        }
-        begin();
-    }
-
-    void begin() {
-        StructureProblem problem = enter();
-        if (problem.isPresent) {
-            retreat(problem);
-        }
-    }
-
-    StructureProblem enter() {
-        game.rules = rules;
-        game.rebuildWorld(worldgenOf(current));
-        game.startOver();
-        game.worlds.failure = StructureProblem.init;
-        SaveData saved;
-        Saved loaded = loadEdits(saved);
-        StructureProblem problem = placeStructure(game);
-        if (!problem.isPresent) {
-            if (loaded == Saved.present) {
-                applyState(game, saved);
-            }
-            standing = current;
-            standingRules = rules;
-            captureKeyframe();
-            writeSave();
-        }
-        saved.release();
-        listSaves();
-        marks.set(SessionMark.titleStale);
-        return problem;
-    }
-
-    void retreat(StructureProblem failure) {
-        fprintf(stderr, "%s\n", failure.text.ptr);
-        current = standing;
-        rules = standingRules;
-        chosenSave = null;
-        chooseSave();
-        StructureProblem problem = enter();
-        if (problem.isPresent) {
-            fprintf(stderr, "%s\n", problem.text.ptr);
-            marks.set(SessionMark.stopped);
-        } else {
-            openMenuScreen(MenuStage.playing);
-            setFailure(failure);
-        }
-    }
-
-    void watchGrowth() {
-        StructureProblem grown = growthProblem(game.world.graph);
-        if (grown.isPresent && !game.worlds.failure.isPresent) {
-            if (current.isSameEntry(WorldPick.init)) {
-                openMenu();
-                setFailure(grown);
-            } else {
-                standing = WorldPick.init;
-                retreat(grown);
-            }
-        }
-    }
-
     void runLoop() {
         marks.set(SessionMark.titleStale);
         double started = nowSeconds();
@@ -1583,13 +1469,17 @@ struct Session {
                     recorder.recordFrame(frame, dt);
                 }
                 double stepStart = nowSeconds();
-                game.step(frame, dt);
-                if (isCapturing) {
-                    capture.frame(game, frame, dt, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
-                    flushCapture();
-                }
-                if (!isDriven) {
-                    watchGrowth();
+                if (isInWorld()) {
+                    game.step(frame, dt);
+                    if (isCapturing) {
+                        capture.frame(game, frame, dt, renderer.swapchain.extent.width, renderer.swapchain.extent.height);
+                        flushCapture();
+                    }
+                    if (!isDriven) {
+                        flow.watchGrowth(game);
+                    }
+                } else if (game.screen == Screen.none) {
+                    flow.openMenu(game, MenuStage.opening);
                 }
                 double renderStart = nowSeconds();
                 if (isDriven) {
@@ -1602,7 +1492,11 @@ struct Session {
                 renderer.hudVertices = hud.vertices.slice();
                 renderer.markers = hud.markers.slice();
                 renderer.atlas = &hud.atlas;
-                renderer.render(game.world);
+                if (isInWorld()) {
+                    renderer.render(game.world);
+                } else {
+                    renderer.renderHudOnly();
+                }
                 if (isDriven) {
                     FrameTimes times = renderer.frameTimes;
                     RenderTimes rendered = RenderTimes((nowSeconds() - renderStart) * MILLISECONDS_PER_SECOND, times.fenceWaitMs, times.chunkUpdateMs, times.acquireMs, times.presentMs, times.gpu.frameMs);
@@ -1683,8 +1577,7 @@ void paceFrame(ref LocalWorld world, double frameStart) {
 void sleepUntilFrameEnd(double frameStart) {
     double remaining = BENCH_FRAME_SECONDS - (nowSeconds() - frameStart);
     if (remaining > 0) {
-        timespec pause = timespec(0, cast(long)(remaining * NANOSECONDS_PER_SECOND));
-        nanosleep(&pause, null);
+        pauseFor(remaining);
     }
 }
 
@@ -1754,7 +1647,7 @@ void makeParentDirectories(const(char)* path) {
     size_t index = 0;
     while (path[index] != '\0' && index + 1 < prefix.length) {
         if (path[index] == '/' && index > 0) {
-            mkdir(prefix.ptr, DIRECTORY_MODE);
+            makeDirectory(prefix.ptr);
         }
         prefix[index] = path[index];
         index += 1;
@@ -1860,7 +1753,7 @@ ExitStatus renderReplay(Arguments arguments) {
         fprintf(stderr, "%s: the capture %s %s\n", arguments.program, arguments.replayPath, problem);
     } else {
         makeParentDirectories(arguments.filmPath);
-        mkdir(arguments.filmPath, DIRECTORY_MODE);
+        makeDirectory(arguments.filmPath);
         ExitStatus work(FILE* report, ref Renderer renderer) {
             return replayFrames(arguments, report, renderer, header, bytes.value.slice());
         }
@@ -1938,7 +1831,7 @@ void filmFrame(ref Script script, void* context) {
 
 ExitStatus renderFilm(Arguments arguments) {
     makeParentDirectories(arguments.filmPath);
-    mkdir(arguments.filmPath, DIRECTORY_MODE);
+    makeDirectory(arguments.filmPath);
     ExitStatus work(FILE* report, ref Renderer renderer, ref Game game) {
         return filmShots(arguments, report, renderer, game);
     }
@@ -2502,9 +2395,9 @@ void printMemory(FILE* report, ref const LocalWorld world) {
     HeapBytes heap = heapBytes();
     fprintf(report, "memory: rss now=%zuMB peak=%zuMB, malloc in use %zuMB and free but held %zuMB, nodes=%u of %u slots (%zuMB), %u chunk blocks (%zuMB) buildings=%zu (%zuMB) dense voxels %zuMB\n", residentBytes() / BYTES_PER_MEGABYTE, peakResidentBytes() / BYTES_PER_MEGABYTE, heap.used / BYTES_PER_MEGABYTE, heap.held / BYTES_PER_MEGABYTE, graph.liveCount, graph.slotCount, nodeBytes / BYTES_PER_MEGABYTE, graph.chunks.blockCount, chunkBytes / BYTES_PER_MEGABYTE, buildings, buildingBytes / BYTES_PER_MEGABYTE, denseBytes / BYTES_PER_MEGABYTE);
     const(Blueprint)* blueprint = &graph.structures.blueprint;
-    size_t brushBytes = blueprint.placed.brushes.capacity * Brush.sizeof + blueprint.placed.runs.capacity * LineRun.sizeof;
+    size_t brushBytes = bytesIn(blueprint.placed.brushes) + bytesIn(blueprint.placed.rhythms) + bytesIn(blueprint.placed.runs);
     foreach (ref tile; blueprint.tiles.slice()) {
-        brushBytes += tile.painted.brushes.capacity * Brush.sizeof + tile.painted.runs.capacity * LineRun.sizeof;
+        brushBytes += bytesIn(tile.painted.brushes) + bytesIn(tile.painted.rhythms) + bytesIn(tile.painted.runs);
     }
     size_t runBytes = 0;
     foreach (ref listed; blueprint.runsOn.slice()) {
@@ -2833,9 +2726,9 @@ ExitStatus runWindowed(Arguments arguments) {
     session.configPath = arguments.configPath;
     session.controls.bindings = session.config.bindings;
     session.chosenSave = arguments.savePath;
-    session.rules = arguments.rules;
+    session.flow.rules = arguments.rules;
     if (arguments.drive !is null) {
-        session.rules = Rules.creative;
+        session.flow.rules = Rules.creative;
     }
     if (arguments.sensitivity.exists) {
         session.config.mouseTurnPerCount = Angle(arguments.sensitivity.value);

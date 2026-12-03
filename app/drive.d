@@ -1,7 +1,6 @@
 module app.drive;
 
 import core.stdc.stdio : FILE, fflush, fprintf;
-import core.sys.posix.sys.stat : mkdir;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
 import base.flags : Readiness;
@@ -10,13 +9,13 @@ import base.names : textFor;
 import client.frames : FrameRecord, FrameSummary, MouseCounts, MouseMotion, RenderTimes, cameraStep;
 import client.images : ImageDifference, PixelOrder, RGBA_BYTES, copyAsRgba, differenceOf;
 import client.png : writePng;
+import client.system : makeDirectory;
 import common.graph : Graph;
 import common.position : Position;
 import plugins.api.flags : Flags;
 
 enum uint LEFT_BUTTON = 1;
 enum uint RIGHT_BUTTON = 3;
-enum uint DIRECTORY_MODE = 0x1ED;
 enum string CAPTURE_DIRECTORY = "screenshots";
 
 enum DriveKey : ubyte {
@@ -198,7 +197,7 @@ struct DriveHost {
         report = output;
         fprintf(report, "drive: %s, the mouse turns %g radians per count\n", name, cast(double) sensitivity);
         actions = chosen;
-        mkdir(CAPTURE_DIRECTORY.ptr, DIRECTORY_MODE);
+        makeDirectory(CAPTURE_DIRECTORY.ptr);
     }
 
     void fail(const(char)* message) {

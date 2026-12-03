@@ -2,7 +2,7 @@ module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
 import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
-import plugins.api.binding : List, Named, bound, settingsOf;
+import plugins.api.binding : List, Named, bound, onEdge, settingsOf;
 import plugins.api.content : Content;
 import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
 import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, lowerOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
@@ -99,11 +99,7 @@ struct Rules {
     Material beam;
     Formations formations;
     double dome = 0;
-}
-
-struct Layer {
-    double from = 0;
-    Rules theme;
+    @onEdge double from = 0;
 }
 
 enum Over : ubyte {
@@ -114,7 +110,7 @@ enum Over : ubyte {
 struct Stack {
     Named ground;
     Over over;
-    List!(Layer, MOST_LAYERS) layers;
+    List!(Rules, MOST_LAYERS) layers;
 
     bool isUnder(KindTag tag, Rising rising) const {
         return KindTag.of(ground.tag) == tag && (over == Over.anywhere || rising == Rising.risen);
@@ -159,7 +155,7 @@ const(Rules)* themeIn(ref const Stack stack, double depth) {
     while (index + 1 < stack.layers.count && depth >= stack.layers.items[index + 1].from) {
         index += 1;
     }
-    return &stack.layers.items[index].theme;
+    return &stack.layers.items[index];
 }
 
 Well wellUnder(KindTag ground) {
@@ -518,6 +514,8 @@ struct Parent {
 struct Tube {
     Vec axis;
     Vec upFar;
+    Vec liftNear;
+    Vec liftFar;
     Vec start;
     Vec turn;
     Vec side;
@@ -1217,6 +1215,8 @@ Tube tubeTo(ref const Vertex at, ref const Vertex to, Way way, Joint joint, ref 
     Tube tube;
     tube.axis = axisOf(way);
     tube.upFar = to.up;
+    tube.liftNear = at.up.rejected(tube.axis);
+    tube.liftFar = to.up.rejected(tube.axis);
     final switch (joint) {
         case Joint.level:
             shapePassage(tube, at, to, way);
@@ -1554,7 +1554,7 @@ void addFormations(ref Scene scene) {
 }
 
 Vec liftedAt(ref const Tube tube, Vec up, double share) {
-    return mixed(up, tube.upFar, share).normalized.rejected(tube.axis).normalized;
+    return mixed(tube.liftNear, tube.liftFar, share).normalized;
 }
 
 double floorHeight(ref const Tube tube, Vec point, Vec up, double edge) {
@@ -1601,12 +1601,12 @@ Space passageSpace(ref const Tube tube, Vec point, Vec up, double edge) {
     if (!(point.squared - along * along < tube.reach * tube.reach)) {
         return Space.rock;
     }
-    Vec straight = straightened(tube, point, up, edge);
+    Vec straight = point.minus(strayAt(tube, up, along, edge));
     along = straight.dot(tube.axis);
     Vec across = straight.minus(tube.axis.scaled(along));
     double height = -1;
     if (across.squared < tube.reach * tube.reach) {
-        height = floorHeight(tube, straight, up, edge);
+        height = across.dot(liftedAt(tube, up, along / edge));
     }
     if (height < 0) {
         return Space.rock;

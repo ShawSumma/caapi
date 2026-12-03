@@ -1,16 +1,21 @@
 module app.check;
 
 import base.flags : Bits;
+import base.numbers : higherOf;
 import base.stdio : FILE, fprintf;
 import common.material : MaterialSet, has, including, materialCount;
 import common.perception : Sense, isLens;
 import common.worldgen.palette : palette;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : HAND, IdSet, Product, Station, Trigger, insights, recipes, stations;
+import plugins.crafting.inventory : Wears, wearsOf;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareCount, wareItem;
-import plugins.game.mining : miningTiers, toolTiers, unbreakable;
+import plugins.game.game : tierOf;
+import plugins.game.mining : miningTiers, unbreakable;
+import plugins.game.pipes : Conveys, conveysOf;
 import plugins.game.records : gaugeSenseInsight, isGauge, isLogbook, partsInsight;
-import plugins.game.roles : beaconBlock, chiselItem, motionStripItem, spoolEditorBlock;
+import plugins.game.roles : beaconBlock, chiselItem, gliderItem, motionStripItem, spoolEditorBlock;
+import plugins.game.signals : isSignalBlock, restingForm;
 import plugins.game.storage : isContainer;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
@@ -134,10 +139,9 @@ struct Reach {
                 recipes.set(index);
                 worked.set(recipe.station.id);
                 opened += 1;
-                if (recipe.product == Product.item) {
-                    items.set(recipe.made.id);
-                } else if (toolTiers.ptr[recipe.upgrade.id] > tier) {
-                    tier = toolTiers.ptr[recipe.upgrade.id];
+                if (recipe.made.product == Product.item) {
+                    items.set(recipe.made.item.id);
+                    tier = higherOf(tier, tierOf(recipe.made.item));
                 }
             }
         }
@@ -204,6 +208,14 @@ bool isMachine(Item item) {
     return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
 }
 
+bool isWorkingBlock(Item item) {
+    return item.kind == ItemKind.block && (isSignalBlock(item.block) || conveysOf.ptr[item.block.id] != Conveys.none);
+}
+
+bool isPassing(Item item) {
+    return item.kind == ItemKind.block && restingForm(item.block) != item.block;
+}
+
 bool isUnbreakable(Item item) {
     return item.kind == ItemKind.block && unbreakable.has(item.block);
 }
@@ -214,6 +226,10 @@ bool isDevice(Item item) {
         index += 1;
     }
     return index < doseRoutes().length;
+}
+
+bool isHeldTool(Item item) {
+    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || tierOf(item) > 0;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {
@@ -241,7 +257,7 @@ uint checkReach(ref Reach reach, FILE* report) {
         }
     }
     foreach (id; 1 .. itemCount()) {
-        if (!reach.items.has(id) && !isUnbreakable(Item(cast(ushort) id))) {
+        if (!reach.items.has(id) && !isPassing(Item(cast(ushort) id)) && !isUnbreakable(Item(cast(ushort) id))) {
             reportName(report, "%.*s is never in hand\n", contentNameOf(Item(cast(ushort) id)));
             problems += 1;
         }
@@ -253,14 +269,14 @@ uint checkUses(FILE* report) {
     uint problems = 0;
     foreach (id; 1 .. materialCount()) {
         Item item = itemOf(Material(cast(ubyte) id));
-        if (!isMachine(item) && !isUnbreakable(item) && usesOf(item) < LEAST_BLOCK_USES) {
+        if (!isMachine(item) && !isWorkingBlock(item) && !isUnbreakable(item) && usesOf(item) < LEAST_BLOCK_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }
     }
     foreach (ware; 0 .. wareCount()) {
         Item item = wareItem(ware);
-        if (!isDevice(item) && item != motionStripItem && item != chiselItem && usesOf(item) < LEAST_WARE_USES) {
+        if (!isDevice(item) && !isHeldTool(item) && usesOf(item) < LEAST_WARE_USES) {
             fprintf(report, "%.*s has %u uses\n", cast(int) contentNameOf(item).length, contentNameOf(item).ptr, usesOf(item));
             problems += 1;
         }

@@ -34,6 +34,28 @@ version (OSX) {
         expectSuccess(vkCreateMetalSurfaceEXT(instance, &info, null, &surface));
         return surface;
     }
+} else version (Windows) {
+    import bindings.platform : VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR, VkWin32SurfaceCreateInfoKHR, vkCreateWin32SurfaceKHR;
+
+    struct SurfaceSource {
+        void* instance;
+        void* window;
+    }
+
+    immutable string[0] INSTANCE_EXTENSIONS = [];
+    immutable string[2] SURFACE_EXTENSIONS = ["VK_KHR_surface", "VK_KHR_win32_surface"];
+    immutable string[0] DEVICE_EXTENSIONS = [];
+    enum VkInstanceCreateFlags INSTANCE_FLAGS = 0;
+
+    VkSurfaceKHR createSurface(VkInstance instance, SurfaceSource source) {
+        VkWin32SurfaceCreateInfoKHR info;
+        info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+        info.hinstance = source.instance;
+        info.hwnd = source.window;
+        VkSurfaceKHR surface;
+        expectSuccess(vkCreateWin32SurfaceKHR(instance, &info, null, &surface));
+        return surface;
+    }
 } else {
     import bindings.platform : Display, VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR, VkXlibSurfaceCreateInfoKHR, Window, vkCreateXlibSurfaceKHR;
 

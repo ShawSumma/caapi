@@ -51,6 +51,9 @@ enum Action : ubyte {
     cheats,
     clones,
     turnBundle,
+    drop,
+    guide,
+    pick,
 }
 
 enum uint ACTION_COUNT = Action.max + 1;
@@ -110,6 +113,9 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.cheats: ActionInfo("cheats", "c", Rules.creative),
     Action.clones: ActionInfo("your clones", "k", Rules.survival),
     Action.turnBundle: ActionInfo("turn the bundle you hold; the wheel turns one under the cursor", "b", Rules.survival),
+    Action.drop: ActionInfo("drop one of what you hold; crouch drops the stack", "q", Rules.survival),
+    Action.guide: ActionInfo("guide", "h", Rules.survival),
+    Action.pick: ActionInfo("pick the block you look at", "button2", Rules.creative),
 ];
 
 struct Extra {

@@ -5,8 +5,8 @@ import common.character.controller : Footing, MovementMode;
 import common.worldgen.horospheres : Hold, ROOT, ensureHorospheresAt;
 import geometry.lorentz : Point;
 import plugins.api.api : KindTag;
-import plugins.crafting.crafting : Insight, Trigger, Upgrade, insights, upgrades;
-import plugins.game.game : Game, Note, NoteKind, extensions;
+import plugins.crafting.crafting : Insight, Reward, Trigger, insights;
+import plugins.game.game : Game;
 
 KindTag nearestGroundTag(ref Game game) {
     uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
@@ -51,10 +51,10 @@ struct Earning {
     uint needed;
 }
 
-Earning earningOf(ref const Game game, Upgrade upgrade) {
+Earning earningOf(ref const Game game, Reward reward) {
     Earning earning;
     foreach (index, ref rule; insights()) {
-        if (rule.earns.exists && rule.earns.value == upgrade) {
+        if (rule.earns.exists && rule.earns.value == reward) {
             earning.needed += 1;
             if (game.noticed.has(cast(uint) index)) {
                 earning.done += 1;
@@ -64,14 +64,18 @@ Earning earningOf(ref const Game game, Upgrade upgrade) {
     return earning;
 }
 
-void grantEarned(ref Game game, Upgrade upgrade) {
-    Earning earning = earningOf(game, upgrade);
-    if (earning.needed > 0 && earning.done == earning.needed && !game.owned.has(upgrade.id)) {
-        game.owned.set(upgrade.id);
-        foreach (ref extension; extensions.slice()) {
-            extension.upgraded(game);
-        }
-        Note made = {kind: NoteKind.upgraded, label: upgrades()[upgrade.id].title};
-        game.post(made);
+bool isFirstEarning(uint insight) {
+    Reward reward = insights()[insight].earns.value;
+    uint index = 0;
+    while (index < insight && !(insights()[index].earns.exists && insights()[index].earns.value == reward)) {
+        index += 1;
+    }
+    return index == insight;
+}
+
+void grantEarned(ref Game game, Reward reward) {
+    Earning earning = earningOf(game, reward);
+    if (earning.needed > 0 && earning.done == earning.needed) {
+        game.grant(reward, 1);
     }
 }

@@ -18,12 +18,12 @@ import plugins.game.around : BlockSearch, BlockSpot, searchAround;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game, Label, NameOwner, UiAction, UiKind;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, RED, WHITE;
+import plugins.game.roles : LOGBOOK_ROLE, blocksFilling, pencilItem;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.screens : actOn, buttonRow, isNaming, titled, typedName;
 
 enum string INSTRUMENT_KIND = "instrument";
 enum string PARTS_INSIGHT = "game:the-parts";
-enum string PENCIL_UPGRADE = "game:pencil";
 enum string GAUGE_SENSE_UPGRADE = "game:gauge-sense";
 enum string GAUGE_SENSE_INSIGHT = "game:caught-lies";
 enum uint LIES_FOR_SENSE = 3;
@@ -129,7 +129,6 @@ __gshared Array!(MaybeIndex!uint) referencedByMaterial;
 __gshared MaterialSet logbooks;
 __gshared Insight partsInsight;
 __gshared Insight gaugeSenseInsight;
-__gshared Upgrade pencilUpgrade;
 __gshared Upgrade gaugeSenseUpgrade;
 __gshared Material failingPart;
 __gshared uint gaugeScreen;
@@ -180,14 +179,11 @@ void buildRecords(ref ContentGraph graph) {
             } else {
                 referencedByMaterial.append(MaybeIndex!uint.init);
             }
-            if (graph.number(ContentRef(node, Holder.node), "logbook") != 0) {
-                logbooks = logbooks.including(graph.materialOfNode(node));
-            }
         }
     }
+    logbooks = blocksFilling(graph, LOGBOOK_ROLE);
     partsInsight = Insight(cast(ubyte) graph.ordinalOf(graph.nodeNamed(PARTS_INSIGHT).value));
     gaugeSenseInsight = Insight(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GAUGE_SENSE_INSIGHT).value));
-    pencilUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(PENCIL_UPGRADE).value));
     gaugeSenseUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GAUGE_SENSE_UPGRADE).value));
     failingPart = graph.materialOfNode(graph.nodeNamed(FAILING_PART).value);
 }
@@ -400,7 +396,7 @@ Maybe!BlockSpot gaugeBeside(ref const Game game, BlockSpot book) {
 }
 
 bool canWriteDown(ref const Game game) {
-    return game.rules == Rules.creative || game.owned.has(pencilUpgrade.id);
+    return game.rules == Rules.creative || game.inventory.isWearing(pencilItem);
 }
 
 bool isOfBook(ref const LogRow row, ChunkId chunk, uint cell) {

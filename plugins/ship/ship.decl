@@ -1,3 +1,5 @@
+names ground [ship:ochre ship:monu ship:toxic]
+
 kind ship-materials {
     breaker-closed: one -> material
     breaker-open: one -> material
@@ -23,9 +25,7 @@ kind ship-materials {
     lock-scale: one -> material
     stack-console: one -> material
     digits: some -> material
-    ground-bands: some -> material
-    ochre-bands: some -> material
-    monu-bands: some -> material
+    weight-band: one -> material
     hull: one -> material
     deck: one -> material
     rail: one -> material

@@ -16,7 +16,7 @@ const float SNORM_NARROW_MOST = 127.0;
 
     uint detail_word(uint index) {
         uint texel = index / WORDS_PER_TEXEL;
-        return texelFetch(detail_texture, ivec2(texel & DETAIL_COLUMN_MASK, texel >> DETAIL_ROW_SHIFT), 0)[index % WORDS_PER_TEXEL];
+        return word_of(texelFetch(detail_texture, ivec2(texel & DETAIL_COLUMN_MASK, texel >> DETAIL_ROW_SHIFT), 0), index % WORDS_PER_TEXEL);
     }
 #else
     BOUND(1, 3) readonly restrict buffer Details {

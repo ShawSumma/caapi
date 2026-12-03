@@ -1,23 +1,28 @@
 extend material {
     break-seconds: number 0.. = 1.5
     mining-tier: integer 0.. = 0
-    unbreakable: integer 0..1 = 0
-    turns: optional -> material
-    turns-together: integer 0..1 = 0
-    springs: optional -> material
+    unbreakable: flag "survival cannot break it"
+    turns: optional -> material "what it becomes when used"
+    turns-together: flag "the blocks touching it turn with it"
+    springs: optional -> material "what it falls back to when let go"
     instrument: optional -> instrument
-    logbook: integer 0..1 = 0
     card: optional -> switching-card
     reference-for: optional -> instrument
-    conditions: number 1.. = 1
-    plaque: text = ""
-    burns: integer 0..1 = 0
-    air-board: integer 0..1 = 0
-    catch-scale: integer 0..1 = 0
-    stack-console: integer 0..1 = 0
-    container: integer 0..1 = 0
-    chips: integer 0..1 = 0
+    conditions: number 1.. = 1 "how much faster a body gets used to weight on it"
+    plaque: text = "" "the law it states"
+    burns: flag "it works only in air that burns"
+    container: flag "it holds an inventory's worth of stacks"
+    chips: flag "a chisel takes pieces off it"
+    weighs: flag "it reads the weight where it stands"
+    signal: "none" | "conductor" | "intake" | "outlet" | "logic" | "lever" | "tally" | "reactor" | "conveyor" | "display" | "spool" | "container" | "pipe" = "none" "its part in signals"
+    carry-seconds: number 0.. = 0.2 "how long an item takes through it, if it is a pipe"
+    shows: integer -1..10 = -1 "the digit a display shows as this block, 10 for a minus sign"
+    conveys: "none" | "pipe" | "inlet" | "outlet" = "none" "its part in moving items"
+    signaled: optional -> material "what it becomes while its condition holds"
+    unsignaled: optional -> material "what it goes back to"
 }
+
+extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:glider-role game:logbook-role game:air-board-role game:catch-scale-role game:stack-console-role game:pencil-role game:tag-reader-role game:air-cell-role]
 
 kind air-layer {
     from: number?
@@ -62,6 +67,37 @@ kind instrument {
     fault-share: number 0..1
 }
 
-extend upgrade {
+extend ware {
     mining-tier: integer 0.. = 0
+    about: text?
+    equips: "none" | "tool" | "frame" { kicks: flag glides: flag } | "instrument" = "none" "the equipment slot it goes in"
+}
+
+extend material {
+    equips: "none" | "frame" { kicks: flag glides: flag } = "none"
+}
+
+extend material {
+    title: text?
+    about: text?
+    icon: "none" | "made" | "station" | "storage" | "electrical" | "stone" | "plant" | "liquid" | "instrument" = "none" "the mark over it in a slot, worked out from what it is if none is given"
+}
+
+extend ware {
+    icon: "none" | "part" | "tool" | "frame" | "instrument" | "vial" = "none" "the mark over it in a slot, worked out from what it is if none is given"
+}
+
+kind guide-page {
+    title: text
+    text: text
+    topic: text?
+}
+
+kind goal {
+    title: text
+    text: text
+    made: optional -> item
+    broke: optional -> item | group
+    placed: optional -> material
+    opened: text?
 }

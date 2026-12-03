@@ -5,6 +5,8 @@ const CAPTURE_CAPTURED = 1;
 const WHEEL_BACK = 4;
 const WHEEL_AHEAD = 5;
 const LOCK_REFUSED = "the browser refused to capture the mouse; click the game again";
+const CLICK_TO_PLAY = "click the game to play";
+const ESCAPE_NAME = "Escape";
 
 const play = async () => {
     const canvas = document.getElementById("game");
@@ -18,6 +20,7 @@ const play = async () => {
     if (game !== null) {
         const module = await WebAssembly.compile(wasmFromBase64(CAAPI_WASM));
         game.attach(await WebAssembly.instantiate(module, game.imports));
+        resizeCanvas(canvas);
         game.exports.web_start(canvas.width, canvas.height, renderRadiusFromAddress(), creativeFromAddress());
         status.hidden = true;
         const isCaptured = () => document.pointerLockElement === canvas;
@@ -86,7 +89,12 @@ const play = async () => {
             if (name !== undefined && !shortcut && game.exports.web_takes_keys(isCaptured() ? 1 : 0) !== 0) {
                 event.preventDefault();
                 game.exports.web_key_down(game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
-                lockIfWanted();
+                if (name !== ESCAPE_NAME) {
+                    lockIfWanted();
+                } else if (!isCaptured() && game.exports.web_wants_lock() !== 0) {
+                    status.textContent = CLICK_TO_PLAY;
+                    status.hidden = false;
+                }
             }
         });
         document.addEventListener("keyup", (event) => {

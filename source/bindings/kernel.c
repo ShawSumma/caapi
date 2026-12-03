@@ -1,4 +1,4 @@
-#ifndef __APPLE__
+#ifdef __linux__
 
 #undef __SIZEOF_INT128__
 #include <linux/futex.h>

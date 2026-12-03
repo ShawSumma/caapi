@@ -8,6 +8,21 @@ enum Token : ubyte {
     number,
     text,
     symbol,
+    color,
+}
+
+enum size_t COLOR_DIGITS = 6;
+
+bool isHexDigit(char c) {
+    return isDigit(c) || (c >= 'a' && c <= 'f');
+}
+
+bool isColorAt(const(char)[] text, size_t at) {
+    size_t digits = 0;
+    while (digits < COLOR_DIGITS && at + 1 + digits < text.length && isHexDigit(text[at + 1 + digits])) {
+        digits += 1;
+    }
+    return text[at] == '#' && digits == COLOR_DIGITS && (at + 1 + digits == text.length || !isWordPart(text[at + 1 + digits]));
 }
 
 enum Parsing : ubyte {
@@ -34,7 +49,7 @@ bool isWordPart(char c) {
 mixin template Lexing() {
     import core.stdc.stdlib : strtod;
     import core.stdc.string : memcpy;
-    import common.content.lexer : Parsing, TOKEN_CAPACITY, Token, isBlank, isDigit, isWordStart, isWordPart;
+    import common.content.lexer : COLOR_DIGITS, Parsing, TOKEN_CAPACITY, Token, isBlank, isColorAt, isDigit, isWordPart, isWordStart;
 
     char[TOKEN_CAPACITY] spelling;
     const(char)[] text;
@@ -81,7 +96,7 @@ mixin template Lexing() {
 
     void advance() {
         length = 0;
-        while (at < text.length && (isBlank(text[at]) || text[at] == '#')) {
+        while (at < text.length && (isBlank(text[at]) || (text[at] == '#' && !isColorAt(text, at)))) {
             if (text[at] == '#') {
                 while (at < text.length && text[at] != '\n') {
                     at += 1;
@@ -95,6 +110,12 @@ mixin template Lexing() {
         }
         if (at >= text.length) {
             token = Token.end;
+        } else if (text[at] == '#') {
+            token = Token.color;
+            foreach (digit; text[at + 1 .. at + 1 + COLOR_DIGITS]) {
+                keep(digit);
+            }
+            at += 1 + COLOR_DIGITS;
         } else if (isWordStart(text[at])) {
             token = Token.word;
             while (at < text.length && (isWordPart(text[at]) || (text[at] == ':' && at + 1 < text.length && isWordStart(text[at + 1])))) {

@@ -1,4 +1,4 @@
-building-materials buildings:materials {
+building-materials materials {
     window -> base:glass
     pad -> base:concrete
     marking -> base:white-brick
@@ -9,102 +9,52 @@ building-materials buildings:materials {
     trunk -> base:oak-wood
 }
 
-building-type buildings:brownstone {
-    form: brownstone
-    least-stories: 4
-    most-stories: 5
-    roof -> base:slate
-    palettes -> [buildings:brownstone-1 buildings:brownstone-2 buildings:brownstone-3 buildings:brownstone-4 buildings:brownstone-5]
+table building-type [form: stories: roof -> palettes ->] {
+    brownstone [brownstone 4..5 base:slate [brownstone-1 brownstone-2 brownstone-3 brownstone-4 brownstone-5]]
+    civic [civic 3..6 base:slate [civic-1 civic-2 civic-3 civic-4]]
+    deco [deco 14..34 base:slate [deco-1 deco-2 deco-3 deco-4 deco-5]]
+    glass [glass 12..38 base:concrete [glass-1 glass-2 glass-3 glass-4]]
+    modern [modern 6..20 base:concrete [modern-1 modern-2 modern-3 modern-4]]
+    rowhouse [rowhouse 2..3 base:wood-planks [rowhouse-1 rowhouse-2 rowhouse-3 rowhouse-4 rowhouse-5]]
+    tenement [tenement 5..9 base:basalt [tenement-1 tenement-2 tenement-3 tenement-4 tenement-5]]
+    warehouse [warehouse 2..4 base:basalt [warehouse-1 warehouse-2 warehouse-3 warehouse-4]]
 }
-building-palette buildings:brownstone-1 { wall -> base:red-sandstone, trim -> base:sandstone, floor -> base:wood-planks }
-building-palette buildings:brownstone-2 { wall -> base:red-sandstone, trim -> base:limestone, floor -> base:wood-planks }
-building-palette buildings:brownstone-3 { wall -> base:shale, trim -> base:limestone, floor -> base:wood-planks }
-building-palette buildings:brownstone-4 { wall -> base:clay, trim -> base:sandstone, floor -> base:wood-planks }
-building-palette buildings:brownstone-5 { wall -> base:spruce-wood, trim -> base:diorite, floor -> base:wood-planks }
 
-building-type buildings:civic {
-    form: civic
-    least-stories: 3
-    most-stories: 6
-    roof -> base:slate
-    palettes -> [buildings:civic-1 buildings:civic-2 buildings:civic-3 buildings:civic-4]
+table building-palette [wall -> trim -> floor -> roof -> band ->] {
+    brownstone-1 [base:red-sandstone base:sandstone base:wood-planks _ _]
+    brownstone-2 [base:red-sandstone base:limestone base:wood-planks _ _]
+    brownstone-3 [base:shale base:limestone base:wood-planks _ _]
+    brownstone-4 [base:clay base:sandstone base:wood-planks _ _]
+    brownstone-5 [base:spruce-wood base:diorite base:wood-planks _ _]
+    civic-1 [base:marble base:limestone base:marble base:slate _]
+    civic-2 [base:limestone base:marble base:marble base:steel _]
+    civic-3 [base:sandstone base:limestone base:wood-planks base:clay _]
+    civic-4 [base:granite base:marble base:marble base:slate _]
+    deco-1 [base:limestone base:steel base:concrete _ _]
+    deco-2 [base:sandstone base:marble base:concrete _ _]
+    deco-3 [base:white-brick base:steel base:concrete _ _]
+    deco-4 [base:diorite base:granite base:concrete _ _]
+    deco-5 [base:dolomite base:slate base:concrete _ _]
+    glass-1 [base:glass base:steel base:concrete _ base:concrete]
+    glass-2 [base:glass base:basalt base:concrete _ base:slate]
+    glass-3 [base:glass base:steel base:marble _ base:steel]
+    glass-4 [base:glass base:gabbro base:concrete _ base:gabbro]
+    modern-1 [base:concrete base:steel base:concrete _ _]
+    modern-2 [base:white-brick base:glass base:marble _ _]
+    modern-3 [base:diorite base:steel base:concrete _ _]
+    modern-4 [base:gabbro base:glass base:concrete _ _]
+    rowhouse-1 [base:white-brick base:spruce-wood base:wood-planks base:slate _]
+    rowhouse-2 [base:wood-planks base:white-brick base:wood-planks base:red-sandstone _]
+    rowhouse-3 [base:birch-wood base:spruce-wood base:wood-planks base:shale _]
+    rowhouse-4 [base:sandstone base:clay base:wood-planks base:clay _]
+    rowhouse-5 [base:limestone base:grey-brick base:wood-planks base:slate _]
+    tenement-1 [base:grey-brick base:white-brick base:wood-planks _ _]
+    tenement-2 [base:white-brick base:grey-brick base:wood-planks _ _]
+    tenement-3 [base:red-sandstone base:white-brick base:wood-planks _ _]
+    tenement-4 [base:clay base:limestone base:wood-planks _ _]
+    tenement-5 [base:andesite base:sandstone base:wood-planks _ _]
+    warehouse-1 [base:red-sandstone base:grey-brick base:concrete _ _]
+    warehouse-2 [base:grey-brick base:steel base:concrete _ _]
+    warehouse-3 [base:concrete base:steel base:concrete _ _]
+    warehouse-4 [base:clay base:basalt base:wood-planks _ _]
 }
-building-palette buildings:civic-1 { wall -> base:marble, trim -> base:limestone, floor -> base:marble, roof -> base:slate }
-building-palette buildings:civic-2 { wall -> base:limestone, trim -> base:marble, floor -> base:marble, roof -> base:steel }
-building-palette buildings:civic-3 { wall -> base:sandstone, trim -> base:limestone, floor -> base:wood-planks, roof -> base:clay }
-building-palette buildings:civic-4 { wall -> base:granite, trim -> base:marble, floor -> base:marble, roof -> base:slate }
-
-building-type buildings:deco {
-    form: deco
-    least-stories: 14
-    most-stories: 34
-    roof -> base:slate
-    palettes -> [buildings:deco-1 buildings:deco-2 buildings:deco-3 buildings:deco-4 buildings:deco-5]
-}
-building-palette buildings:deco-1 { wall -> base:limestone, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:deco-2 { wall -> base:sandstone, trim -> base:marble, floor -> base:concrete }
-building-palette buildings:deco-3 { wall -> base:white-brick, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:deco-4 { wall -> base:diorite, trim -> base:granite, floor -> base:concrete }
-building-palette buildings:deco-5 { wall -> base:dolomite, trim -> base:slate, floor -> base:concrete }
-
-building-type buildings:glass {
-    form: glass
-    least-stories: 12
-    most-stories: 38
-    roof -> base:concrete
-    palettes -> [buildings:glass-1 buildings:glass-2 buildings:glass-3 buildings:glass-4]
-}
-building-palette buildings:glass-1 { wall -> base:glass, trim -> base:steel, floor -> base:concrete, band -> base:concrete }
-building-palette buildings:glass-2 { wall -> base:glass, trim -> base:basalt, floor -> base:concrete, band -> base:slate }
-building-palette buildings:glass-3 { wall -> base:glass, trim -> base:steel, floor -> base:marble, band -> base:steel }
-building-palette buildings:glass-4 { wall -> base:glass, trim -> base:gabbro, floor -> base:concrete, band -> base:gabbro }
-
-building-type buildings:modern {
-    form: modern
-    least-stories: 6
-    most-stories: 20
-    roof -> base:concrete
-    palettes -> [buildings:modern-1 buildings:modern-2 buildings:modern-3 buildings:modern-4]
-}
-building-palette buildings:modern-1 { wall -> base:concrete, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:modern-2 { wall -> base:white-brick, trim -> base:glass, floor -> base:marble }
-building-palette buildings:modern-3 { wall -> base:diorite, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:modern-4 { wall -> base:gabbro, trim -> base:glass, floor -> base:concrete }
-
-building-type buildings:rowhouse {
-    form: rowhouse
-    least-stories: 2
-    most-stories: 3
-    roof -> base:wood-planks
-    palettes -> [buildings:rowhouse-1 buildings:rowhouse-2 buildings:rowhouse-3 buildings:rowhouse-4 buildings:rowhouse-5]
-}
-building-palette buildings:rowhouse-1 { wall -> base:white-brick, trim -> base:spruce-wood, floor -> base:wood-planks, roof -> base:slate }
-building-palette buildings:rowhouse-2 { wall -> base:wood-planks, trim -> base:white-brick, floor -> base:wood-planks, roof -> base:red-sandstone }
-building-palette buildings:rowhouse-3 { wall -> base:birch-wood, trim -> base:spruce-wood, floor -> base:wood-planks, roof -> base:shale }
-building-palette buildings:rowhouse-4 { wall -> base:sandstone, trim -> base:clay, floor -> base:wood-planks, roof -> base:clay }
-building-palette buildings:rowhouse-5 { wall -> base:limestone, trim -> base:grey-brick, floor -> base:wood-planks, roof -> base:slate }
-
-building-type buildings:tenement {
-    form: tenement
-    least-stories: 5
-    most-stories: 9
-    roof -> base:basalt
-    palettes -> [buildings:tenement-1 buildings:tenement-2 buildings:tenement-3 buildings:tenement-4 buildings:tenement-5]
-}
-building-palette buildings:tenement-1 { wall -> base:grey-brick, trim -> base:white-brick, floor -> base:wood-planks }
-building-palette buildings:tenement-2 { wall -> base:white-brick, trim -> base:grey-brick, floor -> base:wood-planks }
-building-palette buildings:tenement-3 { wall -> base:red-sandstone, trim -> base:white-brick, floor -> base:wood-planks }
-building-palette buildings:tenement-4 { wall -> base:clay, trim -> base:limestone, floor -> base:wood-planks }
-building-palette buildings:tenement-5 { wall -> base:andesite, trim -> base:sandstone, floor -> base:wood-planks }
-
-building-type buildings:warehouse {
-    form: warehouse
-    least-stories: 2
-    most-stories: 4
-    roof -> base:basalt
-    palettes -> [buildings:warehouse-1 buildings:warehouse-2 buildings:warehouse-3 buildings:warehouse-4]
-}
-building-palette buildings:warehouse-1 { wall -> base:red-sandstone, trim -> base:grey-brick, floor -> base:concrete }
-building-palette buildings:warehouse-2 { wall -> base:grey-brick, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:warehouse-3 { wall -> base:concrete, trim -> base:steel, floor -> base:concrete }
-building-palette buildings:warehouse-4 { wall -> base:clay, trim -> base:basalt, floor -> base:wood-planks }

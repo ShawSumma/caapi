@@ -1,10 +1,11 @@
 module plugins.pharmacology.machines;
 
+import base.array : Array;
 import common.content.graph : ContentGraph;
 import plugins.api.api : Material;
 import plugins.api.content : Content, ContentRef, Holder;
-import plugins.crafting.crafting : IdSet, UPGRADE_KIND, upgrades;
-import plugins.crafting.items : Item, placedBlock;
+import plugins.crafting.inventory : Inventory;
+import plugins.crafting.items : Item, WARE_KIND, itemOfNode, placedBlock;
 import plugins.crafting.roles : ROLE_KIND, fillerOf;
 
 enum string COLLECTOR_ROLE = "pharmacology:collector-role";
@@ -16,7 +17,7 @@ __gshared Material collectorBlock;
 __gshared Material benchBlock;
 __gshared Material catalogBlock;
 __gshared Item mutagenItem;
-__gshared IdSet assayUpgrades;
+__gshared Array!Item assayItems;
 
 void defineMachines(const(Content)* content) {
     content.node(content, ROLE_KIND, COLLECTOR_ROLE);
@@ -30,18 +31,18 @@ void buildMachines(ref ContentGraph graph) {
     benchBlock = placedBlock(fillerOf(graph, BENCH_ROLE));
     catalogBlock = placedBlock(fillerOf(graph, CATALOG_ROLE));
     mutagenItem = fillerOf(graph, MUTAGEN_ROLE);
-    assayUpgrades = IdSet.init;
+    assayItems.clear();
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, UPGRADE_KIND) && graph.number(ContentRef(node, Holder.node), "assays") != 0) {
-            assayUpgrades.set(graph.ordinalOf(node));
+        if (graph.isKind(node, WARE_KIND) && graph.number(ContentRef(node, Holder.node), "assays") != 0) {
+            assayItems.append(itemOfNode(node).value);
         }
     }
 }
 
-bool grantsAssay(IdSet owned) {
-    uint index = 0;
-    while (index < upgrades().length && !(owned.has(index) && assayUpgrades.has(index))) {
+bool grantsAssay(ref const Inventory worn) {
+    size_t index = 0;
+    while (index < assayItems.length && !worn.isWearing(assayItems.ptr[index])) {
         index += 1;
     }
-    return index < upgrades().length;
+    return index < assayItems.length;
 }

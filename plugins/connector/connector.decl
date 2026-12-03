@@ -1,3 +1,5 @@
+type share-of-pair = integer 0.. = 0
+
 kind connector-palette {
     wall: one -> material
     trim: one -> material
@@ -5,7 +7,7 @@ kind connector-palette {
 }
 
 kind connector-ground {
-    tag: text
+    tag: name ground
     level: integer = 0
     bridge: "built" | "hidden" | "none" = "built"
     dress: "masonry" | "trunk" | "stairwell" | "shelves" = "masonry"
@@ -13,14 +15,14 @@ kind connector-ground {
 }
 
 kind connector-pair {
-    lower: text
-    upper: text
-    tower: integer 0.. = 0
-    spiral: integer 0.. = 0
-    straight: integer 0.. = 0
-    hall: integer 0.. = 0
-    hidden: integer 0.. = 0
-    paired: integer 0.. = 0
+    lower: name ground
+    upper: name ground
+    tower: share-of-pair
+    spiral: share-of-pair
+    straight: share-of-pair
+    hall: share-of-pair
+    hidden: share-of-pair
+    paired: share-of-pair
 }
 
 kind connector-materials {

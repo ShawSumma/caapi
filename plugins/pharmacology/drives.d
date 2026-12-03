@@ -156,21 +156,6 @@ void buildDrives(ref ContentGraph graph) {
     }
 }
 
-uint drivenSenses(Sense[] driven) {
-    uint count = 0;
-    foreach (ref drive; drives.slice()) {
-        uint index = 0;
-        while (index < count && driven[index] != drive.sense) {
-            index += 1;
-        }
-        if (index == count) {
-            driven[count] = drive.sense;
-            count += 1;
-        }
-    }
-    return count;
-}
-
 Perception felt(Perception base, const(Ratio)[] signals) {
     Perception made = base;
     foreach (drive; drives.slice()) {

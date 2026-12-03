@@ -1,13 +1,17 @@
+type odds = number 0..1
+
 kind blocks-lot {
     lots: integer 1..
     shape: "corner" | "run"
     most-stories: integer 1..
-    types: some -> building-type
+    types: some -> building-type {
+        weight: integer 1.. = 1
+    }
 }
 
 kind blocks-district {
-    street-trees: number 0..1 = 0.5
-    ports: number 0..1 = 0
+    street-trees: odds = 0.5
+    ports: odds = 0
     park-percent: integer 0..100 = 6
     plaza-percent: integer 0..100 = 5
     parking-percent: integer 0..100 = 3

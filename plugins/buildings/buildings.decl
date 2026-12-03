@@ -8,8 +8,7 @@ kind building-palette {
 
 kind building-type {
     form: "brownstone" | "civic" | "deco" | "glass" | "modern" | "rowhouse" | "tenement" | "warehouse"
-    least-stories: integer 1..
-    most-stories: integer 1..
+    stories: range integer 1.. "the fewest stories and the most"
     roof: one -> material
     palettes: some -> building-palette
 }

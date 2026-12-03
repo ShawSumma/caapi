@@ -1,3 +1,5 @@
+names ground [skies:terraces skies:garden skies:trellis]
+
 kind skies-palette {
     floor: one -> material
     step: one -> material

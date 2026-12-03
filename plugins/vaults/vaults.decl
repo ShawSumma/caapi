@@ -1,3 +1,5 @@
+names ground [vaults:vaults]
+
 kind vaults-palette {
     floor: one -> material
     inlay: one -> material

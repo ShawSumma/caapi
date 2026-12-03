@@ -2,6 +2,7 @@
 #define COMMON_H
 
 #include "target.h"
+#include "pick.h"
 
 const int LENS_CELLS = 16;
 const int CELL_FACES = 6;

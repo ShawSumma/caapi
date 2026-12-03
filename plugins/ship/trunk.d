@@ -26,7 +26,7 @@ enum double BAND_WEIGHT = 0.1;
 enum int NUMBER_HEIGHT = 1;
 enum int TENS_ACROSS = 0;
 enum int UNITS_ACROSS = -1;
-enum int BAND_NUMBER_ACROSS = 2;
+enum int WEIGHT_BAND_ACROSS = 2;
 enum int BOARD_OUT = 3;
 enum int BOARD_ACROSS = 4;
 enum int MAST_FIRST_WINDOW_LANDING = 5;
@@ -70,7 +70,7 @@ struct Weights {
     double keel;
     double paintedKeel;
     double lastBand;
-    const(Material)[] bands;
+    int bands;
 }
 
 int bandCell(int edge, Weights weights, int band) {
@@ -79,7 +79,7 @@ int bandCell(int edge, Weights weights, int band) {
     if (weights.paintedKeel < weights.foot) {
         climbing = -1;
     }
-    double weight = weights.lastBand - climbing * BAND_WEIGHT * (cast(int) weights.bands.length - band);
+    double weight = weights.lastBand - climbing * BAND_WEIGHT * (weights.bands - band);
     double share = (weight - weights.foot) / (weights.paintedKeel - weights.foot);
     return SEAM_FIRST_LANDING * edge + cast(int)(seam * share + 0.5);
 }
@@ -161,7 +161,7 @@ void trunkStair(Turtle up, Span heights, FootDress dress) {
 }
 
 void trunkBands(Turtle up, Span heights, Weights weights) {
-    foreach (band; 1 .. cast(int) weights.bands.length + 1) {
+    foreach (band; 1 .. weights.bands + 1) {
         int cell = bandCell(up.edgeCells(), weights, band);
         paintWithin(up, heights, materials.band, Span(-SHELL, -SHELL), Span(-PORT, PORT - 1), Span(cell, cell));
         paintWithin(up, heights, materials.band, Span(-PORT, PORT - 1), Span(-SHELL, -SHELL), Span(cell, cell));
@@ -183,9 +183,9 @@ void trunkNumbers(Turtle up, Span heights) {
     }
 }
 
-void trunkBandNumbers(Turtle up, Span heights, Weights weights) {
-    foreach (index, number; weights.bands) {
-        trunkStencil(up, heights, number, BAND_NUMBER_ACROSS, bandCell(up.edgeCells(), weights, cast(int) index + 1) + 1);
+void trunkWeightBands(Turtle up, Span heights, Weights weights) {
+    foreach (band; 1 .. weights.bands + 1) {
+        trunkStencil(up, heights, materials.weightBand, WEIGHT_BAND_ACROSS, bandCell(up.edgeCells(), weights, band) + 1);
     }
 }
 
@@ -282,7 +282,7 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress) {
     }
     trunkBands(up, heights, weights);
     trunkNumbers(up, heights);
-    trunkBandNumbers(up, heights, weights);
+    trunkWeightBands(up, heights, weights);
     trunkDoor(up, heights);
     if (heights.low == 0 && dress == FootDress.mast) {
         mastRails(up);

@@ -40,7 +40,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[11] SHADER_HEADERS = [
+immutable ShaderHeader[12] SHADER_HEADERS = [
+    ShaderHeader("pick.h", import("pick.h")),
     ShaderHeader("lens.h", import("lens.h")),
     ShaderHeader("scene.h", import("scene.h")),
     ShaderHeader("srgb.h", import("srgb.h")),
@@ -134,6 +135,7 @@ extern (C) nothrow @nogc {
     void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
     void web_gl_marker(const(Marker)* marker, uint count);
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, float afterimage);
+    void web_gl_hud_only(const(HudVertex)* hud, uint hudVertices);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
 }
 
@@ -298,11 +300,20 @@ struct WebRenderer {
         backlog = cast(uint) world.graph.chunks.pending().length;
     }
 
-    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas) {
+    void uploadAtlas(ref const GlyphAtlas atlas) {
         if (uploadedAtlas != Maybe!uint.of(atlas.revision)) {
             web_gl_atlas(atlas.pixels.ptr, ATLAS_WIDTH, ATLAS_HEIGHT);
             uploadedAtlas = Maybe!uint.of(atlas.revision);
         }
+    }
+
+    void renderHudOnly(const(HudVertex)[] hudVertices, ref const GlyphAtlas atlas) {
+        uploadAtlas(atlas);
+        web_gl_hud_only(hudVertices.ptr, cast(uint) hudVertices.length);
+    }
+
+    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas) {
+        uploadAtlas(atlas);
         fogLinear = perceivedFog(world);
         world.lenses.refresh(world.graph.edits);
         updateChunks(world);

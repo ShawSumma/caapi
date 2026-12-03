@@ -1,6 +1,6 @@
-look arbor:look { red: 0.72, green: 0.84, blue: 0.74, tint: fog }
+look look { color: #b8d6bd, tint: fog }
 
-arbor-materials arbor:materials {
+arbor-materials materials {
     step -> base:spruce-wood
     deck -> base:wood-planks
     post -> base:spruce-wood

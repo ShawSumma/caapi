@@ -1,1292 +1,244 @@
-material base:dirt {
-    red: 120
-    green: 85
-    blue: 58
-    grain: 0.13
-}
-
-material base:sand {
-    red: 219
-    green: 203
-    blue: 150
-    grain: 0.05
-}
-
-material base:red-sand {
-    red: 190
-    green: 100
-    blue: 60
-    grain: 0.06
-}
-
-material base:silt {
-    red: 160
-    green: 140
-    blue: 110
-    grain: 0.08
-}
-
-material base:clay {
-    red: 170
-    green: 110
-    blue: 80
-    grain: 0.08
-}
-
-material base:mud {
-    red: 90
-    green: 70
-    blue: 50
-    grain: 0.1
-}
-
-material base:sandy-loam {
-    red: 150
-    green: 120
-    blue: 80
-    grain: 0.1
-}
-
-material base:silty-loam {
-    red: 130
-    green: 105
-    blue: 75
-    grain: 0.1
-}
-
-material base:clay-loam {
-    red: 135
-    green: 90
-    blue: 65
-    grain: 0.1
-}
-
-material base:gravel {
-    red: 135
-    green: 130
-    blue: 125
-    grain: 0.22
-}
-
-material base:grass {
-    red: 90
-    green: 140
-    blue: 50
-    grain: 0.12
-}
-
-material base:lush-grass {
-    red: 70
-    green: 150
-    blue: 50
-    grain: 0.12
-}
-
-material base:coarse-grass {
-    red: 110
-    green: 130
-    blue: 60
-    grain: 0.14
-}
-
-material base:tan-grass {
-    red: 170
-    green: 160
-    blue: 90
-    grain: 0.12
-}
-
-material base:mud-grass {
-    red: 90
-    green: 110
-    blue: 50
-    grain: 0.12
-}
-
-material base:cave-grass {
-    red: 70
-    green: 100
-    blue: 80
-    grain: 0.12
-}
-
-material base:snow {
-    red: 245
-    green: 248
-    blue: 250
-    grain: 0.02
-}
-
-material base:ice {
-    red: 180
-    green: 215
-    blue: 240
-    grain: 0.03
-}
-
-material base:ice-slush {
-    red: 200
-    green: 220
-    blue: 230
-    grain: 0.04
-}
-
-material base:limestone {
-    red: 200
-    green: 195
-    blue: 175
-    grain: 0.08
-}
-
-material base:dolomite {
-    red: 210
-    green: 205
-    blue: 190
-    grain: 0.08
-}
-
-material base:shale {
-    red: 95
-    green: 95
-    blue: 100
-    grain: 0.1
-}
-
-material base:slate {
-    red: 75
-    green: 80
-    blue: 90
-    grain: 0.1
-}
-
-material base:sandstone {
-    red: 205
-    green: 175
-    blue: 125
-    grain: 0.08
-}
-
-material base:red-sandstone {
-    red: 170
-    green: 80
-    blue: 55
-    grain: 0.09
-}
-
-material base:marble {
-    red: 235
-    green: 235
-    blue: 230
-    grain: 0.04
-}
-
-material base:granite {
-    red: 165
-    green: 150
-    blue: 145
-    grain: 0.14
-}
-
-material base:diorite {
-    red: 200
-    green: 200
-    blue: 195
-    grain: 0.14
-}
-
-material base:andesite {
-    red: 130
-    green: 130
-    blue: 130
-    grain: 0.1
-}
-
-material base:gabbro {
-    red: 60
-    green: 60
-    blue: 60
-    grain: 0.14
-}
-
-material base:basalt {
-    red: 50
-    green: 50
-    blue: 55
-    grain: 0.1
-}
-
-material base:olivine {
-    red: 110
-    green: 130
-    blue: 60
-    grain: 0.14
-}
-
-material base:water {
-    red: 50
-    green: 90
-    blue: 170
-    grain: 0.04
-    fluid: 1
-}
-
-material base:lava {
-    red: 220
-    green: 80
-    blue: 20
-    grain: 0.3
-    glows: 1
-    fluid: 1
-}
-
-material base:oak-wood {
-    red: 105
-    green: 75
-    blue: 45
-    grain: 0.1
-}
-
-material base:oak-leaves {
-    red: 60
-    green: 120
-    blue: 40
-    grain: 0.1
-}
-
-material base:birch-wood {
-    red: 215
-    green: 210
-    blue: 195
-    grain: 0.05
-}
-
-material base:birch-leaves {
-    red: 125
-    green: 175
-    blue: 70
-    grain: 0.1
-}
-
-material base:spruce-wood {
-    red: 80
-    green: 58
-    blue: 38
-    grain: 0.1
-}
-
-material base:spruce-leaves {
-    red: 45
-    green: 85
-    blue: 55
-    grain: 0.1
-}
-
-material base:wood-planks {
-    red: 180
-    green: 140
-    blue: 90
-    grain: 0.07
-}
-
-material base:grey-brick {
-    red: 130
-    green: 130
-    blue: 135
-    grain: 0.07
-}
-
-material base:white-brick {
-    red: 220
-    green: 220
-    blue: 215
-    grain: 0.05
-}
-
-material base:concrete {
-    red: 160
-    green: 160
-    blue: 155
-    grain: 0.05
-}
-
-material base:steel {
-    red: 115
-    green: 120
-    blue: 130
-    grain: 0.03
-}
-
-material base:glass {
-    red: 165
-    green: 205
-    blue: 225
-    see-through: 1
-}
-
-material base:jungle-wood {
-    red: 125
-    green: 95
-    blue: 55
-    grain: 0.1
-}
-
-material base:jungle-leaves {
-    red: 35
-    green: 125
-    blue: 35
-    grain: 0.1
-}
-
-material base:acacia-wood {
-    red: 140
-    green: 115
-    blue: 95
-    grain: 0.1
-}
-
-material base:acacia-leaves {
-    red: 125
-    green: 145
-    blue: 50
-    grain: 0.1
-}
-
-material base:cherry-leaves {
-    red: 235
-    green: 165
-    blue: 195
-    grain: 0.08
-}
-
-material base:maple-leaves {
-    red: 205
-    green: 95
-    blue: 40
-    grain: 0.1
-}
-
-material base:willow-leaves {
-    red: 145
-    green: 175
-    blue: 75
-    grain: 0.1
-}
-
-material base:cactus {
-    red: 70
-    green: 130
-    blue: 60
-    grain: 0.08
-}
-
-material base:wallpaper {
-    red: 214
-    green: 197
-    blue: 124
-    grain: 0.025
-}
-
-material base:stained-wallpaper {
-    red: 188
-    green: 168
-    blue: 98
-    grain: 0.05
-}
-
-material base:carpet {
-    red: 166
-    green: 148
-    blue: 92
-    grain: 0.07
-}
-
-material base:damp-carpet {
-    red: 132
-    green: 118
-    blue: 72
-    grain: 0.09
-}
-
-material base:ceiling-tile {
-    red: 224
-    green: 218
-    blue: 194
-    grain: 0.02
-}
-
-material base:light-panel {
-    red: 252
-    green: 250
-    blue: 236
-    glows: 1
-}
-
-material base:red-carpet {
-    red: 128
-    green: 36
-    blue: 40
-    grain: 0.07
-}
-
-material base:sunlight {
-    red: 252
-    green: 236
-    blue: 168
-    glows: 1
-}
-
-material base:plaster {
-    red: 218
-    green: 208
-    blue: 186
-    grain: 0.025
-}
-
-material base:wet-concrete {
-    red: 118
-    green: 118
-    blue: 112
-    grain: 0.07
-}
-
-material base:mist-stone {
-    red: 176
-    green: 190
-    blue: 214
-    grain: 0.06
-    hidden-in -> base:mist
-}
-
-material base:mist-light {
-    red: 222
-    green: 232
-    blue: 252
-    glows: 1
-    hidden-in -> base:mist
-}
-
-material base:ember-stone {
-    red: 150
-    green: 74
-    blue: 52
-    grain: 0.1
-    hidden-in -> base:ember
-}
-
-material base:ember-light {
-    red: 255
-    green: 150
-    blue: 88
-    glows: 1
-    hidden-in -> base:ember
-}
-
-material base:tide-stone {
-    red: 52
-    green: 120
-    blue: 128
-    grain: 0.08
-    hidden-in -> base:tide
-}
-
-material base:tide-light {
-    red: 110
-    green: 236
-    blue: 220
-    glows: 1
-    hidden-in -> base:tide
-}
-
-material base:iron-ore {
-    red: 140
-    green: 96
-    blue: 80
-    grain: 0.25
-    vein-in -> [base:granite base:diorite base:andesite base:gabbro base:basalt base:olivine]
-}
-
-material base:copper-ore {
-    red: 80
-    green: 150
-    blue: 120
-    grain: 0.25
-    vein-in -> [base:marble base:slate]
-}
-
-material base:sulfur {
-    red: 225
-    green: 210
-    blue: 70
-    grain: 0.2
-    vein-in -> [base:limestone base:dolomite base:shale base:sandstone base:red-sandstone]
-}
-
-material base:fern {
-    red: 60
-    green: 140
-    blue: 70
-    grain: 0.15
-    grows-on -> base:plant-ground
-}
-
-material base:flower {
-    red: 210
-    green: 120
-    blue: 200
-    grain: 0.15
-    grows-on -> base:plant-ground
-}
-
-material base:thornbush {
-    red: 150
-    green: 130
-    blue: 70
-    grain: 0.15
-    grows-on -> [base:sand base:red-sand base:plant-ground]
-}
-
-material base:moss {
-    red: 110
-    green: 150
-    blue: 90
-    grain: 0.15
-    grows-on -> [base:plant-ground base:snow base:gravel]
-}
-
-material base:mushroom-stem {
-    red: 225
-    green: 215
-    blue: 195
-    grain: 0.06
-}
-
-material base:mushroom-cap {
-    red: 190
-    green: 60
-    blue: 55
-    grain: 0.1
-}
-
-material base:flower-stem {
-    red: 80
-    green: 150
-    blue: 60
-    grain: 0.08
-}
-
-material base:petals {
-    red: 235
-    green: 140
-    blue: 200
-    grain: 0.06
-}
-
-material base:pollen {
-    red: 245
-    green: 205
-    blue: 60
-    grain: 0.15
-}
-
-hidden-family base:mist {
-}
-
-hidden-family base:ember {
-}
-
-hidden-family base:tide {
-}
-
-group base:plant-ground {
-    member -> [base:dirt base:grass base:mud-grass base:lush-grass base:tan-grass base:coarse-grass]
-}
-
-cover-rule base:snow-cover {
-    warmth-below: -0.75
-    lays -> base:snow
-}
-
-cover-rule base:midland-snow-cover {
-    order: 1
-    relief-above: -0.5
-    warmth-below: -0.65
-    lays -> base:snow
-}
-
-cover-rule base:upland-snow-cover {
-    order: 2
-    relief-above: 0.5
-    warmth-below: -0.3
-    lays -> base:snow
-}
-
-cover-rule base:peak-snow-cover {
-    order: 3
-    relief-above: 1.1
-    warmth-below: -0.05
-    lays -> base:snow
-}
-
-cover-rule base:rocky-cover {
-    order: 10
-    relief-above: 2.2
-    lays -> base:andesite
-}
-
-cover-rule base:lake-bed {
-    order: 20
-    relief-below: -1.6
-    lays -> base:gravel
-}
-
-cover-rule base:shore {
-    order: 30
-    relief-below: -1.02
-    lays -> base:sand
-}
-
-cover-rule base:cold-dry-cover {
-    order: 40
-    warmth-below: -0.15
-    wetness-below: -0.2
-    lays -> base:gravel
-}
-
-cover-rule base:cold-cover {
-    order: 50
-    warmth-below: -0.15
-    lays -> base:coarse-grass
-}
-
-cover-rule base:red-desert-cover {
-    order: 60
-    warmth-above: 0.45
-    wetness-below: -0.65
-    lays -> base:red-sand
-}
-
-cover-rule base:desert-cover {
-    order: 70
-    warmth-above: 0.45
-    wetness-below: -0.35
-    lays -> base:sand
-}
-
-cover-rule base:swamp-cover {
-    order: 80
-    warmth-above: 0.1
-    wetness-above: 0.75
-    lays -> base:mud
-}
-
-cover-rule base:lush-cover {
-    order: 90
-    warmth-above: 0.1
-    wetness-above: 0.45
-    lays -> base:lush-grass
-}
-
-cover-rule base:wet-cover {
-    order: 100
-    wetness-above: 0.45
-    lays -> base:mud-grass
-}
-
-cover-rule base:dry-cover {
-    order: 110
-    warmth-above: 0.25
-    wetness-below: -0.05
-    lays -> base:tan-grass
-}
-
-cover-rule base:grass-cover {
-    order: 120
-    lays -> base:grass
-}
-
-soil-rule base:rocky-soil {
-    relief-above: 2.2
-    lays -> base:andesite
-}
-
-soil-rule base:shore-soil {
-    order: 10
-    relief-below: -1.02
-    lays -> base:sand
-}
-
-soil-rule base:red-desert-soil {
-    order: 20
-    warmth-above: 0.45
-    wetness-below: -0.65
-    lays -> base:red-sand
-}
-
-soil-rule base:desert-soil {
-    order: 30
-    warmth-above: 0.45
-    wetness-below: -0.35
-    lays -> base:sand
-}
-
-soil-rule base:wet-soil {
-    order: 40
-    wetness-above: 0.5
-    lays -> base:clay
-}
-
-soil-rule base:damp-soil {
-    order: 50
-    wetness-above: 0.2
-    lays -> base:clay-loam
-}
-
-soil-rule base:soil {
-    order: 60
-    wetness-above: -0.1
-    lays -> base:dirt
-}
-
-soil-rule base:dry-soil {
-    order: 70
-    lays -> base:sandy-loam
-}
-
-fluid-rule base:frozen-water {
-    warmth-below: -0.75
-    lays -> base:ice
-}
-
-fluid-rule base:open-water {
-    order: 10
-    lays -> base:water
-}
-
-plant-rule base:desert-plant {
-    warmth-above: 0.45
-    wetness-below: -0.35
-    lays -> base:thornbush
-}
-
-plant-rule base:cold-plant {
-    order: 10
-    warmth-below: -0.75
-    lays -> base:moss
-}
-
-plant-rule base:midland-cold-plant {
-    order: 11
-    relief-above: -0.5
-    warmth-below: -0.65
-    lays -> base:moss
-}
-
-plant-rule base:upland-cold-plant {
-    order: 12
-    relief-above: 0.5
-    warmth-below: -0.3
-    lays -> base:moss
-}
-
-plant-rule base:wet-plant {
-    order: 20
-    wetness-above: 0.45
-    lays -> base:fern
-}
-
-plant-rule base:mild-plant {
-    order: 30
-    lays -> base:flower
-}
-
-rock-layer base:rock-0-0-0 {
-    band: 0
-    wetness-class: 0
-    warmth-class: 0
-    lays -> base:sandstone
-}
-
-rock-layer base:rock-0-0-1 {
-    band: 0
-    wetness-class: 0
-    warmth-class: 1
-    lays -> base:red-sandstone
-}
-
-rock-layer base:rock-0-1-0 {
-    band: 0
-    wetness-class: 1
-    warmth-class: 0
-    lays -> base:shale
-}
-
-rock-layer base:rock-0-1-1 {
-    band: 0
-    wetness-class: 1
-    warmth-class: 1
-    lays -> base:shale
-}
-
-rock-layer base:rock-0-2-0 {
-    band: 0
-    wetness-class: 2
-    warmth-class: 0
-    lays -> base:limestone
-}
-
-rock-layer base:rock-0-2-1 {
-    band: 0
-    wetness-class: 2
-    warmth-class: 1
-    lays -> base:limestone
-}
-
-rock-layer base:rock-1-0-0 {
-    band: 1
-    wetness-class: 0
-    warmth-class: 0
-    lays -> base:slate
-}
-
-rock-layer base:rock-1-0-1 {
-    band: 1
-    wetness-class: 0
-    warmth-class: 1
-    lays -> base:slate
-}
-
-rock-layer base:rock-1-1-0 {
-    band: 1
-    wetness-class: 1
-    warmth-class: 0
-    lays -> base:dolomite
-}
-
-rock-layer base:rock-1-1-1 {
-    band: 1
-    wetness-class: 1
-    warmth-class: 1
-    lays -> base:marble
-}
-
-rock-layer base:rock-1-2-0 {
-    band: 1
-    wetness-class: 2
-    warmth-class: 0
-    lays -> base:marble
-}
-
-rock-layer base:rock-1-2-1 {
-    band: 1
-    wetness-class: 2
-    warmth-class: 1
-    lays -> base:marble
-}
-
-rock-layer base:rock-2-0-0 {
-    band: 2
-    wetness-class: 0
-    warmth-class: 0
-    lays -> base:granite
-}
-
-rock-layer base:rock-2-0-1 {
-    band: 2
-    wetness-class: 0
-    warmth-class: 1
-    lays -> base:granite
-}
-
-rock-layer base:rock-2-1-0 {
-    band: 2
-    wetness-class: 1
-    warmth-class: 0
-    lays -> base:diorite
-}
-
-rock-layer base:rock-2-1-1 {
-    band: 2
-    wetness-class: 1
-    warmth-class: 1
-    lays -> base:diorite
-}
-
-rock-layer base:rock-2-2-0 {
-    band: 2
-    wetness-class: 2
-    warmth-class: 0
-    lays -> base:andesite
-}
-
-rock-layer base:rock-2-2-1 {
-    band: 2
-    wetness-class: 2
-    warmth-class: 1
-    lays -> base:andesite
-}
-
-rock-layer base:rock-3-0-0 {
-    band: 3
-    wetness-class: 0
-    warmth-class: 0
-    lays -> base:gabbro
-}
-
-rock-layer base:rock-3-0-1 {
-    band: 3
-    wetness-class: 0
-    warmth-class: 1
-    lays -> base:olivine
-}
-
-rock-layer base:rock-3-1-0 {
-    band: 3
-    wetness-class: 1
-    warmth-class: 0
-    lays -> base:basalt
-}
-
-rock-layer base:rock-3-1-1 {
-    band: 3
-    wetness-class: 1
-    warmth-class: 1
-    lays -> base:basalt
-}
-
-rock-layer base:rock-3-2-0 {
-    band: 3
-    wetness-class: 2
-    warmth-class: 0
-    lays -> base:gabbro
-}
-
-rock-layer base:rock-3-2-1 {
-    band: 3
-    wetness-class: 2
-    warmth-class: 1
-    lays -> base:gabbro
-}
-
-tree base:oak {
-    shape: "round"
-    trunk: 4
-    trunk-choices: 2
-    reach: 2
-    wood -> base:oak-wood
-    leaves -> base:oak-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:birch {
-    shape: "round"
-    trunk: 5
-    trunk-choices: 2
-    reach: 2
-    wood -> base:birch-wood
-    leaves -> base:birch-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:spruce {
-    shape: "cone"
-    trunk: 5
-    trunk-choices: 3
-    reach: 2
-    wood -> base:spruce-wood
-    leaves -> base:spruce-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:big-oak {
-    shape: "broad"
-    trunk: 5
-    trunk-choices: 2
-    reach: 3
-    wood -> base:oak-wood
-    leaves -> base:oak-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:cherry {
-    shape: "round"
-    trunk: 4
-    trunk-choices: 2
-    reach: 2
-    wood -> base:spruce-wood
-    leaves -> base:cherry-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:maple {
-    shape: "round"
-    trunk: 4
-    trunk-choices: 3
-    reach: 2
-    wood -> base:oak-wood
-    leaves -> base:maple-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:willow {
-    shape: "weeping"
-    trunk: 5
-    trunk-choices: 2
-    reach: 2
-    wood -> base:oak-wood
-    leaves -> base:willow-leaves
-    grows-on -> [base:plant-ground base:mud]
-}
-
-tree base:jungle {
-    shape: "tall"
-    trunk: 7
-    trunk-choices: 3
-    reach: 2
-    wood -> base:jungle-wood
-    leaves -> base:jungle-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:acacia {
-    shape: "flat"
-    trunk: 3
-    trunk-choices: 2
-    reach: 3
-    wood -> base:acacia-wood
-    leaves -> base:acacia-leaves
-    grows-on -> base:plant-ground
-}
-
-tree base:shrub {
-    shape: "bush"
-    wood -> base:oak-wood
-    leaves -> base:oak-leaves
-    grows-on -> [base:plant-ground base:mud]
-}
-
-tree base:snag {
-    shape: "bare"
-    trunk: 3
-    trunk-choices: 3
-    wood -> base:spruce-wood
-    grows-on -> [base:plant-ground base:snow base:gravel]
-}
-
-tree base:cactus-tree {
-    shape: "column"
-    trunk: 2
-    trunk-choices: 3
-    wood -> base:cactus
-    grows-on -> [base:sand base:red-sand]
-}
-
-tree base:giant-mushroom {
-    shape: "cap"
-    trunk: 4
-    trunk-choices: 3
-    reach: 3
-    wood -> base:mushroom-stem
-    leaves -> base:mushroom-cap
-    grows-on -> [base:plant-ground base:mud]
-}
-
-tree base:giant-flower {
-    shape: "bloom"
-    trunk: 5
-    trunk-choices: 3
-    reach: 2
-    wood -> base:flower-stem
-    leaves -> base:petals
-    heart -> base:pollen
-    grows-on -> base:plant-ground
-}
-
-tree-rule base:desert-trees {
-    warmth-above: 0.45
-    wetness-below: -0.35
-    picks -> base:cactus-tree
-}
-
-tree-rule base:frozen-snags {
-    order: 10
-    warmth-below: -0.75
-    one-in: 3
-    draw: "choice"
-    picks -> base:snag
-}
-
-tree-rule base:upland-snags {
-    order: 11
-    relief-above: 0.5
-    warmth-below: -0.3
-    one-in: 3
-    draw: "choice"
-    picks -> base:snag
-}
-
-tree-rule base:frozen-trees {
-    order: 20
-    warmth-below: -0.45
-    picks -> base:spruce
-}
-
-tree-rule base:cold-birches {
-    order: 30
-    warmth-below: -0.2
-    one-in: 6
-    draw: "choice"
-    picks -> base:birch
-}
-
-tree-rule base:cold-trees {
-    order: 40
-    warmth-below: -0.2
-    picks -> base:spruce
-}
-
-tree-rule base:shrubs {
-    order: 50
-    one-in: 8
-    draw: "roll"
-    picks -> base:shrub
-}
-
-tree-rule base:tropical-oaks {
-    order: 60
-    warmth-above: 0.25
-    wetness-above: 0.45
-    one-in: 3
-    draw: "choice"
-    picks -> base:big-oak
-}
-
-tree-rule base:tropical-trees {
-    order: 70
-    warmth-above: 0.25
-    wetness-above: 0.45
-    picks -> base:jungle
-}
-
-tree-rule base:savanna-trees {
-    order: 80
-    warmth-above: 0.25
-    wetness-below: -0.05
-    picks -> base:acacia
-}
-
-tree-rule base:wet-trees {
-    order: 90
-    wetness-above: 0.45
-    picks -> [base:willow base:big-oak base:oak base:giant-mushroom]
-}
-
-tree-rule base:cool-trees {
-    order: 100
-    warmth-below: 0.05
-    picks -> [base:maple base:maple base:birch base:oak base:giant-mushroom]
-}
-
-tree-rule base:mild-trees {
-    order: 110
-    picks -> [base:oak base:oak base:birch base:big-oak base:cherry base:maple base:giant-flower]
-}
-
-look base:sky {
-}
-
-perception-preset base:heavy {
-    sets -> engine:walk-speed { level: -0.4 }
-    sets -> engine:gravity { level: 0.7 }
-    sets -> engine:jump-height { level: -0.7 }
-}
-
-perception-preset base:light {
-    sets -> engine:gravity { level: -0.9 }
-    sets -> engine:jump-height { level: 0.9 }
-}
-
-perception-preset base:wide {
-    sets -> engine:field-of-view { level: 0.9 }
-}
-
-perception-preset base:narrow {
-    sets -> engine:field-of-view { level: -0.6 }
-    sets -> engine:fog { level: 1.2 }
-}
-
-perception-preset base:behind {
-    sets -> engine:eye-offset { level: 0.4 }
-}
-
-perception-preset base:swaying {
-    sets -> engine:warp { level: 0.1 }
-}
-
-perception-preset base:mist-sight {
-    sets -> base:mist { level: 1 }
-}
-
-perception-preset base:ore-sight {
-    sets -> engine:ore-sight { level: 1 }
-}
-
-perception-preset base:afterimage {
-    sets -> engine:afterimage { level: 1 }
-}
-
-perception-preset base:sharp {
-    sets -> engine:texture-sharpen { level: 0.9 }
-}
-
-perception-preset base:smoothed-shapes {
-    sets -> engine:shape-frequency { level: 0.5 }
-    sets -> engine:shape-width { level: 2 }
-    sets -> engine:shape-gain { level: -1 }
-}
-
-perception-preset base:craggy-shapes {
-    sets -> engine:shape-width { level: 0.5 }
-    sets -> engine:shape-gain { level: 2 }
-}
-
-perception-preset base:bleeding-colors {
-    sets -> engine:patch-width { level: 2 }
-    sets -> engine:patch-gain { level: -1 }
-}
-
-perception-preset base:blotchy-colors {
-    sets -> engine:patch-width { level: 1 }
-    sets -> engine:patch-gain { level: 3 }
-}
-
-perception-preset base:slid-spectrum {
-    sets -> engine:spectrum-width { level: 4 }
-    sets -> engine:spectrum-shift { level: 1 }
-}
-
-perception-preset base:gritty-grain {
-    sets -> engine:grain-width { level: 1 }
-    sets -> engine:grain-gain { level: 3 }
-}
-
-perception-preset base:coarse-grain {
-    sets -> engine:grain-frequency { level: 1 }
-    sets -> engine:grain-width { level: 3 }
-    sets -> engine:grain-gain { level: 1 }
-    sets -> engine:grain-shift { level: -2 }
-}
-
-perception-preset base:soft {
-    sets -> engine:texture-sharpen { level: -1 }
-}
-
-perception-preset base:flat {
-    sets -> engine:flatten { level: 0.85 }
-}
-
-terrain base:terrain {
-    flat-fill -> base:dirt
-    stand-in -> base:dirt
+table material [color: grain:] {
+    dirt [#78553a 0.13]
+    sand [#dbcb96 0.05]
+    red-sand [#be643c 0.06]
+    silt [#a08c6e 0.08]
+    clay [#aa6e50 0.08]
+    mud [#5a4632 0.1]
+    sandy-loam [#967850 0.1]
+    silty-loam [#82694b 0.1]
+    clay-loam [#875a41 0.1]
+    gravel [#87827d 0.22]
+    grass [#5a8c32 0.12]
+    lush-grass [#469632 0.12]
+    coarse-grass [#6e823c 0.14]
+    tan-grass [#aaa05a 0.12]
+    mud-grass [#5a6e32 0.12]
+    cave-grass [#466450 0.12]
+    snow [#f5f8fa 0.02]
+    ice [#b4d7f0 0.03]
+    ice-slush [#c8dce6 0.04]
+    limestone [#c8c3af 0.08]
+    dolomite [#d2cdbe 0.08]
+    shale [#5f5f64 0.1]
+    slate [#4b505a 0.1]
+    sandstone [#cdaf7d 0.08]
+    red-sandstone [#aa5037 0.09]
+    marble [#ebebe6 0.04]
+    granite [#a59691 0.14]
+    diorite [#c8c8c3 0.14]
+    andesite [#828282 0.1]
+    gabbro [#3c3c3c 0.14]
+    basalt [#323237 0.1]
+    olivine [#6e823c 0.14]
+}
+
+material water { color: #325aaa, grain: 0.04, fluid }
+material lava { color: #dc5014, grain: 0.3, glows, fluid }
+
+table material [color: grain:] {
+    oak-wood [#694b2d 0.1]
+    oak-leaves [#3c7828 0.1]
+    birch-wood [#d7d2c3 0.05]
+    birch-leaves [#7daf46 0.1]
+    spruce-wood [#503a26 0.1]
+    spruce-leaves [#2d5537 0.1]
+    wood-planks [#b48c5a 0.07]
+    grey-brick [#828287 0.07]
+    white-brick [#dcdcd7 0.05]
+    concrete [#a0a09b 0.05]
+    steel [#737882 0.03]
+}
+
+material glass { color: #a5cde1, see-through }
+
+table material [color: grain:] {
+    jungle-wood [#7d5f37 0.1]
+    jungle-leaves [#237d23 0.1]
+    acacia-wood [#8c735f 0.1]
+    acacia-leaves [#7d9132 0.1]
+    cherry-leaves [#eba5c3 0.08]
+    maple-leaves [#cd5f28 0.1]
+    willow-leaves [#91af4b 0.1]
+    cactus [#46823c 0.08]
+    wallpaper [#d6c57c 0.025]
+    stained-wallpaper [#bca862 0.05]
+    carpet [#a6945c 0.07]
+    damp-carpet [#847648 0.09]
+    ceiling-tile [#e0dac2 0.02]
+}
+
+material light-panel { color: #fcfaec, glows }
+material red-carpet { color: #802428, grain: 0.07 }
+material sunlight { color: #fceca8, glows }
+material plaster { color: #dad0ba, grain: 0.025 }
+material wet-concrete { color: #767670, grain: 0.07 }
+
+material mist-stone { color: #b0bed6, grain: 0.06, hidden-in -> mist }
+material mist-light { color: #dee8fc, glows, hidden-in -> mist }
+material ember-stone { color: #964a34, grain: 0.1, hidden-in -> ember }
+material ember-light { color: #ff9658, glows, hidden-in -> ember }
+material tide-stone { color: #347880, grain: 0.08, hidden-in -> tide }
+material tide-light { color: #6eecdc, glows, hidden-in -> tide }
+
+material iron-ore { color: #8c6050, grain: 0.25, vein-in -> [granite diorite andesite gabbro basalt olivine] }
+material copper-ore { color: #509678, grain: 0.25, vein-in -> [marble slate] }
+material sulfur { color: #e1d246, grain: 0.2, vein-in -> [limestone dolomite shale sandstone red-sandstone] }
+
+material fern { color: #3c8c46, grain: 0.15, grows-on -> plant-ground }
+material flower { color: #d278c8, grain: 0.15, grows-on -> plant-ground }
+material thornbush { color: #968246, grain: 0.15, grows-on -> [sand red-sand plant-ground] }
+material moss { color: #6e965a, grain: 0.15, grows-on -> [plant-ground snow gravel] }
+
+table material [color: grain:] {
+    mushroom-stem [#e1d7c3 0.06]
+    mushroom-cap [#be3c37 0.1]
+    flower-stem [#50963c 0.08]
+    petals [#eb8cc8 0.06]
+    pollen [#f5cd3c 0.15]
+}
+
+hidden-family mist {
+}
+
+hidden-family ember {
+}
+
+hidden-family tide {
+}
+
+group plant-ground {
+    member -> [dirt grass mud-grass lush-grass tan-grass coarse-grass]
+}
+
+table cover-rule [relief: warmth: wetness: lays ->] {
+    snow-cover [_ ..-0.75 _ snow]
+    midland-snow-cover [-0.5.. ..-0.65 _ snow]
+    upland-snow-cover [0.5.. ..-0.3 _ snow]
+    peak-snow-cover [1.1.. ..-0.05 _ snow]
+    rocky-cover [2.2.. _ _ andesite]
+    lake-bed [..-1.6 _ _ gravel]
+    shore [..-1.02 _ _ sand]
+    cold-dry-cover [_ ..-0.15 ..-0.2 gravel]
+    cold-cover [_ ..-0.15 _ coarse-grass]
+    red-desert-cover [_ 0.45.. ..-0.65 red-sand]
+    desert-cover [_ 0.45.. ..-0.35 sand]
+    swamp-cover [_ 0.1.. 0.75.. mud]
+    lush-cover [_ 0.1.. 0.45.. lush-grass]
+    wet-cover [_ _ 0.45.. mud-grass]
+    dry-cover [_ 0.25.. ..-0.05 tan-grass]
+    grass-cover [_ _ _ grass]
+}
+
+table soil-rule [relief: warmth: wetness: lays ->] {
+    rocky-soil [2.2.. _ _ andesite]
+    shore-soil [..-1.02 _ _ sand]
+    red-desert-soil [_ 0.45.. ..-0.65 red-sand]
+    desert-soil [_ 0.45.. ..-0.35 sand]
+    wet-soil [_ _ 0.5.. clay]
+    damp-soil [_ _ 0.2.. clay-loam]
+    soil [_ _ -0.1.. dirt]
+    dry-soil [_ _ _ sandy-loam]
+}
+
+fluid-rule frozen-water { warmth: ..-0.75, lays -> ice }
+fluid-rule open-water { lays -> water }
+
+table plant-rule [relief: warmth: wetness: lays ->] {
+    desert-plant [_ 0.45.. ..-0.35 thornbush]
+    cold-plant [_ ..-0.75 _ moss]
+    midland-cold-plant [-0.5.. ..-0.65 _ moss]
+    upland-cold-plant [0.5.. ..-0.3 _ moss]
+    wet-plant [_ _ 0.45.. fern]
+    mild-plant [_ _ _ flower]
+}
+
+table rock-layer [band: wetness-class: warmth-class: lays ->] {
+    rock-0-0-0 [0 0 0 sandstone]
+    rock-0-0-1 [0 0 1 red-sandstone]
+    rock-0-1-0 [0 1 0 shale]
+    rock-0-1-1 [0 1 1 shale]
+    rock-0-2-0 [0 2 0 limestone]
+    rock-0-2-1 [0 2 1 limestone]
+    rock-1-0-0 [1 0 0 slate]
+    rock-1-0-1 [1 0 1 slate]
+    rock-1-1-0 [1 1 0 dolomite]
+    rock-1-1-1 [1 1 1 marble]
+    rock-1-2-0 [1 2 0 marble]
+    rock-1-2-1 [1 2 1 marble]
+    rock-2-0-0 [2 0 0 granite]
+    rock-2-0-1 [2 0 1 granite]
+    rock-2-1-0 [2 1 0 diorite]
+    rock-2-1-1 [2 1 1 diorite]
+    rock-2-2-0 [2 2 0 andesite]
+    rock-2-2-1 [2 2 1 andesite]
+    rock-3-0-0 [3 0 0 gabbro]
+    rock-3-0-1 [3 0 1 olivine]
+    rock-3-1-0 [3 1 0 basalt]
+    rock-3-1-1 [3 1 1 basalt]
+    rock-3-2-0 [3 2 0 gabbro]
+    rock-3-2-1 [3 2 1 gabbro]
+}
+
+table tree [shape: trunk: trunk-choices: reach: wood -> leaves -> heart -> grows-on ->] {
+    oak ["round" 4 2 2 oak-wood oak-leaves _ plant-ground]
+    birch ["round" 5 2 2 birch-wood birch-leaves _ plant-ground]
+    spruce ["cone" 5 3 2 spruce-wood spruce-leaves _ plant-ground]
+    big-oak ["broad" 5 2 3 oak-wood oak-leaves _ plant-ground]
+    cherry ["round" 4 2 2 spruce-wood cherry-leaves _ plant-ground]
+    maple ["round" 4 3 2 oak-wood maple-leaves _ plant-ground]
+    willow ["weeping" 5 2 2 oak-wood willow-leaves _ [plant-ground mud]]
+    jungle ["tall" 7 3 2 jungle-wood jungle-leaves _ plant-ground]
+    acacia ["flat" 3 2 3 acacia-wood acacia-leaves _ plant-ground]
+    shrub ["bush" _ _ _ oak-wood oak-leaves _ [plant-ground mud]]
+    snag ["bare" 3 3 _ spruce-wood _ _ [plant-ground snow gravel]]
+    cactus-tree ["column" 2 3 _ cactus _ _ [sand red-sand]]
+    giant-mushroom ["cap" 4 3 3 mushroom-stem mushroom-cap _ [plant-ground mud]]
+    giant-flower ["bloom" 5 3 2 flower-stem petals pollen plant-ground]
+}
+
+table tree-rule [relief: warmth: wetness: one-in: draw: picks ->] {
+    desert-trees [_ 0.45.. ..-0.35 _ _ cactus-tree]
+    frozen-snags [_ ..-0.75 _ 3 choice snag]
+    upland-snags [0.5.. ..-0.3 _ 3 choice snag]
+    frozen-trees [_ ..-0.45 _ _ _ spruce]
+    cold-birches [_ ..-0.2 _ 6 choice birch]
+    cold-trees [_ ..-0.2 _ _ _ spruce]
+    shrubs [_ _ _ 8 roll shrub]
+    tropical-oaks [_ 0.25.. 0.45.. 3 choice big-oak]
+    tropical-trees [_ 0.25.. 0.45.. _ _ jungle]
+    savanna-trees [_ 0.25.. ..-0.05 _ _ acacia]
+    wet-trees [_ _ 0.45.. _ _ [willow big-oak oak giant-mushroom]]
+    cool-trees [_ ..0.05 _ _ _ [maple { weight: 2 } birch oak giant-mushroom]]
+    mild-trees [_ _ _ _ _ [oak { weight: 2 } birch big-oak cherry maple giant-flower]]
+}
+
+look sky {
+}
+
+perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }
+perception-preset light { sets -> [engine:gravity { level: -0.9 } engine:jump-height { level: 0.9 }] }
+perception-preset wide { sets -> engine:field-of-view { level: 0.9 } }
+perception-preset narrow { sets -> [engine:field-of-view { level: -0.6 } engine:fog { level: 1.2 }] }
+perception-preset behind { sets -> engine:eye-offset { level: 0.4 } }
+perception-preset swaying { sets -> engine:warp { level: 0.1 } }
+perception-preset mist-sight { sets -> mist { level: 1 } }
+perception-preset ore-sight { sets -> engine:ore-sight { level: 1 } }
+perception-preset afterimage { sets -> engine:afterimage { level: 1 } }
+perception-preset sharp { sets -> engine:texture-sharpen { level: 0.9 } }
+perception-preset smoothed-shapes { sets -> [engine:shape-frequency { level: 0.5 } engine:shape-width { level: 2 } engine:shape-gain { level: -1 }] }
+perception-preset craggy-shapes { sets -> [engine:shape-width { level: 0.5 } engine:shape-gain { level: 2 }] }
+perception-preset bleeding-colors { sets -> [engine:patch-width { level: 2 } engine:patch-gain { level: -1 }] }
+perception-preset blotchy-colors { sets -> [engine:patch-width { level: 1 } engine:patch-gain { level: 3 }] }
+perception-preset slid-spectrum { sets -> [engine:spectrum-width { level: 4 } engine:spectrum-shift { level: 1 }] }
+perception-preset gritty-grain { sets -> [engine:grain-width { level: 1 } engine:grain-gain { level: 3 }] }
+perception-preset coarse-grain { sets -> [engine:grain-frequency { level: 1 } engine:grain-width { level: 3 } engine:grain-gain { level: 1 } engine:grain-shift { level: -2 }] }
+perception-preset soft { sets -> engine:texture-sharpen { level: -1 } }
+perception-preset flat { sets -> engine:flatten { level: 0.85 } }
+
+terrain terrain {
+    flat-fill -> dirt
+    stand-in -> dirt
     broad-keep: 0.92
     broad-spread: 0.25
     local-keep: 0.5
@@ -1327,4 +279,3 @@ terrain base:terrain {
     vein-fill: 0.7
     vein-radius: 2
 }
-

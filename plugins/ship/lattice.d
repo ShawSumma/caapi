@@ -112,25 +112,14 @@ enum Opening : ubyte {
 immutable double[CABIN_KINDS] FOOT_WEIGHTS = [CabinKind.light: 0.26, CabinKind.middle: 1.0, CabinKind.heavy: 2.0];
 
 immutable double[CABIN_KINDS] LAST_BANDS = [CabinKind.light: 0.9, CabinKind.middle: 1.4, CabinKind.heavy: 1.9];
+immutable int[CABIN_KINDS] BAND_COUNTS = [CabinKind.light: 7, CabinKind.middle: 4, CabinKind.heavy: 1];
 
 struct TrunkEnds {
     KindId[CABIN_KINDS] grounds;
 }
 
 Weights trunkWeights(CabinKind kind, Spin spin) {
-    Weights weights = Weights(FOOT_WEIGHTS[kind], spunWeight(CABIN_WEIGHTS[kind], spin), CABIN_WEIGHTS[kind], LAST_BANDS[kind]);
-    final switch (kind) {
-        case CabinKind.light:
-            weights.bands = materials.ochreBands.items[0 .. materials.ochreBands.count];
-            break;
-        case CabinKind.middle:
-            weights.bands = materials.groundBands.items[0 .. materials.groundBands.count];
-            break;
-        case CabinKind.heavy:
-            weights.bands = materials.monuBands.items[0 .. materials.monuBands.count];
-            break;
-    }
-    return weights;
+    return Weights(FOOT_WEIGHTS[kind], spunWeight(CABIN_WEIGHTS[kind], spin), CABIN_WEIGHTS[kind], LAST_BANDS[kind], BAND_COUNTS[kind]);
 }
 
 enum Keel : ubyte {

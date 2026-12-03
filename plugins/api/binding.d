@@ -72,7 +72,43 @@ void readSetting(string key, F)(const(Content)* content, const(char)[] mod, ref 
 void readNode(T)(const(Content)* content, uint node, ref T into) {
     const(char)[] kind = content.kindOf(content, node);
     static foreach (index; 0 .. T.tupleof.length) {
-        content.readField!(kebabOf!(__traits(identifier, T.tupleof[index])))(node, kind, into.tupleof[index]);
+        static if (!isOnEdge!(T, index)) {
+            content.readField!(kebabOf!(__traits(identifier, T.tupleof[index])))(node, kind, into.tupleof[index]);
+        }
+    }
+}
+
+enum OnEdge : ubyte {
+    onEdge,
+}
+
+enum OnEdge onEdge = OnEdge.onEdge;
+
+template isOnEdge(T, size_t index) {
+    static if (__traits(getAttributes, T.tupleof[index]).length == 1) {
+        enum bool isOnEdge = is(typeof(__traits(getAttributes, T.tupleof[index])[0]) == OnEdge);
+    } else {
+        enum bool isOnEdge = false;
+    }
+}
+
+void readEdge(T)(const(Content)* content, ContentRef edge, ref T into) {
+    static if (is(T == struct)) {
+        static foreach (index; 0 .. T.tupleof.length) {
+            static if (isOnEdge!(T, index)) {
+                into.tupleof[index] = cast(typeof(T.tupleof[index])) content.numberOr(content, edge, kebabOf!(__traits(identifier, T.tupleof[index])), into.tupleof[index]);
+            }
+        }
+    }
+}
+
+template weighsOnEdge(T) {
+    static if (is(T == Material)) {
+        enum bool weighsOnEdge = false;
+    } else static if (is(T == struct)) {
+        enum bool weighsOnEdge = __traits(hasMember, T, WEIGHT_FIELD);
+    } else {
+        enum bool weighsOnEdge = false;
     }
 }
 
@@ -86,16 +122,26 @@ void readField(string field, F)(const(Content)* content, uint node, const(char)[
         static if (is(F == List!(U, capacity), U, size_t capacity)) {
             foreach (index; 0 .. content.edgeCount(content, node)) {
                 EdgeView view = content.edgeAt(content, node, index);
-                if (view.kind == field && into.count == capacity) {
-                    content.misfit(content, node, field, Misfit.overflow);
-                } else if (view.kind == field) {
-                    static if (is(U == Weighted!V, V)) {
-                        content.readTarget(node, view.to, field, into.items[into.count].target);
-                        into.items[into.count].weight = content.numberOr(content, view.edge, WEIGHT_FIELD, 1);
-                    } else {
-                        content.readTarget(node, view.to, field, into.items[into.count]);
+                uint times = 0;
+                if (view.kind == field) {
+                    times = 1;
+                    static if (!is(U == Weighted!V, V) && !weighsOnEdge!U) {
+                        times = cast(uint) content.numberOr(content, view.edge, WEIGHT_FIELD, 1);
                     }
-                    into.count += 1;
+                }
+                foreach (_; 0 .. times) {
+                    if (into.count == capacity) {
+                        content.misfit(content, node, field, Misfit.overflow);
+                    } else {
+                        static if (is(U == Weighted!V, V)) {
+                            content.readTarget(node, view.to, field, into.items[into.count].target);
+                            into.items[into.count].weight = content.numberOr(content, view.edge, WEIGHT_FIELD, 1);
+                        } else {
+                            content.readTarget(node, view.to, field, into.items[into.count]);
+                            content.readEdge(view.edge, into.items[into.count]);
+                        }
+                        into.count += 1;
+                    }
                 }
             }
         } else static if (is(F == Named)) {

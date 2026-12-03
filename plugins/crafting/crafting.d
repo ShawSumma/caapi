@@ -76,16 +76,20 @@ struct Ingredient {
     }
 }
 
+struct Reward {
+    Item item;
+    Upgrade upgrade;
+    Product product;
+}
+
 struct Recipe {
     Ingredient[MOST_INGREDIENTS] needs;
     Time time;
     const(char)[] name;
-    Item made;
+    Reward made;
     uint needed;
     uint yield;
-    Upgrade upgrade;
     Station station;
-    Product product;
 }
 
 struct StationInfo {
@@ -107,7 +111,7 @@ struct InsightRule {
     Station station;
     Trigger trigger;
     uint ground;
-    Maybe!Upgrade earns;
+    Maybe!Reward earns;
 }
 
 struct Pending {
@@ -247,10 +251,10 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
         if (graph.isKind(cast(uint) node, "insight")) {
             ContentRef at = nodeRef(cast(uint) node);
             InsightRule rule = InsightRule(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), graph.textAt(at, "notice"));
-            MaybeIndex!uint station = targetOf(graph, cast(uint) node, "noticed-working");
-            MaybeIndex!uint noticed = targetOf(graph, cast(uint) node, "noticed-breaking");
-            MaybeIndex!uint read = targetOf(graph, cast(uint) node, "noticed-reading");
-            MaybeIndex!uint revealing = targetOf(graph, cast(uint) node, "noticed-revealing");
+            MaybeIndex!uint station = targetOf(graph, cast(uint) node, "worked");
+            MaybeIndex!uint noticed = targetOf(graph, cast(uint) node, "broken");
+            MaybeIndex!uint read = targetOf(graph, cast(uint) node, "read");
+            MaybeIndex!uint revealing = targetOf(graph, cast(uint) node, "revealed");
             Pending items = Pending(0, 0);
             if (station.exists) {
                 rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
@@ -264,17 +268,25 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
             } else if (revealing.exists) {
                 rule.family = familyNamed(graph.nameOf(revealing.value)).value;
                 rule.trigger = Trigger.revealed;
-            } else if (graph.textAt(at, "noticed-landing").length > 0) {
-                rule.ground = tagNamed(graph.textAt(at, "noticed-landing"));
+            } else if (graph.textAt(at, "landed").length > 0) {
+                rule.ground = tagNamed(graph.textAt(at, "landed"));
                 rule.trigger = Trigger.landed;
             }
             MaybeIndex!uint earned = targetOf(graph, cast(uint) node, "earns");
             if (earned.exists) {
-                rule.earns = Maybe!Upgrade.of(Upgrade(cast(ubyte) graph.ordinalOf(earned.value)));
+                rule.earns = Maybe!Reward.of(rewardOf(graph, earned.value));
             }
             pending.append(items);
             tables.insights.append(rule);
         }
+    }
+}
+
+Reward rewardOf(ref ContentGraph graph, uint target) {
+    if (graph.isKind(target, UPGRADE_KIND)) {
+        return Reward(Item.init, Upgrade(cast(ubyte) graph.ordinalOf(target)), Product.upgrade);
+    } else {
+        return Reward(itemOfNode(target).value, Upgrade.init, Product.item);
     }
 }
 
@@ -295,13 +307,8 @@ void buildRecipe(ref ContentGraph graph, uint node, ref Array!Pending pending) {
         uint target = graph.edges.ptr[edge].to;
         if (graph.isEdgeKind(edge, "at")) {
             recipe.station = Station(cast(ubyte) graph.ordinalOf(target));
-        } else if (graph.isEdgeKind(edge, "produces") && graph.isKind(target, "upgrade")) {
-            recipe.product = Product.upgrade;
-            recipe.upgrade = Upgrade(cast(ubyte) graph.ordinalOf(target));
-            recipe.yield = 1;
         } else if (graph.isEdgeKind(edge, "produces")) {
-            recipe.product = Product.item;
-            recipe.made = itemOfNode(target).value;
+            recipe.made = rewardOf(graph, target);
             recipe.yield = cast(uint) graph.number(edgeRef(edge), "yield");
         } else if (graph.isEdgeKind(edge, "consumes")) {
             pending.append(poolMembers(graph, target));
@@ -384,7 +391,7 @@ Job jobFor(ref Inventory inventory, const(uint)[] plan, uint id) {
             inventory.moveAmong(job.held, need.accepted, need.count - made);
         }
         if (step + 1 < plan.length) {
-            coming.gain(Stack(recipe.made, recipe.yield));
+            coming.gain(Stack(recipe.made.item, recipe.yield));
         }
     }
     return job;
@@ -393,7 +400,7 @@ Job jobFor(ref Inventory inventory, const(uint)[] plan, uint id) {
 uint makersOf(Item item, ref uint[MOST_MAKERS] makers) {
     uint count = 0;
     foreach (index, ref recipe; recipes()) {
-        if (count < MOST_MAKERS && recipe.product == Product.item && recipe.made == item) {
+        if (count < MOST_MAKERS && recipe.made.product == Product.item && recipe.made.item == item) {
             uint at = count;
             while (at > 0 && tables.recipes.ptr[makers[at - 1]].yield < recipe.yield) {
                 makers[at] = makers[at - 1];
@@ -406,7 +413,7 @@ uint makersOf(Item item, ref uint[MOST_MAKERS] makers) {
     return count;
 }
 
-Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!uint plan, uint depth) {
+Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!uint plan, uint depth, ref const IdSet usable) {
     uint[MOST_MAKERS] makers;
     uint count = 0;
     if (depth < MOST_PLAN_DEPTH) {
@@ -415,30 +422,32 @@ Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!
     Shortfall reported = missing;
     uint reportedFrom = cast(uint) tables.recipes.length;
     foreach (maker; makers[0 .. count]) {
-        Inventory trial = stock;
-        size_t mark = plan.length;
-        uint batches = cast(uint) ceilf(cast(float) missing.count / tables.recipes.ptr[maker].yield);
-        Shortfall inner = planRecipe(trial, maker, batches, plan, depth + 1);
-        if (inner.count == 0) {
-            stock = trial;
-            return Shortfall.init;
-        }
-        plan.length = mark;
-        if (maker < reportedFrom) {
-            reported = inner;
-            reportedFrom = maker;
+        if (usable.has(tables.recipes.ptr[maker].station.id)) {
+            Inventory trial = stock;
+            size_t mark = plan.length;
+            uint batches = cast(uint) ceilf(cast(float) missing.count / tables.recipes.ptr[maker].yield);
+            Shortfall inner = planRecipe(trial, maker, batches, plan, depth + 1, usable);
+            if (inner.count == 0) {
+                stock = trial;
+                return Shortfall.init;
+            }
+            plan.length = mark;
+            if (maker < reportedFrom) {
+                reported = inner;
+                reportedFrom = maker;
+            }
         }
     }
     return reported;
 }
 
-Shortfall planRecipe(ref Inventory stock, uint recipe, uint times, ref Array!uint plan, uint depth) {
+Shortfall planRecipe(ref Inventory stock, uint recipe, uint times, ref Array!uint plan, uint depth, ref const IdSet usable) {
     const(Recipe)* chosen = &tables.recipes.ptr[recipe];
     foreach (ref need; chosen.needs[0 .. chosen.needed]) {
         uint wanted = need.count * times;
         uint have = stock.countAmong(need.accepted);
         if (have < wanted) {
-            Shortfall inner = planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth);
+            Shortfall inner = planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth, usable);
             if (inner.count > 0) {
                 return inner;
             }
@@ -450,8 +459,8 @@ Shortfall planRecipe(ref Inventory stock, uint recipe, uint times, ref Array!uin
     foreach (_; 0 .. times) {
         plan.append(recipe);
     }
-    if (chosen.product == Product.item) {
-        stock.gain(Stack(chosen.made, chosen.yield * times));
+    if (chosen.made.product == Product.item) {
+        stock.gain(Stack(chosen.made.item, chosen.yield * times));
     }
     return Shortfall.init;
 }

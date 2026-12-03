@@ -3,7 +3,7 @@ module plugins.horospheres.horospheres;
 import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Risen, Site, SitePart, tagNamed, typedTile;
 import plugins.api.content : Content;
 import blocks = plugins.blocks.blocks;
-import plugins.connector.connector : Connection, footSpread, footTile;
+import plugins.connector.connector : Connection, footSpread, footTile, spreadFor;
 import plugins.horospheres.tree : Trunk, resolveTree, segment;
 import layout = plugins.rooms.layout;
 import plugins.turtle.turtle : Turtle;
@@ -63,7 +63,7 @@ Kinds addKinds(const(Api)* api, double odds, double treeOdds, const(Connection)*
     kinds.backrooms = api.horosphere(api, odds, HorosphereForm.solid, BACKROOMS_TAG, &typedTile!(backroomsTile, Connection), how, Connection.sizeof);
     kinds.tree = api.horosphere(api, treeOdds, HorosphereForm.upright, TREE_TAG, &typedTile!(treeTile, Connection), how, Connection.sizeof);
     api.foot(api, WILD_TAG, &footTile, how, Connection.sizeof, footSpread());
-    api.foot(api, BACKROOMS_TAG, &footTile, how, Connection.sizeof, footSpread());
+    api.foot(api, BACKROOMS_TAG, &footTile, how, Connection.sizeof, spreadFor(*how));
     api.portRule(api, KindTag.of(CITY_TAG), blocks.mostPortShare(), &blocks.portAt, null, 0);
     api.portRule(api, KindTag.of(BACKROOMS_TAG), layout.mostWellShare(), &layout.portAt, null, 0);
     api.tileReach(api, KindTag.of(BACKROOMS_TAG), layout.reachAbove(), layout.reachBelow());

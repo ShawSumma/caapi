@@ -22,18 +22,15 @@ kind hidden-family {
 }
 
 kind material {
-    red: integer 0..255 = 0
-    green: integer 0..255 = 0
-    blue: integer 0..255 = 0
-    grain: number 0.. = 0
-    see-through: integer 0..1 = 0
-    glows: integer 0..1 = 0
-    fluid: integer 0..1 = 0
-    passable: integer 0..1 = 0
-    lettering: text = ""
-    ink-red: integer 0..255 = 0
-    ink-green: integer 0..255 = 0
-    ink-blue: integer 0..255 = 0
+    color: color "the color of its faces"
+    grain: number 0.. = 0 "how much its color varies from texel to texel"
+    see-through: flag "light passes it, and what is behind it is drawn"
+    glows: flag "it is lit by itself"
+    fluid: flag "its surface ripples"
+    passable: flag "a body goes through it"
+    lettering: text = "" "at most four characters, shown on its faces"
+    mark: "none" | "thin" | "thick" | "double" | "dotted" | "cored" = "none" "a line on its faces that runs on to the blocks beside it"
+    ink: color "the color of its lettering or its mark"
     hidden-in: optional -> hidden-family
 }
 
@@ -63,6 +60,17 @@ struct ByteColor {
     ubyte blue;
 }
 
+enum Mark : ubyte {
+    none,
+    thin,
+    thick,
+    double_,
+    dotted,
+    cored,
+}
+
+immutable string[Mark.max + 1] MARK_WORDS = ["none", "thin", "thick", "double", "dotted", "cored"];
+
 struct MaterialSet {
     uint[MATERIAL_WORDS] words;
 }
@@ -87,6 +95,9 @@ __gshared MaterialSet passable;
 __gshared MaterialSet lettered;
 __gshared Array!(const(char)[]) letterings;
 __gshared Array!ByteColor inks;
+__gshared Array!Mark marks;
+__gshared MaterialSet marked;
+__gshared MaterialSet meetingMarks;
 
 bool has(MaterialSet set, Material material) {
     return (set.words[material.id / BITS_PER_WORD] & (1u << (material.id % BITS_PER_WORD))) != 0;
@@ -189,6 +200,24 @@ void addMaterial(ref ContentGraph graph, uint node) {
     fluids = fluids.withTrait(graph, at, material, "fluid");
     passable = passable.withTrait(graph, at, material, "passable");
     addLettering(graph, node, material);
+    Mark mark = markNamed(graph.textAt(at, "mark"));
+    marks.append(mark);
+    if (mark != Mark.none) {
+        marked = marked.including(material);
+    }
+}
+
+Mark markNamed(const(char)[] word) {
+    uint index = 0;
+    while (index < MARK_WORDS.length && MARK_WORDS[index] != word) {
+        index += 1;
+    }
+    assert(index < MARK_WORDS.length);
+    return cast(Mark) index;
+}
+
+bool isMarkJoined(Material material, Material beside) {
+    return material == beside || meetingMarks.has(beside);
 }
 
 bool isLettering(const(char)[] text) {

@@ -1,659 +1,344 @@
-material base:oak-leaves { living: 1 }
-material base:birch-leaves { living: 1 }
-material base:spruce-leaves { living: 1 }
-material base:jungle-leaves { living: 1 }
-material base:acacia-leaves { living: 1 }
-material base:cherry-leaves { living: 1 }
-material base:maple-leaves { living: 1 }
-material base:willow-leaves { living: 1 }
-material base:grass { living: 1 }
-material base:lush-grass { living: 1 }
-material base:coarse-grass { living: 1 }
-material base:tan-grass { living: 1 }
-material base:mud-grass { living: 1 }
-material base:cave-grass { living: 1 }
-material base:oak-wood { living: 1 }
-material base:birch-wood { living: 1 }
-material base:spruce-wood { living: 1 }
-material base:jungle-wood { living: 1 }
-material base:acacia-wood { living: 1 }
-material base:mushroom-stem { living: 1 }
-material base:flower-stem { living: 1 }
+extend material [
+    base:oak-leaves base:birch-leaves base:spruce-leaves base:jungle-leaves base:acacia-leaves base:cherry-leaves base:maple-leaves base:willow-leaves
+    base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass
+    base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:mushroom-stem base:flower-stem
+] { living }
 
-material base:water { quenches: 1 }
-material base:sunlight { purges: 1 }
+extend material base:water { quenches }
+extend material base:sunlight { purges }
+extend material [base:cactus base:mushroom-cap] { living, makes -> swayer }
+extend material [base:petals base:pollen] { living, makes -> lifting }
+extend material base:fern { living, plant, thrives: wet, makes -> mist-opening }
+extend material base:flower { living, plant, makes -> lifting }
+extend material base:thornbush { living, plant, thrives: arid, makes -> mist-closing }
+extend material base:moss { living, plant, thrives: cold, makes -> dulling }
+extend material base:sulfur { fills -> mutagen }
 
-material base:cactus {
-    living: 1
-    makes -> pharmacology:swayer
-}
-
-material base:fern {
-    living: 1
-    plant: 1
-    thrives: "wet"
-    makes -> pharmacology:mist-opening
-}
-
-material base:flower {
-    living: 1
-    plant: 1
-    makes -> pharmacology:lifting
-}
-
-material base:thornbush {
-    living: 1
-    plant: 1
-    thrives: "arid"
-    makes -> pharmacology:mist-closing
-}
-
-material base:moss {
-    living: 1
-    plant: 1
-    thrives: "cold"
-    makes -> pharmacology:dulling
-}
-
-material base:mushroom-cap {
-    living: 1
-    makes -> pharmacology:swayer
-}
-
-material base:petals {
-    living: 1
-    makes -> pharmacology:lifting
-}
-
-material base:pollen {
-    living: 1
-    makes -> pharmacology:lifting
-}
-
-material base:sulfur { fills -> pharmacology:mutagen }
-
-material pharmacology:collector {
-    red: 170
-    green: 175
-    blue: 190
+material collector {
+    color: #aaafbe
     grain: 0.04
-    fills -> pharmacology:collector-role
+    icon: station
+    fills -> collector-role
+    about: "Set down, it fills with the air around it. Use it to see what it holds and breathe it in."
 }
 
-material pharmacology:bench {
-    red: 150
-    green: 110
-    blue: 80
+material bench {
+    color: #966e50
     grain: 0.08
-    fills -> pharmacology:bench-role
+    icon: station
+    fills -> bench-role
+    about: "Where plants are crossed and a plant's enzyme is spliced into you."
 }
 
-material pharmacology:catalog {
-    red: 120
-    green: 70
-    blue: 45
+material catalog {
+    color: #784632
     grain: 0.06
-    fills -> pharmacology:catalog-role
+    icon: station
+    fills -> catalog-role
+    about: "Draw a compound's shape on it and it tells the shelf the compound's book is on."
 }
 
-material pharmacology:press {
-    red: 130
-    green: 100
-    blue: 70
+material press {
+    color: #826446
     grain: 0.08
+    about: "Squeezes extract from living blocks and presses extract into doses."
 }
 
-material pharmacology:lab {
-    red: 205
-    green: 215
-    blue: 220
+material lab {
+    color: #cdd7dc
     grain: 0.03
     mining-tier: 3
+    about: "Changes one compound into another with reagents, and makes instruments."
 }
 
-ware pharmacology:oxidizer {
-    red: 230
-    green: 220
-    blue: 90
-}
+ware oxidizer { color: #e6dc5a, icon: vial }
+ware conjugant { color: #78be78, icon: vial }
+ware cleaver { color: #aa5a5a, icon: vial }
+ware polar-graft { color: #5a96e6, icon: vial }
+ware charged-graft { color: #e6783c, icon: vial }
+ware bulky-graft { color: #8c6e5a, icon: vial }
+ware inhaler { color: #bed2e6, icon: vial, about: "Carried, it lets a dose be breathed in, which skips the gut." }
+ware syringe { color: #dce6eb, icon: vial, about: "Carried, it lets a dose be injected; each injection uses one." }
 
-ware pharmacology:conjugant {
-    red: 120
-    green: 190
-    blue: 120
-}
-
-ware pharmacology:cleaver {
-    red: 170
-    green: 90
-    blue: 90
-}
-
-ware pharmacology:polar-graft {
-    red: 90
-    green: 150
-    blue: 230
-}
-
-ware pharmacology:charged-graft {
-    red: 230
-    green: 120
-    blue: 60
-}
-
-ware pharmacology:bulky-graft {
-    red: 140
-    green: 110
-    blue: 90
-}
-
-ware pharmacology:inhaler {
-    red: 190
-    green: 210
-    blue: 230
-}
-
-ware pharmacology:syringe {
-    red: 220
-    green: 230
-    blue: 235
-}
-
-ware pharmacology:motion-strip {
-    red: 120
-    green: 176
-    blue: 140
+ware motion-strip {
+    color: #78b08c
     fills -> game:motion-strip-role
+    about: "Used, it keeps spun places from making you sick when you turn, and lowers your jump while it lasts."
 }
 
-recipe pharmacology:make-tag-reader {
-    seconds: 3
-    at -> pharmacology:lab-station
-    produces -> game:tag-reader
-    consumes -> game:lens
-    consumes -> game:copper-bar { count: 3 }
+ware assay-kit {
+    color: #b4c8f0
+    assays
+    equips: instrument
+    about: "Equipped, it tells what a compound would do to you."
 }
 
-recipe pharmacology:make-air-cell {
-    seconds: 3
-    at -> pharmacology:lab-station
-    produces -> game:air-cell
-    consumes -> base:glass { count: 3 }
-    consumes -> game:iron-bar
-}
+recipe make-tag-reader { seconds: 3, at -> lab-station, produces -> game:tag-reader, consumes -> [game:lens game:copper-bar { count: 3 }] }
+recipe make-air-cell { seconds: 3, at -> lab-station, produces -> game:air-cell, consumes -> [base:glass { count: 3 } game:iron-bar] }
+recipe make-motion-strip { seconds: 2, at -> lab-station, produces -> motion-strip { yield: 3 }, consumes -> [base:moss { count: 3 } conjugant] }
 
-recipe pharmacology:make-motion-strip {
-    seconds: 2
-    at -> pharmacology:lab-station
-    produces -> pharmacology:motion-strip { yield: 3 }
-    consumes -> base:moss { count: 3 }
-    consumes -> pharmacology:conjugant
-}
+station press-station { placed-as -> press }
+station lab-station { placed-as -> lab }
 
-station pharmacology:press-station {
-    placed-as -> pharmacology:press
-}
-
-station pharmacology:lab-station {
-    placed-as -> pharmacology:lab
-}
-
-group pharmacology:leaves {
+group leaves {
     label: "leaves"
     member -> [base:oak-leaves base:birch-leaves base:spruce-leaves base:jungle-leaves base:acacia-leaves base:cherry-leaves base:maple-leaves base:willow-leaves base:mushroom-cap base:petals]
 }
 
-group pharmacology:rubble {
-    label: "gravel or lava"
-    member -> [base:gravel base:lava]
-}
+group rubble { label: "gravel or lava", member -> [base:gravel base:lava] }
+group oxidants { label: "sulfur", member -> base:sulfur }
 
-group pharmacology:oxidants {
-    label: "sulfur"
-    member -> base:sulfur
-}
-
-group pharmacology:strange-stones {
+group strange-stones {
     label: "strange stone"
     member -> [base:mist-stone base:mist-light base:ember-stone base:ember-light base:tide-stone base:tide-light]
 }
 
-upgrade pharmacology:assay-kit {
-    title: "assay kit"
-    assays: 1
-}
-
-insight pharmacology:strangeness {
+insight strangeness {
     title: "strangeness"
     notice: "Blocks that only appear to an altered eye still carry charge and bulk."
-    noticed-breaking -> pharmacology:strange-stones
+    noticed: breaking { broken -> strange-stones }
 }
 
-insight pharmacology:meltwater {
+insight meltwater {
     title: "meltwater"
     notice: "Melted ice, snow and water carry a polar graft."
-    noticed-breaking -> game:waters
+    noticed: breaking { broken -> game:waters }
 }
 
-insight pharmacology:pulping {
+insight pulping {
     title: "pulping"
     notice: "A lab finds grafts in what others built: masonry crushes to a bulky graft and cloth pulps to conjugant."
-    noticed-breaking -> game:built-materials
+    noticed: breaking { broken -> game:built-materials }
 }
 
-insight pharmacology:seen-mist {
+insight seen-mist {
     title: "the mist"
     notice: "While the mist signal is up, pale stones stand where there was air. They hold you once you are out of them, and they are gone again when it falls."
-    noticed-revealing -> base:mist
+    noticed: revealing { revealed -> base:mist }
 }
 
-insight pharmacology:seen-tide {
+insight seen-tide {
     title: "the tide"
     notice: "With the mist signal held below rest, teal stones show. Whatever takes the mist down shows them, a sway or the minutes after a long mist."
-    noticed-revealing -> base:tide
+    noticed: revealing { revealed -> base:tide }
 }
 
-insight pharmacology:seen-ember {
+insight seen-ember {
     title: "ember"
     notice: "With the mist up and the body lifted at once, warm red stones show. Neither alone is enough."
-    noticed-revealing -> base:ember
+    noticed: revealing { revealed -> base:ember }
 }
 
-insight pharmacology:rumor-lock {
+template rumor { noticed: reading { read -> game:pamphlet } }
+
+insight rumor-lock like rumor {
     title: "a rumor: fern and thornbush"
     notice: "The fern of wet ground opens something in the eye. The thornbush of dry sand sits in the same lock and does not turn it."
-    noticed-reading -> game:pamphlet
 }
 
-insight pharmacology:rumor-ash {
+insight rumor-ash like rumor {
     title: "a rumor: ash and sulfur"
     notice: "Seeds crossed where the air is thick with ash come out stranger, and stranger still with sulfur in the pocket."
-    noticed-reading -> game:pamphlet
 }
 
-insight pharmacology:rumor-tide {
+insight rumor-tide like rumor {
     title: "a rumor: the tide"
     notice: "There are stones only a falling eye sees. Some mushrooms set you swaying hard enough to show them, and so do the minutes after a long mist has left you."
-    noticed-reading -> game:pamphlet
 }
 
-insight pharmacology:rumor-ember {
+insight rumor-ember like rumor {
     title: "a rumor: ember"
     notice: "The fern opens the mist. The flower opens it and lifts you at once, and an eye that is lifted while it sees the mist sees the ember stones too."
-    noticed-reading -> game:pamphlet
 }
 
-insight pharmacology:rumor-decoy {
+insight rumor-decoy like rumor {
     title: "a rumor: the decoy"
     notice: "The gut ruins much of what is swallowed before the blood sees it. Swallow it with something the same gut works on, and the gut is too busy to ruin both. Breathed in, it skips the gut altogether."
-    noticed-reading -> game:pamphlet
 }
 
-insight pharmacology:rumor-pairs {
+insight rumor-pairs like rumor {
     title: "a rumor: the pairs"
     notice: "Each lock in the body is two halves pressed together. A key for one pair can turn a pair no one meant it for, and every pair moves something different: the walk, the weight, the colors, the fog, the shape of things."
-    noticed-reading -> game:pamphlet
 }
 
-recipe pharmacology:make-press {
-    seconds: 2
-    at -> game:workbench-station
-    produces -> pharmacology:press
-    consumes -> base:wood-planks { count: 3 }
-    consumes -> game:stones { count: 3 }
+recipe make-press { seconds: 2, at -> game:workbench-station, produces -> press, consumes -> [base:wood-planks { count: 3 } game:stones { count: 3 }] }
+recipe make-bench { seconds: 2, at -> game:workbench-station, produces -> bench, consumes -> [base:wood-planks { count: 3 } base:glass { count: 3 }] }
+recipe make-catalog { seconds: 3, at -> game:workbench-station, produces -> catalog, consumes -> [base:wood-planks { count: 9 } base:glass { count: 3 }] }
+recipe make-inhaler { seconds: 1.5, at -> game:workbench-station, produces -> inhaler, consumes -> [base:glass { count: 3 } base:wood-planks] }
+recipe make-collector { seconds: 2, at -> game:anvil-station, produces -> collector, consumes -> [base:glass { count: 3 } game:copper-bar { count: 3 }] }
+recipe make-lab { seconds: 4, at -> game:anvil-station, produces -> lab, consumes -> [game:iron-bar { count: 3 } base:glass { count: 3 }] }
+recipe make-syringe { seconds: 2, at -> game:anvil-station, produces -> syringe, consumes -> [base:glass game:iron-bar] }
+recipe make-assay-kit { seconds: 3, at -> lab-station, produces -> assay-kit, consumes -> [base:glass { count: 3 } game:copper-bar { count: 3 }] }
+recipe make-oxidizer { seconds: 1.5, at -> lab-station, produces -> oxidizer { yield: 3 }, consumes -> oxidants }
+recipe make-conjugant { seconds: 1.5, at -> lab-station, produces -> conjugant { yield: 3 }, consumes -> leaves { count: 3 } }
+recipe make-cleaver { seconds: 2, at -> lab-station, produces -> cleaver, consumes -> [game:iron-bar oxidants] }
+recipe make-polar-graft { seconds: 1.5, at -> lab-station, produces -> polar-graft, consumes -> game:clays { count: 3 } }
+recipe make-charged-graft { seconds: 1.5, at -> lab-station, produces -> charged-graft, consumes -> base:copper-ore }
+recipe make-bulky-graft { seconds: 1.5, at -> lab-station, produces -> bulky-graft, consumes -> game:stones { count: 3 } }
+recipe crush-rubble { seconds: 1.5, at -> lab-station, produces -> bulky-graft, consumes -> rubble { count: 3 } }
+recipe melt-ice { seconds: 1.5, at -> lab-station, produces -> polar-graft, consumes -> game:waters { count: 3 } }
+recipe crush-masonry { at -> lab-station, produces -> bulky-graft, consumes -> game:masonry }
+recipe pulp-cloth { seconds: 1.5, at -> lab-station, produces -> conjugant, consumes -> game:cloth { count: 3 } }
+recipe strange-charge { seconds: 2, at -> lab-station, produces -> charged-graft, consumes -> strange-stones { count: 3 } }
+recipe strange-bulk { seconds: 2, at -> lab-station, produces -> bulky-graft, consumes -> strange-stones { count: 3 } }
+
+synthesis press-extract { title: "press for extract", operation: extract, seconds: 2, at -> press-station }
+synthesis press-dose { title: "press a dose", operation: press, seconds: 2, extract: 3, at -> press-station }
+synthesis oxidize { title: "oxidize", operation: oxidize, seconds: 3, at -> lab-station, reagent -> oxidizer }
+synthesis conjugate { title: "conjugate", operation: conjugate, seconds: 3, at -> lab-station, reagent -> conjugant }
+synthesis cleave { title: "cleave", operation: cleave, seconds: 4, at -> lab-station, reagent -> cleaver }
+synthesis graft-polar { title: "graft polar", operation: attach { fragment: polar }, seconds: 4, at -> lab-station, reagent -> polar-graft }
+synthesis graft-charged { title: "graft charged", operation: attach { fragment: charged }, seconds: 4, at -> lab-station, reagent -> charged-graft }
+synthesis graft-bulky { title: "graft bulky", operation: attach { fragment: bulky }, seconds: 4, at -> lab-station, reagent -> bulky-graft }
+
+dose-route swallow { title: "swallow", route: ingested }
+dose-route inhale { title: "inhale (needs an inhaler)", route: inhaled, needs-device -> inhaler }
+dose-route inject { title: "inject (uses a syringe)", route: injected, needs-device -> syringe { uses: 1 } }
+
+starter-body starter {
+    halves -> [receptor-a receptor-b receptor-c receptor-d receptor-e receptor-f receptor-g receptor-h receptor-i]
+    enzymes -> [oxidase conjugase]
+    doses -> [swallowed-dose inhaled-dose injected-dose]
 }
 
-recipe pharmacology:make-bench {
-    seconds: 2
-    at -> game:workbench-station
-    produces -> pharmacology:bench
-    consumes -> base:wood-planks { count: 3 }
-    consumes -> base:glass { count: 3 }
+table receptor-half [expression: cells:] {
+    receptor-a [1 [wall open-polar wall trigger-0 open-bulky trigger-0 wall open-charged wall open-polar wall trigger-0 wall]]
+    receptor-b [1 [wall open-charged wall trigger-1 open-polar+bulky trigger-1 wall open-bulky wall wall open-charged wall trigger-1]]
+    receptor-c [0.5 [wall open-bulky+charged wall brake open-polar wall wall open-bulky wall open-charged wall wall brake]]
+    receptor-d [0.5 [wall open-polar+charged wall trigger-1 open-bulky wall wall open-polar wall trigger-0 open-charged wall wall]]
+    receptor-e [0.5 [wall wall open-bulky trigger-0 open-charged+polar wall open-bulky wall trigger-1 wall open-polar wall wall]]
+    receptor-f [0.5 [open-charged wall wall trigger-1 open-bulky+polar wall wall open-charged wall wall trigger-0 open-bulky wall]]
+    receptor-g [0.5 [wall open-polar+bulky wall trigger-0 wall open-charged wall brake wall open-polar wall trigger-1 wall]]
+    receptor-h [0.5 [trigger-0 wall open-charged+polar wall wall open-bulky wall trigger-0 open-polar wall brake wall open-bulky]]
+    receptor-i [0.5 [wall open-bulky wall brake open-charged wall trigger-1 wall open-polar+charged trigger-1 wall wall open-bulky]]
 }
 
-recipe pharmacology:make-catalog {
-    seconds: 3
-    at -> game:workbench-station
-    produces -> pharmacology:catalog
-    consumes -> base:wood-planks { count: 9 }
-    consumes -> base:glass { count: 3 }
+vital-site marrow {
+    cells: [brake open-charged+bulky brake brake brake brake open-charged+bulky brake wall brake brake brake open-charged+bulky]
 }
 
-recipe pharmacology:make-inhaler {
-    seconds: 1.5
-    at -> game:workbench-station
-    produces -> pharmacology:inhaler
-    consumes -> base:glass { count: 3 }
-    consumes -> base:wood-planks
+table harm-drive [gain: drives ->] {
+    harm-slows [-1.2 engine:walk-speed]
+    harm-hazes [2 engine:fog]
+    harm-narrows [-0.5 engine:field-of-view]
 }
 
-recipe pharmacology:make-collector {
-    seconds: 2
-    at -> game:anvil-station
-    produces -> pharmacology:collector
-    consumes -> base:glass { count: 3 }
-    consumes -> game:copper-bar { count: 3 }
+enzyme oxidase { operation: oxidize, wants: bulky+charged }
+enzyme conjugase { operation: conjugate, wants: polar+charged }
+
+table chemistry [targets -> skips:] {
+    mist-opening [receptor-a brake]
+    mist-closing [receptor-a trigger]
+    swayer [receptor-b brake]
+    lifting [[receptor-a receptor-b] brake]
+    dulling [receptor-c trigger]
 }
 
-recipe pharmacology:make-lab {
-    seconds: 4
-    at -> game:anvil-station
-    produces -> pharmacology:lab
-    consumes -> game:iron-bar { count: 3 }
-    consumes -> base:glass { count: 3 }
+table starter-dose [half -> skips: route: amount:] {
+    swallowed-dose [receptor-a brake ingested 2.75]
+    inhaled-dose [receptor-b brake inhaled 2.75]
+    injected-dose [receptor-c trigger injected 2.75]
 }
 
-recipe pharmacology:make-syringe {
-    seconds: 2
-    at -> game:anvil-station
-    produces -> pharmacology:syringe
-    consumes -> base:glass
-    consumes -> game:iron-bar
+table signal-drive [signal: also: gain: drives ->] {
+    mist-reveals [mist _ 2 base:mist]
+    tide-shows [mist _ -2.2 base:tide]
+    ember-shows [mist lift 1 base:ember]
+    sway-warps [sway _ 0.15 engine:warp]
 }
 
-recipe pharmacology:make-assay-kit {
-    seconds: 3
-    at -> pharmacology:lab-station
-    produces -> pharmacology:assay-kit
-    consumes -> base:glass { count: 3 }
-    consumes -> game:copper-bar { count: 3 }
+table receptor-drive [first -> second -> gain: drives ->] {
+    ab-widens [receptor-a receptor-b 0.8 engine:field-of-view]
+    ac-smooths-shapes [receptor-a receptor-c -1 engine:shape-gain]
+    ac-widens-shapes [receptor-a receptor-c 2 engine:shape-width]
+    bc-presses [receptor-b receptor-c 0.85 engine:flatten]
+    bb-retunes-shapes [receptor-b receptor-b -1 engine:shape-frequency]
+    bb-lengthens-reach [receptor-b receptor-b 2 engine:shape-reach]
+    bb-carries-shapes [receptor-b receptor-b 1 engine:shape-distance]
+    aa-tints [receptor-a receptor-a 1 engine:second-eye-fourth]
+    cc-fogs [receptor-c receptor-c 1 engine:fog]
+    ff-tints [receptor-f receptor-f 1 engine:first-eye-green]
+    ad-hurries [receptor-a receptor-d 0.6 engine:walk-speed]
+    bd-slows [receptor-b receptor-d -0.6 engine:walk-speed]
+    ae-lifts-eye [receptor-a receptor-e 1.5 engine:eye-offset]
+    be-tints [receptor-b receptor-e 1 engine:third-eye-red]
+    ce-tints [receptor-c receptor-e 1 engine:first-eye-fourth]
+    dd-tints [receptor-d receptor-d 1 engine:second-eye-green]
+    ee-tints [receptor-e receptor-e 1 engine:third-eye-green]
+    gi-sees-ore [receptor-g receptor-i 1.5 engine:ore-sight]
+    af-weighs [receptor-a receptor-f 0.6 engine:gravity]
+    bf-grounds [receptor-b receptor-f -0.6 engine:jump-height]
+    cf-lingers [receptor-c receptor-f 1 engine:afterimage]
+    df-warps [receptor-d receptor-f 0.1 engine:warp]
+    ef-smooths [receptor-e receptor-f -1 engine:texture-sharpen]
+    cd-narrows [receptor-c receptor-d -0.6 engine:field-of-view]
+    ag-hardens-haze [receptor-a receptor-g 1 engine:fog-sharpness]
+    bg-ripples [receptor-b receptor-g 1.5 engine:warp-frequency]
+    cg-quickens [receptor-c receptor-g 1.5 engine:warp-speed]
+    dg-tints [receptor-d receptor-g 1 engine:first-eye-red]
+    eg-tints [receptor-e receptor-g 1 engine:first-eye-blue]
+    fg-tints [receptor-f receptor-g 1 engine:first-eye-fifth]
+    gg-tints [receptor-g receptor-g 1 engine:second-eye-red]
+    ah-tints [receptor-a receptor-h 1 engine:second-eye-blue]
+    bh-tints [receptor-b receptor-h 1 engine:second-eye-fifth]
+    ch-tints [receptor-c receptor-h 1 engine:third-eye-blue]
+    dh-tints [receptor-d receptor-h 1 engine:third-eye-fourth]
+    eh-tints [receptor-e receptor-h 1 engine:third-eye-fifth]
+    fh-coarsens [receptor-f receptor-h 2 engine:texture-sharpen-scale]
+    gh-blotches [receptor-g receptor-h 3 engine:patch-gain]
+    gh-widens-blotches [receptor-g receptor-h 1 engine:patch-width]
+    hh-retunes-blotches [receptor-h receptor-h -1 engine:patch-frequency]
+    hh-carries-blotches [receptor-h receptor-h 1 engine:patch-distance]
+    ai-mutes-hues [receptor-a receptor-i -1 engine:spectrum-gain]
+    ai-aims-spectrum [receptor-a receptor-i 2 engine:spectrum-band]
+    bi-slides-hues [receptor-b receptor-i 2 engine:spectrum-shift]
+    bi-widens-spectrum [receptor-b receptor-i 2 engine:spectrum-width]
+    ci-grits [receptor-c receptor-i 3 engine:grain-gain]
+    ci-widens-grain [receptor-c receptor-i 2 engine:grain-width]
+    di-slides-grain [receptor-d receptor-i -2 engine:grain-shift]
+    di-retunes-grain [receptor-d receptor-i 2 engine:grain-frequency]
+    ei-scatters-marks [receptor-e receptor-i 2 engine:sought-hue-spread]
+    ei-hurries-marks [receptor-e receptor-i 2 engine:sought-hue-rate]
+    ei-rims-marks [receptor-e receptor-i 2 engine:mark-rim]
+    fi-deepens-shadows [receptor-f receptor-i 2 engine:sun-shading]
+    fi-deepens-corners [receptor-f receptor-i 2 engine:corner-shading]
+    de-dims [receptor-d receptor-e -1 engine:ore-sight-grey]
+    hi-sparks [receptor-h receptor-i 0.3 engine:star-count]
+    ii-sparks [receptor-i receptor-i 1.5 engine:star-size]
 }
 
-recipe pharmacology:make-oxidizer {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:oxidizer { yield: 3 }
-    consumes -> pharmacology:oxidants
+goal first-press {
+    title: "make a press"
+    text: "{pharmacology:make-press.consumes.count} planks and three stone at the workbench. It squeezes extract out of leaves, plants and other living blocks, and presses extract into doses."
+    made -> press
 }
 
-recipe pharmacology:make-conjugant {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:conjugant { yield: 3 }
-    consumes -> pharmacology:leaves { count: 3 }
+goal first-lab {
+    title: "make a lab"
+    text: "Iron bars and glass at the anvil. It changes compounds with reagents and makes an assay kit, which tells what they do."
+    made -> lab
 }
 
-recipe pharmacology:make-cleaver {
-    seconds: 2
-    at -> pharmacology:lab-station
-    produces -> pharmacology:cleaver
-    consumes -> game:iron-bar
-    consumes -> pharmacology:oxidants
+guide-page guide-plants {
+    title: "living things"
+    topic: "Plants"
+    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. Plants that grow well where you are, are listed in the surroundings tab of the inventory.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
 }
 
-recipe pharmacology:make-polar-graft {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:polar-graft
-    consumes -> game:clays { count: 3 }
+guide-page guide-breeding {
+    title: "breeding"
+    topic: "Breeding"
+    text: "At a bench, click two plants you carry to choose them. Crossing them mixes their genes; the chance of a change is written there, and is higher in some air and with sulfur carried.|Splicing puts the first plant's enzyme into you, so that your body works on compounds it used to leave alone."
 }
 
-recipe pharmacology:make-charged-graft {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:charged-graft
-    consumes -> base:copper-ore
+guide-page guide-chemistry {
+    title: "compounds"
+    topic: "Compounds"
+    text: "Use a press with living blocks carried to squeeze out extract. {pharmacology:press-dose.extract} extract press into a dose. A lab changes a compound into another: it oxidizes, conjugates, cleaves, or grafts a piece on, each with its own reagent made at the lab.|The chemistry tab of the inventory lists what you hold. A dose is swallowed, inhaled with an inhaler, or injected with a syringe, and each way gets a different share past the gut. Hold {eat} to eat the living block in your hand.|An assay kit, made at a lab and equipped, tells what a compound does to you before you take it. A collector fills with the air around it for you to breathe in. A catalog tells what shelf a compound's book is on."
 }
 
-recipe pharmacology:make-bulky-graft {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:bulky-graft
-    consumes -> game:stones { count: 3 }
+guide-page guide-body {
+    title: "your body"
+    topic: "The body"
+    text: "Your body has receptors, each made of two halves. A compound that fits one turns it, and each pair moves something: how fast you walk, what you weigh, how you see. What you feel is listed on the left of the view while it lasts.|The body tab shows what is in you, how much of each receptor is held and how worn it is. Receptors grow used to what holds them and rebound when it leaves. Some compounds settle and harm you; harm heals with time. Water slows the wear, and sunlight clears everything out.|The microscope tab shows each compound fitted in its receptor, with the cells it rewrites in white."
 }
-
-recipe pharmacology:crush-rubble {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:bulky-graft
-    consumes -> pharmacology:rubble { count: 3 }
-}
-
-recipe pharmacology:melt-ice {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:polar-graft
-    consumes -> game:waters { count: 3 }
-}
-
-recipe pharmacology:crush-masonry {
-    at -> pharmacology:lab-station
-    produces -> pharmacology:bulky-graft
-    consumes -> game:masonry
-}
-
-recipe pharmacology:pulp-cloth {
-    seconds: 1.5
-    at -> pharmacology:lab-station
-    produces -> pharmacology:conjugant
-    consumes -> game:cloth { count: 3 }
-}
-
-recipe pharmacology:strange-charge {
-    seconds: 2
-    at -> pharmacology:lab-station
-    produces -> pharmacology:charged-graft
-    consumes -> pharmacology:strange-stones { count: 3 }
-}
-
-recipe pharmacology:strange-bulk {
-    seconds: 2
-    at -> pharmacology:lab-station
-    produces -> pharmacology:bulky-graft
-    consumes -> pharmacology:strange-stones { count: 3 }
-}
-
-synthesis pharmacology:press-extract {
-    title: "press for extract"
-    operation: "extract"
-    seconds: 2
-    at -> pharmacology:press-station
-}
-
-synthesis pharmacology:press-dose {
-    title: "press a dose"
-    operation: "press"
-    seconds: 2
-    extract: 3
-    at -> pharmacology:press-station
-}
-
-synthesis pharmacology:oxidize {
-    title: "oxidize"
-    operation: "oxidize"
-    seconds: 3
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:oxidizer
-}
-
-synthesis pharmacology:conjugate {
-    title: "conjugate"
-    operation: "conjugate"
-    seconds: 3
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:conjugant
-}
-
-synthesis pharmacology:cleave {
-    title: "cleave"
-    operation: "cleave"
-    seconds: 4
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:cleaver
-}
-
-synthesis pharmacology:graft-polar {
-    title: "graft polar"
-    operation: "attach"
-    seconds: 4
-    fragment: "polar"
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:polar-graft
-}
-
-synthesis pharmacology:graft-charged {
-    title: "graft charged"
-    operation: "attach"
-    seconds: 4
-    fragment: "charged"
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:charged-graft
-}
-
-synthesis pharmacology:graft-bulky {
-    title: "graft bulky"
-    operation: "attach"
-    seconds: 4
-    fragment: "bulky"
-    at -> pharmacology:lab-station
-    reagent -> pharmacology:bulky-graft
-}
-
-dose-route pharmacology:swallow {
-    title: "swallow"
-    route: "ingested"
-}
-
-dose-route pharmacology:inhale {
-    title: "inhale (needs an inhaler)"
-    route: "inhaled"
-    needs-device -> pharmacology:inhaler
-}
-
-dose-route pharmacology:inject {
-    title: "inject (uses a syringe)"
-    route: "injected"
-    needs-device -> pharmacology:syringe { uses: 1 }
-}
-
-starter-body pharmacology:starter {
-    halves -> [pharmacology:receptor-a pharmacology:receptor-b pharmacology:receptor-c pharmacology:receptor-d pharmacology:receptor-e pharmacology:receptor-f pharmacology:receptor-g pharmacology:receptor-h pharmacology:receptor-i]
-    enzymes -> [pharmacology:oxidase pharmacology:conjugase]
-    doses -> [pharmacology:swallowed-dose pharmacology:inhaled-dose pharmacology:injected-dose]
-}
-
-receptor-half pharmacology:receptor-a {
-    cells: "wall open-polar wall trigger-0 open-bulky trigger-0 wall open-charged wall open-polar wall trigger-0 wall"
-}
-
-receptor-half pharmacology:receptor-b {
-    cells: "wall open-charged wall trigger-1 open-polar+bulky trigger-1 wall open-bulky wall wall open-charged wall trigger-1"
-}
-
-receptor-half pharmacology:receptor-c {
-    cells: "wall open-bulky+charged wall brake open-polar wall wall open-bulky wall open-charged wall wall brake"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-d {
-    cells: "wall open-polar+charged wall trigger-1 open-bulky wall wall open-polar wall trigger-0 open-charged wall wall"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-e {
-    cells: "wall wall open-bulky trigger-0 open-charged+polar wall open-bulky wall trigger-1 wall open-polar wall wall"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-f {
-    cells: "open-charged wall wall trigger-1 open-bulky+polar wall wall open-charged wall wall trigger-0 open-bulky wall"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-g {
-    cells: "wall open-polar+bulky wall trigger-0 wall open-charged wall brake wall open-polar wall trigger-1 wall"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-h {
-    cells: "trigger-0 wall open-charged+polar wall wall open-bulky wall trigger-0 open-polar wall brake wall open-bulky"
-    expression: 0.5
-}
-
-receptor-half pharmacology:receptor-i {
-    cells: "wall open-bulky wall brake open-charged wall trigger-1 wall open-polar+charged trigger-1 wall wall open-bulky"
-    expression: 0.5
-}
-
-vital-site pharmacology:marrow {
-    cells: "brake open-charged+bulky brake brake brake brake open-charged+bulky brake wall brake brake brake open-charged+bulky"
-}
-
-harm-drive pharmacology:harm-slows { gain: -1.2, drives -> engine:walk-speed }
-harm-drive pharmacology:harm-hazes { gain: 2, drives -> engine:fog }
-harm-drive pharmacology:harm-narrows { gain: -0.5, drives -> engine:field-of-view }
-
-enzyme pharmacology:oxidase { operation: oxidize, wants: "bulky+charged" }
-enzyme pharmacology:conjugase { operation: conjugate, wants: "polar+charged" }
-
-chemistry pharmacology:mist-opening { targets -> pharmacology:receptor-a, skips: brake }
-chemistry pharmacology:mist-closing { targets -> pharmacology:receptor-a, skips: trigger }
-chemistry pharmacology:swayer { targets -> pharmacology:receptor-b, skips: brake }
-chemistry pharmacology:lifting { targets -> [pharmacology:receptor-a pharmacology:receptor-b], skips: brake }
-chemistry pharmacology:dulling { targets -> pharmacology:receptor-c, skips: trigger }
-
-starter-dose pharmacology:swallowed-dose { half -> pharmacology:receptor-a, skips: brake, route: ingested, amount: 2.75 }
-starter-dose pharmacology:inhaled-dose { half -> pharmacology:receptor-b, skips: brake, route: inhaled, amount: 2.75 }
-starter-dose pharmacology:injected-dose { half -> pharmacology:receptor-c, skips: trigger, route: injected, amount: 2.75 }
-
-signal-drive pharmacology:mist-reveals { signal: mist, gain: 2, drives -> base:mist }
-signal-drive pharmacology:tide-shows { signal: mist, gain: -2.2, drives -> base:tide }
-signal-drive pharmacology:ember-shows { signal: mist, also: lift, gain: 1, drives -> base:ember }
-signal-drive pharmacology:sway-warps { signal: sway, gain: 0.15, drives -> engine:warp }
-receptor-drive pharmacology:ab-widens { first -> pharmacology:receptor-a, second -> pharmacology:receptor-b, gain: 0.8, drives -> engine:field-of-view }
-receptor-drive pharmacology:ac-smooths-shapes { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: -1, drives -> engine:shape-gain }
-receptor-drive pharmacology:ac-widens-shapes { first -> pharmacology:receptor-a, second -> pharmacology:receptor-c, gain: 2, drives -> engine:shape-width }
-receptor-drive pharmacology:bc-presses { first -> pharmacology:receptor-b, second -> pharmacology:receptor-c, gain: 0.85, drives -> engine:flatten }
-receptor-drive pharmacology:bb-retunes-shapes { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: -1, drives -> engine:shape-frequency }
-receptor-drive pharmacology:bb-lengthens-reach { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 2, drives -> engine:shape-reach }
-receptor-drive pharmacology:bb-carries-shapes { first -> pharmacology:receptor-b, second -> pharmacology:receptor-b, gain: 1, drives -> engine:shape-distance }
-receptor-drive pharmacology:aa-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-a, gain: 1, drives -> engine:second-eye-fourth }
-receptor-drive pharmacology:cc-fogs { first -> pharmacology:receptor-c, second -> pharmacology:receptor-c, gain: 1, drives -> engine:fog }
-receptor-drive pharmacology:ff-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-f, gain: 1, drives -> engine:first-eye-green }
-receptor-drive pharmacology:ad-hurries { first -> pharmacology:receptor-a, second -> pharmacology:receptor-d, gain: 0.6, drives -> engine:walk-speed }
-receptor-drive pharmacology:bd-slows { first -> pharmacology:receptor-b, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:walk-speed }
-receptor-drive pharmacology:ae-lifts-eye { first -> pharmacology:receptor-a, second -> pharmacology:receptor-e, gain: 1.5, drives -> engine:eye-offset }
-receptor-drive pharmacology:be-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-e, gain: 1, drives -> engine:third-eye-red }
-receptor-drive pharmacology:ce-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-e, gain: 1, drives -> engine:first-eye-fourth }
-receptor-drive pharmacology:dd-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-d, gain: 1, drives -> engine:second-eye-green }
-receptor-drive pharmacology:ee-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-e, gain: 1, drives -> engine:third-eye-green }
-receptor-drive pharmacology:gi-sees-ore { first -> pharmacology:receptor-g, second -> pharmacology:receptor-i, gain: 1.5, drives -> engine:ore-sight }
-receptor-drive pharmacology:af-weighs { first -> pharmacology:receptor-a, second -> pharmacology:receptor-f, gain: 0.6, drives -> engine:gravity }
-receptor-drive pharmacology:bf-grounds { first -> pharmacology:receptor-b, second -> pharmacology:receptor-f, gain: -0.6, drives -> engine:jump-height }
-receptor-drive pharmacology:cf-lingers { first -> pharmacology:receptor-c, second -> pharmacology:receptor-f, gain: 1, drives -> engine:afterimage }
-receptor-drive pharmacology:df-warps { first -> pharmacology:receptor-d, second -> pharmacology:receptor-f, gain: 0.1, drives -> engine:warp }
-receptor-drive pharmacology:ef-smooths { first -> pharmacology:receptor-e, second -> pharmacology:receptor-f, gain: -1, drives -> engine:texture-sharpen }
-receptor-drive pharmacology:cd-narrows { first -> pharmacology:receptor-c, second -> pharmacology:receptor-d, gain: -0.6, drives -> engine:field-of-view }
-receptor-drive pharmacology:ag-hardens-haze { first -> pharmacology:receptor-a, second -> pharmacology:receptor-g, gain: 1, drives -> engine:fog-sharpness }
-receptor-drive pharmacology:bg-ripples { first -> pharmacology:receptor-b, second -> pharmacology:receptor-g, gain: 1.5, drives -> engine:warp-frequency }
-receptor-drive pharmacology:cg-quickens { first -> pharmacology:receptor-c, second -> pharmacology:receptor-g, gain: 1.5, drives -> engine:warp-speed }
-receptor-drive pharmacology:dg-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-red }
-receptor-drive pharmacology:eg-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-blue }
-receptor-drive pharmacology:fg-tints { first -> pharmacology:receptor-f, second -> pharmacology:receptor-g, gain: 1, drives -> engine:first-eye-fifth }
-receptor-drive pharmacology:gg-tints { first -> pharmacology:receptor-g, second -> pharmacology:receptor-g, gain: 1, drives -> engine:second-eye-red }
-receptor-drive pharmacology:ah-tints { first -> pharmacology:receptor-a, second -> pharmacology:receptor-h, gain: 1, drives -> engine:second-eye-blue }
-receptor-drive pharmacology:bh-tints { first -> pharmacology:receptor-b, second -> pharmacology:receptor-h, gain: 1, drives -> engine:second-eye-fifth }
-receptor-drive pharmacology:ch-tints { first -> pharmacology:receptor-c, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-blue }
-receptor-drive pharmacology:dh-tints { first -> pharmacology:receptor-d, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fourth }
-receptor-drive pharmacology:eh-tints { first -> pharmacology:receptor-e, second -> pharmacology:receptor-h, gain: 1, drives -> engine:third-eye-fifth }
-receptor-drive pharmacology:fh-coarsens { first -> pharmacology:receptor-f, second -> pharmacology:receptor-h, gain: 2, drives -> engine:texture-sharpen-scale }
-receptor-drive pharmacology:gh-blotches { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 3, drives -> engine:patch-gain }
-receptor-drive pharmacology:gh-widens-blotches { first -> pharmacology:receptor-g, second -> pharmacology:receptor-h, gain: 1, drives -> engine:patch-width }
-receptor-drive pharmacology:hh-retunes-blotches { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: -1, drives -> engine:patch-frequency }
-receptor-drive pharmacology:hh-carries-blotches { first -> pharmacology:receptor-h, second -> pharmacology:receptor-h, gain: 1, drives -> engine:patch-distance }
-receptor-drive pharmacology:ai-mutes-hues { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: -1, drives -> engine:spectrum-gain }
-receptor-drive pharmacology:ai-aims-spectrum { first -> pharmacology:receptor-a, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-band }
-receptor-drive pharmacology:bi-slides-hues { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-shift }
-receptor-drive pharmacology:bi-widens-spectrum { first -> pharmacology:receptor-b, second -> pharmacology:receptor-i, gain: 2, drives -> engine:spectrum-width }
-receptor-drive pharmacology:ci-grits { first -> pharmacology:receptor-c, second -> pharmacology:receptor-i, gain: 3, drives -> engine:grain-gain }
-receptor-drive pharmacology:ci-widens-grain { first -> pharmacology:receptor-c, second -> pharmacology:receptor-i, gain: 2, drives -> engine:grain-width }
-receptor-drive pharmacology:di-slides-grain { first -> pharmacology:receptor-d, second -> pharmacology:receptor-i, gain: -2, drives -> engine:grain-shift }
-receptor-drive pharmacology:di-retunes-grain { first -> pharmacology:receptor-d, second -> pharmacology:receptor-i, gain: 2, drives -> engine:grain-frequency }
-receptor-drive pharmacology:ei-scatters-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sought-hue-spread }
-receptor-drive pharmacology:ei-hurries-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sought-hue-rate }
-receptor-drive pharmacology:ei-rims-marks { first -> pharmacology:receptor-e, second -> pharmacology:receptor-i, gain: 2, drives -> engine:mark-rim }
-receptor-drive pharmacology:fi-deepens-shadows { first -> pharmacology:receptor-f, second -> pharmacology:receptor-i, gain: 2, drives -> engine:sun-shading }
-receptor-drive pharmacology:fi-deepens-corners { first -> pharmacology:receptor-f, second -> pharmacology:receptor-i, gain: 2, drives -> engine:corner-shading }
-receptor-drive pharmacology:de-dims { first -> pharmacology:receptor-d, second -> pharmacology:receptor-e, gain: -1, drives -> engine:ore-sight-grey }
-receptor-drive pharmacology:hi-sparks { first -> pharmacology:receptor-h, second -> pharmacology:receptor-i, gain: 0.3, drives -> engine:star-count }
-receptor-drive pharmacology:ii-sparks { first -> pharmacology:receptor-i, second -> pharmacology:receptor-i, gain: 1.5, drives -> engine:star-size }

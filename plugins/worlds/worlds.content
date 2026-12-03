@@ -1,46 +1,46 @@
-terrain base:terrain {
+extend terrain base:terrain {
     world: "worlds"
 }
 
-worlds-grounds worlds:grounds {
-    grounds -> [worlds:wild-ground worlds:city-ground worlds:backrooms-ground worlds:vaults-ground worlds:terraces-ground worlds:garden-ground worlds:trellis-ground]
+worlds-grounds grounds {
+    grounds -> [
+        { tag: horospheres:wild, under: open, crust: risen }
+        { tag: horospheres:city, under: sealed }
+        { tag: horospheres:backrooms, under: sealed }
+        { tag: vaults:vaults, under: sealed, crust: risen }
+        { tag: skies:terraces, under: sealed, crust: risen }
+        { tag: skies:garden, under: sealed, crust: risen }
+        { tag: skies:trellis, under: sealed, crust: risen }
+    ]
 }
 
-worlds-ground worlds:wild-ground { tag: "horospheres:wild", under: open, crust: risen }
-worlds-ground worlds:city-ground { tag: "horospheres:city", under: sealed }
-worlds-ground worlds:backrooms-ground { tag: "horospheres:backrooms", under: sealed }
-worlds-ground worlds:vaults-ground { tag: "vaults:vaults", under: sealed, crust: risen }
-worlds-ground worlds:terraces-ground { tag: "skies:terraces", under: sealed, crust: risen }
-worlds-ground worlds:garden-ground { tag: "skies:garden", under: sealed, crust: risen }
-worlds-ground worlds:trellis-ground { tag: "skies:trellis", under: sealed, crust: risen }
-
-worlds-voids worlds:voids {
-    everywhere: "lattice:colossus"
-    layers -> [worlds:lattice-void worlds:drift-void worlds:branch-void]
+worlds-voids voids {
+    everywhere: lattice:colossus
+    layers -> [
+        { until: 3, world: lattice:hang, region: lattice:branch, look: lattice:look, fog: 3.5, title: "the lattice void" }
+        { until: 5, world: lattice:drift, region: lattice:hang, over: lattice:stars, look: worlds:drift, fog: 3, title: "the drift void" }
+        { until: 100, world: lattice:branch, region: lattice:drift, over: lattice:stars, look: worlds:branch, fog: 2.5, title: "the branch void" }
+    ]
 }
 
-worlds-void worlds:lattice-void { until: 3, world: "lattice:hang", region: "lattice:branch", look: "lattice:look", fog: 3.5, title: "the lattice void" }
-worlds-void worlds:drift-void { until: 5, world: "lattice:drift", region: "lattice:hang", over: "lattice:stars", look: "worlds:drift", fog: 3, title: "the drift void" }
-worlds-void worlds:branch-void { until: 100, world: "lattice:branch", region: "lattice:drift", over: "lattice:stars", look: "worlds:branch", fog: 2.5, title: "the branch void" }
-
-worlds-sights worlds:sights {
-    sights -> [worlds:wild-sight worlds:city-sight worlds:backrooms-sight worlds:library-sight worlds:stacks-sight worlds:vaults-sight worlds:terraces-sight worlds:garden-sight worlds:trellis-sight worlds:tree-sight worlds:maze-sight]
+worlds-sights sights {
+    sights -> [
+        { title: "a wild ground", tag: horospheres:wild }
+        { title: "a city", tag: horospheres:city }
+        { title: "the backrooms", tag: horospheres:backrooms }
+        { title: "a library", tag: library:library }
+        { title: "the library's stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
+        { title: "a vault", tag: vaults:vaults }
+        { title: "terraces", tag: skies:terraces }
+        { title: "a sky garden", tag: skies:garden }
+        { title: "a trellis", tag: skies:trellis }
+        { title: "a great tree", tag: horospheres:tree }
+        { title: "a hanging maze", tag: lattice:maze }
+    ]
 }
 
-worlds-sight worlds:wild-sight { title: "a wild ground", tag: "horospheres:wild" }
-worlds-sight worlds:city-sight { title: "a city", tag: "horospheres:city" }
-worlds-sight worlds:backrooms-sight { title: "the backrooms", tag: "horospheres:backrooms" }
-worlds-sight worlds:library-sight { title: "a library", tag: "library:library" }
-worlds-sight worlds:stacks-sight { title: "the library's stacks", tag: "library:stacks", over: "library:library", below -> game:collating-desk }
-worlds-sight worlds:vaults-sight { title: "a vault", tag: "vaults:vaults" }
-worlds-sight worlds:terraces-sight { title: "terraces", tag: "skies:terraces" }
-worlds-sight worlds:garden-sight { title: "a sky garden", tag: "skies:garden" }
-worlds-sight worlds:trellis-sight { title: "a trellis", tag: "skies:trellis" }
-worlds-sight worlds:tree-sight { title: "a great tree", tag: "horospheres:tree" }
-worlds-sight worlds:maze-sight { title: "a hanging maze", tag: "lattice:maze" }
-
-look worlds:drift { red: 0.04, green: 0.05, blue: 0.16, tint: fog }
-look worlds:branch { red: 0.13, green: 0.04, blue: 0.06, tint: fog }
+look drift { color: #0a0d29, tint: fog }
+look branch { color: #210a0f, tint: fog }
 
 worlds-fixtures worlds:fixtures {
     watch-lamp -> worlds:watch-lamp
@@ -49,10 +49,8 @@ worlds-fixtures worlds:fixtures {
 }
 
 material worlds:watch-lamp {
-    red: 255
-    green: 188
-    blue: 96
-    glows: 1
+    color: #ffbc60
+    glows
 }
 
 recipe worlds:unhang-watch-lamp {
@@ -70,10 +68,8 @@ recipe worlds:break-watch-lamp {
 }
 
 material worlds:crystal {
-    red: 190
-    green: 120
-    blue: 235
-    glows: 1
+    color: #be78eb
+    glows
 }
 
 recipe worlds:cut-crystal {
@@ -93,20 +89,20 @@ recipe worlds:crystal-lamp {
 
 insight worlds:rumor-geode {
     title: "a rumor: the hollows"
-    notice: "A short dig under the hills there are hollows shelled in pale crystal that gives its own light. One cut piece of it makes nine lenses."
-    noticed-reading -> game:pamphlet
+    notice: "A short dig under the hills there are hollows shelled in pale crystal that gives its own light. One cut piece of it makes {worlds:cut-crystal.produces.yield} lenses."
+    noticed: reading { read -> game:pamphlet }
 }
 
 insight worlds:rumor-deep {
     title: "a rumor: the deep"
     notice: "Under the crust hangs the lattice, and under the lattice the drift and the branches, and their kind changes as you go sideways too. Below all of it a maze hangs on nothing, and below the maze is rock again. Nobody falls forever."
-    noticed-reading -> game:pamphlet
+    noticed: reading { read -> game:pamphlet }
 }
 
 insight worlds:rumor-bunkers {
     title: "a rumor: the bunkers"
     notice: "Someone dug in before us. Concrete rooms lie sealed under the land, each with a lamp and a sieve, and a few are labs of plaster and glass with a desk for drawing compounds."
-    noticed-reading -> game:pamphlet
+    noticed: reading { read -> game:pamphlet }
 }
 
 finds-materials worlds:finds {
@@ -133,9 +129,7 @@ finds-materials worlds:finds {
 }
 
 material worlds:temple-iron {
-    red: 108
-    green: 106
-    blue: 104
+    color: #6c6a68
     grain: 0.12
     break-seconds: 3
     mining-tier: 2
@@ -159,7 +153,7 @@ recipe worlds:frame-temple-lens {
 insight worlds:rumor-temples {
     title: "a rumor: the temples on the bottom"
     notice: "Where the deep ends in rock again, someone set up temples of pale stone, as if they had come from somewhere else. Each keeps a block of old iron on its floor: weaker than the iron that falls on Monu, but it holds a lens."
-    noticed-reading -> game:pamphlet
+    noticed: reading { read -> game:pamphlet }
 }
 
 grove-materials worlds:grove {

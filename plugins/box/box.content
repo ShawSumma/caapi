@@ -1,12 +1,14 @@
-box-palettes box:palettes {
-    palettes -> [box:concrete box:brick box:sandstone box:grey]
-    timber -> box:timber
+table box-palette [wall -> floor -> trim ->] {
+    concrete [base:concrete base:concrete base:steel]
+    brick [base:white-brick base:grey-brick base:steel]
+    sandstone [base:sandstone base:wood-planks base:steel]
+    grey [base:grey-brick base:concrete base:marble]
+    timber [base:oak-wood base:wood-planks base:spruce-wood]
+}
+
+box-palettes palettes {
+    palettes -> [concrete brick sandstone grey]
+    timber -> timber
     bench -> game:workbench
     lamp -> base:sunlight
 }
-
-box-palette box:concrete { wall -> base:concrete, floor -> base:concrete, trim -> base:steel }
-box-palette box:brick { wall -> base:white-brick, floor -> base:grey-brick, trim -> base:steel }
-box-palette box:sandstone { wall -> base:sandstone, floor -> base:wood-planks, trim -> base:steel }
-box-palette box:grey { wall -> base:grey-brick, floor -> base:concrete, trim -> base:marble }
-box-palette box:timber { wall -> base:oak-wood, floor -> base:wood-planks, trim -> base:spruce-wood }

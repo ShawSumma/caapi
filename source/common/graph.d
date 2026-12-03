@@ -419,15 +419,15 @@ struct Graph {
         }
     }
 
-    void startAhead(const(uint)[] candidates, Executor executor) {
+    void startAhead(const(uint)[] candidates, Executor executor, double allowance) {
         if (structures.grower.startAhead !is null && candidates.length > 0) {
-            structures.grower.startAhead(structures.grower.context, this, candidates, executor);
+            structures.grower.startAhead(structures.grower.context, this, candidates, executor, allowance);
         }
     }
 
-    AheadPass finishAhead(Executor executor, double allowance) {
+    AheadPass finishAhead(Executor executor) {
         if (structures.grower.finishAhead !is null) {
-            return structures.grower.finishAhead(structures.grower.context, this, executor, allowance);
+            return structures.grower.finishAhead(structures.grower.context, this, executor);
         } else {
             return AheadPass.none;
         }

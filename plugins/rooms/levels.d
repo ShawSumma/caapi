@@ -1,7 +1,7 @@
 module plugins.rooms.levels;
 
 import plugins.api.api : Material;
-import plugins.api.binding : List, Weighted;
+import plugins.api.binding : List, Weighted, onEdge;
 import plugins.connector.connector : Ground;
 
 enum size_t MOST_ROOM_FLOORS = 8;
@@ -87,7 +87,7 @@ struct Biome {
     double ageBelow;
     double darknessAbove;
     double darknessBelow;
-    double weight;
+    @onEdge double weight = 1;
     int boxHeight;
     Vents vents;
 

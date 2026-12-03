@@ -8,7 +8,8 @@ stringImportPaths "source/fonts" "."
 dependency "caapi:api" version="*"
 
 dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-libs "dl" "m" "pthread"
+libs "dl" "m" "pthread" platform="posix"
+libs "synchronization" "onecore" platform="windows"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :base"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :box-mod"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :buildings-mod"
@@ -45,7 +46,9 @@ configuration "application" {
 	dflags "-P-I/opt/homebrew/include" platform="osx"
 	libs "vulkan" "objc" platform="osx"
 	lflags "-L/opt/homebrew/lib" "-framework" "AppKit" "-framework" "QuartzCore" platform="osx"
-	preBuildCommands "mkdir -p source/shaders/spv"
+	libs "vulkan-1" "user32" "psapi" platform="windows"
+	preBuildCommands "mkdir -p source/shaders/spv" platform="posix"
+	preBuildCommands "if not exist source\\shaders\\spv mkdir source\\shaders\\spv" platform="windows"
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.vert -o source/shaders/spv/voxels.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
@@ -87,7 +90,7 @@ subPackage {
 	importPaths "." "source"
 	stringImportPaths "source/shaders" "source/fonts" "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on" "-i" "--fvisibility=hidden" "--mattr=+bulk-memory,+nontrapping-fptoint,+sign-ext,+mutable-globals,+simd128" "--gcc=clang" "-Xcc=--target=wasm32-wasip1" "-Xcc=-nostdlib"
-	lflags "--no-entry" "--stack-first" "-z" "stack-size=33554432" "--max-memory=4294901760" "--allow-undefined-file=web/imports.syms" "--export=_initialize" "--export=web_start" "--export=web_frame" "--export=web_resize" "--export=web_key_down" "--export=web_key_up" "--export=web_button" "--export=web_button_up" "--export=web_motion" "--export=web_pointer" "--export=web_capture" "--export=web_name_buffer" "--export=web_takes_keys" "--export=web_wants_lock" "--export=web_save" "--export=web_blur" "-L/usr/lib/wasm32-wasi" "-L/opt/homebrew/opt/wasi-libc/share/wasi-sysroot/lib/wasm32-wasip1" "-l:crt1-reactor.o" "-lc" "-lm"
+	lflags "--no-entry" "--stack-first" "-z" "stack-size=33554432" "--max-memory=4294901760" "--allow-undefined-file=web/imports.syms" "--export=_initialize" "--export=web_start" "--export=web_enter" "--export=web_frame" "--export=web_resize" "--export=web_key_down" "--export=web_key_up" "--export=web_button" "--export=web_button_up" "--export=web_motion" "--export=web_pointer" "--export=web_capture" "--export=web_name_buffer" "--export=web_takes_keys" "--export=web_wants_lock" "--export=web_save" "--export=web_blur" "-L/usr/lib/wasm32-wasi" "-L/opt/homebrew/opt/wasi-libc/share/wasi-sysroot/lib/wasm32-wasip1" "-l:crt1-reactor.o" "-lc" "-lm"
 	extraDependencyFiles "web/glue.js" "web/play.js" "web/check.js" "web/shell.html" "web/imports.syms" "web/tool/pack.d" "web/tool/base64.d" "web/tool/files.d"
 	postBuildCommands "$DUB run -q --root=$PACKAGE_DIR --compiler=$DC :webpack"
 }
@@ -291,7 +294,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 	dependency "caapi:box" version="*"
 	dependency "caapi:caves" version="*"
@@ -309,7 +312,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:turtle" version="*"
 }
 
@@ -321,7 +324,7 @@ subPackage {
 	importPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 }
 
@@ -333,7 +336,7 @@ subPackage {
 	importPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 }
 
@@ -345,7 +348,7 @@ subPackage {
 	importPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
 }
 
@@ -357,7 +360,7 @@ subPackage {
 	importPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
 }
 
@@ -370,7 +373,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
 }
 
@@ -383,7 +386,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:connector" version="*"
 }
 
@@ -396,7 +399,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:blocks" version="*"
 }
 
@@ -420,7 +423,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:palace" version="*"
 }
 
@@ -433,7 +436,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 }
 
@@ -457,7 +460,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:lattice" version="*"
 }
 
@@ -469,7 +472,7 @@ subPackage {
 	importPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 	dependency "caapi:box" version="*"
 }
@@ -502,7 +505,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:caves" version="*"
 }
 
@@ -515,7 +518,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:carve" version="*"
 	dependency "caapi:connector" version="*"
 }
@@ -540,7 +543,7 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:ship" version="*"
 }
 
@@ -553,6 +556,6 @@ subPackage {
 	stringImportPaths "."
 	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	libs "m"
+	libs "m" platform="posix"
 	dependency "caapi:blocks" version="*"
 }

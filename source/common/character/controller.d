@@ -66,6 +66,7 @@ struct CharacterInput {
 struct Stepped {
     Length traveled;
     uint stalls;
+    uint kicks;
 
     bool isStalled() const {
         return stalls > 0;
@@ -125,7 +126,7 @@ struct CharacterState {
                     if (input.mode == MovementMode.fly) {
                         offset = flyStep(mover, pivoted, input, dt);
                     } else {
-                        offset = walkStep(mover, pivoted, input, dt);
+                        offset = walkStep(mover, pivoted, input, dt, stepped);
                     }
                 } else {
                     velocity = ZERO_VECTOR;
@@ -185,7 +186,7 @@ struct CharacterState {
         return hold == Hold.declared && pull.magnitude < character.floatingBelow.value;
     }
 
-    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt) {
+    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, ref Stepped stepped) {
         Vec3!float wish = input.movement.cappedTo(MOST_INPUT_LENGTH).rejectAlong(mover.up);
         if (isFloating(mover.character) && (!isOnGround || input.rise > 0)) {
             return floatMove(mover, at, wish.plus(mover.up.scaled(input.rise)).cappedTo(MOST_INPUT_LENGTH), dt);
@@ -197,20 +198,23 @@ struct CharacterState {
             return unsupportedMove(mover, at, wish, dt);
         } else if (isOnGround) {
             return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
-        } else if (input.jump == Jump.pressed && input.kick == Kick.able) {
-            kickOff(mover, at);
+        } else if (input.jump == Jump.pressed && input.kick == Kick.able && input.movement.magnitude == 0) {
+            if (kickOff(mover, at)) {
+                stepped.kicks += 1;
+            }
             return unsupportedMove(mover, at, wish, dt);
         } else {
             return unsupportedMove(mover, at, wish, dt);
         }
     }
 
-    void kickOff(ref const Mover mover, Vec3!float at) {
+    bool kickOff(ref const Mover mover, Vec3!float at) {
         Maybe!(Vec3!float) wall = mover.wallBeside(at);
         if (wall.exists) {
             float rising = higherOf(velocity.dot(mover.up), 0.0f);
             velocity = velocity.rejectAlong(mover.up).rejectAlong(wall.value).plus(wall.value.scaled(mover.character.jumpSpeed.value)).plus(mover.up.scaled(rising));
         }
+        return wall.exists;
     }
 
     Vec3!float floatMove(ref const Mover mover, Vec3!float at, Vec3!float wish, Time dt) {

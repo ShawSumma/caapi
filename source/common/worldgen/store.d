@@ -29,8 +29,8 @@ struct Grower {
     bool function(void* context, ref GraphView view, uint slot) isSeedDue;
     void function(void* context, ref Graph graph, uint slot) cover;
     void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) paintAhead;
-    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor) startAhead;
-    AheadPass function(void* context, ref Graph graph, Executor executor, double allowance) finishAhead;
+    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) startAhead;
+    AheadPass function(void* context, ref Graph graph, Executor executor) finishAhead;
     void function(void* context) release;
     void* context;
 }

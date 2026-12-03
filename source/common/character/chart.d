@@ -2,7 +2,6 @@ module common.character.chart;
 
 import base.vector3 : Vec3;
 import common.node : ChunkLayout;
-import geometry.honeycomb : Corner, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum float GRID_SLOPE_STEP = 1e-4f;
@@ -42,10 +41,6 @@ Matrix3 gridJacobian(ref const ChunkLayout layout, Motion!float toCorner) {
 
 float gridSlope(ref const ChunkLayout layout, float klein) {
     return (layout.kleinToGrid(klein + GRID_SLOPE_STEP) - layout.kleinToGrid(klein - GRID_SLOPE_STEP)) / (2 * GRID_SLOPE_STEP);
-}
-
-Point!float chunkPointInNode(Corner corner, Vec3!float chunk) {
-    return (corner.cubeToNode * Vec4!float([chunk.x, chunk.y, chunk.z, 1.0f])).toPoint();
 }
 
 Matrix3 inverted(Matrix3 m) {

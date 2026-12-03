@@ -1,9 +1,9 @@
 type item = material | ware
 
+extern station [crafting:hand]
+
 kind ware {
-    red: integer 0..255 = 0
-    green: integer 0..255 = 0
-    blue: integer 0..255 = 0
+    color: color
 }
 
 kind station {
@@ -33,12 +33,14 @@ extend ware {
 kind insight {
     title: text
     notice: text
-    noticed-working: optional -> station
-    noticed-breaking: optional -> item | group
-    noticed-reading: optional -> item | group
-    noticed-revealing: optional -> hidden-family
-    noticed-landing: text?
-    earns: optional -> upgrade
+    noticed: "otherwise"
+        | "working" { worked: one -> station }
+        | "breaking" { broken: one -> item | group }
+        | "reading" { read: one -> item | group }
+        | "revealing" { revealed: one -> hidden-family }
+        | "landing" { landed: name ground }
+        = "otherwise"
+    earns: optional -> upgrade | item
 }
 
 kind recipe {

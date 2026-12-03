@@ -1,3 +1,5 @@
+type odds = number 0..1
+
 kind rooms-biome {
     wall: one -> material
     floor: one -> material
@@ -8,27 +10,24 @@ kind rooms-biome {
     stair: one -> material
     shelf: optional -> material
     boxes: optional -> material
-    room-floors: many -> material
+    room-floors: many -> material {
+        weight: integer 1.. = 1
+    }
     uses: many -> rooms-use
-    big: number 0..1 = 0.25
-    open: number 0..1 = 0
-    hall-doors: number 0..1 = 0.35
-    box-odds: number 0..1 = 0
-    skylight: number 0..1 = 0
-    nowhere: number 0..1 = 0
+    big: odds = 0.25
+    open: odds = 0
+    hall-doors: odds = 0.35
+    box-odds: odds = 0
+    skylight: odds = 0
+    nowhere: odds = 0
     plans: many -> rooms-plan {
         weight: number 0..
     }
-    well: number 0..1 = 0
-    grandeur-above: number 0..1 = 0
-    grandeur-below: number 0..1 = 1
-    wetness-above: number 0..1 = 0
-    wetness-below: number 0..1 = 1
-    age-above: number 0..1 = 0
-    age-below: number 0..1 = 1
-    darkness-above: number 0..1 = 0
-    darkness-below: number 0..1 = 1
-    weight: number 0.. = 1
+    well: odds = 0
+    grandeur: range 0..1 = 0..1
+    wetness: range 0..1 = 0..1
+    age: range 0..1 = 0..1
+    darkness: range 0..1 = 0..1
     box-height: integer 0.. = 0
     vents: "none" | "some" = "none"
 }
@@ -37,17 +36,16 @@ kind rooms-hall {
     floor: one -> material
     ceiling: one -> material
     light: one -> material
-    skylight: number 0..1 = 0
+    skylight: odds = 0
 }
 
 kind rooms-plan {
-    plan: "rooms" | "pillars" | "pool" | "court"
-    pillar-every: integer 2..8 = 4
+    plan: "rooms" | "pillars" { pillar-every: integer 2..8 = 4 } | "pool" | "court"
 }
 
 kind rooms-use {
     material: one -> material
-    odds: number 0..1
+    odds: odds
     height: integer 1..4 = 1
 }
 
@@ -61,13 +59,15 @@ kind rooms-level {
     hall-width: integer 0.. = 0
     room: integer 1.. = 4
     kind: "rooms" | "maze" = "rooms"
-    solid: number 0..1 = 0
-    missing: number 0..1 = 0
-    rings: number 0..1 = 0
-    chapel: number 0..1 = 0
-    stairs: number 0..1 = 0
+    solid: odds = 0
+    missing: odds = 0
+    rings: odds = 0
+    chapel: odds = 0
+    stairs: odds = 0
     hall: optional -> rooms-hall
-    biomes: some -> rooms-biome
+    biomes: some -> rooms-biome {
+        weight: number 0.. = 1
+    }
     rare: many -> rooms-rare
 }
 

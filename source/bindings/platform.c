@@ -7,6 +7,26 @@ enum {
     VULKAN_API_1_1 = VK_API_VERSION_1_1,
 };
 
+#elif defined(_WIN32)
+
+#undef __stdcall
+#define __stdcall
+#include <vulkan/vulkan.h>
+
+enum {
+    VULKAN_API_1_1 = VK_API_VERSION_1_1,
+};
+
+typedef struct VkWin32SurfaceCreateInfoKHR {
+    VkStructureType sType;
+    const void *pNext;
+    VkFlags flags;
+    void *hinstance;
+    void *hwnd;
+} VkWin32SurfaceCreateInfoKHR;
+
+extern VkResult vkCreateWin32SurfaceKHR(VkInstance instance, const VkWin32SurfaceCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
+
 #else
 
 #define VK_USE_PLATFORM_XLIB_KHR

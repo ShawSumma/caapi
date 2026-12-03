@@ -8,11 +8,28 @@ const TOUR_WORLD_FRAMES = 120;
 const SETTLE_FRAMES = 600;
 const LOOK_DOWN_COUNTS = 500;
 const ACTION_FRAMES = 150;
+const LENS_CELLS = 6;
+const CATALOG_TAB = [215, 62];
+const RISING_LENS = [601, 296];
+const SIGNAL_CELLS = 12;
+const SIGNAL_ITEMS = [[958, 231], [666, 231], [796, 231], [634, 231], [634, 263], [537, 263], [602, 263]];
+const CHEST_SLOT = 3;
+const PIPE_SLOTS = [6, 5, 4, CHEST_SLOT];
+const SLOT_FIRST = [215, 517];
+const SLOT_PITCH = 36.3;
+const SIGNAL_LOOK_COUNTS = 250;
+const PIPE_TURN_COUNTS = 400;
+const SIGNAL_FRAMES = 30;
+const PIPE_FRAMES = 4000;
+const SIGNAL_TEXT = ["KeyA", "Space", "KeyP", "KeyL", "KeyU", "KeyS", "Space", "Digit4"];
+const DISPLAY_LINE = [640, 106];
+const OWN_STACK = [666, 278];
 const FLIGHT_SHOTS = 12;
 const FLIGHT_FRAMES_PER_SHOT = 400;
 const LEFT_BUTTON = 1;
 const RIGHT_BUTTON = 3;
 const CREATIVE = 1;
+const FIRST_WORLD = 0;
 const MINING_FRAMES = 60;
 const BYTES_PER_MEGABYTE = 1048576;
 const QUIET_FRAMES = 60;
@@ -85,8 +102,13 @@ const check = () => {
     game.attach(new WebAssembly.Instance(module, game.imports));
     const started = performance.now();
     game.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+    game.exports.web_enter(FIRST_WORLD);
     note("started in " + Math.round(performance.now() - started) + "ms");
     game.exports.web_capture(1);
+    const renderer = game.gl.getExtension("WEBGL_debug_renderer_info");
+    if (renderer !== null) {
+        note("renderer: " + game.gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL));
+    }
 
     const keyDown = (code) => game.exports.web_key_down(game.name(keyNameOf(code)), 0);
     const keyUp = (code) => game.exports.web_key_up(game.name(keyNameOf(code)));
@@ -179,6 +201,7 @@ const check = () => {
         }, failures.show, {antialias: false, alpha: false, depth: false, stencil: false});
         again.attach(new WebAssembly.Instance(module, again.imports));
         again.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+        again.exports.web_enter(FIRST_WORLD);
         for (let frame = 0; frame < SETTLE_FRAMES; frame += 1) {
             again.exports.web_frame();
         }
@@ -282,6 +305,8 @@ const check = () => {
         const frameEnd = performance.now();
         game.gl.readPixels(0, 0, 1, 1, game.gl.RGBA, game.gl.UNSIGNED_BYTE, pixel);
         const gpuEnd = performance.now();
+        while (performance.now() - phase.frameStart < FRAME_INTERVAL_MILLISECONDS) {
+        }
         samples.total.push(frameEnd - phase.frameStart);
         samples.gpu.push(gpuEnd - frameEnd);
         samples.before.push(phase.beforeBegin - phase.uploads);
@@ -297,7 +322,8 @@ const check = () => {
     const newSamples = () => ({total: [], gpu: [], before: [], uploads: [], voxels: [], finish: [], others: [], after: [], visible: []});
 
     const report = (label, samples) => {
-        note(label + " (" + samples.total.length + " frames, " + samples.total.reduce((sum, value) => sum + value, 0).toFixed(0) + "ms, visible " + summary(samples.visible) + ")");
+        const late = samples.total.filter((value) => value > FRAME_INTERVAL_MILLISECONDS).length;
+        note(label + " (" + samples.total.length + " frames, " + late + " over " + FRAME_INTERVAL_MILLISECONDS.toFixed(1) + "ms, " + samples.total.reduce((sum, value) => sum + value, 0).toFixed(0) + "ms, visible " + summary(samples.visible) + ")");
         for (const name of Object.keys(samples)) {
             if (name !== "visible") {
                 note("  " + name + ": " + summary(samples[name]));
@@ -306,8 +332,6 @@ const check = () => {
     };
 
     const bench = () => {
-        const info = game.gl.getExtension("WEBGL_debug_renderer_info");
-        note("renderer: " + game.gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
         note("extensions: " + game.gl.getSupportedExtensions().join(" "));
         const worldSteps = parseInt(parameters.get("index")) || 0;
         for (let step = 0; step < worldSteps; step += 1) {
@@ -346,7 +370,137 @@ const check = () => {
         note("memory: " + memoryMegabytes() + "MB, gl error " + game.gl.getError());
     };
 
-    const modes = {tour, flight, save, actions, run, world, bench};
+    const pointOf = (name, fallback) => [parseFloat(parameters.get(name + "x")) || fallback[0], parseFloat(parameters.get(name + "y")) || fallback[1]];
+
+    const clickAt = (name, fallback) => {
+        const [x, y] = pointOf(name, fallback);
+        game.exports.web_button(LEFT_BUTTON, x, y);
+        game.exports.web_button_up(LEFT_BUTTON);
+        runFrames(2);
+    };
+
+    const lens = () => {
+        const context = makeSheet(LENS_CELLS);
+        runFrames(SETTLE_FRAMES);
+        drawCell(context, 0, "start");
+        keyDown("KeyE");
+        keyUp("KeyE");
+        runFrames(2);
+        drawCell(context, 1, "inventory (E)");
+        clickAt("tab", CATALOG_TAB);
+        drawCell(context, 2, "catalog");
+        if (parameters.get("stop") === "catalog") {
+            showCanvas();
+            return;
+        }
+        clickAt("item", RISING_LENS);
+        drawCell(context, 3, "lens taken");
+        keyDown("KeyE");
+        keyUp("KeyE");
+        game.exports.web_motion(0, LOOK_DOWN_COUNTS);
+        runFrames(30);
+        drawCell(context, 4, "looking down");
+        click(RIGHT_BUTTON);
+        runFrames(ACTION_FRAMES);
+        drawCell(context, 5, "lens set down");
+        showCanvas();
+        note("status: " + lastStatus);
+        note("gl error " + game.gl.getError());
+    };
+
+    const clickPoint = (point, button) => {
+        game.exports.web_button(button, point[0], point[1]);
+        game.exports.web_button_up(button);
+        runFrames(2);
+    };
+
+    const tapped = (code) => {
+        keyDown(code);
+        keyUp(code);
+        runFrames(2);
+    };
+
+    const placed = (slot) => {
+        tapped("Digit" + (slot + 1));
+        keyDown("ShiftLeft");
+        runFrames(2);
+        click(RIGHT_BUTTON);
+        runFrames(SIGNAL_FRAMES);
+        keyUp("ShiftLeft");
+        runFrames(2);
+    };
+
+    const signals = () => {
+        const context = makeSheet(SIGNAL_CELLS);
+        const stopped = (step) => {
+            const here = parameters.get("stop") === step;
+            if (here) {
+                showCanvas();
+            }
+            return here;
+        };
+        runFrames(SETTLE_FRAMES);
+        tapped("KeyE");
+        clickAt("tab", CATALOG_TAB);
+        SIGNAL_ITEMS.forEach((item, slot) => {
+            clickPoint(item, LEFT_BUTTON);
+            clickPoint([SLOT_FIRST[0] + slot * SLOT_PITCH, SLOT_FIRST[1]], LEFT_BUTTON);
+        });
+        drawCell(context, 0, "blocks taken");
+        tapped("KeyE");
+        game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || SIGNAL_LOOK_COUNTS);
+        runFrames(30);
+        placed(2);
+        drawCell(context, 1, "lever off");
+        click(RIGHT_BUTTON);
+        runFrames(SIGNAL_FRAMES);
+        drawCell(context, 2, "lever on");
+        placed(1);
+        placed(0);
+        drawCell(context, 3, "display set down");
+        click(RIGHT_BUTTON);
+        runFrames(2);
+        if (stopped("display")) {
+            return;
+        }
+        clickPoint(pointOf("line", DISPLAY_LINE), LEFT_BUTTON);
+        SIGNAL_TEXT.forEach(tapped);
+        tapped("Enter");
+        drawCell(context, 4, "display written");
+        tapped("Escape");
+        runFrames(SIGNAL_FRAMES);
+        drawCell(context, 5, "a plus 4 shown");
+        if (stopped("shown")) {
+            return;
+        }
+        game.exports.web_motion(parseFloat(parameters.get("turn")) || PIPE_TURN_COUNTS, 0);
+        runFrames(30);
+        placed(CHEST_SLOT);
+        drawCell(context, 6, "chest set down");
+        click(RIGHT_BUTTON);
+        runFrames(2);
+        drawCell(context, 7, "chest opened");
+        if (stopped("chest")) {
+            return;
+        }
+        keyDown("ShiftLeft");
+        runFrames(2);
+        clickPoint(pointOf("stack", OWN_STACK), LEFT_BUTTON);
+        keyUp("ShiftLeft");
+        runFrames(2);
+        drawCell(context, 8, "stack put in");
+        tapped("Escape");
+        PIPE_SLOTS.forEach(placed);
+        drawCell(context, 9, "pipe laid to a second chest");
+        runFrames(PIPE_FRAMES);
+        click(RIGHT_BUTTON);
+        runFrames(2);
+        showCanvas();
+        note("status: " + lastStatus);
+        note("gl error " + game.gl.getError());
+    };
+
+    const modes = {tour, flight, save, actions, run, world, bench, lens, signals};
     modes[parameters.get("mode") || "run"]();
 };
 

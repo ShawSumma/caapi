@@ -7,9 +7,10 @@ import base.maybe : Maybe, MaybeIndex;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.detail : DetailSampler, DetailZone, FaceDetail;
+import client.marks : MARK_SIDES, columnOfJoins;
 import common.graph : Graph;
-import common.material : isOccluding, isShownAgainst;
-import common.neighbors : acrossBorder, chunkNeighborSlot, indexIn, isCellOccupied, isOutside;
+import common.material : has, isHidden, isMarkJoined, isOccluding, isSeeThrough, isShownAgainst, marked;
+import common.neighbors : CellHop, acrossBorder, chunkNeighborSlot, hopCell, indexIn, isCellOccupied, isOutside, materialNear;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import geometry.cube : AXIS_COUNT, DIRECTIONS, beyondBoundary, boundaryOf;
 import plugins.api.api : Material;
@@ -75,7 +76,24 @@ struct Quad {
     }
 }
 
+enum CellClass : ubyte {
+    empty,
+    plain,
+    special,
+}
+
+CellClass classOf(Material material) {
+    if (material == Material.none) {
+        return CellClass.empty;
+    } else if (isSeeThrough(material) || isHidden(material)) {
+        return CellClass.special;
+    } else {
+        return CellClass.plain;
+    }
+}
+
 struct ChunkCells {
+    const(CellClass)* classes;
     const(Material)* padded;
     const(Graph)* graph;
     ChunkSlot chunk;
@@ -85,6 +103,37 @@ struct ChunkCells {
 
     uint windowOf(size_t index, size_t axis) const {
         return cast(uint)(SplitMix(seed ^ (index << CELL_SEED_SHIFT | axis)).next() >> (ulong.sizeof * 8 - WINDOW_BITS));
+    }
+
+    Material materialBeside(Vec3!int next, size_t axis) const {
+        uint outside = 0;
+        foreach (each; 0 .. AXIS_COUNT) {
+            if (isOutside(dimension, next[each])) {
+                outside += 1;
+            }
+        }
+        if (outside < 2) {
+            return padded[paddedIndex(dimension, next)];
+        } else {
+            CellHop hop = (*graph).hopCell(chunk, next, axis);
+            if (hop.isPopulated) {
+                return (*graph).materialNear(hop.chunk.value, hop.cell);
+            } else {
+                return Material.none;
+            }
+        }
+    }
+
+    uint markWindow(uint window, Vec3!int solid, size_t axis, Material material) const {
+        uint joined = 0;
+        foreach (side; 0 .. MARK_SIDES) {
+            Vec3!int next = solid;
+            next[(axis + 1 + side / 2) % AXIS_COUNT] += cast(int)(side % 2) * 2 - 1;
+            if (isMarkJoined(material, materialBeside(next, axis))) {
+                joined |= 1u << side;
+            }
+        }
+        return window / WINDOWS_PER_SIDE * WINDOWS_PER_SIDE + columnOfJoins(joined);
     }
 
     bool isOccupied(Vec3!int voxel) const {
@@ -144,7 +193,14 @@ struct ChunkCells {
                             voxel[cAxis] = cast(int) c;
                             Vec3!int base = voxel;
                             base[axis] -= solidSideStep(facing.value);
-                            quads[count] = Quad.fromVoxel(voxel, axis, facing.value, solidMaterial(index, step, facing.value), faceOcclusion(base, axis), windowOf(index, axis));
+                            Material material = solidMaterial(index, step, facing.value);
+                            uint window = windowOf(index, axis);
+                            if (marked.has(material)) {
+                                Vec3!int solid = voxel;
+                                solid[axis] -= 1 - solidSideStep(facing.value);
+                                window = markWindow(window, solid, axis, material);
+                            }
+                            quads[count] = Quad.fromVoxel(voxel, axis, facing.value, material, faceOcclusion(base, axis), window);
                             count += 1;
                         }
                     }
@@ -155,6 +211,22 @@ struct ChunkCells {
     }
 
     Maybe!Facing facingAt(Material self, Material other, uint a) const {
+        CellClass own = classes[self.id];
+        CellClass beside = classes[other.id];
+        if (own == CellClass.special || beside == CellClass.special) {
+            return shownFacing(self, other, a);
+        } else if (own == beside) {
+            return Maybe!Facing.init;
+        } else if (own == CellClass.plain && a > 0) {
+            return Maybe!Facing.of(Facing.outward);
+        } else if (own == CellClass.empty && a < dimension) {
+            return Maybe!Facing.of(Facing.inward);
+        } else {
+            return Maybe!Facing.init;
+        }
+    }
+
+    Maybe!Facing shownFacing(Material self, Material other, uint a) const {
         bool otherShows = isShownAgainst(other, self);
         bool selfShows = isShownAgainst(self, other);
         if (otherShows && (a < dimension || selfShows)) {
@@ -178,10 +250,14 @@ struct ChunkCells {
 struct Mesher {
     Quad* quads;
     Material* padded;
+    CellClass[ubyte.max + 1] classes;
 
     void setup(ubyte dimension) {
         quads = cast(Quad*) malloc(maxQuads(dimension) * Quad.sizeof);
         padded = cast(Material*) malloc(paddedCellCount(dimension));
+        foreach (id; 0 .. classes.length) {
+            classes[id] = classOf(Material(cast(ubyte) id));
+        }
     }
 
     void release() {
@@ -198,7 +274,7 @@ struct Mesher {
         if (graph.chunks.at(chunk).voxels.isUniform()) {
             stride = graph.layout.dimension;
         }
-        ChunkCells cells = ChunkCells(padded, &graph, chunk, graph.layout.dimension, stride, seed);
+        ChunkCells cells = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed);
         return quads[0 .. cells.extractQuads(quads)];
     }
 

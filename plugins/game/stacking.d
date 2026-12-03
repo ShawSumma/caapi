@@ -8,12 +8,12 @@ import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : MaterialSet, has;
 import common.node : ChunkId;
 import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
 import plugins.game.game : Game, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
+import plugins.game.roles : STACK_CONSOLE_ROLE, blocksFilling;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.screens : actOn, buttonRow, titled;
 
@@ -70,11 +70,7 @@ bool isStackConsole(Material material) {
 }
 
 void buildStacking(ref ContentGraph graph) {
-    foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "stack-console") != 0) {
-            stackConsoles = stackConsoles.including(graph.materialOfNode(node));
-        }
-    }
+    stackConsoles = blocksFilling(graph, STACK_CONSOLE_ROLE);
 }
 
 ulong plateSeed(ChunkId chunk, uint cell) {

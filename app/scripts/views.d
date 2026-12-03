@@ -31,13 +31,15 @@ import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveS
 import plugins.game.air : airBoardScreen;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.catches : catchScreen;
-import plugins.game.records : deriveBetween, fillIn, gaugeScreen, gaugeSenseUpgrade, openDetail, pencilUpgrade, writeDown;
+import plugins.game.records : deriveBetween, fillIn, gaugeScreen, gaugeSenseUpgrade, openDetail, writeDown;
+import plugins.game.roles : pencilItem;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed;
 import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
-import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, upgradeNamed;
+import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed;
 import plugins.pharmacology.organism : starterDoses;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHEET, acting;
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
+import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
 import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, GAUGES_BEHIND, ontoMoonUnder, trunkUpFrom, middleArmBeyond;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
@@ -245,12 +247,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("ochreroofs", &ochreRoofs),
     NamedScript("gaugesense", &gaugeSenseView),
     NamedScript("settings", &settingsView),
+    NamedScript("wiresandpipes", &wiresAndPipes),
     NamedScript("minimapfixtures", &minimapFixtures),
     NamedScript("toxic", &toxicView),
     NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),
     NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
-    NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 0, 25)),
-    NamedScript("valley",&rootFoot!(Relieved.deep, 1.6f, 1.6f, 0, 50)),
+    NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 180, 25)),
+    NamedScript("valley",&rootFoot!(Relieved.deep, 1.6f, 1.6f, 180, 50)),
     NamedScript("arbor", &looking!("arbor", 0, -40)),
     NamedScript("arborclimb", &alongRoute!("arbor", 30, -30)),
     NamedScript("arboraside", &besideAxis!("arbor", 4.0f, 0.9f, 30)),
@@ -315,8 +318,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("subwaycrossing", &backedFrom!("city", "base:acacia-wood", 6, 0.08f, 0.1f, 20)),
     NamedScript("subwayabandoned", &sidedView!(walk.isAbandonedStation, -0.5f, -6, 3, -0.5f, -7, 20, 0)),
     NamedScript("subwaytrain", &sidedView!(walk.isDeepParkedCar, 2.5f, -8.5f, 4, 0, -9, 16, 5)),
-    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, 0, -9.5f, 10, 0, -11, 1, 5)),
-    NamedScript("grove", &grove),
+    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, -0.5f, -8.5f, 5, -0.5f, -11, 1, 55)),    NamedScript("grove", &grove),
     NamedScript("grovestair", &alongRoute!("grove", 10, 10)),
     NamedScript("watchtower", &landmarkFound!("worlds:watch-lamp", 8, 0.9f, 0.1f, 5)),
     NamedScript("towerfoot", &backedOut!("tower", 0.3f, -25)),
@@ -426,6 +428,9 @@ immutable NamedScript[] VIEWS = [
     NamedScript("sheetsurroundings", &sheet!(SURROUNDINGS_SHEET)),
     NamedScript("collector", &collectorView),
     NamedScript("crafting", &craftingView),
+    NamedScript("recipetip", &recipeTipView),
+    NamedScript("signals", &signalsView),
+    NamedScript("guide", &screen!(Screen.guide)),
     NamedScript("workbench", &workbenchView),
     NamedScript("mushroom", &floraView!("base:mushroom-cap")),
     NamedScript("lab", &labView),
@@ -835,6 +840,8 @@ void cloneUsingView(ref Script view) {
     view.game.toggleRecording();
     view.wait(CLONE_RECORDED_SECONDS);
     view.look(degrees(0), degrees(CLONE_WORK_PITCH));
+    view.game.inventory.gain(Stack(named("base:dirt"), 1));
+    view.material(1);
     view.step();
     view.check(view.placeBlock(), "could not put a block down while recording");
     view.wait(CLONE_RECORDED_SECONDS);
@@ -993,6 +1000,27 @@ void collectorView(ref Script view) {
     view.step();
 }
 
+void recipeTipView(ref Script view) {
+    view.game.inventory = Inventory.init;
+    view.game.inventory.gain(Stack(named("base:oak-wood"), 6));
+    view.game.inventory.gain(Stack(named("base:sand"), 5));
+    view.open(Screen.character);
+    view.hover(UiKind.craft, recipeNamed("game:make-workbench"));
+    lookingHere!(10)(view);
+}
+
+void signalsView(ref Script view) {
+    view.plane(degrees(0));
+    view.step();
+    view.game.inventory.slots[STATION_SLOT] = Stack(named("game:logic-block"), 1);
+    view.material(STATION_SLOT + 1);
+    view.look(degrees(0), degrees(30));
+    view.placeBlock();
+    view.step();
+    view.interact();
+    view.step();
+}
+
 void craftingView(ref Script view) {
     view.game.inventory = Inventory.init;
     view.game.inventory.gain(Stack(named("base:oak-wood"), 6));
@@ -1030,7 +1058,7 @@ void keepCompounds(ref Script view) {
 }
 
 void labView(ref Script view) {
-    view.game.owned.set(upgradeNamed("pharmacology:assay-kit").id);
+    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
     view.game.inventory.gain(Stack(named("pharmacology:oxidizer"), 2));
     view.game.inventory.gain(Stack(named("base:sulfur"), 3));
     stationPlaced!("pharmacology:lab")(view);
@@ -1039,7 +1067,7 @@ void labView(ref Script view) {
 }
 
 void pressView(ref Script view) {
-    view.game.owned.set(upgradeNamed("pharmacology:assay-kit").id);
+    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
     view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:oak-leaves"), 4, Lineage([0x0123_4567_89AB_CDEF, 0x7654_3210_FEDC_BA98, 0x1357_9BDF_2468_ACE0, 0x0F0F_F0F0_5A5A_A5A5]), VIEW_BRED);
     stationPlaced!("pharmacology:press")(view);
     keepCompounds(view);
@@ -1061,7 +1089,7 @@ void catalogView(ref Script view) {
 }
 
 void chemistryView(ref Script view) {
-    view.game.owned.set(upgradeNamed("pharmacology:assay-kit").id);
+    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
     keepCompounds(view);
     view.open(Screen.character);
     view.game.sheet = sheetNamed(CHEMISTRY_SHEET);
@@ -1808,7 +1836,7 @@ enum uint LOGBOOK_VIEW_ROWS = 3;
 
 void logbookView(ref Script view) {
     openBookBesideGauge(view);
-    view.game.owned.set(pencilUpgrade.id);
+    view.game.inventory.gain(Stack(pencilItem, 1));
     foreach (row; 0 .. LOGBOOK_VIEW_ROWS) {
         view.wait(LOGBOOK_VIEW_APART);
         view.game.apply(actOn(&writeDown, 0), Click.primary);
@@ -1831,7 +1859,7 @@ void gaugeView(ref Script view) {
 
 void plaqueView(ref Script view) {
     view.plane(degrees(0));
-    view.game.snapToCell();
+    walk.snapToCell(view);
     view.wait(SETTLE_SECONDS);
     view.game.inventory.slots[view.game.inventory.selected] = Stack(named("ship:founders-plate"), 1);
     view.look(degrees(0), degrees(PLAQUE_VIEW_PITCH));
@@ -1868,6 +1896,7 @@ void shipDoorView(Use use)(ref Script view) {
     pushToward(view, inside);
     final switch (use) {
         case Use.none:
+        case Use.chipping:
             break;
         case Use.used:
             view.interact();
@@ -2017,7 +2046,7 @@ void catalogDesk(ref Script view) {
     Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, materialNamed("pharmacology:catalog"), CATALOG_HOPS);
     view.check(found.exists, "no catalog stands within %u hops of the library's start", CATALOG_HOPS);
     if (found.exists) {
-        view.game.owned.set(upgradeNamed("pharmacology:assay-kit").id);
+        view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
         view.game.placeAt(found.value, Length(0.06f));
         view.look(degrees(0), degrees(STRAIGHT_DOWN_DEGREES));
         view.interact();

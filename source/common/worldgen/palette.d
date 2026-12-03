@@ -226,27 +226,24 @@ Material oreFor(Material rock) {
 
 enum string PALETTE_SOURCE = "common/worldgen/palette.d";
 enum string CLIME_FIELDS = `
-    warmth-above: number?
-    warmth-below: number?
-    wetness-above: number?
-    wetness-below: number?
-    relief-above: number?
-    relief-below: number?
-    order: number = 0
+    warmth: range?
+    wetness: range?
+    relief: range?
     lays: one -> material
 `;
-enum string PALETTE_DECLARATIONS = "kind cover-rule {" ~ CLIME_FIELDS ~ "}\nkind soil-rule {" ~ CLIME_FIELDS ~ "}\nkind fluid-rule {" ~ CLIME_FIELDS ~ "}\nkind plant-rule {" ~ CLIME_FIELDS ~ "}\n" ~ `
-kind tree-rule {
-    warmth-above: number?
-    warmth-below: number?
-    wetness-above: number?
-    wetness-below: number?
-    relief-above: number?
-    relief-below: number?
-    order: number = 0
+enum string PALETTE_DECLARATIONS = "kind cover-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind soil-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind fluid-rule ordered {" ~ CLIME_FIELDS ~ "}\nkind plant-rule ordered {" ~ CLIME_FIELDS ~ "}\n" ~ `
+type share = number 0..1
+type spread = number 0..
+
+kind tree-rule ordered {
+    warmth: range?
+    wetness: range?
+    relief: range?
     one-in: integer 1..?
     draw: "roll" | "choice"?
-    picks: some -> tree
+    picks: some -> tree {
+        weight: integer 1.. = 1
+    }
 }
 
 kind ground-dress {
@@ -278,20 +275,20 @@ kind terrain {
     flat-fill: one -> material
     stand-in: one -> material
     world: text?
-    broad-keep: number 0..1
-    broad-spread: number 0..
-    local-keep: number 0..1
-    local-spread: number 0..
-    heat-keep: number 0..1
-    heat-spread: number 0..
-    wetness-keep: number 0..1
-    wetness-spread: number 0..
-    strata-keep: number 0..1
-    strata-spread: number 0..
-    ruggedness-keep: number 0..1
-    ruggedness-spread: number 0..
-    shield-keep: number 0..1
-    shield-spread: number 0..
+    broad-keep: share
+    broad-spread: spread
+    local-keep: share
+    local-spread: spread
+    heat-keep: share
+    heat-spread: spread
+    wetness-keep: share
+    wetness-spread: spread
+    strata-keep: share
+    strata-spread: spread
+    ruggedness-keep: share
+    ruggedness-spread: spread
+    shield-keep: share
+    shield-spread: spread
     rugged-threshold: number
     mountain-height: number 0..
     valley-depth: number 0..
@@ -425,7 +422,9 @@ void addTreeRule(ref ContentGraph graph, uint node) {
     uint first = cast(uint) palette.picks.length;
     foreach (edge; graph.edgesFrom(node)) {
         if (graph.isEdgeKind(edge, "picks")) {
-            palette.picks.append(graph.ordinalOf(graph.edges.ptr[edge].to));
+            foreach (_; 0 .. cast(uint) graph.number(ContentRef(edge, Holder.edge), "weight")) {
+                palette.picks.append(graph.ordinalOf(graph.edges.ptr[edge].to));
+            }
         }
     }
     uint count = cast(uint) palette.picks.length - first;

@@ -6,7 +6,7 @@ import base.maybe : Maybe;
 import base.names : ENUM_NAMES;
 import base.stdio : FILE, fprintf, printed;
 import client.arguments : VERSION;
-import client.laws : FAILED_MARK, HELD_MARK;
+import client.laws : FAILED_MARK, FIELD_END, HELD_MARK;
 import common.worldgen.generation : Worldgen;
 import app.script : Script;
 
@@ -43,6 +43,8 @@ enum Topic : ubyte {
     mods,
     falls,
     clones,
+    signals,
+    pipes,
 }
 
 enum uint TOPIC_COUNT = Topic.max + 1;
@@ -91,6 +93,10 @@ string titleOf(Topic topic) {
             return "Falling and the deep";
         case Topic.clones:
             return "Clones";
+        case Topic.signals:
+            return "Signals";
+        case Topic.pipes:
+            return "Pipes";
     }
 }
 
@@ -774,7 +780,7 @@ void writeLawList(FILE* output, ref const Ledger ledger) {
             if (ledger.isLawFailed(index, null)) {
                 mark = FAILED_MARK;
             }
-            fprintf(output, "%.*s%.*s\n", cast(int) mark.length, mark.ptr, cast(int) claim.law.length, claim.law.ptr);
+            fprintf(output, "%.*s%s%c%.*s\n", cast(int) mark.length, mark.ptr, titleOf(claim.topic).ptr, FIELD_END, cast(int) claim.law.length, claim.law.ptr);
         }
     }
 }

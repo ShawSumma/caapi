@@ -1,4 +1,4 @@
-look lattice:look { red: 0.05, green: 0.06, blue: 0.1, tint: fog }
+look look { color: #0d0f1a, tint: fog }
 
 lattice-materials lattice:materials {
     pole -> base:steel

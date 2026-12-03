@@ -18,9 +18,55 @@ version (WebAssembly) {
 
     void wakeSome(ref shared uint word, uint count) {
     }
-} else version (OSX) {
-    import core.sys.posix.pthread : pthread_create, pthread_join, pthread_t;
+} else version (Windows) {
+    import core.sys.windows.winbase : CloseHandle, CreateThread, GetSystemInfo, INFINITE, SYSTEM_INFO, WaitForSingleObject;
+    import core.sys.windows.windef : HANDLE;
 
+    extern (Windows) nothrow @nogc {
+        int WaitOnAddress(shared(void)* address, void* compared, size_t size, uint milliseconds);
+        void WakeByAddressAll(shared(void)* address);
+        void WakeByAddressSingle(shared(void)* address);
+    }
+
+    void waitWhile(ref shared uint word, uint expected) {
+        WaitOnAddress(&word, &expected, uint.sizeof, INFINITE);
+    }
+
+    void wake(ref shared uint word) {
+        WakeByAddressAll(&word);
+    }
+
+    void wakeSome(ref shared uint word, uint count) {
+        foreach (_; 0 .. count) {
+            WakeByAddressSingle(&word);
+        }
+    }
+
+    void shareWorkerHeap() {
+    }
+
+    alias ThreadHandle = HANDLE;
+
+    long processorCount() {
+        SYSTEM_INFO info;
+        GetSystemInfo(&info);
+        return info.dwNumberOfProcessors;
+    }
+
+    void startThread(ThreadHandle* thread, WorkerStart* start) {
+        *thread = CreateThread(null, 0, &workerMain, start, 0, null);
+    }
+
+    void joinThread(ThreadHandle thread) {
+        WaitForSingleObject(thread, INFINITE);
+        CloseHandle(thread);
+    }
+
+    extern (Windows) uint workerMain(void* argument) {
+        serveFrom(argument);
+        return 0;
+    }
+} else version (OSX) {
     enum uint OS_SYNC_NONE = 0;
 
     extern (C) int os_sync_wait_on_address(shared(void)* address, ulong value, size_t size, uint flags) nothrow @nogc;
@@ -37,8 +83,10 @@ version (WebAssembly) {
     void wakeSome(ref shared uint word, uint count) {
         os_sync_wake_by_address_all(&word, uint.sizeof, OS_SYNC_NONE);
     }
+
+    void shareWorkerHeap() {
+    }
 } else {
-    import core.sys.posix.pthread : pthread_create, pthread_join, pthread_t;
     import bindings.kernel : CALL_FUTEX, FUTEX_WAIT_HERE, FUTEX_WAKE_HERE;
 
     enum int WAKE_ALL = int.max;
@@ -55,6 +103,40 @@ version (WebAssembly) {
 
     void wakeSome(ref shared uint word, uint count) {
         syscall(CALL_FUTEX, &word, FUTEX_WAKE_HERE, cast(int) count, null, null, 0);
+    }
+
+    enum int M_ARENA_MAX = -8;
+    enum int MAIN_AND_WORKER_ARENAS = 2;
+
+    extern (C) int mallopt(int param, int value) nothrow @nogc;
+
+    void shareWorkerHeap() {
+        mallopt(M_ARENA_MAX, MAIN_AND_WORKER_ARENAS);
+    }
+}
+
+version (Posix) {
+    import core.sys.posix.pthread : pthread_create, pthread_join, pthread_t;
+
+    import core.sys.posix.unistd : _SC_NPROCESSORS_ONLN, sysconf;
+
+    alias ThreadHandle = pthread_t;
+
+    long processorCount() {
+        return sysconf(_SC_NPROCESSORS_ONLN);
+    }
+
+    void startThread(ThreadHandle* thread, WorkerStart* start) {
+        pthread_create(thread, null, &workerMain, start);
+    }
+
+    void joinThread(ThreadHandle thread) {
+        pthread_join(thread, null);
+    }
+
+    extern (C) void* workerMain(void* argument) {
+        serveFrom(argument);
+        return null;
     }
 }
 
@@ -123,7 +205,7 @@ struct WorkerPool {
     TaskSource source;
     version (WebAssembly) {
     } else {
-        pthread_t* threads;
+        ThreadHandle* threads;
         WorkerStart* starts;
     }
     shared size_t job;
@@ -143,11 +225,12 @@ struct WorkerPool {
         version (WebAssembly) {
             assert(workers == 0);
         } else {
-            pool.threads = cast(pthread_t*) calloc(workers, pthread_t.sizeof);
+            pool.threads = cast(ThreadHandle*) calloc(workers, ThreadHandle.sizeof);
             pool.starts = cast(WorkerStart*) calloc(workers, WorkerStart.sizeof);
+            shareWorkerHeap();
             foreach (index; 0 .. workers) {
                 pool.starts[index] = WorkerStart(pool, index + 1);
-                pthread_create(&pool.threads[index], null, &workerMain, &pool.starts[index]);
+                startThread(&pool.threads[index], &pool.starts[index]);
             }
         }
         return pool;
@@ -267,7 +350,7 @@ struct WorkerPool {
         version (WebAssembly) {
         } else {
             foreach (index; 0 .. workerCount) {
-                pthread_join(threads[index], null);
+                joinThread(threads[index]);
             }
             free(threads);
             free(starts);
@@ -279,13 +362,9 @@ size_t grainFor(size_t count, uint participants) {
     return higherOf(count / (cast(size_t) participants * GRAINS_PER_PARTICIPANT), size_t(1));
 }
 
-version (WebAssembly) {
-} else {
-    extern (C) void* workerMain(void* argument) {
-        WorkerStart* start = cast(WorkerStart*) argument;
-        start.pool.serve(start.worker);
-        return null;
-    }
+void serveFrom(void* argument) {
+    WorkerStart* start = cast(WorkerStart*) argument;
+    start.pool.serve(start.worker);
 }
 
 struct Executor {

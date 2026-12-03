@@ -11,8 +11,10 @@ import plugins.game.around : BlockSpot;
 import plugins.game.game : Click, Game, Screen, UiAction, UiKind;
 import plugins.game.hud : Box, DIM, GOLD, Hud;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : slotGrid, stackTooltip, titled;
+import plugins.game.screens : actOn, slotGrid, stackTooltip, titled;
+import plugins.game.signals : openSignals;
 
+enum uint CIRCUIT_COLUMNS = 9;
 enum string CHESTS_SECTION = "game:chests";
 
 struct Chest {
@@ -96,6 +98,10 @@ uint stacksIn(ref const Inventory held) {
     return count;
 }
 
+void openCircuit(ref Game game, uint index) {
+    openSignals(game);
+}
+
 void buildChest(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Box content = titled(hud, area, "chest", "close", closing);
@@ -105,11 +111,13 @@ void buildChest(ref Hud hud, ref const Game game, Box area) {
         float row = hud.rowHeight();
         float wide = (content.w - 4 * pad) / 2;
         float cell = lowerOf(hud.hotbarSide(), wide / HOTBAR_SLOTS - pad);
+        float circuit = hud.columns(CIRCUIT_COLUMNS);
         hud.clippedText(content.x, content.y, content.w, "click moves stacks as in your inventory; crouch click sends a stack across", DIM);
         Maybe!Stack hovered;
         float top = content.y + 2 * row;
         float right = content.x + wide + 4 * pad;
-        hud.clippedText(content.x, top, wide, "in the chest", GOLD);
+        hud.clippedText(content.x, top, wide - circuit - pad, "in the chest", GOLD);
+        hud.button(Box(content.x + wide - circuit, top, circuit, row - hud.scale), "circuit", Maybe!UiAction.of(actOn(&openCircuit, 0)));
         slotGrid(hud, game.chests.ptr[found.value].held, UiKind.chestSlot, content.x, top + row, cell, hovered);
         hud.clippedText(right, top, wide, "what you have", GOLD);
         slotGrid(hud, game.inventory, UiKind.slot, right, top + row, cell, hovered);

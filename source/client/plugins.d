@@ -71,6 +71,26 @@ struct Linked {
 }
 
 version (WebAssembly) {
+} else version (Windows) {
+    import core.stdc.stdio : FILE, fclose, fopen, fread;
+    import core.sys.windows.winbase : FindClose, FindFirstFileA, FindNextFileA, GetLastError, GetModuleFileNameA, GetProcAddress, INVALID_HANDLE_VALUE, LoadLibraryA, WIN32_FIND_DATAA;
+    import core.sys.windows.windef : HANDLE, HMODULE;
+
+    enum string LIBRARY_SUFFIX = ".dll";
+
+    size_t executablePath(ref char[PATH_CAPACITY] path) {
+        uint length = GetModuleFileNameA(null, path.ptr, cast(uint) path.length);
+        if (length == path.length) {
+            return 0;
+        } else {
+            foreach (ref character; path[0 .. length]) {
+                if (character == '\\') {
+                    character = '/';
+                }
+            }
+            return length;
+        }
+    }
 } else version (OSX) {
     import core.stdc.stdio : FILE, fclose, fopen, fread;
     import core.sys.posix.dirent : DIR, closedir, dirent, opendir, readdir;
@@ -286,38 +306,71 @@ struct Worlds {
             }
         }
 
-        void gatherFrom(const(char)* path) {
-            DIR* directory = opendir(path);
-            if (directory is null) {
-                fprintf(stderr, "cannot open the plugin directory '%s'\n", path);
-            } else {
-                dirent* entry = readdir(directory);
-                while (entry !is null) {
-                    const(char)[] name = entry.d_name.ptr[0 .. strlen(entry.d_name.ptr)];
-                    if (name.length > LIBRARY_SUFFIX.length && name[$ - LIBRARY_SUFFIX.length .. $] == LIBRARY_SUFFIX) {
-                        load(path, name);
+        version (Windows) {
+            void gatherFrom(const(char)* path) {
+                char[PATH_CAPACITY] pattern = 0;
+                snprintf(pattern.ptr, pattern.length, "%s/*%s", path, LIBRARY_SUFFIX.ptr);
+                WIN32_FIND_DATAA found;
+                HANDLE search = FindFirstFileA(pattern.ptr, &found);
+                if (search == INVALID_HANDLE_VALUE) {
+                    fprintf(stderr, "found no plugins in '%s'\n", path);
+                } else {
+                    int more = 1;
+                    while (more != 0) {
+                        load(path, found.cFileName.ptr[0 .. strlen(found.cFileName.ptr)]);
+                        more = FindNextFileA(search, &found);
                     }
-                    entry = readdir(directory);
+                    FindClose(search);
                 }
-                closedir(directory);
+            }
+
+            void load(const(char)* directory, const(char)[] file) {
+                char[PATH_CAPACITY] path = 0;
+                snprintf(path.ptr, path.length, "%s/%.*s", directory, cast(int) file.length, file.ptr);
+                HMODULE library = LoadLibraryA(path.ptr);
+                if (library is null) {
+                    fprintf(stderr, "cannot load the plugin '%s': error %u\n", path.ptr, GetLastError());
+                } else {
+                    enterLoaded(path.ptr, file, cast(Entry) GetProcAddress(library, ENTRY.ptr));
+                }
+            }
+        } else {
+            void gatherFrom(const(char)* path) {
+                DIR* directory = opendir(path);
+                if (directory is null) {
+                    fprintf(stderr, "cannot open the plugin directory '%s'\n", path);
+                } else {
+                    dirent* entry = readdir(directory);
+                    while (entry !is null) {
+                        const(char)[] name = entry.d_name.ptr[0 .. strlen(entry.d_name.ptr)];
+                        if (name.length > LIBRARY_SUFFIX.length && name[$ - LIBRARY_SUFFIX.length .. $] == LIBRARY_SUFFIX) {
+                            load(path, name);
+                        }
+                        entry = readdir(directory);
+                    }
+                    closedir(directory);
+                }
+            }
+
+            void load(const(char)* directory, const(char)[] file) {
+                char[PATH_CAPACITY] path = 0;
+                snprintf(path.ptr, path.length, "%s/%.*s", directory, cast(int) file.length, file.ptr);
+                void* library = dlopen(path.ptr, RTLD_NOW);
+                if (library is null) {
+                    fprintf(stderr, "cannot load the plugin '%s': %s\n", path.ptr, dlerror());
+                } else {
+                    enterLoaded(path.ptr, file, cast(Entry) dlsym(library, ENTRY.ptr));
+                }
             }
         }
 
-        void load(const(char)* directory, const(char)[] file) {
-            char[PATH_CAPACITY] path = 0;
-            snprintf(path.ptr, path.length, "%s/%.*s", directory, cast(int) file.length, file.ptr);
-            void* library = dlopen(path.ptr, RTLD_NOW);
-            if (library is null) {
-                fprintf(stderr, "cannot load the plugin '%s': %s\n", path.ptr, dlerror());
+        void enterLoaded(const(char)* path, const(char)[] file, Entry plugin) {
+            if (plugin is null) {
+                fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path, ENTRY.ptr);
             } else {
-                Entry plugin = cast(Entry) dlsym(library, ENTRY.ptr);
-                if (plugin is null) {
-                    fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path.ptr, ENTRY.ptr);
-                } else {
-                    Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
-                    enter(keptName(file));
-                    plugin(&registry);
-                }
+                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
+                enter(keptName(file));
+                plugin(&registry);
             }
         }
     }

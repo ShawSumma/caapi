@@ -4,15 +4,17 @@ import core.stdc.math : floorf;
 import core.stdc.stdlib : free, malloc;
 import base.numbers : clamped, higherOf;
 import base.splitmix : SplitMix;
+import client.marks : MARK_JOINS, isMarked, joinsOfColumn;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.stencil : STENCIL_SIDE, Stencil;
-import common.material : ByteColor, grains, has, inks, lettered, letterings, materialColors, materialCount, seeThrough;
+import common.material : ByteColor, grains, has, inks, lettered, letterings, marks, materialColors, materialCount, seeThrough;
 import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
 import plugins.api.api : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
 enum uint TEXTURE_SIZE = WINDOWS_PER_SIDE * TEXELS_PER_WINDOW;
 static assert(TEXTURE_SIZE == STENCIL_SIDE);
+static assert(MARK_JOINS == WINDOWS_PER_SIDE);
 enum uint TEXTURE_MIPS = 9;
 enum uint TEXEL_BYTES = 4;
 enum uint COLOR_CHANNELS = 3;
@@ -154,6 +156,8 @@ void fillFirstMip(ubyte[] pixels) {
                 ByteColor written = color;
                 if (inked.length > 0) {
                     written = mixed(color, ink, inked[v * TEXTURE_SIZE + u] / CHANNEL_MOST);
+                } else if (isMarked(marks.ptr[material.id], joinsOfColumn(u / TEXELS_PER_WINDOW), fromMiddle(u), fromMiddle(v))) {
+                    written = ink;
                 }
                 pixels[at] = written.red;
                 pixels[at + 1] = written.green;
@@ -167,6 +171,10 @@ void fillFirstMip(ubyte[] pixels) {
         }
     }
     stencil.release();
+}
+
+float fromMiddle(uint texel) {
+    return texel % TEXELS_PER_WINDOW + 0.5f - TEXELS_PER_WINDOW / 2.0f;
 }
 
 ByteColor mixed(ByteColor from, ByteColor to, float share) {

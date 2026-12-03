@@ -1,17 +1,17 @@
 kind worlds-void {
     until: number
-    world: text
-    over: text?
-    region: text?
-    look: text?
+    world: name void
+    over: name void?
+    region: name void?
+    look: name look?
     fog: number 0.. = 3.5
     title: text?
 }
 
 kind worlds-sight {
     title: text
-    tag: text
-    over: text?
+    tag: name ground
+    over: name ground?
     below: optional -> material
 }
 
@@ -21,11 +21,11 @@ kind worlds-sights {
 
 kind worlds-voids {
     layers: some -> worlds-void
-    everywhere: text?
+    everywhere: name void?
 }
 
 kind worlds-ground {
-    tag: text
+    tag: name ground
     under: "open" | "sealed"
     crust: "none" | "risen" = "none"
 }
@@ -56,11 +56,11 @@ kind finds-materials {
     temple-step: one -> material
     temple-shade: one -> material
     temple-iron: one -> material
-    bunker-odds: number 0..1
-    lab-odds: number 0..1
-    geode-odds: number 0..1
-    ruin-odds: number 0..1
-    temple-odds: number 0..1
+    bunker-odds: odds
+    lab-odds: odds
+    geode-odds: odds
+    ruin-odds: odds
+    temple-odds: odds
 }
 
 kind grove-materials {

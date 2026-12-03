@@ -2,7 +2,7 @@ module plugins.library.plugin;
 
 import core.stdc.math : ceil;
 import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, MaybeIndex, Registry, Rhythm, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed;
-import plugins.api.binding : List, bound, settingsOf;
+import plugins.api.binding : List, bound, onEdge, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import blocks = plugins.blocks.blocks;
 import plugins.connector.connector : Connection, HALF_WIDTH, Routing, Style, footTile, resolveConnector;
@@ -130,7 +130,7 @@ struct Piece {
 }
 
 struct Room {
-    double weight;
+    @onEdge double weight = 1;
     Level level;
     Material wall;
     Material floor;

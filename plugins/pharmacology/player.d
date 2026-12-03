@@ -207,6 +207,7 @@ struct Pharma {
     MaybeIndex!uint[CHOSEN_PLANTS] chosen;
     MaybeIndex!uint chosenCompound;
     uint doses;
+    Readiness assayed;
     Sight sight;
     Bite bite;
     ShapeFilter shape;
@@ -324,6 +325,12 @@ void letGo(ref Game game) {
 void step(ref Game game, Time dt) {
     breatheVapor(game, dt);
     Pharma* own = &pharma(game);
+    if (!hasAssay(game)) {
+        own.assayed = Readiness.pending;
+    } else if (own.assayed == Readiness.pending) {
+        own.assayed = Readiness.ready;
+        assayAll(game);
+    }
     own.sight = Sight.nothing;
     own.organism.advance(dt);
     own.remember(dt);
@@ -366,7 +373,7 @@ void upgraded(ref Game game) {
 }
 
 bool hasAssay(ref const Game game) {
-    return game.rules == Rules.creative || grantsAssay(game.owned);
+    return game.rules == Rules.creative || grantsAssay(game.inventory);
 }
 
 MaybeIndex!uint compoundIndexOf(ref const Game game, Molecule molecule) {
@@ -647,6 +654,18 @@ void doseNext(ref Game game) {
         own.organism.dose(given);
         own.doses += 1;
         tellDosed(game, given.molecule, given.route);
+    }
+}
+
+const(char)[] doseNextName(ref const Game game, uint index, char[] buffer) {
+    if (starterDoses.length == 0) {
+        return printed(buffer, "take a test dose (no mod defines one)");
+    } else {
+        char[NAME_CAPACITY] storage;
+        Dose given = starterDoses.ptr[pharma(game).doses % starterDoses.length];
+        const(char)[] name = moleculeName(given.molecule, storage[]);
+        string how = ROUTE_WORDS[given.route];
+        return printed(buffer, "take a test dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr);
     }
 }
 

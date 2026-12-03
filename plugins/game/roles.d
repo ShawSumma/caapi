@@ -1,11 +1,11 @@
 module plugins.game.roles;
 
 import common.content.graph : ContentGraph;
+import common.material : MATERIAL_KIND, MaterialSet, including, materialOfNode;
 import plugins.api.api : Material;
 import plugins.api.content : Content;
-import plugins.crafting.crafting : Upgrade;
 import plugins.crafting.items : Item, placedBlock;
-import plugins.crafting.roles : ROLE_KIND, fillerOf;
+import plugins.crafting.roles : FILLS, ROLE_KIND, fillerOf;
 
 enum string BEACON_ROLE = "game:beacon-role";
 enum string LENS_ROLE = "game:lens-role";
@@ -14,26 +14,49 @@ enum string SPOOL_EDITOR_ROLE = "game:spool-editor-role";
 enum string MOTION_STRIP_ROLE = "game:motion-strip-role";
 enum string COLLATING_DESK_ROLE = "game:collating-desk-role";
 enum string CHISEL_ROLE = "game:chisel-role";
+enum string GLIDER_ROLE = "game:glider-role";
 
 __gshared Material beaconBlock;
 __gshared Item lensItem;
 __gshared Item spoolItem;
 __gshared Material spoolEditorBlock;
 __gshared Material collatingDeskBlock;
-__gshared Upgrade glideUpgrade;
+__gshared Item gliderItem;
 __gshared Item motionStripItem;
 __gshared Item chiselItem;
-__gshared Upgrade tagReaderUpgrade;
-__gshared Upgrade airCellUpgrade;
-__gshared Upgrade wallKickUpgrade;
+__gshared Item tagReaderItem;
+__gshared Item airCellItem;
+__gshared Item pencilItem;
 
-enum string TAG_READER_UPGRADE = "game:tag-reader";
-enum string AIR_CELL_UPGRADE = "game:air-cell";
-enum string WALL_KICK_UPGRADE = "game:wall-kick";
+enum string TAG_READER_ROLE = "game:tag-reader-role";
+enum string AIR_CELL_ROLE = "game:air-cell-role";
+enum string PENCIL_ROLE = "game:pencil-role";
 
-enum string GLIDE_UPGRADE = "game:glide";
+enum string LOGBOOK_ROLE = "game:logbook-role";
+enum string AIR_BOARD_ROLE = "game:air-board-role";
+enum string CATCH_SCALE_ROLE = "game:catch-scale-role";
+enum string STACK_CONSOLE_ROLE = "game:stack-console-role";
+
+MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
+    MaterialSet filling;
+    foreach (edge; graph.edgesTo(graph.nodeNamed(role).value)) {
+        uint from = graph.edges.ptr[edge].from;
+        if (graph.isEdgeKind(edge, FILLS) && graph.isKind(from, MATERIAL_KIND)) {
+            filling = filling.including(graph.materialOfNode(from));
+        }
+    }
+    return filling;
+}
 
 void defineRoles(const(Content)* content) {
+    content.node(content, ROLE_KIND, TAG_READER_ROLE);
+    content.node(content, ROLE_KIND, AIR_CELL_ROLE);
+    content.node(content, ROLE_KIND, PENCIL_ROLE);
+    content.node(content, ROLE_KIND, LOGBOOK_ROLE);
+    content.node(content, ROLE_KIND, AIR_BOARD_ROLE);
+    content.node(content, ROLE_KIND, CATCH_SCALE_ROLE);
+    content.node(content, ROLE_KIND, STACK_CONSOLE_ROLE);
+    content.node(content, ROLE_KIND, GLIDER_ROLE);
     content.node(content, ROLE_KIND, BEACON_ROLE);
     content.node(content, ROLE_KIND, LENS_ROLE);
     content.node(content, ROLE_KIND, SPOOL_ROLE);
@@ -51,8 +74,8 @@ void buildRoles(ref ContentGraph graph) {
     collatingDeskBlock = placedBlock(fillerOf(graph, COLLATING_DESK_ROLE));
     motionStripItem = fillerOf(graph, MOTION_STRIP_ROLE);
     chiselItem = fillerOf(graph, CHISEL_ROLE);
-    glideUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(GLIDE_UPGRADE).value));
-    tagReaderUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(TAG_READER_UPGRADE).value));
-    airCellUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(AIR_CELL_UPGRADE).value));
-    wallKickUpgrade = Upgrade(cast(ubyte) graph.ordinalOf(graph.nodeNamed(WALL_KICK_UPGRADE).value));
+    gliderItem = fillerOf(graph, GLIDER_ROLE);
+    tagReaderItem = fillerOf(graph, TAG_READER_ROLE);
+    airCellItem = fillerOf(graph, AIR_CELL_ROLE);
+    pencilItem = fillerOf(graph, PENCIL_ROLE);
 }

@@ -349,9 +349,9 @@ struct Streamer {
             streamer.workerCount = 1;
             streamer.pool = WorkerPool.make(0, TaskSource(&takeTask, streamer.queues));
         } else {
-            import core.sys.posix.unistd : _SC_NPROCESSORS_ONLN, sysconf;
+            import base.parallel : processorCount;
 
-            streamer.workerCount = workerThreadCount(sysconf(_SC_NPROCESSORS_ONLN));
+            streamer.workerCount = workerThreadCount(processorCount());
             streamer.pool = WorkerPool.make(streamer.workerCount, TaskSource(&takeTask, streamer.queues));
         }
         streamer.queues.pool = streamer.pool;
