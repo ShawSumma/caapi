@@ -8,7 +8,7 @@ import base.names : enumNamed;
 import client.plugins : registry;
 import common.worldgen.generation : PlaneWorld, STRUCTURE_NAME_CAPACITY, StructureWorld, Worldgen, WorldgenKind, degreesToRadians;
 
-enum string VERSION = "0.0.1";
+enum string VERSION = "0.0.2";
 enum string VERSION_TEXT = "caapi " ~ VERSION ~ "\n";
 enum string UNKNOWN_OPTION = "unknown option";
 enum string NOT_A_NUMBER = "needs a number, got";

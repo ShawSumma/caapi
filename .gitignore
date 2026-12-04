@@ -1,0 +1,13 @@
+__pycache__
+.firefox-check/
+*.a
+caapi
+caapi-build
+caapi-headless
+caapi-unittest
+caapi.html
+export.txt
+lib/
+obj/
+saves/
+screenshots/

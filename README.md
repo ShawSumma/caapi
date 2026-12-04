@@ -1,6 +1,6 @@
 # Caapi
 
-Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.1: the game, its save files and the plugin interface all still change.
+Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.2: the game, its save files and the plugin interface all still change.
 
 [WIKI.md](WIKI.md) describes everything in the game.
 
