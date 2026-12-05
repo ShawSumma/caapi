@@ -45,9 +45,18 @@ struct Materials {
     Material leg;
     Material footStep;
     Material mastStone;
-    Material monuStep;
-    Material ochreSpire;
-    Material ringIce;
+    Material towerStone;
+    Material sunlight;
+    Material groveWood;
+    Material groveLeaves;
+    Material townWall;
+    Material townRoof;
+    Material pane;
+    Material cloud;
+    Material haze;
+    Material templeStone;
+    Material templeFlame;
+    List!(Material, AURORA_COLORS) auroras;
     Material kickFrame;
     Material sulfurCrust;
     Material ventFire;
@@ -56,7 +65,27 @@ struct Materials {
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;
     List!(Material, DIGITS) digits;
+    List!(Material, CABIN_TRIMS) decks;
+    List!(Material, CABIN_TRIMS) furnitures;
+    List!(Material, CABIN_TRIMS) seats;
+    List!(Material, CABIN_TRIMS) metals;
+    List!(Material, CABIN_TRIMS) papers;
     Material weightBand;
+}
+
+enum size_t CABIN_TRIMS = 3;
+enum size_t AURORA_COLORS = 4;
+
+struct Trim {
+    Material deck;
+    Material furniture;
+    Material seat;
+    Material metal;
+    Material paper;
+}
+
+Trim trimOf(uint cabin) {
+    return Trim(materials.decks.items[cabin], materials.furnitures.items[cabin], materials.seats.items[cabin], materials.metals.items[cabin], materials.papers.items[cabin]);
 }
 
 enum size_t DIGITS = 10;

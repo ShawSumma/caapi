@@ -65,7 +65,7 @@ import plugins.game.restart : placeStructure;
 import app.drive : DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON, NamedDrive;
 import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine, worldNameOf;
-import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
+import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName, typeText;
 import plugins.game.restart : pickOf, restartGame;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import app.script : NamedScript, Script, ScriptRecorder, StepHook, named;
@@ -244,7 +244,7 @@ version (Windows) {
 } else {
     import core.sys.posix.sys.resource : RUSAGE_SELF, getrusage, rusage;
     import base.pages : pageSize;
-    import bindings.platform : Atom, BUTTON_PRESS_EVENTS, BUTTON_RELEASE_EVENTS, Button1, Button3, Button4, Button5, ButtonPress, ButtonRelease, ClientMessage, CurrentTime, Cursor, Display, FOCUS_EVENTS, False, FocusOut, GenericEvent, GrabModeAsync, GrabSuccess, KEY_PRESS_EVENTS, KEY_RELEASE_EVENTS, KeyPress, KeyRelease, KeySym, MotionNotify, POINTER_MOTION_EVENTS, Pixmap, STRUCTURE_EVENTS, Success, True, UnmapNotify, Window, XBlackPixel, XCloseDisplay, XColor, XCreateBitmapFromData, XCreatePixmapCursor, XCreateSimpleWindow, XDefaultScreen, XDestroyWindow, XDisplayHeight, XDisplayWidth, XEvent, XFlush, XFreeCursor, XFreeEventData, XFreePixmap, XGenericEventCookie, XGetEventData, XGrabPointer, XIAllMasterDevices, XIDeviceInfo, XIEventMask, XIFreeDeviceInfo, XIModeAbsolute, XIQueryDevice, XIQueryVersion, XIRawEvent, XISelectEvents, XIValuatorClass, XIValuatorClassInfo, XI_DeviceChanged, XI_RawMotion, XInternAtom, XKeysymToString, XLookupKeysym, XMapWindow, XNextEvent, XOpenDisplay, XPending, XQueryExtension, XRootWindow, XSelectInput, XSetWMProtocols, XStoreName, XUngrabPointer, XWarpPointer, XkbSetDetectableAutoRepeat, mallinfo2;
+    import bindings.platform : Atom, BUTTON_PRESS_EVENTS, BUTTON_RELEASE_EVENTS, Button1, Button3, Button4, Button5, ButtonPress, ButtonRelease, ClientMessage, CurrentTime, Cursor, Display, FOCUS_EVENTS, False, FocusOut, GenericEvent, GrabModeAsync, GrabSuccess, KEY_PRESS_EVENTS, KEY_RELEASE_EVENTS, KeyPress, KeyRelease, KeySym, MotionNotify, POINTER_MOTION_EVENTS, Pixmap, STRUCTURE_EVENTS, Success, True, UnmapNotify, Window, XBlackPixel, XCloseDisplay, XColor, XCreateBitmapFromData, XCreatePixmapCursor, XCreateSimpleWindow, XDefaultScreen, XDestroyWindow, XDisplayHeight, XDisplayWidth, XEvent, XFlush, XFreeCursor, XFreeEventData, XFreePixmap, XGenericEventCookie, XGetEventData, XGrabPointer, XIAllMasterDevices, XIDeviceInfo, XIEventMask, XIFreeDeviceInfo, XIModeAbsolute, XIQueryDevice, XIQueryVersion, XIRawEvent, XISelectEvents, XIValuatorClass, XIValuatorClassInfo, XI_DeviceChanged, XI_RawMotion, XInternAtom, XKeysymToString, XLookupKeysym, XLookupString, XMapWindow, XNextEvent, XOpenDisplay, XPending, XQueryExtension, XRootWindow, XSelectInput, XSetWMProtocols, XStoreName, XUngrabPointer, XWarpPointer, XkbSetDetectableAutoRepeat, mallinfo2;
 
     enum string WINDOW_REQUIREMENT = "cannot open a window: needs an X display with XInput 2.1";
     enum string STATM_PATH = "/proc/self/statm";
@@ -252,6 +252,7 @@ version (Windows) {
     enum string XINPUT_EXTENSION = "XInputExtension";
     enum size_t BYTES_PER_KILOBYTE = 1024;
     enum uint KEYCODE_COUNT = 256;
+    enum size_t TYPED_CAPACITY = 8;
     enum uint CURSOR_BITMAP_SIZE = 8;
     enum long INPUT_EVENT_MASK = KEY_PRESS_EVENTS | KEY_RELEASE_EVENTS | BUTTON_PRESS_EVENTS | BUTTON_RELEASE_EVENTS | POINTER_MOTION_EVENTS | STRUCTURE_EVENTS | FOCUS_EVENTS;
     enum uint POINTER_GRAB_MASK = BUTTON_PRESS_EVENTS | BUTTON_RELEASE_EVENTS | POINTER_MOTION_EVENTS;
@@ -1063,8 +1064,14 @@ struct Session {
             pointAtWindow(x, y);
         }
 
+        void handleText(char typed) {
+            if (!isDriven) {
+                passText(typed);
+            }
+        }
+
         void pollEvents() {
-            window.poll(WindowEvents(&handleKey, &handleWindowButton, &handleMotion, &handlePointer));
+            window.poll(WindowEvents(&handleKey, &handleWindowButton, &handleMotion, &handlePointer, &handleText));
             bool open = window.isOpen();
             bool focused = window.isFocused();
             if (!open) {
@@ -1248,6 +1255,11 @@ struct Session {
                     keyDown(keysymName(XLookupKeysym(&event.xkey, 0)), KeyStroke.first);
                 }
                 keysDown.set(keycode);
+                char[TYPED_CAPACITY] typed = 0;
+                int count = XLookupString(&event.xkey, typed.ptr, cast(int) typed.length, null, null);
+                if (count == 1) {
+                    passText(typed[0]);
+                }
             } else if (event.type == KeyRelease) {
                 keysDown.clear(event.xkey.keycode % KEYCODE_COUNT);
                 keyUp(keysymName(XLookupKeysym(&event.xkey, 0)));
@@ -1311,6 +1323,15 @@ struct Session {
                 record(bound.value);
             }
             handle(request);
+        }
+    }
+
+    void passText(char typed) {
+        if (isCaptured) {
+            if (isCapturing) {
+                capture.typed(typed);
+            }
+            typeText(game, typed);
         }
     }
 

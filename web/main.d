@@ -30,7 +30,7 @@ import plugins.game.config : ClientConfig;
 import plugins.game.screens : settingOf, settingValueOf;
 import plugins.game.game : Game, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveName, Screen, UiAction, UiKind, WorldPick, frameInputOf;
 import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
-import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName;
+import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName, typeText;
 import plugins.game.restart : worldgenOf;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import horospheres = plugins.horospheres.plugin;
@@ -466,6 +466,12 @@ extern (C) uint web_takes_keys(uint captured) {
 
 extern (C) void web_key_down(uint length, uint press) {
     session.keyDown(session.name[0 .. length], cast(KeyStroke) press);
+}
+
+extern (C) void web_text(uint typed) {
+    if (session.takesKeys() && typed < char.max) {
+        typeText(session.game, cast(char) typed);
+    }
 }
 
 extern (C) void web_key_up(uint length) {

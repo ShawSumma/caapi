@@ -16,6 +16,8 @@ const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
 const float CELL_SEED = 7.0;
 const uint FIRST_SOLID_MATERIAL = 1u;
+const uint DITHER_LEVELS = 2u;
+const float HAZE_CLEAR = 0.5;
 
 STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) in float brightness;
@@ -65,9 +67,22 @@ vec3 surface_at(vec3 flat_color, float amplitude, float bias) {
     return decoded(clamp(encoded(flat_color) * shade, 0.0, 1.0));
 }
 
+float dither_threshold(uvec2 pixel) {
+    uint order = 0u;
+    for (uint level = 0u; level < DITHER_LEVELS; level++) {
+        uint x = (pixel.x >> level) & 1u;
+        uint y = (pixel.y >> level) & 1u;
+        order = order * 4u + 2u * (x ^ y) + y;
+    }
+    return (float(order) + 0.5) / float(1u << (2u * DITHER_LEVELS));
+}
+
 void main() {
     vec4 texel = texture(textures, texcoords);
     if (texel.a < CLEAR_ALPHA) {
+        discard;
+    }
+    if (is_in_set(hazy_materials[0], hazy_materials[1], uint(texcoords.z) + FIRST_SOLID_MATERIAL) && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR) {
         discard;
     }
     float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(texcoords.z)), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;

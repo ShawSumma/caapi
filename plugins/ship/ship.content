@@ -1,4 +1,4 @@
-let sea = -0.3
+let sea = 0
 
 material hull { color: #606870, grain: 0.03, unbreakable }
 
@@ -19,8 +19,8 @@ insight monu-landfall like landfall {
     landed: ship:monu
 }
 
-look ochre-sky { color: #9e6621, tint: fog }
-look monu-sky { color: #2b120d, tint: fog }
+look ochre-sky { color: #e2a07e, tint: fog, reach: 9 }
+look monu-sky { color: #dcd8cf, tint: fog, reach: 14 }
 look toxic-sky { color: #75801f, tint: fog }
 
 material peroxide { color: #0e0d12, grain: 0.02, fluid, break-seconds: 0.7 }
@@ -39,8 +39,8 @@ air-layer ochre-heights like thick { from: 2.5, radiation: 0.8 }
 table air-layer [from: pressure: oxygen: helium: fabricated: burn: radiation:] {
     monu-caverns [_ 0.31 0.97 0 _ 5 _]
     monu-valley [-2 0.29 0.76 0.24 0.07 4 0.2]
-    monu-mid-slope [0 0.2 0.68 0.32 0.05 1 0.4]
-    monu-high-slope [1 0.13 0.59 0.41 0.07 0.25 0.6]
+    monu-mid-slope [0.4 0.2 0.68 0.32 0.05 1 0.4]
+    monu-high-slope [1.2 0.13 0.59 0.41 0.07 0.25 0.6]
     monu-high-flats [2 0.09 0.54 0.46 0.07 0 0.8]
 }
 
@@ -76,12 +76,36 @@ material vent-bloom { color: #78d2c4, grain: 0.3, break-seconds: 0.3, living, pl
 recipe crush-sulfur-crust { seconds: 1, at -> game:workbench-station, produces -> base:sulfur, consumes -> sulfur-crust { count: 3 } }
 recipe sulfur-glass { seconds: 2, at -> game:furnace-station, produces -> base:glass, consumes -> [sulfur-crust { count: 3 } game:sands] }
 
+material vent-ash { color: #4a4640, grain: 0.3, break-seconds: 0.5 }
+material vent-throat { color: #e8641e, grain: 0.2, glows, fluid, break-seconds: 2, vents: 0.008 }
+recipe cool-vent-throat { seconds: 2, produces -> base:basalt, consumes -> vent-throat }
+recipe throat-glass { seconds: 1, at -> game:furnace-station, produces -> base:glass, consumes -> [vent-throat game:sands] }
+material salt-pan { color: #e8e2d0, grain: 0.08, break-seconds: 0.9 }
+
+recipe burn-ash { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> vent-ash { count: 3 } }
+recipe wash-salt { seconds: 1, at -> game:workbench-station, produces -> base:sand, consumes -> salt-pan { count: 3 } }
+recipe ash-concrete { seconds: 2, at -> game:workbench-station, produces -> base:concrete, consumes -> [vent-ash game:sands] }
+recipe salt-glass { seconds: 2, at -> game:furnace-station, produces -> base:glass, consumes -> [salt-pan { count: 3 } game:sands] }
+
 ground-dress toxic-ground {
     sea-level: $sea
     cover -> sulfur-crust
     soil -> base:basalt
     sea -> base:lava
     air -> toxic-air
+    covers -> [
+        base:basalt { relief-above: 0.9 }
+        salt-pan { wetness-below: -0.2, relief-below: 0.3 }
+        vent-ash { wetness-above: 0.2 }
+    ]
+    step -> [
+        { at: -3, gives: -2.8 }
+        { at: -0.3, gives: -0.06 }
+        { at: -0.1, gives: 0.12 }
+        { at: 0.2, gives: 0.12 }
+        { at: 0.6, gives: 0.85 }
+        { at: 3, gives: 3.25 }
+    ]
 }
 
 insight toxic-landfall {
@@ -134,12 +158,104 @@ insight kick-frame-found {
 recipe strap-glider { seconds: 1, at -> crafting:hand, produces -> game:glider, consumes -> kick-frame }
 recipe salvage-kick-frame { seconds: 1, at -> game:anvil-station, produces -> game:iron-bar, consumes -> kick-frame }
 
+material cloud { color: #fbf4ee, grain: 0.1, break-seconds: 0.3 }
+
+recipe wring-cloud { seconds: 1, produces -> base:water, consumes -> cloud { count: 3 } }
+
+material haze { color: #f2dccc, hazy, passable, break-seconds: 0.2 }
+recipe wring-haze { seconds: 1, produces -> base:water, consumes -> haze { count: 9 } }
+recipe haze-cloud { seconds: 1, produces -> cloud, consumes -> haze { count: 3 } }
+recipe cloud-loam { seconds: 1, produces -> base:silty-loam, consumes -> [cloud game:sands] }
+
+insight cloud-walk {
+    title: "clouds that hold"
+    notice: "Ochre's air is so heavy that its clouds are a kind of ground. The low heaps take a step, the sheets over them take a walk, and the highest ones are walled like bowls. Something stands inside a few of those that cannot be seen from below."
+    noticed: breaking { broken -> cloud }
+}
+
+material turf { color: #4f8a3a, grain: 0.14, break-seconds: 0.6 }
+material dry-turf { color: #b49a46, grain: 0.14, break-seconds: 0.6 }
+material fern-stalk { color: #5a4532, grain: 0.16, break-seconds: 1.5 }
+
+extend group base:plant-ground {
+    member += [turf dry-turf]
+}
+
+recipe cut-turf { seconds: 1, at -> game:workbench-station, produces -> base:dirt { yield: 3 }, consumes -> [turf { count: 3 }] }
+recipe cut-dry-turf { seconds: 1, at -> game:workbench-station, produces -> base:dirt { yield: 3 }, consumes -> [dry-turf { count: 3 }] }
+recipe rot-turf { seconds: 2, produces -> base:clay-loam { yield: 3 }, consumes -> [turf { count: 3 } base:clay] }
+recipe sift-dry-turf { seconds: 2, produces -> base:sandy-loam { yield: 3 }, consumes -> [dry-turf { count: 3 } game:sands] }
+recipe stalk-planks { seconds: 1, at -> game:workbench-station, produces -> base:wood-planks { yield: 3 }, consumes -> fern-stalk }
+recipe stalk-charcoal { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> fern-stalk }
+
+great-tree ochre-oak { least-trunk: 11, most-trunk: 16, girth: 1.8, crown: 4, limbs: 4, wood -> base:oak-wood, leaves -> base:oak-leaves }
+great-tree ochre-birch { least-trunk: 10, most-trunk: 15, girth: 1.2, crown: 3, limbs: 3, wood -> base:birch-wood, leaves -> base:birch-leaves }
+great-tree ochre-fern { form: frond, least-trunk: 7, most-trunk: 12, girth: 1.5, crown: 4, wood -> fern-stalk, leaves -> base:fern }
+great-tree ochre-cap { form: cap, least-trunk: 8, most-trunk: 15, girth: 1.6, crown: 5, wood -> base:mushroom-stem, leaves -> base:mushroom-cap }
+great-tree ochre-bloom { form: cap, least-trunk: 6, most-trunk: 11, girth: 1, crown: 4, wood -> base:flower-stem, leaves -> base:petals }
+
 ground-dress ochre-ground {
     sea-level: $sea
-    cover -> base:sand
-    soil -> base:red-sandstone
+    cover -> dry-turf
+    soil -> base:clay
     sea -> base:water
     air -> [ochre-air ochre-terraces ochre-heights]
+    covers -> [
+        base:red-sandstone { relief-above: 1.6 }
+        base:sand { relief-below: 0.05 }
+        turf { wetness-above: 0.3 }
+        base:clay { wetness-above: -0.05, relief-above: 0.9 }
+        base:red-sand { wetness-below: -0.45 }
+    ]
+    step -> [
+        { at: -4, gives: -1.2 }
+        { at: -1.6, gives: -0.05 }
+        { at: -0.8, gives: 0.12 }
+        { at: 0, gives: 0.3 }
+        { at: 3, gives: 3.3 }
+    ]
+    sows -> [
+        base:fern { wetness-above: 0.3 }
+        base:moss { relief-above: 1.2 }
+        base:thornbush { wetness-below: -0.45 }
+        base:flower
+    ]
+    plant-density: 0.06
+    grown-tries: 8
+    grows -> [
+        ochre-fern { weight: 3, wetness-above: 0.15, relief-below: 0.6 }
+        ochre-cap { weight: 2, wetness-above: -0.1, relief-below: 1 }
+        ochre-oak { weight: 3, relief-below: 1.6 }
+        ochre-birch { weight: 2, relief-above: 0.4 }
+        ochre-bloom { wetness-below: 0.1, relief-below: 1.2 }
+    ]
+}
+
+caves-stack ochre-stack {
+    ground: ship:ochre
+    layers -> [clay-hollows grottos { from: 1.5 }]
+}
+
+caves-theme clay-hollows {
+    floor-threshold: 0.45
+    patched -> base:clay
+    elsewhere -> base:red-sandstone
+    ceiling-odds: 0.07
+    vein-odds: 0.2
+    lit -> base:sunlight
+    veined -> base:copper-ore
+    formations: dripstone { hanging -> base:clay, standing -> base:red-sandstone }
+}
+
+caves-theme grottos {
+    floor-threshold: 0.6
+    patched -> base:water
+    elsewhere -> base:limestone
+    ceiling-odds: 0.05
+    vein-odds: 0.15
+    lit -> base:sunlight
+    veined -> base:copper-ore
+    formations: columns { hanging -> base:dolomite, standing -> base:limestone }
 }
 
 material meteoric-iron { color: #9c988c, grain: 0.05, break-seconds: 4.5, mining-tier: 3 }
@@ -147,12 +263,21 @@ material meteoric-iron { color: #9c988c, grain: 0.05, break-seconds: 4.5, mining
 recipe forge-meteoric-steel { seconds: 3, at -> game:anvil-station, produces -> base:steel, consumes -> meteoric-iron { count: 3 } }
 recipe smelt-meteoric-iron { seconds: 2, at -> game:furnace-station, produces -> game:iron-bar { yield: 3 }, consumes -> meteoric-iron }
 
-material ring-ice { color: #c4e0f0, grain: 0.04, see-through, break-seconds: 3, mining-tier: 1 }
+template aurora-light { grain: 0.02, see-through, passable, glows, break-seconds: 0.7 }
 
-insight cut-ice {
-    title: "ring ice"
-    notice: "The rings over Monu and Ochre are ice that grew in long clear crystals. Cut and set in a metal frame, a piece of it bends the colors of whatever is seen through it, and only that."
-    noticed: breaking { broken -> ring-ice }
+material green-aurora like aurora-light { color: #8ee39a }
+material red-aurora like aurora-light { color: #e58a96 }
+material violet-aurora like aurora-light { color: #a08ce6 }
+
+group auroras {
+    label: "aurora"
+    member -> [green-aurora red-aurora violet-aurora]
+}
+
+insight aurora-light {
+    title: "aurora"
+    notice: "The curtains that sweep over Monu, and now and then over Ochre, are light you can walk through and even take a handful of. Glass cut at an anvil while you stand inside one keeps what the light does: set in a metal frame it bends the colors of whatever is seen through it, and only that. Outside the aurora the same work waits and the glass stays plain glass."
+    noticed: breaking { broken -> auroras }
 }
 
 perception-preset rising-cut { sets -> [engine:spectrum-shift { level: 1 } engine:spectrum-width { level: 2 }] }
@@ -163,13 +288,13 @@ perception-preset parts-cut { sets -> game:inner-works { level: 1 } }
 template cut { grain: 0.02, see-through, break-seconds: 0.7 }
 
 material parts-lens like cut { color: #d2e6c8, lens -> parts-cut }
-recipe cut-parts-lens { seconds: 4, at -> game:anvil-station, produces -> parts-lens, consumes -> [ring-ice { count: 3 } meteoric-iron { count: 3 }] }
+recipe cut-parts-lens { seconds: 4, at -> game:anvil-station, within -> auroras, produces -> parts-lens, consumes -> [base:glass { count: 3 } meteoric-iron { count: 3 }] }
 material rising-lens like cut { color: #dcc896, lens -> rising-cut, turns -> falling-lens }
 material falling-lens like cut { color: #96bee6, lens -> falling-cut, turns -> rising-lens }
 material fourth-lens like cut { color: #c8a0dc, lens -> fourth-cut }
-recipe cut-rising-lens { seconds: 3, at -> game:anvil-station, produces -> rising-lens, consumes -> [ring-ice { count: 3 } game:iron-bar] }
-recipe cut-falling-lens { seconds: 3, at -> game:anvil-station, produces -> falling-lens, consumes -> [ring-ice { count: 3 } game:iron-bar] }
-recipe cut-fourth-lens { seconds: 4, at -> game:anvil-station, produces -> fourth-lens, consumes -> [ring-ice { count: 3 } base:steel] }
+recipe cut-rising-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> rising-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
+recipe cut-falling-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> falling-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
+recipe cut-fourth-lens { seconds: 4, at -> game:anvil-station, within -> auroras, produces -> fourth-lens, consumes -> [base:glass { count: 3 } base:steel] }
 
 insight monu-metal {
     title: "Monu's metal"
@@ -178,12 +303,12 @@ insight monu-metal {
 }
 
 extend caves-materials caves:materials {
-    stacks += [monu-stack toxic-stack]
+    stacks += [monu-stack toxic-stack ochre-stack]
 }
 
 caves-stack monu-stack {
     ground: ship:monu
-    layers -> [vugs lode { from: 1.4 } furnace { from: 2.6 }]
+    layers -> [vugs seams { from: 0.8 } lode { from: 1.4 } furnace { from: 2.6 }]
 }
 
 caves-theme vugs {
@@ -191,10 +316,21 @@ caves-theme vugs {
     patched -> peroxide
     elsewhere -> base:gravel
     ceiling-odds: 0.03
-    vein-odds: 0.18
+    vein-odds: 0.3
     lit -> base:light-panel
     veined -> meteoric-iron
     formations: columns { hanging -> base:basalt, standing -> base:basalt }
+}
+
+caves-theme seams {
+    floor-threshold: 0.5
+    patched -> base:gravel
+    elsewhere -> base:slate
+    ceiling-odds: 0.04
+    vein-odds: 0.4
+    lit -> base:light-panel
+    veined -> base:copper-ore
+    formations: columns { hanging -> base:slate, standing -> base:iron-ore }
 }
 
 caves-theme lode {
@@ -202,7 +338,7 @@ caves-theme lode {
     patched -> meteoric-iron
     elsewhere -> base:gabbro
     ceiling-odds: 0.04
-    vein-odds: 0.3
+    vein-odds: 0.45
     lit -> base:light-panel
     veined -> meteoric-iron
     formations: beams { beam -> meteoric-iron }
@@ -219,12 +355,42 @@ caves-theme furnace {
     formations: chandelier { hanging -> meteoric-iron, chandelier -> base:steel }
 }
 
+material mesa-sand { color: #2e2422, grain: 0.22, break-seconds: 0.5 }
+
+extend group game:sands {
+    member += mesa-sand
+}
+
 ground-dress monu-ground {
     sea-level: $sea
     cover -> base:basalt
     soil -> meteoric-iron
     sea -> peroxide
     air -> [monu-caverns monu-valley monu-mid-slope monu-high-slope monu-high-flats]
+    covers -> [
+        mesa-sand { relief-above: 1.9 }
+        base:slate { relief-above: 0.9, wetness-above: 0.2 }
+        base:basalt { relief-above: 0.6 }
+        base:red-sand { wetness-below: -0.3 }
+        base:gravel { wetness-above: 0.3 }
+        base:andesite
+    ]
+    step -> [
+        { at: -3, gives: -2.6 }
+        { at: -0.45, gives: -0.3 }
+        { at: -0.3, gives: 0.02 }
+        { at: 0.15, gives: 0.1 }
+        { at: 0.3, gives: 0.75 }
+        { at: 0.55, gives: 2.2 }
+        { at: 0.9, gives: 2.4 }
+        { at: 1.3, gives: 3.5 }
+        { at: 3, gives: 4.6 }
+    ]
+    terrace: 0.221
+    riser: 0.3
+    fold-height: 0.9
+    fold-spacing: 0.5
+    fold-share: 0.3
 }
 
 material breaker-closed { color: #b02c26, unbreakable, turns -> breaker-open }
@@ -334,6 +500,11 @@ ship-materials materials {
     stack-console -> stack-console
     digits -> [stencil-0 stencil-1 stencil-2 stencil-3 stencil-4 stencil-5 stencil-6 stencil-7 stencil-8 stencil-9]
     weight-band -> weight-band
+    decks -> [base:sandstone base:wood-planks base:basalt]
+    furnitures -> [base:birch-wood base:oak-wood base:gabbro]
+    seats -> [base:red-carpet base:red-carpet base:slate]
+    metals -> [base:steel base:steel base:steel]
+    papers -> [base:limestone base:plaster base:red-sandstone]
     door -> door
     breaker-closed -> breaker-closed
     breaker-open -> breaker-open
@@ -356,12 +527,21 @@ ship-materials materials {
     leg -> base:sandstone
     foot-step -> base:limestone
     mast-stone -> base:gabbro
-    monu-step -> base:basalt
-    ochre-spire -> base:red-sandstone
-    ring-ice -> ring-ice
+    tower-stone -> base:dolomite
+    sunlight -> base:sunlight
+    grove-wood -> base:birch-wood
+    grove-leaves -> base:birch-leaves
+    town-wall -> base:steel
+    town-roof -> base:concrete
+    pane -> base:glass
+    cloud -> cloud
+    haze -> haze
+    temple-stone -> base:marble
+    temple-flame -> base:sunlight
+    auroras -> [green-aurora red-aurora violet-aurora]
     kick-frame -> kick-frame
     sulfur-crust -> sulfur-crust
-    vent-fire -> base:lava
+    vent-fire -> vent-throat
     vent-bloom -> vent-bloom
     crops -> [base:fern base:flower base:moss base:thornbush]
     light-shop -> [pharmacology:press pharmacology:lab pharmacology:bench pharmacology:catalog]

@@ -1,5 +1,6 @@
 module common.worldgen.palette;
 
+import core.stdc.math : floorf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : enumNamed;
@@ -136,16 +137,290 @@ struct Shape {
     int veinRadius;
 }
 
+enum uint MOST_STEPS = 16;
+enum uint MOST_DRESS_COVERS = 8;
+enum uint MOST_GROWN_RULES = 8;
+enum uint MOST_DRESS_PLANTS = 8;
+enum float FOLD_SHOULDER = 0.25f;
+enum float LIMB_SHARE = 1.2f;
+enum float CROWN_REACH = 1.5f;
+enum float LIMBED_SPREAD = 1.75f;
+enum float CAP_SPREAD = 3;
+enum float FROND_SPREAD = 0.65f;
+
+enum GreatForm : ubyte {
+    limbed,
+    cap,
+    frond,
+}
+
+struct GreatTree {
+    Material wood;
+    Material leaves;
+    GreatForm form;
+    float leastTrunk = 0;
+    float mostTrunk = 0;
+    float girth = 0;
+    float crown = 0;
+    uint limbs;
+
+    float reach() const {
+        return mostTrunk + CROWN_REACH * crown;
+    }
+
+    float spread() const {
+        final switch (form) {
+            case GreatForm.limbed:
+                return LIMBED_SPREAD * crown;
+            case GreatForm.cap:
+                return crown + CAP_SPREAD;
+            case GreatForm.frond:
+                return FROND_SPREAD * mostTrunk + crown;
+        }
+    }
+}
+
+struct GrownRule {
+    Bounds wetness;
+    Bounds relief;
+    uint tree;
+    uint weight;
+
+    bool admits(float wetnessHere, float reliefHere) const {
+        return wetness.holds(wetnessHere) && relief.holds(reliefHere);
+    }
+}
+
+struct Step {
+    float at = 0;
+    float gives = 0;
+}
+
 struct GroundDress {
     const(char)[] name;
     Material cover;
     Material soil;
     Material sea;
     float seaLevel = 0;
+    Step[MOST_STEPS] steps;
+    uint stepCount;
+    ClimeRule[MOST_DRESS_COVERS] covers;
+    uint coverCount;
+    GrownRule[MOST_GROWN_RULES] grows;
+    uint growCount;
+    uint grownTries;
+    float canopy = 0;
+    float spread = 0;
+    ClimeRule[MOST_DRESS_PLANTS] plants;
+    uint plantCount;
+    float plantDensity = 0;
+    float terrace = 0;
+    float riser = 0;
+    Fold fold;
+
+    float terraced(float height) const {
+        if (!(terrace > 0)) {
+            return height;
+        } else {
+            float level = floorf(height / terrace);
+            float within = height / terrace - level;
+            return terrace * (level + easedRise((within - (1 - riser)) / riser));
+        }
+    }
+
+    float shapedAt(float relief, float strata) const {
+        return terraced(mapped(relief) + fold.at(strata));
+    }
+
+    float lowestAt(float relief, float strataLow, float strataHigh) const {
+        return terraced(mapped(relief) + fold.span(strataLow, strataHigh).low);
+    }
+
+    float highestAt(float relief, float strataLow, float strataHigh) const {
+        return terraced(mapped(relief) + fold.span(strataLow, strataHigh).high);
+    }
+
+    Material plantAt(float warmth, float wetness, float relief) const {
+        uint index = 0;
+        while (index < plantCount && !plants[index].admits(warmth, wetness, relief)) {
+            index += 1;
+        }
+        if (index < plantCount) {
+            return plants[index].material;
+        } else {
+            return Material.none;
+        }
+    }
+
+    MaybeIndex!uint grownAt(float wetness, float relief, ulong roll) const {
+        uint total = 0;
+        foreach (ref rule; grows[0 .. growCount]) {
+            if (rule.admits(wetness, relief)) {
+                total += rule.weight;
+            }
+        }
+        if (total == 0) {
+            return MaybeIndex!uint.init;
+        } else {
+            uint left = cast(uint)(roll % total);
+            uint index = 0;
+            while (!(grows[index].admits(wetness, relief) && left < grows[index].weight)) {
+                if (grows[index].admits(wetness, relief)) {
+                    left -= grows[index].weight;
+                }
+                index += 1;
+            }
+            return MaybeIndex!uint.of(grows[index].tree);
+        }
+    }
+
+    float mapped(float relief) const {
+        if (stepCount == 0) {
+            return relief;
+        } else if (!(relief > steps[0].at)) {
+            return steps[0].gives;
+        } else {
+            uint next = 1;
+            while (next < stepCount && relief > steps[next].at) {
+                next += 1;
+            }
+            if (next == stepCount) {
+                return steps[stepCount - 1].gives;
+            } else {
+                float share = (relief - steps[next - 1].at) / (steps[next].at - steps[next - 1].at);
+                return steps[next - 1].gives + (steps[next].gives - steps[next - 1].gives) * share;
+            }
+        }
+    }
+
+    Material coverAt(float warmth, float wetness, float relief) const {
+        uint index = 0;
+        while (index < coverCount && !covers[index].admits(warmth, wetness, relief)) {
+            index += 1;
+        }
+        if (index < coverCount) {
+            return covers[index].material;
+        } else {
+            return cover;
+        }
+    }
+}
+
+float canopyOver(MaybeIndex!ubyte dress) {
+    if (dress.exists) {
+        return palette.dresses.ptr[dress.value].canopy;
+    } else {
+        return 0;
+    }
+}
+
+float shapedBy(MaybeIndex!ubyte dress, float relief, float strata) {
+    if (dress.exists) {
+        return palette.dresses.ptr[dress.value].shapedAt(relief, strata);
+    } else {
+        return relief;
+    }
+}
+
+float lowestBy(MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+    if (dress.exists) {
+        return palette.dresses.ptr[dress.value].lowestAt(relief, strataLow, strataHigh);
+    } else {
+        return relief;
+    }
+}
+
+float highestBy(MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+    if (dress.exists) {
+        return palette.dresses.ptr[dress.value].highestAt(relief, strataLow, strataHigh);
+    } else {
+        return relief;
+    }
+}
+
+float easedRise(float share) {
+    float clampedShare = clampedUnit(share);
+    return clampedShare * clampedShare * (3 - 2 * clampedShare);
+}
+
+float clampedUnit(float value) {
+    if (!(value > 0)) {
+        return 0;
+    } else if (value > 1) {
+        return 1;
+    } else {
+        return value;
+    }
+}
+
+struct Interval {
+    float low = 0;
+    float high = 0;
+
+    Interval including(float value) const {
+        Interval made = this;
+        if (value < made.low) {
+            made.low = value;
+        }
+        if (value > made.high) {
+            made.high = value;
+        }
+        return made;
+    }
+}
+
+struct Fold {
+    float height = 0;
+    float spacing = 1;
+    float share = 0;
+
+    float profile(float phase) const {
+        if (!(phase < share)) {
+            return 0;
+        } else {
+            float edge = phase;
+            if (share - phase < edge) {
+                edge = share - phase;
+            }
+            return height * clampedUnit(edge / (share * FOLD_SHOULDER));
+        }
+    }
+
+    float at(float strata) const {
+        if (!(height > 0)) {
+            return 0;
+        } else {
+            float turns = strata / spacing;
+            return profile(turns - floorf(turns));
+        }
+    }
+
+    Interval span(float strataLow, float strataHigh) const {
+        if (!(height > 0)) {
+            return Interval(0, 0);
+        } else if (!(strataHigh - strataLow < spacing)) {
+            return Interval(0, height);
+        } else {
+            float first = at(strataLow);
+            Interval found = Interval(first, first).including(at(strataHigh));
+            immutable float[4] breaks = [0, FOLD_SHOULDER, 1 - FOLD_SHOULDER, 1];
+            float period = floorf(strataLow / spacing);
+            foreach (turn; 0 .. 2) {
+                foreach (mark; breaks) {
+                    float strata = (period + turn + share * mark) * spacing;
+                    if (strata > strataLow && strata < strataHigh) {
+                        found = found.including(at(strata));
+                    }
+                }
+            }
+            return found;
+        }
+    }
 }
 
 struct Palette {
     Array!GroundDress dresses;
+    Array!GreatTree greatTrees;
     Array!ClimeRule cover;
     Array!ClimeRule soil;
     Array!ClimeRule fluids;
@@ -246,11 +521,58 @@ kind tree-rule ordered {
     }
 }
 
+kind relief-step {
+    at: number "a relief the terrain would otherwise have"
+    gives: number "the relief this ground has there"
+}
+
 kind ground-dress {
     sea-level: number ..0
     cover: one -> material
     soil: one -> material
     sea: one -> material
+    step: many -> relief-step "the relief this ground has for the relief the terrain would have, straight between steps and level past the ends"
+    covers: many -> material {
+        warmth-above: number?
+        warmth-below: number?
+        wetness-above: number?
+        wetness-below: number?
+        relief-above: number?
+        relief-below: number?
+    } "the first whose bounds hold is laid in place of cover"
+    grown-tries: integer 0..8 = 0 "how many great trees a node may root on this ground"
+    grows: many -> great-tree {
+        weight: integer 1.. = 1
+        wetness-above: number?
+        wetness-below: number?
+        relief-above: number?
+        relief-below: number?
+    } "the great trees that root where their bounds hold"
+    sows: many -> material {
+        warmth-above: number?
+        warmth-below: number?
+        wetness-above: number?
+        wetness-below: number?
+        relief-above: number?
+        relief-below: number?
+    } "the first whose bounds hold is the small plant sown there"
+    plant-density: number 0..1 = 0 "the share of cells tried for a small plant"
+    terrace: number 0.. = 0 "the height of one level of a stepped ground, the most a cliff on it rises"
+    riser: number 0..1 = 0.25 "the share of each level's rise taken by its cliff"
+    fold-height: number 0.. = 0 "how high a ridge stands where a hard stratum outcrops"
+    fold-spacing: number 0.. = 1 "how far apart in strata the ridges are"
+    fold-share: number 0..1 = 0.3 "the share of each spacing that is ridge"
+}
+
+kind great-tree {
+    form: "limbed" | "cap" | "frond" = "limbed"
+    least-trunk: number 1.. "cells"
+    most-trunk: number 1.. "cells"
+    girth: number 0.5.. = 1.5 "the trunk's radius at its foot, in cells"
+    crown: number 1.. = 4 "the radius of a crown of leaves, in cells"
+    limbs: integer 0..5 = 3
+    wood: one -> material
+    leaves: one -> material
 }
 
 kind rock-layer {
@@ -486,6 +808,55 @@ Shape shapeOf(ref const ContentGraph graph, ContentRef at) {
     return shape;
 }
 
+bool isClimbing(ref const GroundDress dress) {
+    uint index = 1;
+    while (index < dress.stepCount && dress.steps[index].at > dress.steps[index - 1].at && !(dress.steps[index].gives < dress.steps[index - 1].gives)) {
+        index += 1;
+    }
+    return index >= dress.stepCount;
+}
+
+GroundDress dressOf(ref ContentGraph graph, uint node) {
+    GroundDress dress = GroundDress(graph.nameOf(node), materialAlong(graph, node, "cover"), materialAlong(graph, node, "soil"), materialAlong(graph, node, "sea"), numberAt(graph, ContentRef(node, Holder.node), "sea-level"));
+    char[PROBLEM_CAPACITY] buffer;
+    foreach (edge; graph.edgesFrom(node)) {
+        ContentRef at = ContentRef(edge, Holder.edge);
+        uint target = graph.edges.ptr[edge].to;
+        if (graph.isEdgeKind(edge, "step") && dress.stepCount < MOST_STEPS) {
+            ContentRef step = ContentRef(target, Holder.node);
+            dress.steps[dress.stepCount] = Step(numberAt(graph, step, "at"), numberAt(graph, step, "gives"));
+            dress.stepCount += 1;
+        } else if (graph.isEdgeKind(edge, "covers") && dress.coverCount < MOST_DRESS_COVERS) {
+            dress.covers[dress.coverCount] = ClimeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), 0, materialOfNode(graph, target));
+            dress.coverCount += 1;
+        } else if (graph.isEdgeKind(edge, "grows") && dress.growCount < MOST_GROWN_RULES) {
+            dress.grows[dress.growCount] = GrownRule(boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.ordinalOf(target), cast(uint) graph.number(at, "weight"));
+            dress.growCount += 1;
+        } else if (graph.isEdgeKind(edge, "sows") && dress.plantCount < MOST_DRESS_PLANTS) {
+            dress.plants[dress.plantCount] = ClimeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), 0, materialOfNode(graph, target));
+            dress.plantCount += 1;
+        } else if (graph.isEdgeKind(edge, "step") || graph.isEdgeKind(edge, "covers") || graph.isEdgeKind(edge, "grows") || graph.isEdgeKind(edge, "sows")) {
+            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has more than %u steps, %u covers, %u great trees or %u small plants", cast(int) dress.name.length, dress.name.ptr, MOST_STEPS, MOST_DRESS_COVERS, MOST_GROWN_RULES, MOST_DRESS_PLANTS));
+        }
+    }
+    ContentRef own = ContentRef(node, Holder.node);
+    dress.grownTries = cast(uint) graph.number(own, "grown-tries");
+    dress.plantDensity = numberAt(graph, own, "plant-density");
+    dress.terrace = numberAt(graph, own, "terrace");
+    dress.riser = numberAt(graph, own, "riser");
+    dress.fold = Fold(numberAt(graph, own, "fold-height"), numberAt(graph, own, "fold-spacing"), numberAt(graph, own, "fold-share"));
+    if (!isClimbing(dress)) {
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the steps of the ground dress '%.*s' must go up in 'at' and never down in 'gives'", cast(int) dress.name.length, dress.name.ptr));
+    }
+    if (dress.terrace > 0 && !(dress.riser > 0)) {
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has terraces with no riser between them", cast(int) dress.name.length, dress.name.ptr));
+    }
+    if (dress.fold.height > 0 && !(dress.fold.spacing > 0 && dress.fold.share > 0)) {
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the ground dress '%.*s' has ridges with no spacing or width", cast(int) dress.name.length, dress.name.ptr));
+    }
+    return dress;
+}
+
 uint addTerrain(ref ContentGraph graph, uint node, uint terrains) {
     ContentRef at = ContentRef(node, Holder.node);
     palette.flatFill = materialAlong(graph, node, "flat-fill");
@@ -515,7 +886,10 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
         } else if (graph.isKind(index, "tree-rule")) {
             addTreeRule(graph, index);
         } else if (graph.isKind(index, "ground-dress")) {
-            palette.dresses.append(GroundDress(graph.nameOf(index), materialAlong(graph, index, "cover"), materialAlong(graph, index, "soil"), materialAlong(graph, index, "sea"), numberAt(graph, ContentRef(index, Holder.node), "sea-level")));
+            palette.dresses.append(dressOf(graph, index));
+        } else if (graph.isKind(index, "great-tree")) {
+            ContentRef at = ContentRef(index, Holder.node);
+            palette.greatTrees.append(GreatTree(materialAlong(graph, index, "wood"), materialAlong(graph, index, "leaves"), enumNamed!GreatForm(graph.textAt(at, "form")).value, numberAt(graph, at, "least-trunk"), numberAt(graph, at, "most-trunk"), numberAt(graph, at, "girth"), numberAt(graph, at, "crown"), cast(uint) graph.number(at, "limbs")));
         } else if (graph.isKind(index, "rock-layer")) {
             addRockLayer(graph, index);
         } else if (graph.isKind(index, TREE)) {
@@ -524,6 +898,16 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
             addMaterialTerrain(graph, index);
         } else if (graph.isKind(index, "terrain")) {
             terrains = addTerrain(graph, index, terrains);
+        }
+    }
+    foreach (ref dress; palette.dresses.slice()) {
+        foreach (ref rule; dress.grows[0 .. dress.growCount]) {
+            if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].reach() > dress.canopy) {
+                dress.canopy = palette.greatTrees.ptr[rule.tree].reach();
+            }
+            if (dress.grownTries > 0 && palette.greatTrees.ptr[rule.tree].spread() > dress.spread) {
+                dress.spread = palette.greatTrees.ptr[rule.tree].spread();
+            }
         }
     }
     sortByOrder(palette.cover.slice());

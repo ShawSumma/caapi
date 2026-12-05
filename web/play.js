@@ -89,6 +89,9 @@ const play = async () => {
             if (name !== undefined && !shortcut && game.exports.web_takes_keys(isCaptured() ? 1 : 0) !== 0) {
                 event.preventDefault();
                 game.exports.web_key_down(game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
+                if (event.key.length === 1) {
+                    game.exports.web_text(event.key.charCodeAt(0));
+                }
                 if (name !== ESCAPE_NAME) {
                     lockIfWanted();
                 } else if (!isCaptured() && game.exports.web_wants_lock() !== 0) {

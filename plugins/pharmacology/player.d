@@ -27,7 +27,8 @@ import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
 import geometry.cube : Cell;
-import geometry.lorentz : Motion;
+import common.worldgen.grown : grownPlantAt;
+import geometry.lorentz : Motion, Point;
 import plugins.api.api : Material;
 import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, isSameKind;
@@ -746,9 +747,14 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
     }
 }
 
-Lineage wildGenesAt(ref const Game game, ChunkId chunk, uint cell, Material species) {
+Lineage wildGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
     ulong place = chunk.node.spice() ^ (cast(ulong) chunk.corner << CELL_HASH_SHIFT) ^ cell;
-    Lineage genes = irradiated(speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, nameHashOf(species)), place, airAt(game, blockPosition(game, chunk, cell)).radiation);
+    Position at = blockPosition(game, chunk, cell);
+    Maybe!ulong plant = grownPlantAt(game.world.graph.view, game.world.graph.slotOf(at.node).value, (at.local * Point!float.origin()).v);
+    if (plant.exists) {
+        place = plant.value;
+    }
+    Lineage genes = irradiated(speciesGenes(game.world.graph.stateAt(game.world.graph.slotOf(chunk.node).value).lineage, nameHashOf(species)), place, airAt(game, at).radiation);
     if (isPlant(species)) {
         return cellGenes(genes, place);
     } else {

@@ -1684,8 +1684,28 @@ struct Game {
         }
     }
 
+    bool isBodyIn(MaterialSet blocks) const {
+        Maybe!BlockSpot spot = spotAt(this, characterState.position);
+        if (!spot.exists) {
+            return false;
+        } else {
+            Maybe!Material there = materialAt(spot.value.chunk, spot.value.cell);
+            return there.exists && blocks.has(there.value);
+        }
+    }
+
+    bool isPlaceReady(ref const Crafting crafting) const {
+        final switch (crafting.kind) {
+            case CraftKind.recipe:
+                MaterialSet within = recipes()[crafting.index].within;
+                return within.isEmpty || rules == Rules.creative || isBodyIn(within);
+            case CraftKind.work:
+                return true;
+        }
+    }
+
     bool isWorkable(ref const Crafting crafting) const {
-        return isStationReady(craftStationOf(crafting)) && !isUnlit(this, craftStationOf(crafting)) && (crafting.started == Readiness.ready || canStart(crafting));
+        return isStationReady(craftStationOf(crafting)) && isPlaceReady(crafting) && !isUnlit(this, craftStationOf(crafting)) && (crafting.started == Readiness.ready || canStart(crafting));
     }
 
     void start(ref Crafting crafting) {

@@ -113,6 +113,20 @@ Maybe!string keyNameOf(ushort code) {
     }
 }
 
+Maybe!char typedOf(string name) {
+    if (name.length == 1) {
+        return Maybe!char.of(name[0]);
+    } else if (name == "space") {
+        return Maybe!char.of(' ');
+    } else if (name == "minus") {
+        return Maybe!char.of('-');
+    } else if (name == "equal") {
+        return Maybe!char.of('=');
+    } else {
+        return Maybe!char.init;
+    }
+}
+
 struct CocoaWindow {
     id application;
     id window;
@@ -209,6 +223,12 @@ struct CocoaWindow {
                 }
             }
             events.onKey(KeyEvent(symbol.value, action));
+            if (action != KeyAction.released) {
+                Maybe!char typed = typedOf(symbol.value);
+                if (typed.exists) {
+                    events.onText(typed.value);
+                }
+            }
         }
     }
 

@@ -15,9 +15,10 @@ import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
+import common.worldgen.grown : Grown, MOST_GROWN_STROKES, grownNear;
 import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
-import common.worldgen.palette : GroundDress, Shape, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
+import common.worldgen.palette : GroundDress, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.store : Standing;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, layerOf;
@@ -207,6 +208,7 @@ struct ChunkParams {
     Corner chunk;
     Standing standing;
     MaterialPass materials;
+    Grown grown;
 
     bool hasStructure() const {
         return standing == Standing.inside;
@@ -221,11 +223,12 @@ struct ChunkParams {
         if (flats.count > 0) {
             climate = climate.reachingFlat();
         }
+        Grounds grounds = view.ensureGrounds(slot);
         return ChunkParams(
             structure.building,
             strokesNear(strokesIn(structure.building), chunk),
             view.idAt(slot).spice(),
-            view.ensureGrounds(slot),
+            grounds,
             flats,
             climate,
             state.reference,
@@ -235,6 +238,7 @@ struct ChunkParams {
             chunk,
             structure.standing,
             MaterialPass.deferring,
+            grownNear(view, slot, chunk, grounds, climate),
         );
     }
 
@@ -293,13 +297,29 @@ struct ChunkParams {
         }
     }
 
+    Climate lowestOver(uint index) const {
+        float relief = lowestBy(ground(index).dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata);
+        if (flats.count > 0) {
+            relief = lowerOf(relief, 0.0f);
+        }
+        return climate.lowest.withRelief(relief);
+    }
+
+    Climate highestOver(uint index) const {
+        float relief = highestBy(ground(index).dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata);
+        if (flats.count > 0) {
+            relief = higherOf(relief, 0.0f);
+        }
+        return climate.highest.withRelief(relief);
+    }
+
     float terrainCeiling(uint index) const {
         if (ground(index).fill == Fill.flat) {
             return 0;
-        } else if (climate.lowest.relief < seaLevelOf(index)) {
-            return higherOf(climate.highest.relief, seaLevelOf(index));
+        } else if (lowestOver(index).relief < seaLevelOf(index)) {
+            return higherOf(highestOver(index).relief, seaLevelOf(index));
         } else {
-            return climate.highest.relief;
+            return highestOver(index).relief;
         }
     }
 
@@ -312,7 +332,7 @@ struct ChunkParams {
     }
 
     bool isBelowCrust(uint index) const {
-        return altitudes(index).high < -undersideUnder(thickestCrust(index), climate.highest.swell, climate.lowest.relief) && altitudes(index).low > -bottomAt(ground(index).crust, climate.lowest.swell);
+        return altitudes(index).high < -undersideUnder(thickestCrust(index), climate.highest.swell, lowestOver(index).relief) && altitudes(index).low > -bottomAt(ground(index).crust, climate.lowest.swell);
     }
 
     bool isBelowBottom(uint index) const {
@@ -324,7 +344,7 @@ struct ChunkParams {
     }
 
     bool isWithinCrust(uint index) const {
-        return altitudes(index).low > -undersideUnder(thinnestCrust(index), climate.lowest.swell, climate.highest.relief);
+        return altitudes(index).low > -undersideUnder(thinnestCrust(index), climate.lowest.swell, highestOver(index).relief);
     }
 
     bool isClearOf(uint index) const {
@@ -339,7 +359,7 @@ struct ChunkParams {
             case Fill.flat:
                 return highest < 0 && isSolidBand(index);
             case Fill.terrain:
-                return isProvenBelowTerrain(highest) && rivalsOf(index) == 0 && isSolidBand(index);
+                return isProvenBelowTerrain(index, highest) && rivalsOf(index) == 0 && isSolidBand(index);
         }
     }
 
@@ -360,16 +380,16 @@ struct ChunkParams {
     }
 
     bool isProvenClear() const {
-        return !hasStructure && strokes.length == 0 && isClearOfAll();
+        return !hasStructure && strokes.length == 0 && grown.count == 0 && isClearOfAll();
     }
 
-    bool isProvenBelowTerrain(float highest) const {
-        return climate.lowest.relief > highest;
+    bool isProvenBelowTerrain(uint index, float highest) const {
+        return lowestOver(index).relief > highest;
     }
 
     Occupancy predictOccupancy() const {
         Occupancy predicted = Occupancy.unknown;
-        if (!hasStructure && strokes.length == 0) {
+        if (!hasStructure && strokes.length == 0 && grown.count == 0) {
             if (isClearOfAll()) {
                 predicted = Occupancy.empty;
             } else if (isFullOfAny()) {
@@ -383,8 +403,8 @@ struct ChunkParams {
         return predicted == Occupancy.empty || (predicted == Occupancy.full && grounds.count == 1);
     }
 
-    Maybe!Material provenUniformRock(ValueRange altitudes) const {
-        return uniformRock(climate.lowest.relief - altitudes.high, climate.highest.relief - altitudes.low, climate.lowest, climate.highest);
+    Maybe!Material provenUniformRock(uint index, ValueRange altitudes) const {
+        return uniformRock(lowestOver(index).relief - altitudes.high, highestOver(index).relief - altitudes.low, lowestOver(index), highestOver(index));
     }
 
     GeneratedVoxels generateVoxels(Yield yield = Yield.init) const {
@@ -403,16 +423,35 @@ struct ChunkParams {
                     if (!ground(index).dress.exists) {
                         generator.generateTrees(index);
                         generator.generatePlants(index);
+                    } else {
+                        generator.generateDressedPlants(index);
                     }
                     break;
             }
         }
+        generator.generateGrown();
         generator.generateStrokes(StrokeLayer.underStructure);
         generator.generateStructure();
         generator.generateStrokes(StrokeLayer.overStructure);
         generator.voxels.compress(dimension);
         generator.shares.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
+    }
+}
+
+Material grownAt(const(Stroke)[] near, Vec4!float point, float roll) {
+    Material leaves = Material.none;
+    size_t index = 0;
+    while (index < near.length && !(near[index].form == StrokeForm.solid && near[index].holds(point, roll))) {
+        if (leaves == Material.none && near[index].form == StrokeForm.leafy && near[index].holds(point, roll)) {
+            leaves = near[index].material;
+        }
+        index += 1;
+    }
+    if (index < near.length) {
+        return near[index].material;
+    } else {
+        return leaves;
     }
 }
 
@@ -519,12 +558,12 @@ struct TerrainGenerator {
     void generateTerrain(uint ground) {
         ValueRange altitudes = params.altitudes(ground);
         if (altitudes.low <= params.terrainCeiling(ground) && !params.isBelowCrust(ground)) {
-            Maybe!Material rock = params.provenUniformRock(altitudes);
+            Maybe!Material rock = params.provenUniformRock(ground, altitudes);
             uint rivals = params.rivalsOf(ground);
             bool whole = params.isSolidBand(ground);
             if (rock.exists && rivals == 0 && whole) {
                 fillEmpty(rock.value);
-            } else if (params.materials == MaterialPass.deferring && !params.hasStructure && params.strokes.length == 0 && rivals == 0 && whole && params.isProvenBelowTerrain(altitudes.high)) {
+            } else if (params.materials == MaterialPass.deferring && !params.hasStructure && params.strokes.length == 0 && rivals == 0 && whole && params.isProvenBelowTerrain(ground, altitudes.high)) {
                 voxels = Voxels.filled(palette.standIn);
                 materials = Materials.deferred;
             } else {
@@ -540,7 +579,7 @@ struct TerrainGenerator {
 
     void generateTerrainCells(Cladding cladding)(uint ground, uint rivals) {
         ubyte dimension = params.dimension;
-        double sinhClear = sinh(higherOf(params.climate.highest.relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
+        double sinhClear = sinh(higherOf(params.highestOver(ground).relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
         foreach (x; 0 .. dimension) {
             foreach (y; 0 .. dimension) {
                 foreach (z; 0 .. dimension) {
@@ -692,6 +731,36 @@ struct TerrainGenerator {
         near.release();
     }
 
+    void generateGrown() {
+        Stroke[MOST_GROWN_STROKES] near = void;
+        uint count = 0;
+        Vec4!float center = cubeCenter(params.chunk).v;
+        foreach (ref stroke; params.grown.slice()) {
+            if (stroke.isWithin(center, CUBE_RADIUS)) {
+                near[count] = stroke;
+                count += 1;
+            }
+        }
+        if (count > 0 && materials != Materials.deferred) {
+            ubyte dimension = params.dimension;
+            prepareCells();
+            foreach (x; 0 .. dimension) {
+                foreach (y; 0 .. dimension) {
+                    foreach (z; 0 .. dimension) {
+                        size_t index = cellIndex(dimension, x, y, z);
+                        if (voxels.at(index) == Material.none) {
+                            Material material = grownAt(near[0 .. count], cubePoint(toNode, centerOf(x, y, z)).v, cellRoll(index));
+                            if (material != Material.none) {
+                                voxels.toDense(dimension)[index] = material;
+                            }
+                        }
+                    }
+                }
+                yield.now();
+            }
+        }
+    }
+
     float cellRoll(size_t index) const {
         return SplitMix(params.nodeSpice ^ (cast(ulong) params.chunk << CHUNK_ROLL_SHIFT) ^ index).roll();
     }
@@ -700,8 +769,12 @@ struct TerrainGenerator {
         return params.climate.at(centerOf(cell.x, cell.y, cell.z)).flattened(reliefShareAt(cell));
     }
 
+    Climate climateOver(uint ground, Vec3!uint cell) {
+        return params.climate.at(centerOf(cell.x, cell.y, cell.z)).shaped(params.ground(ground).dress).flattened(reliefShareAt(cell));
+    }
+
     float depthAt(uint ground, Vec3!uint cell) {
-        return climateOfCell(cell).relief - surfaces[ground].distanceTo(cubePoint(toNode, centerOf(cell.x, cell.y, cell.z)));
+        return climateOver(ground, cell).relief - surfaces[ground].distanceTo(cubePoint(toNode, centerOf(cell.x, cell.y, cell.z)));
     }
 
     float riserAt(uint ground, Vec3!uint cell, float depth) {
@@ -738,7 +811,7 @@ struct TerrainGenerator {
 
     void generateDressedVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
         const(GroundDress)* dress = &palette.dresses.ptr[params.ground(ground).dress.value];
-        Climate here = climateOfCell(cell);
+        Climate here = climateOver(ground, cell);
         float depth = here.relief - altitude;
         Material material;
         if (isHollowAt(params.ground(ground).crust, here, altitude)) {
@@ -774,12 +847,26 @@ struct TerrainGenerator {
     }
 
     void generatePlants(uint ground) {
-        ubyte dimension = params.dimension;
-        if (!voxels.isUniform() && dimension > LEAST_TREE_DIMENSION && palette.plants.length > 0) {
+        if (palette.plants.length > 0) {
             Climate mean = params.climate.mean();
-            Material plant = palette.plants.slice().laidBy(mean.warmth(), mean.wetness, mean.relief);
+            sowPlants(ground, palette.plants.slice().laidBy(mean.warmth(), mean.wetness, mean.relief), palette.shape.plantDensity);
+        }
+    }
+
+    void generateDressedPlants(uint ground) {
+        const(GroundDress)* dress = &palette.dresses.ptr[params.ground(ground).dress.value];
+        Climate mean = params.climate.mean().shaped(params.ground(ground).dress);
+        Material plant = dress.plantAt(mean.warmth(), mean.wetness, mean.relief);
+        if (plant != Material.none) {
+            sowPlants(ground, plant, dress.plantDensity);
+        }
+    }
+
+    void sowPlants(uint ground, Material plant, float density) {
+        ubyte dimension = params.dimension;
+        if (!voxels.isUniform() && dimension > LEAST_TREE_DIMENSION) {
             uint interior = dimension - 2;
-            uint candidateCount = cast(uint)(cast(float)(interior * interior * interior) * palette.shape.plantDensity);
+            uint candidateCount = cast(uint)(cast(float)(interior * interior * interior) * density);
             SplitMix plants = SplitMix(params.nodeSpice ^ (cast(ulong) params.chunk << CHUNK_ROLL_SHIFT) ^ PLANT_SALT);
             prepareCells();
             foreach (_; 0 .. candidateCount) {

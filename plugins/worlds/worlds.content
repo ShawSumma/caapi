@@ -145,8 +145,9 @@ recipe worlds:smelt-temple-iron {
 recipe worlds:frame-temple-lens {
     seconds: 4
     at -> game:anvil-station
+    within -> ship:auroras
     produces -> ship:rising-lens
-    consumes -> ship:ring-ice { count: 3 }
+    consumes -> base:glass { count: 3 }
     consumes -> worlds:temple-iron { count: 2 }
 }
 

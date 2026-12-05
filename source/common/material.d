@@ -25,6 +25,7 @@ kind material {
     color: color "the color of its faces"
     grain: number 0.. = 0 "how much its color varies from texel to texel"
     see-through: flag "light passes it, and what is behind it is drawn"
+    hazy: flag "it is see-through as a mist: part of what is behind it shows through it and the rest takes its color"
     glows: flag "it is lit by itself"
     fluid: flag "its surface ripples"
     passable: flag "a body goes through it"
@@ -87,6 +88,7 @@ __gshared Array!ulong nameHashes;
 __gshared Array!(MaybeIndex!uint) familyOfMaterial;
 __gshared Array!Family families;
 __gshared MaterialSet seeThrough;
+__gshared MaterialSet hazy;
 __gshared MaterialSet glowing;
 __gshared MaterialSet hidden;
 __gshared MaterialSet plainSolid;
@@ -195,7 +197,8 @@ void addMaterial(ref ContentGraph graph, uint node) {
     grains.append(cast(float) graph.number(at, "grain"));
     nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
     familyOfMaterial.append(MaybeIndex!uint.init);
-    seeThrough = seeThrough.withTrait(graph, at, material, "see-through");
+    seeThrough = seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy");
+    hazy = hazy.withTrait(graph, at, material, "hazy");
     glowing = glowing.withTrait(graph, at, material, "glows");
     fluids = fluids.withTrait(graph, at, material, "fluid");
     passable = passable.withTrait(graph, at, material, "passable");

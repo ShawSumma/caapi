@@ -175,6 +175,7 @@ struct Win32Window {
         events = wanted;
         MSG message;
         while (PeekMessageA(&message, null, 0, 0, PM_REMOVE) != 0) {
+            TranslateMessage(&message);
             DispatchMessageA(&message);
         }
         events = WindowEvents.init;
@@ -198,6 +199,11 @@ struct Win32Window {
                 return true;
             case WM_KEYUP:
                 passKey(first, second, KeyAction.released);
+                return true;
+            case WM_CHAR:
+                if (first < char.max) {
+                    events.onText(cast(char) first);
+                }
                 return true;
             case WM_LBUTTONDOWN:
                 SetCapture(handle);

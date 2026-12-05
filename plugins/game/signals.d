@@ -21,12 +21,11 @@ import plugins.game.game : Game, Held, Label, NameOwner, UiAction, UiKind;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, WHITE, itemName, materialName;
 import plugins.game.pipes : parcelAt;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : actOn, buttonRow, choiceRows, isNaming, titled, typedName;
+import plugins.game.screens : actOn, buttonRow, choiceRows, isNaming, titled;
 import plugins.game.storage : chestAt, isContainer;
 import plugins.game.turning : targetedBy;
 
-enum string SIGNALS_SECTION = "game:signals";
-enum string SETTINGS_SECTION = "game:signal-settings";
+enum string SIGNALS_SECTION = "game:signals";enum string SETTINGS_SECTION = "game:signal-settings";
 enum Time SIGNAL_TICK = Time(1.0f / 60);
 enum uint PROGRAM_LINES = 6;
 enum uint SIDES = 6;
@@ -40,8 +39,6 @@ enum int MOST_SIGNAL_VALUE = 1_000_000_000;
 enum SignalPart : ubyte {
     none,
     conductor,
-    intake,
-    outlet,
     logic,
     lever,
     tally,
@@ -275,7 +272,7 @@ void buildSignals(ref ContentGraph graph) {
                 partOfMaterial.append(part.value);
                 if (part.value == SignalPart.conductor) {
                     wires.append(graph.materialOfNode(node));
-                } else if (part.value != SignalPart.none && part.value != SignalPart.logic) {
+                } else if (part.value != SignalPart.none) {
                     meetingMarks = meetingMarks.including(graph.materialOfNode(node));
                 }
             } else {
@@ -326,8 +323,6 @@ bool conducts(SignalPart part) {
         case SignalPart.tally:
             return true;
         case SignalPart.none:
-        case SignalPart.intake:
-        case SignalPart.outlet:
         case SignalPart.logic:
         case SignalPart.reactor:
         case SignalPart.conveyor:
@@ -752,10 +747,8 @@ bool isNetworkRead(SignalPart reader) {
         case SignalPart.conductor:
         case SignalPart.lever:
         case SignalPart.tally:
-        case SignalPart.logic:
-        case SignalPart.outlet:
             return false;
-        case SignalPart.intake:
+        case SignalPart.logic:
         case SignalPart.reactor:
         case SignalPart.conveyor:
         case SignalPart.display:
@@ -763,27 +756,6 @@ bool isNetworkRead(SignalPart reader) {
         case SignalPart.container:
         case SignalPart.pipe:
             return true;
-    }
-}
-
-bool isOutputRead(SignalPart reader, SignalPart beside) {
-    final switch (reader) {
-        case SignalPart.none:
-        case SignalPart.conductor:
-        case SignalPart.lever:
-        case SignalPart.tally:
-        case SignalPart.intake:
-            return false;
-        case SignalPart.outlet:
-            return beside == SignalPart.intake || beside == SignalPart.logic;
-        case SignalPart.logic:
-        case SignalPart.reactor:
-        case SignalPart.conveyor:
-        case SignalPart.display:
-        case SignalPart.spool:
-        case SignalPart.container:
-        case SignalPart.pipe:
-            return beside == SignalPart.intake;
     }
 }
 
@@ -814,13 +786,7 @@ Touching wiresTouched(ref const Game game, ref const SignalBlock block) {
 }
 
 bool hasSignal(ref const Game game, ref const SignalBlock block) {
-    uint sources = networksRead(game, block).count;
-    foreach (join; block.joins) {
-        if (join.exists && game.signals.wired && isOutputRead(block.part, game.signals.blocks.ptr[join.value].part)) {
-            sources += 1;
-        }
-    }
-    return sources > 0;
+    return networksRead(game, block).count > 0;
 }
 
 Readings gatheredFor(ref const Game game, ref const SignalBlock block) {
@@ -828,47 +794,17 @@ Readings gatheredFor(ref const Game game, ref const SignalBlock block) {
     foreach (network; networksRead(game, block).slice()) {
         made.addAll(game.signals.networks.ptr[network]);
     }
-    foreach (join; block.joins) {
-        if (join.exists && game.signals.wired && isOutputRead(block.part, game.signals.blocks.ptr[join.value].part)) {
-            made.addAll(game.signals.blocks.ptr[join.value].output);
-        }
-    }
     return made;
 }
 
 Readings readingsFor(ref const Game game, ref const SignalBlock block) {
-    if (block.part == SignalPart.intake || block.part == SignalPart.outlet) {
-        Readings made;
-        made.addAll(block.output);
-        return made;
-    } else if (block.network.exists) {
+    if (block.network.exists) {
         Readings made;
         made.addAll(game.signals.networks.ptr[block.network.value]);
         return made;
     } else {
         return gatheredFor(game, block);
     }
-}
-
-void takeIn(ref Game game, ref SignalBlock block) {
-    Readings known = gatheredFor(game, block);
-    Maybe!Signal only = signalCalled(block.text[0].slice());
-    block.output.items.clear();
-    if (block.text[0].length == 0) {
-        block.output.addAll(known);
-    } else if (only.exists && known.valueOf(only.value) != 0) {
-        block.output.set(only.value, known.valueOf(only.value));
-    }
-    known.release();
-}
-
-void giveOut(ref Game game, ref SignalBlock block) {
-    Readings known = gatheredFor(game, block);
-    block.output.items.clear();
-    if (block.lines[0].state == LineState.empty || (block.lines[0].state == LineState.works && resultOf(block.lines[0], known) != 0)) {
-        block.output.addAll(known);
-    }
-    known.release();
 }
 
 void countChest(ref Game game, ref SignalBlock block, BlockSpot at) {
@@ -935,8 +871,6 @@ void emit(ref Game game, ref SignalBlock block) {
     final switch (block.part) {
         case SignalPart.none:
         case SignalPart.conductor:
-        case SignalPart.intake:
-        case SignalPart.logic:
         case SignalPart.reactor:
         case SignalPart.display:
         case SignalPart.spool:
@@ -946,7 +880,7 @@ void emit(ref Game game, ref SignalBlock block) {
         case SignalPart.pipe:
             readOut(game, block);
             break;
-        case SignalPart.outlet:
+        case SignalPart.logic:
             send(game, block);
             break;
         case SignalPart.lever:
@@ -975,6 +909,11 @@ void send(ref Game game, ref const SignalBlock block) {
 
 void think(ref Game game, ref SignalBlock block) {
     Readings known = readingsFor(game, block);
+    foreach (ref line; block.lines) {
+        if (line.state == LineState.works) {
+            known.set(line.target, block.output.valueOf(line.target));
+        }
+    }
     block.output.items.clear();
     foreach (ref line; block.lines) {
         if (line.state == LineState.works) {
@@ -1097,9 +1036,7 @@ void tickSignals(ref Game game) {
         }
     }
     eachAwake!emit(game);
-    eachAwake!takeInPart(game);
     eachAwake!thinkPart(game);
-    eachAwake!giveOutPart(game);
     eachAwake!showPart(game);
 }
 
@@ -1111,21 +1048,9 @@ void eachAwake(alias work)(ref Game game) {
     }
 }
 
-void takeInPart(ref Game game, ref SignalBlock block) {
-    if (block.part == SignalPart.intake) {
-        takeIn(game, block);
-    }
-}
-
 void thinkPart(ref Game game, ref SignalBlock block) {
     if (block.part == SignalPart.logic) {
         think(game, block);
-    }
-}
-
-void giveOutPart(ref Game game, ref SignalBlock block) {
-    if (block.part == SignalPart.outlet) {
-        giveOut(game, block);
     }
 }
 
@@ -1204,8 +1129,6 @@ void keepLine(ref Game game, uint line, Label text) {
 string askFor(SignalPart part, uint line) {
     if (part == SignalPart.logic) {
         return "line";
-    } else if (part == SignalPart.intake) {
-        return "only";
     } else if (part == SignalPart.container && line == TAKES_LINE) {
         return "takes items when";
     } else if (part == SignalPart.container) {
@@ -1228,9 +1151,6 @@ uint linesOf(SignalPart part) {
         case SignalPart.lever:
         case SignalPart.tally:
             return 0;
-        case SignalPart.intake:
-        case SignalPart.outlet:
-            return 1;
         case SignalPart.logic:
             return PROGRAM_LINES;
         case SignalPart.reactor:
@@ -1245,7 +1165,7 @@ uint linesOf(SignalPart part) {
 }
 
 bool isNamedOnly(SignalPart part, uint line) {
-    return (part == SignalPart.intake && line == 0) || ((part == SignalPart.conveyor || part == SignalPart.pipe) && line == 1);
+    return (part == SignalPart.conveyor || part == SignalPart.pipe) && line == 1;
 }
 
 uint readsOf(SignalPart part) {
@@ -1259,7 +1179,7 @@ uint readsOf(SignalPart part) {
 }
 
 bool isSender(SignalPart part) {
-    return readsOf(part) > 0 || part == SignalPart.outlet || part == SignalPart.tally;
+    return readsOf(part) > 0 || part == SignalPart.logic || part == SignalPart.tally;
 }
 
 SignalBlock* shownBlock(ref Game game) {
@@ -1412,8 +1332,8 @@ void buildSignalScreen(ref Hud hud, ref const Game game, Box area) {
             char[LINE_CAPACITY] buffer;
             string ask = askFor(block.part, line);
             if (isNaming(game, NameOwner.program, line)) {
-                char[LINE_CAPACITY] typing;
-                hud.row(panel, typedName(game, typing[]), WHITE);
+                const(char)[] typed = game.naming.value.text.slice();
+                hud.row(panel, printed(buffer[], "%.*s: %.*s_  (enter keeps it, escape cancels)", cast(int) ask.length, ask.ptr, cast(int) typed.length, typed.ptr), WHITE);
             } else {
                 const(char)[] text = block.text[line].slice();
                 string wrong = "";
@@ -1435,18 +1355,11 @@ void hintRows(ref Hud hud, ref Panel panel, SignalPart part) {
         case SignalPart.conductor:
         case SignalPart.tally:
             break;
-        case SignalPart.intake:
-            hud.row(panel, "takes from the wires touching it and hands on to a machine or an outlet touching it", DIM);
-            hud.row(panel, "only: the one signal it takes, as iron-ore; left empty, all of them", DIM);
-            break;
-        case SignalPart.outlet:
-            hud.row(panel, "sends to the wires touching it what a logic block or an intake touching it hands on", DIM);
-            hud.row(panel, "when: a condition on that, as b above 2; left empty, always", DIM);
-            break;
         case SignalPart.logic:
-            hud.row(panel, "a line reads: c is a plus 2", DIM);
-            hud.row(panel, "plus minus times over rest above below equals and or", DIM);
-            hud.row(panel, "a name is a letter or an item, as iron-ore", DIM);
+            hud.row(panel, "click a line, type, enter keeps it: c = a + 2, d = iron-ore > 20", DIM);
+            hud.row(panel, "ops: + - * / rest > < equals and or; a name is a-z or an item", DIM);
+            hud.row(panel, "reads the wires of the colors it hears, writes on those it sends", DIM);
+            hud.row(panel, "a name it makes keeps its last value, so c = c + 1 counts", DIM);
             break;
         case SignalPart.reactor:
         case SignalPart.spool:
@@ -1520,6 +1433,9 @@ void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             read += 1;
         }
         if (whole) {
+            if (block.part > SignalPart.max) {
+                block.part = SignalPart.none;
+            }
             readLines(block);
             game.signals.blockAt.insert(block.at, cast(uint) game.signals.blocks.length);
             game.signals.blocks.append(block);

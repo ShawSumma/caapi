@@ -33,4 +33,5 @@ struct WindowEvents {
     void delegate(ButtonEvent button) onButton;
     void delegate(double dx, double dy) onMotion;
     void delegate(double x, double y) onPointer;
+    void delegate(char typed) onText;
 }

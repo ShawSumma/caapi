@@ -2,10 +2,17 @@ module plugins.game.air;
 
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
 import base.stdio : printed;
+import base.units : Length;
+import base.vector3 : Vec3, ZERO_VECTOR;
+import common.character.features : CellRange, LocalFrame, visitCells;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
-import common.material : MATERIAL_KIND, MaterialSet, has;
+import common.graph : Graph;
+import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
+import geometry.honeycomb : Face;
 import common.worldgen.horospheres : NearGround, isGravityKnown, nearestGround;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.structure : edgeLength;
@@ -23,6 +30,7 @@ import plugins.game.roles : AIR_BOARD_ROLE, airCellItem, blocksFilling;
 import plugins.game.screens : actOn, buttonRow, titled;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
+enum float VAPOR_REACH_BLOCKS = 8;
 enum string GROUND_DRESS_KIND = "ground-dress";
 
 struct Air {
@@ -51,6 +59,8 @@ enum Fire : ubyte {
 
 __gshared Array!AirLayer airLayers;
 __gshared Array!Fire fires;
+__gshared Array!float ventings;
+__gshared MaterialSet venting;
 __gshared MaterialSet airBoards;
 __gshared uint airBoardScreen;
 
@@ -99,6 +109,11 @@ void buildAir(ref ContentGraph graph) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
             fires.append(cast(Fire) cast(ubyte) graph.number(at, "burns"));
+            float vents = cast(float) graph.number(at, "vents");
+            ventings.append(vents);
+            if (vents > 0) {
+                venting = venting.including(graph.materialOfNode(node));
+            }
         } else if (graph.isKind(node, GROUND_DRESS_KIND)) {
             ubyte dress = dressNamed(graph.nameOf(node)).value;
             foreach (edge; graph.edgesFrom(node)) {
@@ -137,11 +152,46 @@ Air airAt(ref const Game game, Position at) {
         NearGround nearest = game.world.graph.nearestGround(slot, point);
         MaybeIndex!ubyte dress = game.world.graph.horospheres.dressOf(nearest.horosphere);
         if (dress.exists) {
-            return airOver(dress.value, nearest.altitude / edgeLength(game.world.graph.layout).value);
+            Air air = airOver(dress.value, nearest.altitude / edgeLength(game.world.graph.layout).value);
+            if (air.vapor > 0) {
+                air.vapor += ventedAt(game, at);
+            }
+            return air;
         } else {
             return PLAIN_AIR;
         }
     }
+}
+
+struct VaporGatherer {
+    float block = 0;
+    float vapor = 0;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        if (graph.chunks.at(slot).state == ChunkState.populated) {
+            ubyte dimension = graph.layout.dimension;
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        Material material = graph.chunks.at(slot).voxels.at(cellIndex(dimension, x, y, z));
+                        if (venting.has(material)) {
+                            float away = higherOf(frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).distanceTo(ZERO_VECTOR) / block, 1.0f);
+                            vapor += ventings.ptr[material.id] * higherOf(1 / away - 1 / VAPOR_REACH_BLOCKS, 0.0f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+float ventedAt(ref const Game game, Position at) {
+    VaporGatherer gatherer = VaporGatherer(game.blockLength().value);
+    visitCells(game.world.graph, at, Length(VAPOR_REACH_BLOCKS * gatherer.block), gatherer);
+    return gatherer.vapor;
 }
 
 bool isBurning(Station station) {

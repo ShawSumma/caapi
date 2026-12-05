@@ -121,11 +121,11 @@ bool probeSownCrowded(ref GraphView view, ref const SowCall call, SiteFrame grou
 bool probeSownHeights(ref GraphView view, ref const SowCall call, SiteFrame ground) {
     if (view.horospheres.fillOf(ROOT) != Fill.terrain || !call.heights.isBounded()) {
         return true;
-    } else if (!call.heights.admits(view.ensureReliefAt(ground), double.infinity)) {
+    } else if (!call.heights.admits(view.ensureReliefAt(ground, ROOT), double.infinity)) {
         return false;
     } else {
         foreach (neighbor; view.ensureNeighbors(ground)) {
-            if (!call.heights.admits(view.ensureReliefAt(neighbor), double.infinity)) {
+            if (!call.heights.admits(view.ensureReliefAt(neighbor, ROOT), double.infinity)) {
                 return false;
             }
         }

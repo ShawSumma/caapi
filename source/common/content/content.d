@@ -24,6 +24,7 @@ kind channel {
 kind look {
     color: color light
     tint: "sky" | "fog" = "sky"
+    reach: number 0..? "how far the air lets one see, in units of the curvature radius"
 }
 `;
 enum string USER_OWNER = "user settings";

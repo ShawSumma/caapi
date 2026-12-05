@@ -25,6 +25,11 @@ kind ship-materials {
     lock-scale: one -> material
     stack-console: one -> material
     digits: some -> material
+    decks: 3..3 -> material "a light, a middle and a heavy cabin's deck"
+    furnitures: 3..3 -> material
+    seats: 3..3 -> material
+    metals: 3..3 -> material
+    papers: 3..3 -> material
     weight-band: one -> material
     hull: one -> material
     deck: one -> material
@@ -43,9 +48,18 @@ kind ship-materials {
     leg: one -> material
     foot-step: one -> material
     mast-stone: one -> material
-    monu-step: one -> material
-    ochre-spire: one -> material
-    ring-ice: one -> material
+    tower-stone: one -> material
+    sunlight: one -> material
+    grove-wood: one -> material
+    grove-leaves: one -> material
+    town-wall: one -> material
+    town-roof: one -> material
+    pane: one -> material
+    cloud: one -> material
+    haze: one -> material
+    temple-stone: one -> material
+    temple-flame: one -> material
+    auroras: some -> material
     kick-frame: one -> material
     sulfur-crust: one -> material
     vent-fire: one -> material

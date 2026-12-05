@@ -16,7 +16,7 @@ import plugins.game.clones : cloneIndexOf;
 import plugins.game.clicks : HudClick, clickHud;
 import plugins.game.game : Click, FrameInput, Game, Key, KeyStroke, MenuStage, NoteKind, SaveEntry, Saving, Screen, UiAction, UiKind, WorldMenu;
 import plugins.game.hud : Hud;
-import plugins.game.input : Controls;
+import plugins.game.input : Controls, typeText;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : ENTRY_CAPACITY, Reader, SAVE_FORMAT, SaveData, WORLDGEN_VERSION, Writer, applyEdits, applyState, entryField, putName, readGame, takeName, writeGame;
 
@@ -36,6 +36,7 @@ enum Captured : ubyte {
     listed,
     failure,
     note,
+    typed,
 }
 
 
@@ -158,6 +159,11 @@ struct CaptureWriter {
         written.putName(name);
     }
 
+    void typed(char made) {
+        mark(Captured.typed);
+        written.put(made);
+    }
+
     void letGo() {
         mark(Captured.letGo);
     }
@@ -276,6 +282,8 @@ struct Replay {
                     return readFailure();
                 case Captured.note:
                     return readNote();
+                case Captured.typed:
+                    return readTyped();
             }
         }
     }
@@ -390,6 +398,16 @@ struct Replay {
             return fail("is cut short in a key release");
         } else {
             controls.keyUp(*game, name);
+            return Advance.read;
+        }
+    }
+
+    Advance readTyped() {
+        char made;
+        if (!reader.take(made)) {
+            return fail("is cut short in a typed character");
+        } else {
+            typeText(*game, made);
             return Advance.read;
         }
     }

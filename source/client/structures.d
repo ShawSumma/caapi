@@ -21,7 +21,7 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Below, BlueprintBuilder, BuilderPhase, CellBox, Cover, PLACER, PaintOwner, PaintResult, Rhythm, SiteLine, Under;
 import common.worldgen.generation : StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimate, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.plane : Plane;
 import common.worldgen.store : AheadPass, Grower, NodeMark, TileKey;
@@ -375,7 +375,7 @@ double probeRelief(ref GraphView view, Site site, HorosphereId over) {
     } else {
         SiteFrame frame = frameOf(site);
         Position at = view.ensureNormalized(Position(view.idAt(frame.node), sitePlacement(frame, view.layout)));
-        return view.ensureClimate(view.slotOf(at.node).value, at.local * Point!float.origin()).relief / cellLengthOf(view.layout);
+        return view.ensureClimateHere(view.slotOf(at.node).value, at.local * Point!float.origin()).over(view.horospheres.dressOf(over)).relief / cellLengthOf(view.layout);
     }
 }
 

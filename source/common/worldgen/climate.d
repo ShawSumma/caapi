@@ -1,12 +1,12 @@
 module common.worldgen.climate;
 
 import core.stdc.math : fabsf;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.view : GraphView;
-import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, laidBy, palette;
+import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, highestBy, laidBy, lowestBy, palette, shapedBy;
 import geometry.honeycomb : Corner, Face, faces;
 import plugins.api.api : Material;
 
@@ -59,6 +59,18 @@ float swellSlack() {
 
 float shieldSlack() {
     return SLACK_SPREADS * palette.shape.spread[Drift.shield];
+}
+
+float strataSlack() {
+    return SLACK_SPREADS * palette.shape.spread[Drift.strata];
+}
+
+float lowestOver(MaybeIndex!ubyte dress, Climate climate, float slack) {
+    return lowestBy(dress, climate.relief - slack, climate.strata - strataSlack(), climate.strata + strataSlack());
+}
+
+float highestOver(MaybeIndex!ubyte dress, Climate climate, float slack) {
+    return highestBy(dress, climate.relief + slack, climate.strata - strataSlack(), climate.strata + strataSlack());
 }
 
 struct NodeClimate {
@@ -128,6 +140,14 @@ struct Climate {
 
     Climate flattened(float share) const {
         return Climate(relief * share, heat, wetness, strata, shield, swell * share);
+    }
+
+    Climate shaped(MaybeIndex!ubyte dress) const {
+        return Climate(shapedBy(dress, relief, strata), heat, wetness, strata, shield, swell);
+    }
+
+    Climate withRelief(float changed) const {
+        return Climate(changed, heat, wetness, strata, shield, swell);
     }
 }
 
@@ -211,7 +231,7 @@ Material groundAt(float depth, float riser, Climate climate) {
 
 Material dressedAt(const GroundDress dress, float depth, float riser, Climate climate) {
     if (depth < higherOf(palette.shape.coverDepth, lowerOf(riser, palette.shape.soilDepth))) {
-        return dress.cover;
+        return dress.coverAt(climate.warmth(), climate.wetness, climate.relief);
     } else if (depth < palette.shape.soilDepth) {
         return dress.soil;
     } else {

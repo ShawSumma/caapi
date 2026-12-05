@@ -249,36 +249,22 @@ struct Controls {
     }
 }
 
-struct TypedKey {
-    string name;
-    char typed;
-}
-
-immutable TypedKey[7] TYPED_KEYS = [
-    TypedKey("equal", '='),
-    TypedKey("slash", '/'),
-    TypedKey("space", ' '),
-    TypedKey("minus", '-'),
-    TypedKey("period", '.'),
-    TypedKey("comma", ','),
-    TypedKey("apostrophe", '\''),
-];
+enum char FIRST_TYPED = ' ';
+enum char LAST_TYPED = '~';
 
 void typeName(ref Game game, const(char)[] name) {
-    size_t index = 0;
-    while (index < TYPED_KEYS.length && !isSameKey(TYPED_KEYS[index].name, name)) {
-        index += 1;
-    }
     if (isSameKey(name, ESCAPE_KEY)) {
         game.naming = Maybe!Naming.init;
     } else if (isSameKey(name, ENTER_KEY)) {
         game.finishNaming();
     } else if (isSameKey(name, ERASE_KEY)) {
         game.naming.value.text.erase();
-    } else if (index < TYPED_KEYS.length) {
-        game.naming.value.text.append(TYPED_KEYS[index].typed);
-    } else if (name.length == 1) {
-        game.naming.value.text.append(name[0]);
+    }
+}
+
+void typeText(ref Game game, char typed) {
+    if (game.naming.exists && typed >= FIRST_TYPED && typed <= LAST_TYPED) {
+        game.naming.value.text.append(typed);
     }
 }
 

@@ -46,6 +46,7 @@ kind insight {
 kind recipe {
     seconds: number 0.. = 1
     at: optional -> station
+    within: optional -> material | group "it is worked only while the maker's body is in this block, or one of this group"
     produces: one -> item | upgrade {
         yield: integer 1.. = 1
     }

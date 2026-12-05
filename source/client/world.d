@@ -210,6 +210,8 @@ struct LocalWorld {
         Maybe!float fog = graph.structures.blueprint.fog;
         if (under !is null) {
             return lowerOf(renderRadius, under.fog);
+        } else if (graph.lookAt(cameraPosition).reach.exists) {
+            return lowerOf(renderRadius, graph.lookAt(cameraPosition).reach.value);
         } else if (fog.exists) {
             return lowerOf(renderRadius, fog.value);
         } else {

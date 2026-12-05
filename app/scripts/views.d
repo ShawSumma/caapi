@@ -41,7 +41,7 @@ import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHE
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
-import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, GAUGES_BEHIND, ontoMoonUnder, trunkUpFrom, middleArmBeyond;
+import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, GAUGES_BEHIND, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 
 enum float LANDMARK_APART = 1.5f;
@@ -214,8 +214,8 @@ void toxicView(ref Script view) {
     view.game.world.settleFogColor();
 }
 
-enum float ROOFS_LIFT_EDGES = 1.5f;
-enum double ROOFS_PITCH = 20;
+enum float ROOFS_LIFT_EDGES = 3f;
+enum double ROOFS_PITCH = 60;
 
 void ochreRoofs(ref Script view) {
     MoonWalker walker = ontoMoon(view, 0);
@@ -240,6 +240,24 @@ void lensPartsView(ref Script view) {
     view.step();
 }
 
+enum double WILD_STRIDE = 1.5;
+enum uint WILD_STRIDES = 96;
+enum double WILD_LOAD_SECONDS = 8;
+
+void moonWild(uint kind, float rise, double pitch)(ref Script view) {
+    MoonWalker walker = ontoMoon(view, kind);
+    if (!view.isFailed) {
+        walkMoon(view, walker, WILD_STRIDE, WILD_STRIDES);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walker.at, Length(rise * view.game.world.graph.view.edgeOf()));
+        view.look(degrees(0), degrees(pitch));
+        view.live();
+        view.wait(WILD_LOAD_SECONDS);
+    }
+    view.step();
+    view.game.world.settleFogColor();
+}
+
 immutable NamedScript[] VIEWS = [
     NamedScript("lens", &lensPanel!"ship:rising-lens"),
     NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
@@ -260,9 +278,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("arch", &arch),
     NamedScript("ochre", &moonView!0),
     NamedScript("monu", &moonView!2),
+    NamedScript("ochrewild", &moonWild!(0, 0.6f, 25)),
+    NamedScript("monuwild", &moonWild!(2, 3, 35)),
     NamedScript("stacking", &stackingView),
     NamedScript("airboard", &airBoardView),
     NamedScript("mast", &mastView),
+    NamedScript("shipgarden", &shipGardenView),
+    NamedScript("monucut", &monuCut),
     NamedScript("catches", &catchesView),
     NamedScript("babel", &looking!("babel", 0, -30)),
     NamedScript("copyroom", &copyRoomView),
@@ -2242,6 +2264,49 @@ void viewColumn(ref Script view, SiteFrame segment, float x, float y, float z, f
     view.look(toward.yaw, degrees(0));
     view.step();
     view.game.world.settleFogColor();
+}
+
+enum uint CUT_SOUNDINGS = 600;
+enum double CUT_APART = 0.25;
+enum uint CUT_STRIDES = 8;
+enum float CUT_VIEW_LIFT = 0.3f;
+enum double CUT_VIEW_PITCH = 60;
+
+void monuCut(ref Script view) {
+    MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
+    bool found = false;
+    uint sounded = 0;
+    if (!view.isFailed) {
+        walkMoon(view, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        while (!found && sounded < CUT_SOUNDINGS) {
+            walkMoon(view, walker, CUT_APART, CUT_STRIDES);
+            found = isLongCut(view, walker);
+            sounded += 1;
+        }
+    }
+    view.check(found, "no ravine lies along %u soundings of a Monu", CUT_SOUNDINGS);
+    if (found) {
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walker.at, Length(CUT_VIEW_LIFT));
+        view.look(degrees(0), degrees(CUT_VIEW_PITCH));
+    }
+    view.step();
+    view.game.world.settleFogColor();
+}
+
+enum float GARDEN_VIEW_X = 4.5f;
+enum float GARDEN_VIEW_RISE = 2;
+enum float GARDEN_VIEW_FROM = 2;
+enum float GARDEN_VIEW_TO = 20;
+
+void shipGardenView(ref Script view) {
+    view.structure("ship");
+    SiteFrame arm = shipArm(view, ShipFoot.scene, GARDEN_KIND);
+    if (!view.isFailed) {
+        SiteFrame along = shipPath(view, arm, GARDEN_EDGES[0]);
+        float y = GARDEN_SOIL_Y + GARDEN_VIEW_RISE;
+        viewColumn(view, along, GARDEN_VIEW_X, y, GARDEN_VIEW_FROM, GARDEN_VIEW_X, y, GARDEN_VIEW_TO);
+    }
 }
 
 void copyRoomView(ref Script view) {

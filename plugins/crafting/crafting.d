@@ -7,7 +7,7 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.material : ByteColor, familyNamed;
+import common.material : ByteColor, MATERIAL_KIND, MaterialSet, familyNamed, including;
 import plugins.api.api : Material, tagNamed;
 import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.inventory : Inventory, Stack;
@@ -90,6 +90,7 @@ struct Recipe {
     uint needed;
     uint yield;
     Station station;
+    MaterialSet within;
 }
 
 struct StationInfo {
@@ -307,6 +308,15 @@ void buildRecipe(ref ContentGraph graph, uint node, ref Array!Pending pending) {
         uint target = graph.edges.ptr[edge].to;
         if (graph.isEdgeKind(edge, "at")) {
             recipe.station = Station(cast(ubyte) graph.ordinalOf(target));
+        } else if (graph.isEdgeKind(edge, "within") && graph.isKind(target, MATERIAL_KIND)) {
+            recipe.within = recipe.within.including(Material(cast(ubyte) graph.ordinalOf(target)));
+        } else if (graph.isEdgeKind(edge, "within")) {
+            foreach (member; graph.edgesFrom(target)) {
+                uint inside = graph.edges.ptr[member].to;
+                if (graph.isEdgeKind(member, "member") && graph.isKind(inside, MATERIAL_KIND)) {
+                    recipe.within = recipe.within.including(Material(cast(ubyte) graph.ordinalOf(inside)));
+                }
+            }
         } else if (graph.isEdgeKind(edge, "produces")) {
             recipe.made = rewardOf(graph, target);
             recipe.yield = cast(uint) graph.number(edgeRef(edge), "yield");

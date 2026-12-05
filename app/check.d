@@ -3,7 +3,7 @@ module app.check;
 import base.flags : Bits;
 import base.numbers : higherOf;
 import base.stdio : FILE, fprintf;
-import common.material : MaterialSet, has, including, materialCount;
+import common.material : MaterialSet, has, including, isEmpty, materialCount;
 import common.perception : Sense, isLens;
 import common.worldgen.palette : palette;
 import plugins.api.api : Material;
@@ -98,7 +98,15 @@ struct Reach {
         while (need < .recipes()[recipe].needed && hasAny(.recipes()[recipe].needs[need].accepted)) {
             need += 1;
         }
-        return hasStation(.recipes()[recipe].station) && need == .recipes()[recipe].needed;
+        return hasStation(.recipes()[recipe].station) && isFound(.recipes()[recipe].within) && need == .recipes()[recipe].needed;
+    }
+
+    bool isFound(MaterialSet within) const {
+        uint id = 1;
+        while (id < materialCount() && !(within.has(Material(cast(ubyte) id)) && sources.has(Material(cast(ubyte) id)))) {
+            id += 1;
+        }
+        return within.isEmpty || id < materialCount();
     }
 
     uint gather() {
@@ -177,7 +185,7 @@ uint usesOf(Item item) {
         while (need < recipe.needed && !item.isAmong(recipe.needs[need].accepted)) {
             need += 1;
         }
-        if (need < recipe.needed) {
+        if (need < recipe.needed || (item.kind == ItemKind.block && recipe.within.has(item.block))) {
             uses += 1;
         }
     }

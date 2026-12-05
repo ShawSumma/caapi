@@ -23,6 +23,7 @@ struct Look {
     const(char)[] name;
     Color fog = Color(0, 0, 0);
     Tint tint;
+    Maybe!float reach;
 }
 
 Maybe!Look lookNamed(const(char)[] name) {
@@ -33,6 +34,10 @@ Maybe!Look lookNamed(const(char)[] name) {
     } else {
         ContentRef at = ContentRef(node.value, Holder.node);
         Color fog = Color(graph.number(at, "red"), graph.number(at, "green"), graph.number(at, "blue"));
-        return Maybe!Look.of(Look(graph.nameOf(node.value), fog, enumNamed!Tint(graph.textAt(at, "tint")).value));
+        Maybe!float reach;
+        if (graph.numberOf(at, "reach").exists) {
+            reach = Maybe!float.of(cast(float) graph.numberOf(at, "reach").value);
+        }
+        return Maybe!Look.of(Look(graph.nameOf(node.value), fog, enumNamed!Tint(graph.textAt(at, "tint")).value, reach));
     }
 }
