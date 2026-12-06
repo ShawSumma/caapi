@@ -21,6 +21,7 @@ enum int ROOM_HALF = 4;
 enum int ROOM_HEIGHT = 5;
 enum int PANE_HALF = 1;
 enum int GEODE_RADIUS = 4;
+enum int BACKFILL = 2;
 
 struct FindsMaterials {
     Material wall;
@@ -38,6 +39,7 @@ struct FindsMaterials {
     Material templeStep;
     Material templeShade;
     Material templeIron;
+    Material madeGround;
     double bunkerOdds;
     double labOdds;
     double geodeOdds;
@@ -89,6 +91,7 @@ void middle(Turtle up, Material material, int z) {
 }
 
 void room(Turtle up, Material wall, int bottom, int top) {
+    up.paint(materials.madeGround, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(top - FIND_BELOW, top - FIND_BELOW)));
     up.paint(wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(bottom - 1, top + 1)));
     up.paint(Material.none, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), Span(bottom, top)));
     middle(up, materials.lamp, top + 1);
@@ -153,6 +156,7 @@ Level levelled(int top, int cells) {
 }
 
 void ruin(Turtle up, int ground) {
+    up.fill(materials.madeGround, boxOf(across(ROOM_HALF + BACKFILL), across(ROOM_HALF + BACKFILL), Span(ground - RUIN_FOOTING, ground - 1)));
     up.fill(materials.wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(ground - RUIN_FOOTING, ground)));
     foreach (z; ground + 1 .. ground + RUIN_HEIGHT) {
         corners(up, materials.wall, z);

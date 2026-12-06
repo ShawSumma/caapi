@@ -18,6 +18,7 @@ const float CELL_SEED = 7.0;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const uint DITHER_LEVELS = 2u;
 const float HAZE_CLEAR = 0.5;
+const float CLEAR_SHARE = 0.6;
 
 STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) in float brightness;
@@ -27,6 +28,7 @@ STAGE_LINK(4) in vec2 face_uv;
 STAGE_LINK(5) in vec2 grain_uv;
 STAGE_LINK(6) in vec3 recolor;
 STAGE_LINK(7) in vec4 world_point;
+STAGE_LINK(8) flat in float clearing;
 layout(location = 0) out vec4 color;
 layout(location = 1) out float glow;
 
@@ -104,7 +106,7 @@ void main() {
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);
     }
-    color = vec4(lit, 1.0);
     glow = glowing * (1.0 - sight_seed.w);
+    color = vec4(lit, mix(glow, CLEAR_SHARE, clearing));
     write_depth();
 }

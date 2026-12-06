@@ -1,7 +1,7 @@
 module client.meshing;
 
 import core.stdc.stdlib : free, malloc;
-import core.stdc.string : memcpy;
+import core.stdc.string : memcpy, memset;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.splitmix : SplitMix;
@@ -9,9 +9,9 @@ import base.vector3 : Vec3;
 import client.detail : DetailSampler, DetailZone, FaceDetail;
 import client.marks : MARK_SIDES, columnOfJoins;
 import common.graph : Graph;
-import common.material : has, isHidden, isMarkJoined, isOccluding, isSeeThrough, isShownAgainst, marked;
-import common.neighbors : CellHop, acrossBorder, chunkNeighborSlot, hopCell, indexIn, isCellOccupied, isOutside, materialNear;
-import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
+import common.material : clearMaterials = clear, glowing, has, isHidden, isMarkJoined, isOccluding, isSeeThrough, isShownAgainst, marked;
+import common.neighbors : CellHop, DeepCell, acrossBorder, chunkNeighborSlot, deepCell, hasGlowAround, hopCell, hopOrdersOf, indexIn, isCellOccupied, isOutside, materialNear, touchChunksSurrounding;
+import common.node : Chunk, ChunkSlot, ChunkState, Glow, cellIndex;
 import geometry.cube : AXIS_COUNT, DIRECTIONS, beyondBoundary, boundaryOf;
 import plugins.api.api : Material;
 import plugins.api.flags : Flags;
@@ -32,6 +32,10 @@ enum uint AXIS_MASK = 3;
 enum uint MATERIAL_MASK = 0xFFFF;
 enum uint CHUNK_SEED_SHIFT = 40;
 enum uint CELL_SEED_SHIFT = 2;
+enum uint SEEN_BITS = 32;
+enum uint SEEN_WORDS = (ubyte.max + 1) / SEEN_BITS;
+enum int LIGHT_REACH = 6;
+enum uint LIGHT_SHIFT = AXIS_SHIFT + 4;
 
 enum Facing : ubyte {
     outward,
@@ -172,7 +176,7 @@ struct ChunkCells {
         return result;
     }
 
-    uint extractQuads(Quad* quads) const {
+    uint extractQuads(Quad* quads, ref uint[SEEN_WORDS] seen) const {
         size_t side = dimension + 2;
         size_t[AXIS_COUNT] strides = [1, side, side * side];
         uint count = 0;
@@ -200,6 +204,7 @@ struct ChunkCells {
                                 solid[axis] -= 1 - solidSideStep(facing.value);
                                 window = markWindow(window, solid, axis, material);
                             }
+                            seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
                             quads[count] = Quad.fromVoxel(voxel, axis, facing.value, material, faceOcclusion(base, axis), window);
                             count += 1;
                         }
@@ -247,14 +252,120 @@ struct ChunkCells {
     }
 }
 
+enum Passage : ubyte {
+    unknown,
+    open,
+    blocked,
+}
+
+enum Blended : ubyte {
+    none,
+    some,
+}
+
+struct Meshed {
+    const(Quad)[] quads;
+    Glow glow;
+    Blended blended;
+}
+
+size_t lightSide(ubyte dimension) {
+    return dimension + 2 * LIGHT_REACH;
+}
+
+size_t lightCellCount(ubyte dimension) {
+    return lightSide(dimension) * lightSide(dimension) * lightSide(dimension);
+}
+
+size_t lightIndex(ubyte dimension, Vec3!int cell) {
+    size_t side = lightSide(dimension);
+    return (cell.x + LIGHT_REACH) + (cell.y + LIGHT_REACH) * side + (cell.z + LIGHT_REACH) * side * side;
+}
+
+Vec3!int lightCell(ubyte dimension, size_t index) {
+    size_t side = lightSide(dimension);
+    return Vec3!int(cast(int)(index % side) - LIGHT_REACH, cast(int)(index / side % side) - LIGHT_REACH, cast(int)(index / (side * side)) - LIGHT_REACH);
+}
+
+bool isInLight(ubyte dimension, Vec3!int cell) {
+    foreach (axis; 0 .. AXIS_COUNT) {
+        if (cell[axis] < -LIGHT_REACH || cell[axis] >= dimension + LIGHT_REACH) {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct LightSpan {
+    int low;
+    int high;
+}
+
+LightSpan spanBeside(ubyte dimension, int side) {
+    if (side < 0) {
+        return LightSpan(-LIGHT_REACH, -1);
+    } else if (side == 0) {
+        return LightSpan(0, dimension - 1);
+    } else {
+        return LightSpan(dimension, dimension + LIGHT_REACH - 1);
+    }
+}
+
+int sideOf(ubyte dimension, int coordinate) {
+    if (coordinate < 0) {
+        return -1;
+    } else if (coordinate < dimension) {
+        return 0;
+    } else {
+        return 1;
+    }
+}
+
+bool isOwnSide(Vec3!int side) {
+    return side.x == 0 && side.y == 0 && side.z == 0;
+}
+
+enum Presence : ubyte {
+    unresolved,
+    absent,
+    present,
+}
+
+struct Beside {
+    const(Chunk)* chunk;
+    Vec3!int from;
+    Vec3!int origin;
+    Vec3!int[AXIS_COUNT] steps;
+    Presence presence;
+
+    Material at(ubyte dimension, Vec3!int cell) const {
+        Vec3!int mapped = origin;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            int along = cell[axis] - from[axis];
+            mapped = Vec3!int(mapped.x + steps[axis].x * along, mapped.y + steps[axis].y * along, mapped.z + steps[axis].z * along);
+        }
+        return chunk.voxels.at(indexIn(dimension, mapped));
+    }
+}
+
+enum uint BESIDES = 27;
+
 struct Mesher {
     Quad* quads;
     Material* padded;
+    ubyte* light;
+    Passage* passage;
+    uint* lit;
+    size_t litCount;
+    Beside[BESIDES] besides;
     CellClass[ubyte.max + 1] classes;
 
     void setup(ubyte dimension) {
         quads = cast(Quad*) malloc(maxQuads(dimension) * Quad.sizeof);
         padded = cast(Material*) malloc(paddedCellCount(dimension));
+        light = cast(ubyte*) malloc(lightCellCount(dimension));
+        passage = cast(Passage*) malloc(lightCellCount(dimension));
+        lit = cast(uint*) malloc(lightCellCount(dimension) * uint.sizeof);
         foreach (id; 0 .. classes.length) {
             classes[id] = classOf(Material(cast(ubyte) id));
         }
@@ -263,11 +374,17 @@ struct Mesher {
     void release() {
         free(quads);
         free(padded);
+        free(light);
+        free(passage);
+        free(lit);
         quads = null;
         padded = null;
+        light = null;
+        passage = null;
+        lit = null;
     }
 
-    const(Quad)[] mesh(ref const Graph graph, ChunkSlot chunk) {
+    Meshed mesh(ref const Graph graph, ChunkSlot chunk) {
         pad(graph, chunk);
         ulong seed = graph.idAt(chunk.slot).spice() ^ (cast(ulong) chunk.corner << CHUNK_SEED_SHIFT);
         uint stride = 1;
@@ -275,7 +392,154 @@ struct Mesher {
             stride = graph.layout.dimension;
         }
         ChunkCells cells = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed);
-        return quads[0 .. cells.extractQuads(quads)];
+        uint[SEEN_WORDS] seen;
+        Quad[] made = quads[0 .. cells.extractQuads(quads, seen)];
+        Glow glow = glowOf(seen);
+        if (glow == Glow.shown || (graph.lamps == Glow.shown && graph.hasGlowAround(chunk))) {
+            lightQuads(graph, chunk, made, glow);
+        }
+        return Meshed(made, glow, blendedOf(seen));
+    }
+
+    Blended blendedOf(ref const uint[SEEN_WORDS] seen) const {
+        uint shared_ = 0;
+        foreach (index; 0 .. SEEN_WORDS) {
+            shared_ |= seen[index] & clearMaterials.words[index];
+        }
+        if (shared_ != 0) {
+            return Blended.some;
+        } else {
+            return Blended.none;
+        }
+    }
+
+    Glow glowOf(ref const uint[SEEN_WORDS] seen) const {
+        uint shared_ = 0;
+        foreach (index; 0 .. SEEN_WORDS) {
+            shared_ |= seen[index] & glowing.words[index];
+        }
+        if (shared_ != 0) {
+            return Glow.shown;
+        } else {
+            return Glow.none;
+        }
+    }
+
+    void kindle(ubyte dimension, Vec3!int cell) {
+        size_t index = lightIndex(dimension, cell);
+        light[index] = LIGHT_REACH + 1;
+        lit[litCount] = cast(uint) index;
+        litCount += 1;
+    }
+
+    const(Beside)* besideOf(ref const Graph graph, ChunkSlot chunk, Vec3!int side) {
+        ubyte dimension = graph.layout.dimension;
+        Beside* beside = &besides[(side.x + 1) + 3 * (side.y + 1) + 9 * (side.z + 1)];
+        if (beside.presence == Presence.unresolved) {
+            beside.from = Vec3!int(spanBeside(dimension, side.x).low, spanBeside(dimension, side.y).low, spanBeside(dimension, side.z).low);
+            uint order = 0;
+            foreach (tried; 0 .. hopOrdersOf(dimension, beside.from)) {
+                Maybe!DeepCell lamp = graph.deepCell(chunk, beside.from, tried);
+                if (order == 0 && lamp.exists && graph.chunks.at(lamp.value.chunk).isGlowing) {
+                    order = tried;
+                }
+            }
+            Maybe!DeepCell origin = graph.deepCell(chunk, beside.from, order);
+            beside.presence = Presence.absent;
+            if (origin.exists) {
+                beside.presence = Presence.present;
+                beside.chunk = graph.chunks.at(origin.value.chunk);
+                beside.origin = origin.value.cell;
+                foreach (axis; 0 .. AXIS_COUNT) {
+                    Vec3!int next = beside.from;
+                    next[axis] += 1;
+                    Vec3!int image = graph.deepCell(chunk, next, order).value.cell;
+                    beside.steps[axis] = Vec3!int(image.x - beside.origin.x, image.y - beside.origin.y, image.z - beside.origin.z);
+                }
+            }
+        }
+        return beside;
+    }
+
+    void kindleBeside(ref const Graph graph, ChunkSlot chunk, Vec3!int side, Glow own) {
+        ubyte dimension = graph.layout.dimension;
+        const(Beside)* beside = besideOf(graph, chunk, side);
+        if (beside.presence == Presence.present && (beside.chunk.isGlowing || (isOwnSide(side) && own == Glow.shown))) {
+            LightSpan xs = spanBeside(dimension, side.x);
+            LightSpan ys = spanBeside(dimension, side.y);
+            LightSpan zs = spanBeside(dimension, side.z);
+            foreach (z; zs.low .. zs.high + 1) {
+                foreach (y; ys.low .. ys.high + 1) {
+                    foreach (x; xs.low .. xs.high + 1) {
+                        if (glowing.has(beside.at(dimension, Vec3!int(x, y, z)))) {
+                            kindle(dimension, Vec3!int(x, y, z));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    bool isOpen(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
+        ubyte dimension = graph.layout.dimension;
+        size_t index = lightIndex(dimension, cell);
+        if (passage[index] == Passage.unknown) {
+            const(Beside)* beside = besideOf(graph, chunk, Vec3!int(sideOf(dimension, cell.x), sideOf(dimension, cell.y), sideOf(dimension, cell.z)));
+            if (beside.presence == Presence.present && !isOccluding(beside.at(dimension, cell))) {
+                passage[index] = Passage.open;
+            } else {
+                passage[index] = Passage.blocked;
+            }
+        }
+        return passage[index] == Passage.open;
+    }
+
+    void spread(ref const Graph graph, ChunkSlot chunk) {
+        ubyte dimension = graph.layout.dimension;
+        size_t head = 0;
+        while (head < litCount) {
+            Vec3!int from = lightCell(dimension, lit[head]);
+            ubyte level = light[lit[head]];
+            head += 1;
+            if (level > 1) {
+                foreach (direction; DIRECTIONS) {
+                    Vec3!int next = from;
+                    next[direction.axis] += direction.sign;
+                    if (isInLight(dimension, next) && light[lightIndex(dimension, next)] + 1 < level && isOpen(graph, chunk, next)) {
+                        light[lightIndex(dimension, next)] = cast(ubyte)(level - 1);
+                        lit[litCount] = cast(uint) lightIndex(dimension, next);
+                        litCount += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    void lightQuads(ref const Graph graph, ChunkSlot chunk, Quad[] made, Glow own) {
+        ubyte dimension = graph.layout.dimension;
+        memset(light, 0, lightCellCount(dimension));
+        memset(passage, 0, lightCellCount(dimension));
+        litCount = 0;
+        besides[] = Beside.init;
+        foreach (z; -1 .. 2) {
+            foreach (y; -1 .. 2) {
+                foreach (x; -1 .. 2) {
+                    kindleBeside(graph, chunk, Vec3!int(x, y, z), own);
+                }
+            }
+        }
+        if (litCount > 0) {
+            spread(graph, chunk);
+            foreach (ref quad; made) {
+                if (!glowing.has(quad.material())) {
+                    Vec3!int base = quad.voxel();
+                    if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) == 0) {
+                        base[quad.axis()] -= 1;
+                    }
+                    quad.posAxis |= cast(uint) light[lightIndex(dimension, base)] << LIGHT_SHIFT;
+                }
+            }
+        }
     }
 
     void pad(ref const Graph graph, ChunkSlot chunk) {
@@ -327,6 +591,8 @@ struct MeshRecord {
     uint count;
     uint detailOffset;
     uint detailCount;
+    Glow glow;
+    Blended blended;
 }
 
 struct WorkerMeshes {
@@ -377,6 +643,23 @@ struct MeshBatch {
         }
     }
 
+    void settleGlow(ref Graph target) {
+        Array!ChunkSlot around;
+        foreach (ref worker; workers.slice()) {
+            foreach (ref record; worker.records.slice()) {
+                if (target.chunks.has(record.slot.slot) && target.chunks.at(record.slot).isGlowing != (record.glow == Glow.shown)) {
+                    target.chunks.existing(record.slot).glow = record.glow;
+                    target.lamps = Glow.shown;
+                    target.touchChunksSurrounding(record.slot, around);
+                }
+            }
+        }
+        foreach (slot; around.slice()) {
+            target.markChanged(slot);
+        }
+        around.release();
+    }
+
     void release() {
         foreach (i; 0 .. workers.length) {
             workers.ptr[i].mesher.release();
@@ -417,8 +700,9 @@ void meshJob(void* context, size_t index, uint worker) {
         if ((*graph).isBesideUnsettled(slot)) {
             output.waiting.append(slot);
         } else {
-            const(Quad)[] meshed = output.mesher.mesh(*graph, slot);
-            MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length);
+            Meshed made = output.mesher.mesh(*graph, slot);
+            const(Quad)[] meshed = made.quads;
+            MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended);
             output.faces.appendAll(meshed);
             if (batch.zone.holds(slot)) {
                 sampleDetails(*graph, slot, meshed, *output);

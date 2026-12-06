@@ -5,11 +5,8 @@ extend material {
     turns: optional -> material "what it becomes when used"
     turns-together: flag "the blocks touching it turn with it"
     springs: optional -> material "what it falls back to when let go"
-    instrument: optional -> instrument
     card: optional -> switching-card
-    reference-for: optional -> instrument
     conditions: number 1.. = 1 "how much faster a body gets used to weight on it"
-    plaque: text = "" "the law it states"
     burns: flag "it works only in air that burns"
     vents: number 0.. = 0 "the vapor it gives the air around it, falling off with distance"
     container: flag "it holds an inventory's worth of stacks"
@@ -21,9 +18,26 @@ extend material {
     conveys: "none" | "pipe" | "inlet" | "outlet" = "none" "its part in moving items"
     signaled: optional -> material "what it becomes while its condition holds"
     unsignaled: optional -> material "what it goes back to"
+    laid-by: text = "" "who set it down where a place was made with it, which the tag reader tells"
+    laid-years: number 0.. = 0 "how many years before the session the first of it was set down"
+    laid-over: number 0.. = 0 "the years its blocks were set down over, each block at its own time"
+    car-speed: number 0.. = 0 "blocks a second it carries a body standing on it along its rail while use is held"
+    rides: optional -> material "the rail it runs in, a cell at a time, toward where its rider looks"
+    turn-seconds: number 0.. = 0 "a spin control: the seconds its cabin was built to turn once in"
+    deflects: number 0.. = 0 "how hard it pulls a compass needle toward itself, falling off with distance"
+    shields: flag "radiation does not pass it"
 }
 
-extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:glider-role game:logbook-role game:air-board-role game:catch-scale-role game:stack-console-role game:pencil-role game:tag-reader-role game:air-cell-role]
+kind found-tape {
+    title: text
+    weight: number 0.. = 0 "the weight it was wound at and plays at, 0 for one that plays anywhere"
+    copies: integer 0.. = 0 "how many lossy copies stand between it and what was recorded"
+    walks: number 0.. "seconds of walking ahead in what was recorded"
+    jumps: integer 0.. = 0 "jumps in what was recorded, spread over the walk"
+    share: number 0.. = 1 "how often a found spool holds it, against the others"
+}
+
+extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:glider-role game:air-board-role game:stack-console-role game:tag-reader-role game:air-cell-role]
 
 kind air-layer {
     from: number?
@@ -35,10 +49,13 @@ kind air-layer {
     fabricated: number 0..1 = 0
     vapor: number 0.. = 0
     catalysis: number 0.. = 0
+    thins: number 0.. = 0 "edges of height over which its pressure falls by e inside a structure that stands on the ground, down to plain air's; 0 for plain air there"
 }
 
 extend ground-dress {
     air: many -> air-layer
+    tide-height: number 0.. = 0 "edges its sea stands over the plane at high tide"
+    tide-seconds: number 0.. = 0 "seconds from one high tide to the next; 0 for a sea that stays"
 }
 
 kind switching-card {
@@ -55,23 +72,11 @@ kind card-step {
     holding: optional -> material
 }
 
-kind instrument {
-    title: text
-    part: text
-    unit: text
-    parts: integer 1..6
-    drift-per-hour: number 0.. = 0
-    nominal: number
-    spread: number 0..
-    limit: number
-    swing-seconds: number 1..
-    fault-share: number 0..1
-}
-
 extend ware {
     mining-tier: integer 0.. = 0
     about: text?
     equips: "none" | "tool" | "frame" { kicks: flag glides: flag } | "instrument" = "none" "the equipment slot it goes in"
+    baseline: number 0.. = 0 "how far apart the two eyes of a rangefinder are; held and used, it ranges on what is looked at"
 }
 
 extend material {
@@ -101,4 +106,17 @@ kind goal {
     broke: optional -> item | group
     placed: optional -> material
     opened: text?
+    cloned: flag "met when a recording becomes a clone"
+    used: optional -> material "met when a block of it is used"
+    surveyed: text = "" "the finding of surveying that meets it"
+    tagged: flag "met when the tag reader reads a block"
+    topic: text = "First steps" "the system of the wiki it is a quest in"
+}
+
+extend insight {
+    surveyed: text = "" "the finding of surveying that notices it"
+}
+
+extend upgrade {
+    enough: integer 0.. = 0 "how many of the insights that earn it are enough; all of them if 0"
 }

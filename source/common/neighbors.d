@@ -109,6 +109,93 @@ Material materialNear(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
     }
 }
 
+struct DeepCell {
+    ChunkSlot chunk;
+    Vec3!int cell;
+}
+
+int mirrored(ubyte dimension, int coordinate) {
+    if (coordinate < 0) {
+        return -1 - coordinate;
+    } else {
+        return 2 * dimension - 1 - coordinate;
+    }
+}
+
+enum uint HOP_ORDER_COUNT = 6;
+immutable size_t[AXIS_COUNT][HOP_ORDER_COUNT] HOP_ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+
+uint outsideAxes(ubyte dimension, Vec3!int cell) {
+    uint outside = 0;
+    foreach (axis; 0 .. AXIS_COUNT) {
+        if (isOutside(dimension, cell[axis])) {
+            outside += 1;
+        }
+    }
+    return outside;
+}
+
+uint hopOrdersOf(ubyte dimension, Vec3!int cell) {
+    if (outsideAxes(dimension, cell) > 1) {
+        return HOP_ORDER_COUNT;
+    } else {
+        return 1;
+    }
+}
+
+Maybe!DeepCell deepCell(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, uint order) {
+    ubyte dimension = graph.layout.dimension;
+    DeepCell at = DeepCell(chunk, cell);
+    Maybe!ChunkSlot reached = Maybe!ChunkSlot.of(chunk);
+    while (reached.exists && !isInside(dimension, at.cell)) {
+        size_t tried = 0;
+        while (!isOutside(dimension, at.cell[HOP_ORDERS[order][tried]])) {
+            tried += 1;
+        }
+        size_t axis = HOP_ORDERS[order][tried];
+        Direction direction = borderCrossed(at.cell, axis);
+        reached = graph.chunkNeighborSlot(at.chunk, direction);
+        if (reached.exists) {
+            Vec3!int moved = at.cell;
+            moved[axis] = mirrored(dimension, at.cell[axis]);
+            at = DeepCell(reached.value, neighborAxisMap(at.chunk.corner, direction).apply(moved));
+        }
+    }
+    if (reached.exists && graph.chunks.at(at.chunk).state == ChunkState.populated) {
+        return Maybe!DeepCell.of(at);
+    } else {
+        return Maybe!DeepCell.init;
+    }
+}
+
+int justBeside(ubyte dimension, int side) {
+    if (side < 0) {
+        return beyondBoundary(dimension, Sign.minus);
+    } else if (side == 0) {
+        return 0;
+    } else {
+        return beyondBoundary(dimension, Sign.plus);
+    }
+}
+
+bool hasGlowAround(ref const Graph graph, ChunkSlot chunk) {
+    ubyte dimension = graph.layout.dimension;
+    foreach (z; -1 .. 2) {
+        foreach (y; -1 .. 2) {
+            foreach (x; -1 .. 2) {
+                Vec3!int cell = Vec3!int(justBeside(dimension, x), justBeside(dimension, y), justBeside(dimension, z));
+                foreach (order; 0 .. hopOrdersOf(dimension, cell)) {
+                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order);
+                    if (beside.exists && beside.value.chunk != chunk && graph.chunks.at(beside.value.chunk).isGlowing) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 bool isOccupiedAcross(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, size_t axis) {
     return isOutside(graph.layout.dimension, cell[axis]) && graph.isHopOccupied(graph.hopCell(chunk, cell, axis));
 }

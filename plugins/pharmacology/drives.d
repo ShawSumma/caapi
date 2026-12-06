@@ -93,6 +93,18 @@ Perception feltThrough(Perception base, const(Receptor)[] receptors, const(Ratio
     return made;
 }
 
+Perception lingering(Perception base, const(Receptor)[] receptors, const(Ratio)[] lasting) {
+    Perception made = base;
+    foreach (ref drive; receptorDrives.slice()) {
+        foreach (index, ref receptor; receptors) {
+            if (drive.isOn(receptor)) {
+                made = made.leveled(drive.sense, made.levelOf(drive.sense) - Ratio(lasting[index].value * drive.gain));
+            }
+        }
+    }
+    return made;
+}
+
 struct HarmDrive {
     Sense sense;
     float gain;

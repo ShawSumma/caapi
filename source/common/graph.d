@@ -11,7 +11,7 @@ import base.slab : FreeIndices, Slab;
 import common.chunks : ChunkStore;
 import common.edits : EditStore;
 import common.neighbors : needsMesh;
-import common.node : ChunkLayout, ChunkSlot;
+import common.node : ChunkLayout, ChunkSlot, Glow;
 import common.position : Position;
 import common.view : GraphView, ThreadViews;
 import common.worldgen.blueprint : Blueprint;
@@ -142,6 +142,7 @@ struct Graph {
     uint madeNodes;
     uint anchorSlot;
     MeshReach meshReach;
+    Glow lamps;
 
     static Graph make(ubyte dimension, Worldgen chosen) {
         Graph graph;

@@ -4,7 +4,6 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.stdio : printed;
-import client.laws : Law, LawStanding, nextLaw;
 import common.content.graph : ContentGraph, targetOf;
 import common.material : has;
 import plugins.api.api : Material;
@@ -18,8 +17,9 @@ import plugins.game.hud : Anchor, Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACI
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.mining : breakSeconds, unbreakable;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
-import plugins.game.screens : Mark, actOn, heading, markOf, titled;
+import plugins.game.screens : Mark, actOn, heading, markOf, progressRow, titled;
 import plugins.game.signals : restingForm;
+import plugins.game.surveying : Finding, findingAt;
 
 enum string GUIDE_PAGE_KIND = "guide-page";
 enum string GOAL_KIND = "goal";
@@ -43,14 +43,34 @@ struct Goal {
     const(char)[] title;
     const(char)[] text;
     const(char)[] opened;
+    const(char)[] topic;
     Item made;
     Material placed;
     uint firstBroken;
     uint brokenCount;
+    Cloning cloning;
+    Material used;
+    Maybe!Finding surveyed;
+    Maybe!Deed deed;
+    Where where;
+}
+
+enum Cloning : ubyte {
+    unneeded,
+    needed,
+}
+
+enum Deed : ubyte {
+    tagged,
+}
+
+enum Where : ubyte {
+    anywhere,
 }
 
 struct GuideTables {
     Array!GuidePage pages;
+    Array!uint order;
     Array!Goal goals;
     Array!Item broken;
     Array!(const(char)[]) abouts;
@@ -68,11 +88,18 @@ void buildGuide(ref ContentGraph graph) {
         }
     }
     buildAbouts(graph);
+    if (guide.pages.length > FIRST_PAGE) {
+        guide.order.append(FIRST_PAGE);
+    }
+    orderPages();
 }
 
 void buildGoal(ref ContentGraph graph, uint node) {
     ContentRef at = nodeRef(node);
-    Goal goal = Goal(graph.nameOf(node), graph.textAt(at, "title"), graph.textAt(at, "text"), graph.textAt(at, "opened"));
+    Goal goal = Goal(graph.nameOf(node), graph.textAt(at, "title"), graph.textAt(at, "text"), graph.textAt(at, "opened"), graph.textAt(at, "topic"));
+    if (graph.number(at, "cloned") != 0) {
+        goal.cloning = Cloning.needed;
+    }
     MaybeIndex!uint made = targetOf(graph, node, "made");
     if (made.exists) {
         goal.made = itemOfNode(made.value).value;
@@ -80,6 +107,14 @@ void buildGoal(ref ContentGraph graph, uint node) {
     MaybeIndex!uint placed = targetOf(graph, node, "placed");
     if (placed.exists) {
         goal.placed = itemOfNode(placed.value).value.block;
+    }
+    MaybeIndex!uint used = targetOf(graph, node, "used");
+    if (used.exists) {
+        goal.used = itemOfNode(used.value).value.block;
+    }
+    goal.surveyed = findingAt(graph, node);
+    if (graph.number(at, "tagged") != 0) {
+        goal.deed = Maybe!Deed.of(Deed.tagged);
     }
     goal.firstBroken = cast(uint) guide.broken.length;
     MaybeIndex!uint broke = targetOf(graph, node, "broke");
@@ -152,6 +187,45 @@ void noticeBroke(ref Game game, Material material) {
 void noticePlaced(ref Game game, Material material) {
     foreach (index, ref goal; guide.goals.slice()) {
         if (goal.placed != Material.none && goal.placed == material) {
+            reach(game, cast(uint) index);
+        }
+    }
+}
+
+bool isMetHere(ref const Game game, ref const Goal goal) {
+    final switch (goal.where) {
+        case Where.anywhere:
+            return true;
+    }
+}
+
+void noticeUsed(ref Game game, Material material) {
+    foreach (index, ref goal; guide.goals.slice()) {
+        if (goal.used != Material.none && goal.used == material && isMetHere(game, goal)) {
+            reach(game, cast(uint) index);
+        }
+    }
+}
+
+void noticeSurveyed(ref Game game, Finding finding) {
+    foreach (index, ref goal; guide.goals.slice()) {
+        if (goal.surveyed.exists && goal.surveyed.value == finding && isMetHere(game, goal)) {
+            reach(game, cast(uint) index);
+        }
+    }
+}
+
+void noticeDeed(ref Game game, Deed deed) {
+    foreach (index, ref goal; guide.goals.slice()) {
+        if (goal.deed.exists && goal.deed.value == deed && isMetHere(game, goal)) {
+            reach(game, cast(uint) index);
+        }
+    }
+}
+
+void noticeCloned(ref Game game) {
+    foreach (index, ref goal; guide.goals.slice()) {
+        if (goal.cloning == Cloning.needed) {
             reach(game, cast(uint) index);
         }
     }
@@ -277,18 +351,102 @@ bool isFirstOf(ref const Game game, size_t slot) {
 }
 
 void buildGuideList(ref Hud hud, ref const Game game, ref Panel panel) {
-    heading(hud, panel, "systems");
-    foreach (index, ref page; guide.pages.slice()) {
-        pageButton(hud, panel, page.title, actOn(&showPage, cast(uint) index), markOf(isShownPage(game, cast(uint) index)));
+    heading(hud, panel, "you carry");
+    foreach (slot, ref stack; game.inventory.slots) {
+        if (!stack.isEmpty && isFirstOf(game, slot)) {
+            itemButton(hud, game, panel, stack.item);
+        }
     }
     if (game.aim.material != Material.none) {
         heading(hud, panel, "you look at");
         itemButton(hud, game, panel, itemOf(restingForm(game.aim.material)));
     }
-    heading(hud, panel, "you carry");
-    foreach (slot, ref stack; game.inventory.slots) {
-        if (!stack.isEmpty && isFirstOf(game, slot)) {
-            itemButton(hud, game, panel, stack.item);
+    heading(hud, panel, "systems");
+    foreach (index; guide.order.slice()) {
+        pageButton(hud, panel, guide.pages.ptr[index].title, actOn(&showPage, index), markOf(isShownPage(game, index)));
+    }
+}
+
+bool isListedBefore(ref const GuidePage page, ref const GuidePage other) {
+    if (page.topic != other.topic) {
+        return isBefore(page.topic, other.topic);
+    } else {
+        return isBefore(page.title, other.title);
+    }
+}
+
+bool isBefore(const(char)[] text, const(char)[] other) {
+    size_t index = 0;
+    while (index < text.length && index < other.length && text[index] == other[index]) {
+        index += 1;
+    }
+    if (index < text.length && index < other.length) {
+        return text[index] < other[index];
+    } else {
+        return text.length < other.length;
+    }
+}
+
+void orderPages() {
+    foreach (index; 0 .. cast(uint) guide.pages.length) {
+        if (index != FIRST_PAGE) {
+            size_t at = guide.order.length;
+            guide.order.append(index);
+            while (at > 1 && isListedBefore(guide.pages.ptr[index], guide.pages.ptr[guide.order.ptr[at - 1]])) {
+                guide.order.ptr[at] = guide.order.ptr[at - 1];
+                at -= 1;
+            }
+            guide.order.ptr[at] = index;
+        }
+    }
+}
+
+bool isFirstOfTopic(uint goal) {
+    uint index = 0;
+    while (index < goal && guide.goals.ptr[index].topic != guide.goals.ptr[goal].topic) {
+        index += 1;
+    }
+    return index == goal;
+}
+
+void buildQuests(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
+    MaybeIndex!uint current = currentGoal(game);
+    foreach (first; 0 .. cast(uint) guide.goals.length) {
+        if (isFirstOfTopic(first)) {
+            const(char)[] topic = guide.goals.ptr[first].topic;
+            uint done = 0;
+            uint total = 0;
+            foreach (index, ref goal; guide.goals.slice()) {
+                if (goal.topic == topic) {
+                    total += 1;
+                    if (game.goalsDone.has(cast(uint) index)) {
+                        done += 1;
+                    }
+                }
+            }
+            heading(hud, panel, topic);
+            progressRow(hud, panel, "done", done, total, GOLD);
+            foreach (index, ref goal; guide.goals.slice()) {
+                if (goal.topic == topic) {
+                    goalRows(hud, game, controls, panel, cast(uint) index, current);
+                }
+            }
+        }
+    }
+}
+
+void goalRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel, uint index, MaybeIndex!uint current) {
+    char[TEXT_CAPACITY] buffer;
+    char[LINE_CAPACITY] line;
+    const(Goal)* goal = &guide.goals.ptr[index];
+    if (game.goalsDone.has(index)) {
+        hud.row(panel, printed(line[], "done: %.*s", cast(int) goal.title.length, goal.title.ptr), DIM);
+    } else {
+        if (current == MaybeIndex!uint.of(index)) {
+            hud.row(panel, goal.title, CYAN);
+            hud.row(panel, withKeys(goal.text, controls, buffer[]), DIM);
+        } else {
+            hud.row(panel, goal.title, WHITE);
         }
     }
 }
@@ -297,36 +455,11 @@ void buildGoalRows(ref Hud hud, ref const Game game, ref const Controls controls
     heading(hud, panel, "first things to do");
     MaybeIndex!uint current = currentGoal(game);
     foreach (index, ref goal; guide.goals.slice()) {
-        char[TEXT_CAPACITY] buffer;
-        char[LINE_CAPACITY] line;
-        if (game.goalsDone.has(cast(uint) index)) {
-            hud.row(panel, printed(line[], "done: %.*s", cast(int) goal.title.length, goal.title.ptr), DIM);
-        } else {
-            uint color = WHITE;
-            if (current == MaybeIndex!uint.of(cast(uint) index)) {
-                color = CYAN;
-            }
-            hud.row(panel, goal.title, color);
-            hud.row(panel, withKeys(goal.text, controls, buffer[]), DIM);
+        if (goal.topic == guide.goals.ptr[0].topic) {
+            goalRows(hud, game, controls, panel, cast(uint) index, current);
         }
     }
     space(panel);
-}
-
-void buildLawRows(ref Hud hud, ref Panel panel, const(char)[] topic) {
-    size_t at = 0;
-    uint listed = 0;
-    Law law = nextLaw(at);
-    while (law.text.length > 0) {
-        if (law.topic == topic && law.standing == LawStanding.verified) {
-            if (listed == 0) {
-                heading(hud, panel, "measured");
-            }
-            hud.row(panel, law.text, DIM);
-            listed += 1;
-        }
-        law = nextLaw(at);
-    }
 }
 
 void buildPage(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
@@ -337,9 +470,6 @@ void buildPage(ref Hud hud, ref const Game game, ref const Controls controls, re
         paragraphs(hud, panel, withKeys(page.text, controls, buffer[]), WHITE);
         if (game.guidePage == FIRST_PAGE) {
             buildGoalRows(hud, game, controls, panel);
-        }
-        if (page.topic.length > 0) {
-            buildLawRows(hud, panel, page.topic);
         }
     }
 }

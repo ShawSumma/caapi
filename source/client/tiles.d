@@ -23,7 +23,7 @@ import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, seedTouch, sideAxis, siteOf, sitePlacement, turnSite, walkTouch;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Api, Box, Down, Heights, HorosphereForm,KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Sight, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, Weight;
+import plugins.api.api : Api, Box, Down, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Sight, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum double INITIAL_MS_PER_TASK = PAINT_MILLISECONDS / 256;

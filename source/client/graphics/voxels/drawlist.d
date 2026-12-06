@@ -70,6 +70,7 @@ enum ChunkMark : ubyte {
     drawable,
     nodeMissing,
     unlisted,
+    blended,
 }
 
 struct RenderChunk {
@@ -115,7 +116,7 @@ mixin template DrawList() {
     import client.detail : DetailZone, FaceDetail;
     import client.graphics.matrices : flatten;
     import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, RenderChunk, recordedNode;
-    import client.meshing : MeshBatch, MeshRecord, Quad, WorkerMeshes;
+    import client.meshing : Blended, MeshBatch, MeshRecord, Quad, WorkerMeshes;
     import client.world : LocalWorld;
     import common.eviction : Unloaded;
     import common.graph : MeshReach;
@@ -376,6 +377,7 @@ mixin template DrawList() {
         releaseDetail(chunkIndex);
         entry.faceCount = cast(uint) meshed.length;
         entry.slot = record.slot.slot;
+        entry.marks.put(ChunkMark.blended, record.blended == Blended.some);
         meshedChunks += 1;
         if (meshed.length == 0) {
             removeDrawable(chunkIndex);

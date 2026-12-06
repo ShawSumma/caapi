@@ -91,9 +91,9 @@ struct Body {
         }
     }
 
-    void advance(Time step) {
+    void advance(Time step, Ratio clearing) {
         foreach (ref held; species[0 .. count]) {
-            Rate clearance = clearanceOf(held.molecule);
+            Rate clearance = clearanceOf(held.molecule) * clearing.value;
             float blood = held.blood.value * expf(-(clearance * step).value) + absorbedInto(held.gut.value, GUT_ABSORPTION, clearance, step) + absorbedInto(held.lung.value, LUNG_ABSORPTION, clearance, step);
             held.gut = held.gut * expf(-(GUT_ABSORPTION * step).value);
             held.lung = held.lung * expf(-(LUNG_ABSORPTION * step).value);

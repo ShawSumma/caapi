@@ -6,11 +6,7 @@ import plugins.api.content : Content;
 
 struct Materials {
     Material door;
-    Material foundersPlate;
-    Material anchorPlate;
     Material track;
-    Material meter;
-    Material reference;
     Material plateA1;
     Material plateA3;
     Material plateB2;
@@ -18,11 +14,7 @@ struct Materials {
     Material handleRest;
     Material deadLamp;
     Material busCard;
-    Material conversionGauge;
-    Material pumpGauge;
-    Material logbook;
     Material airBoard;
-    Material lockScale;
     Material stackConsole;
     Material breakerClosed;
     Material breakerOpen;
@@ -53,6 +45,13 @@ struct Materials {
     Material townRoof;
     Material pane;
     Material cloud;
+    Material ringIce;
+    Material carRail;
+    Material car;
+    Material carDead;
+    Material launchCar;
+    Material liftCard;
+    List!(Material, SPINS) spinControls;
     Material haze;
     Material templeStone;
     Material templeFlame;
@@ -74,6 +73,7 @@ struct Materials {
 }
 
 enum size_t CABIN_TRIMS = 3;
+enum size_t SPINS = 2;
 enum size_t AURORA_COLORS = 4;
 
 struct Trim {

@@ -3,7 +3,7 @@ module plugins.ship.tether;
 import plugins.api.api : Down, Material, Rhythm, SitePart, Span, Weight;
 import plugins.ship.lattice : HUB_FLOOR;
 import plugins.ship.materials : materials;
-import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TURN_RISE, treadOfHeight;
+import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TURN_RISE, paintWithin, treadOfHeight;
 import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, middle;
 
 enum int SHAFT_CENTER = SHELL;
@@ -17,6 +17,9 @@ enum int WINDOW_EVERY = 24;
 enum int WINDOW_FROM = 8;
 enum int WINDOW_HIGH = 4;
 enum int LAMP_PHASE = 2;
+enum int CAR_ACROSS = -SHELL - 2;
+enum int CAR_ALONG = 0;
+enum int CAR_ROOM = 1;
 
 enum Annex : ubyte {
     none,
@@ -56,6 +59,34 @@ void tetherShaft(Turtle up, Span heights) {
 
 void tetherZone(Turtle up, Span heights, Weight weight) {
     up.zone(boxOf(across(), within(across()), heights), Down.zLow, weight);
+    up.zone(boxOf(Span(CAR_ACROSS - CAR_ROOM, -SHELL - 1), within(Span(CAR_ALONG - CAR_ROOM, CAR_ALONG + CAR_ROOM)), heights), Down.zLow, weight);
+}
+
+bool isCarTread(int height) {
+    Tread tread = treadOfHeight(height - HUB_FLOOR - 1);
+    return tread.x.low == -PORT && tread.y == Span(CAR_ALONG, CAR_ALONG);
+}
+
+int carStop(int from, int step) {
+    int height = from;
+    while (!isCarTread(height)) {
+        height += step;
+    }
+    return height;
+}
+
+void tetherCar(Turtle up, Span heights, int highest) {
+    int low = carStop(HUB_FLOOR + TURN_RISE, 1);
+    int high = carStop(highest - DOOR_HEIGHT, -1);
+    Span rail = Span(CAR_ACROSS, CAR_ACROSS);
+    Span sill = Span(CAR_ACROSS + 1, -SHELL - 1);
+    Span along = within(Span(CAR_ALONG, CAR_ALONG));
+    paintWithin(up, heights, materials.carRail, rail, along, Span(low, high));
+    paintWithin(up, heights, materials.car, rail, along, Span(low, low));
+    foreach (stop; [low, high]) {
+        paintWithin(up, heights, materials.deck, sill, along, Span(stop, stop));
+        paintWithin(up, heights, Material.none, Span(-SHELL, -SHELL), along, Span(stop + 1, stop + DOOR_HEIGHT));
+    }
 }
 
 void tetherDoor(Turtle up) {

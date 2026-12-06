@@ -12,7 +12,7 @@ const keyNameOf = (code) => {
         return KEY_NAMES[code];
     }
 };
-const PROGRAM_UNIFORMS = [["face_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "afterimage"]];
+const PROGRAM_UNIFORMS = [["face_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials", "clear_pass"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "afterimage"]];
 const PROGRAM_VOXELS = 0;
 const PROGRAM_HIGHLIGHT = 1;
 const PROGRAM_MARKER = 2;
@@ -330,7 +330,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.viewport(0, 0, targetWidth, targetHeight);
         gl.depthMask(true);
         gl.colorMask(true, true, true, true);
-        gl.clearBufferfv(gl.COLOR, 0, [red, green, blue, 1]);
+        gl.clearBufferfv(gl.COLOR, 0, [red, green, blue, 0]);
         gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]);
         gl.clearBufferfv(gl.DEPTH, 0, [0]);
         gl.enable(gl.DEPTH_TEST);
@@ -339,7 +339,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.bindVertexArray(emptyVertices);
     };
 
-    const web_gl_voxels = (chunks, count, dimension, cellRatio, glowing, unseen, framed) => {
+    const web_gl_voxels = (chunks, count, dimension, cellRatio, glowing, unseen, framed, clearPass) => {
         refreshViews();
         const voxels = programs[PROGRAM_VOXELS];
         const uniforms = voxels.uniforms;
@@ -353,6 +353,15 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.uniform1uiv(uniforms.glowing_materials, words, glowing >>> 2, MATERIAL_WORDS);
         gl.uniform1uiv(uniforms.unseen_materials, words, unseen >>> 2, MATERIAL_WORDS);
         gl.uniform1uiv(uniforms.framed_materials, words, framed >>> 2, MATERIAL_WORDS);
+        gl.uniform1ui(uniforms.clear_pass, clearPass);
+        if (clearPass !== 0) {
+            gl.enable(gl.BLEND);
+            gl.blendEquation(gl.FUNC_ADD);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.colorMask(true, true, true, false);
+            gl.depthMask(false);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+        }
         gl.enable(gl.CULL_FACE);
         gl.cullFace(gl.BACK);
         gl.frontFace(gl.CW);
@@ -372,6 +381,12 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
             record += CHUNK_RECORD_WORDS;
         }
         gl.disable(gl.CULL_FACE);
+        if (clearPass !== 0) {
+            gl.disable(gl.BLEND);
+            gl.colorMask(true, true, true, true);
+            gl.depthMask(true);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        }
     };
 
     const web_gl_highlight = (model, low, high) => {

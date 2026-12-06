@@ -41,13 +41,14 @@ import road = plugins.road.plugin;
 import rooms = plugins.rooms.plugin;
 import ship = plugins.ship.plugin;
 import skies = plugins.skies.plugin;
+import staircases = plugins.staircases.plugin;
 import tower = plugins.tower.plugin;
 import trail = plugins.trail.plugin;
 import vaults = plugins.vaults.plugin;
 import worlds = plugins.worlds.plugin;
 import web.renderer : WebRenderer;
 
-immutable Linked[24] WORLD_PLUGINS = [
+immutable Linked[25] WORLD_PLUGINS = [
     Linked("base", &base.plugin),
     Linked("blocks", &blocks.plugin),
     Linked("box", &box.plugin),
@@ -68,6 +69,7 @@ immutable Linked[24] WORLD_PLUGINS = [
     Linked("road", &road.plugin),
     Linked("ship", &ship.plugin),
     Linked("skies", &skies.plugin),
+    Linked("staircases", &staircases.plugin),
     Linked("tower", &tower.plugin),
     Linked("trail", &trail.plugin),
     Linked("vaults", &vaults.plugin),

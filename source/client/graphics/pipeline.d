@@ -125,6 +125,7 @@ enum Outputs : ubyte {
     color,
     colorAndGlow,
     colorAndHistory,
+    colorKeepingGlow,
 }
 
 struct PipelineSettings {
@@ -168,6 +169,8 @@ struct PipelineSettings {
     VkPipelineColorBlendAttachmentState secondAttachment() const {
         if (outputs == Outputs.colorAndHistory) {
             return opaqueAttachment();
+        } else if (outputs == Outputs.colorKeepingGlow) {
+            return VkPipelineColorBlendAttachmentState.init;
         } else {
             return glowAttachment();
         }

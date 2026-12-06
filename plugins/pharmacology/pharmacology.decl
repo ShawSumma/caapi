@@ -32,11 +32,36 @@ kind chemistry {
 extend material {
     living: flag
     quenches: flag
+    quench: number 0.. = 1 "how many drinks of water one of it is worth, if it quenches"
     purges: flag
     plant: flag
     thrives: "mild" | "cold" | "wet" | "arid" = "mild"
     makes: optional -> chemistry
     fumes: number 0.. = 0
+    drip-rate: number 0.. = 0 "doses a second it feeds the blood of a body beside it while its signal holds"
+    drip-low: number 0.. = 0 "the blood level under which it starts feeding"
+    drip-high: number 0.. = 0 "the blood level at which it stops"
+}
+
+kind decompression {
+    settles-seconds: number 0.. "seconds over which the body settles to the pressure around it, by e"
+    safe-ratio: number 1.. "how many times the pressure around it the body may be settled to before it is harmed"
+    harm-rate: number 0.. "harm a second for each whole ratio past that"
+}
+
+extend ground-dress {
+    ripens-key: flag "a strain harvested ripe on it marks its extract as grown there, the first step of the three-ground compound"
+    oxidising: flag "beside its sea an oxidation always adds, so a compound climbs its ladder a rung each time; it is the second step"
+}
+
+extend insight {
+    keyed: flag "noticed when a compound has been grown, oxidised and finished on the three kinds of ground"
+}
+
+kind reagent-test {
+    title: text
+    detects: "polar" | "charged" | "bulky" "the property of a piece that turns it"
+    reagent: one -> ware
 }
 
 extend ware {
@@ -68,7 +93,7 @@ kind harm-drive {
 
 kind synthesis {
     title: text
-    operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach" { fragment: "polar" | "charged" | "bulky" }
+    operation: "extract" | "press" | "oxidize" | "conjugate" | "cleave" | "attach" { fragment: "polar" | "charged" | "bulky" } | "separate"
     seconds: number 0.. = 1
     extract: number 0.. = 1
     at: optional -> station

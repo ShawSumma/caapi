@@ -137,10 +137,6 @@ Angle degrees(double value) {
     return Angle(cast(float)(value * RADIANS_PER_DEGREE));
 }
 
-double degreesOf(Angle angle) {
-    return angle.value / RADIANS_PER_DEGREE;
-}
-
 float smoothStep(float share) {
     return share * share * (3 - 2 * share);
 }
@@ -598,93 +594,3 @@ const(T)* named(T)(const(T)[] items, const(char)[] name) {
     }
 }
 
-struct ScriptRecorder {
-    FILE* file;
-    Time pendingDt;
-    uint pendingSteps;
-    Flags!Key held;
-
-    bool open(const(char)* path) {
-        file = fopen(path, "w");
-        if (file is null) {
-            return false;
-        } else {
-            fprintf(file, "void recorded(ref Script world) {\n");
-            return true;
-        }
-    }
-
-    void recordFrame(FrameInput input, Time dt) {
-        foreach (i; 0 .. KEY_COUNT) {
-            Key key = cast(Key) i;
-            if (input.held.has(key) != held.has(key)) {
-                flush();
-                string name = ENUM_NAMES!Key[i];
-                fprintf(file, "    world.%s(Key.%.*s);\n", keyCall(input.held, key), cast(int) name.length, name.ptr);
-            }
-        }
-        held = input.held;
-        if (input.yaw.value != 0 || input.pitch.value != 0) {
-            flush();
-            fprintf(file, "    world.look(degrees(%.9g), degrees(%.9g));\n", degreesOf(input.yaw), degreesOf(input.pitch));
-        }
-        if (dt.value != pendingDt.value) {
-            flush();
-            pendingDt = dt;
-        }
-        pendingSteps += 1;
-    }
-
-    void recordCall(const(char)* call) {
-        flush();
-        fprintf(file, "    world.%s();\n", call);
-    }
-
-    void recordExtra(const(char)* call, const(char)[] name) {
-        flush();
-        fprintf(file, "    world.%s(\"%.*s\");\n", call, cast(int) name.length, name.ptr);
-    }
-
-    void recordMode(MovementMode mode) {
-        flush();
-        string name = ENUM_NAMES!MovementMode[mode];
-        fprintf(file, "    world.mode(MovementMode.%.*s);\n", cast(int) name.length, name.ptr);
-    }
-
-    void recordPreset(ref const Game game) {
-        flush();
-        uint chosen = 0;
-        while (!game.isSeeing(chosen)) {
-            chosen += 1;
-        }
-        const(char)[] name = presets.ptr[chosen].name;
-        fprintf(file, "    world.perceive(\"%.*s\");\n", cast(int) name.length, name.ptr);
-    }
-
-    void recordMaterial(uint slot) {
-        flush();
-        fprintf(file, "    world.material(%u);\n", slot);
-    }
-
-    void flush() {
-        if (pendingSteps > 0) {
-            fprintf(file, "    world.wait(%.9g, Time(%.9gf));\n", pendingSteps * cast(double) pendingDt.value, cast(double) pendingDt.value);
-        }
-        pendingSteps = 0;
-    }
-
-    void close() {
-        flush();
-        fprintf(file, "}\n");
-        fclose(file);
-        file = null;
-    }
-}
-
-immutable(char)* keyCall(Flags!Key held, Key key) {
-    if (held.has(key)) {
-        return "hold";
-    } else {
-        return "release";
-    }
-}

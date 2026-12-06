@@ -5,6 +5,7 @@ import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
+import base.stdio : printed;
 import base.units : Angle, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD, Camera;
@@ -16,6 +17,7 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
 import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.lineage : Heft;
 import common.worldgen.structure : nodeToNode;
 import geometry.cube : Cell;
 import geometry.honeycomb : cubeToNode;
@@ -27,7 +29,8 @@ import plugins.crafting.items : Item, ItemKind, placedBlock;
 import plugins.game.bindings : Rules;
 import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
-import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, Note, NoteKind, STATION_REACH, axisValue, levelMoveOf, tierOf;
+import plugins.game.guide : noticeCloned;
+import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, NOTE_CAPACITY, Note, NoteKind, STATION_REACH, axisValue, extensions, levelMoveOf, tierOf;
 import plugins.game.chipping : chipStep;
 import plugins.game.roles : chiselItem, spoolItem;
 import plugins.game.around : BlockSpot;
@@ -37,6 +40,8 @@ import plugins.game.tags : Placer;
 enum uint COPIES_THAT_PLACE_NOTHING = 2;
 enum uint COPIES_THAT_STAY = 3;
 enum uint COLLATING_DRAFTS = 3;
+enum uint MOST_TAPE_CONTENTS = 16;
+enum int MOST_TENTHS_OFF = 1;
 enum Time LOOP_UNIT = Time(1);
 enum float LOOP_SLACK = 1e-3f;
 enum uint LEAST_LOOP_SECONDS = 1;
@@ -62,6 +67,16 @@ enum Use : ubyte {
     chipping,
 }
 
+enum TapeOrigin : ubyte {
+    own,
+    found,
+}
+
+struct Dosage {
+    ulong[2] compound;
+    Ratio level;
+}
+
 struct Tape {
     CharacterState start;
     Camera startCamera;
@@ -71,12 +86,32 @@ struct Tape {
     Vec3!float offCenter = Vec3!float(0, 0, 0);
     Array!CloneFrame frames;
     Array!Item tools;
+    Dosage[MOST_TAPE_CONTENTS] contents;
+    uint contentCount;
+    TapeOrigin origin;
 
     Tape copy() const {
         Tape made = Tape(start, startCamera, body, weight, copies, offCenter);
         made.frames.appendAll(frames.slice());
         made.tools.appendAll(tools.slice());
+        made.contents = contents;
+        made.contentCount = contentCount;
+        made.origin = origin;
         return made;
+    }
+
+    bool playsAt(float strength) const {
+        final switch (origin) {
+            case TapeOrigin.own:
+                return true;
+            case TapeOrigin.found:
+                if (!weight.exists) {
+                    return true;
+                } else {
+                    int apart = cast(int) Heft.of(strength).tenths - cast(int) Heft.of(weight.value.value).tenths;
+                    return apart >= -MOST_TENTHS_OFF && apart <= MOST_TENTHS_OFF;
+                }
+        }
     }
 
     void release() {
@@ -88,6 +123,7 @@ struct Tape {
         Tape made = copy();
         made.copies += 1;
         made.weight = Maybe!Ratio.init;
+        made.contentCount = 0;
         made.body = plain;
         foreach (ref frame; made.frames.slice()) {
             if (made.copies >= COPIES_THAT_PLACE_NOTHING) {
@@ -182,6 +218,7 @@ Clone* startClone(ref Game game, Tape tape) {
     Clone* made = keepClone(game, tape, game.lastClone + 1);
     Note told = {kind: NoteKind.cloned, amount: made.id};
     game.post(told);
+    noticeCloned(game);
     return made;
 }
 
@@ -204,6 +241,9 @@ void toggleRecording(ref Game game) {
             CharacterConfig body = game.character.effectiveFor(game.perception);
             body.solid = game.bodySolid();
             game.recording = Tape(game.characterState, game.camera, body, Maybe!Ratio.of(weight), 0, offCellCenter(game));
+            foreach (ref extension; extensions.slice()) {
+                extension.taped(game, game.recording);
+            }
             game.taping = Taping.recording;
             setAside(game);
             game.post(NoteKind.recording);
@@ -405,13 +445,32 @@ void startCloneOnSpool(ref Game game, uint index, ChunkId chunk, Cell coords, Pl
         Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
         Position on = game.world.graph.ensureNormalized(Position(chunk.node, Motion!float.shiftTo(inNode)));
         Vec3!float up = game.world.graph.ensureGravityAt(on).up;
-        Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value)) * Motion!float.shift(game.tapes.ptr[index].offCenter)).orthonormalized()));
-        Tape played = game.tapes.ptr[index].copy();
-        played.start = CharacterState(stood, played.start.velocity, up, up, up);
-        Clone* made = startClone(game, played);
-        handToolsFrom(game, by, *made);
-        made.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
+        float strength = game.world.graph.ensureGravityAt(on).strength;
+        if (!game.tapes.ptr[index].playsAt(strength)) {
+            char[NOTE_CAPACITY] buffer;
+            game.write(0, printed(buffer[], "this spool was wound at %.1f g and its walk falls apart at %.1f g: it plays where it was made", cast(double) game.tapes.ptr[index].weight.value.value, cast(double) strength));
+        } else {
+            Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value)) * Motion!float.shift(game.tapes.ptr[index].offCenter)).orthonormalized()));
+            Tape played = game.tapes.ptr[index].copy();
+            played.start = CharacterState(stood, played.start.velocity, up, up, up);
+            if (!isDosedBy(game, played, by, game.lastClone + 1)) {
+                played.body = game.character;
+            }
+            Clone* made = startClone(game, played);
+            handToolsFrom(game, by, *made);
+            made.spool = Maybe!Beacon.of(Beacon(chunk, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z)));
+        }
     }
+}
+
+bool isDosedBy(ref Game game, ref const Tape tape, Placer by, uint clone) {
+    uint refused = 0;
+    foreach (ref extension; extensions.slice()) {
+        if (!extension.dosing(game, tape, by, clone)) {
+            refused += 1;
+        }
+    }
+    return refused == 0;
 }
 
 void stepClones(ref Game game) {

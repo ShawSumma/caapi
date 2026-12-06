@@ -19,7 +19,7 @@ import client.structures : StructureProblem;
 import common.content.content : content;
 import common.content.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import common.graph : Graph, ROOT_NODE;
-import common.material : materialCount, materialNames;
+import common.material : materialCount;
 import common.perception : CHANNEL_COUNT, Channel, Perception, Sense, nameOf;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
@@ -29,9 +29,9 @@ import plugins.api.api : Material;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
+import app.running : ClaimLines, Counts, Eye, Reports, runAll;
 import app.script : NamedScript, Script;
-import app.scripts.claims : Ledger, Outcome, Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeClaimLines, writeLawList, writeProblems, writeTally, writeWiki;
-import plugins.game.plaques : plaqueLaws;
+import app.scripts.claims : Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeProblems, writeTally, writeWiki;
 import app.scripts.films : FILMS;
 import app.scripts.tests : CapturedPlay, Capturing, TESTS, playCaptured;
 import app.scripts.views : VIEWS;
@@ -48,8 +48,6 @@ enum float DEFAULT_GEN_RADIUS = 2.5f;
 enum float DEFAULT_NEARBY_RADIUS = 4.5f;
 enum uint DEFAULT_NEARBY_ITERATIONS = 50;
 enum int DEFAULT_SLICE_HEIGHT = 1;
-enum uint TEST_HANG_SECONDS = 120;
-enum Length EYE_ROOM = Length(0.01f);
 enum float LEAST_TABLE_CONCENTRATION = 0.001f;
 enum float MOST_TABLE_CONCENTRATION = 10;
 enum float TABLE_CONCENTRATION_STEP = 10;
@@ -66,6 +64,7 @@ enum Option : ubyte {
     radius,
     iterations,
     height,
+    brief,
     help,
     showVersion,
 }
@@ -76,6 +75,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.radius: OptionSpec("--radius", "<units>", "how far a census, dump or benchmark reaches"),
     Option.iterations: OptionSpec("--iterations", "<count>", "how many times bench-nearby runs"),
     Option.height: OptionSpec("--height", "<cells>", "the height slice prints"),
+    Option.brief: OptionSpec("--brief", "", "tests, views and films print only the scripts that failed, which those were, the slowest and the tally"),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
 ];
@@ -86,7 +86,6 @@ enum Command : ubyte {
     films,
     claims,
     wiki,
-    laws,
     worldDigest,
     dumpWorld,
     materialCensus,
@@ -119,7 +118,6 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.films: OptionSpec("films", "", "run the film shots without rendering, to check they still run"),
     Command.claims: OptionSpec("claims", "", "run the behavior tests and print every check of a law with what was measured (all, or by test name prefix or topic)"),
     Command.wiki: OptionSpec("wiki", "", "run the behavior tests and write the laws they checked as one Markdown page: a map of the systems, then a linked section for each (all, or by test name prefix or topic)"),
-    Command.laws: OptionSpec("laws", "", "run every behavior test and write each law and whether it held, for the plates to read: --out laws.txt beside the executables"),
     Command.worldDigest: OptionSpec("world-digest", "", "hash the world around its root, then a column under its entrance down through the crust"),
     Command.dumpWorld: OptionSpec("dump-world", "", "print the default world"),
     Command.materialCensus: OptionSpec("material-census", "", "count the cells of each material around the world's root"),
@@ -162,6 +160,7 @@ struct HeadlessArguments {
     Maybe!float height;
     Maybe!Command command;
     RunKind kind;
+    Reports reports;
 
     static HeadlessArguments fromArgv(int argc, char** argv) {
         HeadlessArguments arguments;
@@ -186,6 +185,9 @@ struct HeadlessArguments {
                 break;
             case Option.height:
                 height = number(option, cursor.next());
+                break;
+            case Option.brief:
+                reports = Reports.failed;
                 break;
             case Option.help:
                 kind = RunKind.help;
@@ -312,111 +314,53 @@ bool isChosen(ref const HeadlessArguments arguments, string name) {
     return arguments.prefixes.length == 0 || index < arguments.prefixes.length;
 }
 
-enum Eye : ubyte {
-    unchecked,
-    clear,
-}
-
-ExitStatus runTest(ref const NamedScript test, Worldgen worldgen, FILE* report, Eye eye) {
-    double start = nowSeconds();
-    fprintf(report, "== %.*s\n", cast(int) test.name.length, test.name.ptr);
-    fflush(report);
-    reportHangAfter(TEST_HANG_SECONDS);
-    ClientConfig config;
-    Game game = Game.make(worldgen, config.reach);
-    game.supply = ChunkSupply.onDemand;
-    StructureProblem problem = game.placeStructure();
-    ExitStatus status = ExitStatus.failed;
-    ledger.begin(test.name);
-    if (problem.isPresent) {
-        fprintf(report, "%s\n", problem.text.ptr);
-        ledger.end(Outcome.failed, sliceOf(problem.text.ptr));
-    } else {
-        Script script = Script.make(&game, report);
-        status = script.run(test.run);
-        if (status == ExitStatus.ok && eye == Eye.clear && !script.isClearAhead(EYE_ROOM)) {
-            fprintf(report, "script error: the camera ends inside a block, which the near plane hides\n");
-            status = ExitStatus.failed;
-        }
-        fprintf(report, "session: steps=%u time=%.2f traveled=%.2f wall=%.1fs%s\n", script.steps, cast(double) game.time.value, cast(double) game.traveled.value, nowSeconds() - start, sessionSuffix(status));
-        ledger.end(outcomeOf(status), sliceOf(script.failure.ptr));
-    }
-    fflush(report);
-    game.release();
-    return status;
-}
-
-Outcome outcomeOf(ExitStatus status) {
-    if (status == ExitStatus.ok) {
-        return Outcome.passed;
-    } else {
-        return Outcome.failed;
-    }
-}
-
-enum ClaimForm : ubyte {
-    lines,
-    wiki,
-    laws,
-}
-
-ExitStatus runClaims(ref const HeadlessArguments arguments, FILE* output, ClaimForm form) {
+Array!(const(char)[]) selectorsOf(ref const HeadlessArguments arguments) {
     Array!(const(char)[]) selectors;
     foreach (name; arguments.prefixes.slice()) {
         selectors.append(sliceOf(name));
     }
-    FILE* progress = stderr;
-    if (form == ClaimForm.lines) {
-        progress = output;
-    }
-    foreach (ref test; TESTS) {
-        if (arguments.isChosen(test.name) || namesTopic(selectors.slice())) {
-            runTest(test, arguments.worldgen, progress, Eye.unchecked);
-            if (form == ClaimForm.lines) {
-                writeClaimLines(output, ledger, cast(uint) ledger.tests.length - 1, selectors.slice());
-            }
+    return selectors;
+}
+
+void runChosenTests(ref const HeadlessArguments arguments, const(const(char)[])[] selectors, FILE* progress, ClaimLines lines) {
+    Array!uint chosen;
+    foreach (index, ref test; TESTS) {
+        if (arguments.isChosen(test.name) || namesTopic(selectors)) {
+            chosen.append(cast(uint) index);
         }
     }
-    final switch (form) {
-        case ClaimForm.lines:
-            break;
-        case ClaimForm.wiki:
-            writeWiki(output, ledger, selectors.slice());
-            break;
-        case ClaimForm.laws:
-            writeLawList(output, ledger);
-            break;
-    }
-    fflush(output);
-    writeTally(progress, ledger, selectors.slice());
+    runAll(TESTS, chosen.slice(), arguments.worldgen, Eye.unchecked, progress, lines, selectors);
+    chosen.release();
+}
+
+ExitStatus judge(const(const(char)[])[] selectors, FILE* progress) {
+    writeTally(progress, ledger, selectors);
     uint problems = writeProblems(progress, ledger);
-    if (form == ClaimForm.laws) {
-        problems += writeUnstatedPlaques(progress, ledger);
-    }
-    bool clean = problems == 0 && ledger.tallyOf(selectors.slice()).failedTests == 0;
+    return exitStatus(problems == 0 && ledger.tallyOf(selectors).failedTests == 0);
+}
+
+ExitStatus runClaimLines(ref const HeadlessArguments arguments, FILE* output) {
+    Array!(const(char)[]) selectors = selectorsOf(arguments);
+    runChosenTests(arguments, selectors.slice(), output, ClaimLines.shown);
+    ExitStatus status = judge(selectors.slice(), output);
     selectors.release();
-    return exitStatus(clean);
+    return status;
 }
 
-uint writeUnstatedPlaques(FILE* report, ref const Ledger ledger) {
-    uint problems = 0;
-    foreach (id; 1 .. materialCount()) {
-        const(char)[] law = plaqueLaws.ptr[id];
-        if (law.length > 0 && !ledger.isStated(law)) {
-            const(char)[] name = materialNames.ptr[id];
-            fprintf(report, "the plate '%.*s' names a law that no test states: '%.*s'\n", cast(int) name.length, name.ptr, cast(int) law.length, law.ptr);
-            problems += 1;
-        }
-    }
-    return problems;
-}
-
-immutable(char)* sessionSuffix(ExitStatus status) {
-    if (status == ExitStatus.ok) {
-        return "";
+ExitStatus runWiki(ref const HeadlessArguments arguments, const(char)* program) {
+    Array!(const(char)[]) selectors = selectorsOf(arguments);
+    runChosenTests(arguments, selectors.slice(), stderr, ClaimLines.hidden);
+    FILE* output = openReport(arguments.outputPath);
+    ExitStatus status = ExitStatus.failed;
+    if (output is null) {
+        StartupError(null, REPORT_UNOPENED, arguments.outputPath).report(program);
     } else {
-        return " error";
+        writeWiki(output, ledger, selectors.slice());
+        closeReport(output);
+        status = judge(selectors.slice(), stderr);
     }
+    selectors.release();
+    return status;
 }
 
 ExitStatus runFilms(ref const HeadlessArguments arguments, FILE* report) {
@@ -431,23 +375,19 @@ ExitStatus runFilms(ref const HeadlessArguments arguments, FILE* report) {
 }
 
 ExitStatus runScripts(ref const HeadlessArguments arguments, const(NamedScript)[] scripts, FILE* report, Eye eye) {
-    uint passed = 0;
-    uint failed = 0;
-    foreach (ref test; scripts) {
+    Array!uint chosen;
+    foreach (index, ref test; scripts) {
         if (arguments.isChosen(test.name)) {
-            ExitStatus ran = runTest(test, arguments.worldgen, report, eye);
-            if (ran == ExitStatus.ok) {
-                passed += 1;
-            } else {
-                failed += 1;
-            }
+            chosen.append(cast(uint) index);
         }
     }
-    fprintf(report, "%u passed, %u failed\n", passed, failed);
-    return exitStatus(failed == 0);
+    Counts counts = runAll(scripts, chosen.slice(), arguments.worldgen, eye, report, ClaimLines.hidden, null, arguments.reports);
+    chosen.release();
+    fprintf(report, "%u passed, %u failed\n", counts.passed, counts.failed);
+    return exitStatus(counts.failed == 0);
 }
 
-ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
+ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const(char)* program) {
     float radius = arguments.commandRadius();
     ExitStatus status = ExitStatus.ok;
     final switch (arguments.command.value) {
@@ -461,13 +401,10 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output) {
             status = runFilms(arguments, output);
             break;
         case Command.claims:
-            status = runClaims(arguments, output, ClaimForm.lines);
+            status = runClaimLines(arguments, output);
             break;
         case Command.wiki:
-            status = runClaims(arguments, output, ClaimForm.wiki);
-            break;
-        case Command.laws:
-            status = runClaims(arguments, output, ClaimForm.laws);
+            status = runWiki(arguments, program);
             break;
         case Command.benchEdits:
             status = benchEdits(output, arguments.worldgen);
@@ -668,14 +605,18 @@ void printBiologyTables(FILE* output) {
 }
 
 ExitStatus runWithOutput(ref const HeadlessArguments arguments, const(char)* program) {
-    FILE* output = openReport(arguments.outputPath);
-    if (output is null) {
-        StartupError(null, REPORT_UNOPENED, arguments.outputPath).report(program);
-        return ExitStatus.failed;
+    if (arguments.command.value == Command.wiki) {
+        return runCommand(arguments, null, program);
     } else {
-        ExitStatus status = runCommand(arguments, output);
-        closeReport(output);
-        return status;
+        FILE* output = openReport(arguments.outputPath);
+        if (output is null) {
+            StartupError(null, REPORT_UNOPENED, arguments.outputPath).report(program);
+            return ExitStatus.failed;
+        } else {
+            ExitStatus status = runCommand(arguments, output, program);
+            closeReport(output);
+            return status;
+        }
     }
 }
 

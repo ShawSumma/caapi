@@ -1,0 +1,20 @@
+kind staircases-materials {
+    stone: one -> material
+    tread: one -> material
+    landing: one -> material
+    glass: one -> material
+    mist: one -> material
+    tide: one -> material
+    ember: one -> material
+    water: one -> material
+    wire: one -> material
+    lever: one -> material
+    signal-lamp: one -> material
+    lens: one -> material
+    sunlight: one -> material
+    soil: one -> material
+    bench: one -> material
+    beam: one -> material
+    deck: one -> material
+    goal: one -> material
+}

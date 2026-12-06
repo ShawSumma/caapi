@@ -6,11 +6,7 @@ kind ship-materials {
     valve-half: one -> material
     valve-full: one -> material
     door: one -> material
-    founders-plate: one -> material
-    anchor-plate: one -> material
     track: one -> material
-    meter: one -> material
-    reference: one -> material
     plate-a-1: one -> material
     plate-a-3: one -> material
     plate-b-2: one -> material
@@ -18,11 +14,7 @@ kind ship-materials {
     handle-rest: one -> material
     dead-lamp: one -> material
     bus-card: one -> material
-    conversion-gauge: one -> material
-    pump-gauge: one -> material
-    logbook: one -> material
     air-board: one -> material
-    lock-scale: one -> material
     stack-console: one -> material
     digits: some -> material
     decks: 3..3 -> material "a light, a middle and a heavy cabin's deck"
@@ -56,6 +48,13 @@ kind ship-materials {
     town-roof: one -> material
     pane: one -> material
     cloud: one -> material
+    ring-ice: one -> material
+    car-rail: one -> material
+    car: one -> material
+    car-dead: one -> material
+    launch-car: one -> material
+    lift-card: one -> material
+    spin-controls: 2..2 -> material "the control of a cabin that turns in 43 seconds, then of one that turns in 45"
     haze: one -> material
     temple-stone: one -> material
     temple-flame: one -> material

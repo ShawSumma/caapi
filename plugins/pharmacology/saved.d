@@ -3,10 +3,12 @@ module plugins.pharmacology.saved;
 import base.array : Array;
 import base.flags : Readiness;
 import base.units : Ratio, Time;
+import common.worldgen.lineage : Lineage;
 import plugins.crafting.crafting : Step, Taken;
 import plugins.crafting.inventory : Stack;
 import plugins.game.game : CraftKind, Crafting, Game;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
+import plugins.pharmacology.drips : Drip;
 import plugins.pharmacology.genome : Genome;
 import plugins.pharmacology.kinetics : Body;
 import plugins.pharmacology.molecule : Molecule;
@@ -53,6 +55,16 @@ void write(ref const Game game, ref Writer writer) {
         }
     }
     writer.put(own.catalog.molecule);
+    uint lasting = cast(uint) own.organism.lasting.length;
+    writer.put(lasting);
+    writer.putAll(own.organism.lasting.slice());
+    uint drips = cast(uint) own.drips.length;
+    writer.put(drips);
+    writer.putAll(own.drips.slice());
+    writer.put(own.settled);
+    uint ripened = cast(uint) own.ripened.length;
+    writer.put(ripened);
+    writer.putAll(own.ripened.slice());
 }
 
 void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
@@ -95,9 +107,52 @@ void read(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         Molecule desk;
         if (readQueued(game, reader, remap) && reader.take(desk)) {
             own.catalog.molecule = desk;
+            readLasting(*own, reader);
         }
     }
     held.release();
+}
+
+void readLasting(ref Pharma own, ref Reader reader) {
+    uint count;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        Ratio kept;
+        whole = reader.take(kept);
+        if (whole && taken < own.organism.lasting.length) {
+            own.organism.lasting.ptr[taken] = kept;
+        }
+        taken += 1;
+    }
+    uint drips;
+    whole = whole && reader.take(drips);
+    own.drips.clear();
+    taken = 0;
+    while (whole && taken < drips) {
+        Drip drip;
+        whole = reader.take(drip);
+        if (whole) {
+            own.drips.append(drip);
+        }
+        taken += 1;
+    }
+    float settled;
+    uint ripened;
+    whole = whole && reader.take(settled) && reader.take(ripened);
+    own.ripened.clear();
+    if (whole) {
+        own.settled = settled;
+    }
+    taken = 0;
+    while (whole && taken < ripened) {
+        Lineage genes;
+        whole = reader.take(genes);
+        if (whole) {
+            own.ripened.append(genes);
+        }
+        taken += 1;
+    }
 }
 
 bool readQueued(ref Game game, ref Reader reader, ref const Remap remap) {

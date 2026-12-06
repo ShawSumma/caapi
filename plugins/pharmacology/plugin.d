@@ -10,12 +10,15 @@ import plugins.game.hud : displays;
 import game = plugins.game.plugin;
 import plugins.game.save : sections;
 import plugins.game.screens : Cheat, Sheet, addMachineScreen, cheats, extraSheets, fixedName;
+import plugins.pharmacology.assay : buildTests;
 import plugins.pharmacology.breeding : buildHabits;
+import plugins.pharmacology.drips : buildDrips;
 import plugins.pharmacology.drives : buildDrives, buildHarmDrives, buildReceptorDrives;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
-import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, buildFumes, catalogScreen, clearBody, collectorScreen, doseNext, doseNextName, guest;
+import plugins.pharmacology.grounds : buildGrounds;
+import plugins.pharmacology.player : DOSE, EAT, EXTENSION, benchScreen, buildDrinks, buildFumes, catalogScreen, clearBody, collectorScreen, doseNext, doseNextName, guest;
 import plugins.pharmacology.saved : SECTION;
 import plugins.pharmacology.synthesis : buildRoutes, buildSyntheses;
 
@@ -32,6 +35,10 @@ void resolve(const(Content)* content) {
     buildRoutes(*graph);
     buildMachines(*graph);
     buildFumes(*graph);
+    buildDrinks(*graph);
+    buildGrounds(*graph);
+    buildTests(*graph);
+    buildDrips(*graph);
 }
 
 immutable Dependency[1] NEEDS = [dependencyOn(game.NAME)];

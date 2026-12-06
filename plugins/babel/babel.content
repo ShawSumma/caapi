@@ -9,3 +9,9 @@ babel-materials materials {
     lawn -> base:grass
     reading -> game:pamphlet
 }
+
+insight rumor-maps {
+    title: "a rumor: where maps work"
+    notice: "Up a trunk and over a bridge there are floors where a map drawn square stays square: four equal legs with four right turns bring you back, and a rope walked round a post measures what the schoolbook says."
+    noticed: reading { read -> game:pamphlet }
+}

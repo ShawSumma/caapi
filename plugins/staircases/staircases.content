@@ -1,0 +1,27 @@
+perception-preset only-mist { sets -> [base:mist { level: 1 } base:tide { level: 0 } base:ember { level: 0 }] }
+perception-preset only-tide { sets -> [base:mist { level: 0 } base:tide { level: 1 } base:ember { level: 0 }] }
+perception-preset only-ember { sets -> [base:mist { level: 0 } base:tide { level: 0 } base:ember { level: 1 }] }
+perception-preset sober { sets -> [base:mist { level: 0 } base:tide { level: 0 } base:ember { level: 0 }] }
+
+material foot-lens { color: #bee1f0, see-through, lens -> only-mist }
+
+staircases-materials materials {
+    stone -> base:limestone
+    tread -> base:white-brick
+    landing -> base:marble
+    glass -> base:glass
+    mist -> base:mist-stone
+    tide -> base:tide-stone
+    ember -> base:ember-stone
+    water -> base:water
+    wire -> game:red-wire
+    lever -> game:lever
+    signal-lamp -> game:signal-lamp
+    lens -> foot-lens
+    sunlight -> base:sunlight
+    soil -> base:dirt
+    bench -> pharmacology:bench
+    beam -> base:steel
+    deck -> base:wood-planks
+    goal -> base:red-carpet
+}

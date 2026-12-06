@@ -140,35 +140,13 @@ group game:built-materials {
     member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile base:wallpaper base:stained-wallpaper base:carpet base:damp-carpet base:red-carpet base:light-panel base:sunlight base:steel]
 }
 
-material logbook { color: #3e5c40, grain: 0.05, break-seconds: 0.3, fills -> logbook-role, about: "Keeps readings of a gauge near it. Writing in it takes a pencil." }
+extend material in game:built-materials { laid-by: "the builders", laid-years: 240, laid-over: 80 }
 
-recipe game:make-logbook {
-    seconds: 1.5
-    at -> game:workbench-station
-    produces -> game:logbook
-    consumes -> base:wood-planks
-    consumes -> game:cloth { count: 3 }
+table found-tape [title: weight: copies: walks: jumps: share:] {
+    found-walk ["someone's walk, and it plays anywhere" 0 0 4 1 1]
+    found-heavy-walk ["someone's walk, wound at 2 g" 2 0 4 1 1]
+    found-worn-copy ["a copy of a copy of a copy: whoever it was only jumps" 0 3 4 3 1]
 }
-
-ware pencil { color: #d8b048, equips: instrument, fills -> pencil-role, about: "Equipped, it writes in logbooks." }
-
-recipe game:make-pencil {
-    seconds: 0.5
-    at -> crafting:hand
-    produces -> game:pencil
-    consumes -> game:charcoal
-    consumes -> base:wood-planks
-}
-
-insight game:the-parts {
-    title: "the parts"
-    notice: "A front panel gives one number, the average of its parts. One part can be over its limit while the number on the front reads green."
-}
-
-hidden-family game:inner-works {
-}
-
-material failing-part { color: #de2820, glows, unbreakable, hidden-in -> inner-works }
 
 ware glider {
     color: #c4965c
@@ -177,17 +155,9 @@ ware glider {
     about: "Equipped, it pushes you off a wall you jump beside with no movement key held, zooms, and with a lens carries you to what you zoomed in on."
 }
 
-upgrade game:gauge-sense {
-    title: "gauge-sense"
-}
-
-insight game:caught-lies {
-    title: "gauge-sense"
-    notice: "Three instruments caught out, each written down beside what showed it lying: a board's nitrogen beside an air cell, a summary gauge's green beside its failing part, a meter beside its reference. Your eye has learned the look of it now: an instrument that lies sits a little off from across the room."
-    earns -> game:gauge-sense
-}
-
 ware tag-reader { color: #8c96c8, equips: instrument, fills -> tag-reader-role, about: "Equipped, it tells who set a block down and when: use the block with an empty hand." }
+ware rangefinder { color: #b4a078, icon: instrument, baseline: 0.1, about: "Held and used, it sights what you look at from two eyes a little apart and gives the distance by the rule for flat ground. Far things all read about one." }
+recipe make-rangefinder { seconds: 3, at -> anvil-station, produces -> rangefinder, consumes -> [lens { count: 3 } copper-bar { count: 3 }] }
 ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Equipped, it reads the air truly, in the surroundings tab." }
 
 table ware [color: mining-tier: equips: about:] {
@@ -708,6 +678,12 @@ goal game:first-pickaxe {
     made -> game:wooden-pickaxe
 }
 
+goal game:first-clone {
+    title: "let a clone work"
+    text: "Press {record}, mine a few blocks, and press {record} again: a clone of you does the same where you began, over and over, with the pickaxe you used, and keeps what it mines. Look at it and press {use} to take what it has; {clones} lists your clones."
+    cloned
+}
+
 goal game:find-stone {
     title: "mine stone"
     text: "Dig down through the soil or find a slope of bare rock. The name of what you look at is at the top right, with what it needs."
@@ -749,6 +725,23 @@ goal game:first-spool {
     text: "Press {record}, do some work, press {record} again: a clone repeats it for ever. With a blank spool carried the recording is kept on the spool instead."
     made -> game:spool
 }
+
+goal quest-iron-pickaxe { topic: "Crafting", title: "an iron pickaxe", text: "Iron keeps to the hard rocks further down and takes a copper pickaxe. Three bars at the anvil.", made -> game:iron-pickaxe }
+goal quest-sieve { topic: "Crafting", title: "a sieve", text: "Nine planks at the workbench. Nine of a host rock through it gives up an ore.", made -> game:sieve }
+goal quest-fine-sieve { topic: "Crafting", title: "a fine sieve", text: "A sieve and three copper bars at the anvil: three times the ore.", made -> game:fine-sieve }
+goal quest-steel { topic: "Crafting", title: "forge steel", text: "Three iron bars and charcoal at the anvil.", made -> base:steel }
+goal quest-beacon { topic: "Finding the way", title: "a beacon", text: "A lens and a copper bar at the anvil. Set down, the blue needle always points at it.", placed -> game:beacon }
+goal quest-chisel { topic: "Mining and placing", title: "a chisel", text: "Three planks at the workbench. In hand, with {use} held on bare rock, it chips pieces off without breaking it.", made -> game:chisel }
+goal quest-chest { topic: "Mining and placing", title: "a chest", text: "Nine planks. It holds as much as you do.", placed -> game:chest }
+goal quest-lever { topic: "Signals", title: "set a lever", text: "Wire and planks at the workbench. On, it gives the signal a.", placed -> game:lever }
+goal quest-wire { topic: "Signals", title: "lay a wire", text: "Copper and clay at the workbench give nine. Wires of one color that touch share every signal.", placed -> game:red-wire }
+goal quest-lamp { topic: "Signals", title: "light a lamp", text: "Wire and glass. Write a condition on it, such as a > 0, and wire it to the lever.", placed -> game:signal-lamp }
+goal quest-logic { topic: "Signals", title: "a logic block", text: "Three wires and an iron bar at the anvil. Write lines like c = a + 1 on it.", placed -> game:logic-block }
+goal quest-tally { topic: "Signals", title: "count a chest", text: "A tally beside a chest tells the wires touching it what the chest holds.", placed -> game:tally }
+goal quest-pipe-inlet { topic: "Pipes", title: "an inlet", text: "A pipe and three planks. Set against a chest, it takes items out into pipes.", placed -> game:pipe-inlet }
+goal quest-pipe-outlet { topic: "Pipes", title: "an outlet", text: "The same, the other way: it puts what pipes carry into a chest.", placed -> game:pipe-outlet }
+goal quest-spool-editor { topic: "Clones", title: "a spool editor", text: "Nine planks and three lenses: it changes how long a spool loops and copies it.", made -> game:spool-editor }
+goal quest-clones { topic: "Clones", title: "look over your clones", text: "{clones} lists them all, how far away they are and how long they loop.", opened: "clones" }
 
 guide-page game:guide-start {
     title: "start here"
@@ -817,7 +810,23 @@ guide-page game:guide-spools {
 
 guide-page game:guide-instruments {
     title: "instruments"
-    text: "Gauges, meters and boards are read by using them. A gauge shows the average of its parts, and one part can be over its limit while the front reads green: open its detail. A meter drifts until it is trimmed against a reference.|A logbook keeps readings of a gauge near it; writing takes a pencil. Pencils, tag readers, air cells and assay kits work while equipped. Writing an instrument down beside what shows it lying catches it out, and three caught teach your eye to see a lie across the room.|A tag reader tells who set a block down and when: use a block with an empty hand. An air cell reads the air truly, in the surroundings tab.|A switching card lists steps; it follows the breakers and handles near it as you turn them. A lock scale and a stacking console keep records of their own."
+    text: "Boards are read by using them. Tag readers, air cells and assay kits work while equipped.|A tag reader tells who set a block down and when: use a block with an empty hand. An air cell reads the air truly, in the surroundings tab.|A switching card lists steps; it follows the breakers and handles near it as you turn them. A stacking console keeps records of its own."
+}
+
+guide-page game:guide-traces {
+    title: "what others left"
+    topic: "Learning"
+    text: "What others built carries tags a tag reader tells, each block its own year, and so does some ground that only looks as if it had always lain there.|A spool found already set down in a bunker is wound: break it to carry it. Some play only at the weight they were wound at, and a copy of a copy of a copy only jumps.|A rangefinder, held and used, gives the distance to what you look at by the rule for flat ground, and reads about one for everything far. A stacking console whose exposures are aligned on the right reference marks a place on your map once it holds twenty-seven."
+}
+
+upgrade game:geometry-sense {
+    title: "geometry-sense"
+    enough: 4
+}
+
+guide-page game:guide-surveying {
+    title: "surveying"
+    text: "Your marks are survey marks. Each remembers how far you had paced when you set it, and the straight line from one to another can be sighted. Set a mark at each corner of a figure as you walk it and come back to the first: the legs, the turns at the corners and whether it closed are measured from the marks themselves, to within a block or a body's width, whichever is more. Four equal legs and four right turns close only on flat ground.|Rope a circle: mark its middle, pace straight out, mark the rim, keep that far from the middle all the way round and come back to the rim mark. What you paced round is compared with what flat ground and curved space each give for the rope you paced out.|What a measurement shows goes in the journal as a numbered footnote. Enough of them teach your eye to see a floor's paced distance beside the sighted one in the map's list of marks."
 }
 
 guide-page game:guide-air {

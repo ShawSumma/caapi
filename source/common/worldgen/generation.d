@@ -22,7 +22,7 @@ import common.worldgen.palette : GroundDress, Shape, highestBy, lowestBy, Tree, 
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.store : Standing;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, layerOf;
-import common.worldgen.structure : calmAt, firstSideAmong, ringFaces;
+import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, ringFaces;
 import geometry.cube : CELL_STEPS;
 import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode;
 import geometry.lorentz : Mat4, Point, Vec4;

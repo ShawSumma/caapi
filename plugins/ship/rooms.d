@@ -212,7 +212,7 @@ void endWalls(Floor room) {
     }
 }
 
-void furnishRoom(Turtle site, int floor, Room which, CabinKind kind) {
+void furnishRoom(Turtle site, int floor, Room which, CabinKind kind, Material spinControl) {
     Floor room = Floor(site, floor, trimOf(kind));
     int wall = site.column().high - 1;
     Span inner = Span(1, site.edgeCells() - 2);
@@ -246,7 +246,6 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind) {
             room.both(room.trim.furniture, Span(5, 6), Span(4, 19), LOW);
             room.bothRows(room.trim.seat, Span(8, 8), Span(4, 19), LOW, 2, 1);
             room.panel(room.trim.paper, Span(wall, wall), Span(2, 3), Span(6, 17));
-            room.panel(materials.foundersPlate, Span(wall, wall), Span(1, 1), Span(11, 11));
             break;
         case Room.clinic:
             endWalls(room);
@@ -351,6 +350,7 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind) {
             }
             room.panel(materials.handleRest, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(HANDLE_ALONG, HANDLE_ALONG));
             room.panel(materials.busCard, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(CARD_ALONG, CARD_ALONG));
+            room.panel(spinControl, Span(wall, wall), Span(BREAKER_HEIGHT, BREAKER_HEIGHT), Span(CARD_ALONG - 1, CARD_ALONG - 1));
             room.panel(materials.deadLamp, Span(wall, wall), Span(1, 1), Span(PANEL_FIRST + 1, PANEL_LAST - 1));
             break;
         case Room.council:
@@ -379,16 +379,12 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind) {
             room.row(room.trim.metal, Span(4, 7), Span(4, 19), LOW, 5, 2);
             room.row(room.trim.metal, Span(4, 4), Span(4, 19), TALL, 5, 1);
             room.panel(room.trim.paper, Span(-wall - 1, -wall - 1), Span(1, 3), Span(6, 17));
-            room.panel(materials.reference, Span(wall, wall), Span(TALL, TALL), Span(21, 21));
-            room.panel(materials.meter, Span(wall, wall), Span(TALL, TALL), Span(19, 19));
             break;
         case Room.pumpHall:
             endWalls(room);
             room.bothRows(room.trim.metal, Span(5, 7), Span(5, 19), TALL, 10, 4);
             room.panel(room.trim.metal, Span(6, 6), Span(FULL, FULL), inner);
             room.panel(room.trim.metal, Span(-7, -7), Span(FULL, FULL), inner);
-            room.panel(materials.pumpGauge, Span(5, 5), Span(TALL, TALL), Span(5, 5));
-            room.panel(materials.logbook, Span(5, 5), Span(TALL, TALL), Span(10, 10));
             break;
         case Room.archiveOffice:
             endWalls(room);
@@ -410,7 +406,6 @@ void furnishRoom(Turtle site, int floor, Room which, CabinKind kind) {
         case Room.anchorGallery:
             endWalls(room);
             room.panel(materials.lamp, Span(wall, wall), Span(2, 3), Span(9, 14));
-            room.panel(materials.anchorPlate, Span(wall, wall), Span(1, 1), Span(11, 11));
             room.bothRows(room.trim.metal, Span(5, 6), Span(4, 19), LOW, 6, 4);
             break;
         case Room.assemblyTrack:

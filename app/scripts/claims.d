@@ -6,7 +6,6 @@ import base.maybe : Maybe;
 import base.names : ENUM_NAMES;
 import base.stdio : FILE, fprintf, printed;
 import client.arguments : VERSION;
-import client.laws : FAILED_MARK, FIELD_END, HELD_MARK;
 import common.worldgen.generation : Worldgen;
 import app.script : Script;
 
@@ -208,6 +207,7 @@ string placeTitle(Place place) {
 enum Way : ubyte {
     walked,
     fell,
+    glided,
 }
 
 enum Setting : ubyte {
@@ -570,6 +570,15 @@ struct Ledger {
         return reached;
     }
 
+    void clear() {
+        tests.clear();
+        claims.clear();
+        measures.clear();
+        passages.clear();
+        text.clear();
+        open = Maybe!uint.init;
+    }
+
     void release() {
         tests.release();
         claims.release();
@@ -652,6 +661,8 @@ immutable(char)* verbOf(Way way) {
             return "walked";
         case Way.fell:
             return "fell";
+        case Way.glided:
+            return "glided";
     }
 }
 
@@ -670,7 +681,7 @@ void writePlaceList(FILE* output, ref const Reach[PLACE_COUNT] shown, ref const 
 }
 
 void writePlaces(FILE* output, ref const Ledger ledger) {
-    fprintf(output, "## Places\n\nWhich places lead to which, as far as this run proves it. An arrow is a trip that a test made: a body walked or fell from one place to the other. A solid arrow was made in Worlds itself. A dotted arrow was made only in a test scene, so it shows that the parts connect, not that they do so in Worlds. A place with no arrow has nothing proven about how to get there.\n\n```mermaid\nflowchart LR\n");
+    fprintf(output, "## Places\n\nWhich places lead to which, as far as this run proves it. An arrow is a trip that a test made: a body walked, fell or glided from one place to the other. A solid arrow was made in Worlds itself. A dotted arrow was made only in a test scene, so it shows that the parts connect, not that they do so in Worlds. A place with no arrow has nothing proven about how to get there.\n\n```mermaid\nflowchart LR\n");
     foreach (index; 0 .. PLACE_COUNT) {
         fprintf(output, "    %s[%s]\n", ENUM_NAMES!Place[index].ptr, placeTitle(cast(Place) index).ptr);
     }
@@ -771,18 +782,6 @@ uint writeProblems(FILE* output, ref const Ledger ledger) {
         }
     }
     return problems;
-}
-
-void writeLawList(FILE* output, ref const Ledger ledger) {
-    foreach (index, ref claim; ledger.claims.slice()) {
-        if (ledger.isLawHead(index, null)) {
-            string mark = HELD_MARK;
-            if (ledger.isLawFailed(index, null)) {
-                mark = FAILED_MARK;
-            }
-            fprintf(output, "%.*s%s%c%.*s\n", cast(int) mark.length, mark.ptr, titleOf(claim.topic).ptr, FIELD_END, cast(int) claim.law.length, claim.law.ptr);
-        }
-    }
 }
 
 void writeText(FILE* output, const(char)[] text) {

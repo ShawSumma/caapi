@@ -30,7 +30,7 @@ void main() {
     if (look == LOOK_LENSED && !is_lens_revealed(material, world_point)) {
         discard;
     }
-    color = vec4(shade * brightness, 1.0);
+    color = vec4(shade * brightness, 0.0);
     glow = float(look != LOOK_BLOCK);
     write_depth();
 }

@@ -1,6 +1,6 @@
 module plugins.pharmacology.player;
 
-import core.stdc.math : fabsf, roundf;
+import core.stdc.math : expf, fabsf, roundf;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
@@ -13,7 +13,7 @@ import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph;
-import base.vector3 : Vec3, scaled;
+import base.vector3 : Vec3, magnitude, scaled;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, materialCount, nameHashOf;
 import plugins.api.content : ContentRef, Holder;
@@ -30,26 +30,32 @@ import geometry.cube : Cell;
 import common.worldgen.grown : grownPlantAt;
 import geometry.lorentz : Motion, Point;
 import plugins.api.api : Material;
+import plugins.api.flags : Flags;
 import plugins.crafting.crafting : Station, Step, Taken;
 import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, isSameKind;
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
 import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, NameOwner, Screen, Work;
-import plugins.game.air : airAround, airAt;
+import plugins.game.air : Air, PLAIN_AIR, airAround, airAt;
+import plugins.game.clones : Dosage, MOST_TAPE_CONTENTS, Tape;
 import plugins.game.hud : itemName, materialName;
+import plugins.game.tags : PLACED_BY_YOU, Placer;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
+import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, reagentTests, screeningOf, turnsOn;
 import plugins.pharmacology.breeding : crossed, expressionIn, isDrink, isLiving, isPlant, isPurge, mixtureOf, productOf;
-import plugins.pharmacology.drives : ailing, felt, feltThrough;
+import plugins.pharmacology.drips : Drip, dropDrip, isDrip, keepDrip, stepDrips;
+import plugins.pharmacology.drives : ailing, felt, feltThrough, lingering;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
-import plugins.pharmacology.kinetics : Body, Route;
+import plugins.pharmacology.grounds : Mark, decompression, isWhole, keyedInsights, marksGivenAt;
+import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock, grantsAssay, mutagenItem;
 import plugins.pharmacology.metabolism : Enzyme, Operation;
 import plugins.pharmacology.molecule : GRID_CELLS, Molecule, ROTATION_COUNT, fragmentAt, rotated;
-import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome, vaporMolecule;
+import plugins.pharmacology.organism : Dose, Organism, breathedVapor, starterDoses, starterGenome;
 import plugins.pharmacology.pocket : Binding;
 import plugins.pharmacology.signaling : SIGNAL_COUNT, Signaling;
-import plugins.pharmacology.synthesis : DoseRoute, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesized;
+import plugins.pharmacology.synthesis : DoseRoute, Oxidant, Reaction, Synthesis, SynthesisRule, doseRoutes, syntheses, synthesisBy, synthesized, synthesizedWith, takesLiving;
 import plugins.pharmacology.wild : FIRST_ENZYME_GENE, Mixture, cellGenes, enzymeFromSeed, irradiated, speciesGenes;
 
 enum uint MOST_SCANNED_RECEPTORS = 45;
@@ -79,6 +85,10 @@ enum string DOSED = "dosed";
 enum uint HISTORY_SAMPLES = 240;
 enum float FOUND_DOSES = 3;
 enum Time HISTORY_EVERY = Time(0.25f);
+enum Ratio LEAST_CLEARING = Ratio(0.25f);
+enum Ratio TAPED_LEVEL = Ratio(0.5f);
+
+static assert(MOST_SPECIES <= MOST_TAPE_CONTENTS);
 
 enum RecordTag COLLECTOR_RECORD = RecordTag(1);
 enum RecordTag PLANTED_RECORD = RecordTag(2);
@@ -112,6 +122,11 @@ enum Told : uint {
     unfitHarvest,
     drank,
     purged,
+    tested,
+    needsReagent,
+    dripLoaded,
+    dripRefused,
+    cloneUndosed,
 }
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
@@ -146,6 +161,9 @@ struct Compound {
     float doses = 0;
     uint receptors;
     Ratio danger;
+    uint tested;
+    uint turned;
+    Flags!Mark marks;
 }
 
 uint slotFor(ref Array!Compound compounds, Molecule molecule) {
@@ -198,6 +216,7 @@ struct LivingReading {
 struct Pharma {
     Organism organism;
     Array!Compound compounds;
+    Array!Drip drips;
     LivingReading living;
     Ratio[GAS_COUNT] gathered;
     Ratio mutation;
@@ -215,6 +234,8 @@ struct Pharma {
     Ratio[SIGNAL_COUNT][HISTORY_SAMPLES] history;
     uint historyCount;
     Time historyOwed;
+    Array!Lineage ripened;
+    float settled = 1;
 
     void remember(Time dt) {
         historyOwed = historyOwed + dt;
@@ -299,6 +320,8 @@ void detach(ref Game game) {
     Pharma* own = &pharma(game);
     own.organism.release();
     own.compounds.release();
+    own.drips.release();
+    own.ripened.release();
     free(own);
     game.guests[guest] = null;
 }
@@ -306,6 +329,9 @@ void detach(ref Game game) {
 void startOver(ref Game game) {
     Pharma* own = &pharma(game);
     own.compounds.clear();
+    own.drips.clear();
+    own.ripened.clear();
+    own.settled = 1;
     own.chosenCompound = MaybeIndex!uint.init;
     own.chosen[] = MaybeIndex!uint.init;
     own.eating = Maybe!Eating.init;
@@ -323,8 +349,60 @@ void letGo(ref Game game) {
     pharma(game).bite = Bite.none;
 }
 
+void decompress(ref Game game, float around, Time dt) {
+    Pharma* own = &pharma(game);
+    own.settled = around + (own.settled - around) * expf(-dt.value / decompression.settlesSeconds);
+    float over = own.settled / higherOf(around, PLAIN_AIR.pressure) - decompression.safeRatio;
+    if (over > 0) {
+        own.organism.harm = Ratio(lowerOf(own.organism.harm.value + decompression.harmRate * over * dt.value, 1.0f));
+    }
+}
+
+Oxidant oxidantAt(ref const Game game) {
+    if (marksGivenAt(game, game.characterState.position).has(Mark.oxidised)) {
+        return Oxidant.sea;
+    } else {
+        return Oxidant.reagent;
+    }
+}
+
+bool isRipened(ref const Game game, Lineage genes) {
+    const(Pharma)* own = &pharma(game);
+    size_t index = 0;
+    while (index < own.ripened.length && own.ripened.ptr[index] != genes) {
+        index += 1;
+    }
+    return index < own.ripened.length;
+}
+
+void mark(ref Game game, Molecule molecule, Flags!Mark marks) {
+    Compound* kept = &game.compounds.ptr[compoundIndexOf(game, molecule).value];
+    foreach (step; [Mark.grown, Mark.oxidised, Mark.finished]) {
+        if (marks.has(step)) {
+            kept.marks.set(step);
+        }
+    }
+    if (isWhole(kept.marks)) {
+        foreach (insight; keyedInsights.slice()) {
+            game.learn(insight);
+        }
+    }
+}
+
+Flags!Mark marksAfter(ref const Game game, Flags!Mark had, Reaction reaction) {
+    Flags!Mark marks = had;
+    if (reaction == Reaction.oxidize && marks.has(Mark.grown) && oxidantAt(game) == Oxidant.sea) {
+        marks.set(Mark.oxidised);
+    } else if (marks.has(Mark.grown) && marks.has(Mark.oxidised) && !(airAround(game).catalysis < 1)) {
+        marks.set(Mark.finished);
+    }
+    return marks;
+}
+
 void step(ref Game game, Time dt) {
-    breatheVapor(game, dt);
+    Air around = airAround(game);
+    breatheVapor(game, around.vapor, dt);
+    decompress(game, around.pressure, dt);
     Pharma* own = &pharma(game);
     if (!hasAssay(game)) {
         own.assayed = Readiness.pending;
@@ -333,6 +411,8 @@ void step(ref Game game, Time dt) {
         assayAll(game);
     }
     own.sight = Sight.nothing;
+    own.organism.clearing = clearingAt(game);
+    stepDrips(game, dt);
     own.organism.advance(dt);
     own.remember(dt);
     if (own.bite != Bite.none && game.screen == Screen.none) {
@@ -366,7 +446,101 @@ void toggleCatalogConjugation(ref Game game, uint index) {
 Perception feel(ref const Game game, Perception base) {
     const(Organism)* body = &pharma(game).organism;
     Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
-    return ailing(feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice()), body.harm);
+    return ailing(lingering(feltThrough(felt(base, signals[]), body.receptors.slice(), body.activity.slice()), body.receptors.slice(), body.lasting.slice()), body.harm);
+}
+
+Ratio clearingAt(ref const Game game) {
+    return Ratio(higherOf(game.characterState.pull.magnitude, LEAST_CLEARING.value));
+}
+
+Dose breathedHere(ref const Game game, Molecule molecule, Ratio amount) {
+    return breathedIn(airAround(game), molecule, amount);
+}
+
+Dose breathedIn(Air air, Molecule molecule, Ratio amount) {
+    Molecule taken = molecule;
+    MaybeIndex!uint oxidizing = synthesisBy(Reaction.oxidize);
+    if (!(air.catalysis < 1) && oxidizing.exists) {
+        Maybe!Molecule product = synthesized(molecule, Synthesis(cast(ubyte) oxidizing.value));
+        if (product.exists) {
+            taken = product.value;
+        }
+    }
+    return Dose(taken, Ratio(amount.value * air.pressure), Route.inhaled);
+}
+
+Dose doseBy(ref const Game game, Molecule molecule, Route route) {
+    final switch (route) {
+        case Route.inhaled:
+            return breathedHere(game, molecule, DOSE_SIZE);
+        case Route.injected:
+        case Route.ingested:
+            return Dose(molecule, DOSE_SIZE, route);
+    }
+}
+
+bool testCompound(ref Game game, uint index) {
+    char[NOTE_CAPACITY] buffer;
+    char[NAME_CAPACITY] storage;
+    char[NAME_CAPACITY] itemStorage;
+    Pharma* own = &pharma(game);
+    if (!own.chosenCompound.exists || index >= reagentTests().length) {
+        return false;
+    } else {
+        const(ReagentTest)* test = &reagentTests()[index];
+        Compound* compound = &own.compounds.ptr[own.chosenCompound.value];
+        const(char)[] reagent = itemName(test.reagent, itemStorage[]);
+        const(char)[] name = moleculeName(compound.molecule, storage[]);
+        if (!game.inventory.spend(test.reagent, 1)) {
+            game.write(Told.needsReagent, printed(buffer[], "that test takes a %.*s", cast(int) reagent.length, reagent.ptr));
+            return false;
+        } else {
+            compound.tested |= 1u << index;
+            string result = "stays clear";
+            if (turnsOn(*test, compound.molecule)) {
+                compound.turned |= 1u << index;
+                result = "turns";
+            }
+            string read = SCREENING_TEXTS[screeningOf(compound.tested, compound.turned)];
+            game.write(Told.tested, printed(buffer[], "the %.*s %.*s on %.*s; %.*s", cast(int) reagent.length, reagent.ptr, cast(int) result.length, result.ptr, cast(int) name.length, name.ptr, cast(int) read.length, read.ptr));
+            return true;
+        }
+    }
+}
+
+void taped(ref const Game game, ref Tape tape) {
+    const(Body)* body = &pharma(game).organism.body;
+    foreach (ref held; body.species[0 .. body.count]) {
+        Ratio level = held.gut + held.lung + held.blood;
+        if (level >= TAPED_LEVEL) {
+            tape.contents[tape.contentCount] = Dosage(held.molecule.packed, level);
+            tape.contentCount += 1;
+        }
+    }
+}
+
+bool hasDoseOf(ref const Game game, ref const Dosage needed) {
+    MaybeIndex!uint found = compoundIndexOf(game, Molecule(needed.compound));
+    return found.exists && !(pharma(game).compounds.ptr[found.value].doses < 1);
+}
+
+bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
+    char[NOTE_CAPACITY] buffer;
+    char[NAME_CAPACITY] storage;
+    uint lacking = 0;
+    while (lacking < tape.contentCount && by.clone == PLACED_BY_YOU && hasDoseOf(game, tape.contents[lacking])) {
+        lacking += 1;
+    }
+    if (lacking < tape.contentCount) {
+        const(char)[] name = moleculeName(Molecule(tape.contents[lacking].compound), storage[]);
+        game.write(Told.cloneUndosed, printed(buffer[], "clone %u got no dose of %.*s, which the recording had taken: it walks with a plain body", clone, cast(int) name.length, name.ptr));
+        return false;
+    } else {
+        foreach (ref needed; tape.contents[0 .. tape.contentCount]) {
+            pharma(game).compounds.ptr[compoundIndexOf(game, Molecule(needed.compound)).value].doses -= 1;
+        }
+        return true;
+    }
 }
 
 void upgraded(ref Game game) {
@@ -404,7 +578,15 @@ bool isPressing(uint synthesis) {
 }
 
 bool isExtracting(uint synthesis) {
-    return syntheses()[synthesis].reaction == Reaction.extract;
+    return takesLiving(syntheses()[synthesis]);
+}
+
+float shareGained(uint synthesis, float share) {
+    if (syntheses()[synthesis].reaction == Reaction.separate) {
+        return 1;
+    } else {
+        return share;
+    }
 }
 
 MaybeIndex!uint extractionAt(Station station) {
@@ -448,22 +630,39 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
     if (isExtracting(crafting.index)) {
         float gained = syntheses()[crafting.index].extract;
         Mixture pressed = mixtureOf(crafting.held.item.block, crafting.held.genes.value);
+        Flags!Mark grown;
+        if (isRipened(game, crafting.held.genes.value)) {
+            grown.set(Mark.grown);
+        }
         size_t length = 0;
         foreach (index; 0 .. pressed.count) {
-            keepCompound(game, pressed.molecules[index], gained * pressed.shares[index], 0);
+            float share = shareGained(crafting.index, pressed.shares[index]);
+            keepCompound(game, pressed.molecules[index], gained * share, 0);
+            mark(game, pressed.molecules[index], grown);
             const(char)[] molecule = moleculeName(pressed.molecules[index], storage[]);
             const(char)[] joining = ", ";
             if (index == 0) {
                 joining = "";
             }
-            length += printed(buffer[length .. $], "%.*s+%.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * pressed.shares[index]), cast(int) molecule.length, molecule.ptr).length;
+            length += printed(buffer[length .. $], "%.*s+%.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * share), cast(int) molecule.length, molecule.ptr).length;
         }
         const(char)[] item = itemName(crafting.held.item, itemStorage[]);
         length += printed(buffer[length .. $], " extract from the %.*s", cast(int) item.length, item.ptr).length;
         game.write(Told.extracted, buffer[0 .. length]);
     } else {
-        Molecule product = synthesized(moleculeOf(crafting), Synthesis(cast(ubyte) crafting.index)).value;
+        Synthesis worked = Synthesis(cast(ubyte) crafting.index);
+        Maybe!Molecule made = synthesizedWith(moleculeOf(crafting), worked, oxidantAt(game));
+        if (!made.exists) {
+            made = synthesized(moleculeOf(crafting), worked);
+        }
+        Molecule product = made.value;
+        Flags!Mark had;
+        MaybeIndex!uint source = compoundIndexOf(game, moleculeOf(crafting));
+        if (source.exists) {
+            had = game.compounds.ptr[source.value].marks;
+        }
         keepCompound(game, product, 0, 1);
+        mark(game, product, marksAfter(game, had, syntheses()[crafting.index].reaction));
         const(char)[] molecule = moleculeName(product, storage[]);
         game.write(Told.synthesized, printed(buffer[], "made a dose of %.*s", cast(int) molecule.length, molecule.ptr));
     }
@@ -555,6 +754,9 @@ bool synthesize(ref Game game, Synthesis synthesis) {
     } else {
         Molecule molecule = game.compounds.ptr[game.chosenCompound.value].molecule;
         Maybe!Molecule product = synthesized(molecule, synthesis);
+        if (!product.exists) {
+            product = synthesizedWith(molecule, synthesis, oxidantAt(game));
+        }
         Crafting made = synthesisOf(synthesis.id, molecule, Stack.init);
         const(char)[] name = moleculeName(molecule, storage[]);
         Item reagent = syntheses()[synthesis.id].reagent;
@@ -638,9 +840,10 @@ bool takeDose(ref Game game, uint routeIndex) {
             game.inventory.spend(route.device, route.uses);
         }
         Compound* compound = &game.compounds.ptr[game.chosenCompound.value];
-        game.organism.dose(Dose(compound.molecule, DOSE_SIZE, route.route));
+        Dose taken = doseBy(game, compound.molecule, route.route);
+        game.organism.dose(taken);
         compound.doses -= 1;
-        tellDosed(game, compound.molecule, route.route);
+        tellDosed(game, taken.molecule, route.route);
         game.happen(DOSED, route.name);
         return true;
     }
@@ -685,6 +888,9 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
     if (broken == collectorBlock || isLiving(broken)) {
         game.world.graph.edits.dropRecord(chunk, cell);
     }
+    if (isDrip(broken)) {
+        dropDrip(game, BlockSpot(chunk, cell));
+    }
     return genes.exists;
 }
 
@@ -715,6 +921,9 @@ void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk
             game.write(Told.unripeHarvest, printed(buffer[], "the %.*s was not ripe: only the plant back", cast(int) name.length, name.ptr));
             break;
         case Ripeness.ripe:
+            if (marksGivenAt(game, blockPosition(game, chunk, cell)).has(Mark.grown) && !isRipened(game, genes.genes)) {
+                pharma(game).ripened.append(genes.genes);
+            }
             if (isFittedTo(genes.bred, heftAt(game, chunk, cell))) {
                 count += cast(uint) roundf(MOST_EXTRA_YIELD * expressionIn(genes.species, game.world.graph.stateAt(slot).climate.climate()));
                 game.write(Told.harvested, printed(buffer[], "the ripe %.*s gave %.0f", cast(int) name.length, name.ptr, cast(double) count));
@@ -1091,7 +1300,7 @@ void chew(ref Game game, Time dt) {
 void swallow(ref Game game, Stack food) {
     game.inventory.spendFrom(game.inventory.selected);
     if (isDrink(food.item.block)) {
-        game.organism.drink();
+        game.organism.drink(quenching.ptr[food.item.block.id]);
         game.write(Told.drank, "drank the water: while it lasts your body grows used to things more slowly");
     } else if (isPurge(food.item.block)) {
         game.organism.purge();
@@ -1278,6 +1487,8 @@ void placed(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(Lineage.init, game.time, cell, COLLECTOR_RECORD));
     } else if (isLiving(block)) {
         placeLiving(game, chunk, cell, stack);
+    } else if (stack.item.kind == ItemKind.block && isDrip(block)) {
+        keepDrip(game, BlockSpot(chunk, cell));
     }
 }
 
@@ -1305,12 +1516,22 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
 }
 
 __gshared Array!float fumes;
+__gshared Array!float quenching;
 
 void buildFumes(ref ContentGraph graph) {
     fumes.clear();
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             fumes.append(cast(float) graph.number(ContentRef(node, Holder.node), "fumes"));
+        }
+    }
+}
+
+void buildDrinks(ref ContentGraph graph) {
+    quenching.clear();
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, MATERIAL_KIND)) {
+            quenching.append(cast(float) graph.number(ContentRef(node, Holder.node), "quench"));
         }
     }
 }
@@ -1335,14 +1556,14 @@ float fumesUnderfoot(ref const Game game) {
     }
 }
 
-void breatheVapor(ref Game game, Time dt) {
-    float vapor = airAround(game).vapor + fumesUnderfoot(game);
-    if (vapor > 0 && vaporMolecule.exists) {
-        organism(game).dose(Dose(vaporMolecule.value, Ratio(vapor * dt.value), Route.inhaled));
+void breatheVapor(ref Game game, float carried, Time dt) {
+    float vapor = carried + fumesUnderfoot(game);
+    if (vapor > 0 && breathedVapor.exists) {
+        organism(game).dose(Dose(breathedVapor.value, Ratio(vapor * dt.value), Route.inhaled));
     }
 }
 
-immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded);
+immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing);
 
 immutable Extra EAT = Extra("eat", ActionInfo("eat or drink what you hold (hold)", "f", Rules.survival), &bite, &letGo);
 immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);

@@ -56,6 +56,7 @@ kind finds-materials {
     temple-step: one -> material
     temple-shade: one -> material
     temple-iron: one -> material
+    made-ground: one -> material
     bunker-odds: odds
     lab-odds: odds
     geode-odds: odds

@@ -4,10 +4,10 @@ license "MIT"
 targetType "executable"
 sourcePaths "source"
 importPaths "source"
-stringImportPaths "source/fonts" "."
+stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology"
 dependency "caapi:api" version="*"
 
-dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 libs "dl" "m" "pthread" platform="posix"
 libs "synchronization" "onecore" platform="windows"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :base"
@@ -34,6 +34,7 @@ preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$D
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :vaults"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :skies"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :ship-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :staircases"
 
 configuration "application" {
 	targetName "caapi"
@@ -123,14 +124,14 @@ subPackage {
 	name "api"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/api"
-	importPaths "."
+	importPaths
 }
 
 subPackage {
 	name "turtle"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/turtle"
-	importPaths "."
+	importPaths
 	dependency "caapi:api" version="*"
 }
 
@@ -139,7 +140,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/box"
 	excludedSourceFiles "plugins/box/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -148,7 +149,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/buildings"
 	excludedSourceFiles "plugins/buildings/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -157,7 +158,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/connector"
 	excludedSourceFiles "plugins/connector/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -166,7 +167,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/blocks"
 	excludedSourceFiles "plugins/blocks/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:buildings" version="*"
 	dependency "caapi:connector" version="*"
 }
@@ -176,7 +177,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/rooms"
 	excludedSourceFiles "plugins/rooms/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:blocks" version="*"
 }
 
@@ -185,7 +186,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/horospheres"
 	excludedSourceFiles "plugins/horospheres/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:rooms" version="*"
 }
 
@@ -196,9 +197,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/box/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/box"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -210,9 +211,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/buildings/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/buildings"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -224,9 +225,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/connector/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/connector"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -238,9 +239,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/blocks/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/blocks"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -252,9 +253,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/rooms/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/rooms"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -266,9 +267,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/horospheres/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/horospheres"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -278,9 +279,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/base"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/base"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:api" version="*"
 }
@@ -290,9 +291,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/worlds"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/worlds"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
@@ -308,9 +309,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/road"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/road"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:turtle" version="*"
@@ -321,8 +322,8 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/city"
-	importPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
@@ -333,8 +334,8 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/backrooms"
-	importPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
@@ -345,8 +346,8 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/tower"
-	importPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
@@ -357,8 +358,8 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/crown"
-	importPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
@@ -369,9 +370,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/trail"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/trail"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:box" version="*"
@@ -382,9 +383,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/babel"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/babel"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:connector" version="*"
@@ -395,9 +396,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/library"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/library"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:blocks" version="*"
@@ -408,7 +409,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/palace"
 	excludedSourceFiles "plugins/palace/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -419,9 +420,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/palace/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/palace"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:palace" version="*"
@@ -432,9 +433,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/arbor"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/arbor"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
@@ -445,7 +446,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/lattice"
 	excludedSourceFiles "plugins/lattice/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -456,9 +457,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/lattice/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/lattice"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:lattice" version="*"
@@ -469,8 +470,8 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/fixtures"
-	importPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
@@ -481,7 +482,7 @@ subPackage {
 	name "carve"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/carve"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -490,7 +491,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/caves"
 	excludedSourceFiles "plugins/caves/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:carve" version="*"
 }
 
@@ -501,9 +502,9 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/caves/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/caves"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:caves" version="*"
@@ -514,9 +515,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/vaults"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/vaults"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:carve" version="*"
@@ -528,7 +529,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/ship"
 	excludedSourceFiles "plugins/ship/plugin.d"
-	importPaths "."
+	importPaths
 	dependency "caapi:turtle" version="*"
 }
 
@@ -539,12 +540,25 @@ subPackage {
 	targetPath "lib"
 	sourcePaths
 	sourceFiles "plugins/ship/plugin.d"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/ship"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:ship" version="*"
+}
+
+subPackage {
+	name "staircases"
+	targetType "dynamicLibrary"
+	targetPath "lib"
+	sourcePaths "plugins/staircases"
+	importPaths
+	stringImportPaths "plugins/staircases"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
+	libs "m" platform="posix"
+	dependency "caapi:turtle" version="*"
 }
 
 subPackage {
@@ -552,9 +566,9 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/skies"
-	importPaths "."
-	stringImportPaths "."
-	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	importPaths
+	stringImportPaths "plugins/skies"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:blocks" version="*"

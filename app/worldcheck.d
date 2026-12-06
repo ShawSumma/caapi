@@ -1373,7 +1373,7 @@ void benchMesh(FILE* output, float radius, ubyte dimension) {
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         if (graph.needsMesh(ChunkSlot.fromIndex(index))) {
             double start = nowMilliseconds();
-            size_t count = mesher.mesh(graph, ChunkSlot.fromIndex(index)).length;
+            size_t count = mesher.mesh(graph, ChunkSlot.fromIndex(index)).quads.length;
             double elapsed = nowMilliseconds() - start;
             totalMs += elapsed;
             slowestMs = higherOf(elapsed, slowestMs);
@@ -1397,7 +1397,7 @@ void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) 
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         ChunkSlot chunk = ChunkSlot.fromIndex(index);
         if (graph.needsMesh(chunk)) {
-            const(Quad)[] quads = mesher.mesh(graph, chunk);
+            const(Quad)[] quads = mesher.mesh(graph, chunk).quads;
             double start = nowMilliseconds();
             sampler.begin(graph, chunk);
             foreach (ref quad; quads) {

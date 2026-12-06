@@ -121,11 +121,38 @@ finds-materials worlds:finds {
     temple-step -> base:diorite
     temple-shade -> base:gabbro
     temple-iron -> worlds:temple-iron
+    made-ground -> worlds:made-ground
     bunker-odds: 0.02
     lab-odds: 0.01
     geode-odds: 0.04
     ruin-odds: 0.05
     temple-odds: 0.02
+}
+
+material worlds:made-ground {
+    color: #866043
+    grain: 0.12
+    title: "dirt"
+    break-seconds: 0.7
+    icon: stone
+    laid-by: "the ones who dug in"
+    laid-years: 410
+    laid-over: 6
+    about: "It looks like any dirt. A tag reader says otherwise."
+}
+
+recipe worlds:sift-made-ground {
+    seconds: 2
+    at -> game:workbench-station
+    produces -> base:sand
+    consumes -> worlds:made-ground { count: 3 }
+}
+
+recipe worlds:sift-made-clay {
+    seconds: 2
+    at -> game:workbench-station
+    produces -> base:clay
+    consumes -> worlds:made-ground { count: 3 }
 }
 
 material worlds:temple-iron {

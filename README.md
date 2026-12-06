@@ -2,7 +2,7 @@
 
 Caapi is a voxel game set in hyperbolic space, and the engine under it. This is version 0.0.2: the game, its save files and the plugin interface all still change.
 
-[WIKI.md](WIKI.md) describes everything in the game.
+[wiki.md](wiki.md) describes everything in the game.
 
 ## Credit
 
@@ -62,7 +62,7 @@ Default keys:
 - 1 to 9, 0, - and = pick one of the twelve hotbar slots, and the mouse wheel steps through them.
 - E opens the inventory: the hotbar plus 36 more slots, 81 to a stack. Its other tabs show your body, the compounds you hold, a microscope on your receptors and your surroundings.
 - H opens the guide: a page for every system, and one for each thing you carry or look at.
-- J opens the journal of what you have noticed.
+- J opens the journal: what you have noticed and what it earns you, quests grouped by system, and every message the game has shown you, kept in the save.
 - M opens and closes the map, where you mark places, rename or remove marks, and turn the route on or off. G moves the route on: off, home, each mark and off again.
 - With a glider equipped, hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
 - R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.

@@ -10,7 +10,7 @@ import plugins.crafting.crafting : HAND, Station, edgeRef, nodeRef;
 import plugins.crafting.items : Item, itemOfNode;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, productOf;
-import plugins.pharmacology.molecule : Fragment, Molecule, Property, propertyBit;
+import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, fragmentAt, propertyBit;
 
 enum string SYNTHESIS_KIND = "synthesis";
 enum string ROUTE_KIND = "dose-route";
@@ -26,6 +26,7 @@ enum Reaction : ubyte {
     conjugate,
     cleave,
     attach,
+    separate,
 }
 
 struct SynthesisRule {
@@ -108,6 +109,7 @@ Enzyme reactionOf(ref const SynthesisRule rule) {
     final switch (rule.reaction) {
         case Reaction.extract:
         case Reaction.press:
+        case Reaction.separate:
             break;
         case Reaction.oxidize:
             enzyme.operation = Operation.oxidize;
@@ -129,15 +131,66 @@ Enzyme reactionOf(ref const SynthesisRule rule) {
 
 Maybe!Molecule synthesized(Molecule molecule, Synthesis synthesis) {
     const(SynthesisRule)* rule = &synthesisTable.ptr[synthesis.id];
-    if (rule.reaction == Reaction.press || rule.reaction == Reaction.extract) {
+    if (rule.reaction == Reaction.press || takesLiving(*rule)) {
         return Maybe!Molecule.of(molecule);
     } else {
         return reactionOf(*rule).productOf(molecule);
     }
 }
 
+enum Oxidant : ubyte {
+    reagent,
+    sea,
+}
+
+Enzyme climbing() {
+    Enzyme enzyme;
+    enzyme.operation = Operation.oxidize;
+    enzyme.motif[SITE_CELL] = MotifCell(0, propertyBit(Property.polar), Presence.filled);
+    return enzyme;
+}
+
+Maybe!Molecule synthesizedWith(Molecule molecule, Synthesis synthesis, Oxidant oxidant) {
+    if (synthesisTable.ptr[synthesis.id].reaction == Reaction.oxidize && oxidant == Oxidant.sea) {
+        return climbing().productOf(molecule);
+    } else {
+        return synthesized(molecule, synthesis);
+    }
+}
+
+uint rungOf(Molecule molecule) {
+    uint rung = 0;
+    foreach (cell; 0 .. GRID_CELLS) {
+        Fragment at = molecule.fragmentAt(cell);
+        if (at.isPresent && at.has(Property.polar)) {
+            rung += 1;
+        }
+    }
+    return rung;
+}
+
+struct Ladder {
+    Molecule[GRID_CELLS + 1] rungs;
+    uint count;
+}
+
+Ladder ladderOf(Molecule molecule) {
+    Ladder ladder;
+    Maybe!Molecule next = Maybe!Molecule.of(molecule);
+    while (next.exists && ladder.count <= GRID_CELLS) {
+        ladder.rungs[ladder.count] = next.value;
+        ladder.count += 1;
+        next = climbing().productOf(next.value);
+    }
+    return ladder;
+}
+
+bool takesLiving(ref const SynthesisRule rule) {
+    return rule.reaction == Reaction.extract || rule.reaction == Reaction.separate;
+}
+
 bool actsOnCompounds(ref const SynthesisRule rule) {
-    return rule.reaction != Reaction.extract;
+    return !takesLiving(rule);
 }
 
 MaybeIndex!uint synthesisBy(Reaction reaction) {

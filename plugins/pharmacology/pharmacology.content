@@ -4,6 +4,8 @@ extend material [
     base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:mushroom-stem base:flower-stem
 ] { living }
 
+decompression decompression { settles-seconds: 60, safe-ratio: 1.6, harm-rate: 0.05 }
+
 extend material base:water { quenches }
 extend material base:sunlight { purges }
 extend material [base:cactus base:mushroom-cap] { living, makes -> swayer }
@@ -51,6 +53,45 @@ material lab {
     about: "Changes one compound into another with reagents, and makes instruments."
 }
 
+material column {
+    color: #b8c4a0
+    grain: 0.03
+    mining-tier: 3
+    about: "Runs a living block through and gives each compound it holds on its own, whole, where a press gives them in the shares the plant made."
+}
+
+material drip {
+    color: #7a8c9a
+    grain: 0.04
+    break-seconds: 0.5
+    icon: electrical
+    signal: reactor
+    signaled -> drip-open
+    drip-rate: 0.2
+    drip-low: 0.4
+    drip-high: 0.6
+    about: "Loaded with doses from the chemistry tab, it feeds the blood of whoever stands beside it while its condition holds of the signals touching it: it starts under a level of 0.4 and stops at 0.6."
+}
+
+material drip-open {
+    color: #9ad2e6
+    glows
+    break-seconds: 0.5
+    signal: reactor
+    unsignaled -> drip
+    about: "A drip that is feeding."
+}
+
+ware charge-reagent { color: #e6a03c, icon: vial, about: "A drop turns on any compound with a charged piece." }
+ware bulk-reagent { color: #a08264, icon: vial, about: "A drop turns on any compound with a bulky piece." }
+ware polar-reagent { color: #78aaf0, icon: vial, about: "A drop turns on any compound with a polar piece." }
+
+table reagent-test [title: detects: reagent ->] {
+    charge-test ["charge test" charged charge-reagent]
+    bulk-test ["bulk test" bulky bulk-reagent]
+    polar-test ["polar test" polar polar-reagent]
+}
+
 ware oxidizer { color: #e6dc5a, icon: vial }
 ware conjugant { color: #78be78, icon: vial }
 ware cleaver { color: #aa5a5a, icon: vial }
@@ -79,6 +120,13 @@ recipe make-motion-strip { seconds: 2, at -> lab-station, produces -> motion-str
 
 station press-station { placed-as -> press }
 station lab-station { placed-as -> lab }
+station column-station { placed-as -> column }
+
+recipe make-column { seconds: 4, at -> lab-station, produces -> column, consumes -> [base:glass { count: 9 } game:copper-bar { count: 3 }] }
+recipe make-drip { seconds: 3, at -> lab-station, produces -> drip, consumes -> [game:signal-lamp syringe] }
+recipe make-charge-reagent { seconds: 1.5, at -> lab-station, produces -> charge-reagent { yield: 3 }, consumes -> [charged-graft base:glass] }
+recipe make-bulk-reagent { seconds: 1.5, at -> lab-station, produces -> bulk-reagent { yield: 3 }, consumes -> [bulky-graft base:glass] }
+recipe make-polar-reagent { seconds: 1.5, at -> lab-station, produces -> polar-reagent { yield: 3 }, consumes -> [polar-graft base:glass] }
 
 group leaves {
     label: "leaves"
@@ -184,6 +232,7 @@ recipe strange-bulk { seconds: 2, at -> lab-station, produces -> bulky-graft, co
 
 synthesis press-extract { title: "press for extract", operation: extract, seconds: 2, at -> press-station }
 synthesis press-dose { title: "press a dose", operation: press, seconds: 2, extract: 3, at -> press-station }
+synthesis run-column { title: "run down the column", operation: separate, seconds: 6, at -> column-station }
 synthesis oxidize { title: "oxidize", operation: oxidize, seconds: 3, at -> lab-station, reagent -> oxidizer }
 synthesis conjugate { title: "conjugate", operation: conjugate, seconds: 3, at -> lab-station, reagent -> conjugant }
 synthesis cleave { title: "cleave", operation: cleave, seconds: 4, at -> lab-station, reagent -> cleaver }
@@ -335,6 +384,18 @@ guide-page guide-chemistry {
     title: "compounds"
     topic: "Compounds"
     text: "Use a press with living blocks carried to squeeze out extract. {pharmacology:press-dose.extract} extract press into a dose. A lab changes a compound into another: it oxidizes, conjugates, cleaves, or grafts a piece on, each with its own reagent made at the lab.|The chemistry tab of the inventory lists what you hold. A dose is swallowed, inhaled with an inhaler, or injected with a syringe, and each way gets a different share past the gut. Hold {eat} to eat the living block in your hand.|An assay kit, made at a lab and equipped, tells what a compound does to you before you take it. A collector fills with the air around it for you to breathe in. A catalog tells what shelf a compound's book is on."
+}
+
+guide-page guide-screening {
+    title: "reagents, columns and drips"
+    topic: "Compounds"
+    text: "Reagents are cheaper than an assay kit: a drop turns on any compound with a piece of its kind, and the chemistry tab keeps what each showed. One that turns proves little; one that stays clear rules harm out. A column, made at a lab, gives every compound of a living block whole, the scarce ones too.|A drip, loaded from the chemistry tab and wired like a lamp, feeds your blood while you stand by it and keeps the level in a band. Your receptors still wear under it, so take breaks and water. Heavy use leaves an offset in what a receptor moves that fades only while nothing holds it.|Where you are changes a dose: dense air puts more of a breath in you, a light place clears the blood slower, and air that reacts oxidizes what you inhale."
+}
+
+guide-page guide-clone-bodies {
+    title: "a clone's body"
+    topic: "Clones"
+    text: "A spool keeps what stood in your body at half a dose or more when the recording began. Whoever sets it down hands its clone a dose of each from the chemistry tab, as tools are handed; without them the clone walks with a plain body and falls through what only an altered eye stands on."
 }
 
 guide-page guide-body {

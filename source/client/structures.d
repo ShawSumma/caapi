@@ -29,7 +29,7 @@ import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, isBeyond, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, spreadCalm, turnSite;
 import geometry.honeycomb : Corner, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Api, Box,Choices, ColumnCell,Down, Extent, Heights, HorosphereForm,KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Sight, SightKind, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
+import plugins.api.api : Api, Box, Choices, ColumnCell, Down, Extent, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Sight, SightKind, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum size_t MESSAGE_CAPACITY = 1024;
@@ -42,7 +42,7 @@ enum string ONLY_WORLD_TILES_EDGES = "only the world's own structure tiles the e
 enum string ONLY_WORLD_TILES_VERTICES = "only the world's own structure tiles the vertices, and only once";
 enum string ONLY_WORLD_FLATTENS = "only the world's own structure flattens the ground";
 enum string ONLY_WORLD_TURNS_GRAVITY = "only the world's own structure turns gravity around";
-enum string ONLY_WORLD_SETS_FOG = "only the world's own structure sets the fog";
+enum string ONLY_WORLD_SETS_FOG ="only the world's own structure sets the fog";
 enum string ONLY_WORLD_SOWS = "only the world's own structure sows, and only once";
 enum string ONLY_WORLD_GIVES_KINDS ="only the world's own structure gives horospheres their kinds";
 enum string ONLY_WORLD_SETS_LOOK = "only the world's own structure sets how it looks";
@@ -64,7 +64,7 @@ enum double VERTICAL_TOLERANCE = 1e-9;
 enum Vec3!double ACROSS = Vec3!double(1, 0, 0);
 enum Vec3!double UP = Vec3!double(0, 1, 0);
 enum Vec3!double AHEAD = Vec3!double(0, 0, 1);
-immutable Turn[4] GROUNDING_TURNS = [Turn.pitchDown, Turn.pitchUp, Turn.rollLeft, Turn.rollRight];
+immutable Turn[4] GROUNDING_TURNS =[Turn.pitchDown, Turn.pitchUp, Turn.rollLeft, Turn.rollRight];
 enum uint FACES_AROUND = 4;
 
 struct StructureProblem {

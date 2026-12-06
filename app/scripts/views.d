@@ -27,12 +27,9 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use, toggleRecording;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
+import plugins.game.game : Click, JournalTab, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
 import plugins.game.air : airBoardScreen;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.catches : catchScreen;
-import plugins.game.records : deriveBetween, fillIn, gaugeScreen, gaugeSenseUpgrade, openDetail, writeDown;
-import plugins.game.roles : pencilItem;
 import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed;
 import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed;
@@ -41,8 +38,10 @@ import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHE
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
-import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, openBookBesideGauge, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, GAUGES_BEHIND, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
+import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
+import app.scripts.tests : SHIP_LIGHT, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, liftedOver, nearestAtHeight, ochreTowerStair;
+import base.units : Angle;
 
 enum float LANDMARK_APART = 1.5f;
 enum double DOSED_SECONDS = 8;
@@ -191,13 +190,6 @@ void settingsView(ref Script view) {
     view.open(Screen.settings);
 }
 
-void gaugeSenseView(ref Script view) {
-    lensScene(view);
-    placePanel(view, materialNamed("ship:pump-gauge"), LENS_AHEAD + GAUGES_BEHIND);
-    view.game.owned.set(gaugeSenseUpgrade.id);
-    view.step();
-}
-
 enum float VENTS_LIFT_EDGES = 0.4f;
 enum double VENTS_PITCH = 15;
 
@@ -233,13 +225,6 @@ void lensPanel(string cut)(ref Script view) {
     placeLensPanel(view, materialNamed(cut));
 }
 
-void lensPartsView(ref Script view) {
-    lensScene(view);
-    placePanel(view, materialNamed("ship:pump-gauge"), LENS_AHEAD + GAUGES_BEHIND);
-    placePanel(view, materialNamed("ship:parts-lens"), LENS_AHEAD);
-    view.step();
-}
-
 enum double WILD_STRIDE = 1.5;
 enum uint WILD_STRIDES = 96;
 enum double WILD_LOAD_SECONDS = 8;
@@ -261,9 +246,7 @@ void moonWild(uint kind, float rise, double pitch)(ref Script view) {
 immutable NamedScript[] VIEWS = [
     NamedScript("lens", &lensPanel!"ship:rising-lens"),
     NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
-    NamedScript("lensparts", &lensPartsView),
     NamedScript("ochreroofs", &ochreRoofs),
-    NamedScript("gaugesense", &gaugeSenseView),
     NamedScript("settings", &settingsView),
     NamedScript("wiresandpipes", &wiresAndPipes),
     NamedScript("minimapfixtures", &minimapFixtures),
@@ -285,7 +268,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("mast", &mastView),
     NamedScript("shipgarden", &shipGardenView),
     NamedScript("monucut", &monuCut),
-    NamedScript("catches", &catchesView),
+    NamedScript("monucourt", &monuCourt),
+    NamedScript("shiplightcabin", &shipCabinOf!(SHIP_LIGHT)),
+    NamedScript("shipheavycabin", &shipCabinOf!(SHIP_HEAVY)),
+    NamedScript("ochretower", &ochreTower!(Angle(0))),
+    NamedScript("ochretowerside", &ochreTower!(Angle(1.5f))),
+    NamedScript("journalquests", &journalOn!(JournalTab.quests)),
+    NamedScript("journalmessages", &journalOn!(JournalTab.messages)),
     NamedScript("babel", &looking!("babel", 0, -30)),
     NamedScript("copyroom", &copyRoomView),
     NamedScript("copyroomcopies", &copyRoomCopies),
@@ -413,10 +402,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("risingsup", &risings!(1.2f, -45)),
     NamedScript("showcase", &showcase!(0.12f, 225, -20)),
     NamedScript("shipnumber", &shipNumber),
-    NamedScript("logbook", &logbookView),
-    NamedScript("gauge", &gaugeView),
     NamedScript("shipbus", &shipBusView),
-    NamedScript("plaque", &plaqueView),
     NamedScript("shipdoor", &shipDoorView!(Use.none)),
     NamedScript("shipdooropen", &shipDoorView!(Use.used)),
     NamedScript("showcaseroofs", &showcase!(1.4f, 45, 60)),
@@ -1853,46 +1839,6 @@ void downWildWell(float edges, float aside, double pitch)(ref Script view) {
     inWell(view, edges, aside, 0, pitch);
 }
 
-enum double LOGBOOK_VIEW_APART = 60;
-enum uint LOGBOOK_VIEW_ROWS = 3;
-
-void logbookView(ref Script view) {
-    openBookBesideGauge(view);
-    view.game.inventory.gain(Stack(pencilItem, 1));
-    foreach (row; 0 .. LOGBOOK_VIEW_ROWS) {
-        view.wait(LOGBOOK_VIEW_APART);
-        view.game.apply(actOn(&writeDown, 0), Click.primary);
-    }
-    view.game.apply(actOn(&fillIn, 0), Click.primary);
-    view.game.apply(actOn(&deriveBetween, 0), Click.primary);
-    view.step();
-}
-
-void gaugeView(ref Script view) {
-    openBookBesideGauge(view);
-    BlockSpot spot = view.game.gaugeNear.value;
-    view.game.closeScreen();
-    view.game.machine = spot.chunk;
-    view.game.machineCell = spot.cell;
-    view.game.openMachine(gaugeScreen);
-    view.game.apply(actOn(&openDetail, 0), Click.primary);
-    view.step();
-}
-
-void plaqueView(ref Script view) {
-    view.plane(degrees(0));
-    walk.snapToCell(view);
-    view.wait(SETTLE_SECONDS);
-    view.game.inventory.slots[view.game.inventory.selected] = Stack(named("ship:founders-plate"), 1);
-    view.look(degrees(0), degrees(PLAQUE_VIEW_PITCH));
-    view.step();
-    view.check(view.placeBlock(), "could not put the plate down");
-    view.step();
-    view.check(view.interact() && view.game.screen == Screen.machine, "using the plate did not open it");
-    view.step();
-}
-
-enum double PLAQUE_VIEW_PITCH = 45;
 enum float SHIP_BUS_VIEW_X = 4.5f;
 enum float SHIP_BUS_VIEW_ALONG = 9;
 
@@ -2008,15 +1954,6 @@ void airBoardView(ref Script view) {
     if (!view.isFailed) {
         machineAt(view, walk.ensureNearest(view, walker.at, materialNamed("ship:air-board"), BOARD_SEARCH_RINGS), airBoardScreen);
     }
-}
-
-enum Time CATCHES_VIEW_PLAYED = Time(100000);
-
-void catchesView(ref Script view) {
-    view.structure("ship");
-    view.game.time = CATCHES_VIEW_PLAYED;
-    Position pivot = walk.ensureVertex(view.game.world.graph, shipHome(view, ShipFoot.scene));
-    machineAt(view, walk.ensureNearest(view, pivot, materialNamed("ship:lock-scale"), BOARD_SEARCH_RINGS), catchScreen);
 }
 
 enum float MAST_VIEW_BACK = -11.5f;
@@ -2165,11 +2102,10 @@ void islandFound(ref Script view) {
     view.mode(MovementMode.noclip);
     noclip(view, ISLAND_FALL_DEPTH, Key.down);
     view.wait(CAVES_LOAD_SECONDS);
-    Maybe!Position turf = firstOf(view, materialNamed("base:grass"));
-    view.check(turf.exists, "no island turf among %u loaded nodes %.1f under spawn", view.game.world.graph.slotCount, ISLAND_FALL_DEPTH);
+    Maybe!Position turf = openFloorOf(view, materialNamed("base:grass"), ISLAND_LIFT, ISLAND_BACK);
+    view.check(turf.exists, "no island turf with open room in front among %u loaded nodes %.1f under spawn", view.game.world.graph.slotCount, ISLAND_FALL_DEPTH);
     if (turf.exists) {
-        view.game.placeAt(view.game.world.graph.ensureNormalized(turf.value), Length(ISLAND_LIFT));
-        noclip(view, ISLAND_BACK, Key.back);
+        view.game.placeAt(turf.value, Length(ISLAND_LIFT));
         view.look(degrees(0), degrees(ISLAND_PITCH));
     }
     view.wait(SETTLE_SECONDS);
@@ -2266,6 +2202,45 @@ void viewColumn(ref Script view, SiteFrame segment, float x, float y, float z, f
     view.game.world.settleFogColor();
 }
 
+void journalOn(JournalTab tab)(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.write(0, "the first thing said");
+    view.game.write(0, "the second thing said");
+    view.game.journalTab = tab;
+    view.open(Screen.journal);
+    view.step();
+}
+
+void ochreTower(Angle turned)(ref Script view) {
+    ochreTowerStair(view);
+    view.look(turned, degrees(0));
+    view.step();
+}
+
+enum float COURT_OVER_BASIN = 2.5f;
+enum double COURT_LOOK_DOWN = 25;
+
+void monuCourt(ref Script view) {
+    MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
+    Maybe!Position basin;
+    if (!view.isFailed) {
+        walkMoon(view, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
+        Maybe!Position wall = nearestAtHeight(view, walker, TOWN_SEARCH_EDGES, "base:steel", TOWN_SEARCH_RINGS);
+        if (wall.exists) {
+            basin = walk.ensureNearest(view, wall.value, materialNamed("base:water"), TOWN_BASIN_RINGS);
+        }
+    }
+    view.check(basin.exists, "no basin of a Monu town found");
+    if (!view.isFailed) {
+        view.game.rules = Rules.creative;
+        view.game.placeAt(liftedOver(view, basin.value, COURT_OVER_BASIN), Length(0));
+        view.mode(MovementMode.noclip);
+        view.look(degrees(0), degrees(COURT_LOOK_DOWN));
+        view.step();
+    }
+}
+
 enum uint CUT_SOUNDINGS = 600;
 enum double CUT_APART = 0.25;
 enum uint CUT_STRIDES = 8;
@@ -2306,6 +2281,18 @@ void shipGardenView(ref Script view) {
         SiteFrame along = shipPath(view, arm, GARDEN_EDGES[0]);
         float y = GARDEN_SOIL_Y + GARDEN_VIEW_RISE;
         viewColumn(view, along, GARDEN_VIEW_X, y, GARDEN_VIEW_FROM, GARDEN_VIEW_X, y, GARDEN_VIEW_TO);
+    }
+}
+
+enum float CABIN_VIEW_RISE = 1.5f;
+enum float CABIN_VIEW_IN = 0.5f;
+
+void shipCabinOf(uint kind)(ref Script view) {
+    view.structure("ship");
+    SiteFrame arm = shipArm(view, ShipFoot.scene, kind);
+    if (!view.isFailed) {
+        SiteFrame along = shipPath(view, arm, SHIP_DOOR_EDGE);
+        viewColumn(view, along, SHIP_CORRIDOR_X, SHIP_DOOR_DECK + CABIN_VIEW_RISE, GARDEN_VIEW_FROM + CABIN_VIEW_IN, SHIP_CORRIDOR_X, SHIP_DOOR_DECK + CABIN_VIEW_RISE, GARDEN_VIEW_TO);
     }
 }
 

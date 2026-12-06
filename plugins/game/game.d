@@ -11,7 +11,7 @@ import base.splitmix : SplitMix;
 import base.units : Acceleration, Angle, AngularSpeed, Blocks, Length, Rate, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, plus, rejectAlong, scaled;
 import client.arrivals : generateNow;
-import client.camera : CAMERA_FORWARD, Camera;
+import client.camera : CAMERA_FORWARD, Camera, Quaternion;
 import client.streaming : Pacing;
 import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
@@ -47,8 +47,10 @@ import plugins.api.flags : Flags;
 import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Trigger, Upgrade, canCraft, insights, jobFor, planRecipe, recipes, stationOf, stations, takeIngredients, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, fitsIn, isAmong, isSameKind, sectionOf;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock, wareItem;
-import plugins.game.air : airBoardScreen, isAirBoard, isUnlit, paceOf;
-import plugins.game.catches : catchScreen, isCatchScale;
+import plugins.game.air : airAround, airBoardScreen, isAirBoard, isUnlit, paceOf;
+import plugins.game.needle : isBeacon, needleOf, stepNeedle, trimCompass;
+import plugins.game.riding : Ride, stepRide;
+import plugins.game.spinning : SpinSetting, isSpinControl, openSpinControl, stepSpins;
 import plugins.game.stacking : KeptStack, isStackConsole, stackScreen;
 import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer, openChest, openedChest;
 import plugins.game.dropping : Dropped, stepDropped;
@@ -58,10 +60,8 @@ import plugins.game.config : ClientConfig, pitchSign;
 import plugins.game.mining : breakSeconds, miningTiers, toolTiers, unbreakable;
 import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
 import plugins.game.plugin : NAME;
-import plugins.game.plaques : isPlaque, plaqueScreen;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN, conditioningPaces;
-import plugins.game.records : LogRow, Trim, dropRows, gaugeScreen, isGauge, isLogbook, openLogbook;
 import plugins.game.switching : CardState, cardScreen, followCards, isCard;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
 import plugins.game.chipping : CHIP_SECONDS, chipStep;
@@ -71,10 +71,13 @@ import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.equipment : Power, hasPower, slotGiving;
 import plugins.game.craftable : noticeCraftable;
 import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
+import plugins.game.ranging : takeRange;
 import plugins.game.signals : SignalWork, forgetSignalBlock, isKeptWhenSet, isLaidInLines, keepLine, keepSignalBlock, openSignals, opensSignals, restingForm, stepSignals;
 import plugins.game.finding : SightVisit;
-import plugins.game.guide : noticeBroke, noticeMade, noticeOpened, noticePlaced;
-import plugins.game.landing : grantEarned, noticeLanding;
+import plugins.game.found : foundSpool, isFoundSpool;
+import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeMade, noticeOpened, noticePlaced, noticeUsed;
+import plugins.game.landing : grantEarned, noticeStanding;
+import plugins.game.surveying : MarkSurvey, Progress, Survey, stepSurvey, surveyMark;
 
 enum uint MOST_BODY_SECTIONS = 64;
 enum double SIGHTING_REBASE = 1e6;
@@ -124,6 +127,7 @@ enum NoteKind : ubyte {
     cloneDeleted,
     worldMissing,
     lacksTool,
+    reached,
 }
 
 struct Note {
@@ -172,6 +176,7 @@ enum Length MARK_REACH = Length(0.2f);
 enum Ratio LEAST_ZOOM = Ratio(0.08f);
 enum Rate ZOOM_RATE = Rate(1.5f);
 enum Length ZOOM_REACH = Length(6.0f);
+enum Length MOST_GLIDE_REACH = Length(8.0f);
 enum Speed GLIDE_SPEED = Speed(2.5f);
 enum Length GLIDE_DONE = Length(1e-3f);
 enum float GLIDE_BLOCKED = 0.5f;
@@ -180,6 +185,10 @@ enum Length SIGHT_REACH = Length(1.2f);
 enum Time SIGHT_REFRESH = Time(0.5f);
 enum uint MOST_MARKS = 27;
 enum size_t MOST_LEAF_BLOCKS = 81;
+
+Length glideReachIn(float pressure) {
+    return lowerOf(ZOOM_REACH * pressure, MOST_GLIDE_REACH);
+}
 
 int stepOf(Sign sign) {
     if (sign == Sign.plus) {
@@ -341,6 +350,8 @@ struct Extension {
     bool function(ref Game game, Material target) use;
     void function(ref Game game, ref const GraphCastHit hit, Material target) aim;
     void function(ref Game game) upgraded;
+    void function(ref const Game game, ref Tape tape) taped;
+    bool function(ref Game game, ref const Tape tape, Placer by, uint clone) dosing;
 }
 
 __gshared Array!Extension extensions;
@@ -395,6 +406,12 @@ Maybe!Insight rumorAt(Material held, ChunkId chunk, uint cell) {
         }
         return Maybe!Insight.of(Insight(cast(ubyte) index));
     }
+}
+
+enum JournalTab : ubyte {
+    achievements,
+    quests,
+    messages,
 }
 
 enum Screen : ubyte {
@@ -834,12 +851,12 @@ struct Label {
 struct Mark {
     Position at;
     Label name;
+    MarkSurvey survey;
 }
 
 enum NameOwner : ubyte {
     mark,
     clone,
-    logRow,
     cardMark,
     search,
     program,
@@ -907,11 +924,15 @@ struct Game {
     Array!Thrown thrown;
     Array!Beacon beacons;
     Array!Note notes;
+    Array!Note chat;
+    Array!uint reached;
+    JournalTab journalTab;
     Array!Crafting crafts;
     Array!Job jobs;
     uint lastJob;
     uint lastQueued;
     Array!Mark marks;
+    Survey survey;
     Array!SightVisit visits;
     Maybe!Position home;
     MaybeIndex!uint led;
@@ -942,10 +963,6 @@ struct Game {
     ChunkId machine;
     uint machineCell;
     uint machineScreen;
-    Array!LogRow logRows;
-    Array!Trim trims;
-    Array!BlockSpot caught;
-    Maybe!BlockSpot gaugeNear;
     Array!CardState cardStates;
     Array!KeptStack stacks;
     Array!BlockSpot sprung;
@@ -956,6 +973,11 @@ struct Game {
     Array!Placing placings;
     HashMap!(BlockSpot, uint) placingOf;
     Vec3!float compass = Vec3!float(0, 0, -1);
+    Vec3!float needlePull = ZERO_VECTOR;
+    Time needleAge;
+    Readiness compassTrim = Readiness.pending;
+    Array!SpinSetting spins;
+    Ride ride;
     IdSet owned;
     IdSet noticed;
     IdSet goalsDone;
@@ -1083,7 +1105,11 @@ struct Game {
     }
 
     Angle compassOff() const {
-        return yawToward(compass);
+        return yawToward(needleOf(this));
+    }
+
+    Length glideReach() const {
+        return glideReachIn(airAround(this).pressure);
     }
 
     void throwBlock() {
@@ -1134,8 +1160,8 @@ struct Game {
         features.release();
         characterState.position = world.graph.movedBy(characterState.position, drop.position);
         if (drop.hasLanded) {
-            characterState.groundNormal = drop.groundNormal;
             characterState.footing = Footing.grounded;
+            characterState.groundNormal = drop.groundNormal;
             return Footing.grounded;
         } else {
             return Footing.airborne;
@@ -1231,9 +1257,10 @@ struct Game {
         thrown.clear();
         beacons.clear();
         conditioning = Conditioning.init;
-        logRows.clear();
-        trims.clear();
-        caught.clear();
+        needlePull = ZERO_VECTOR;
+        compassTrim = Readiness.pending;
+        spins.clear();
+        ride = Ride.init;
         cardStates.clear();
         stacks.clear();
         sprung.clear();
@@ -1243,6 +1270,7 @@ struct Game {
         pipes.clear();
         forgetPlacings(this);
         marks.clear();
+        survey.progress = Progress.init;
         visits.clear();
         home = Maybe!Position.init;
         led = MaybeIndex!uint.init;
@@ -1270,6 +1298,9 @@ struct Game {
         crafts.clear();
         jobs.clear();
         notes.clear();
+        chat.clear();
+        reached.clear();
+        survey.footnotes.clear();
         foreach (ref extension; extensions.slice()) {
             extension.startOver(this);
         }
@@ -1283,13 +1314,14 @@ struct Game {
         thrown.release();
         beacons.release();
         notes.release();
+        chat.release();
+        reached.release();
         crafts.release();
         jobs.release();
         marks.release();
+        survey.footnotes.release();
         visits.release();
-        logRows.release();
-        trims.release();
-        caught.release();
+        spins.release();
         cardStates.release();
         stacks.release();
         sprung.release();
@@ -2048,11 +2080,6 @@ struct Game {
                     clones.ptr[found.value].name = done.text;
                 }
                 break;
-            case NameOwner.logRow:
-                if (done.id < logRows.length) {
-                    logRows.ptr[done.id].note = done.text;
-                }
-                break;
             case NameOwner.cardMark:
                 if (done.id < cardStates.length) {
                     cardStates.ptr[done.id].mark = done.text;
@@ -2078,6 +2105,7 @@ struct Game {
         Note stamped = made;
         stamped.at = time;
         notes.append(stamped);
+        chat.append(stamped);
     }
 
     void post(NoteKind kind) {
@@ -2153,6 +2181,8 @@ struct Game {
             storeInto(into, writtenSpool(cast(uint) record.lineage.seeds[0]));
             world.graph.edits.dropRecord(chunk, cell);
             stopClonesFrom(this, chunk, cell);
+        } else if (yielded == 0 && isFoundSpool(this, BlockSpot(chunk, cell), broken)) {
+            storeInto(into, foundSpool(this, BlockSpot(chunk, cell)));
         } else if (yielded == 0) {
             storeInto(into, Stack(itemOf(restingForm(broken)), 1));
         }
@@ -2163,9 +2193,6 @@ struct Game {
         happen(BROKE, materialNames.ptr[broken.id]);
         if (broken == beaconBlock) {
             removeBeacon(chunk, cell);
-        }
-        if (isLogbook(broken)) {
-            dropRows(this, chunk, cell);
         }
         if (isContainer(broken)) {
             emptyChest(this, into, BlockSpot(chunk, cell));
@@ -2178,6 +2205,7 @@ struct Game {
         } else {
             char[TAG_CAPACITY] buffer;
             write(0, tagText(tagOf(this, at), buffer[]));
+            noticeDeed(this, Deed.tagged);
             return true;
         }
     }
@@ -2274,6 +2302,7 @@ struct Game {
                 return placeBlock();
             } else if (usable.exists) {
                 USABLES[usable.value].use(this);
+                noticeUsed(this, target.value);
                 used += 1;
             } else if (turn(machine, coords, target.value)) {
                 pendingUse = Use.used;
@@ -2288,7 +2317,7 @@ struct Game {
                 used += 1;
             }
         }
-        if (used > 0 || wearStrip() || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
+        if (used > 0 || wearStrip() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
             return true;
         } else {
             return placeBlock();
@@ -2587,6 +2616,7 @@ struct Game {
             marks.append(Mark(here));
             Note made = {kind: NoteKind.marked, amount: marks.length};
             post(made);
+            surveyMark(this);
         } else {
             Note made = {kind: NoteKind.marksFull, amount: MOST_MARKS};
             post(made);
@@ -2746,7 +2776,7 @@ struct Game {
     }
 
     void startGlide() {
-        Maybe!GraphCastHit hit = world.castViewRay(tanhf(ZOOM_REACH.value));
+        Maybe!GraphCastHit hit = world.castViewRay(tanhf(glideReach().value));
         if (!hit.exists || !(dolly.zoom.value < 1)) {
             dolly = Dolly.init;
         } else if (!hasLens()) {
@@ -2766,6 +2796,7 @@ struct Game {
         CharacterConfig gliding = effective;
         float wanted = lowerOf(GLIDE_SPEED.value * dt.value, dolly.left.value);
         gliding.flySpeed = Speed(wanted / dt.value);
+        gliding.upTurnRate = AngularSpeed(0);
         Stepped stepped = runCharacter(gliding, CharacterInput(camera.orientation.rotate(CAMERA_FORWARD), MovementMode.fly), dt);
         dolly.left = dolly.left - stepped.traveled;
         dolly.toTarget = dolly.toTarget - stepped.traveled;
@@ -2904,6 +2935,7 @@ struct Game {
         } else {
             worlds.stage = MenuStage.playing;
         }
+        stepSpins(this);
         feelTurn(input.yaw, input.pitch, dt);
         look(input.yaw, input.pitch);
         recordFrame(this, input.yaw, input.pitch, input.held, dt);
@@ -2933,11 +2965,15 @@ struct Game {
         }
         lastHeld = input.held;
         traveled = traveled + stepped.traveled;
+        stepRide(this, input.held, dt);
         world.graph.ensureGravityKnown(characterState.position);
+        stepNeedle(this, dt);
         markExplored();
-        noticeLanding(this);
+        noticeStanding(this);
+        stepSurvey(this);
         condition(dt);
         altitude = ensureAltitude();
+        compass = Quaternion.fromVectors(camera.viewUp, characterState.up).rotate(compass);
         followBody();
         levelCompass();
         updateView();
@@ -3103,24 +3139,12 @@ void openSpoolEditor(ref Game game) {
     game.openMachine(spoolEditorScreen);
 }
 
-void openGauge(ref Game game) {
-    game.openMachine(gaugeScreen);
-}
-
 void openCard(ref Game game) {
     game.openMachine(cardScreen);
 }
 
-void openPlaque(ref Game game) {
-    game.openMachine(plaqueScreen);
-}
-
 void openAirBoard(ref Game game) {
     game.openMachine(airBoardScreen);
-}
-
-void openCatchScale(ref Game game) {
-    game.openMachine(catchScreen);
 }
 
 void openStackConsole(ref Game game) {
@@ -3141,16 +3165,14 @@ void useStation(ref Game game) {
     game.openScreen(Screen.station);
 }
 
-immutable Usable[12] USABLES = [
+immutable Usable[10] USABLES = [
+    Usable(&isSpinControl, &openSpinControl, "set"),
+    Usable(&isBeacon, &trimCompass, "trim the compass against"),
     Usable(&opensSignals, &openSignals, "open"),
     Usable(&isSpoolEditor, &openSpoolEditor, "open"),
     Usable(&isCollatingDesk, &collating, "use"),
-    Usable(&isGauge, &openGauge, "read"),
-    Usable(&isLogbook, &openLogbook, "open"),
     Usable(&isCard, &openCard, "read"),
-    Usable(&isPlaque, &openPlaque, "read"),
     Usable(&isAirBoard, &openAirBoard, "read"),
-    Usable(&isCatchScale, &openCatchScale, "read"),
     Usable(&isStackConsole, &openStackConsole, "open"),
     Usable(&isContainer, &openChest, "open"),
     Usable(&isStationBlock, &useStation, "open"),

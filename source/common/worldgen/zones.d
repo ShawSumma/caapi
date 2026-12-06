@@ -1,7 +1,7 @@
 module common.worldgen.zones;
 
 import core.stdc.math : floorf;
-import base.maybe : MaybeIndex;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, lowerOf;
 import base.vector3 : Vec3;
 import common.graph : Graph;
@@ -23,6 +23,7 @@ struct ZoneAt {
     ChunkPoint chunk;
     float height = 0;
     float layered = 1;
+    uint line;
 }
 
 size_t chunkAxisOf(ref const ColumnChunk column, Down down) {
@@ -58,7 +59,7 @@ ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
             Vec3!int inColumn = column.columnOf(cell);
             foreach (index; graph.structures.blueprint.zonesOn.ptr[touch.line].slice()) {
                 if (graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.structures.blueprint.isZoneOver(index, found.zone.value))) {
-                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension));
+                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension), touch.line);
                 }
             }
         }
@@ -89,16 +90,25 @@ Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point
     return unit(local.spatial());
 }
 
-Gravity zonedOr(ref const Graph graph, Gravity outside, Position position, Point!float point) {
+Maybe!Gravity zoneGravity(ref const Graph graph, Position position, Point!float point) {
     if (graph.structures.blueprint.zones.length == 0) {
-        return outside;
+        return Maybe!Gravity.init;
     } else {
         ZoneAt found = graph.zoneAt(graph.slotOf(position.node).value, point);
         if (!found.zone.exists) {
-            return outside;
+            return Maybe!Gravity.init;
         } else {
             const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
-            return Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height), Hold.declared);
+            return Maybe!Gravity.of(Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared));
         }
+    }
+}
+
+Gravity zonedOr(ref const Graph graph, Gravity outside, Position position, Point!float point) {
+    Maybe!Gravity zone = graph.zoneGravity(position, point);
+    if (zone.exists) {
+        return zone.value;
+    } else {
+        return outside;
     }
 }

@@ -11,7 +11,7 @@ import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import plugins.api.content : ContentRef, Holder;
 import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
-import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, metabolize;
+import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, metabolize, productOf;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, propertyBit, withFragment;
 import plugins.pharmacology.occupancy : occupanciesOf;
 import plugins.pharmacology.pocket : Binding, BindingCache, EFFICACY_LIMIT, HALF_CELLS, HalfPocket, Pocket, PocketCell, PocketKind, TRANSDUCER_COUNT, bindingOf, joined;
@@ -21,6 +21,10 @@ enum Time BIOLOGY_TICK = Time(0.05f);
 enum Rate REWRITE_RATE = Rate(0.1f);
 enum Rate WEAR_RATE = Rate(0.08f);
 enum Rate RECOVERY_RATE = Rate(1.0f / 240);
+enum Rate LASTING_RATE = Rate(0.02f);
+enum Rate LASTING_FADE = Rate(1.0f / 600);
+enum Ratio MOST_LASTING = Ratio(0.5f);
+enum Ratio HEAVY_USE_BELOW = Ratio(0.5f);
 enum uint KEY_PASSES = 3;
 enum uint DOSE_ROOM = 4;
 enum uint KEY_CHOICES = 9;
@@ -68,6 +72,7 @@ enum char WORD_GAP = ' ';
 __gshared Genome starter;
 __gshared Maybe!Pocket vital;
 __gshared Maybe!Molecule vaporMolecule;
+__gshared Maybe!Molecule breathedVapor;
 __gshared Array!Dose starterDoses;
 __gshared Array!uint halfNodes;
 
@@ -225,6 +230,43 @@ void buildOrganism(ref ContentGraph graph) {
         char[PROBLEM_CAPACITY] buffer;
         graph.report(graph.owner, printed(buffer[], "the mods define %u starter bodies, and the body reads exactly one", bodies));
     }
+    breathedVapor = vaporMolecule;
+    if (vaporMolecule.exists) {
+        Maybe!Molecule reworked = precursorOf(vaporMolecule.value);
+        if (reworked.exists) {
+            breathedVapor = reworked;
+        }
+    }
+}
+
+Maybe!Molecule precursorOf(Molecule harmful) {
+    Array!Enzyme enzymes;
+    enzymesOf(starter, enzymes);
+    Maybe!Molecule best;
+    float most = 0;
+    foreach (cell; 0 .. GRID_CELLS) {
+        foreach (choice; 0 .. KEY_CHOICES) {
+            Molecule candidate = harmful.withFragment(cell, keyChoice(choice));
+            float before = loadOf(candidate);
+            foreach (ref enzyme; enzymes.slice()) {
+                Maybe!Molecule product = enzyme.productOf(candidate);
+                if (product.exists && loadOf(product.value) - before > most) {
+                    best = Maybe!Molecule.of(candidate);
+                    most = loadOf(product.value) - before;
+                }
+            }
+        }
+    }
+    enzymes.release();
+    return best;
+}
+
+float loadOf(Molecule molecule) {
+    Ratio[1] concentrations = [Ratio(1)];
+    Ratio[1] affinities = [bindingOf(vital.value, molecule).affinity];
+    Ratio[1] occupied;
+    occupanciesOf(concentrations[], affinities[], occupied[]);
+    return harmfulLoad(occupied[0]);
 }
 
 uint transducersOf(const(HalfPocket)[] targets) {
@@ -356,6 +398,16 @@ float reserveAfter(float left, float wear, Time step) {
     return settled + (left - settled) * expf(-rate * step.value);
 }
 
+float lastingAfter(float lasting, float wear, float left, float occupied, Time step) {
+    if (left < HEAVY_USE_BELOW.value && wear > 0) {
+        return MOST_LASTING.value + (lasting - MOST_LASTING.value) * expf(-LASTING_RATE.value * wear * step.value);
+    } else if (!(occupied > HARMLESS_OCCUPANCY)) {
+        return lasting * expf(-(LASTING_FADE * step).value);
+    } else {
+        return lasting;
+    }
+}
+
 struct Organism {
     Genome genome;
     Array!Receptor receptors;
@@ -363,12 +415,14 @@ struct Organism {
     Array!Ratio occupancy;
     Array!Ratio activity;
     Array!Ratio reserve;
+    Array!Ratio lasting;
     Array!(Ratio[MOST_SPECIES]) bound;
     Body body;
     Signaling signaling;
     BindingCache cache;
     Ratio[TRANSDUCER_COUNT] activation;
     Ratio harm;
+    Ratio clearing = Ratio(1);
     Time hydrated;
     Time owed;
 
@@ -382,6 +436,10 @@ struct Organism {
         organism.reserve.resize(organism.receptors.length);
         foreach (ref left; organism.reserve.slice()) {
             left = Ratio(1);
+        }
+        organism.lasting.resize(organism.receptors.length);
+        foreach (ref kept; organism.lasting.slice()) {
+            kept = Ratio(0);
         }
         organism.bound.resize(organism.receptors.length);
         organism.signaling = Signaling.atRest();
@@ -406,8 +464,8 @@ struct Organism {
         }
     }
 
-    void drink() {
-        hydrated = lowerOf(hydrated + HYDRATION_PER_DRINK, MOST_HYDRATION);
+    void drink(float worth) {
+        hydrated = lowerOf(hydrated + HYDRATION_PER_DRINK * worth, MOST_HYDRATION);
     }
 
     void purge() {
@@ -432,7 +490,7 @@ struct Organism {
 
     void tick(Time step) {
         metabolize(body, enzymes.slice(), step);
-        body.advance(step);
+        body.advance(step, clearing);
         Ratio[MOST_SPECIES] concentrations;
         Ratio[MOST_SPECIES] affinities;
         Ratio[MOST_SPECIES] occupied;
@@ -462,6 +520,7 @@ struct Organism {
             }
             occupancy.ptr[index] = Ratio(total);
             reserve.ptr[index] = Ratio(reserveAfter(left, wear * tolerancePace(), step));
+            lasting.ptr[index] = Ratio(lastingAfter(lasting.ptr[index].value, wear * tolerancePace(), reserve.ptr[index].value, total, step));
             activity.ptr[index] = Ratio(reserve.ptr[index].value * response);
             foreach (held; 0 .. MOST_SPECIES) {
                 bound.ptr[index][held] = Ratio(0);
@@ -527,6 +586,7 @@ struct Organism {
         occupancy.release();
         activity.release();
         reserve.release();
+        lasting.release();
         bound.release();
         cache.release();
     }

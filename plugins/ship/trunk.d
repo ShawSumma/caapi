@@ -1,7 +1,8 @@
 module plugins.ship.trunk;
 
 import plugins.api.api : Api, Down, KindId, Material, Rhythm, Site, Span, Weight;
-import plugins.ship.materials : materials;
+import plugins.api.content : Content;
+import plugins.ship.materials : materials, resolveMaterials;
 import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, higherOf, lowerOf, middle, negated;
 
 enum int LANDINGS = 43;
@@ -34,6 +35,15 @@ enum int BUTTRESS_STEPS = 4;
 enum int BUTTRESS_TREAD = 1;
 enum int BUTTRESS_HALF = 2;
 immutable int[4] CATAPULT_TRACKS = [-8, -5, 4, 7];
+enum int LIFT_ACROSS = -1;
+enum int LIFT_OUT = -SHELL - 2;
+enum int LIFT_ROOM = 1;
+enum int LIFT_BREAKER = 2;
+enum int LAUNCH_RAMP = 3;
+
+void resolveShip(const(Content)* content) {
+    resolveMaterials(content);
+}
 
 struct Leg {
     int x;
@@ -122,22 +132,85 @@ void paintWithin(Turtle up, Span heights, Material material, Span x, Span y, Spa
     }
 }
 
-void trunkZone(Turtle up, Span heights, Span z, double low, double high) {
+void trunkZone(Turtle up, Span heights, Span x, Span y, Span z, double low, double high) {
     if (overlaps(z, heights)) {
-        Span shaft = Span(-SHELL, SHELL - 1);
         Span held = overlapOf(z, heights);
         double slope = (high - low) / (z.high + 1 - z.low);
-        up.zone(boxOf(shaft, shaft, held), Down.zLow, Weight(low + slope * (held.low - z.low), low + slope * (held.high + 1 - z.low)));
+        up.zone(boxOf(x, y, held), Down.zLow, Weight(low + slope * (held.low - z.low), low + slope * (held.high + 1 - z.low)));
     }
 }
 
-void trunkZones(Turtle up, Span heights, Weights weights) {
+bool isLiftTread(int height) {
+    Tread tread = treadOfHeight(height);
+    return tread.x == Span(LIFT_ACROSS, LIFT_ACROSS) && tread.y.high < 0;
+}
+
+int liftTop(Turtle up) {
+    int height = trunkTop(up) - 1 - DOOR_HEIGHT;
+    while (!isLiftTread(height)) {
+        height -= 1;
+    }
+    return height;
+}
+
+void trunkLift(Turtle up, Span heights) {
+    int top = liftTop(up);
+    Span across = Span(LIFT_ACROSS, LIFT_ACROSS);
+    Span rail = Span(LIFT_OUT, LIFT_OUT);
+    Span sill = Span(LIFT_OUT + 1, -SHELL - 1);
+    paintWithin(up, heights, materials.carRail, across, rail, Span(0, top));
+    paintWithin(up, heights, materials.carDead, across, rail, Span(0, 0));
+    paintWithin(up, heights, materials.deck, across, sill, Span(top, top));
+    paintWithin(up, heights, Material.none, across, Span(-SHELL, -SHELL), Span(top + 1, top + DOOR_HEIGHT));
+    if (heights.low == 0) {
+        Span beside = Span(-SHELL - 1, -SHELL - 1);
+        up.paint(materials.metal, boxOf(Span(LIFT_BREAKER, LIFT_BREAKER + 1), beside, Span(0, 0)));
+        up.paint(materials.breakerClosed, boxOf(Span(LIFT_BREAKER, LIFT_BREAKER), beside, Span(1, 1)));
+        up.paint(materials.plateA3, boxOf(Span(LIFT_BREAKER, LIFT_BREAKER), beside, Span(2, 2)));
+        up.paint(materials.liftCard, boxOf(Span(LIFT_BREAKER + 1, LIFT_BREAKER + 1), beside, Span(1, 1)));
+    }
+}
+
+double weightAt(int edge, Weights weights, int height) {
+    int seam = SEAM_FIRST_LANDING * edge;
+    int keel = KEEL_FIRST_LANDING * edge;
+    if (height <= seam) {
+        return weights.foot;
+    } else if (height >= keel) {
+        return weights.keel;
+    } else {
+        return weights.foot + (weights.keel - weights.foot) * (height - seam) / (keel - seam);
+    }
+}
+
+void trunkZones(Turtle up, Span heights, Weights weights, FootDress dress) {
     int edge = up.edgeCells();
     int seam = SEAM_FIRST_LANDING * edge;
     int keel = KEEL_FIRST_LANDING * edge;
-    trunkZone(up, heights, Span(0, seam - 1), weights.foot, weights.foot);
-    trunkZone(up, heights, Span(seam, keel - 1), weights.foot, weights.keel);
-    trunkZone(up, heights, Span(keel, trunkTop(up) - 1), weights.keel, weights.keel);
+    Span shaft = Span(-SHELL, SHELL - 1);
+    foreach (z; [Span(0, seam - 1), Span(seam, keel - 1), Span(keel, trunkTop(up) - 1)]) {
+        trunkZone(up, heights, shaft, shaft, z, weightAt(edge, weights, z.low), weightAt(edge, weights, z.high + 1));
+        if (dress == FootDress.ground) {
+            trunkZone(up, heights, Span(LIFT_ACROSS - LIFT_ROOM, LIFT_ACROSS + LIFT_ROOM), Span(LIFT_OUT - LIFT_ROOM, -SHELL - 1), z, weightAt(edge, weights, z.low), weightAt(edge, weights, z.high + 1));
+        }
+    }
+}
+
+void mastLauncher(Turtle up) {
+    int from = SHELL + BUTTRESS_STEPS * BUTTRESS_TREAD;
+    int ramp = lowerOf(LAUNCH_RAMP, up.column().high - from);
+    int level = up.column().high - ramp;
+    foreach (track; CATAPULT_TRACKS) {
+        Span y = Span(track, track);
+        up.paint(materials.carRail, boxOf(Span(from, level), y, Span(0, 0)));
+        foreach (step; 0 .. ramp + 1) {
+            if (step > 0) {
+                up.paint(materials.metal, boxOf(Span(level + step, level + step), y, Span(step - 1, step - 1)));
+            }
+            up.paint(materials.carRail, boxOf(Span(level + step, level + step), y, Span(step, step + 1)));
+        }
+        up.paint(materials.launchCar, boxOf(Span(from, from), y, Span(0, 0)));
+    }
 }
 
 void trunkShell(Turtle up, Span heights, FootDress dress) {
@@ -284,11 +357,15 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress) {
     trunkNumbers(up, heights);
     trunkWeightBands(up, heights, weights);
     trunkDoor(up, heights);
+    if (dress == FootDress.ground) {
+        trunkLift(up, heights);
+    }
     if (heights.low == 0 && dress == FootDress.mast) {
         mastRails(up);
+        mastLauncher(up);
         trunkFootBoard(up, materials.airBoard);
     }
-    trunkZones(up, heights, weights);
+    trunkZones(up, heights, weights, dress);
 }
 
 void trunkRoute(Turtle up, int top) {

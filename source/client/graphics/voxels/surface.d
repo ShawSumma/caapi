@@ -25,6 +25,7 @@ struct LayoutPush {
     uint[MATERIAL_WORDS] glowing;
     uint[MATERIAL_WORDS] unseen;
     uint[MATERIAL_WORDS] framed;
+    uint clearPass;
 }
 
 struct SampledArray {
@@ -48,6 +49,7 @@ struct SurfacePipeline {
     VkDescriptorSet staticSet;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
+    VkPipeline clearPipeline;
     SampledArray colors;
     SampledArray grain;
     VkSampler textureSampler;
@@ -154,6 +156,10 @@ struct SurfacePipeline {
             Outputs.colorAndGlow,
         );
         pipeline = createGraphicsPipeline(device, settings);
+        settings.blend = Blend.alpha;
+        settings.depth = Depth.tested;
+        settings.outputs = Outputs.colorKeepingGlow;
+        clearPipeline = createGraphicsPipeline(device, settings);
         vkDestroyShaderModule(device, vertexShader, null);
         vkDestroyShaderModule(device, fragmentShader, null);
     }
@@ -270,6 +276,7 @@ struct SurfacePipeline {
 
     void cleanup(VkDevice device) {
         vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipeline(device, clearPipeline, null);
         vkDestroyPipelineLayout(device, pipelineLayout, null);
         vkDestroyDescriptorPool(device, descriptorPool, null);
         vkDestroyDescriptorSetLayout(device, commonLayout, null);

@@ -21,7 +21,7 @@ import plugins.game.restart : placeStructure;
 import plugins.game.save : ENTRY_CAPACITY, Reader, SAVE_FORMAT, SaveData, WORLDGEN_VERSION, Writer, applyEdits, applyState, entryField, putName, readGame, takeName, writeGame;
 
 enum uint CAPTURE_MAGIC = 0x63617074;
-enum uint CAPTURE_FORMAT = 1;
+enum uint CAPTURE_FORMAT = 4;
 enum size_t PROBLEM_CAPACITY = 1280;
 
 enum Captured : ubyte {

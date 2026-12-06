@@ -301,19 +301,24 @@ PortCensus censusPorts(ref Script world, uint most) {
     return census;
 }
 
+enum float CELL_SLACK = 1e-4f;
+
 struct CellMaterial {
     Maybe!Material found;
+    float nearest = CELL_SLACK;
 
     void visitMissingNode(uint, Face) {
     }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
         const(Chunk)* chunk = graph.chunks.at(slot);
-        if (!found.exists && chunk.state == ChunkState.populated) {
+        if (nearest > 0 && chunk.state == ChunkState.populated) {
             foreach (x; range.low.x .. range.high.x + 1) {
                 foreach (y; range.low.y .. range.high.y + 1) {
                     foreach (z; range.low.z .. range.high.z + 1) {
-                        if (!found.exists && !(frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).distanceTo(ZERO_VECTOR) > 0)) {
+                        float away = frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).distanceTo(ZERO_VECTOR);
+                        if (nearest > 0 && (!(away > 0) || away < nearest)) {
+                            nearest = away;
                             found = Maybe!Material.of(chunk.voxels.at(cellIndex(graph.layout.dimension, x, y, z)));
                         }
                     }
@@ -335,7 +340,7 @@ Position cellPosition(ref Script world, SiteFrame site, int x, int y, int z) {
 
 Maybe!Material generatedAt(ref Script world, Position at) {
     CellMaterial probe;
-    visitCells(world.game.world.graph, at, Length(0), probe);
+    visitCells(world.game.world.graph, at, Length(CELL_SLACK), probe);
     return probe.found;
 }
 

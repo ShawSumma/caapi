@@ -7,11 +7,14 @@ import base.numbers : PI, clamped, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Time;
+import client.sights : Probed, probeSight, sightAt, sightCount;
 import common.content.graph : ContentGraph;
 import common.material : MaterialSet, has;
 import common.node : ChunkId;
+import common.position : Position;
 import plugins.api.api : Material;
-import plugins.game.game : Game, UiAction, UiKind;
+import plugins.game.finding : firstArrivalOf;
+import plugins.game.game : Game, Label, MOST_MARKS, Mark, NOTE_CAPACITY, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
 import plugins.game.roles : STACK_CONSOLE_ROLE, blocksFilling;
 import plugins.game.save : Reader, Remap, Section, Writer;
@@ -33,6 +36,9 @@ enum ulong NOISE_SALT = 0x4E_4F49_5345;
 enum ulong ASTRAY_SALT = 0x41_5354_5241_59;
 enum uint STACK_CORNER_SHIFT = 32;
 enum uint SECONDS_PER_STACK_MINUTE = 60;
+enum uint FRAMES_THAT_FIND = 27;
+enum ulong FOUND_SALT = 0x46_4F55_4E44;
+enum string STACK_FOUND_NOTHING = "the plate holds a shape, and no heading you can follow";
 enum string STACKS_SECTION = "game:stacks";
 
 enum Reference : ubyte {
@@ -176,6 +182,40 @@ void addExposure(ref Game game, uint index) {
         }
         kept.last = game.time;
         kept.frames += 1;
+        if (kept.frames == FRAMES_THAT_FIND && kept.reference == trueReference(plateSeed(kept.chunk, kept.cell))) {
+            markFound(game, plateSeed(kept.chunk, kept.cell));
+        }
+    }
+}
+
+Label labelOf(const(char)[] text) {
+    Label made;
+    foreach (letter; text) {
+        made.append(letter);
+    }
+    return made;
+}
+
+void markFound(ref Game game, ulong seed) {
+    char[NOTE_CAPACITY] buffer;
+    game.world.joinAhead();
+    uint sights = sightCount(game.world.graph);
+    Maybe!Position found;
+    const(char)[] title;
+    if (sights > 0 && game.marks.length < MOST_MARKS) {
+        uint index = cast(uint)(SplitMix(seed ^ FOUND_SALT).next() % sights);
+        Probed probed = probeSight(game.world.graph, index, firstArrivalOf(game, index));
+        title = sightAt(game.world.graph, index).title;
+        if (probed.found.exists && game.world.graph.slotOf(probed.found.value.stand.node).exists) {
+            found = Maybe!Position.of(probed.found.value.stand);
+        }
+    }
+    if (found.exists) {
+        game.world.graph.reference(game.world.graph.slotOf(found.value.node).value);
+        game.marks.append(Mark(found.value, labelOf(title)));
+        game.write(0, printed(buffer[], "the plate holds a shape and a heading: %.*s is marked on your map", cast(int) title.length, title.ptr));
+    } else {
+        game.write(0, STACK_FOUND_NOTHING);
     }
 }
 

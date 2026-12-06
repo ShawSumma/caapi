@@ -68,7 +68,7 @@ import plugins.game.hud : Box, FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, s
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName, typeText;
 import plugins.game.restart : pickOf, restartGame;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
-import app.script : NamedScript, Script, ScriptRecorder, StepHook, named;
+import app.script : NamedScript, Script, StepHook, named;
 import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
 import app.scripts.tests : LOAD_PLACES;
@@ -116,7 +116,6 @@ enum Option : ubyte {
     sensitivity,
     invertY,
     renderRadius,
-    record,
     capture,
     replay,
     screenshot,
@@ -140,7 +139,6 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.sensitivity: OptionSpec("--sensitivity", "<number>", "mouse turn in radians per count"),
     Option.invertY: OptionSpec("--invert-y", "", "invert vertical mouse look"),
     Option.renderRadius: OptionSpec("--render-radius", "<units>", "how far to draw"),
-    Option.record: OptionSpec("--record", "<file>", "record the session as a D script body"),
     Option.capture: OptionSpec("--capture", "<file>", "capture the session as it is played, for --replay to render"),
     Option.replay: OptionSpec("--replay", "<capture>", "render a captured session offscreen instead of a film, a numbered PNG for each thirtieth of a second, into the --film directory"),
     Option.screenshot: OptionSpec("--screenshot", "<png>", "run the named view (app/scripts/views.d) and render it offscreen"),
@@ -356,7 +354,6 @@ enum Saved : ubyte {
 }
 
 enum SessionMark : ubyte {
-    recording,
     driven,
     stopped,
     titleStale,
@@ -396,7 +393,6 @@ struct Arguments {
     StartupError error;
     const(char)* program;
     const(char)* configPath = DEFAULT_CONFIG;
-    const(char)* recordPath;
     const(char)* capturePath;
     const(char)* replayPath;
     const(char)* screenshotPath;
@@ -446,9 +442,6 @@ struct Arguments {
                 break;
             case Option.renderRadius:
                 parsePositive(renderRadius, option, cursor.next());
-                break;
-            case Option.record:
-                recordPath = cursor.next();
                 break;
             case Option.capture:
                 capturePath = cursor.next();
@@ -579,8 +572,6 @@ struct Arguments {
             return mixed(Option.screenshot);
         } else if (drive !is null && kind == RunKind.benchLoad) {
             return mixed(Option.benchLoad);
-        } else if (drive !is null && recordPath !is null) {
-            return mixed(Option.record);
         } else if (screenshotPath !is null && view is null) {
             return StartupError(null, "needs a view", null, OPTIONS[Option.screenshot].name);
         } else if (replayPath !is null && filmPath is null) {
@@ -739,7 +730,6 @@ struct Session {
     Game game;
     Renderer renderer;
     Hud hud;
-    ScriptRecorder recorder;
     version (OwnWindow) {
         NativeWindow window;
     } else {
@@ -775,10 +765,6 @@ struct Session {
         return marks.has(SessionMark.capturing);
     }
 
-    bool isRecording() const {
-        return marks.has(SessionMark.recording);
-    }
-
     bool isDriven() const {
         return marks.has(SessionMark.driven);
     }
@@ -795,7 +781,7 @@ struct Session {
         if (arguments.drive !is null) {
             return runDriven(arguments);
         } else if (arguments.capturePath is null) {
-            return runRecorded(arguments);
+            return runWindow(arguments);
         } else {
             captureFile = fopen(arguments.capturePath, "wb");
             if (captureFile is null) {
@@ -803,7 +789,7 @@ struct Session {
                 return ExitStatus.failed;
             } else {
                 marks.set(SessionMark.capturing);
-                ExitStatus status = runRecorded(arguments);
+                ExitStatus status = runWindow(arguments);
                 flushCapture();
                 fclose(captureFile);
                 capture.release();
@@ -822,23 +808,6 @@ struct Session {
     void captureKeyframe() {
         if (isCapturing) {
             capture.keyframe(game, controls);
-        }
-    }
-
-    ExitStatus runRecorded(Arguments arguments) {
-        if (arguments.recordPath is null) {
-            return runWindow(arguments);
-        } else {
-            ExitStatus opened = exitStatus(recorder.open(arguments.recordPath));
-            if (opened != ExitStatus.ok) {
-                StartupError(null, "cannot open the recording file", arguments.recordPath).report(arguments.program);
-                return ExitStatus.failed;
-            } else {
-                marks.set(SessionMark.recording);
-                ExitStatus status = runWindow(arguments);
-                recorder.close();
-                return status;
-            }
         }
     }
 
@@ -1000,8 +969,9 @@ struct Session {
         }
 
         void capturePointer() {
-            window.capturePointer();
-            grab = PointerGrab.held;
+            if (game.screen == Screen.none) {
+                holdPointer();
+            }
             mouse = MouseCapture.captured;
             marks.set(SessionMark.titleStale);
         }
@@ -1148,8 +1118,10 @@ struct Session {
         }
 
         void capturePointer() {
-            holdPointer();
-            if (grab == PointerGrab.held) {
+            if (game.screen == Screen.none) {
+                holdPointer();
+            }
+            if (grab == PointerGrab.held || game.screen != Screen.none) {
                 mouse = MouseCapture.captured;
                 marks.set(SessionMark.titleStale);
             }
@@ -1299,28 +1271,14 @@ struct Session {
         }
     }
 
-    void recordCall(const(char)* call) {
-        if (isRecording) {
-            recorder.recordCall(call);
-        }
-    }
-
-    void recordModeChange() {
-        if (isRecording) {
-            recorder.recordMode(game.mode);
-        }
-        marks.set(SessionMark.titleStale);
-    }
-
     void keyDown(const(char)[] name, KeyStroke press) {
         if (isCaptured) {
-            Maybe!Bound bound = controls.bindings.boundOf(name, game.rules);
             if (isCapturing) {
                 capture.keyDown(name, press);
             }
             Request request = controls.keyDown(game, name, press);
-            if (bound.exists && press == KeyStroke.first) {
-                record(bound.value);
+            if (press == KeyStroke.first) {
+                marks.set(SessionMark.titleStale);
             }
             handle(request);
         }
@@ -1336,14 +1294,10 @@ struct Session {
     }
 
     void keyUp(const(char)[] name) {
-        Maybe!Bound bound = controls.bindings.boundOf(name, game.rules);
         if (isCapturing) {
             capture.keyUp(name);
         }
         controls.keyUp(game, name);
-        if (isRecording && bound.exists && isExtra(bound.value) && extraOf(bound.value).release !is null) {
-            recorder.recordExtra("released", extraOf(bound.value).name);
-        }
     }
 
     void buttonDown(uint button) {
@@ -1404,14 +1358,10 @@ struct Session {
             case Request.nothing:
                 break;
             case Request.previousWorld:
-                if (!isRecording) {
-                    flow.switchWorld(game, WorldStep.previous);
-                }
+                flow.switchWorld(game, WorldStep.previous);
                 break;
             case Request.nextWorld:
-                if (!isRecording) {
-                    flow.switchWorld(game, WorldStep.next);
-                }
+                flow.switchWorld(game, WorldStep.next);
                 break;
             case Request.menu:
                 openMenu();
@@ -1420,24 +1370,6 @@ struct Session {
                 saveConfig();
                 break;
         }
-    }
-
-    void record(Bound bound) {
-        if (isRecording && isExtra(bound)) {
-            recorder.recordExtra("pressed", extraOf(bound).name);
-        } else if (isRecording) {
-            Action action = cast(Action) bound.id;
-            if (action == Action.use) {
-                recordCall("interact");
-            } else if (action == Action.fly || action == Action.noclip) {
-                recorder.recordMode(game.mode);
-            } else if (action == Action.nextPreset) {
-                recorder.recordPreset(game);
-            } else if ((action >= Action.slot1 && action <= Action.slot12) || action == Action.previousSlot || action == Action.nextSlot) {
-                recorder.recordMaterial(game.inventory.selected + 1);
-            }
-        }
-        marks.set(SessionMark.titleStale);
     }
 
     void syncPointer() {
@@ -1486,9 +1418,6 @@ struct Session {
                     writeSave();
                 }
                 FrameInput frame = frameInputOf(config, controls.held, mouseDx, mouseDy, dt);
-                if (isRecording) {
-                    recorder.recordFrame(frame, dt);
-                }
                 double stepStart = nowSeconds();
                 if (isInWorld()) {
                     game.step(frame, dt);
@@ -2055,7 +1984,7 @@ void checkMeshes(FILE* report, ref const Renderer renderer, ref const Graph grap
                 if (graph.chunks.at(chunk).state == ChunkState.populated && !graph.isBesideDropped(chunk)) {
                     size_t expected = 0;
                     if (graph.needsMesh(chunk)) {
-                        expected = mesher.mesh(graph, chunk).length;
+                        expected = mesher.mesh(graph, chunk).quads.length;
                     }
                     uint drawn = renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner);
                     checked += 1;

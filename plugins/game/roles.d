@@ -26,15 +26,11 @@ __gshared Item motionStripItem;
 __gshared Item chiselItem;
 __gshared Item tagReaderItem;
 __gshared Item airCellItem;
-__gshared Item pencilItem;
 
 enum string TAG_READER_ROLE = "game:tag-reader-role";
 enum string AIR_CELL_ROLE = "game:air-cell-role";
-enum string PENCIL_ROLE = "game:pencil-role";
 
-enum string LOGBOOK_ROLE = "game:logbook-role";
 enum string AIR_BOARD_ROLE = "game:air-board-role";
-enum string CATCH_SCALE_ROLE = "game:catch-scale-role";
 enum string STACK_CONSOLE_ROLE = "game:stack-console-role";
 
 MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
@@ -51,10 +47,7 @@ MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
 void defineRoles(const(Content)* content) {
     content.node(content, ROLE_KIND, TAG_READER_ROLE);
     content.node(content, ROLE_KIND, AIR_CELL_ROLE);
-    content.node(content, ROLE_KIND, PENCIL_ROLE);
-    content.node(content, ROLE_KIND, LOGBOOK_ROLE);
     content.node(content, ROLE_KIND, AIR_BOARD_ROLE);
-    content.node(content, ROLE_KIND, CATCH_SCALE_ROLE);
     content.node(content, ROLE_KIND, STACK_CONSOLE_ROLE);
     content.node(content, ROLE_KIND, GLIDER_ROLE);
     content.node(content, ROLE_KIND, BEACON_ROLE);
@@ -77,5 +70,4 @@ void buildRoles(ref ContentGraph graph) {
     gliderItem = fillerOf(graph, GLIDER_ROLE);
     tagReaderItem = fillerOf(graph, TAG_READER_ROLE);
     airCellItem = fillerOf(graph, AIR_CELL_ROLE);
-    pencilItem = fillerOf(graph, PENCIL_ROLE);
 }

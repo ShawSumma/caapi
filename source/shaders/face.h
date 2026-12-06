@@ -15,6 +15,9 @@ const uint OCCLUSION_BITS = 2u;
 const uint OCCLUSION_MASK = (1u << OCCLUSION_BITS) - 1u;
 const uint OCCLUSION_LEVELS = OCCLUSION_MASK;
 const float OCCLUSION_DARKEST = 0.05;
+const uint LIGHT_SHIFT = AXIS_SHIFT + 4u;
+const uint LIGHT_MASK = 15u;
+const float LIGHT_REACH = 6.0;
 
 struct Face {
     uint pos_axis;
@@ -35,6 +38,10 @@ uint face_material(Face face) {
 
 uint face_window(Face face) {
     return (face.occlusion_material >> WINDOW_SHIFT) & WINDOW_MASK;
+}
+
+float face_light(Face face) {
+    return min(float((face.pos_axis >> LIGHT_SHIFT) & LIGHT_MASK) / LIGHT_REACH, 1.0);
 }
 
 float face_occlusion(Face face, uvec2 corner) {

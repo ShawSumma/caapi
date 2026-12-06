@@ -378,12 +378,12 @@ struct Mover {
             return walked;
         } else {
             Slide raised = slide(start, up.scaled(length), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
-            Slide across = slide(raised.position, displacement, velocity, SlideKind.move, PlaneSet.init);
-            Slide lowered = settle(across.position, Length(raised.position.minus(start).dot(up)) + character.skin);
+            Vec3!float across = slide(raised.position, displacement, ZERO_VECTOR, SlideKind.move, PlaneSet.init).position;
+            Slide lowered = settle(across, Length(raised.position.minus(start).dot(up)) + character.skin);
             if (lowered.hasLanded && lowered.position.minus(walked.position).dot(up) > character.skin.value) {
-                return Slide(lowered.position, across.velocity, lowered.groundNormal, Flags!SlideMark.of(SlideMark.landed));
+                return Slide(lowered.position, velocity, lowered.groundNormal, Flags!SlideMark.of(SlideMark.landed));
             } else {
-                return Slide(across.position, velocity, ZERO_VECTOR, Flags!SlideMark.of(SlideMark.climbing));
+                return Slide(across, velocity, ZERO_VECTOR, Flags!SlideMark.of(SlideMark.climbing));
             }
         }
     }

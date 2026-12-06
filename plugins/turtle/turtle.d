@@ -1,6 +1,6 @@
 module plugins.turtle.turtle;
 
-import core.stdc.math : atan2, cos, sin;
+import core.stdc.math : acosh, atan2, cos, sin;
 import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, Site, SitePart, Span, Spot, Structure, Turn, Weight;
 
 enum double PI = 3.14159265358979323846;
@@ -23,6 +23,8 @@ enum uint UNIT_STEPS = 1 << 24;
 enum uint UNIT_SHIFT = 40;
 enum uint FOLD_SHIFT = 31;
 enum size_t MOST_HASHES = 1024;
+enum size_t TIME_ROW = 3;
+enum size_t TIME_COLUMN = 4 * TIME_ROW;
 
 ulong mixed(ulong hash, ulong salt) {
     return ((hash ^ salt) * MIX) >> MIX_SHIFT;
@@ -557,6 +559,16 @@ struct Turtle {
 
     Drawing openPen() const {
         return Drawing(api, api.openPen(api, site));
+    }
+
+    double edgeLength() const {
+        Pen from = api.openPen(api, site);
+        Pen to = api.penForward(api, from, edgeCells());
+        double product = from.frame[TIME_COLUMN + TIME_ROW] * to.frame[TIME_COLUMN + TIME_ROW];
+        foreach (row; 0 .. TIME_ROW) {
+            product -= from.frame[TIME_COLUMN + row] * to.frame[TIME_COLUMN + row];
+        }
+        return acosh(product);
     }
 }
 

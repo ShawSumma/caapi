@@ -14,7 +14,7 @@ import client.graphics.voxels.textures : OCTAVES;
 import client.world : LocalWorld, fogReach;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.look : Color;
-import common.material : MaterialSet, hazy, hidden, joined, lettered, within, without;
+import common.material : MaterialSet, clear, hazy, hidden, joined, lettered, within, without;
 import common.node : ChunkLayout;
 import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
 import common.raycast.graph : GraphCastHit;
@@ -73,6 +73,7 @@ struct CommonUniforms {
     float markRim;
     align(4 * float.sizeof) MaterialSet letteredMaterials;
     align(4 * float.sizeof) MaterialSet hazyMaterials;
+    align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
 }
 
@@ -328,6 +329,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.sought.rim,
         lettered,
         hazy,
+        clear,
         lensUniforms(world, camera * Point!float.origin()),
     );
 }

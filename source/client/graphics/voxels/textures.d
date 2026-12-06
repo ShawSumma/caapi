@@ -7,7 +7,7 @@ import base.splitmix : SplitMix;
 import client.marks : MARK_JOINS, isMarked, joinsOfColumn;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.stencil : STENCIL_SIDE, Stencil;
-import common.material : ByteColor, grains, has, hazy, inks, lettered, letterings, marks, materialColors, materialCount, seeThrough;
+import common.material : ByteColor, clear, grains, has, hazy, inks, lettered, letterings, marks, materialColors, materialCount, seeThrough;
 import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
 import plugins.api.api : Material;
 
@@ -163,7 +163,7 @@ void fillFirstMip(ubyte[] pixels) {
                 pixels[at + 1] = written.green;
                 pixels[at + 2] = written.blue;
                 pixels[at + COLOR_CHANNELS] = alpha;
-                if (seeThrough.has(material) && !hazy.has(material) && insideFrame(u, v)) {
+                if (seeThrough.has(material) && !hazy.has(material) && !clear.has(material) && insideFrame(u, v)) {
                     pixels[at + COLOR_CHANNELS] = TEXTURE_CLEAR;
                 }
                 at += TEXEL_BYTES;

@@ -13,10 +13,11 @@ import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf
 import plugins.game.game : tierOf;
 import plugins.game.mining : miningTiers, unbreakable;
 import plugins.game.pipes : Conveys, conveysOf;
-import plugins.game.records : gaugeSenseInsight, isGauge, isLogbook, partsInsight;
+import plugins.game.ranging : baselineOf;
 import plugins.game.roles : beaconBlock, chiselItem, gliderItem, motionStripItem, spoolEditorBlock;
 import plugins.game.signals : isSignalBlock, restingForm;
 import plugins.game.storage : isContainer;
+import plugins.pharmacology.assay : reagentTests;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock;
@@ -124,20 +125,12 @@ struct Reach {
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed || ((index == partsInsight.id || index == gaugeSenseInsight.id) && hasGauge()))) {
+            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed)) {
                 known.set(cast(uint) index);
                 opened += 1;
             }
         }
         return opened;
-    }
-
-    bool hasGauge() const {
-        uint id = 1;
-        while (id < materialCount() && !(sources.has(Material(cast(ubyte) id)) && isGauge(Material(cast(ubyte) id)))) {
-            id += 1;
-        }
-        return id < materialCount();
     }
 
     uint widen() {
@@ -194,6 +187,11 @@ uint usesOf(Item item) {
             uses += 1;
         }
     }
+    foreach (ref test; reagentTests()) {
+        if (test.reagent == item) {
+            uses += 1;
+        }
+    }
     if (item.kind == ItemKind.block && isLiving(item.block)) {
         uses += LIVING_USES;
     }
@@ -213,7 +211,7 @@ bool isMachine(Item item) {
     while (station < stations().length && itemOf(stations()[station].block) != item) {
         station += 1;
     }
-    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isLogbook(item.block)) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
 }
 
 bool isWorkingBlock(Item item) {
@@ -237,7 +235,7 @@ bool isDevice(Item item) {
 }
 
 bool isHeldTool(Item item) {
-    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || tierOf(item) > 0;
+    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || tierOf(item) > 0 || baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {

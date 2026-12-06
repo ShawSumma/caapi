@@ -12,7 +12,7 @@ layout(location = 1) out float glow;
 
 void main() {
     float edge = pow((EDGE_SRGB + SRGB_OFFSET) / (1.0 + SRGB_OFFSET), SRGB_GAMMA);
-    color = vec4(edge, edge, edge, 1.0);
+    color = vec4(edge, edge, edge, 0.0);
     glow = 0.0;
     write_depth();
 }

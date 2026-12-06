@@ -10,22 +10,23 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.slab : Run, RunPool, Slab;
 import base.splitmix : SplitMix, unitOf;
-import base.vector3 : Vec3, cross, dot, magnitude, negated, plus, scaled;
-import common.graph : Graph, NodeId, ParentEntry, ParentList;
+import base.vector3 : Vec3, cross, dot, magnitude, minus, negated, plus, scaled;
+import common.graph : Graph, NodeId, ParentEntry, ParentList, ROOT_NODE;
 import common.look : Look;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
 import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere;
-import common.worldgen.blueprint : Below, Under, floorDivision;
+import common.worldgen.blueprint : Below, Cover, Under, floorDivision;
+import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack, smoothRamp, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState;
 import common.worldgen.palette : canopyOver, highestBy, lowestBy;
 import common.worldgen.plane : Plane, PlaneMeasure, logCosh;
-import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
+import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
 import common.worldgen.zones : zonedOr;
-import geometry.honeycomb : CORNER_COUNT, CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faces, mirror, nodeToCorner;
-import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Heights, HorosphereForm, KindTag, SitePart, Span, Turn;
+import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faceNormals, faces, mirror, nodeToCorner;
+import geometry.lorentz : Motion, Normal, Point, Vec4;
+import plugins.api.api : Heights, HorosphereForm, KindTag, Material, SitePart, Span, Turn;
 
 enum HorosphereId ROOT = HorosphereId.init;
 enum uint MOST_GROUNDS = 4;
@@ -1881,9 +1882,13 @@ Vec3!float columnUp(ref const HorosphereRef near, Motion!float local) {
 Gravity gravityAt(ref const Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     assert(graph.isGravityKnown(slot));
+    Point!float point = position.local * Point!float.origin();
+    return graph.zonedOr(graph.groundGravity(slot, position, point), position, point);
+}
+
+Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point!float point) {
     Grounds grounds = graph.groundsIn(slot);
     float sign = graph.horospheres.gravitySign();
-    Point!float point = position.local * Point!float.origin();
     float[MOST_GROUNDS] weights = [1, 0, 0, 0];
     Gravity field = Gravity(grounds.items[0].surface.upAt(position.local).scaled(sign), 1.0f);
     if (grounds.count > 1) {
@@ -1910,7 +1915,7 @@ Gravity gravityAt(ref const Graph graph, Position position) {
         }
         field.strength *= surface;
     }
-    return graph.zonedOr(graph.bentAlongColumns(graph.heldByHanging(field, grounds, position, point), grounds, weights, position, point), position, point);
+    return graph.bentAlongColumns(graph.heldByHanging(field, grounds, position, point), grounds, weights, position, point);
 }
 
 float holdOf(float altitude) {

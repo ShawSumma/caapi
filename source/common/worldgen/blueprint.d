@@ -160,6 +160,13 @@ struct LineKey {
     }
 }
 
+struct Spun {
+    LineKey line;
+    int low;
+    int high;
+    float share = 1;
+}
+
 struct LineEdge {
     uint line;
     int level;
@@ -399,6 +406,7 @@ struct Blueprint {
     Array!Under unders;
     Array!Zone zones;
     Array!(Array!uint) zonesOn;
+    Array!Spun spun;
     Array!Author authors;
     Array!Material materials;
     MaybeIndex!ubyte[MOST_MATERIALS] paints;
@@ -437,6 +445,27 @@ struct Blueprint {
             return second.isBefore(first);
         } else {
             return zone > other;
+        }
+    }
+
+    LineKey keyOf(uint line) const {
+        return LineKey(lineStates.ptr[line].node, lines.ptr[line].lower, lines.ptr[line].xSide, lines.ptr[line].ySide);
+    }
+
+    float spunShare(uint line, float height) const {
+        if (spun.length == 0) {
+            return 1;
+        } else {
+            LineKey key = keyOf(line);
+            size_t index = 0;
+            while (index < spun.length && !(spun.ptr[index].line == key && height >= spun.ptr[index].low && height < spun.ptr[index].high + 1)) {
+                index += 1;
+            }
+            if (index < spun.length) {
+                return spun.ptr[index].share;
+            } else {
+                return 1;
+            }
         }
     }
 
@@ -755,6 +784,7 @@ struct Blueprint {
         flats.release();
         unders.release();
         zones.release();
+        spun.release();
         authors.release();
         foreach (ref listed; zonesOn.slice()) {
             listed.release();

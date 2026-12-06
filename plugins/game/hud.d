@@ -32,10 +32,9 @@ import plugins.api.api : Material;
 import plugins.crafting.crafting : Product, Recipe, Reward, Station, recipes, stations, upgrades;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
-import plugins.game.air : airAround, airBoards, isAirBoard, isLyingInstrument, isUnlit;
+import plugins.game.air : airAround, airBoards, isAirBoard, isUnlit;
 import plugins.game.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock, spotAt;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
-import plugins.game.catches : isCatchScale;
 import plugins.game.chipping : isChippable;
 import plugins.game.roles : chiselItem;
 import plugins.game.bindings : Action, Rules;
@@ -47,8 +46,6 @@ import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.mining : materialTitles;
 import plugins.game.pipes : Parcel, shareMoved, spotBeside;
-import plugins.game.plaques : isPlaque;
-import plugins.game.records : failingPart, gaugeSenseUpgrade, gauges, isFailingInside, isGauge;
 import plugins.game.screens : buildScreen, isOverWorld;
 import plugins.game.signals : isSignalBlock, signalText;
 import plugins.game.switching : isCard;
@@ -413,6 +410,8 @@ const(char)[] describe(ref const Note note, char[] buffer) {
             return printed(buffer, "clone %.0f deleted", cast(double) note.amount);
         case NoteKind.needsLens:
             return printed(buffer, "a lens would carry you to what you zoomed in on");
+        case NoteKind.reached:
+            return printed(buffer, "reached: %.*s (journal)", labelLength, note.label.ptr);
         case NoteKind.worldMissing:
             return printed(buffer, "that save's world is in no plugin that is loaded");
         case NoteKind.leading:
@@ -1133,32 +1132,6 @@ struct Hud {
             }
             addMarker(game, nearby, mark.at, MARK_HALF, color, MarkerLook.flat);
         }
-        if (game.owned.has(gaugeSenseUpgrade.id)) {
-            addLyingInstruments(game, nearby);
-        }
-        if (game.world.lenses.placed.length > 0) {
-            addFailingParts(game, nearby);
-        }
-    }
-
-    void addFailingParts(ref const Game game, const(NearbyScratch)* nearby) {
-        BlockSearch search = blocksWithin(game, game.characterState.position, Length(game.blockLength().value * SENSE_BLOCKS), gauges);
-        foreach (ref found; search.found.slice()) {
-            if (isFailingInside(game, found.at)) {
-                addCell(game, nearby, found.at, PART_SHARE, RED, MarkerLook.lensed, failingPart);
-            }
-        }
-        search.release();
-    }
-
-    void addLyingInstruments(ref const Game game, const(NearbyScratch)* nearby) {
-        BlockSearch search = blocksWithin(game, game.characterState.position, Length(game.blockLength().value * SENSE_BLOCKS), gauges.joined(airBoards));
-        foreach (ref found; search.found.slice()) {
-            if (isLyingInstrument(game, found.at, found.material)) {
-                addCell(game, nearby, found.at, 1, RED, MarkerLook.edges, Material.none);
-            }
-        }
-        search.release();
     }
 
     void addThrown(ref const Game game, const(NearbyScratch)* nearby) {

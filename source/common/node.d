@@ -19,6 +19,7 @@ enum ulong FIELD_MASK = 3;
 enum ulong DEFERRED_BIT = 1UL << (FLAG_SHIFT + 4);
 enum ulong QUEUED_BIT = 1UL << (FLAG_SHIFT + 5);
 enum ulong EDITED_BIT = 1UL << (FLAG_SHIFT + 6);
+enum ulong GLOW_BIT = 1UL << (FLAG_SHIFT + 7);
 
 struct ChunkId {
     NodeId node;
@@ -179,6 +180,11 @@ enum Occupancy : ubyte {
     empty,
 }
 
+enum Glow : ubyte {
+    none,
+    shown,
+}
+
 enum Materials : ubyte {
     resolved,
     deferred,
@@ -276,6 +282,18 @@ struct Chunk {
             seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
         return false;
+    }
+
+    bool isGlowing() const {
+        return (word & GLOW_BIT) != 0;
+    }
+
+    void glow(Glow value) {
+        if (value == Glow.shown) {
+            word |= GLOW_BIT;
+        } else {
+            word &= ~GLOW_BIT;
+        }
     }
 
     bool isEdited() const {

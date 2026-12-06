@@ -3,8 +3,8 @@ module plugins.ship.lattice;
 import plugins.api.api : Api, Down, KindId, Material, Rhythm, Site, SitePart, Span, Weight;
 import plugins.ship.materials : materials, trimOf;
 import plugins.ship.rooms : GARDENED_ROOMS, Layout, Placed, ROOMS, Room, furnishRoom, layoutOf, roomAt;
-import plugins.ship.tether : Annex, tetherAnnex, tetherDoor, tetherMouth, tetherShaft, tetherZone;
-import plugins.ship.trunk : DOOR_HEIGHT, Descent, FootDress, Weights, descentStructure, treadOfHeight;
+import plugins.ship.tether : Annex, tetherAnnex, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
+import plugins.ship.trunk : DOOR_HEIGHT, Descent, FootDress, LANDINGS, Weights, descentStructure, treadOfHeight;
 import plugins.turtle.turtle : Turtle, boxOf, higherOf, negated;
 
 enum int LINK_EDGES = 28;
@@ -286,9 +286,6 @@ void pivotFurnished(Turtle arm, PivotRoom which) {
             arm.paint(materials.paper, boxOf(Span(left.low, left.low), Span(floor + 1, floor + 1), along), Rhythm(PUMPS, ARM_OWN_FROM + 1, 1));
             arm.paint(materials.window, boxOf(Span(left.high, left.high), Span(floor, floor + 2), along), Rhythm(PUMPS, ARM_OWN_FROM, 3));
             arm.paint(materials.lamp, boxOf(Span(left.high, left.high), Span(floor + 3, floor + 3), along), Rhythm(PUMPS, ARM_OWN_FROM + 1, 1));
-            arm.paint(materials.conversionGauge, boxOf(Span(left.high, left.high), Span(floor + 1, floor + 1), along), Rhythm(PUMPS, ARM_OWN_FROM + 3, 1));
-            arm.paint(materials.pumpGauge, boxOf(Span(right.low, right.low), Span(floor + 1, floor + 1), along), Rhythm(PUMPS, ARM_OWN_FROM, 1));
-            arm.paint(materials.logbook, boxOf(Span(right.low, right.low), Span(floor + 1, floor + 1), Span(ARM_OWN_FROM + 2, ARM_OWN_FROM + 2)));
             arm.paint(materials.seat, boxOf(Span(right.low, right.low), Span(floor, floor), Span(edge - 4, edge - 4)));
             break;
         case PivotRoom.bearingHousing:
@@ -305,7 +302,6 @@ void pivotFurnished(Turtle arm, PivotRoom which) {
             arm.paint(materials.metal, boxOf(Span(right.low, right.low), Span(floor, floor), along));
             arm.paint(materials.furniture, boxOf(left, Span(floor, floor + 3), along), Rhythm(PUMPS, ARM_OWN_FROM, 2));
             arm.paint(materials.band, boxOf(Span(right.high, right.high), Span(floor, floor), along));
-            arm.paint(materials.lockScale, boxOf(Span(right.low, right.low), Span(floor + 1, floor + 1), Span(ARM_OWN_FROM + 1, ARM_OWN_FROM + 1)));
             break;
     }
 }
@@ -375,12 +371,12 @@ void shopFloor(Turtle site, const(Material)[] pieces) {
     }
 }
 
-void furnishCabin(Turtle site, int within, CabinKind kind, Keel keel) {
+void furnishCabin(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
     Layout layout = layoutOf(site, keel);
     foreach (deck; 1 .. DECKS + 1) {
         Room room = roomAt(kind, layout, deck, within);
         if (room != Room.none) {
-            furnishRoom(site, deckFloor(deck), room, kind);
+            furnishRoom(site, deckFloor(deck), room, kind, materials.spinControls.items[spin]);
         } else if (deck >= FIRST_HOUSED_DECK && deck <= LAST_HOUSED_DECK && !isStairEdge(within)) {
             compartments(site, deckFloor(deck));
         }
@@ -425,6 +421,7 @@ void tetherEdge(Turtle up, Link link, int fromPivot) {
     Span heights = Span(low, low + cells - 1);
     Weight weight = Weight(higherOf(tetherWeight(cabin, fromPivot), STAIR_LEAST_WEIGHT), hubwardWeight(cabin, fromPivot - 1));
     tetherShaft(up, heights);
+    tetherCar(up, heights, HUB_FLOOR + (TETHER_EDGES - 1) * cells - 1);
     if (fromPivot == TETHER_EDGES) {
         tetherDoor(up);
         tetherZone(up, Span(heights.low, HUB_CEILING), steadyWeight(cabin));
@@ -461,7 +458,7 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
     if (isStairEdge(within)) {
         cabinStairs(site);
     }
-    furnishCabin(site, within, kind, keel);
+    furnishCabin(site, within, kind, spin, keel);
     site.zone(boxOf(column, column, along), Down.yLow, steadyWeight(spunWeight(CABIN_WEIGHTS[kind], spin)));
 }
 

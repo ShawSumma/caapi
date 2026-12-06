@@ -22,7 +22,9 @@ import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Displa
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.screens : CRAFT_COLUMNS, WINDOW_COLUMNS, barRow, buildQueue, buildRecipes, buttonRow, centered, frame, heading, recipeTooltip;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
+import plugins.pharmacology.assay : SCREENING_TEXTS, hasBit, reagentTests, screeningOf;
 import plugins.pharmacology.breeding : expressionIn, isPlant, productOf;
+import plugins.pharmacology.drips : dripNear, loadDrip;
 import plugins.pharmacology.genome : GeneKind, MOST_GENES, Receptor, enzymeOf;
 import plugins.pharmacology.kinetics : clearanceOf;
 import plugins.pharmacology.metabolism : Operation;
@@ -32,7 +34,7 @@ import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, blockPosition, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, toggleCatalogConjugation;
+import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, blockPosition, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, testCompound, toggleCatalogConjugation;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, doseRoutes, syntheses, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 
@@ -45,6 +47,7 @@ enum char FIRST_HALF_NAME = 'A';
 enum Ratio BINDS_SHOWN = Ratio(0.1f);
 enum Ratio HARM_SHOWN = Ratio(0.02f);
 enum Ratio TOLERANT_SHOWN = Ratio(0.9f);
+enum Ratio LASTING_SHOWN = Ratio(0.02f);
 enum uint BENCH_FIXED_ROWS = 4;
 enum uint BUTTON_COUNT = 3;
 enum uint TWO_COLUMNS = 60;
@@ -406,7 +409,50 @@ void chemistryColumns(ref Hud hud, ref const Game game, ref Panel left, ref Pane
             }
             buttonRow(hud, right, route.title, take);
         }
+        MaybeIndex!uint drip = dripNear(game);
+        if (drip.exists) {
+            Maybe!UiAction load;
+            if (compound.doses >= 1) {
+                load = Maybe!UiAction.of(acting(&actLoadDrip, 0));
+            }
+            buttonRow(hud, right, printed(buffer[], "load the drip beside you (it holds %.1f)", cast(double) pharma(game).drips.ptr[drip.value].doses), load);
+        }
+        reagentRows(hud, game, right, *compound);
     }
+}
+
+const(char)[] testResult(ref const Compound compound, uint index) {
+    if (!hasBit(compound.tested, index)) {
+        return "not tried";
+    } else if (hasBit(compound.turned, index)) {
+        return "turned";
+    } else {
+        return "stayed clear";
+    }
+}
+
+void reagentRows(ref Hud hud, ref const Game game, ref Panel panel, ref const Compound compound) {
+    char[LINE_CAPACITY] buffer;
+    char[NAME_CAPACITY] storage;
+    heading(hud, panel, "reagent tests");
+    foreach (index, ref test; reagentTests()) {
+        Maybe!UiAction trying;
+        if (game.inventory.countOf(test.reagent) > 0) {
+            trying = Maybe!UiAction.of(acting(&actTest, cast(uint) index));
+        }
+        const(char)[] reagent = itemName(test.reagent, storage[]);
+        const(char)[] result = testResult(compound, cast(uint) index);
+        buttonRow(hud, panel, printed(buffer[], "%.*s: %.*s, %u/1 %.*s", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, lowerOf(game.inventory.countOf(test.reagent), 1u), cast(int) reagent.length, reagent.ptr), trying);
+    }
+    hud.row(panel, SCREENING_TEXTS[screeningOf(compound.tested, compound.turned)], DIM);
+}
+
+void actTest(ref Game game, uint test) {
+    testCompound(game, test);
+}
+
+void actLoadDrip(ref Game game, uint index) {
+    loadDrip(game);
 }
 
 enum SynthesisStanding : ubyte {
@@ -476,7 +522,11 @@ bool station(ref Hud hud, ref const Game game, Box content, Station station) {
 void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extraction) {
     char[LINE_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, printed(buffer[], "press a living block for %.0f extract", cast(double) syntheses()[extraction].extract));
+    if (syntheses()[extraction].reaction == Reaction.separate) {
+        heading(hud, panel, printed(buffer[], "run a living block down for %.0f extract of each compound in it", cast(double) syntheses()[extraction].extract));
+    } else {
+        heading(hud, panel, printed(buffer[], "press a living block for %.0f extract", cast(double) syntheses()[extraction].extract));
+    }
     uint listed = 0;
     foreach (slot; 0 .. SLOT_COUNT) {
         if (isPressable(game, slot)) {
@@ -584,7 +634,9 @@ void bodyReceptors(ref Hud hud, ref const Game game, ref Panel panel) {
         receptorName(body.receptors.ptr[index], name[]);
         float left = body.reserve.ptr[index].value;
         const(char)[] shown = printed(buffer[], "%.0f%%", cast(double) occupied.value * 100);
-        if (left < TOLERANT_SHOWN.value) {
+        if (body.lasting.ptr[index].value > LASTING_SHOWN.value) {
+            shown = printed(buffer[], "%.0f%%, worn to %.0f%%, lasting offset %.0f%%", cast(double) occupied.value * 100, cast(double) left * 100, cast(double) body.lasting.ptr[index].value * 100);
+        } else if (left < TOLERANT_SHOWN.value) {
             shown = printed(buffer[], "%.0f%%, worn to %.0f%%", cast(double) occupied.value * 100, cast(double) left * 100);
         }
         barRow(hud, panel, name[], occupied.value, CYAN, shown);

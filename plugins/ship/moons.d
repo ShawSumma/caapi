@@ -323,11 +323,24 @@ bool isTowerAt(ulong vertex) {
     return roll(vertex, TOWER_SALT) < TOWER_ODDS;
 }
 
+enum ulong RING_SALT = 0x5249_4E47;
+enum int RING_BASE = 30;
+enum double RING_INNER = 9;
+enum double RING_WIDE = 2.5;
+
+void iceRing(Turtle quarter, ulong vertex) {
+    Rows ring = ringRows(Span(0, quarter.column().high), RING_INNER, RING_INNER + RING_WIDE);
+    int base = altitudeOf(vertex, RING_SALT, RING_BASE);
+    quarter.fillRows(materials.ringIce, ring, Span(base, base));
+}
+
 void clouds(Turtle corner, ulong faceHash) {
     ulong vertex = corner.probeHash(SitePart.vertex);
     ulong own = vertex ^ faceHash;
     Turtle quarter = upright(corner);
-    if (!isTowerAt(vertex) && roll(vertex, TEMPLE_SALT) < TEMPLE_ODDS) {
+    if (isTowerAt(vertex)) {
+        iceRing(quarter, vertex);
+    } else if (roll(vertex, TEMPLE_SALT) < TEMPLE_ODDS) {
         cloudTemple(quarter, vertex);
     } else if (!isTowerAt(vertex) && roll(vertex, HEAP_SALT) < HEAP_ODDS) {
         heap(quarter, vertex, own);
@@ -391,11 +404,13 @@ void curtain(Turtle sky, ulong line) {
     int tall = LEAST_CURTAIN + cast(int)(mixed(line, AURORA_SALT + 2) % CURTAIN_CHOICES);
     Material body = materials.auroras.items[0];
     Material fringe = materials.auroras.items[1 + mixed(line, AURORA_SALT + 3) % (materials.auroras.count - 1)];
+    int before = wave(line, AURORA_SALT + 4, 0, length, CURTAIN_SWING);
     foreach (along; 0 .. length) {
         int across = wave(line, AURORA_SALT + 4, along, length, CURTAIN_SWING);
         int bottom = column.low + 1 + wave(line, AURORA_SALT + 6, along, length, CURTAIN_SAG) + CURTAIN_SAG;
         int top = lowerOf(bottom + tall, column.high - 1);
-        Span x = Span(across, across);
+        Span x = Span(lowerOf(before, across), higherOf(before, across));
+        before = across;
         sky.fill(body, boxOf(x, Span(bottom, top - FRINGE), Span(along, along)));
         sky.fill(fringe, boxOf(x, Span(top - FRINGE + 1, top), Span(along, along)));
     }
@@ -667,6 +682,8 @@ enum uint QUARTER_WEDGES = TURN_TREADS / 4;
 enum double FINIAL = 2.5;
 enum int FINIAL_TALL = 3;
 enum uint ROOM_KINDS = 4;
+enum int TOWER_CROWN = FINIAL_TALL + 2;
+enum int MOST_TOWER_TOP = SHEET_BASE + ALTITUDE_STEP * (ALTITUDES - 1) + cast(int) SHEET_SWELL + 1;
 
 Rhythm onStory(int floorLevel, int within) {
     return Rhythm(STORY, (floorLevel + within) % STORY, 1);
@@ -746,8 +763,11 @@ void ochreHeights(const(Api)* api, Site site, ref const Risen risen, ref const M
     foreach (corner; cornersOf(face)) {
         ulong vertex = corner.probeHash(SitePart.vertex);
         if (!isFootAt(corner, risen) && isTowerAt(vertex)) {
-            int stories = LEAST_STORIES + cast(int)(mixed(vertex, TOWER_TALL_SALT) % STORY_CHOICES);
-            tower(upright(corner), vertex ^ hash, low, cast(int) ceil(higherOf(reliefCellsAt(corner), 0.0)), stories);
+            int floorLevel = cast(int) ceil(higherOf(reliefCellsAt(corner), 0.0));
+            int stories = lowerOf(LEAST_STORIES + cast(int)(mixed(vertex, TOWER_TALL_SALT) % STORY_CHOICES), (MOST_TOWER_TOP - TOWER_CROWN - floorLevel) / STORY);
+            if (stories >= LEAST_STORIES) {
+                tower(upright(corner), vertex ^ hash, low, floorLevel, stories);
+            }
         }
     }
 }

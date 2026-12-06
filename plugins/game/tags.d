@@ -2,9 +2,16 @@ module plugins.game.tags;
 
 import core.stdc.math : floorf;
 import base.array : Array;
+import base.hashmap : FIBONACCI_MULTIPLIER;
+import base.maybe : Maybe;
+import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Time;
+import common.content.graph : ContentGraph;
 import common.edits : ChunkEdits;
+import common.material : MATERIAL_KIND;
+import plugins.api.api : Material;
+import plugins.api.content : ContentRef, Holder;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game, Label;
 import plugins.game.save : Reader, Remap, Section, Writer;
@@ -14,6 +21,8 @@ enum uint MOST_PLACINGS = 1 << 20;
 enum uint TAG_CAPACITY = 128;
 enum uint TAG_SECONDS_IN_A_MINUTE = 60;
 enum uint PLACED_BY_YOU = 0;
+enum uint TAG_CORNER_SHIFT = 32;
+enum ulong LAID_SALT = 0x4C_4149_44;
 
 struct Placer {
     uint clone = PLACED_BY_YOU;
@@ -30,11 +39,47 @@ enum Origin : ubyte {
     asMade,
     changed,
     placed,
+    laid,
 }
 
 struct Tag {
     Origin origin;
     Placing placing;
+    const(char)[] who;
+    float years = 0;
+}
+
+struct Laying {
+    const(char)[] who;
+    float years = 0;
+    float over = 0;
+}
+
+__gshared Array!Laying layings;
+
+void buildTags(ref ContentGraph graph) {
+    layings.clear();
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, MATERIAL_KIND)) {
+            ContentRef at = ContentRef(node, Holder.node);
+            layings.append(Laying(graph.textAt(at, "laid-by"), cast(float) graph.number(at, "laid-years"), cast(float) graph.number(at, "laid-over")));
+        }
+    }
+}
+
+float yearsAt(Laying laying, BlockSpot at) {
+    ulong place = (cast(ulong) at.chunk.corner << TAG_CORNER_SHIFT) | at.cell;
+    return laying.years - laying.over * SplitMix(at.chunk.node.spice() ^ LAID_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER)).roll();
+}
+
+Tag madeTag(ref const Game game, BlockSpot at) {
+    Maybe!Material material = game.materialAt(at.chunk, at.cell);
+    if (material.exists && layings.ptr[material.value.id].who.length > 0) {
+        Laying laying = layings.ptr[material.value.id];
+        return Tag(Origin.laid, Placing.init, laying.who, yearsAt(laying, at));
+    } else {
+        return Tag(Origin.asMade);
+    }
 }
 
 void keepPlacing(ref Game game, BlockSpot at, Placer by) {
@@ -68,7 +113,7 @@ Tag tagOf(ref const Game game, BlockSpot at) {
     } else if (isEdited(game, at)) {
         return Tag(Origin.changed);
     } else {
-        return Tag(Origin.asMade);
+        return madeTag(game, at);
     }
 }
 
@@ -78,6 +123,8 @@ const(char)[] tagText(Tag tag, char[] buffer) {
             return printed(buffer, "tag: part of the place as it was made");
         case Origin.changed:
             return printed(buffer, "tag: changed since the place was made, and nobody set it down");
+        case Origin.laid:
+            return printed(buffer, "tag: set down by %.*s, %.0f years before you came", cast(int) tag.who.length, tag.who.ptr, cast(double) tag.years);
         case Origin.placed:
             uint seconds = cast(uint) floorf(tag.placing.when.value);
             if (tag.placing.by.clone == PLACED_BY_YOU) {

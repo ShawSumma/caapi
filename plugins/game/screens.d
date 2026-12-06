@@ -26,19 +26,24 @@ import plugins.api.flags : Flags;
 import plugins.game.finding : SightVisit, goToSight, visitOf;
 import plugins.game.equipment : slotTitle;
 import plugins.game.craftable : CRAFTABLE_COUNT, Craftable, Listing, headingOf, listingsAt;
-import plugins.game.guide : aboutOf, buildGuideScreen;
-import plugins.game.landing : Earning, earningOf, isFirstEarning;
+import plugins.game.guide : aboutOf, buildGuideScreen, buildQuests;
+import plugins.game.landing : Earning, earningOf, isFirstEarning, isReached, placeCount;
+import plugins.api.api : Sight, SightKind;
 import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, hasAirCell, isUnlit;
 import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
 import plugins.game.clones : Clone, LEAST_LOOP_SECONDS, NO_SPOOL_HELD, Tape, canTradeWith, cloneIndexOf, copySpool, deleteClone, heldTape, retimeHeld;
 import plugins.game.roles : spoolItem;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
-import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, craftWait, rewardTitle, stackName, stationName, strainColor, toolName;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, JournalTab, Note, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
+import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, describe, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, craftWait, rewardTitle, stackName, stationName, strainColor, toolName;
 import plugins.game.icons : TRASH_DRAWING;
 import plugins.game.input : Controls, keyLabel;
+import plugins.game.surveying : footnoteOf;
 
 enum float LEAST_CELL_LINES = 1.4f;
+enum float PROGRESS_LABEL_SHARE = 0.4f;
+enum float PROGRESS_FILL = 0.6f;
+enum uint SECONDS_PER_MINUTE_WHOLE = 60;
 enum uint SLIDER_NOTCHES = 40;
 enum uint CRAFT_COLUMNS = 34;
 enum uint WINDOW_COLUMNS = 80;
@@ -716,7 +721,7 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             buildGuideScreen(hud, game, controls, area);
             break;
         case Screen.journal:
-            buildJournal(hud, game, area);
+            buildJournal(hud, game, controls, area);
             break;
         case Screen.menu:
             buildMenu(hud, game, area);
@@ -1283,38 +1288,127 @@ void buildCharacter(ref Hud hud, ref const Game game, Box area) {
     }
 }
 
-void buildJournal(ref Hud hud, ref const Game game, Box area) {
-    char[LINE_CAPACITY] buffer;
+immutable string[JournalTab.max + 1] JOURNAL_TABS = ["achievements", "quests", "messages"];
+
+void chooseJournalTab(ref Game game, uint index) {
+    game.journalTab = cast(JournalTab) index;
+}
+
+void buildJournal(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
     UiAction closing = {kind: UiKind.close};
     Box content = titled(hud, area, "journal", "close", closing);
-    Panel panel = hud.scrollPanel(content, Column.first);
-    uint unknown = 0;
-    heading(hud, panel, "what you have noticed");
-    foreach (index, ref rule; insights()) {
-        if (game.noticed.has(cast(uint) index)) {
-            hud.row(panel, rule.title, CYAN);
-            hud.row(panel, rule.notice, WHITE);
-        } else {
-            unknown += 1;
+    float pad = hud.padding();
+    float row = hud.rowHeight();
+    Panel tabs = Panel(content.x, content.y, row, content.w, 1);
+    Choice tabAt(uint index, char[] buffer) {
+        return Choice(JOURNAL_TABS[index], actOn(&chooseJournalTab, index), markOf(index == game.journalTab));
+    }
+    choiceGrid(hud, tabs, 0, "", JournalTab.max + 1, &tabAt);
+    Box body = Box(content.x, content.y + row + pad, content.w, content.h - row - pad);
+    Panel panel = hud.scrollPanel(body, Column.first);
+    final switch (game.journalTab) {
+        case JournalTab.achievements:
+            buildAchievements(hud, game, panel);
+            break;
+        case JournalTab.quests:
+            buildQuests(hud, game, controls, panel);
+            break;
+        case JournalTab.messages:
+            buildMessages(hud, game, panel);
+            break;
+    }
+    hud.closeScroll(panel, body, Column.first);
+}
+
+void progressRow(ref Hud hud, ref Panel panel, const(char)[] label, uint done, uint needed, uint color) {
+    if (panel.takes(1)) {
+        char[LINE_CAPACITY] buffer;
+        float pad = hud.padding();
+        float labelled = floorf(panel.width * PROGRESS_LABEL_SHARE);
+        float wide = panel.width - labelled;
+        float high = panel.row - hud.scale;
+        float share = 1;
+        if (needed > 0) {
+            share = cast(float) done / needed;
+        }
+        hud.clippedText(panel.x, panel.y, labelled - pad, label, color);
+        hud.rect(panel.x + labelled, panel.y, wide, high, RAISED);
+        hud.rect(panel.x + labelled, panel.y, floorf(wide * share), high, faded(color, PROGRESS_FILL));
+        const(char)[] count = printed(buffer[], "%u of %u", done, needed);
+        hud.clippedText(panel.x + labelled + pad, panel.y, wide - pad, count, WHITE);
+        panel.advance();
+    }
+}
+
+void buildAchievements(ref Hud hud, ref const Game game, ref Panel panel) {
+    uint noticed = 0;
+    foreach (index; 0 .. cast(uint) insights().length) {
+        if (game.noticed.has(index)) {
+            noticed += 1;
         }
     }
-    if (unknown == insights().length) {
-        hud.row(panel, "nothing yet; look closely at what you mine and make", WHITE);
-    }
-    if (unknown > 0) {
-        hud.row(panel, printed(buffer[], "%u more things to notice", unknown), DIM);
-    }
+    progressRow(hud, panel, "noticed", noticed, cast(uint) insights().length, CYAN);
+    uint rewards = 0;
     foreach (index, ref rule; insights()) {
         if (rule.earns.exists && isFirstEarning(cast(uint) index)) {
+            if (rewards == 0) {
+                heading(hud, panel, "earned by noticing");
+            }
             Earning earning = earningOf(game, rule.earns.value);
             char[NAME_CAPACITY] named;
-            const(char)[] title = rewardTitle(rule.earns.value, named[]);
-            if (earning.done > 0 && earning.done < earning.needed) {
-                hud.row(panel, printed(buffer[], "%.*s: %u of %u earned", cast(int) title.length, title.ptr, earning.done, earning.needed), GOLD);
+            uint color = WHITE;
+            if (earning.done == earning.needed) {
+                color = GOLD;
             }
+            progressRow(hud, panel, rewardTitle(rule.earns.value, named[]), earning.done, earning.needed, color);
+            rewards += 1;
         }
     }
-    hud.closeScroll(panel, content, Column.first);
+    if (placeCount(game) > 0) {
+        heading(hud, panel, "places of this world");
+        progressRow(hud, panel, "reached on foot", cast(uint) game.reached.length, placeCount(game), GOLD);
+        foreach (index; 0 .. sightCount(game.world.graph)) {
+            const(Sight)* sight = &sightAt(game.world.graph, index);
+            if (sight.kind == SightKind.ground && isReached(game, sight.ground)) {
+                hud.row(panel, sight.title, GOLD);
+            }
+        }
+        if (game.reached.length < placeCount(game)) {
+            hud.row(panel, "the rest are out there; stand on one to have reached it", DIM);
+        }
+    }
+    heading(hud, panel, "what you have noticed");
+    if (noticed == 0) {
+        hud.row(panel, "nothing yet; look closely at what you mine and make, and where you stand", WHITE);
+    }
+    foreach (index, ref rule; insights()) {
+        if (game.noticed.has(cast(uint) index)) {
+            char[LINE_CAPACITY] numbered;
+            MaybeIndex!uint footnote = footnoteOf(game, cast(uint) index);
+            if (footnote.exists) {
+                hud.row(panel, printed(numbered[], "%u. %.*s", footnote.value + 1, cast(int) rule.title.length, rule.title.ptr), CYAN);
+            } else {
+                hud.row(panel, rule.title, CYAN);
+            }
+            hud.row(panel, rule.notice, WHITE);
+        }
+    }
+}
+
+void buildMessages(ref Hud hud, ref const Game game, ref Panel panel) {
+    if (game.chat.length == 0) {
+        hud.row(panel, "nothing has been said yet", DIM);
+    }
+    size_t index = game.chat.length;
+    while (index > 0) {
+        index -= 1;
+        char[LINE_CAPACITY] said;
+        char[LINE_CAPACITY] buffer;
+        const(Note)* note = &game.chat.ptr[index];
+        uint seconds = cast(uint) note.at.value;
+        const(char)[] text = describe(*note, said[]);
+        hud.row(panel, printed(buffer[], "%u:%02u  %.*s", seconds / SECONDS_PER_MINUTE_WHOLE, seconds % SECONDS_PER_MINUTE_WHOLE, cast(int) text.length, text.ptr), WHITE);
+    }
 }
 
 uint columnsFor(ref const Hud hud, Box content, float cell) {

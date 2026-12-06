@@ -21,12 +21,13 @@ import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, re
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, CloneFrame, Tape, Taping, bringTogether, keepClone;
+import plugins.game.clones : Clone, CloneFrame, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
 import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS, Mark, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 import plugins.game.hud : worldNameOf;
+import plugins.game.surveying : MarkSurvey;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 30;
+enum uint SAVE_FORMAT = 35;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 6;
@@ -396,6 +397,7 @@ struct SaveData {
     Array!SavedPlace marks;
     Array!Face markPaths;
     Array!Label markNames;
+    Array!MarkSurvey markSurveys;
     MaybeIndex!uint led;
     Array!Tape tapes;
     Array!SavedClone clones;
@@ -419,6 +421,7 @@ struct SaveData {
         marks.release();
         markPaths.release();
         markNames.release();
+        markSurveys.release();
         foreach (ref tape; tapes.slice()) {
             tape.release();
         }
@@ -616,6 +619,9 @@ void putTape(ref Writer writer, ref const Tape tape) {
     uint tools = cast(uint) tape.tools.length;
     writer.put(tools);
     writer.putAll(tape.tools.slice());
+    writer.put(tape.contents);
+    writer.put(tape.contentCount);
+    writer.put(tape.origin);
 }
 
 bool takeTape(ref Reader reader, ref Tape tape) {
@@ -641,7 +647,7 @@ bool takeTape(ref Reader reader, ref Tape tape) {
             }
             tape.tools.append(tool);
         }
-        return true;
+        return reader.take(tape.contents) && reader.take(tape.contentCount) && tape.contentCount <= MOST_TAPE_CONTENTS && reader.take(tape.origin) && tape.origin <= TapeOrigin.max;
     }
 }
 
@@ -687,7 +693,6 @@ Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap)
     }
     return made;
 }
-
 void writeGame(ref const Game game, ref Writer writer) {
     SaveHeader header = headerFor(game);
     writer.put(header);
@@ -737,6 +742,7 @@ void writeGame(ref const Game game, ref Writer writer) {
     writer.putPlaces(game.world.graph, places.slice());
     foreach (ref mark; game.marks.slice()) {
         writer.put(mark.name);
+        writer.put(mark.survey);
     }
     writer.put(game.led);
     uint tapeCount = cast(uint) game.tapes.length;
@@ -809,10 +815,12 @@ const(char)* readBody(ref Reader reader, ref SaveData data) {
 bool readMarkNames(ref Reader reader, ref SaveData data) {
     foreach (_; 0 .. data.marks.length) {
         Label name;
-        if (!reader.take(name)) {
+        MarkSurvey survey;
+        if (!reader.take(name) || !reader.take(survey)) {
             return false;
         }
         data.markNames.append(name);
+        data.markSurveys.append(survey);
     }
     return true;
 }
@@ -1045,7 +1053,7 @@ void applyState(ref Game game, ref const SaveData data) {
         uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
         along += saved.faces;
         game.world.graph.reference(markSlot);
-        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index]));
+        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index], data.markSurveys.ptr[index]));
     }
     game.led = data.led;
     foreach (ref saved; data.tapes.slice()) {

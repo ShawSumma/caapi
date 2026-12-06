@@ -131,7 +131,7 @@ extern (C) nothrow @nogc {
     void web_gl_resize_details(uint capacity);
     void web_gl_upload_details(uint offset, uint count, const(FaceDetail)* details);
     void web_gl_begin(const(CommonUniforms)* uniforms, uint bytes, float red, float green, float blue);
-    void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed);
+    void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed, uint clearPass);
     void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
     void web_gl_marker(const(Marker)* marker, uint count);
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, float afterimage);
@@ -219,9 +219,10 @@ struct WebMeshes {
         allocator.grow(capacity);
     }
 
-    void collectVisible(ref const CommonUniforms uniforms, ref Array!VisibleChunk visible) const {
+    void collectVisible(ref const CommonUniforms uniforms, ref Array!VisibleChunk visible, ref Array!VisibleChunk blended) const {
         visible.clear();
-        foreach (record; drawableRecords.slice()) {
+        blended.clear();
+        foreach (drawable, record; drawableRecords.slice()) {
             if (record.node.isListed && record.faceCount > 0) {
                 const(float[MATRIX_FLOATS])* node = &nodes.ptr[record.node.index];
                 const(CubeFrame)* frame = &cubeFrames[record.corner];
@@ -232,6 +233,9 @@ struct WebMeshes {
                         reversed = 1;
                     }
                     visible.append(VisibleChunk(transform, record.faceOffset * VERTICES_PER_FACE, record.faceCount * VERTICES_PER_FACE, reversed, record.detailStart));
+                    if (chunks.at(drawableChunks.ptr[drawable]).marks.has(ChunkMark.blended)) {
+                        blended.append(visible.ptr[visible.length - 1]);
+                    }
                 }
             }
         }
@@ -241,6 +245,7 @@ struct WebMeshes {
 struct WebRenderer {
     WebMeshes meshes;
     Array!VisibleChunk visible;
+    Array!VisibleChunk blended;
     LinearColor fogLinear = LinearColor(0, 0, 0, 1);
     uint width;
     uint height;
@@ -294,6 +299,7 @@ struct WebRenderer {
                 world.graph.chunks.takeChanged();
             }
             meshes.applyRecords(world.nearby[world.published]);
+            meshes.batch.settleGlow(world.graph);
             meshes.batch.requeueWaiting(world.graph);
             meshes.detailFill.filled(job.count);
         }
@@ -318,11 +324,11 @@ struct WebRenderer {
         world.lenses.refresh(world.graph.edits);
         updateChunks(world);
         CommonUniforms uniforms = commonUniforms(world, fogLinear, aspect(), meshes.detailFill.stage);
-        meshes.collectVisible(uniforms, visible);
+        meshes.collectVisible(uniforms, visible, blended);
         web_gl_begin(&uniforms, CommonUniforms.sizeof, fogLinear.red, fogLinear.green, fogLinear.blue);
         MaterialSet unseen = unseenMaterials(world, uniforms);
         ChunkLayout layout = world.graph.layout;
-        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr);
+        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, 0);
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {
             web_gl_highlight(target.value.model.ptr, &target.value.low, &target.value.high);
@@ -330,6 +336,7 @@ struct WebRenderer {
         foreach (ref marker; markers) {
             web_gl_marker(&marker, CUBE_VERTICES);
         }
+        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, 1);
         double now = nowMilliseconds();
         Time frame = Time(0);
         if (previousFrame.exists) {

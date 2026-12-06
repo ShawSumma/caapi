@@ -13,8 +13,8 @@ import client.streaming : Pacing, Streamer;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, MeshReach;
 import common.look : Color, Look, Tint;
-import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
+import common.neighbors : chunkNeighborId, hasGlowAround, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
 import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit, rayCast;
@@ -633,7 +633,7 @@ struct LocalWorld {
             chunk.markEdited();
             graph.markChanged(slot);
             Array!ChunkSlot holders;
-            if (graph.meshReach == MeshReach.surroundings) {
+            if (graph.meshReach == MeshReach.surroundings || (graph.lamps == Glow.shown && (chunk.isGlowing || graph.hasGlowAround(slot)))) {
                 graph.touchChunksSurrounding(slot, holders);
             } else {
                 graph.touchChunksReading(slot, coords.as!int(), holders);

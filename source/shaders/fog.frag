@@ -17,6 +17,14 @@ layout(location = 0) out vec4 fog;
     #define LOAD_INPUT(name) subpassLoad(name)
 #endif
 
+const float ZENITH_DEEPEN = 0.4;
+
+vec3 sky_toward(vec2 slope) {
+    vec3 toward = normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0));
+    float lift = max(dot(toward, vec3(up_x, up_y, up_z)), 0.0);
+    return fog_color.rgb * (1.0 - ZENITH_DEEPEN * lift);
+}
+
 void main() {
     vec2 slope = (screen * 2.0 - 1.0) * half_tangents;
     float klein_depth = depth_scale / (LOAD_INPUT(depth_input).x + depth_scale);
@@ -25,5 +33,5 @@ void main() {
     if (radius < 1.0) {
         kept = exp(-pow(atanh(radius) / fog_reach, fog_sharpness));
     }
-    fog = vec4(fog_color.rgb, mix(kept, 1.0, LOAD_INPUT(glow_input).x));
+    fog = vec4(sky_toward(slope), mix(kept, 1.0, LOAD_INPUT(glow_input).x));
 }

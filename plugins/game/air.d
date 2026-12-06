@@ -1,17 +1,20 @@
 module plugins.game.air;
 
+import core.stdc.math : cosf, expf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : PI, higherOf;
 import base.stdio : printed;
-import base.units : Length;
+import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR;
+import client.world : Placement;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.graph : Graph;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.material : MATERIAL_KIND, MaterialSet, has, including, isEmpty, materialOfNode;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
+import geometry.cube : DIRECTIONS, Direction;
 import geometry.honeycomb : Face;
 import common.worldgen.horospheres : NearGround, isGravityKnown, nearestGround;
 import common.worldgen.palette : dressNamed;
@@ -21,16 +24,16 @@ import geometry.lorentz : Motion, Point;
 import plugins.api.api : Material;
 import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.crafting : Station, stations;
-import plugins.game.around : BlockSpot;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Game, UiAction, UiKind;
+import plugins.game.game : Game, Held, UiAction, UiKind;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
-import plugins.game.records : canWriteDown, catchLie, hasLogbookNear, isLyingGauge;
 import plugins.game.roles : AIR_BOARD_ROLE, airCellItem, blocksFilling;
 import plugins.game.screens : actOn, buttonRow, titled;
 
 enum float LEAST_BURN_THAT_LIGHTS = 0.1f;
 enum float VAPOR_REACH_BLOCKS = 8;
+enum uint SHIELD_REACH_BLOCKS = 4;
 enum string GROUND_DRESS_KIND = "ground-dress";
 
 struct Air {
@@ -42,6 +45,7 @@ struct Air {
     float fabricated = 0;
     float vapor = 0;
     float catalysis = 0;
+    float flood = 0;
 }
 
 enum Air PLAIN_AIR = Air.init;
@@ -49,6 +53,13 @@ enum Air PLAIN_AIR = Air.init;
 struct AirLayer {
     Air air;
     float from = 0;
+    ubyte dress;
+    float thins = 0;
+}
+
+struct Tide {
+    float height = 0;
+    float seconds = 0;
     ubyte dress;
 }
 
@@ -58,6 +69,8 @@ enum Fire : ubyte {
 }
 
 __gshared Array!AirLayer airLayers;
+__gshared Array!Tide tides;
+__gshared MaterialSet shielding;
 __gshared Array!Fire fires;
 __gshared Array!float ventings;
 __gshared MaterialSet venting;
@@ -100,7 +113,7 @@ AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
         const(char)[] name = graph.nameOf(node);
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the air '%.*s' is more than all oxygen and helium, or books as nitrogen more helium than it has", cast(int) name.length, name.ptr));
     }
-    return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress);
+    return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress, cast(float) graph.number(at, "thins"));
 }
 
 void buildAir(ref ContentGraph graph) {
@@ -114,8 +127,13 @@ void buildAir(ref ContentGraph graph) {
             if (vents > 0) {
                 venting = venting.including(graph.materialOfNode(node));
             }
+            if (graph.number(at, "shields") != 0) {
+                shielding = shielding.including(graph.materialOfNode(node));
+            }
         } else if (graph.isKind(node, GROUND_DRESS_KIND)) {
             ubyte dress = dressNamed(graph.nameOf(node)).value;
+            ContentRef ground = ContentRef(node, Holder.node);
+            tides.append(Tide(cast(float) graph.number(ground, "tide-height"), cast(float) graph.number(ground, "tide-seconds"), dress));
             foreach (edge; graph.edgesFrom(node)) {
                 if (graph.isEdgeKind(edge, "air")) {
                     airLayers.append(airLayerOf(graph, graph.edges.ptr[edge].to, dress));
@@ -125,13 +143,18 @@ void buildAir(ref ContentGraph graph) {
     }
 }
 
-Air airOver(ubyte dress, float edges) {
+Maybe!AirLayer layerOver(ubyte dress, float edges) {
     Maybe!AirLayer found;
     foreach (ref layer; airLayers.slice()) {
         if (layer.dress == dress && !(layer.from > edges) && (!found.exists || layer.from > found.value.from)) {
             found = Maybe!AirLayer.of(layer);
         }
     }
+    return found;
+}
+
+Air airOver(ubyte dress, float edges) {
+    Maybe!AirLayer found = layerOver(dress, edges);
     if (found.exists) {
         return found.value.air;
     } else {
@@ -139,26 +162,96 @@ Air airOver(ubyte dress, float edges) {
     }
 }
 
+Air enclosedOver(ubyte dress, float edges) {
+    Maybe!AirLayer ground = layerOver(dress, 0);
+    Air air = PLAIN_AIR;
+    if (ground.exists && ground.value.thins > 0) {
+        air.pressure = higherOf(ground.value.air.pressure * expf(-higherOf(edges, 0.0f) / ground.value.thins), PLAIN_AIR.pressure);
+    }
+    return air;
+}
+
+float tideOver(ubyte dress, Time time) {
+    size_t index = 0;
+    while (index < tides.length && tides.ptr[index].dress != dress) {
+        index += 1;
+    }
+    if (index < tides.length && tides.ptr[index].seconds > 0) {
+        return tides.ptr[index].height * (1 - cosf(2 * PI * time.value / tides.ptr[index].seconds)) / 2;
+    } else {
+        return 0;
+    }
+}
+
+Air tidedOver(ubyte dress, float edges, Time time) {
+    Air air = airOver(dress, edges);
+    air.flood = higherOf(tideOver(dress, time) - edges, 0.0f);
+    if (air.flood > 0) {
+        air.burn = 0;
+    }
+    return air;
+}
+
+bool isShieldedAlong(ref const Game game, BlockSpot from, Direction direction) {
+    Maybe!Held beside = game.heldBeside(Placement(from.chunk, coordsOfBlock(game, from)), direction);
+    uint steps = 1;
+    while (steps < SHIELD_REACH_BLOCKS && beside.exists && !shielding.has(beside.value.material)) {
+        beside = game.heldBeside(beside.value.at, direction);
+        steps += 1;
+    }
+    return beside.exists && shielding.has(beside.value.material);
+}
+
+float openShare(ref const Game game, Position at) {
+    Maybe!BlockSpot spot = spotAt(game, at);
+    if (!spot.exists) {
+        return 1;
+    } else {
+        uint open = 0;
+        foreach (direction; DIRECTIONS) {
+            if (!isShieldedAlong(game, spot.value, direction)) {
+                open += 1;
+            }
+        }
+        return cast(float) open / DIRECTIONS.length;
+    }
+}
+
 Air airAround(ref const Game game) {
     return airAt(game, game.characterState.position);
+}
+
+MaybeIndex!ubyte dressAt(ref const Game game, Position at) {
+    uint slot = game.world.graph.slotOf(at.node).value;
+    if (!game.world.graph.isGravityKnown(slot)) {
+        return MaybeIndex!ubyte.init;
+    } else {
+        return game.world.graph.horospheres.dressOf(game.world.graph.nearestGround(slot, at.local * Point!float.origin()).horosphere);
+    }
 }
 
 Air airAt(ref const Game game, Position at) {
     uint slot = game.world.graph.slotOf(at.node).value;
     Point!float point = at.local * Point!float.origin();
-    if (!game.world.graph.isGravityKnown(slot) || game.world.graph.zoneAt(slot, point).zone.exists) {
+    if (!game.world.graph.isGravityKnown(slot)) {
         return PLAIN_AIR;
     } else {
         NearGround nearest = game.world.graph.nearestGround(slot, point);
         MaybeIndex!ubyte dress = game.world.graph.horospheres.dressOf(nearest.horosphere);
-        if (dress.exists) {
-            Air air = airOver(dress.value, nearest.altitude / edgeLength(game.world.graph.layout).value);
+        float edges = nearest.altitude / edgeLength(game.world.graph.layout).value;
+        if (!dress.exists) {
+            return PLAIN_AIR;
+        } else if (game.world.graph.zoneAt(slot, point).zone.exists) {
+            return enclosedOver(dress.value, edges);
+        } else {
+            Air air = tidedOver(dress.value, edges, game.time);
             if (air.vapor > 0) {
                 air.vapor += ventedAt(game, at);
             }
+            if (air.radiation > 0 && !shielding.isEmpty) {
+                air.radiation *= openShare(game, at);
+            }
             return air;
-        } else {
-            return PLAIN_AIR;
         }
     }
 }
@@ -220,36 +313,13 @@ void buildAirBoard(ref Hud hud, ref const Game game, Box area) {
     hud.row(panel, printed(buffer[], "helium %.0f%%", 100.0 * reading.helium), WHITE);
     hud.row(panel, printed(buffer[], "nitrogen %.0f%%", 100.0 * reading.nitrogen), WHITE);
     hud.row(panel, "nitrogen is rising 0.3 a year", DIM);
-    BlockSpot board = BlockSpot(game.machine, game.machineCell);
     if (hasAirCell(game)) {
         CellReading cell = cellReadingOf(airAround(game));
         hud.row(panel, printed(buffer[], "your air cell: oxygen %.0f%%, the rest one gas, %.0f%%", 100.0 * cell.oxygen, 100.0 * cell.residual), DIM);
-        if (canWriteDown(game) && game.materialAt(board.chunk, board.cell).exists && hasLogbookNear(game, board)) {
-            buttonRow(hud, panel, "write both in the logbook", Maybe!UiAction.of(actOn(&writeBoardAgainstCell, 0)));
-        }
     }
     hud.closeScroll(panel, content, Column.first);
 }
 
 bool hasAirCell(ref const Game game) {
     return game.rules == Rules.creative || game.inventory.isWearing(airCellItem);
-}
-
-void writeBoardAgainstCell(ref Game game, uint index) {
-    BlockSpot board = BlockSpot(game.machine, game.machineCell);
-    if (hasAirCell(game) && canWriteDown(game) && game.materialAt(board.chunk, board.cell).exists && hasLogbookNear(game, board) && isLyingAir(airAround(game))) {
-        catchLie(game, board);
-    }
-}
-
-Position blockAt(ref const Game game, BlockSpot spot) {
-    return Position(spot.chunk.node, Motion!float.shiftTo(game.blockCenter(spot.chunk, spot.cell)));
-}
-
-bool isLyingInstrument(ref const Game game, BlockSpot spot, Material material) {
-    if (isAirBoard(material)) {
-        return isLyingAir(airAt(game, blockAt(game, spot)));
-    } else {
-        return isLyingGauge(game, spot);
-    }
 }

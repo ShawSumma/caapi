@@ -74,7 +74,6 @@ material collation-plate {
     color: #a8843c
     grain: 0.04
     unbreakable
-    plaque: "A spool collated at the desk at the end of the library loses nothing: the copy keeps the weight, the placed blocks, the walk and the count of earlier copies of the spool it was read from, for three blank spools."
 }
 
 material stacks-notice { color: #d6c48c, grain: 0.06, glows, unbreakable }
