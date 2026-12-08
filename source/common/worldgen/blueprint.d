@@ -127,12 +127,18 @@ struct Brush {
     }
 }
 
+enum Spin : ubyte {
+    still,
+    spinning,
+}
+
 struct Zone {
     CellBox box;
     Down down;
     float weightAtLow;
     float weightAtHigh;
     uint author;
+    Spin spin;
 
     float weightAt(float height) const {
         float share = clamped((height - box.low.z) / (box.high.z + 1 - box.low.z), 0.0f, 1.0f);
@@ -866,12 +872,12 @@ struct BlueprintBuilder {
         return result;
     }
 
-    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight) {
+    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight, Spin spin) {
         SiteLine* found = ensureLine(site);
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author);
+            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin);
             if (found.transform.zSign < 0) {
                 made.weightAtLow = cast(float) weight.atHigh;
                 made.weightAtHigh = cast(float) weight.atLow;

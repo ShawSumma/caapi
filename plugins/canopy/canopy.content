@@ -1,0 +1,23 @@
+canopy-materials materials {
+    turf -> base:lush-grass
+    soil -> base:dirt
+    stone -> base:sandstone
+    limb -> base:oak-wood
+    plank -> base:wood-planks
+    trunk -> base:jungle-wood
+    leaves -> base:oak-leaves
+    hut -> base:birch-wood
+    roof -> base:red-sandstone
+    bridge -> base:spruce-wood
+}
+
+connector-ground ground {
+    tag: canopy:canopy
+    above: 25
+    leaving: 25
+    dress: trunk
+}
+
+extend connector-materials connector:materials {
+    grounds += ground
+}

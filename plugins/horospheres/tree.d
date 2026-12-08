@@ -1,10 +1,10 @@
 module plugins.horospheres.tree;
 
-import core.stdc.math : ceil, exp;
-import plugins.api.api : Material;
+import core.stdc.math : ceil, exp, fabs, fmod, sin;
+import plugins.api.api : Api, Material, Risen, SitePart;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, QUARTER_TURN, Turtle, clamped, higherOf;
+import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, PI, QUARTER_TURN, Turtle, clamped, higherOf, mixed, roll;
 
 struct Materials {
     Material bark;
@@ -152,11 +152,117 @@ double limbRoll(Trunk trunk, Drawing pen, double firstRoll, uint limb, double al
     }
 }
 
-void segment(Turtle base, int index, int ground, Trunk trunk) {
+enum ulong END_SALT = 0x454E4454;
+enum ulong END_AT_SALT = 0x454E4441;
+enum ulong SPLIT_SALT = 0x53504C54;
+enum ulong THIRD_SALT = 0x54485244;
+enum double END_ODDS = 0.5;
+enum int LOWEST_END = 4;
+enum int END_CHOICES = 4;
+enum double SPLIT_ODDS = 0.12;
+enum double THIRD_ODDS = 0.3;
+enum double SPLIT_ANGLE = 35;
+enum double SPLIT_RADIUS = 0.7;
+enum double SPLIT_LENGTH = 1.5;
+enum double SPLIT_RISE = 70;
+enum double SPLIT_STEER = 6;
+enum uint SPLIT_LIMBS = 3;
+enum double CROWN_LENGTH = 0.6;
+enum uint CROWN_LIMBS = 5;
+
+struct Growth {
+    ulong tree;
+    int ground;
+}
+
+Growth growthOf(const(Api)* api, ref const Risen risen) {
+    return Growth(Turtle(api, risen.foot).probeHash(SitePart.vertex), risen.ground);
+}
+
+int segmentAbove()(Growth growth, double edge) {
+    return cast(int)(growth.ground / edge);
+}
+
+bool isEnding()(Growth growth) {
+    return roll(growth.tree, END_SALT) < END_ODDS;
+}
+
+int endSegment()(Growth growth, double edge) {
+    return segmentAbove(growth, edge) + LOWEST_END + cast(int)(mixed(growth.tree, END_AT_SALT) % END_CHOICES);
+}
+
+bool isGrownAt()(Growth growth, int index, double edge) {
+    return !isEnding(growth) || index <= endSegment(growth, edge);
+}
+
+bool isSplitAt()(Growth growth, int index, double edge) {
+    return index > segmentAbove(growth, edge) && roll(mixed(growth.tree, index), SPLIT_SALT) < SPLIT_ODDS && !(isEnding(growth) && index >= endSegment(growth, edge));
+}
+
+bool hasThirdTrunk()(ulong salt) {
+    return roll(salt, THIRD_SALT) < THIRD_ODDS;
+}
+
+void crown(Drawing top, double radius, double edge) {
+    double roll = top.pickBetween(0, FULL_TURN);
+    foreach (limb; 0 .. CROWN_LIMBS) {
+        Drawing fork = top.roll(roll + (limb + 1) * GOLDEN_ANGLE).turn(0, top.pickBetween(HIGHEST_LIMB_ANGLE - SPREAD, HIGHEST_LIMB_ANGLE + SPREAD));
+        branch(fork, CROWN_LENGTH * edge, radius * LIMB_WIDTH, 0);
+    }
+}
+
+void splitFrom(Drawing pen, double radius, double edge, ulong salt) {
+    uint trunks = 1;
+    if (hasThirdTrunk(salt)) {
+        trunks = 2;
+    }
+    double roll = pen.pickBetween(0, FULL_TURN);
+    foreach (other; 0 .. trunks) {
+        Drawing side = pen.roll(roll + other * FULL_TURN / trunks).turn(0, SPLIT_ANGLE);
+        double length = SPLIT_LENGTH * edge;
+        uint steps = cast(uint) ceil(length / STEP);
+        double step = length / steps;
+        double from = radius * SPLIT_RADIUS;
+        uint limb = 0;
+        foreach (index; 0 .. steps) {
+            double to = from * (1 - 0.5 * (index + 1.0) / steps);
+            double was = from * (1 - 0.5 * cast(double) index / steps);
+            side = steered(side.limb(materials.bark, step, was, to), SPLIT_RISE, SPLIT_STEER);
+            while (limb < SPLIT_LIMBS && (limb + 1.0) / (SPLIT_LIMBS + 1) <= (index + 1.0) / steps) {
+                Drawing fork = side.roll((limb + 1) * GOLDEN_ANGLE).turn(0, side.pickBetween(LOWEST_LIMB_ANGLE - SPREAD, LOWEST_LIMB_ANGLE));
+                branch(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * side.rollUnit()), to * LIMB_WIDTH, 0);
+                limb += 1;
+            }
+        }
+        crown(side, from / 2, edge);
+    }
+}
+
+double clearedLimb(double clear, double degrees) {
+    return clear / sin(degrees * PI / FULL_TURN * 2);
+}
+
+enum double KEEP_CLEAR = 40;
+
+bool isRollKept(double limb, const(double)[] keptRolls) {
+    foreach (kept; keptRolls) {
+        double apart = fmod(fabs(limb - kept), FULL_TURN);
+        if (apart > FULL_TURN / 2) {
+            apart = FULL_TURN - apart;
+        }
+        if (apart < KEEP_CLEAR) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void segment(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls) {
+    int ground = growth.ground;
     double edge = base.edgeCells();
     double bottom = index * edge;
     double start = higherOf(0.0, ground - TRUNK_SINK - bottom);
-    if (start < edge) {
+    if (start < edge && isGrownAt(growth, index, edge)) {
         Drawing pen = base.openPen().forward(start);
         uint steps = cast(uint) ceil((edge - start) / STEP);
         double step = (edge - start) / steps;
@@ -169,15 +275,29 @@ void segment(Turtle base, int index, int ground, Trunk trunk) {
                 roots(pen);
             }
             pen = pen.limb(materials.bark, step, trunkRadius(above), trunkRadius(above + step));
+            if (height < edge / 2 && height + step >= edge / 2 && isSplitAt(growth, index, edge)) {
+                splitFrom(pen, trunkRadius(above + step), edge, mixed(growth.tree, index));
+            }
             while (limb < SEGMENT_LIMBS && (limb + 1.0) / (SEGMENT_LIMBS + 1) * edge <= height + step) {
                 double along = (limb + 1.0) / (SEGMENT_LIMBS + 1);
                 if (bottom + along * edge - ground >= BARE_HEIGHT) {
                     double angle = LOWEST_LIMB_ANGLE + (HIGHEST_LIMB_ANGLE - LOWEST_LIMB_ANGLE) * pen.rollUnit();
-                    Drawing fork = pen.roll(limbRoll(trunk, pen, roll, limb, along)).turn(0, pen.pickBetween(angle - SPREAD, angle + SPREAD));
-                    branch(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * pen.rollUnit()), trunkRadius(above + step) * LIMB_WIDTH, 0);
+                    double tilt = pen.pickBetween(angle - SPREAD, angle + SPREAD);
+                    double limbTurn = limbRoll(trunk, pen, roll, limb, along);
+                    if (!isRollKept(limbTurn, keptRolls)) {
+                        Drawing fork = pen.roll(limbTurn).turn(0, tilt);
+                        double radius = trunkRadius(above + step) * LIMB_WIDTH;
+                        if (clear > 0) {
+                            fork = fork.limb(materials.bark, clearedLimb(clear, tilt), radius, radius);
+                        }
+                        branch(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * pen.rollUnit()), radius, 0);
+                    }
                 }
                 limb += 1;
             }
+        }
+        if (isEnding(growth) && index == endSegment(growth, edge)) {
+            crown(pen, trunkRadius(bottom + edge - ground), edge);
         }
     }
 }

@@ -29,6 +29,7 @@ STAGE_LINK(5) in vec2 grain_uv;
 STAGE_LINK(6) in vec3 recolor;
 STAGE_LINK(7) in vec4 world_point;
 STAGE_LINK(8) flat in float clearing;
+STAGE_LINK(9) flat in vec3 lamp_reflected;
 layout(location = 0) out vec4 color;
 layout(location = 1) out float glow;
 
@@ -94,15 +95,15 @@ void main() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 seen = seen_color(surface);
+    vec3 leaving = surface * mix(vec3(brightness) + lamp_reflected, vec3(1.0), glowing);
+    vec3 lit = seen_color(leaving);
     if (lens_count > 0u) {
         uint material = uint(texcoords.z) + FIRST_SOLID_MATERIAL;
         if (is_lens_only(material) && !is_lens_revealed(material, world_point)) {
             discard;
         }
-        seen = seen_through_lenses(surface, world_point);
+        lit = seen_through_lenses(leaving, world_point);
     }
-    vec3 lit = seen * mix(brightness, 1.0, glowing);
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);
     }

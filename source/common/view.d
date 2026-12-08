@@ -12,7 +12,7 @@ import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
 import common.worldgen.generation : ChunkStructure, NodeState, Worldgen;
-import common.worldgen.horospheres : CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
+import common.worldgen.horospheres : ReliefSpan, CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
 import common.worldgen.store : NodeMark, NodeStructure, Standing;
 import common.worldgen.structure : ClaimKey;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, faceBit, mirror;
@@ -98,6 +98,7 @@ struct GraphView {
     Slab!Horosphere foreseen;
     HashMap!(CornerKey, uint) foreseenOf;
     Array!HorosphereId realOf;
+    HashMap!(SlotKey, ReliefSpan) reliefSpans;
     uint worker;
     Foresight foresight;
 
@@ -145,6 +146,7 @@ struct GraphView {
         risingKeys.clear();
         choiceKeys.clear();
         foreseenOf.clear();
+        reliefSpans.clear();
         settledWanted = wanted.length;
         settledUnsprouted = unsprouted.length;
     }
@@ -169,6 +171,7 @@ struct GraphView {
         foreseen.release();
         foreseenOf.release();
         realOf.release();
+        reliefSpans.release();
     }
 
     ref const(ChunkLayout) layout() const {

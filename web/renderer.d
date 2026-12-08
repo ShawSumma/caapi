@@ -287,6 +287,7 @@ struct WebRenderer {
         world.unloaded.clear();
         meshes.list(world.nearby[world.published], world.listVersion);
         meshes.settleDetail(world);
+        meshes.settleLight(world, height);
         meshChanged(world);
     }
 

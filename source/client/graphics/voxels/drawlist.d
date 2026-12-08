@@ -1,6 +1,6 @@
 module client.graphics.voxels.drawlist;
 
-import core.stdc.math : fabsf;
+import core.stdc.math : asinhf, fabsf, tanf;
 import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import client.graphics.matrices : MATRIX_FLOATS, flatten;
@@ -71,6 +71,22 @@ enum ChunkMark : ubyte {
     nodeMissing,
     unlisted,
     blended,
+    unlit,
+    coarse,
+}
+
+struct LightFill {
+    double scannedTravel = 0;
+    uint scannedList;
+    float scannedReach = 0;
+
+    bool isScanDue(double travel, uint listVersion, float reach) const {
+        return fabsf(cast(float)(travel - scannedTravel)) > DETAIL_MARGIN / 2 || listVersion != scannedList || reach != scannedReach;
+    }
+}
+
+float lampReach(float cellLength, uint pixelsTall, float halfVerticalFov) {
+    return asinhf(cellLength * pixelsTall / (2 * tanf(halfVerticalFov)));
 }
 
 struct RenderChunk {
@@ -116,7 +132,11 @@ mixin template DrawList() {
     import client.detail : DetailZone, FaceDetail;
     import client.graphics.matrices : flatten;
     import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, RenderChunk, recordedNode;
-    import client.meshing : Blended, MeshBatch, MeshRecord, Quad, WorkerMeshes;
+    import client.meshing : Blended, Lighting, MeshBatch, MeshRecord, Quad, WorkerMeshes;
+    import common.node : COARSE_SCALE, Level;
+    import client.graphics.voxels.drawlist : LightFill, lampReach;
+    import client.graphics.uniforms : HALF_VERTICAL_FOV;
+    import client.structures : cellLengthOf;
     import client.world : LocalWorld;
     import common.eviction : Unloaded;
     import common.graph : MeshReach;
@@ -128,6 +148,7 @@ mixin template DrawList() {
     import plugins.api.flags : Flags;
 
     Slab!RenderChunk chunks;
+    LightFill lightFill;
     Array!(MaybeIndex!uint) renderBlocks;
     Array!uint freeRenderBlocks;
     Array!uint drawableChunks;
@@ -291,6 +312,26 @@ mixin template DrawList() {
         }
     }
 
+    void settleLight(ref LocalWorld world, uint pixelsTall) {
+        float cell = cast(float) cellLengthOf(world.graph.layout);
+        float reach = lampReach(cell, pixelsTall, HALF_VERTICAL_FOV.value);
+        float fineReach = lampReach(cell * COARSE_SCALE, pixelsTall, HALF_VERTICAL_FOV.value);
+        Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
+        batch.lit = DetailZone(&world.nearby[world.published], camera, coshf(reach + CUBE_RADIUS + DETAIL_MARGIN));
+        batch.fine = DetailZone(&world.nearby[world.published], camera, coshf(fineReach + CUBE_RADIUS + DETAIL_MARGIN));
+        world.fineReach = fineReach + CUBE_RADIUS + DETAIL_MARGIN;
+        if (lightFill.isScanDue(world.streamer.travel, world.listVersion, reach)) {
+            foreach (drawable, chunkIndex; drawableChunks.slice()) {
+                RenderChunk* entry = chunks.at(chunkIndex);
+                ChunkSlot slot = ChunkSlot(entry.slot, cast(Corner)(chunkIndex % CORNER_COUNT));
+                if ((entry.marks.has(ChunkMark.unlit) && batch.lit.holds(slot)) || (entry.marks.has(ChunkMark.coarse) && batch.fine.holds(slot))) {
+                    world.graph.markChanged(slot);
+                }
+            }
+            lightFill = LightFill(world.streamer.travel, world.listVersion, reach);
+        }
+    }
+
     void scanDetails(ref LocalWorld world) {
         float range = world.view.detailRange();
         float within = range + CUBE_RADIUS + DETAIL_MARGIN;
@@ -378,6 +419,8 @@ mixin template DrawList() {
         entry.faceCount = cast(uint) meshed.length;
         entry.slot = record.slot.slot;
         entry.marks.put(ChunkMark.blended, record.blended == Blended.some);
+        entry.marks.put(ChunkMark.unlit, record.lighting == Lighting.unlit);
+        entry.marks.put(ChunkMark.coarse, record.level == Level.coarse);
         meshedChunks += 1;
         if (meshed.length == 0) {
             removeDrawable(chunkIndex);
@@ -451,6 +494,14 @@ mixin template DrawList() {
             drawableChunks.length = last;
             drawableRecords.length = last;
             entry.marks.clear(ChunkMark.drawable);
+        }
+    }
+
+    Level levelOf(MaybeIndex!uint block, Corner corner) const {
+        if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists && chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner).marks.has(ChunkMark.coarse)) {
+            return Level.coarse;
+        } else {
+            return Level.fine;
         }
     }
 

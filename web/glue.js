@@ -25,7 +25,7 @@ const HISTORY_COUNT = 2;
 const DEFAULT_RENDER_RADIUS = 5;
 const MOST_RENDER_RADIUS = 6;
 const FACE_TEXTURE_WIDTH = 4096;
-const WORDS_PER_FACE = 2;
+const WORDS_PER_FACE = 4;
 const DETAIL_TEXELS_PER_FACE = 6;
 const WORDS_PER_TEXEL = 4;
 const COMMON_BINDING = 0;
@@ -285,7 +285,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         makeTextureArray(UNIT_TEXTURES, gl.SRGB8_ALPHA8, pixels, size, mips, layers);
         makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, size, mips, 1);
         faceRows = rowsFor(faceCapacity);
-        faceTexture = makeIntegerTexture(UNIT_FACES, gl.RG32UI, faceRows);
+        faceTexture = makeIntegerTexture(UNIT_FACES, gl.RGBA32UI, faceRows);
         detailRows = 1;
         detailTexture = makeIntegerTexture(UNIT_DETAILS, gl.RGBA32UI, detailRows);
         makeTargets(canvas.width, canvas.height);
@@ -293,7 +293,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
 
     const web_gl_grow_faces = (capacity) => {
         const rows = rowsFor(capacity);
-        faceTexture = grownTexture(UNIT_FACES, gl.RG32UI, faceTexture, faceRows, rows);
+        faceTexture = grownTexture(UNIT_FACES, gl.RGBA32UI, faceTexture, faceRows, rows);
         faceRows = rows;
     };
 
@@ -301,7 +301,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         refreshViews();
         gl.activeTexture(gl.TEXTURE0 + UNIT_FACES);
         gl.bindTexture(gl.TEXTURE_2D, faceTexture);
-        uploadTexels(offset, count, faces >>> 2, gl.RG_INTEGER, WORDS_PER_FACE);
+        uploadTexels(offset, count, faces >>> 2, gl.RGBA_INTEGER, WORDS_PER_FACE);
     };
 
     const web_gl_resize_details = (capacity) => {

@@ -320,6 +320,7 @@ struct Renderer {
         world.unloaded.clear();
         meshes.list(world.nearby[world.published], world.listVersion);
         meshes.settleDetail(world);
+        meshes.settleLight(world, swapchain.extent.height);
         meshChanged(world);
         if (meshes.replaced.has(Replaced.faces) || meshes.replaced.has(Replaced.drawBuffers)) {
             bindMeshBuffers();

@@ -4,7 +4,7 @@ import core.stdc.math : fabs, sqrt;
 import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Site, SitePart, Span, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Along, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, boxOf, cornersOf, flightAt, floorMod, higherOf, lowerOf, mixed, roll, strongestAround, treadAround, upright, wound;
+import plugins.turtle.turtle : Along, Axis, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, along, boxAcross, boxOf, cornersOf, downOf, flightAt, floorMod, higherOf, lowerOf, mixed, near, riseOf, roll, strongestAround, treadAround, upOf, upright, verticalOf, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
@@ -162,13 +162,6 @@ void resolveLattice(const(Content)* content) {
     tuning = content.settingsOf!Tuning("lattice");
 }
 
-enum Axis : ubyte {
-    x,
-    y,
-    z,
-}
-
-immutable Axis[2] CROSS = [Axis.x, Axis.y];
 immutable Axis[3] AXES = [Axis.x, Axis.y, Axis.z];
 immutable int[2] SIGNS = [1, -1];
 
@@ -181,53 +174,6 @@ struct End {
     Axis vertical;
     ulong vertex;
     int sign;
-}
-
-Turtle along(Turtle frame, Axis axis, int sign) {
-    final switch (axis) {
-        case Axis.x:
-            if (sign > 0) {
-                return frame.right();
-            } else {
-                return frame.left();
-            }
-        case Axis.y:
-            if (sign > 0) {
-                return frame.pitchUp();
-            } else {
-                return frame.pitchDown();
-            }
-        case Axis.z:
-            if (sign > 0) {
-                return frame;
-            } else {
-                return frame.pitchUp().pitchUp();
-            }
-    }
-}
-
-double riseOf(Turtle frame, Axis axis) {
-    final switch (axis) {
-        case Axis.x:
-            return frame.openPen().turn(90, 0).rise();
-        case Axis.y:
-            return frame.openPen().turn(0, 90).rise();
-        case Axis.z:
-            return frame.openPen().rise();
-    }
-}
-
-Axis verticalOf(Turtle frame) {
-    Axis steepest = Axis.z;
-    double most = fabs(riseOf(frame, Axis.z));
-    foreach (axis; CROSS) {
-        double rise = fabs(riseOf(frame, axis));
-        if (rise > most) {
-            most = rise;
-            steepest = axis;
-        }
-    }
-    return steepest;
 }
 
 bool isStair(ulong edge, ref const Weave weave) {
@@ -255,14 +201,6 @@ Footing footingOf(ref const End end, ref const Root root, ref const Weave weave)
 bool probeUpward(ref const End end) {
     double rise = riseOf(end.frame, Axis.z);
     return rise * end.sign > 0;
-}
-
-Span near(int sign, int from, int to) {
-    if (sign > 0) {
-        return Span(from, to);
-    } else {
-        return Span(-to - 1, -from - 1);
-    }
 }
 
 Axis acrossOf(Axis vertical) {
@@ -805,22 +743,6 @@ Material pickOf(ref const List!(Material, MOST_FLOORS) list, ulong hash, ulong s
     return list.items[mixed(hash, salt) % list.count];
 }
 
-Axis upOf(Turtle start) {
-    if (fabs(riseOf(start, Axis.x)) > fabs(riseOf(start, Axis.y))) {
-        return Axis.x;
-    } else {
-        return Axis.y;
-    }
-}
-
-int downOf(Turtle start, Axis up) {
-    if (riseOf(start, up) < 0) {
-        return 1;
-    } else {
-        return -1;
-    }
-}
-
 void bookcase(Turtle start, ulong edge) {
     int length = start.edgeCells();
     Span core = Span(-SHELF_HALF, SHELF_HALF - 1);
@@ -838,14 +760,6 @@ void bookcase(Turtle start, ulong edge) {
     }
 }
 
-Box acrossOf(Axis up, Span wide, Span height, Span along) {
-    if (up == Axis.y) {
-        return boxOf(wide, height, along);
-    } else {
-        return boxOf(height, wide, along);
-    }
-}
-
 void shelf(Turtle start, ulong edge) {
     int length = start.edgeCells();
     Axis up = upOf(start);
@@ -853,17 +767,17 @@ void shelf(Turtle start, ulong edge) {
     Span wide = Span(-SHELF_HALF, SHELF_HALF - 1);
     Span along = Span(0, length - 1);
     Span body = near(down, 1, SHELF_DEPTH);
-    start.fill(pickOf(materials.shelfDecks, edge, DECK_SALT), acrossOf(up, wide, near(down, 0, 0), along));
-    start.fill(materials.shelf, acrossOf(up, wide, body, along));
+    start.fill(pickOf(materials.shelfDecks, edge, DECK_SALT), boxAcross(up, wide, near(down, 0, 0), along));
+    start.fill(materials.shelf, boxAcross(up, wide, body, along));
     foreach (index, salt; BOOK_SALTS) {
         Rhythm row = Rhythm(2 * SHELF_EVERY, 1 + cast(int) index * SHELF_EVERY, SHELF_EVERY - 1);
-        start.fill(pickOf(materials.books, edge, salt), acrossOf(up, wide, body, along), row);
+        start.fill(pickOf(materials.books, edge, salt), boxAcross(up, wide, body, along), row);
     }
-    start.fill(materials.shelf, acrossOf(up, wide, near(down, 0, SHELF_DEPTH), Span(0, 0)));
-    start.fill(materials.shelf, acrossOf(up, wide, near(down, 0, SHELF_DEPTH), Span(length - 1, length - 1)));
+    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(0, 0)));
+    start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(length - 1, length - 1)));
     if (roll(edge, LAMP_SALT) < tuning.lampOdds) {
         int middle = length / 2;
-        start.fill(materials.lantern, acrossOf(up, Span(-1, 0), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), Span(middle, middle)));
+        start.fill(materials.lantern, boxAcross(up, Span(-1, 0), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), Span(middle, middle)));
     }
 }
 

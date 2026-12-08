@@ -18,11 +18,13 @@ import backrooms = plugins.backrooms.plugin;
 import base = plugins.base.plugin;
 import blocks = plugins.blocks.plugin;
 import box = plugins.box.plugin;
+import canopy = plugins.canopy.plugin;
 import buildings = plugins.buildings.plugin;
 import caves = plugins.caves.plugin;
 import city = plugins.city.plugin;
 import connector = plugins.connector.plugin;
 import crown = plugins.crown.plugin;
+import escher = plugins.escher.plugin;
 import fixtures = plugins.fixtures.plugin;
 import plugins.game.clicks : clickHud, hudClickOf;
 import plugins.game.bindings : Rules;
@@ -48,10 +50,11 @@ import vaults = plugins.vaults.plugin;
 import worlds = plugins.worlds.plugin;
 import web.renderer : WebRenderer;
 
-immutable Linked[25] WORLD_PLUGINS = [
+immutable Linked[27] WORLD_PLUGINS = [
     Linked("base", &base.plugin),
     Linked("blocks", &blocks.plugin),
     Linked("box", &box.plugin),
+    Linked("canopy", &canopy.plugin),
     Linked("buildings", &buildings.plugin),
     Linked("connector", &connector.plugin),
     Linked("horospheres", &horospheres.plugin),
@@ -62,6 +65,7 @@ immutable Linked[25] WORLD_PLUGINS = [
     Linked("caves", &caves.plugin),
     Linked("city", &city.plugin),
     Linked("crown", &crown.plugin),
+    Linked("escher", &escher.plugin),
     Linked("fixtures", &fixtures.plugin),
     Linked("lattice", &lattice.plugin),
     Linked("library", &library.plugin),

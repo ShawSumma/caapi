@@ -1033,6 +1033,20 @@ void applyState(ref Game game, ref const SaveData data) {
     game.owned = data.owned;
     game.noticed = data.noticed;
     game.time = data.time;
+    foreach (ref saved; data.tapes.slice()) {
+        game.tapes.append(remapped(saved, CharacterState.init, data.remap));
+    }
+    size_t walked = 0;
+    foreach (index, saved; data.cloneStarts.slice()) {
+        uint cloneSlot = replayed(game.world.graph, data.clonePaths.slice()[walked .. walked + saved.faces]);
+        walked += saved.faces;
+        const(SavedClone)* kept = &data.clones.ptr[index];
+        CharacterState start = CharacterState(Position(game.world.graph.idAt(cloneSlot), saved.local), ZERO_VECTOR, kept.up, kept.up, kept.up);
+        Clone* clone = keepClone(game, remapped(data.cloneTapes.ptr[index], start, data.remap), kept.id);
+        clone.inventory = kept.inventory;
+        clone.spool = kept.spool;
+        clone.name = kept.name;
+    }
     Array!uint lost;
     restoreQueue(game, data, lost);
     applySections(game, data);
@@ -1056,20 +1070,6 @@ void applyState(ref Game game, ref const SaveData data) {
         game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index], data.markSurveys.ptr[index]));
     }
     game.led = data.led;
-    foreach (ref saved; data.tapes.slice()) {
-        game.tapes.append(remapped(saved, CharacterState.init, data.remap));
-    }
-    size_t walked = 0;
-    foreach (index, saved; data.cloneStarts.slice()) {
-        uint cloneSlot = replayed(game.world.graph, data.clonePaths.slice()[walked .. walked + saved.faces]);
-        walked += saved.faces;
-        const(SavedClone)* kept = &data.clones.ptr[index];
-        CharacterState start = CharacterState(Position(game.world.graph.idAt(cloneSlot), saved.local), ZERO_VECTOR, kept.up, kept.up, kept.up);
-        Clone* clone = keepClone(game, remapped(data.cloneTapes.ptr[index], start, data.remap), kept.id);
-        clone.inventory = kept.inventory;
-        clone.spool = kept.spool;
-        clone.name = kept.name;
-    }
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));
     if (data.taping == Taping.recording) {

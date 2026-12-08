@@ -183,16 +183,3 @@ insight worlds:rumor-temples {
     notice: "Where the deep ends in rock again, someone set up temples of pale stone, as if they had come from somewhere else. Each keeps a block of old iron on its floor: weaker than the iron that falls on Monu, but it holds a lens."
     noticed: reading { read -> game:pamphlet }
 }
-
-grove-materials worlds:grove {
-    trunk -> base:oak-wood
-    deck -> base:wood-planks
-    step -> base:spruce-wood
-    rail -> base:spruce-wood
-    vine -> base:oak-leaves
-    lantern -> base:light-panel
-    chain -> base:steel
-    hut -> base:birch-wood
-    roof -> base:red-sandstone
-    leaves -> base:oak-leaves
-}

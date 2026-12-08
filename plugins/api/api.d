@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_62";
+enum string ENTRY = "caapi_plugin_67";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -279,6 +279,7 @@ struct Sowing {
     Structure structure;
     const(void)* data;
     size_t size;
+    KindTag ground;
 }
 
 struct Api {
@@ -355,6 +356,10 @@ struct Api {
     bool function(const(Api)* api, Site vertex, Site* seeded) probeSown;
     void function(const(Api)* api, Pen pen) penStop;
     void function(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) limbBuilt;
+    void function(const(Api)* api, KindId kind, double share, uint leastEdges) bears;
+    void function(const(Api)* api, Site site, Box area, Down down, Weight weight) spinZone;
+    void function(const(Api)* api, KindId ground, KindId dropped, uint edges) dropUnder;
+    double function(const(Api)* api, Pen pen) penClearance;
 }
 
 enum Part : ubyte {

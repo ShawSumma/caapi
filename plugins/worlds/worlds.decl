@@ -63,16 +63,3 @@ kind finds-materials {
     ruin-odds: odds
     temple-odds: odds
 }
-
-kind grove-materials {
-    trunk: one -> material
-    deck: one -> material
-    step: one -> material
-    rail: one -> material
-    vine: one -> material
-    lantern: one -> material
-    chain: one -> material
-    hut: one -> material
-    roof: one -> material
-    leaves: one -> material
-}

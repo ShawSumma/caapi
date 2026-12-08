@@ -1,5 +1,6 @@
 module app.main;
 
+import client.meshing : Lighting;
 import core.atomic : atomicLoad, atomicStore;
 import core.bitop : bsf;
 import core.stdc.math : asinf, coshf, floorf, sinhf, tanf;
@@ -1984,7 +1985,7 @@ void checkMeshes(FILE* report, ref const Renderer renderer, ref const Graph grap
                 if (graph.chunks.at(chunk).state == ChunkState.populated && !graph.isBesideDropped(chunk)) {
                     size_t expected = 0;
                     if (graph.needsMesh(chunk)) {
-                        expected = mesher.mesh(graph, chunk).quads.length;
+                        expected = mesher.mesh(graph, chunk, Lighting.lit, renderer.meshes.levelOf(graph.chunks.blockOf(slot), chunk.corner)).quads.length;
                     }
                     uint drawn = renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner);
                     checked += 1;
@@ -2253,8 +2254,7 @@ void printRebuilds(FILE* report, NearbyStats start, NearbyStats end) {
 
 void printTileCounts(FILE* report, ref const LocalWorld world) {
     TileCounts tiles = tileCounts(world.graph);
-    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned);
-}
+    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned);}
 
 void printWorldStats(FILE* report, ref const LocalWorld world) {
     fprintf(report, "evicted %u nodes, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.evictor.evicted, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);

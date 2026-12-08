@@ -4,7 +4,7 @@ import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Risen, Si
 import plugins.api.content : Content;
 import blocks = plugins.blocks.blocks;
 import plugins.connector.connector : Connection, footSpread, footTile, spreadFor;
-import plugins.horospheres.tree : Trunk, resolveTree, segment;
+import plugins.horospheres.tree : Trunk, growthOf, resolveTree, segment;
 import layout = plugins.rooms.layout;
 import plugins.turtle.turtle : Turtle;
 
@@ -43,24 +43,30 @@ void cityTile(const(Api)* api, Site face, ref const Risen risen, ref const Conne
     blocks.tileAt(Turtle(api, face), root);
 }
 
-void backroomsTile(const(Api)* api, Site face, ref const Risen risen, ref const Connection how) {
+struct Backrooms {
+    Connection how;
+    layout.Shaft shaft;
+}
+
+void backroomsTile(const(Api)* api, Site face, ref const Risen risen, ref const Backrooms backrooms) {
     Turtle at = Turtle(api, face);
     layout.Root root;
     if (risen.hasRisen) {
-        root = layout.Root(Turtle(api, risen.foot).probeHash(SitePart.vertex), layout.Shaft.open);
+        root = layout.Root(Turtle(api, risen.foot).probeHash(SitePart.vertex), backrooms.shaft);
     }
     layout.tileAt(at, root);
 }
 
 void treeTile(const(Api)* api, Site base, ref const Risen risen, ref const Connection how) {
-    segment(Turtle(api, base), risen.segment, risen.ground, Trunk.bare);
+    segment(Turtle(api, base), risen.segment, growthOf(api, risen), Trunk.bare, 0, null);
 }
 
-Kinds addKinds(const(Api)* api, double odds, double treeOdds, const(Connection)* how) {
+Kinds addKinds(const(Api)* api, double odds, double treeOdds, const(Connection)* how, layout.Shaft backroomsShaft) {
     Kinds kinds;
+    Backrooms backrooms = Backrooms(*how, backroomsShaft);
     kinds.wild = api.horosphere(api, odds, HorosphereForm.terrain, WILD_TAG, null, null, 0);
     kinds.city = api.horosphere(api, odds, HorosphereForm.solid, CITY_TAG, &typedTile!(cityTile, Connection), how, Connection.sizeof);
-    kinds.backrooms = api.horosphere(api, odds, HorosphereForm.solid, BACKROOMS_TAG, &typedTile!(backroomsTile, Connection), how, Connection.sizeof);
+    kinds.backrooms = api.horosphere(api, odds, HorosphereForm.solid, BACKROOMS_TAG, &typedTile!(backroomsTile, Backrooms), &backrooms, Backrooms.sizeof);
     kinds.tree = api.horosphere(api, treeOdds, HorosphereForm.upright, TREE_TAG, &typedTile!(treeTile, Connection), how, Connection.sizeof);
     api.foot(api, WILD_TAG, &footTile, how, Connection.sizeof, footSpread());
     api.foot(api, BACKROOMS_TAG, &footTile, how, Connection.sizeof, spreadFor(*how));

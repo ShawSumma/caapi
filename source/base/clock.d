@@ -101,18 +101,47 @@ version (WebAssembly) {
 
 struct Deadline {
     Maybe!double milliseconds;
+    uint* checksLeft;
 
     static Deadline at(double chosen) {
         return Deadline(Maybe!double.of(chosen));
     }
 
-    bool isBounded() const {
-        return milliseconds.exists;
+    static Deadline counted(uint* left) {
+        return Deadline(Maybe!double.init, left);
     }
 
-    bool hasPassed(double now) const {
-        return isBounded && now >= milliseconds.value;
+    bool isBounded() const {
+        return milliseconds.exists || checksLeft !is null;
     }
+
+    Allowance allowanceOf(double planned, size_t counted) const {
+        if (checksLeft !is null) {
+            return Allowance(planned, Maybe!size_t.of(counted));
+        } else {
+            return Allowance(planned);
+        }
+    }
+
+    bool hasPassed(double now) {
+        if (checksLeft !is null) {
+            if (*checksLeft == 0) {
+                return true;
+            } else {
+                *checksLeft -= 1;
+                return false;
+            }
+        } else {
+            return milliseconds.exists && now >= milliseconds.value;
+        }
+    }
+}
+
+enum size_t COUNTED_PAINT_TASKS = 256;
+
+struct Allowance {
+    double milliseconds = 0;
+    Maybe!size_t tasks;
 }
 
 struct PhaseTimes {

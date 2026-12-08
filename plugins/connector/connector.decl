@@ -12,6 +12,8 @@ kind connector-ground {
     bridge: "built" | "hidden" | "none" = "built"
     dress: "masonry" | "trunk" | "stairwell" | "shelves" = "masonry"
     relief: "flat" | "rough" = "flat"
+    above: integer 0.. = 0
+    leaving: integer 0.. = 0
 }
 
 kind connector-pair {

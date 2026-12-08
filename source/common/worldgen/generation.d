@@ -11,7 +11,7 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, MOST_PARENTS, NodeId, ParentList;
 import common.neighbors : isInside;
-import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
+import common.node : COARSE_SCALE, ChunkLayout, Level, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
@@ -47,6 +47,7 @@ enum uint BASE_GROUND = 0;
 enum ulong VEIN_SALT = 0x5EA1_0E5D_7A11_C0DE;
 enum ulong PLANT_SALT = 0x91A7_5EED;
 enum float UNKNOWN_SHARE = -1;
+enum uint STROKE_BLOCK = 3;
 
 struct PlaneWorld {
     float tiltRadians;
@@ -209,6 +210,8 @@ struct ChunkParams {
     Standing standing;
     MaterialPass materials;
     Grown grown;
+    Level level;
+    uint cellScale = 1;
 
     bool hasStructure() const {
         return standing == Standing.inside;
@@ -408,6 +411,19 @@ struct ChunkParams {
     }
 
     GeneratedVoxels generateVoxels(Yield yield = Yield.init) const {
+        final switch (level) {
+            case Level.fine:
+                return generatedAtLayout(yield);
+            case Level.coarse:
+                ChunkParams coarse = this;
+                coarse.layout = ChunkLayout.make(cast(ubyte)(dimension / COARSE_SCALE));
+                coarse.cellScale = COARSE_SCALE;
+                GeneratedVoxels made = coarse.generatedAtLayout(yield);
+                return GeneratedVoxels(enlarged(made.voxels, coarse.dimension, dimension), made.materials);
+        }
+    }
+
+    GeneratedVoxels generatedAtLayout(Yield yield) const {
         TerrainGenerator generator = TerrainGenerator(Voxels.filled(Material.none), this, SplitMix(nodeSpice ^ chunk), yield);
         foreach (index; 0 .. grounds.count) {
             final switch (ground(index).fill) {
@@ -436,6 +452,26 @@ struct ChunkParams {
         generator.voxels.compress(dimension);
         generator.shares.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
+    }
+}
+
+Voxels enlarged(Voxels small, ubyte from, ubyte to) {
+    if (small.isUniform()) {
+        return small;
+    } else {
+        uint scale = to / from;
+        Voxels large = Voxels.filled(Material.none);
+        Material[] cells = large.toDense(to);
+        const(Material)[] source = small.cells(from);
+        foreach (z; 0 .. to) {
+            foreach (y; 0 .. to) {
+                foreach (x; 0 .. to) {
+                    cells[cellIndex(to, x, y, z)] = source[cellIndex(from, x / scale, y / scale, z / scale)];
+                }
+            }
+        }
+        small.release();
+        return large;
     }
 }
 
@@ -685,7 +721,9 @@ struct TerrainGenerator {
                     foreach (z; 0 .. dimension) {
                         size_t index = cellIndex(dimension, x, y, z);
                         Material existing = voxels.at(index);
-                        Material material = params.building.materialAt(params.chunk, Vec3!int(x, y, z), existing);
+                        int half = cast(int)(params.cellScale / 2);
+                        Vec3!int fine = Vec3!int(x * cast(int) params.cellScale + half, y * cast(int) params.cellScale + half, z * cast(int) params.cellScale + half);
+                        Material material = params.building.materialAt(params.chunk, fine, existing);
                         if (material != existing) {
                             voxels.toDense(dimension)[index] = material;
                         }
@@ -693,6 +731,14 @@ struct TerrainGenerator {
                 }
                 yield.now();
             }
+        }
+    }
+
+    static uint blockBound(uint corner, uint bit, uint low, uint high) {
+        if ((corner & bit) != 0) {
+            return high;
+        } else {
+            return low;
         }
     }
 
@@ -707,26 +753,51 @@ struct TerrainGenerator {
         if (near.length > 0) {
             ubyte dimension = params.dimension;
             prepareCells();
-            foreach (x; 0 .. dimension) {
-                foreach (y; 0 .. dimension) {
-                    foreach (z; 0 .. dimension) {
-                        Vec4!float point = cubePoint(toNode, centerOf(x, y, z)).v;
-                        size_t index = cellIndex(dimension, x, y, z);
-                        Material existing = voxels.at(index);
-                        Material material = existing;
-                        float roll = cellRoll(index);
+            ChunkLayout layout = ChunkLayout.make(dimension);
+            Array!Stroke local;
+            for (uint bx = 0; bx < dimension; bx += STROKE_BLOCK) {
+                for (uint by = 0; by < dimension; by += STROKE_BLOCK) {
+                    for (uint bz = 0; bz < dimension; bz += STROKE_BLOCK) {
+                        Vec3!uint low = Vec3!uint(bx, by, bz);
+                        Vec3!uint high = Vec3!uint(lowerOf(bx + STROKE_BLOCK, cast(uint) dimension), lowerOf(by + STROKE_BLOCK, cast(uint) dimension), lowerOf(bz + STROKE_BLOCK, cast(uint) dimension));
+                        Point!float middle = cubePoint(toNode, centerOf((low.x + high.x - 1) / 2, (low.y + high.y - 1) / 2, (low.z + high.z - 1) / 2));
+                        float radius = 0;
+                        foreach (corner; 0 .. 8) {
+                            Vec3!float at = Vec3!float(layout.gridToCube(blockBound(corner, 1, low.x, high.x)), layout.gridToCube(blockBound(corner, 2, low.y, high.y)), layout.gridToCube(blockBound(corner, 4, low.z, high.z)));
+                            radius = higherOf(radius, middle.distance(cubePoint(toNode, at)));
+                        }
+                        local.clear();
                         foreach (ref stroke; near.slice()) {
-                            if ((stroke.form != StrokeForm.leafy || material == Material.none) && stroke.holds(point, roll)) {
-                                material = stroke.material;
+                            if (stroke.isWithin(middle.v, radius)) {
+                                local.append(stroke);
                             }
                         }
-                        if (material != existing) {
-                            voxels.toDense(dimension)[index] = material;
+                        if (local.length > 0) {
+                            foreach (x; low.x .. high.x) {
+                                foreach (y; low.y .. high.y) {
+                                    foreach (z; low.z .. high.z) {
+                                        Vec4!float point = cubePoint(toNode, centerOf(x, y, z)).v;
+                                        size_t index = cellIndex(dimension, x, y, z);
+                                        Material existing = voxels.at(index);
+                                        Material material = existing;
+                                        float roll = cellRoll(index);
+                                        foreach (ref stroke; local.slice()) {
+                                            if ((stroke.form != StrokeForm.leafy || material == Material.none) && stroke.holds(point, roll)) {
+                                                material = stroke.material;
+                                            }
+                                        }
+                                        if (material != existing) {
+                                            voxels.toDense(dimension)[index] = material;
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 yield.now();
             }
+            local.release();
         }
         near.release();
     }

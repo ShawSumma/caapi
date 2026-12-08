@@ -2,6 +2,7 @@ module common.worldgen.store;
 
 import core.stdc.string : memcpy;
 import base.array : Array;
+import base.clock : Allowance;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.parallel : Executor;
@@ -28,8 +29,9 @@ struct Grower {
     void function(void* context, ref Graph graph, uint slot) sprout;
     bool function(void* context, ref GraphView view, uint slot) isSeedDue;
     void function(void* context, ref Graph graph, uint slot) cover;
-    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) paintAhead;
-    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) startAhead;
+    void function(void* context, ref Graph graph, const(uint)[] slots) coverAll;
+    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
+    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
     AheadPass function(void* context, ref Graph graph, Executor executor) finishAhead;
     void function(void* context) release;
     void* context;

@@ -530,6 +530,41 @@ struct Tube {
     Lid lid;
 }
 
+enum int ALONG_REACH = 2 * MOST_ROW;
+enum uint ALONG_STEPS = 2 * ALONG_REACH;
+
+struct Bent {
+    Vec stray;
+    Vec lifted;
+    double radius = 0;
+}
+
+struct Bends {
+    Bent[ALONG_STEPS] steps;
+
+    static Bends of(ref const Tube tube, Vec up, double edge) {
+        Bends made;
+        foreach (index; 0 .. ALONG_STEPS) {
+            made.steps[index] = bentAt(tube, up, index - ALONG_REACH + 0.5, edge);
+        }
+        return made;
+    }
+
+    Bent at(ref const Tube tube, Vec up, double along, double edge) const {
+        double shifted = along + ALONG_REACH - 0.5;
+        if (shifted >= 0 && shifted < ALONG_STEPS && floor(shifted) == shifted) {
+            return steps[cast(size_t) shifted];
+        } else {
+            return bentAt(tube, up, along, edge);
+        }
+    }
+}
+
+Bent bentAt(ref const Tube tube, Vec up, double along, double edge) {
+    double share = along / edge;
+    return Bent(strayAt(tube, up, along, edge), liftedAt(tube, up, share), tube.radius + tube.bulge * sin(PI * share));
+}
+
 struct Formation {
     Vec base;
     Vec direction;
@@ -543,6 +578,7 @@ struct Scene {
     Vertex at;
     Triad triad;
     Tube[WAY_COUNT] tubes;
+    Bends[WAY_COUNT] bends;
     Formation[MOST_FORMATIONS] formations;
     WellPass well;
     ulong seed;
@@ -1316,6 +1352,9 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
                     scene.landing = MaybeIndex!Tube.of(scene.count);
                 }
                 scene.tubes[scene.count] = tube;
+                if (isWalking(tube.form)) {
+                    scene.bends[scene.count] = Bends.of(tube, at.up, scene.edge);
+                }
                 scene.count += 1;
             }
         }
@@ -1358,20 +1397,43 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
     return scene;
 }
 
+enum uint ROOF_VERTICES = 1 + 4 + 4 * 3;
+
+struct RoofProbes {
+    ulong[ROOF_VERTICES] seen;
+    uint count;
+    double lowest = double.infinity;
+
+    void consider(Turtle vertex) {
+        ulong hash = vertex.probeHash(SitePart.vertex);
+        uint index = 0;
+        while (index < count && seen[index] != hash) {
+            index += 1;
+        }
+        if (index == count) {
+            seen[count] = hash;
+            count += 1;
+            lowest = lowerOf(lowest, vertex.probeRelief());
+        }
+    }
+}
+
 void roofOver(ref Scene scene, ref const Vertex at) {
-    double lowest = at.frame.probeRelief();
+    RoofProbes probes;
+    probes.consider(at.frame);
     Way down = downOf(at);
     foreach (way; WAYS) {
         if (isLevelWay(way, down)) {
             Turtle beside = carried(at.frame, way);
-            lowest = lowerOf(lowest, beside.probeRelief());
+            probes.consider(beside);
             foreach (onward; WAYS) {
                 if (isLevelWay(onward, down) && onward != opposite(way)) {
-                    lowest = lowerOf(lowest, carried(beside, onward).probeRelief());
+                    probes.consider(carried(beside, onward));
                 }
             }
         }
     }
+    double lowest = probes.lowest;
     scene.skin = Skin.kept;
     scene.roof = lowest - RELIEF_SLACK - at.height - SURFACE_KEPT;
 }
@@ -1404,10 +1466,9 @@ bool isClearOverhead(ref const Scene scene, Vec foot) {
     Vec floor = floorAt(scene, foot);
     double top = ceilingAt(scene, sqrt(foot.squared)) + CLEARANCE;
     foreach (index; 0 .. scene.count) {
-        Tube tube = scene.tubes[index];
         double height = 0;
-        while (tube.top == Top.far && height <= top) {
-            if (tubeSpace(tube, floor.plus(scene.at.up.scaled(height)), scene.at.up, scene.edge) != Space.rock) {
+        while (scene.tubes[index].top == Top.far && height <= top) {
+            if (tubeSpace(scene, index, floor.plus(scene.at.up.scaled(height))) != Space.rock) {
                 return false;
             }
             height += COLUMN_STEP;
@@ -1596,17 +1657,19 @@ bool isInCorridor(ref const Tube tube, Vec point, Vec up, double edge) {
     return straight.minus(tube.axis.scaled(along)).squared - height * height < CORRIDOR_HALF * CORRIDOR_HALF;
 }
 
-Space passageSpace(ref const Tube tube, Vec point, Vec up, double edge) {
+Space passageSpace(ref const Tube tube, ref const Bends bends, Vec point, Vec up, double edge) {
     double along = point.dot(tube.axis);
-    if (!(point.squared - along * along < tube.reach * tube.reach)) {
+    double core = tube.reach - SKIN;
+    if (!(point.squared - along * along < core * core)) {
         return Space.rock;
     }
-    Vec straight = point.minus(strayAt(tube, up, along, edge));
+    Bent bent = bends.at(tube, up, along, edge);
+    Vec straight = point.minus(bent.stray);
     along = straight.dot(tube.axis);
     Vec across = straight.minus(tube.axis.scaled(along));
     double height = -1;
-    if (across.squared < tube.reach * tube.reach) {
-        height = across.dot(liftedAt(tube, up, along / edge));
+    if (across.squared < core * core) {
+        height = across.dot(bent.lifted);
     }
     if (height < 0) {
         return Space.rock;
@@ -1614,7 +1677,7 @@ Space passageSpace(ref const Tube tube, Vec point, Vec up, double edge) {
         return riftSpace(tube, across.squared - height * height, height);
     } else {
         double share = along / edge;
-        double radius = tube.radius + tube.bulge * sin(PI * share);
+        double radius = bent.radius;
         double side = across.squared - height * height;
         double tall = radius * TUBE_HEIGHT;
         if (!(side / (radius * radius) + height * height / (tall * tall) < 1)) {
@@ -1685,12 +1748,15 @@ Space shaftSpace(ref const Tube tube, Vec across, double down) {
     }
 }
 
-Space tubeSpace(ref const Tube tube, Vec point, Vec up, double edge) {
+Space tubeSpace(ref const Scene scene, uint index, Vec point) {
+    const(Tube)* tube = &scene.tubes[index];
+    Vec up = scene.at.up;
+    double edge = scene.edge;
     double along = point.dot(tube.axis);
     if (along < 0) {
         return Space.rock;
     } else if (isWalking(tube.form)) {
-        return passageSpace(tube, point, up, edge);
+        return passageSpace(*tube, scene.bends[index], point, up, edge);
     } else if (along > edge) {
         return Space.rock;
     } else {
@@ -1698,7 +1764,7 @@ Space tubeSpace(ref const Tube tube, Vec point, Vec up, double edge) {
         if (tube.top == Top.far) {
             down = edge - along;
         }
-        return shaftSpace(tube, acrossOf(tube, point), down);
+        return shaftSpace(*tube, acrossOf(*tube, point), down);
     }
 }
 
@@ -1861,8 +1927,8 @@ Space spaceAt(ref const Scene scene, Vec point) {
     Found ramped = Found.none;
     bool padded = isOnFootPad(scene, point, height);
     foreach (index; 0 .. scene.count) {
-        Tube tube = scene.tubes[index];
-        Space inside = tubeSpace(tube, point, scene.at.up, scene.edge);
+        const(Tube)* tube = &scene.tubes[index];
+        Space inside = tubeSpace(scene, index, point);
         if (padded && isWalking(tube.form)) {
             inside = Space.rock;
         }
@@ -1870,7 +1936,7 @@ Space spaceAt(ref const Scene scene, Vec point) {
             return inside;
         } else if (inside != Space.rock) {
             found = Space.air;
-            if (!isWalking(tube.form) || tube.top == Top.far || isInCorridor(tube, point, scene.at.up, scene.edge)) {
+            if (!isWalking(tube.form) || tube.top == Top.far || isInCorridor(*tube, point, scene.at.up, scene.edge)) {
                 ramped = Found.some;
             }
         }
@@ -1983,14 +2049,15 @@ bool isUnderSurface(ref const Scene scene, Vec point) {
 
 bool isInEntrance(ref const Scene scene, Vec point) {
     uint index = 0;
-    while (index < scene.count && !isInShaftUp(scene, scene.tubes[index], point)) {
+    while (index < scene.count && !isInShaftUp(scene, index, point)) {
         index += 1;
     }
     return index < scene.count;
 }
 
-bool isInShaftUp(ref const Scene scene, ref const Tube tube, Vec point) {
-    return !isWalking(tube.form) && tube.lid == Lid.open && tube.top == Top.far && tubeSpace(tube, point, scene.at.up, scene.edge) != Space.rock;
+bool isInShaftUp(ref const Scene scene, uint index, Vec point) {
+    const(Tube)* tube = &scene.tubes[index];
+    return !isWalking(tube.form) && tube.lid == Lid.open && tube.top == Top.far && tubeSpace(scene, index, point) != Space.rock;
 }
 
 Choice choiceAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
@@ -2076,6 +2143,7 @@ struct SpaceGrid {
     Slab slab;
     Cell3 up;
     ubyte[MOST_ROW * MOST_ROW * MOST_ROW] known;
+    ubyte[MOST_ROW * MOST_ROW * MOST_ROW] caveAir;
 
     static SpaceGrid of(ref const Scene scene, Slab slab) {
         SpaceGrid grid;
@@ -2105,7 +2173,21 @@ struct SpaceGrid {
     }
 
     bool isCaveAir(ref const Scene scene, Cell3 cell) {
-        return isUnderSurface(scene, cell.center()) && spaceOf(scene, cell) == Space.air;
+        if (!isInside(cell)) {
+            return isUnderSurface(scene, cell.center()) && spaceOf(scene, cell) == Space.air;
+        } else {
+            size_t index = indexOf(cell);
+            if (caveAir[index] == Openness.closed + 1 || caveAir[index] == Openness.open + 1) {
+                return caveAir[index] == Openness.open + 1;
+            } else {
+                Openness judged = Openness.closed;
+                if (isUnderSurface(scene, cell.center()) && spaceOf(scene, cell) == Space.air) {
+                    judged = Openness.open;
+                }
+                caveAir[index] = cast(ubyte)(judged + 1);
+                return judged == Openness.open;
+            }
+        }
     }
 }
 

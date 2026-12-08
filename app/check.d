@@ -22,6 +22,7 @@ import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock;
 import plugins.pharmacology.synthesis : doseRoutes, syntheses;
+import plugins.tilt.tilt : plumbItem;
 
 enum uint LEAST_BLOCK_USES = 2;
 enum uint LEAST_WARE_USES = 1;
@@ -125,7 +126,7 @@ struct Reach {
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || rule.trigger == Trigger.landed)) {
+            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || (rule.trigger == Trigger.confirmed && isDriven(rule.family)) || rule.trigger == Trigger.landed)) {
                 known.set(cast(uint) index);
                 opened += 1;
             }
@@ -235,7 +236,7 @@ bool isDevice(Item item) {
 }
 
 bool isHeldTool(Item item) {
-    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || tierOf(item) > 0 || baselineOf(item).exists;
+    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || item == plumbItem || tierOf(item) > 0 || baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {

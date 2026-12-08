@@ -1,18 +1,23 @@
 module client.meshing;
 
+import core.stdc.math : asinh, pow, sqrt;
 import core.stdc.stdlib : free, malloc;
-import core.stdc.string : memcpy, memset;
+import core.stdc.string : memcpy;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : PI;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.detail : DetailSampler, DetailZone, FaceDetail;
 import client.marks : MARK_SIDES, columnOfJoins;
+import common.color : srgbToLinear;
 import common.graph : Graph;
-import common.material : clearMaterials = clear, glowing, has, isHidden, isMarkJoined, isOccluding, isSeeThrough, isShownAgainst, marked;
-import common.neighbors : CellHop, DeepCell, acrossBorder, chunkNeighborSlot, deepCell, hasGlowAround, hopCell, hopOrdersOf, indexIn, isCellOccupied, isOutside, materialNear, touchChunksSurrounding;
-import common.node : Chunk, ChunkSlot, ChunkState, Glow, cellIndex;
-import geometry.cube : AXIS_COUNT, DIRECTIONS, beyondBoundary, boundaryOf;
+import common.material : ByteColor, clearMaterials = clear, glowing, has, isHidden, isMarkJoined, isOccluding, isSeeThrough, isShownAgainst, materialColors, marked;
+import common.neighbors : CellHop, DeepCell, HOP_ORDERS, HOP_ORDER_COUNT, acrossBorder, chunkNeighborSlot, deepCell, hasGlowAround, hopCell, hopOrdersOf, indexIn, isCellOccupied, isOutside, materialNear, mirrored, touchChunksSurrounding;
+import common.node : COARSE_SCALE, Chunk, ChunkLayout, ChunkSlot, ChunkState, Glow, Level, Voxels, cellCount, cellIndex;
+import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, beyondBoundary, boundaryOf;
+import geometry.honeycomb : Corner, across, axisMaps, cubeScale;
+import geometry.lorentz : Vec4;
 import plugins.api.api : Material;
 import plugins.api.flags : Flags;
 
@@ -29,13 +34,11 @@ enum uint WINDOW_BITS = 8;
 enum uint WINDOWS_PER_SIDE = 1 << (WINDOW_BITS / 2);
 enum uint COORD_MASK = (1 << COORD_BITS) - 1;
 enum uint AXIS_MASK = 3;
-enum uint MATERIAL_MASK = 0xFFFF;
+enum uint MATERIAL_MASK = 0xFF;
 enum uint CHUNK_SEED_SHIFT = 40;
 enum uint CELL_SEED_SHIFT = 2;
 enum uint SEEN_BITS = 32;
 enum uint SEEN_WORDS = (ubyte.max + 1) / SEEN_BITS;
-enum int LIGHT_REACH = 6;
-enum uint LIGHT_SHIFT = AXIS_SHIFT + 4;
 
 enum Facing : ubyte {
     outward,
@@ -51,6 +54,8 @@ enum CornerCell : ubyte {
 struct Quad {
     uint posAxis;
     uint occlusionMaterial;
+    uint light;
+    uint padding;
 
     static Quad fromVoxel(Vec3!int voxel, size_t axis, Facing facing, Material material, uint[CORNERS_PER_FACE] occlusion, uint window) {
         uint axisCode = cast(uint) axis;
@@ -64,11 +69,18 @@ struct Quad {
         foreach (corner; 0 .. CORNERS_PER_FACE) {
             packed |= occlusion[corner] << (OCCLUSION_SHIFT + OCCLUSION_BITS * corner);
         }
-        return Quad(cast(uint) voxel.x | cast(uint) voxel.y << COORD_BITS | cast(uint) voxel.z << (2 * COORD_BITS) | axisCode << AXIS_SHIFT, packed);
+        return Quad(cast(uint) voxel.x | cast(uint) voxel.y << COORD_BITS | cast(uint) voxel.z << (2 * COORD_BITS) | axisCode << AXIS_SHIFT, packed, 0, 0);
     }
 
     Vec3!int voxel() const {
         return Vec3!int(posAxis & COORD_MASK, (posAxis >> COORD_BITS) & COORD_MASK, (posAxis >> (2 * COORD_BITS)) & COORD_MASK);
+    }
+
+    void enlarge(uint scale) {
+        Vec3!int at = voxel();
+        uint code = posAxis >> AXIS_SHIFT;
+        posAxis = cast(uint)(at.x * scale) | cast(uint)(at.y * scale) << COORD_BITS | cast(uint)(at.z * scale) << (2 * COORD_BITS) | code << AXIS_SHIFT;
+        padding = scale - 1;
     }
 
     size_t axis() const {
@@ -96,6 +108,19 @@ CellClass classOf(Material material) {
     }
 }
 
+enum uint COARSE_CELLS = COARSE_SCALE * COARSE_SCALE * COARSE_SCALE;
+
+uint rankOf(CellClass kind) {
+    final switch (kind) {
+        case CellClass.empty:
+            return 0;
+        case CellClass.special:
+            return 1;
+        case CellClass.plain:
+            return 2;
+    }
+}
+
 struct ChunkCells {
     const(CellClass)* classes;
     const(Material)* padded;
@@ -104,6 +129,7 @@ struct ChunkCells {
     ubyte dimension;
     uint stride;
     ulong seed;
+    Level level;
 
     uint windowOf(size_t index, size_t axis) const {
         return cast(uint)(SplitMix(seed ^ (index << CELL_SEED_SHIFT | axis)).next() >> (ulong.sizeof * 8 - WINDOW_BITS));
@@ -118,6 +144,8 @@ struct ChunkCells {
         }
         if (outside < 2) {
             return padded[paddedIndex(dimension, next)];
+        } else if (level == Level.coarse) {
+            return Material.none;
         } else {
             CellHop hop = (*graph).hopCell(chunk, next, axis);
             if (hop.isPopulated) {
@@ -147,7 +175,9 @@ struct ChunkCells {
                 outside += 1;
             }
         }
-        if (outside > 1) {
+        if (outside > 1 && level == Level.coarse) {
+            return false;
+        } else if (outside > 1) {
             return (*graph).isCellOccupied(chunk, voxel);
         } else {
             return isOccluding(padded[paddedIndex(dimension, voxel)]);
@@ -269,45 +299,54 @@ struct Meshed {
     Blended blended;
 }
 
-size_t lightSide(ubyte dimension) {
-    return dimension + 2 * LIGHT_REACH;
+int spanStart(ubyte dimension, int side) {
+    return side * dimension;
 }
 
-size_t lightCellCount(ubyte dimension) {
-    return lightSide(dimension) * lightSide(dimension) * lightSide(dimension);
+bool isOwnSide(Vec3!int side) {
+    return side.x == 0 && side.y == 0 && side.z == 0;
 }
 
-size_t lightIndex(ubyte dimension, Vec3!int cell) {
-    size_t side = lightSide(dimension);
-    return (cell.x + LIGHT_REACH) + (cell.y + LIGHT_REACH) * side + (cell.z + LIGHT_REACH) * side * side;
+enum Presence : ubyte {
+    unresolved,
+    absent,
+    present,
 }
 
-Vec3!int lightCell(ubyte dimension, size_t index) {
-    size_t side = lightSide(dimension);
-    return Vec3!int(cast(int)(index % side) - LIGHT_REACH, cast(int)(index / side % side) - LIGHT_REACH, cast(int)(index / (side * side)) - LIGHT_REACH);
+struct Mirror {
+    ubyte axis;
+    byte side;
 }
 
-bool isInLight(ubyte dimension, Vec3!int cell) {
-    foreach (axis; 0 .. AXIS_COUNT) {
-        if (cell[axis] < -LIGHT_REACH || cell[axis] >= dimension + LIGHT_REACH) {
-            return false;
-        }
+struct MirrorPath {
+    Mirror[AXIS_COUNT] mirrors;
+    ubyte count;
+
+    bool opEquals(ref const MirrorPath other) const {
+        return count == other.count && mirrors[0 .. count] == other.mirrors[0 .. other.count];
     }
-    return true;
-}
 
-struct LightSpan {
-    int low;
-    int high;
-}
+    Vec3!int sides() const {
+        Vec3!int made;
+        foreach (mirror; mirrors[0 .. count]) {
+            made[mirror.axis] = mirror.side;
+        }
+        return made;
+    }
 
-LightSpan spanBeside(ubyte dimension, int side) {
-    if (side < 0) {
-        return LightSpan(-LIGHT_REACH, -1);
-    } else if (side == 0) {
-        return LightSpan(0, dimension - 1);
-    } else {
-        return LightSpan(dimension, dimension + LIGHT_REACH - 1);
+    bool crossing(Mirror mirror) {
+        if (count > 0 && mirrors[count - 1] == mirror) {
+            count -= 1;
+            return true;
+        }
+        foreach (held; mirrors[0 .. count]) {
+            if (held.axis == mirror.axis) {
+                return false;
+            }
+        }
+        mirrors[count] = mirror;
+        count += 1;
+        return true;
     }
 }
 
@@ -321,14 +360,56 @@ int sideOf(ubyte dimension, int coordinate) {
     }
 }
 
-bool isOwnSide(Vec3!int side) {
-    return side.x == 0 && side.y == 0 && side.z == 0;
+Vec3!int extendedCell(ubyte dimension, ref const MirrorPath path, Vec3!int cell) {
+    Vec3!int made = cell;
+    foreach (mirror; path.mirrors[0 .. path.count]) {
+        if (mirror.side > 0) {
+            made[mirror.axis] = 2 * dimension - 1 - cell[mirror.axis];
+        } else {
+            made[mirror.axis] = -1 - cell[mirror.axis];
+        }
+    }
+    return made;
 }
 
-enum Presence : ubyte {
-    unresolved,
-    absent,
-    present,
+struct Hops {
+    MirrorPath path;
+    Axis[AXIS_COUNT] label;
+}
+
+Hops pathOf(Corner corner, Vec3!int side, uint order) {
+    MirrorPath path;
+    Axis[AXIS_COUNT] label = [Axis.x, Axis.y, Axis.z];
+    Corner at = corner;
+    Vec3!int left = side;
+    while (left.x != 0 || left.y != 0 || left.z != 0) {
+        size_t tried = 0;
+        size_t own = 0;
+        bool found = false;
+        while (!found) {
+            own = 0;
+            while (own < AXIS_COUNT && !(label[own] == HOP_ORDERS[order][tried] && left[own] != 0)) {
+                own += 1;
+            }
+            if (own < AXIS_COUNT) {
+                found = true;
+            } else {
+                tried += 1;
+            }
+        }
+        path.mirrors[path.count] = Mirror(cast(ubyte) own, cast(byte) left[own]);
+        path.count += 1;
+        if (left[own] > 0) {
+            Axis hopped = label[own];
+            AxisMap map = at.axisMaps[hopped];
+            foreach (axis; 0 .. AXIS_COUNT) {
+                label[axis] = map.to[label[axis]];
+            }
+            at = at.across[hopped];
+        }
+        left[own] = 0;
+    }
+    return Hops(path, label);
 }
 
 struct Beside {
@@ -336,6 +417,7 @@ struct Beside {
     Vec3!int from;
     Vec3!int origin;
     Vec3!int[AXIS_COUNT] steps;
+    MirrorPath path;
     Presence presence;
 
     Material at(ubyte dimension, Vec3!int cell) const {
@@ -346,26 +428,158 @@ struct Beside {
         }
         return chunk.voxels.at(indexIn(dimension, mapped));
     }
+
+    Vec3!int extendedOf(Vec3!int local) const {
+        Vec3!int made = from;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            foreach (onto; 0 .. AXIS_COUNT) {
+                if (steps[axis][onto] != 0) {
+                    made[axis] += (local[onto] - origin[onto]) * steps[axis][onto];
+                }
+            }
+        }
+        return made;
+    }
 }
 
-enum uint BESIDES = 27;
+bool hasGlowingCell(const(Voxels) voxels) {
+    return !voxels.isUniform() || glowing.has(voxels.fill);
+}
+
+Vec3!int chunkCell(ubyte dimension, ref const MirrorPath path, Vec3!int extended) {
+    Vec3!int made = extended;
+    foreach (mirror; path.mirrors[0 .. path.count]) {
+        made[mirror.axis] = mirrored(dimension, extended[mirror.axis]);
+    }
+    return made;
+}
+
+enum uint REGIONS = 27;
+
+size_t regionOf(Vec3!int side) {
+    return (side.x + 1) + 3 * (side.y + 1) + 9 * (side.z + 1);
+}
+
+struct CellGeometry {
+    double scale;
+    double ratio;
+    double span;
+    ubyte dimension;
+    double[2 * ubyte.max + 2] halves;
+
+    static CellGeometry of(ChunkLayout layout) {
+        CellGeometry made = CellGeometry(cubeScale(), layout.cellRatio, layout.cubeSpan, layout.dimension);
+        foreach (half; 0 .. 2 * layout.dimension + 1) {
+            made.halves[half] = made.scale * (1 - pow(made.ratio, half * 0.5)) / made.span;
+        }
+        return made;
+    }
+
+    double klein(double grid) const {
+        return halves[cast(size_t)(grid * 2)];
+    }
+
+    Vec4!double point(Vec3!double grid) const {
+        Vec4!double made = Vec4!double([klein(grid.x), klein(grid.y), klein(grid.z), 1]);
+        return made.toPoint().v;
+    }
+
+    Vec4!double plane(size_t axis, double grid) const {
+        Vec4!double made;
+        made.c[axis] = 1;
+        made.c[3] = klein(grid);
+        return made.toNormal().v;
+    }
+
+    Vec4!double reflected(Vec4!double v, Mirror mirror) const {
+        Vec4!double made = v;
+        if (mirror.side < 0) {
+            made.c[mirror.axis] = -v.c[mirror.axis];
+        } else {
+            double along = 2 * (v.c[mirror.axis] - scale * v.c[3]) / (1 - scale * scale);
+            made.c[mirror.axis] -= along;
+            made.c[3] -= along * scale;
+        }
+        return made;
+    }
+
+    Vec4!double outOf(Vec4!double v, ref const MirrorPath path) const {
+        Vec4!double made = v;
+        foreach_reverse (mirror; path.mirrors[0 .. path.count]) {
+            made = reflected(made, mirror);
+        }
+        return made;
+    }
+
+    Vec4!double into(Vec4!double v, ref const MirrorPath path) const {
+        Vec4!double made = v;
+        foreach (mirror; path.mirrors[0 .. path.count]) {
+            made = reflected(made, mirror);
+        }
+        return made;
+    }
+
+    double faceArea(Vec3!int cell, size_t axis, int side) const {
+        Vec3!double center = Vec3!double(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+        center[axis] += 0.5 * side;
+        Vec4!double middle = point(center);
+        Vec3!double towardB = center;
+        towardB[(axis + 1) % AXIS_COUNT] += 0.5;
+        Vec3!double towardC = center;
+        towardC[(axis + 2) % AXIS_COUNT] += 0.5;
+        Vec4!double alongB = tangentToward(middle, point(towardB));
+        Vec4!double alongC = tangentToward(middle, point(towardC));
+        double lengthB = sqrt(alongB.minkowski(alongB));
+        double lengthC = sqrt(alongC.minkowski(alongC));
+        double cosine = alongB.minkowski(alongC) / (lengthB * lengthC);
+        return 4 * asinh(lengthB) * asinh(lengthC) * sqrt(1 - cosine * cosine);
+    }
+
+    double cutoffCosh() const {
+        return 1 / sqrt(1 - scale * scale);
+    }
+}
+
+Vec4!double tangentToward(Vec4!double from, Vec4!double to) {
+    return to + from * from.minkowski(to);
+}
+
+struct Emitter {
+    Vec4!double at;
+    Vec4!double normal;
+    double[COLOR_PARTS] power;
+}
+
+enum uint COLOR_PARTS = 3;
+enum uint IRRADIANCE_BITS = 10;
+enum uint IRRADIANCE_MOST = (1 << IRRADIANCE_BITS) - 1;
+enum double DONE_ALONG = 1 - 1e-9;
+
+uint packedIrradiance(double[COLOR_PARTS] irradiance) {
+    uint packed = 0;
+    foreach (part; 0 .. COLOR_PARTS) {
+        double reflected = irradiance[part] / PI;
+        uint code = IRRADIANCE_MOST;
+        if (reflected < 1) {
+            code = cast(uint)(sqrt(reflected) * IRRADIANCE_MOST + 0.5);
+        }
+        packed |= code << (IRRADIANCE_BITS * part);
+    }
+    return packed;
+}
 
 struct Mesher {
     Quad* quads;
     Material* padded;
-    ubyte* light;
-    Passage* passage;
-    uint* lit;
-    size_t litCount;
-    Beside[BESIDES] besides;
+    Material* coarsePadded;
+    Array!Emitter emitters;
+    Beside[REGIONS * HOP_ORDER_COUNT] besides;
     CellClass[ubyte.max + 1] classes;
 
     void setup(ubyte dimension) {
         quads = cast(Quad*) malloc(maxQuads(dimension) * Quad.sizeof);
         padded = cast(Material*) malloc(paddedCellCount(dimension));
-        light = cast(ubyte*) malloc(lightCellCount(dimension));
-        passage = cast(Passage*) malloc(lightCellCount(dimension));
-        lit = cast(uint*) malloc(lightCellCount(dimension) * uint.sizeof);
+        coarsePadded = cast(Material*) malloc(paddedCellCount(cast(ubyte)(dimension / COARSE_SCALE)));
         foreach (id; 0 .. classes.length) {
             classes[id] = classOf(Material(cast(ubyte) id));
         }
@@ -374,28 +588,44 @@ struct Mesher {
     void release() {
         free(quads);
         free(padded);
-        free(light);
-        free(passage);
-        free(lit);
+        free(coarsePadded);
+        emitters.release();
         quads = null;
         padded = null;
-        light = null;
-        passage = null;
-        lit = null;
+        coarsePadded = null;
     }
 
-    Meshed mesh(ref const Graph graph, ChunkSlot chunk) {
+    Meshed mesh(ref const Graph graph, ChunkSlot chunk, Lighting lighting, Level level) {
         pad(graph, chunk);
         ulong seed = graph.idAt(chunk.slot).spice() ^ (cast(ulong) chunk.corner << CHUNK_SEED_SHIFT);
-        uint stride = 1;
-        if (graph.chunks.at(chunk).voxels.isUniform()) {
-            stride = graph.layout.dimension;
-        }
-        ChunkCells cells = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed);
+        bool uniform = graph.chunks.at(chunk).voxels.isUniform();
         uint[SEEN_WORDS] seen;
-        Quad[] made = quads[0 .. cells.extractQuads(quads, seen)];
+        Quad[] made;
+        final switch (level) {
+            case Level.fine:
+                uint stride = 1;
+                if (uniform) {
+                    stride = graph.layout.dimension;
+                }
+                ChunkCells cells = ChunkCells(classes.ptr, padded, &graph, chunk, graph.layout.dimension, stride, seed, Level.fine);
+                made = quads[0 .. cells.extractQuads(quads, seen)];
+                break;
+            case Level.coarse:
+                ubyte coarse = cast(ubyte)(graph.layout.dimension / COARSE_SCALE);
+                coarsen(graph.layout.dimension, coarse);
+                uint stride = 1;
+                if (uniform) {
+                    stride = coarse;
+                }
+                ChunkCells cells = ChunkCells(classes.ptr, coarsePadded, &graph, chunk, coarse, stride, seed, Level.coarse);
+                made = quads[0 .. cells.extractQuads(quads, seen)];
+                foreach (ref quad; made) {
+                    quad.enlarge(COARSE_SCALE);
+                }
+                break;
+        }
         Glow glow = glowOf(seen);
-        if (glow == Glow.shown || (graph.lamps == Glow.shown && graph.hasGlowAround(chunk))) {
+        if (lighting == Lighting.lit && (glow == Glow.shown || (graph.lamps == Glow.shown && graph.hasGlowAround(chunk)))) {
             lightQuads(graph, chunk, made, glow);
         }
         return Meshed(made, glow, blendedOf(seen));
@@ -425,25 +655,13 @@ struct Mesher {
         }
     }
 
-    void kindle(ubyte dimension, Vec3!int cell) {
-        size_t index = lightIndex(dimension, cell);
-        light[index] = LIGHT_REACH + 1;
-        lit[litCount] = cast(uint) index;
-        litCount += 1;
-    }
-
-    const(Beside)* besideOf(ref const Graph graph, ChunkSlot chunk, Vec3!int side) {
+    const(Beside)* besideOf(ref const Graph graph, ChunkSlot chunk, Vec3!int side, uint order) {
         ubyte dimension = graph.layout.dimension;
-        Beside* beside = &besides[(side.x + 1) + 3 * (side.y + 1) + 9 * (side.z + 1)];
+        Beside* beside = &besides[regionOf(side) * HOP_ORDER_COUNT + order];
         if (beside.presence == Presence.unresolved) {
-            beside.from = Vec3!int(spanBeside(dimension, side.x).low, spanBeside(dimension, side.y).low, spanBeside(dimension, side.z).low);
-            uint order = 0;
-            foreach (tried; 0 .. hopOrdersOf(dimension, beside.from)) {
-                Maybe!DeepCell lamp = graph.deepCell(chunk, beside.from, tried);
-                if (order == 0 && lamp.exists && graph.chunks.at(lamp.value.chunk).isGlowing) {
-                    order = tried;
-                }
-            }
+            beside.from = Vec3!int(spanStart(dimension, side.x), spanStart(dimension, side.y), spanStart(dimension, side.z));
+            Hops hops = pathOf(chunk.corner, side, order);
+            beside.path = hops.path;
             Maybe!DeepCell origin = graph.deepCell(chunk, beside.from, order);
             beside.presence = Presence.absent;
             if (origin.exists) {
@@ -451,95 +669,291 @@ struct Mesher {
                 beside.chunk = graph.chunks.at(origin.value.chunk);
                 beside.origin = origin.value.cell;
                 foreach (axis; 0 .. AXIS_COUNT) {
-                    Vec3!int next = beside.from;
-                    next[axis] += 1;
-                    Vec3!int image = graph.deepCell(chunk, next, order).value.cell;
-                    beside.steps[axis] = Vec3!int(image.x - beside.origin.x, image.y - beside.origin.y, image.z - beside.origin.z);
+                    Vec3!int step;
+                    step[hops.label[axis]] = 1;
+                    if (side[axis] != 0) {
+                        step[hops.label[axis]] = -1;
+                    }
+                    beside.steps[axis] = step;
                 }
             }
         }
         return beside;
     }
 
-    void kindleBeside(ref const Graph graph, ChunkSlot chunk, Vec3!int side, Glow own) {
+    Maybe!uint orderAlong(ref const Graph graph, ChunkSlot chunk, ref const MirrorPath path) {
+        Vec3!int side = path.sides();
+        uint orders = hopOrdersOf(graph.layout.dimension, Vec3!int(spanStart(graph.layout.dimension, side.x), spanStart(graph.layout.dimension, side.y), spanStart(graph.layout.dimension, side.z)));
+        uint order = 0;
+        while (order < orders && besideOf(graph, chunk, side, order).path != path) {
+            order += 1;
+        }
+        if (order < orders) {
+            return Maybe!uint.of(order);
+        } else {
+            return Maybe!uint.init;
+        }
+    }
+
+    bool isFirstOrderOf(ref const Graph graph, ChunkSlot chunk, Vec3!int side, uint order) {
+        uint earlier = 0;
+        while (earlier < order && besideOf(graph, chunk, side, earlier).path != besideOf(graph, chunk, side, order).path) {
+            earlier += 1;
+        }
+        return earlier == order;
+    }
+
+    Maybe!Material materialOn(ref const Graph graph, ChunkSlot chunk, ref const MirrorPath path, Vec3!int cell) {
+        return materialIn(graph.layout.dimension, besideAlong(graph, chunk, path), path, cell);
+    }
+
+    MaybeIndex!uint besideAlong(ref const Graph graph, ChunkSlot chunk, ref const MirrorPath path) {
+        Maybe!uint order = orderAlong(graph, chunk, path);
+        if (order.exists && besideOf(graph, chunk, path.sides(), order.value).presence == Presence.present) {
+            return MaybeIndex!uint.of(cast(uint)(regionOf(path.sides()) * HOP_ORDER_COUNT + order.value));
+        } else {
+            return MaybeIndex!uint.init;
+        }
+    }
+
+    Maybe!Material materialIn(ubyte dimension, MaybeIndex!uint beside, ref const MirrorPath path, Vec3!int cell) const {
+        if (beside.exists) {
+            return Maybe!Material.of(besides[beside.value].at(dimension, extendedCell(dimension, path, cell)));
+        } else {
+            return Maybe!Material.init;
+        }
+    }
+
+    void gatherEmitters(ref const Graph graph, ChunkSlot chunk, ref const CellGeometry geometry, Vec3!int side, uint order, Glow own) {
         ubyte dimension = graph.layout.dimension;
-        const(Beside)* beside = besideOf(graph, chunk, side);
-        if (beside.presence == Presence.present && (beside.chunk.isGlowing || (isOwnSide(side) && own == Glow.shown))) {
-            LightSpan xs = spanBeside(dimension, side.x);
-            LightSpan ys = spanBeside(dimension, side.y);
-            LightSpan zs = spanBeside(dimension, side.z);
-            foreach (z; zs.low .. zs.high + 1) {
-                foreach (y; ys.low .. ys.high + 1) {
-                    foreach (x; xs.low .. xs.high + 1) {
-                        if (glowing.has(beside.at(dimension, Vec3!int(x, y, z)))) {
-                            kindle(dimension, Vec3!int(x, y, z));
+        const(Beside)* beside = besideOf(graph, chunk, side, order);
+        if (beside.presence == Presence.present && (beside.chunk.isGlowing || (isOwnSide(side) && own == Glow.shown)) && hasGlowingCell(beside.chunk.voxels)) {
+            MirrorPath path = beside.path;
+            foreach (index; 0 .. cellCount(dimension)) {
+                Material lamp = beside.chunk.voxels.at(index);
+                if (glowing.has(lamp)) {
+                    Vec3!int local = Vec3!int(cast(int)(index % dimension), cast(int)(index / dimension % dimension), cast(int)(index / (dimension * dimension)));
+                    addLampFaces(graph, chunk, geometry, path, chunkCell(dimension, path, beside.extendedOf(local)), lamp);
+                }
+            }
+        }
+    }
+
+    void addLampFaces(ref const Graph graph, ChunkSlot chunk, ref const CellGeometry geometry, ref const MirrorPath path, Vec3!int cell, Material lamp) {
+        ByteColor color = materialColors.ptr[lamp.id];
+        double[COLOR_PARTS] radiance = [srgbToLinear(color.red / 255.0f), srgbToLinear(color.green / 255.0f), srgbToLinear(color.blue / 255.0f)];
+        foreach (direction; DIRECTIONS) {
+            Vec3!int next = cell;
+            next[direction.axis] += direction.sign;
+            Maybe!Material beyond = materialAcross(graph, chunk, path, next);
+            if (beyond.exists && !isOccluding(beyond.value)) {
+                int side = direction.sign;
+                Vec3!double center = Vec3!double(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+                center[direction.axis] += 0.5 * side;
+                Vec4!double normal = geometry.plane(direction.axis, center[direction.axis]) * side;
+                double area = geometry.faceArea(cell, direction.axis, side);
+                Emitter made = Emitter(geometry.outOf(geometry.point(center), path), geometry.outOf(normal, path));
+                foreach (part; 0 .. COLOR_PARTS) {
+                    made.power[part] = radiance[part] * area;
+                }
+                emitters.append(made);
+            }
+        }
+    }
+
+    Maybe!Material materialAcross(ref const Graph graph, ChunkSlot chunk, ref const MirrorPath path, Vec3!int cell) {
+        ubyte dimension = graph.layout.dimension;
+        MirrorPath reached = path;
+        Vec3!int at = cell;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            if (isOutside(dimension, at[axis])) {
+                Mirror crossed = Mirror(cast(ubyte) axis, cast(byte) sideOf(dimension, at[axis]));
+                if (!reached.crossing(crossed)) {
+                    return Maybe!Material.init;
+                }
+                at[axis] = mirrored(dimension, at[axis]);
+            }
+        }
+        return materialOn(graph, chunk, reached, at);
+    }
+
+    bool isLitThrough(ref const Graph graph, ChunkSlot chunk, ref const CellGeometry geometry, Vec4!double from, Vec3!int start, Vec4!double to) {
+        ubyte dimension = graph.layout.dimension;
+        MirrorPath path;
+        MaybeIndex!uint beside = besideAlong(graph, chunk, path);
+        Vec4!double near = from;
+        Vec4!double far = to;
+        Vec3!int cell = start;
+        double along = 0;
+        bool open = true;
+        bool known = true;
+        while (open && known && along < DONE_ALONG) {
+            double nearest = 1;
+            Mirror exit;
+            foreach (axis; 0 .. AXIS_COUNT) {
+                double heading = near.c[3] * far.c[axis] - near.c[axis] * far.c[3];
+                if (heading != 0) {
+                    int step = 0;
+                    if (heading > 0) {
+                        step = 1;
+                    }
+                    double k = geometry.halves[2 * (cell[axis] + step)];
+                    double before = near.c[axis] - k * near.c[3];
+                    double after = far.c[axis] - k * far.c[3];
+                    double crossing = before / (before - after);
+                    if (crossing > along && crossing < nearest) {
+                        nearest = crossing;
+                        exit = Mirror(cast(ubyte) axis, cast(byte)(step * 2 - 1));
+                    }
+                }
+            }
+            along = nearest;
+            if (along < DONE_ALONG) {
+                cell[exit.axis] += exit.side;
+                if (isOutside(dimension, cell[exit.axis])) {
+                    known = path.crossing(exit);
+                    near = geometry.reflected(near, exit);
+                    far = geometry.reflected(far, exit);
+                    cell[exit.axis] = mirrored(dimension, cell[exit.axis]);
+                    if (known) {
+                        beside = besideAlong(graph, chunk, path);
+                    }
+                }
+                if (known) {
+                    Maybe!Material material = materialIn(dimension, beside, path, cell);
+                    known = material.exists;
+                    if (known) {
+                        open = !isOccluding(material.value);
+                    }
+                }
+            }
+        }
+        return open;
+    }
+
+    void lightQuads(ref const Graph graph, ChunkSlot chunk, Quad[] made, Glow own) {
+        ubyte dimension = graph.layout.dimension;
+        CellGeometry geometry = CellGeometry.of(graph.layout);
+        besides[] = Beside.init;
+        emitters.clear();
+        foreach (z; -1 .. 2) {
+            foreach (y; -1 .. 2) {
+                foreach (x; -1 .. 2) {
+                    Vec3!int side = Vec3!int(x, y, z);
+                    foreach (order; 0 .. hopOrdersOf(dimension, Vec3!int(spanStart(dimension, x), spanStart(dimension, y), spanStart(dimension, z)))) {
+                        if (isFirstOrderOf(graph, chunk, side, order)) {
+                            gatherEmitters(graph, chunk, geometry, side, order, own);
                         }
                     }
                 }
             }
         }
-    }
-
-    bool isOpen(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
-        ubyte dimension = graph.layout.dimension;
-        size_t index = lightIndex(dimension, cell);
-        if (passage[index] == Passage.unknown) {
-            const(Beside)* beside = besideOf(graph, chunk, Vec3!int(sideOf(dimension, cell.x), sideOf(dimension, cell.y), sideOf(dimension, cell.z)));
-            if (beside.presence == Presence.present && !isOccluding(beside.at(dimension, cell))) {
-                passage[index] = Passage.open;
-            } else {
-                passage[index] = Passage.blocked;
-            }
-        }
-        return passage[index] == Passage.open;
-    }
-
-    void spread(ref const Graph graph, ChunkSlot chunk) {
-        ubyte dimension = graph.layout.dimension;
-        size_t head = 0;
-        while (head < litCount) {
-            Vec3!int from = lightCell(dimension, lit[head]);
-            ubyte level = light[lit[head]];
-            head += 1;
-            if (level > 1) {
-                foreach (direction; DIRECTIONS) {
-                    Vec3!int next = from;
-                    next[direction.axis] += direction.sign;
-                    if (isInLight(dimension, next) && light[lightIndex(dimension, next)] + 1 < level && isOpen(graph, chunk, next)) {
-                        light[lightIndex(dimension, next)] = cast(ubyte)(level - 1);
-                        lit[litCount] = cast(uint) lightIndex(dimension, next);
-                        litCount += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    void lightQuads(ref const Graph graph, ChunkSlot chunk, Quad[] made, Glow own) {
-        ubyte dimension = graph.layout.dimension;
-        memset(light, 0, lightCellCount(dimension));
-        memset(passage, 0, lightCellCount(dimension));
-        litCount = 0;
-        besides[] = Beside.init;
-        foreach (z; -1 .. 2) {
-            foreach (y; -1 .. 2) {
-                foreach (x; -1 .. 2) {
-                    kindleBeside(graph, chunk, Vec3!int(x, y, z), own);
-                }
-            }
-        }
-        if (litCount > 0) {
-            spread(graph, chunk);
+        if (emitters.length > 0) {
+            double cutoff = geometry.cutoffCosh();
             foreach (ref quad; made) {
                 if (!glowing.has(quad.material())) {
-                    Vec3!int base = quad.voxel();
-                    if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) == 0) {
-                        base[quad.axis()] -= 1;
-                    }
-                    quad.posAxis |= cast(uint) light[lightIndex(dimension, base)] << LIGHT_SHIFT;
+                    quad.light = packedIrradiance(irradianceOn(graph, chunk, geometry, quad, cutoff));
                 }
             }
         }
+    }
+
+    double[COLOR_PARTS] irradianceOn(ref const Graph graph, ChunkSlot chunk, ref const CellGeometry geometry, Quad quad, double cutoff) {
+        size_t axis = quad.axis();
+        Vec3!int voxel = quad.voxel();
+        Vec3!int open = voxel;
+        int facing = 1;
+        if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) == 0) {
+            open[axis] -= 1;
+            facing = -1;
+        }
+        Vec3!double center = Vec3!double(voxel.x + 0.5, voxel.y + 0.5, voxel.z + 0.5);
+        center[axis] = voxel[axis];
+        Vec4!double at = geometry.point(center);
+        Vec4!double normal = geometry.plane(axis, center[axis]) * facing;
+        double[COLOR_PARTS] sum = 0;
+        foreach (ref emitter; emitters.slice()) {
+            double coshApart = -at.minkowski(emitter.at);
+            if (coshApart < cutoff) {
+                double received = normal.minkowski(tangentToward(at, emitter.at));
+                double sent = emitter.normal.minkowski(tangentToward(emitter.at, at));
+                if (received > 0 && sent > 0 && isLitThrough(graph, chunk, geometry, at, open, emitter.at)) {
+                    double sinhSquared = coshApart * coshApart - 1;
+                    double share = received * sent / (sinhSquared * sinhSquared);
+                    foreach (part; 0 .. COLOR_PARTS) {
+                        sum[part] += emitter.power[part] * share;
+                    }
+                }
+            }
+        }
+        return sum;
+    }
+
+    void coarsen(ubyte dimension, ubyte coarse) {
+        foreach (z; -1 .. coarse + 1) {
+            foreach (y; -1 .. coarse + 1) {
+                foreach (x; -1 .. coarse + 1) {
+                    Vec3!int cell = Vec3!int(x, y, z);
+                    uint outside = 0;
+                    foreach (axis; 0 .. AXIS_COUNT) {
+                        if (isOutside(coarse, cell[axis])) {
+                            outside += 1;
+                        }
+                    }
+                    if (outside < 2) {
+                        coarsePadded[paddedIndex(coarse, cell)] = coarseMaterial(dimension, coarse, cell);
+                    }
+                }
+            }
+        }
+    }
+
+    Material coarseMaterial(ubyte dimension, ubyte coarse, Vec3!int cell) const {
+        Material[COARSE_CELLS] found;
+        uint[COARSE_CELLS] times;
+        uint kinds = 0;
+        Vec3!int low;
+        Vec3!int high;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            if (cell[axis] < 0) {
+                low[axis] = -1;
+                high[axis] = -1;
+            } else if (cell[axis] >= coarse) {
+                low[axis] = dimension;
+                high[axis] = dimension;
+            } else {
+                low[axis] = cell[axis] * COARSE_SCALE;
+                high[axis] = cell[axis] * COARSE_SCALE + COARSE_SCALE - 1;
+            }
+        }
+        foreach (z; low.z .. high.z + 1) {
+            foreach (y; low.y .. high.y + 1) {
+                foreach (x; low.x .. high.x + 1) {
+                    Material held = padded[paddedIndex(dimension, Vec3!int(x, y, z))];
+                    uint index = 0;
+                    while (index < kinds && found[index] != held) {
+                        index += 1;
+                    }
+                    if (index == kinds) {
+                        found[kinds] = held;
+                        kinds += 1;
+                    }
+                    times[index] += 1;
+                }
+            }
+        }
+        Material chosen = Material.none;
+        CellClass chosenClass = CellClass.empty;
+        uint most = 0;
+        foreach (index; 0 .. kinds) {
+            CellClass kind = classes[found[index].id];
+            if (rankOf(kind) > rankOf(chosenClass) || (kind == chosenClass && times[index] > most)) {
+                chosen = found[index];
+                chosenClass = kind;
+                most = times[index];
+            }
+        }
+        return chosen;
     }
 
     void pad(ref const Graph graph, ChunkSlot chunk) {
@@ -593,6 +1007,13 @@ struct MeshRecord {
     uint detailCount;
     Glow glow;
     Blended blended;
+    Lighting lighting;
+    Level level;
+}
+
+enum Lighting : ubyte {
+    lit,
+    unlit,
 }
 
 struct WorkerMeshes {
@@ -609,6 +1030,8 @@ struct MeshBatch {
     Array!WorkerMeshes workers;
     const(Graph)* graph;
     DetailZone zone;
+    DetailZone lit;
+    DetailZone fine;
 
     void prepare(ref const Graph source, uint workerCount, ubyte dimension) {
         graph = &source;
@@ -690,7 +1113,9 @@ void meshJob(void* context, size_t index, uint worker) {
     ChunkSlot slot = graph.chunks.pending()[index];
     const(Chunk)* chunk = graph.chunks.at(slot);
     WorkerMeshes* output = &batch.workers.ptr[worker];
-    if (chunk.state == ChunkState.populated && !chunk.voxels.isOpaqueFill()) {
+    if (chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill()) {
+        output.records.append(MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, 0, cast(uint) output.details.length, 0, Glow.none, Blended.none, Lighting.lit, Level.fine));
+    } else if (chunk.state == ChunkState.populated) {
         foreach (direction; DIRECTIONS) {
             Maybe!ChunkSlot neighbor = (*graph).chunkNeighborSlot(slot, direction);
             if (neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.dropped) {
@@ -700,9 +1125,19 @@ void meshJob(void* context, size_t index, uint worker) {
         if ((*graph).isBesideUnsettled(slot)) {
             output.waiting.append(slot);
         } else {
-            Meshed made = output.mesher.mesh(*graph, slot);
+            Lighting lighting = Lighting.unlit;
+            if (batch.lit.nearby is null || batch.lit.holds(slot)) {
+                lighting = Lighting.lit;
+            }
+            Level level = Level.coarse;
+            if (batch.fine.nearby is null || batch.fine.holds(slot) || batch.zone.holds(slot) || graph.layout.dimension % COARSE_SCALE != 0) {
+                level = Level.fine;
+            } else {
+                lighting = Lighting.unlit;
+            }
+            Meshed made = output.mesher.mesh(*graph, slot, lighting, level);
             const(Quad)[] meshed = made.quads;
-            MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended);
+            MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended, lighting, level);
             output.faces.appendAll(meshed);
             if (batch.zone.holds(slot)) {
                 sampleDetails(*graph, slot, meshed, *output);

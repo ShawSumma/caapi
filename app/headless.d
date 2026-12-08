@@ -126,8 +126,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.caveCensus: OptionSpec("cave-census", "", "count the separate air spaces in a band of rock under the root's ground, and how large the largest is"),
     Command.dumpStructure: OptionSpec("dump-structure", "", "print a structure world"),
     Command.slice: OptionSpec("slice", "", "print slices of a structure world"),
-    Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),
-    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
+    Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
     Command.checkOrder: OptionSpec("check-order", "", "check that the same places come out the same whatever order they are visited in, with and without workers and unloading"),
     Command.benchGen: OptionSpec("bench-gen", "", "benchmark generating the world around its root"),
     Command.benchMesh: OptionSpec("bench-mesh", "", "benchmark meshing"),
@@ -435,8 +434,7 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
             break;
         case Command.checkRepaint:
             status = checkRepaint(output, CHUNK_DIMENSION, arguments.worldgen);
-            break;
-        case Command.checkForget:
+            break;        case Command.checkForget:
             status = checkForget(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkOrder:
@@ -446,7 +444,7 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
             status = benchGen(output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchMesh:
-            benchMesh(output, radius, CHUNK_DIMENSION);
+            status = benchMesh(output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchDrive:
             status = benchDrive(output, radius, CHUNK_DIMENSION, arguments.worldgen);

@@ -9,6 +9,7 @@ import base.units : Angle, AngularSpeed, Length, Speed, Time;
 import base.vector3 : dot, magnitude, rejectAlong;
 import client.arguments : ExitStatus, StructureName, choiceNamed, exitStatus;
 import client.plugins : registry;
+import client.streaming : Pacing;
 import client.structures : StructureProblem, growthProblem;
 import common.character.controller : Footing, MovementMode;
 import common.perception : presetNamed, presets;
@@ -319,7 +320,7 @@ struct Script {
     }
 
     void look(Angle yaw, Angle pitch) {
-        game.look(yaw, pitch);
+        game.turnAside(yaw, pitch);
     }
 
     void turnRate(AngularSpeed yaw, AngularSpeed pitch) {
@@ -543,6 +544,7 @@ struct Script {
 
     void live() {
         game.supply = ChunkSupply.streamed;
+        game.pacing = Pacing.counted;
     }
 
     bool isLoaded() const {

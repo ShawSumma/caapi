@@ -7,4 +7,7 @@ arbor-materials materials {
     lantern -> base:light-panel
     lawn -> base:grass
     bench -> pharmacology:bench
+    vine -> base:willow-leaves
+    hut -> base:birch-wood
+    roof -> base:red-sandstone
 }

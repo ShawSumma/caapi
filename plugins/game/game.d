@@ -16,7 +16,7 @@ import client.streaming : Pacing;
 import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
 import client.world : LocalWorld, Placement;
-import common.character.controller : CharacterInput, CharacterState, Footing, Jump, Kick, MovementMode, Mover, Slide, Stepped, movedBy, perpendicularTo, regionReach;
+import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, perpendicularTo, regionReach, shifted;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
@@ -40,7 +40,7 @@ import common.neighbors : CellHop, hopCell, indexIn, isInside;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode, cubeToNode, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Choices, Material, Turn;
+import plugins.api.api : Choices, Material, SightKind, Turn;
 import plugins.api.binding : settingsOf;
 import plugins.api.content : Happening;
 import plugins.api.flags : Flags;
@@ -510,15 +510,18 @@ struct WorldPick {
 }
 
 enum uint MOST_CHOICES = 256;
+enum uint DEFAULT_WORLD = 0;
 
 struct StartTitle {
     char[WORLD_NAME_CAPACITY] text;
     ubyte length;
+    SightKind kind;
 
-    static StartTitle of(const(char)[] title) {
+    static StartTitle of(const(char)[] title, SightKind kind) {
         StartTitle made;
         made.length = cast(ubyte) lowerOf(title.length, WORLD_NAME_CAPACITY);
         memcpy(made.text.ptr, title.ptr, made.length);
+        made.kind = kind;
         return made;
     }
 
@@ -527,7 +530,14 @@ struct StartTitle {
     }
 }
 
+enum Unfolded : ubyte {
+    places,
+    otherWorlds,
+    scenes,
+}
+
 struct WorldMenu {
+    Flags!Unfolded unfolded;
     Array!SaveEntry saves;
     Array!StartTitle starts;
     MaybeIndex!uint startAt;
@@ -904,8 +914,15 @@ struct RouteWaypoint {
     Length rise;
 }
 
+struct Turned {
+    Angle yaw = Angle(0);
+    Angle pitch = Angle(0);
+}
+
 struct Game {
     LocalWorld world;
+    Pacing pacing;
+    Turned turnedAside;
     Camera camera;
     CharacterState characterState;
     CharacterConfig character;
@@ -1143,8 +1160,9 @@ struct Game {
     }
 
     void settleToGround() {
+        import client.structures : growthProblem;
         Footing footing = settleStep();
-        while (footing == Footing.airborne) {
+        while (footing == Footing.airborne && !growthProblem(world.graph).isPresent) {
             footing = settleStep();
         }
     }
@@ -1242,8 +1260,14 @@ struct Game {
     void placeAt(Position target, Length lift) {
         Vec3!float up = world.graph.ensureGravityAt(target).up;
         Position lifted = world.graph.ensureNormalized(Position(target.node, (target.local * Motion!float.shift(up.scaled(lift.value))).orthonormalized()));
-        Vec3!float liftedUp = world.graph.ensureGravityAt(lifted).up;
+        Gravity there = world.graph.ensureGravityAt(lifted);
+        GravityShift shift = characterState.shift;
+        if (shift.kind == Shift.held) {
+            shift.up = Quaternion.fromVectors(world.graph.ensureGravityAt(characterState.position).up, there.up).rotate(shift.up);
+        }
+        Vec3!float liftedUp = world.graph.shifted(there, shift, lifted).up;
         characterState = CharacterState(lifted, ZERO_VECTOR, characterState.groundNormal, liftedUp, liftedUp);
+        characterState.shift = shift;
         resetView();
         resetCompass();
     }
@@ -1254,6 +1278,7 @@ struct Game {
         float renderRadius = world.renderRadius;
         uint epoch = world.epoch;
         bringBack(this);
+        characterState.shift = GravityShift.init;
         thrown.clear();
         beacons.clear();
         conditioning = Conditioning.init;
@@ -1396,7 +1421,11 @@ struct Game {
     }
 
     Position underFoot() const {
-        return world.graph.movedBy(characterState.position, characterState.up.scaled(-(bodyExtent() + blockLength() * FOOTING_PROBE_BLOCKS).value));
+        return underFootOf(characterState);
+    }
+
+    Position underFootOf(ref const CharacterState body) const {
+        return world.graph.movedBy(body.position, body.up.scaled(-(bodyExtent() + blockLength() * FOOTING_PROBE_BLOCKS).value));
     }
 
     float footingPace() const {
@@ -2019,6 +2048,11 @@ struct Game {
         }
     }
 
+    void turnAside(Angle yaw, Angle pitch) {
+        look(yaw, pitch);
+        turnedAside = Turned(turnedAside.yaw + yaw, turnedAside.pitch + pitch);
+    }
+
     void openScreen(Screen chosen) {
         closeScreen();
         screen = chosen;
@@ -2029,7 +2063,12 @@ struct Game {
         worlds.startAt = MaybeIndex!uint.init;
         worlds.newRules = rules;
         worlds.deleting = Deleting.idle;
+        worlds.unfolded = Flags!Unfolded.init;
         mining = Maybe!Mining.init;
+        if (chosen == Screen.newWorld) {
+            worlds.picked = Maybe!WorldPick.of(WorldPick(DEFAULT_WORLD, PickKind.world));
+            listStarts(DEFAULT_WORLD);
+        }
     }
 
     void toggle(Screen chosen) {
@@ -2156,6 +2195,14 @@ struct Game {
     void noticeWorking(Station station) {
         foreach (index, ref rule; insights()) {
             if (rule.trigger == Trigger.worked && rule.station == station) {
+                learn(Insight(cast(ubyte) index));
+            }
+        }
+    }
+
+    void noticeConfirming(uint family) {
+        foreach (index, ref rule; insights()) {
+            if (rule.trigger == Trigger.confirmed && rule.family == family) {
                 learn(Insight(cast(ubyte) index));
             }
         }
@@ -2412,7 +2459,7 @@ struct Game {
         StructureProblem problem = placeWorldStructure(scratch);
         if (!problem.isPresent) {
             foreach (index; 0 .. sightCount(scratch)) {
-                worlds.starts.append(StartTitle.of(sightAt(scratch, index).title));
+                worlds.starts.append(StartTitle.of(sightAt(scratch, index).title, sightAt(scratch, index).kind));
             }
         }
         scratch.release();
@@ -2703,7 +2750,8 @@ struct Game {
     }
 
     bool isSpun() const {
-        return characterState.hold == Hold.declared && !(characterState.pull.magnitude < SPUN_FROM_WEIGHT);
+        import common.worldgen.blueprint : Spin;
+        return characterState.hold == Hold.declared && characterState.spin == Spin.spinning && !(characterState.pull.magnitude < SPUN_FROM_WEIGHT);
     }
 
     void feelTurn(Angle yaw, Angle pitch, Time dt) {
@@ -2938,7 +2986,8 @@ struct Game {
         stepSpins(this);
         feelTurn(input.yaw, input.pitch, dt);
         look(input.yaw, input.pitch);
-        recordFrame(this, input.yaw, input.pitch, input.held, dt);
+        recordFrame(this, input.yaw + turnedAside.yaw, input.pitch + turnedAside.pitch, input.held, dt);
+        turnedAside = Turned.init;
         float moveX = axisValue(input.held, Key.right) - axisValue(input.held, Key.left);
         float moveY = axisValue(input.held, Key.up) - axisValue(input.held, Key.down);
         float moveZ = axisValue(input.held, Key.back) - axisValue(input.held, Key.forward);
@@ -3007,7 +3056,7 @@ struct Game {
         world.approachFogColor(dt.value);
         trackCameraAcceleration(altitude + camera.eyeOffset, dt);
         if (supply == ChunkSupply.streamed) {
-            world.update(Pacing.budgeted);
+            world.update(pacing);
         }
         time = time + dt;
     }
@@ -3051,22 +3100,35 @@ struct Game {
 
     Stepped runCharacter(ref const CharacterConfig config, CharacterInput input, Time dt) {
         if (supply == ChunkSupply.onDemand) {
-            return runGenerating(config, input, dt);
+            return runGenerating(characterState, config, input, dt);
         } else {
             return characterState.runStep(config, world.graph, input, dt);
         }
     }
 
-    Stepped runGenerating(ref const CharacterConfig config, CharacterInput input, Time dt) {
-        generateAroundBody(characterState.position, regionReach(config));
-        CharacterState trial = characterState;
+    Stepped runBody(ref CharacterState body, ref const CharacterConfig config, CharacterInput input, Time dt) {
+        if (supply == ChunkSupply.onDemand) {
+            return runGenerating(body, config, input, dt);
+        } else {
+            CharacterState trial = body;
+            Stepped stepped = trial.runStep(config, world.graph, input, dt);
+            if (!stepped.isStalled) {
+                body = trial;
+            }
+            return stepped;
+        }
+    }
+
+    Stepped runGenerating(ref CharacterState body, ref const CharacterConfig config, CharacterInput input, Time dt) {
+        generateAroundBody(body.position, regionReach(config));
+        CharacterState trial = body;
         Stepped stepped = trial.runStep(config, world.graph, input, dt);
         while (stepped.isStalled) {
             generateAroundBody(trial.position, regionReach(config));
-            trial = characterState;
+            trial = body;
             stepped = trial.runStep(config, world.graph, input, dt);
         }
-        characterState = trial;
+        body = trial;
         return stepped;
     }
 

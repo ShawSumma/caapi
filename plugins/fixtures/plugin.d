@@ -59,7 +59,7 @@ void stair(const(Api)* api, Site site, const(void)* data) {
     Ground upper = cast(Ground)(choices.picked[2] + 1);
     Routing way = cast(Routing)(choices.picked[3] + 1);
     Connection how = Connection.forced(style, way);
-    Kinds kinds = addKinds(api, 0, 0, &how);
+    Kinds kinds = addKinds(api, 0, 0, &how, layout.Shaft.open);
     if (lower != Ground.plain) {
         api.rooted(api, kindOf(kinds, lower));
     }
@@ -67,7 +67,7 @@ void stair(const(Api)* api, Site site, const(void)* data) {
 }
 
 void chain(const(Api)* api, Site site, const(void)* data) {
-    Kinds kinds = addKinds(api, 0, 0, &UNROUTED);
+    Kinds kinds = addKinds(api, 0, 0, &UNROUTED, layout.Shaft.open);
     KindId upper = api.horosphere(api, 0, HorosphereForm.solid, CITY_TAG, &typedTile!(cityTile, Connection), &ROUTED, Connection.sizeof);
     api.openHorosphere(api, site, kinds.city, RISE_EDGES);
     Turtle along = Turtle(api, site).pitchUp().forward(RISE_EDGES).pitchUp().forward(CHAIN_EDGES);
@@ -191,7 +191,7 @@ void weights(const(Api)* api, Site site, const(void)* data) {
     Span above = Span(0, column.high);
     foreach (index, weight; LEVEL_ZONES) {
         int start = cast(int) index * ZONE_LENGTH;
-        along.zone(boxOf(across, above, Span(start, start + ZONE_LENGTH - 1)), Down.yLow, weight);
+        along.spinZone(boxOf(across, above, Span(start, start + ZONE_LENGTH - 1)), Down.yLow, weight);
     }
     int start = cast(int) LEVEL_ZONES.length * ZONE_LENGTH;
     Span last = Span(start, start + ZONE_LENGTH - 1);

@@ -4,7 +4,7 @@ license "MIT"
 targetType "executable"
 sourcePaths "source"
 importPaths "source"
-stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology"
+stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology" "plugins/tilt"
 dependency "caapi:api" version="*"
 
 dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
@@ -34,11 +34,13 @@ preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$D
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :vaults"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :skies"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :ship-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :staircases"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :staircases-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :escher-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :canopy-mod"
 
 configuration "application" {
 	targetName "caapi"
-	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "app"
+	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/main.d"
 	excludedSourceFiles "app/headless.d" "app/worldcheck.d"
 	stringImportPaths "source/shaders/spv"
@@ -68,7 +70,7 @@ configuration "application" {
 
 configuration "headless" {
 	targetName "caapi-headless"
-	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "app"
+	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/headless.d"
 	excludedSourceFiles "app/main.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
 	lflags "--export-dynamic" platform="linux"
@@ -302,6 +304,9 @@ subPackage {
 	dependency "caapi:lattice" version="*"
 	dependency "caapi:palace" version="*"
 	dependency "caapi:ship" version="*"
+	dependency "caapi:canopy" version="*"
+	dependency "caapi:escher" version="*"
+	dependency "caapi:staircases" version="*"
 }
 
 subPackage {
@@ -550,15 +555,75 @@ subPackage {
 
 subPackage {
 	name "staircases"
-	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetType "sourceLibrary"
 	sourcePaths "plugins/staircases"
+	excludedSourceFiles "plugins/staircases/plugin.d"
+	importPaths
+	dependency "caapi:turtle" version="*"
+}
+
+subPackage {
+	name "staircases-mod"
+	targetType "dynamicLibrary"
+	targetName "caapi_staircases"
+	targetPath "lib"
+	sourcePaths
+	sourceFiles "plugins/staircases/plugin.d"
 	importPaths
 	stringImportPaths "plugins/staircases"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
+	dependency "caapi:staircases" version="*"
+}
+
+subPackage {
+	name "escher"
+	targetType "sourceLibrary"
+	sourcePaths "plugins/escher"
+	excludedSourceFiles "plugins/escher/plugin.d"
+	importPaths
 	dependency "caapi:turtle" version="*"
+}
+
+subPackage {
+	name "escher-mod"
+	targetType "dynamicLibrary"
+	targetName "caapi_escher"
+	targetPath "lib"
+	sourcePaths
+	sourceFiles "plugins/escher/plugin.d"
+	importPaths
+	stringImportPaths "plugins/escher"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
+	libs "m" platform="posix"
+	dependency "caapi:escher" version="*"
+}
+
+subPackage {
+	name "canopy"
+	targetType "sourceLibrary"
+	sourcePaths "plugins/canopy"
+	excludedSourceFiles "plugins/canopy/plugin.d"
+	importPaths
+	dependency "caapi:turtle" version="*"
+}
+
+subPackage {
+	name "canopy-mod"
+	targetType "dynamicLibrary"
+	targetName "caapi_canopy"
+	targetPath "lib"
+	sourcePaths
+	sourceFiles "plugins/canopy/plugin.d"
+	importPaths
+	stringImportPaths "plugins/canopy"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
+	libs "m" platform="posix"
+	dependency "caapi:canopy" version="*"
+	dependency "caapi:horospheres" version="*"
 }
 
 subPackage {

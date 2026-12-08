@@ -55,6 +55,7 @@ enum QuarterKind : ubyte {
     plain,
     lobby,
     lobbyWithShaft,
+    lobbyWithDrop,
     lobbyWithWell,
 }
 
@@ -195,7 +196,11 @@ struct Quarter {
     }
 
     bool hasShaft() const {
-        return kind == QuarterKind.lobbyWithShaft;
+        return kind == QuarterKind.lobbyWithShaft || kind == QuarterKind.lobbyWithDrop;
+    }
+
+    bool dropsBelow() const {
+        return kind == QuarterKind.lobbyWithDrop;
     }
 
     bool hasWell() const {
@@ -1002,7 +1007,7 @@ Frame frameOf(ref const Quarter q, Halls halls, Floor floor, const(Biome)* biome
     f.hall = level.hall;
     f.halls = halls;
     f.marks.put(FrameMark.lobby, laid.plan == Plan.lobby);
-    f.marks.put(FrameMark.shaft, q.hasShaft() && !level.isMaze());
+    f.marks.put(FrameMark.shaft, q.hasShaft() && (!level.isMaze() || q.dropsBelow()));
     f.marks.put(FrameMark.well, q.hasWell());
     f.marks.put(FrameMark.wellDoor, q.door == WellDoor.here);
     f.marks.put(FrameMark.top, floor.isTop());

@@ -1,0 +1,14 @@
+names ground [canopy:canopy]
+
+kind canopy-materials {
+    turf: one -> material
+    soil: one -> material
+    stone: one -> material
+    limb: one -> material
+    plank: one -> material
+    trunk: one -> material
+    leaves: one -> material
+    hut: one -> material
+    roof: one -> material
+    bridge: one -> material
+}

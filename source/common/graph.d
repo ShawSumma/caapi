@@ -2,8 +2,9 @@ module common.graph;
 
 import core.bitop : bsf;
 import base.array : Array;
+import base.clock : Allowance;
 import base.flags : Readiness;
-import base.hashmap : FIBONACCI_MULTIPLIER, HashMap;
+import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : Hash128, murmurHash3;
 import base.parallel : Executor;
@@ -13,7 +14,7 @@ import common.edits : EditStore;
 import common.neighbors : needsMesh;
 import common.node : ChunkLayout, ChunkSlot, Glow;
 import common.position : Position;
-import common.view : GraphView, ThreadViews;
+import common.view : GraphView, SlotKey, ThreadViews, VIRTUAL;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : NodeState, Worldgen;
@@ -149,6 +150,12 @@ struct Graph {
         graph.bindView();
         graph.layout = ChunkLayout.make(dimension);
         graph.worldgen = chosen;
+        graph.nodes.reserveFor(VIRTUAL);
+        graph.states.reserveFor(VIRTUAL);
+        graph.chunks.blocks.reserveFor(VIRTUAL);
+        graph.structures.nodes.reserveFor(VIRTUAL);
+        graph.horospheres.nodes.reserveFor(VIRTUAL);
+        graph.horospheres.rises.reserveFor(VIRTUAL);
         graph.horospheres.rootFill = Fill.flat;
         graph.structures.blueprint = Blueprint.make(dimension);
         uint root = graph.addNode(ROOT_NODE, 0, 0);
@@ -372,6 +379,44 @@ struct Graph {
         return structures.at(slot).isFinished;
     }
 
+    void coverAncestors(const(uint)[] slots) {
+        if (structures.grower.coverAll !is null) {
+            Array!uint uncovered;
+            Array!uint stack;
+            HashMap!(SlotKey, Present) seen;
+            foreach (slot; slots) {
+                seen.insert(SlotKey(slot), Present.init);
+            }
+            foreach (slot; slots) {
+                pushUnfinishedParents(slot, stack, seen);
+            }
+            while (stack.length > 0) {
+                uint top = stack.ptr[stack.length - 1];
+                stack.length -= 1;
+                if (!structures.at(top).isCovered) {
+                    uncovered.append(top);
+                }
+                pushUnfinishedParents(top, stack, seen);
+            }
+            if (uncovered.length > 0) {
+                structures.grower.coverAll(structures.grower.context, this, uncovered.slice());
+            }
+            uncovered.release();
+            stack.release();
+            seen.release();
+        }
+    }
+
+    void pushUnfinishedParents(uint slot, ref Array!uint stack, ref HashMap!(SlotKey, Present) seen) {
+        ParentList list = parents(slot);
+        foreach (link; list.links[0 .. list.count]) {
+            if (!isFinished(link.slot) && seen.find(SlotKey(link.slot)) is null) {
+                seen.insert(SlotKey(link.slot), Present.init);
+                stack.append(link.slot);
+            }
+        }
+    }
+
     bool ensureStructureAt(uint slot) {
         if (!isFinished(slot)) {
             Array!Finishing stack;
@@ -414,13 +459,13 @@ struct Graph {
         structures.at(slot).marks.set(NodeMark.finished);
     }
 
-    void paintAhead(const(uint)[] candidates, Executor executor, double allowance) {
+    void paintAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
         if (structures.grower.paintAhead !is null && candidates.length > 0) {
             structures.grower.paintAhead(structures.grower.context, this, candidates, executor, allowance);
         }
     }
 
-    void startAhead(const(uint)[] candidates, Executor executor, double allowance) {
+    void startAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
         if (structures.grower.startAhead !is null && candidates.length > 0) {
             structures.grower.startAhead(structures.grower.context, this, candidates, executor, allowance);
         }

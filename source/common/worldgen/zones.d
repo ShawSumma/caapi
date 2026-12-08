@@ -99,7 +99,7 @@ Maybe!Gravity zoneGravity(ref const Graph graph, Position position, Point!float 
             return Maybe!Gravity.init;
         } else {
             const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
-            return Maybe!Gravity.of(Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared));
+            return Maybe!Gravity.of(Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared, zone.spin));
         }
     }
 }

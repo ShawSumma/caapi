@@ -11,7 +11,7 @@ import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import plugins.api.content : ContentRef, Holder;
 import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
-import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, SITE_CELL, metabolize, productOf;
+import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, ProductCache, SITE_CELL, metabolize, productOf;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, Property, propertyBit, withFragment;
 import plugins.pharmacology.occupancy : occupanciesOf;
 import plugins.pharmacology.pocket : Binding, BindingCache, EFFICACY_LIMIT, HALF_CELLS, HalfPocket, Pocket, PocketCell, PocketKind, TRANSDUCER_COUNT, bindingOf, joined;
@@ -420,6 +420,7 @@ struct Organism {
     Body body;
     Signaling signaling;
     BindingCache cache;
+    ProductCache products;
     Ratio[TRANSDUCER_COUNT] activation;
     Ratio harm;
     Ratio clearing = Ratio(1);
@@ -489,7 +490,7 @@ struct Organism {
     }
 
     void tick(Time step) {
-        metabolize(body, enzymes.slice(), step);
+        metabolize(body, enzymes.slice(), products, step);
         body.advance(step, clearing);
         Ratio[MOST_SPECIES] concentrations;
         Ratio[MOST_SPECIES] affinities;
@@ -589,5 +590,6 @@ struct Organism {
         lasting.release();
         bound.release();
         cache.release();
+        products.release();
     }
 }

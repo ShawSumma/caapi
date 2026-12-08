@@ -1,22 +1,26 @@
 module plugins.worlds.plugin;
 
 import core.stdc.math : fabs, floor;
-import plugins.api.api : Api, Box, Heights, KindId, KindTag, Material, Registry, Rhythm, Risen, Site, SitePart, Sowing, Span, Spot, Turn, dataOf, entryOf, tagNamed;
+import plugins.api.api : Api, Box, Heights, HorosphereForm, KindId, KindTag, Material, Registry, Rhythm, Risen, Site, SitePart, Sowing, Span, Spot, Turn, dataOf, entryOf, tagNamed;
 import plugins.api.binding : List, Named, Text, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import box = plugins.box.box;
+import canopy = plugins.canopy.canopy;
+import escher = plugins.escher.escher;
+import stairs = plugins.staircases.staircases;
 import caves = plugins.caves.caves;
-import plugins.connector.connector : Connection;
-import plugins.horospheres.horospheres : Kinds, WILD_LOOK, WILD_TAG, addKinds, resolveHorospheres;
+import plugins.connector.connector : Connection, Routing, Style, footTile, spreadFor;
+import plugins.rooms.layout : Shaft;
+import plugins.rooms.rooms : SHAFT;
+import plugins.horospheres.horospheres : BACKROOMS_TAG, Kinds, WILD_LOOK, WILD_TAG, addKinds, resolveHorospheres;
 import lattice = plugins.lattice.lattice;
 import palace = plugins.palace.palace;
 import plugins.ship.lattice : TrunkEnds;
 import plugins.ship.ship : seedShip, trunkEnds;
 import plugins.ship.trunk : resolveShip;
-import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, MOST_HASHES, QUARTER_TURN, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, unitOf, upright;
+import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Hashes, Lie, MOST_HASHES, QUARTER_TURN, Turtle, boxOf, cornersOf, higherOf, lieOf, lowerOf, mixed, roll, strongestAround, unitOf, upright, upwardFrom;
 import plugins.worlds.finds : finds, resolveFinds, ruins, temples;
-import plugins.worlds.grove : StairFoot, grove, resolveGrove, stairEntrance, stairFoot, stairRoute;
-import plugins.worlds.sights : GroundSights, declare, declareGrounds, declareMouth, declareShips, declareSought;
+import plugins.worlds.sights : GroundSights, declare, declareGround, declareGrounds, declareMouth, declareShips, declareSought;
 
 enum ulong LAYER_SALT = 0x4C41_5952;
 enum ulong REGION_SALT = 0x5245_4749;
@@ -56,6 +60,12 @@ enum double SHELTER_SLACK = 0.5;
 enum double UPRIGHT_RISE = 0.999;
 enum int TREE_EDGES = 1;
 enum uint TREE_RISE = 2;
+enum uint CANOPY_RISE = 5;
+enum int CANOPY_AWAY = 3;
+enum uint ESCHER_DROP = 3;
+enum int STAIRCASE_ROOM = 7;
+enum Span SIDE_PASSAGE = Span(-2, -2);
+enum Span DROP_HOLE = Span(-SHAFT - 1, SHAFT);
 enum int LANDMARK_RINGS = 6;
 enum int SINK_EDGES = 2;
 enum uint MOST_LANDMARK_TRIES = 64;
@@ -69,7 +79,7 @@ enum uint STACKS_TAG = tagNamed("library:stacks");
 enum uint NO_VOID = tagNamed("");
 immutable Spot SPAWN = Spot(-14, 12, 0);
 immutable Connection CONNECTION = Connection.rolled();
-
+immutable Connection CANOPY_CLIMB = Connection.forced(Style.paired, Routing.routed);
 struct LandmarkSites {
     Turtle[4] arms;
     uint next;
@@ -737,20 +747,6 @@ void findsUnder(Turtle post, double height, double edge) {
     }
 }
 
-Turtle upwardFrom(Turtle end) {
-    Turtle[6] ways = [end, end.right(), end.left(), end.pitchUp(), end.pitchDown(), end.pitchUp().pitchUp()];
-    Turtle steepest = end;
-    double most = end.openPen().rise();
-    foreach (way; ways[1 .. $]) {
-        double rise = way.openPen().rise();
-        if (rise > most) {
-            most = rise;
-            steepest = way;
-        }
-    }
-    return steepest;
-}
-
 bool isUnderWell(Turtle end, double height) {
     double edge = end.edgeCells();
     double levels = -height / edge;
@@ -765,6 +761,39 @@ bool isUnderWell(Turtle end, double height) {
 }
 
 void underground(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    Turtle start = Turtle(api, site);
+    if (risen.tag != KindTag.of(escher.ESCHER_TAG) && !(isDropGround(*risen) && (isInDropColumn(start, *risen) || isInDropColumn(start.forward(1), *risen)))) {
+        undergroundOf(api, site, risen, data);
+    }
+    if (isDropGround(*risen) && isInDropColumn(start, *risen) && isInDropColumn(start.forward(1), *risen)) {
+        start.paint(Material.none, boxOf(DROP_HOLE, DROP_HOLE, Span(0, start.edgeCells() - 1)));
+    }
+}
+
+bool isDropGround(ref const Risen risen) {
+    return risen.hasRisen && (risen.tag == KindTag.of(escher.ESCHER_TAG) || risen.tag == KindTag.of(BACKROOMS_TAG));
+}
+
+Turtle dropColumnFrom(Turtle at, ref const Risen risen) {
+    Turtle up = upwardFrom(Turtle(at.api, risen.foot));
+    if (risen.tag == KindTag.of(escher.ESCHER_TAG)) {
+        return up;
+    } else {
+        return up.pitchUp().pitchUp();
+    }
+}
+
+bool isInDropColumn(Turtle at, ref const Risen risen) {
+    Turtle column = dropColumnFrom(at, risen);
+    ulong vertex = at.probeHash(SitePart.vertex);
+    uint level = 0;
+    while (level <= ESCHER_DROP && column.forward(level).probeHash(SitePart.vertex) != vertex) {
+        level += 1;
+    }
+    return level <= ESCHER_DROP;
+}
+
+void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Turtle start = Turtle(api, site);
     Lie lie = lieOf(start);
     if (risen.tag != KindTag.of(LIBRARY_TAG)) {
@@ -786,7 +815,7 @@ void world(const(Api)* api, Site site, const(void)* data) {
     Turtle at = Turtle(api, site);
     Clear clear;
     clear.keepAround(at);
-    Kinds kinds = addKinds(api, tuning.riseOdds, tuning.treeOdds, &CONNECTION);
+    Kinds kinds = addKinds(api, tuning.riseOdds, tuning.treeOdds, &CONNECTION, Shaft.dropping);
     api.rooted(api, kinds.wild);
     api.risingKinds(api, tuning.riseOdds);
     KindId maze = api.hanging(api, tuning.mazeOdds, WILD_TAG, tuning.mazeEdges, lattice.MAZE_TAG, &lattice.maze, null, 0);
@@ -794,7 +823,17 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.worldLook(api, WILD_LOOK);
     Turtle tree = at.right().forward(TREE_EDGES);
     api.openHorosphere(api, tree.site, kinds.tree, TREE_RISE);
+    KindId canopyKind = api.horosphere(api, 0, HorosphereForm.bare, canopy.CANOPY_TAG, &canopy.face, null, 0);
+    api.tileReach(api, KindTag.of(canopy.CANOPY_TAG), canopy.REACH_ABOVE, canopy.REACH_BELOW);
+    api.bears(api, canopyKind, canopy.tuning.riserShare, canopy.RISER_EDGES);
+    api.foot(api, canopy.CANOPY_TAG, &footTile, &CANOPY_CLIMB, Connection.sizeof, spreadFor(CANOPY_CLIMB));
+    api.openHorosphere(api, at.left().forward(CANOPY_AWAY).site, canopyKind, CANOPY_RISE);
+    declareGround(api, "the canopy", KindTag.of(canopy.CANOPY_TAG), canopy.ARRIVAL, canopy.ARRIVAL_TOWARD);
     api.openHorosphere(api, mazeSiteOf(at).site, maze, tuning.mazeEdges);
+    KindId escherKind = api.horosphere(api, 0, HorosphereForm.dropped, escher.ESCHER_TAG, null, null, 0);
+    api.dropUnder(api, kinds.backrooms, escherKind, ESCHER_DROP);
+    api.tileEdges(api, &escher.edge, null, 0);
+    declareGround(api, "the Escher world", KindTag.of(escher.ESCHER_TAG), escher.ARRIVAL, escher.ARRIVAL_TOWARD);
     tree.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
     Placed placed = landmarks(api, at, clear);
     caves.Root mouths = mouthsOf(api, at, clear, placed);
@@ -803,6 +842,8 @@ void world(const(Api)* api, Site site, const(void)* data) {
     at.left().forward(SINK_EDGES).place(&forcedRoute, &mouths, caves.Root.sizeof);
     Sowing ships = Sowing(tuning.shipOdds, Heights(tuning.shipLowest, tuning.shipHighest), &mayHoldShip, &mouths, caves.Root.sizeof, &seedShip, &ends, TrunkEnds.sizeof);
     api.sow(api, &ships);
+    Sowing staircases = Sowing(tuning.staircaseOdds, Heights(-double.infinity, double.infinity), &isEscherRoom, null, 0, &escherStaircase, null, 0, KindTag.of(escher.ESCHER_TAG));
+    api.sow(api, &staircases);
     declareShips(api);
     declareGrounds(api, groundSights);
     declareSought(api, mouths);
@@ -814,11 +855,90 @@ bool mayHoldShip(const(Api)* api, Site vertex, const(void)* data) {
     return !(root.blocked.contains(hash) || caves.isRolledMouth(hash, *root) || unitOf(hash, caves.ADIT_SALT) < caves.tuning.aditOdds);
 }
 
+bool isEscherRoom(const(Api)* api, Site vertex, const(void)* data) {
+    return roll(Turtle(api, vertex).probeHash(SitePart.vertex), escher.ROOM_SALT) < escher.tuning.roomOdds;
+}
+
+enum Staircase : ubyte {
+    alwaysUp,
+    mobius,
+    threeDowns,
+}
+
+enum int STAIRCASE_DROP = -1 - escher.FLOOR;
+enum Span HALL_ESCHER_DOOR = Span(-1, 0);
+
+void escherStaircase(const(Api)* api, Site site, const(void)* data) {
+    Turtle at = Turtle(api, site);
+    Turtle tower = upright(at);
+    final switch (staircaseOf(at.probeHash(SitePart.vertex))) {
+        case Staircase.alwaysUp:
+            staircaseRoom(tower);
+            stairs.Seen seen = stairs.alwaysUp(at);
+            stairs.entryDown(seen, STAIRCASE_DROP);
+            break;
+        case Staircase.mobius:
+            staircaseRoom(tower);
+            stairs.Seen seen = stairs.mobius(at);
+            stairs.entryDown(seen, STAIRCASE_DROP);
+            break;
+        case Staircase.threeDowns:
+            stairs.threeDownsAt(at, escher.FLOOR + 1, HALL_ESCHER_DOOR);
+            Span edge = Span(tower.column().high, tower.column().high);
+            tower.paint(Material.none, boxOf(escher.DOORWAY, edge, Span(escher.FLOOR + 1, escher.HEAD)));
+            tower.paint(escher.materials.walk, boxOf(escher.DOORWAY, edge, Span(escher.FLOOR, escher.FLOOR)));
+            break;
+    }
+}
+
+void staircaseRoom(Turtle tower) {
+    Span inner = Span(-STAIRCASE_ROOM, STAIRCASE_ROOM - 1);
+    Span column = tower.column();
+    Span head = Span(escher.FLOOR + 1, escher.HEAD);
+    Span floor = Span(escher.FLOOR, escher.FLOOR);
+    tower.paint(Material.none, boxOf(inner, inner, Span(escher.FLOOR + 1, escher.CEILING - 1)));
+    tower.paint(escher.materials.floor, boxOf(inner, inner, floor));
+    tower.paint(escher.materials.ceiling, boxOf(inner, inner, Span(escher.CEILING, escher.CEILING)));
+    Span below = Span(column.low, -STAIRCASE_ROOM - 1);
+    tower.paint(Material.none, boxOf(escher.DOORWAY, below, head));
+    tower.paint(escher.materials.walk, boxOf(escher.DOORWAY, below, floor));
+    Span[2] sides = [Span(column.low, -STAIRCASE_ROOM - 1), Span(STAIRCASE_ROOM, column.high)];
+    foreach (side; sides) {
+        tower.paint(Material.none, boxOf(side, SIDE_PASSAGE, head));
+        tower.paint(escher.materials.walk, boxOf(side, SIDE_PASSAGE, floor));
+    }
+}
+
+Staircase staircaseOf()(ulong vertex) {
+    return cast(Staircase)(vertex % (Staircase.max + 1));
+}
+
+stairs.Door staircaseDoor()(ulong vertex) {
+    final switch (staircaseOf(vertex)) {
+        case Staircase.alwaysUp:
+            return stairs.ALWAYS_UP_DOOR;
+        case Staircase.mobius:
+            return stairs.MOBIUS_ENTRY;
+        case Staircase.threeDowns:
+            return stairs.Door(HALL_ESCHER_DOOR, stairs.HALL_LOW + stairs.HALL_SIDE, 1);
+    }
+}
+
+int staircaseDrop()(ulong vertex) {
+    final switch (staircaseOf(vertex)) {
+        case Staircase.alwaysUp:
+        case Staircase.mobius:
+            return STAIRCASE_DROP;
+        case Staircase.threeDowns:
+            return 0;
+    }
+}
+
 Turtle mazeSiteOf(Turtle at) {
     return at.left().left().forward(MAZE_EDGES_AWAY);
 }
 
-immutable Dependency[11] NEEDS = [dependencyOn(BASE), dependencyOn("box"), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves"), dependencyOn("lattice"), dependencyOn("palace"), dependencyOn("ship")];
+immutable Dependency[14] NEEDS = [dependencyOn(BASE), dependencyOn("box"), dependencyOn("buildings"), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves"), dependencyOn("lattice"), dependencyOn("palace"), dependencyOn("ship"), dependencyOn("canopy"), dependencyOn("escher"), dependencyOn("staircases")];
 struct Tuning {
     double riseOdds;
     double treeOdds;
@@ -838,6 +958,7 @@ struct Tuning {
     double shipOdds;
     double shipLowest;
     double shipHighest;
+    double staircaseOdds;
 }
 
 enum Darkness : ubyte {
@@ -907,8 +1028,10 @@ void resolve(const(Content)* content) {
     lattice.resolveLattice(content);
     palace.resolvePalace(content);
     resolveShip(content);
-    resolveGrove(content);
     resolveFinds(content);
+    canopy.resolveCanopy(content);
+    escher.resolveEscher(content);
+    stairs.resolveStaircases(content);
     tuning =content.settingsOf!Tuning("worlds");
     fixtures = content.bound!Fixtures("worlds:fixtures");
     voidLayers = content.bound!Voids("worlds:voids");
@@ -918,23 +1041,7 @@ void resolve(const(Content)* content) {
 
 immutable Manifest MANIFEST = Manifest("worlds", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/worlds/settings.conf"), import("plugins/worlds/worlds.decl"), import("plugins/worlds/worlds.content"));
 
-void groveLandmark(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
-    grove(at);
-    stairRoute(at);
-    StairFoot foot = stairFoot(at);
-    declare(foot.tower, "the treehouse grove", Spot(foot.beside.x, foot.beside.y, foot.beside.z + 1), Spot(foot.beside.x - 4, foot.beside.y, foot.beside.z + 4));
-}
-
-void groveRig(const(Api)* api, Site site, const(void)* data) {
-    groveLandmark(api, site, data);
-    stairEntrance(Turtle(api, site));
-    api.worldLook(api, WILD_LOOK);
-}
-
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "worlds", "Worlds", &world);
-    registry.addDebug(registry, "grove", "Treehouse grove", &groveRig);
-    registry.addLandmark(registry, "grove", &groveLandmark);
 }

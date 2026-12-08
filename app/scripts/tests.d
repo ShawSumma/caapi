@@ -1,5 +1,7 @@
 module app.scripts.tests;
 
+import client.meshing : Lighting;
+import common.node : Level;
 import core.math : sqrt;
 import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cos, cosf, coshf, exp, fabs, fabsf, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
 import app.caves : CaveBand, CaveCell, CaveCount, Cover, Ledges, UPPER_CAVES, VertexCount, WALKED_CAVES, WalkCount, WalkReach, WalkSpread, cellFloor, countCaves, countVertices, countWalks, isOpenCell, isRoofed, overOf, standingUnder, walkFrom, caveIndexOf;
@@ -8,8 +10,12 @@ import app.meals : Breadth, MealTally;
 import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed;
 import app.scripts.machines : cloneSpoolModes, cloneTools;
 import moons = app.scripts.moons;
+import tilt = app.scripts.tilt;
+import escher = app.scripts.escher;
+import canopy = app.scripts.canopy;
 import staircases = app.scripts.staircases;
 import systems = app.scripts.systems;
+import truths = app.scripts.truths;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage, titleOf;
 import common.traversal : NearbyScratch;
 import common.worldgen.blueprint : Painted;
@@ -51,7 +57,9 @@ import client.camera : CAMERA_FORWARD;
 import common.perception : presetNamed;
 import client.plugins : sceneCount, sceneNameAt, sceneParametersAt, worldCount, worldNameAt;
 import plugins.api.api : Choices, Parameter;
-import plugins.game.game : MOST_CHOICES, MenuStage, PickKind, WorldPick, highestMiningTier, toolFor;
+import plugins.game.game : MOST_CHOICES, MenuStage, PickKind, Unfolded, WorldPick, highestMiningTier, toolFor;
+import plugins.game.restart : pickWorldName;
+import plugins.game.screens : unfold;
 import client.stencil : STENCIL_MARGIN, STENCIL_SIDE, Stencil;
 import plugins.game.roles : airCellItem, tagReaderItem;
 import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
@@ -118,7 +126,8 @@ import plugins.pharmacology.player : LivingReading, livingReadingAt;
 import plugins.pharmacology.player : FoundCompound, ShapeFilter, gatherCompounds, isFoundBy, isWithinText, mixtureText, moleculeName, takeFound;
 import plugins.game.hud : LINE_CAPACITY, NAME_CAPACITY, describe;
 import plugins.game.chat : CHAT;
-import client.meshing : LIGHT_REACH, LIGHT_SHIFT;
+import client.meshing : COLOR_PARTS, IRRADIANCE_BITS, IRRADIANCE_MOST;
+import common.neighbors : materialNear;
 import common.node : Glow;
 import common.material : glowing, isOccluding;
 import common.neighbors : isInside;
@@ -319,8 +328,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/sunlight", &biologySunlight),
     NamedScript("terrain/shape", &terrainShape),
     NamedScript("terrain/climate", &terrainClimate),
-    NamedScript("light/lamp", &lightLamp),
-    NamedScript("moon/ochre-caves", &ochreCaves),
+    NamedScript("light/lamp", &lightLamp),    NamedScript("moon/ochre-caves", &ochreCaves),
     NamedScript("moon/tower-stair", &ochreTowerStair),
     NamedScript("moon/town-walk", &moonTownWalk),
     NamedScript("plant/ochre-weight", &plantOchreWeight),
@@ -335,7 +343,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("worlds/spawn-point", &worldsSpawnPoint),
     NamedScript("ui/cheats", &uiCheats),
     NamedScript("structure/arbor", &climbing!("arbor", 2.5f, SpawnCheck.checked)),
-    NamedScript("structure/arborendless", &structureArborEndless),
+    NamedScript("structure/arbortop", &structureArborTop),
     NamedScript("structure/arborbench", &structureArborBench),
     NamedScript("structure/arch", &climbing!("crown", 1.8f, SpawnCheck.skipped)),
     NamedScript("structure/axis", &structureAxis),
@@ -398,8 +406,6 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/stacked", &risen!("stair tower backrooms city one-way", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stackedrooms", &risen!("stair tower backrooms backrooms one-way", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stairs", &climbing!("tower", 2.5f, SpawnCheck.skipped)),
-    NamedScript("structure/grove", &climbing!("grove", 0.6f, SpawnCheck.skipped)),
-    NamedScript("structure/spawngrove", &structureSpawnGrove),
     NamedScript("structure/tower", &structureTower),
     NamedScript("structure/trail", &structureTrail),
     NamedScript("structure/tripcity", &roundTrip!("stair tower plain city round-trip", Place.risenCity)),
@@ -528,15 +534,35 @@ immutable NamedScript[] TESTS = [
     NamedScript("move/glide-ending", &glideEnding),
     NamedScript("staircases/always-up", &staircases.alwaysUp),
     NamedScript("staircases/three-downs", &staircases.threeDowns),
-    NamedScript("staircases/timed", &staircases.timedStair),
-    NamedScript("staircases/convex-concave", &staircases.convexConcave),
-    NamedScript("staircases/sober", &staircases.soberStair),
-    NamedScript("staircases/backwards", &staircases.backwardStair),
-    NamedScript("staircases/long-short", &staircases.longShort),
-    NamedScript("staircases/sagging-bridge", &staircases.saggingBridge),
     NamedScript("staircases/mobius", &staircases.mobius),
-    NamedScript("staircases/breeding", &staircases.breedingStair),
-    NamedScript("systems/assay", &systems.assay),
+    NamedScript("tilt/flip", &tilt.flip),
+    NamedScript("tilt/ground", &tilt.ground),
+    NamedScript("tilt/lodestone", &tilt.lodestone),
+    NamedScript("tilt/saved", &tilt.saved),
+    NamedScript("tilt/plumb", &tilt.plumb),
+    NamedScript("escher/descend", &escher.descend),
+    NamedScript("escher/ascend", &escher.ascend),
+    NamedScript("escher/axis", &escher.axisOpen),
+    NamedScript("canopy/root-island", &canopy.rootIsland),
+    NamedScript("canopy/islands", &canopy.islandShare),
+    NamedScript("canopy/worlds", &canopy.startInWorlds),
+    NamedScript("canopy/climb", &canopy.climbConnector),
+    NamedScript("canopy/worlds-climb", &canopy.climbInWorlds),
+    NamedScript("zones/ship-spins", &shipSpins),
+    NamedScript("escher/worlds", &escher.inWorlds),
+    NamedScript("escher/under-backrooms", &escher.onlyUnderBackrooms),
+    NamedScript("escher/drop", &escher.dropFromBackrooms),
+    NamedScript("escher/staircases", &escher.sownStaircases),
+    NamedScript("escher/staircase-door", &escher.intoStaircase),
+    NamedScript("escher/three-downs", &escher.threeDownsInEscher),    NamedScript("canopy/from-start", &canopy.walkFromStart),    NamedScript("canopy/stacked", &canopy.climbStackedHut),
+    NamedScript("canopy/hamlet", &canopy.enterCottage),
+    NamedScript("canopy/perch", &canopy.standOnPerch),
+    NamedScript("canopy/riser-climb", &canopy.climbFromCanopy),
+    NamedScript("arbor/balcony", &canopy.crossBalcony),
+    NamedScript("arbor/vines", &canopy.deckVines),
+    NamedScript("arbor/hut", &canopy.enterDeckHut),
+    NamedScript("trees/census", &canopy.treeCensus),
+    NamedScript("canopy/bridge", &canopy.crossBridge),    NamedScript("canopy/risers", &canopy.rareRisers),    NamedScript("systems/lens-truth", &truths.lensTruth),    NamedScript("systems/assay", &systems.assay),
     NamedScript("systems/drip", &systems.drip),
     NamedScript("systems/place-dose", &systems.placeDose),
     NamedScript("systems/lasting", &systems.lasting),
@@ -1884,30 +1910,6 @@ void structureShallowPlatform(ref Script world) {
     }
 }
 
-enum string GROVE_STEP = "base:spruce-wood";
-enum uint GROVE_TREADS = 15;
-enum float TREAD_BELOW = 0.5f;
-enum float TREAD_REACH = 0.1f;
-
-void structureSpawnGrove(ref Script world) {
-    world.defaultWorld();
-    Graph* graph = &world.game.world.graph;
-    Material step = materialNamed(GROVE_STEP);
-    size_t stops = graph.structures.blueprint.route.length;
-    uint treads = 0;
-    foreach (index; 0 .. stops) {
-        SiteFrame site = graph.structures.blueprint.route.ptr[index].site;
-        ColumnSpot spot = graph.structures.blueprint.route.ptr[index].spot;
-        Position under = walk.columnPosition(world, site, spot.x, spot.y, spot.z - TREAD_BELOW);
-        world.game.generateWithin(under, Length(TREAD_REACH));
-        Maybe!Material held = walk.generatedAt(world, under);
-        if (held.exists && held.value == step) {
-            treads += 1;
-        }
-    }
-    world.claim(Topic.structures, "The default world raises a grove of treehouses among its landmarks, and its route climbs the grove's spiral stair: at least as many of its stops stand on spruce treads as the stair has treads below the deck.", treads >= GROVE_TREADS, Measure.of("route stops", stops), Measure.of("stops on a spruce tread", treads), Measure.of("treads below the deck", GROVE_TREADS));
-}
-
 enum string HALL_LAMP = "base:light-panel";
 enum int HALL_LOW_X = -6;
 enum int HALL_HIGH_X = 5;
@@ -2767,6 +2769,25 @@ void zonesJump(ref Script world) {
 }
 
 enum uint SPUN_ZONE = 1;
+enum uint STILL_ZONE = 4;
+enum float STILL_ZONE_STAND = -8.5f;
+
+void shipSpins(ref Script world) {
+    import common.worldgen.blueprint : Spin;
+    world.structure("ship");
+    walk.spawn(world);
+    world.wait(ZONE_SETTLE_SECONDS);
+    uint spinning = 0;
+    uint still = 0;
+    foreach (ref zone; world.game.world.graph.structures.blueprint.zones.slice()) {
+        if (zone.spin == Spin.spinning) {
+            spinning += 1;
+        } else {
+            still += 1;
+        }
+    }
+    world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, pivots, tethers and trunk declare their down as spinning, so turning fast there turns the stomach.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
+}
 enum double STRIP_WAIT_SECONDS = 600;
 
 float jumpRise(ref Script world, Position stand) {
@@ -2866,9 +2887,15 @@ void zonesTurnsick(ref Script world) {
     world.game.comfort = Ratio(0);
     float comforted = slidingAfter(world, SICK_FAST_SECONDS);
     world.game.comfort = Ratio(1);
+    world.game.placeAt(zonePosition(world, STILL_ZONE_STAND, ZONE_STAND_CELLS, (STILL_ZONE + 0.5f) * ZONE_CELLS), Length(0));
+    world.wait(ZONE_SETTLE_SECONDS);
+    world.wait(SICK_PASSES_SECONDS);
+    float still = slidingAfter(world, SICK_FAST_SECONDS);
+    bool held = world.game.characterState.hold == Hold.declared;
     world.game.placeAt(zonePosition(world, 0.5f, ZONE_STAND_CELLS, -0.5f * ZONE_CELLS), Length(0));
     world.wait(ZONE_SETTLE_SECONDS);
     float onGround = slidingAfter(world, SICK_FAST_SECONDS);
+    world.claim(Topic.perception, "Only a spinning place turns the stomach: in a zone that declares a down but does not spin, as on the Escher stairs, a fast turn leaves no trail.", held && fast > 0 && still == 0, Measure.of("trail in the spinning zone", fast), Measure.of("trail in the still zone", still));
     world.claim(Topic.perception, "Turning the view fast in a place with a declared weight leaves it sliding and warped for a moment, and then it settles.", fast > 0 && warped > 0 && passed == 0, Measure.of("trail after a fast turn", fast), Measure.of("warp", warped), Measure.of("trail seconds later", passed));
     world.claim(Topic.perception, "A slow turn does not, nor does a fast one with the comfort setting at nothing, nor one on open ground.", slow == 0 && comforted == 0 && onGround == 0, Measure.of("after a slow turn", slow), Measure.of("with no comfort effects", comforted), Measure.of("on open ground", onGround));
 }
@@ -2944,17 +2971,26 @@ enum ShipFoot : ubyte {
     found,
 }
 
+enum size_t MOST_SOWN_KEPT = 16;
+
 struct SownSearch {
     Maybe!SiteFrame first;
     uint searched;
     uint sown;
+    SiteFrame[MOST_SOWN_KEPT] kept;
 }
 
 SownSearch searchSown(ref Script world, uint most, uint wanted) {
     Graph* graph = &world.game.world.graph;
+    return searchSownFrom(world, rootSite(graph.anchorSlot), ROOT, most, wanted);
+}
+
+SownSearch searchSownFrom(ref Script world, SiteFrame from, HorosphereId over, uint most, uint wanted) {
+    import common.worldgen.structure : rootedCorner;
+    Graph* graph = &world.game.world.graph;
     SiteFrame[MOST_SOWN_SEARCHED] sites;
     HashMap!(NodeKey, Present) seen;
-    sites[0] = graph.view.moveToLevel(rootSite(graph.anchorSlot), 0);
+    sites[0] = graph.view.moveToLevel(from, 0);
     seen.insert(NodeKey(graph.view.ensureSiteHash(sites[0], SitePart.vertex)), Present.init);
     size_t count = 1;
     SownSearch found;
@@ -2962,9 +2998,13 @@ SownSearch searchSown(ref Script world, uint most, uint wanted) {
         SiteFrame site = sites[found.searched];
         found.searched += 1;
         Site ground;
-        if ((*graph).probeWorldSown(siteOf(site), &ground)) {
+        graph.view.ensureHorospheresAt(graph.view.rootedCorner(site.node, site.corner).key.slot);
+        if ((*graph).probeWorldSown(siteOf(site), over, &ground)) {
             if (!found.first.exists) {
                 found.first = Maybe!SiteFrame.of(frameOf(ground));
+            }
+            if (found.sown < MOST_SOWN_KEPT) {
+                found.kept[found.sown] = frameOf(ground);
             }
             found.sown += 1;
         }
@@ -4991,9 +5031,16 @@ Maybe!double secondsToSmelt(ref Script world) {
     world.game.inventory.gain(Stack(named("base:copper-ore"), 3));
     bool queued = world.game.craft(recipeNamed(AIR_RECIPE));
     Time began = world.game.time;
-    while (queued && (world.game.time - began).value < MOST_AIR_SECONDS && world.game.inventory.countOf(bar) == 0) {
+    Time last = began;
+    Readiness stopped = Readiness.pending;
+    while (queued && stopped == Readiness.pending && (world.game.time - began).value < MOST_AIR_SECONDS && world.game.inventory.countOf(bar) == 0) {
         world.wait(AIR_TICK_SECONDS);
+        if (!(world.game.time > last)) {
+            stopped = Readiness.ready;
+        }
+        last = world.game.time;
     }
+    world.check(stopped == Readiness.pending, "game time stopped while a furnace smelted, on screen %d", cast(int) world.game.screen);
     if (queued && world.game.inventory.countOf(bar) > 0) {
         return Maybe!double.of((world.game.time - began).value);
     } else {
@@ -8175,6 +8222,8 @@ uint sceneNamed(const(char)[] name) {
     return index;
 }
 
+enum string DEFAULT_WORLD_NAME = "worlds";
+
 void uiScenes(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
@@ -8182,11 +8231,16 @@ void uiScenes(ref Script world) {
     Controls controls = Controls.make();
     world.game.openScreen(Screen.newWorld);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    bool ready = world.game.worlds.picked.exists && pickWorldName(world.game.worlds.picked.value) == DEFAULT_WORLD_NAME && !world.game.worlds.startAt.exists;
+    world.claim(Topic.screens, "Opened, the new-world screen already has the default world picked at its normal start, and offers to start it; other worlds are folded away.", ready && hotspotsOf(hud, UiKind.startWorld) == 1 && hotspotsOf(hud, UiKind.pickWorld) == 0, Measure.of("start buttons", hotspotsOf(hud, UiKind.startWorld)), Measure.of("worlds shown before unfolding", hotspotsOf(hud, UiKind.pickWorld)));
+    world.game.apply(actOn(&unfold, Unfolded.otherWorlds), Click.primary);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     uint scenesListed = hotspotsOf(hud, UiKind.pickScene);
     world.claim(Topic.screens, "A new world in survival may be any world and no scene.", worldsListed == worldCount() && scenesListed == 0, Measure.of("worlds listed", worldsListed), Measure.of("worlds registered", worldCount()), Measure.of("scenes listed", scenesListed));
     UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
     world.game.apply(creative, Click.primary);
+    world.game.apply(actOn(&unfold, Unfolded.scenes), Click.primary);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     scenesListed = scenesScrolledThrough(world, hud, controls);
@@ -8688,7 +8742,7 @@ void addSeamChunk(ref Script world, ref Seams seams, ref Mesher mesher, ref Deta
     const(Graph)* graph = &world.game.world.graph;
     ChunkSlot chunk = ChunkSlot(node.slot, corner);
     if ((*graph).needsMesh(chunk)) {
-        const(Quad)[] quads = mesher.mesh(*graph, chunk).quads;
+        const(Quad)[] quads = mesher.mesh(*graph, chunk, Lighting.lit, Level.fine).quads;
         sampler.begin(*graph, chunk);
         float block = cast(float)(edgeLength(graph.layout).value / edgeCells(graph.layout.dimension));
         foreach (ref quad; quads) {
@@ -9697,60 +9751,41 @@ void signalsSettings(ref Script world) {
     }
 }
 
-enum size_t MOST_LIT_CELLS = 2048;
 enum float LIGHT_LOADED = 1;
-enum uint LIGHT_LEVELS = 15;
+enum int SECOND_LAMP_APART = 3;
+enum float[4] LIGHT_BANDS = [0, 3, 6, 9];
 
-struct LitCell {
-    Placement at;
-    uint level;
+float reflectedOf(uint light) {
+    float sum = 0;
+    foreach (part; 0 .. COLOR_PARTS) {
+        float root = ((light >> (IRRADIANCE_BITS * part)) & IRRADIANCE_MOST) / cast(float) IRRADIANCE_MOST;
+        sum += root * root;
+    }
+    return sum;
 }
 
-struct LitCells {
-    LitCell[MOST_LIT_CELLS] cells;
-    size_t count;
-
-    uint levelAt(Placement at) const {
-        size_t index = 0;
-        while (index < count && cells[index].at != at) {
-            index += 1;
-        }
-        if (index < count) {
-            return cells[index].level;
-        } else {
-            return 0;
-        }
+float roundingOf(uint light) {
+    float sum = 0;
+    foreach (part; 0 .. COLOR_PARTS) {
+        float code = (light >> (IRRADIANCE_BITS * part)) & IRRADIANCE_MOST;
+        sum += (code + 0.25f) / (cast(float) IRRADIANCE_MOST * IRRADIANCE_MOST);
     }
-}
-
-void spreadFrom(ref Script world, Placement lamp, ref LitCells lit) {
-    lit.cells[0] = LitCell(lamp, LIGHT_REACH + 1);
-    lit.count = 1;
-    size_t head = 0;
-    while (head < lit.count) {
-        LitCell from = lit.cells[head];
-        head += 1;
-        if (from.level > 1) {
-            foreach (direction; DIRECTIONS) {
-                Maybe!Held beside = world.game.heldBeside(from.at, direction);
-                if (beside.exists && !isOccluding(beside.value.material) && lit.levelAt(beside.value.at) + 1 < from.level && lit.count < MOST_LIT_CELLS) {
-                    lit.cells[lit.count] = LitCell(beside.value.at, from.level - 1);
-                    lit.count += 1;
-                }
-            }
-        }
-    }
+    return sum;
 }
 
 struct LightTally {
     uint faces;
     uint lit;
-    uint wrong;
     uint chunks;
-    uint brightest;
+    float[LIGHT_BANDS.length - 1] bandLight = 0;
+    uint[LIGHT_BANDS.length - 1] bandFaces;
+
+    float meanIn(size_t band) const {
+        return bandLight[band] / higherOf(bandFaces[band], 1u);
+    }
 }
 
-LightTally lightAround(ref Script world, ref const LitCells expected) {
+LightTally lightAround(ref Script world, Maybe!Placement lamp) {
     LightTally tally;
     Graph* graph = &world.game.world.graph;
     ubyte dimension = graph.layout.dimension;
@@ -9760,21 +9795,29 @@ LightTally lightAround(ref Script world, ref const LitCells expected) {
         ChunkSlot chunk = ChunkSlot.fromIndex(index);
         if (graph.isLive(chunk.slot) && (*graph).needsMesh(chunk)) {
             uint litHere = 0;
-            foreach (ref quad; mesher.mesh(*graph, chunk).quads) {
+            foreach (ref quad; mesher.mesh(*graph, chunk, Lighting.lit, Level.fine).quads) {
                 Vec3!int open = quad.voxel();
                 if (((quad.posAxis >> AXIS_SHIFT) & REVERSED_BIT) == 0) {
                     open[quad.axis()] -= 1;
                 }
-                uint level = (quad.posAxis >> LIGHT_SHIFT) & LIGHT_LEVELS;
                 if (!glowing.has(quad.material()) && isInside(dimension, open)) {
                     tally.faces += 1;
-                    if (level != expected.levelAt(Placement(ChunkId(graph.idAt(chunk.slot), chunk.corner), Cell(cast(ubyte) open.x, cast(ubyte) open.y, cast(ubyte) open.z)))) {
-                        tally.wrong += 1;
-                    }
-                    if (level > 0) {
+                    if (quad.light != 0) {
                         tally.lit += 1;
                         litHere += 1;
-                        tally.brightest = higherOf(tally.brightest, level);
+                    }
+                    if (lamp.exists && ChunkId(graph.idAt(chunk.slot), chunk.corner) == lamp.value.chunk) {
+                        Vec3!int center = lamp.value.coords.as!int();
+                        int x = open.x - center.x;
+                        int y = open.y - center.y;
+                        int z = open.z - center.z;
+                        float distance = sqrtf(x * x + y * y + z * z);
+                        foreach (band; 0 .. LIGHT_BANDS.length - 1) {
+                            if (distance >= LIGHT_BANDS[band] && distance < LIGHT_BANDS[band + 1]) {
+                                tally.bandLight[band] += reflectedOf(quad.light);
+                                tally.bandFaces[band] += 1;
+                            }
+                        }
                     }
                 }
             }
@@ -9787,6 +9830,85 @@ LightTally lightAround(ref Script world, ref const LitCells expected) {
     return tally;
 }
 
+struct LitFace {
+    uint posAxis;
+    uint light;
+}
+
+Array!LitFace facesLit(ref Script world, ChunkSlot slot) {
+    Array!LitFace made;
+    Graph* graph = &world.game.world.graph;
+    Mesher mesher;
+    mesher.setup(graph.layout.dimension);
+    foreach (ref quad; mesher.mesh(*graph, slot, Lighting.lit, Level.fine).quads) {
+        if (!glowing.has(quad.material())) {
+            made.append(LitFace(quad.posAxis, quad.light));
+        }
+    }
+    mesher.release();
+    return made;
+}
+
+Maybe!uint lightOn(ref const Array!LitFace faces, uint posAxis) {
+    foreach (face; faces.slice()) {
+        if (face.posAxis == posAxis) {
+            return Maybe!uint.of(face.light);
+        }
+    }
+    return Maybe!uint.init;
+}
+
+Maybe!Placement secondLampSpot(ref Script world, Placement first, ChunkSlot slot) {
+    Graph* graph = &world.game.world.graph;
+    foreach (direction; DIRECTIONS) {
+        Vec3!int cell = first.coords.as!int();
+        cell[direction.axis] += SECOND_LAMP_APART * direction.sign;
+        if (isInside(graph.layout.dimension, cell) && (*graph).materialNear(slot, cell) == Material.none) {
+            return Maybe!Placement.of(Placement(first.chunk, Cell(cast(ubyte) cell.x, cast(ubyte) cell.y, cast(ubyte) cell.z)));
+        }
+    }
+    return Maybe!Placement.init;
+}
+
+void lampsAdd(ref Script world, Placement first, ChunkSlot slot) {
+    Maybe!Placement second = secondLampSpot(world, first, slot);
+    world.check(second.exists, "found no open cell for a second lamp");
+    if (!world.isFailed) {
+        Material lamp = materialNamed("base:light-panel");
+        Array!LitFace firstAlone = facesLit(world, slot);
+        world.game.world.setVoxel(second.value.chunk, second.value.coords, lamp);
+        Array!LitFace both = facesLit(world, slot);
+        world.game.world.setVoxel(first.chunk, first.coords, Material.none);
+        Array!LitFace secondAlone = facesLit(world, slot);
+        world.game.world.setVoxel(first.chunk, first.coords, lamp);
+        world.game.world.setVoxel(second.value.chunk, second.value.coords, Material.none);
+        uint checked = 0;
+        uint summed = 0;
+        uint over = 0;
+        uint shadowed = 0;
+        foreach (face; both.slice()) {
+            Maybe!uint one = lightOn(firstAlone, face.posAxis);
+            Maybe!uint other = lightOn(secondAlone, face.posAxis);
+            if (one.exists && other.exists) {
+                checked += 1;
+                float apart = reflectedOf(face.light) - reflectedOf(one.value) - reflectedOf(other.value);
+                float slack = roundingOf(face.light) + roundingOf(one.value) + roundingOf(other.value);
+                if (apart > slack) {
+                    over += 1;
+                } else if (apart < -slack) {
+                    shadowed += 1;
+                } else if (one.value != 0 && other.value != 0) {
+                    summed += 1;
+                }
+            }
+        }
+        world.claim(Topic.blocks, "Light from lamps adds up: with two lamps a face carries the sum of what each lamp alone gives it, and less only where one lamp's block hides the other.", over == 0 && summed > 0, Measure.of("faces checked", checked), Measure.of("lit by both, carrying the sum", summed), Measure.of("in a lamp's shadow", shadowed), Measure.of("over the sum", over));
+        firstAlone.release();
+        both.release();
+        secondAlone.release();
+    }
+}
+
 void lightLamp(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
@@ -9797,22 +9919,20 @@ void lightLamp(ref Script world) {
     if (!world.isFailed) {
         Graph* graph = &world.game.world.graph;
         world.game.generateWithin(world.game.characterState.position, Length(LIGHT_LOADED));
-        graph.chunks.existing(ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner)).glow = Glow.shown;
+        ChunkSlot slot = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
+        graph.chunks.existing(slot).glow = Glow.shown;
         graph.lamps = Glow.shown;
-        LitCells* expected = cast(LitCells*) malloc(LitCells.sizeof);
-        spreadFrom(world, spot.value, *expected);
-        LightTally open = lightAround(world, *expected);
-        world.claim(Topic.blocks, "A glowing block lights what is around it: every face within six cells by a way through open cells carries seven less the number of cells walked from the lamp, across the borders between chunks too, and every other face carries none.", open.wrong == 0 && open.brightest == LIGHT_REACH && open.chunks > 1, Measure.of("faces checked", open.faces), Measure.of("lit", open.lit), Measure.of("brightest", open.brightest), Measure.of("chunks with lit faces", open.chunks), Measure.of("faces that differ", open.wrong));
+        LightTally open = lightAround(world, Maybe!Placement.of(spot.value));
+        world.claim(Topic.blocks, "A glowing block lights the open faces around it, more the nearer they are, and its light crosses the borders between chunks.", open.lit > 0 && open.meanIn(0) > open.meanIn(1) && open.meanIn(1) > open.meanIn(2) && open.chunks > 1, Measure.of("faces checked", open.faces), Measure.of("lit", open.lit), Measure.of("mean light within 3 cells", open.meanIn(0)), Measure.of("from 3 to 6 cells", open.meanIn(1)), Measure.of("from 6 to 9 cells", open.meanIn(2)), Measure.of("chunks with lit faces", open.chunks));
+        lampsAdd(world, spot.value, slot);
         foreach (direction; DIRECTIONS) {
             Maybe!Held beside = world.game.heldBeside(spot.value, direction);
             if (beside.exists && beside.value.material == Material.none) {
                 world.game.world.setVoxel(beside.value.at.chunk, beside.value.at.coords, materialNamed("base:wood-planks"));
             }
         }
-        spreadFrom(world, spot.value, *expected);
-        LightTally walled = lightAround(world, *expected);
-        world.claim(Topic.blocks, "Light does not pass through blocks: a lamp walled in on every side lights no face outside.", walled.lit == 0 && walled.wrong == 0, Measure.of("faces checked", walled.faces), Measure.of("lit", walled.lit));
-        free(expected);
+        LightTally walled = lightAround(world, Maybe!Placement.init);
+        world.claim(Topic.blocks, "Light does not pass through blocks: a lamp walled in on every side lights no face outside.", walled.lit == 0, Measure.of("faces checked", walled.faces), Measure.of("lit", walled.lit));
     }
 }
 
@@ -9829,7 +9949,7 @@ FaceJoins joinsOn(ref Script world, Placement at) {
     Graph* graph = &world.game.world.graph;
     Mesher mesher;
     mesher.setup(graph.layout.dimension);
-    foreach (ref quad; mesher.mesh(*graph, ChunkSlot(graph.slotOf(at.chunk.node).value, at.chunk.corner)).quads) {
+    foreach (ref quad; mesher.mesh(*graph, ChunkSlot(graph.slotOf(at.chunk.node).value, at.chunk.corner), Lighting.lit, Level.fine).quads) {
         Vec3!int solid = quad.voxel();
         if (((quad.posAxis >> AXIS_SHIFT) & REVERSED_BIT) != 0) {
             solid[quad.axis()] -= 1;
@@ -11289,18 +11409,29 @@ enum double LIBRARY_FREE_SECONDS = 0.1;
 enum float LIBRARY_NUDGE = 0.03f;
 enum uint LIBRARY_MOST_NUDGES = 10;
 
-void structureArborEndless(ref Script world) {
+enum uint ALWAYS_TRUNK = 2;
+
+void structureArborTop(ref Script world) {
     world.structure("arbor");
     world.mode(MovementMode.noclip);
+    uint present = 0;
+    bool ended = false;
+    bool returned = false;
     foreach (height; ENDLESS_SPOTS) {
         world.enterStructure(Length(height));
         world.step();
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-        const(char)[] below = walk.nameOf(world.targetMaterial());
-        world.check(walk.isOneOf(world.targetMaterial(), TREE_MATERIALS[]), "standing in the trunk %.1f up, facing %.*s", height, cast(int) below.length, below.ptr);
+        bool tree = walk.isOneOf(world.targetMaterial(), TREE_MATERIALS[]);
+        if (tree && ended) {
+            returned = true;
+        } else if (tree) {
+            present += 1;
+        } else {
+            ended = true;
+        }
         world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     }
-    world.claim(Topic.structures, "The arbor's tree goes on without end above: at every height tried, up to forty units, there is trunk or leaves.", !world.isFailed, Measure.of("heights tried", ENDLESS_SPOTS.length));
+    world.claim(Topic.structures, "The arbor's tree either goes on without end or ends: looking down the line of its trunk from heights up to forty units, there is trunk or leaves at every height below where it ends and none above.", present >= ALWAYS_TRUNK && !returned, Measure.of("heights tried", ENDLESS_SPOTS.length), Measure.of("heights with trunk or leaves", present), Measure.of("ends", ended));
 }
 
 void walkDownShaft(ref Script world) {

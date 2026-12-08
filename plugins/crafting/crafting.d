@@ -64,6 +64,7 @@ enum Trigger : ubyte {
     read,
     revealed,
     landed,
+    confirmed,
 }
 
 struct Ingredient {
@@ -256,6 +257,7 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
             MaybeIndex!uint noticed = targetOf(graph, cast(uint) node, "broken");
             MaybeIndex!uint read = targetOf(graph, cast(uint) node, "read");
             MaybeIndex!uint revealing = targetOf(graph, cast(uint) node, "revealed");
+            MaybeIndex!uint confirming = targetOf(graph, cast(uint) node, "confirmed");
             Pending items = Pending(0, 0);
             if (station.exists) {
                 rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
@@ -269,6 +271,9 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
             } else if (revealing.exists) {
                 rule.family = familyNamed(graph.nameOf(revealing.value)).value;
                 rule.trigger = Trigger.revealed;
+            } else if (confirming.exists) {
+                rule.family = familyNamed(graph.nameOf(confirming.value)).value;
+                rule.trigger = Trigger.confirmed;
             } else if (graph.textAt(at, "landed").length > 0) {
                 rule.ground = tagNamed(graph.textAt(at, "landed"));
                 rule.trigger = Trigger.landed;

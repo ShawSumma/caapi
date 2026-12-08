@@ -1,11 +1,13 @@
 module plugins.arbor.plugin;
 
+import core.stdc.math : floor, tanh;
 import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, Site, Span, Spot, entryOf, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.horospheres.horospheres : TREE_HEIGHTS, TREE_TAG;
-import plugins.horospheres.tree : TRUNK_RADIUS, Trunk, resolveTree, segment;
-import plugins.turtle.turtle : Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, lawn, onWedge, ringRows, treadSpan, wedgeRows;
+import plugins.horospheres.tree : treeMaterials = materials;
+import plugins.horospheres.tree : Growth, TIP_LEAVES, TRUNK_RADIUS, Trunk, branch, growthOf, isGrownAt, resolveTree, segment;
+import plugins.turtle.turtle : Drawing, FULL_TURN, PI, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, lawn, onWedge, ringRows, treadSpan, wedgeRows;
 
 enum string LOOK = "arbor:look";
 
@@ -32,6 +34,9 @@ struct Materials {
     Material lantern;
     Material lawn;
     Material bench;
+    Material vine;
+    Material hut;
+    Material roof;
 }
 
 __gshared Materials materials;
@@ -77,13 +82,216 @@ void deck(Turtle tower) {
     tower.paint(materials.bench, boxOf(Span(benchX, benchX), Span(benchY, benchY), Span(1, 1)));
 }
 
+enum ulong HUT_SALT = 0x48555453;
+enum double HUT_ODDS = 0.4;
+enum int HUT_TREAD = TURN_TREADS / 2;
+enum double HUT_OUT = 7;
+enum int HUT_HALF = 2;
+enum int HUT_WALLS = 4;
+enum int DOOR_HEIGHT = 2;
+enum int DOOR_BACK = 3;
+
+struct Hut {
+    int x;
+    int y;
+    int doorX;
+    int doorY;
+}
+
+bool isHutAt()(Growth growth, int segment) {
+    return roll(mixed(growth.tree, segment), HUT_SALT) < HUT_ODDS;
+}
+
+Hut hutOnDeck()() {
+    Offset at = onWedge(HUT_TREAD, HUT_OUT);
+    Offset toward = onWedge(HUT_TREAD - DOOR_BACK, HUT_OUT);
+    Hut made = Hut(cast(int) floor(at.x), cast(int) floor(at.y), 0, 0);
+    int[2][4] sides = [[HUT_HALF, 0], [-HUT_HALF, 0], [0, HUT_HALF], [0, -HUT_HALF]];
+    double nearest = double.infinity;
+    foreach (side; sides) {
+        double dx = made.x + side[0] + 0.5 - toward.x;
+        double dy = made.y + side[1] + 0.5 - toward.y;
+        if (dx * dx + dy * dy < nearest) {
+            nearest = dx * dx + dy * dy;
+            made.doorX = made.x + side[0];
+            made.doorY = made.y + side[1];
+        }
+    }
+    return made;
+}
+
+void hut(Turtle tower) {
+    Hut at = hutOnDeck();
+    Span xs = Span(at.x - HUT_HALF, at.x + HUT_HALF);
+    Span ys = Span(at.y - HUT_HALF, at.y + HUT_HALF);
+    Span walls = Span(1, HUT_WALLS);
+    tower.paint(materials.deck, boxOf(xs, ys, Span(0, 0)));
+    tower.paint(materials.hut, boxOf(xs, ys, walls));
+    tower.paint(Material.none, boxOf(Span(xs.low + 1, xs.high - 1), Span(ys.low + 1, ys.high - 1), walls));
+    tower.paint(Material.none, boxOf(Span(at.doorX, at.doorX), Span(at.doorY, at.doorY), Span(1, DOOR_HEIGHT)));
+    tower.paint(materials.roof, boxOf(xs, ys, Span(HUT_WALLS + 1, HUT_WALLS + 1)));
+}
+
+enum ulong VINE_SALT = 0x56494E45;
+enum ulong VINE_LENGTH_SALT = 0x564C454E;
+enum uint DECK_VINES = 6;
+enum int LEAST_VINE = 2;
+enum int MOST_VINE = 6;
+enum double VINE_OUT = DECK_OUT - 0.5;
+
+void vines(Turtle tower, Growth growth, int segment) {
+    ulong deckHash = mixed(growth.tree, segment);
+    foreach (vine; 0 .. DECK_VINES) {
+        int tread = cast(int)(mixed(deckHash, VINE_SALT + vine) % TURN_TREADS);
+        int length = LEAST_VINE + cast(int)(roll(deckHash, VINE_LENGTH_SALT + vine) * (MOST_VINE - LEAST_VINE + 1));
+        Offset at = onWedge(tread, VINE_OUT);
+        int x = cast(int) at.x;
+        int y = cast(int) at.y;
+        tower.fill(materials.vine, boxOf(Span(x, x), Span(y, y), Span(-length, -1)));
+    }
+}
+
+enum ulong BALCONY_SALT = 0x42414C43;
+enum ulong BALCONY_TURN_SALT = 0x42415452;
+enum double BALCONY_ODDS = 0.35;
+enum double BRIDGE_REACH = 22;
+enum double BRIDGE_RADIUS = 1;
+enum double BRIDGE_STEP = 1;
+enum uint ISLAND_LUMPS = 3;
+enum double ISLAND_LUMP = 3.5;
+enum double ISLAND_STEP = 2.5;
+enum double ISLAND_TREE = 10;
+enum double ISLAND_TREE_RADIUS = 1.2;
+enum double ISLAND_BOLE = TIP_LEAVES.largest + STAIR_HEADROOM;
+
+bool isBalconyAt(Growth growth, int segment) {
+    return roll(mixed(growth.tree, segment), BALCONY_SALT) < BALCONY_ODDS;
+}
+
+double balconyTurn(Growth growth, int segment) {
+    return mixed(mixed(growth.tree, segment), BALCONY_TURN_SALT) % 360;
+}
+
+bool isBalconyDeck(Growth growth, int segment, int ground, double edge) {
+    return floorMod(segment, DECK_EVERY) == 0 && segment * edge > ground && isBalconyAt(growth, segment);
+}
+
+void island(Drawing end) {
+    Drawing lump = end.turn(0, QUARTER_TURN).forward(ISLAND_LUMP - BRIDGE_RADIUS).turn(0, -QUARTER_TURN);
+    foreach (index; 0 .. ISLAND_LUMPS) {
+        lump.leaves(materials.lawn, ISLAND_LUMP);
+        lump = lump.forward(ISLAND_STEP);
+    }
+    Drawing trunk = end.forward(ISLAND_STEP * (ISLAND_LUMPS - 1)).turn(0, -QUARTER_TURN).forward(BRIDGE_RADIUS);
+    Drawing crownFoot = trunk.limb(treeMaterials.bark, ISLAND_BOLE, ISLAND_TREE_RADIUS, ISLAND_TREE_RADIUS);
+    branch(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0);
+}
+
+double levelBend(Turtle tower, int segment) {
+    double cell = tower.edgeLength() / tower.edgeCells();
+    return BRIDGE_STEP * cell * tanh(segment * tower.edgeCells() * cell) * FULL_TURN / (2 * PI);
+}
+
+Drawing bridgeFrom(Drawing start, double bend) {
+    Drawing pen = start;
+    foreach (step; 0 .. cast(int)(BRIDGE_REACH / BRIDGE_STEP)) {
+        pen = pen.limbBuilt(materials.deck, BRIDGE_STEP, BRIDGE_RADIUS, BRIDGE_RADIUS).turn(0, bend);
+    }
+    return pen;
+}
+
+enum ulong ONWARD_SALT = 0x4F4E5744;
+enum ulong ONWARD_SIDE_SALT = 0x4F4E5344;
+enum double SECOND_ONWARD_ODDS = 0.35;
+enum double ONWARD_TURN = 60;
+
+uint onwardCount(ulong deckHash) {
+    if (roll(deckHash, ONWARD_SALT) < SECOND_ONWARD_ODDS) {
+        return 2;
+    } else {
+        return 1;
+    }
+}
+
+double onwardTurn(ulong deckHash, uint index) {
+    double side = ONWARD_TURN;
+    if (roll(deckHash, ONWARD_SIDE_SALT) < 0.5) {
+        side = -ONWARD_TURN;
+    }
+    if (index == 1) {
+        side = -side;
+    }
+    return side;
+}
+
+Drawing turnedLevel(Drawing pen, double degrees) {
+    return pen.roll(QUARTER_TURN).turn(0, degrees).roll(-QUARTER_TURN);
+}
+
+enum ulong LADDER_SALT = 0x4C414444;
+enum double LADDER_ODDS = 0.5;
+enum double LADDER_OUT = 2;
+enum double LADDER_TURN = 60;
+enum double LADDER_PAD = 0.7;
+enum double LADDER_PAD_LENGTH = 1;
+enum double LADDER_VINE = 0.6;
+
+bool isLadderAt()(Growth growth, int segment) {
+    return roll(mixed(growth.tree, segment), LADDER_SALT) < LADDER_ODDS;
+}
+
+void ladder(Drawing islandEnd, double most) {
+    Drawing top = islandEnd.forward(ISLAND_STEP).turn(0, QUARTER_TURN).forward(2 * ISLAND_LUMP - BRIDGE_RADIUS);
+    double depth = top.clearance();
+    if (depth > LADDER_PAD_LENGTH && depth <= most) {
+        top.limbBuilt(materials.vine, depth, LADDER_VINE, LADDER_VINE);
+        foreach (tread; 0 .. cast(int) depth) {
+            Drawing level = top.forward(tread).turn(0, -QUARTER_TURN);
+            turnedLevel(level, tread * LADDER_TURN).forward(LADDER_OUT).limbBuilt(materials.vine, LADDER_PAD_LENGTH, LADDER_PAD, LADDER_PAD);
+        }
+    }
+}
+
+void balcony(Turtle tower, Growth growth, int segment) {
+    double turn = balconyTurn(growth, segment);
+    double bend = levelBend(tower, segment);
+    ulong deckHash = mixed(growth.tree, segment);
+    Drawing leaving = tower.openPen().roll(turn).turn(0, QUARTER_TURN).forward(DECK_OUT - 1);
+    Drawing end = bridgeFrom(leaving, bend);
+    island(end);
+    if (isLadderAt(growth, segment)) {
+        ladder(end, (DECK_EVERY + 1) * tower.edgeCells());
+    }
+    Drawing middle = end.forward(ISLAND_STEP);
+    foreach (index; 0 .. onwardCount(deckHash)) {
+        Drawing onward = turnedLevel(middle, onwardTurn(deckHash, index)).forward(ISLAND_LUMP - BRIDGE_RADIUS);
+        island(bridgeFrom(onward, bend));
+    }
+}
+
 void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     Turtle tower = Turtle(api, base);
-    segment(tower, risen.segment, risen.ground, Trunk.climbed);
+    Growth growth = growthOf(api, *risen);
+    double[3] kept;
+    size_t keptCount = 0;
+    foreach (deckSegment; [risen.segment, risen.segment + 1, risen.segment + 2]) {
+        if (isBalconyDeck(growth, deckSegment, risen.ground, tower.edgeCells())) {
+            kept[keptCount] = balconyTurn(growth, deckSegment);
+            keptCount += 1;
+        }
+    }
+    segment(tower, risen.segment, growth, Trunk.climbed, DECK_OUT + TIP_LEAVES.largest, kept[0 .. keptCount]);
     int bottom = risen.segment * tower.edgeCells();
-    if (bottom + tower.edgeCells() > risen.ground - BURIED_TREADS) {
+    if (bottom + tower.edgeCells() > risen.ground - BURIED_TREADS && isGrownAt(growth, risen.segment, tower.edgeCells())) {
         if (floorMod(risen.segment, DECK_EVERY) == 0 && bottom > risen.ground) {
             deck(tower);
+            vines(tower, growth, risen.segment);
+            if (isHutAt(growth, risen.segment)) {
+                hut(tower);
+            }
+            if (isBalconyDeck(growth, risen.segment, risen.ground, tower.edgeCells())) {
+                balcony(tower, growth, risen.segment);
+            }
         }
         climb(tower, bottom, risen.ground);
     }

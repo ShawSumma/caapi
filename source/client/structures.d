@@ -1,9 +1,12 @@
 module client.structures;
 
+import common.worldgen.blueprint : Spin;
+
 import core.stdc.math : asin, asinh, atan2, cos, cosh, fabsf, sin, sinh, sqrt;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, strlen;
 import base.array : Array;
+import base.clock : Allowance;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf;
@@ -12,7 +15,7 @@ import base.splitmix : SplitMix, unitOf;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
 import client.plugins : registry, worldCount;
-import client.sowing : SowCall, hasRolledVertex, probeSown, visitRolledVertices;
+import client.sowing : SowCall, hasRolledVertex, probeSown, probeSownBy, visitRolledVertices;
 import client.tiles : FootCall, PortCall, TileCall,TileCalls, TileSpan, TileWork, isTiledBy, visitTilesAt;
 import common.graph : Graph, NodeId;
 import common.look : Look, lookNamed;
@@ -21,7 +24,7 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Below, BlueprintBuilder, BuilderPhase, CellBox, Cover, PLACER, PaintOwner, PaintResult, Rhythm, SiteLine, Under;
 import common.worldgen.generation : StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, Grounds, ensureGrounds, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.plane : Plane;
 import common.worldgen.store : AheadPass, Grower, NodeMark, TileKey;
@@ -424,7 +427,7 @@ struct StructureHost {
     uint rules;
     StructureProblem problem;
     Array!KeptSight sights;
-    HashMap!(NodeId, Present) seeded;
+    Array!(HashMap!(NodeId, Present)) seeded;
 
     mixin Refusing;
 
@@ -525,43 +528,75 @@ struct StructureHost {
         refusal = pending;
     }
 
+    bool isSeedDueBy(ref GraphView view, uint index, uint slot) {
+        return view.hasRolledVertex(calls.sowings.ptr[index], slot) && seeded.ptr[index].find(view.idAt(slot)) is null;
+    }
+
     bool isSeedDue(ref GraphView view, uint slot) {
-        return calls.sowing.exists && view.hasRolledVertex(calls.sowing, slot) && seeded.find(view.idAt(slot)) is null;
+        uint index = 0;
+        while (index < calls.sowings.length && !isSeedDueBy(view, index, slot)) {
+            index += 1;
+        }
+        return index < calls.sowings.length;
     }
 
     void seed(ref Graph graph, uint slot) {
-        seeded.insert(graph.idAt(slot), Present.init);
+        foreach (index; 0 .. cast(uint) calls.sowings.length) {
+            if (!problem.isPresent && isSeedDueBy(graph.view, index, slot)) {
+                seedBy(graph, index, slot);
+            }
+        }
+    }
+
+    void seedBy(ref Graph graph, uint index, uint slot) {
+        seeded.ptr[index].insert(graph.idAt(slot), Present.init);
         void onRoll(SiteFrame ground) {
             Site frame;
-            bool sown = probeSownAt(siteOf(ground), &frame);
+            rules += 1;
+            bool sown = builder.graph.view.probeSownBy(calls.sowings.ptr[index], calls, &api, siteOf(ground), &frame);
+            rules -= 1;
             takeRefusal();
             if (sown) {
                 grownByThis = 0;
-                builder.sproutFrom(slot, builder.blueprint.addAuthor(PLACER, graph.idAt(slot).spice() ^ ground.corner));
-                calls.sowing.structure(&api, frame, calls.sowing.data.ptr);
+                builder.sproutFrom(slot, builder.blueprint.addAuthor(PLACER, graph.idAt(slot).spice() ^ ground.corner ^ (cast(ulong) index << 40)));
+                calls.sowings.ptr[index].structure(&api, frame, calls.sowings.ptr[index].data.ptr);
                 takeRefusal();
             }
         }
-        graph.view.visitRolledVertices!onRoll(calls.sowing, slot);
+        graph.view.visitRolledVertices!onRoll(calls.sowings.ptr[index], slot);
     }
 
     bool probeSownAt(Site vertex, Site* ground) {
+        return probeSownOver(vertex, ROOT, ground);
+    }
+
+    bool probeSownOver(Site vertex, HorosphereId over, Site* ground) {
         rules += 1;
-        bool sown = builder.graph.view.probeSown(calls, &api, vertex, ground);
+        bool sown = builder.graph.view.probeSown(calls, &api, vertex, over, ground);
         rules -= 1;
         return sown;
     }
 
+    bool isSowingOn(KindTag ground) const {
+        uint index = 0;
+        while (index < calls.sowings.length && calls.sowings.ptr[index].ground != ground) {
+            index += 1;
+        }
+        return index < calls.sowings.length;
+    }
+
     void sow(const(Sowing)* sowing) {
-        if (builder.isGrowing || calls.sowing.exists) {
+        if (builder.isGrowing || isSowingOn(sowing.ground)) {
             refuse(ONLY_WORLD_SOWS);
         } else if (sowing.structure is null || !(sowing.odds >= 0) || sowing.odds > 1) {
             refuse("sowing takes a structure and a chance per vertex from 0 to 1");
         } else {
-            calls.sowing = SowCall(sowing.odds, sowing.heights, sowing.rule, copied(sowing.ruleData, sowing.ruleSize), sowing.structure, copied(sowing.data, sowing.size));
+            calls.sowings.append(SowCall(sowing.odds, sowing.heights, sowing.rule, copied(sowing.ruleData, sowing.ruleSize), sowing.structure, copied(sowing.data, sowing.size), sowing.ground));
+            seeded.append(HashMap!(NodeId, Present).init);
+            uint index = cast(uint) calls.sowings.length - 1;
             foreach (slot; 0 .. builder.graph.slotCount) {
-                if (builder.graph.isLive(slot) && (builder.graph.isFinished(slot) || builder.graph.horospheres.hasHorospheresAt(slot)) && builder.graph.view.hasRolledVertex(calls.sowing, slot)) {
-                    seeded.insert(builder.graph.idAt(slot), Present.init);
+                if (builder.graph.isLive(slot) && (builder.graph.isFinished(slot) || builder.graph.horospheres.hasHorospheresAt(slot)) && builder.graph.view.hasRolledVertex(calls.sowings.ptr[index], slot)) {
+                    seeded.ptr[index].insert(builder.graph.idAt(slot), Present.init);
                 }
             }
         }
@@ -575,6 +610,27 @@ struct StructureHost {
             }
             visitTilesAt!onTile(graph.view, calls, slot);
             runTiles(graph);
+        }
+    }
+
+    void coverAll(ref Graph graph, const(uint)[] slots) {
+        builder.graph = &graph;
+        if (!problem.isPresent && hasCover()) {
+            void onTile(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
+                coverTile(graph, key, site, over, segment, span);
+            }
+            foreach (slot; slots) {
+                visitTilesAt!onTile(graph.view, calls, slot);
+            }
+            tiles.preparedTiles += cast(uint) tiles.tasks.length;
+            tiles.runTasks(graph, executor);
+            if (tiles.hasFailed) {
+                fail(tiles.failure.ptr);
+            } else {
+                foreach (slot; slots) {
+                    graph.structures.at(slot).marks.set(NodeMark.covered);
+                }
+            }
         }
     }
 
@@ -595,7 +651,7 @@ struct StructureHost {
         }
     }
 
-    void paintAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, double allowance) {
+    void paintAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, Allowance allowance) {
         executor = chosen;
         builder.graph = &graph;
         if (!problem.isPresent && hasCover()) {
@@ -606,7 +662,7 @@ struct StructureHost {
         }
     }
 
-    void startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, double allowance) {
+    void startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, Allowance allowance) {
         executor = chosen;
         builder.graph = &graph;
         if (!problem.isPresent && hasCover()) {
@@ -668,7 +724,7 @@ struct StructureHost {
         }
     }
 
-    void zone(Site site, Box area, Down down, Weight weight) {
+    void zone(Site site, Box area, Down down, Weight weight, Spin spin) {
         const(char)* wrong = boxRefusal(area, ApiRhythm(0, 0, 0, Repeat.always), column());
         if (wrong !is null) {
             refuse(wrong);
@@ -677,7 +733,7 @@ struct StructureHost {
         } else if (!(weight.atLow >= 0) || !(weight.atHigh >= 0)) {
             refuse("a zone's weight is at least zero");
         } else {
-            PaintResult result = builder.declareZone(frameOf(site), cellBoxOf(area), down, weight);
+            PaintResult result = builder.declareZone(frameOf(site), cellBoxOf(area), down, weight, spin);
             if (result == PaintResult.behind && isSprouting) {
                 refuse(SPROUT_BEHIND);
             } else if (result == PaintResult.behind) {
@@ -728,6 +784,38 @@ struct StructureHost {
             refuse("a ground's weight is above zero");
         } else {
             builder.graph.horospheres.kinds.ptr[kind.value].weight = cast(float) weight;
+        }
+    }
+
+    void dropUnder(KindId ground, KindId dropped, uint edges) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_SHAPES_GROUND);
+        } else if (!isKnownKind(ground) || !isKnownKind(dropped)) {
+            refuse(UNKNOWN_KIND);
+        } else if (builder.graph.horospheres.kinds.ptr[dropped.value].form != HorosphereForm.dropped) {
+            refuse("dropUnder drops a kind of the dropped form");
+        } else if (builder.graph.horospheres.kinds.ptr[ground.value].form == HorosphereForm.dropped || builder.graph.horospheres.isUprightKind(cast(ubyte) ground.value)) {
+            refuse("a ground is dropped under a risen ground that lies flat");
+        } else if (edges < LOWEST_RISE_EDGES || edges > ubyte.max) {
+            refuse("a ground is dropped at least two edges");
+        } else {
+            builder.graph.horospheres.kinds.ptr[ground.value].dropsKind = MaybeIndex!ubyte.of(cast(ubyte) dropped.value);
+            builder.graph.horospheres.kinds.ptr[ground.value].dropsEdges = cast(ubyte) edges;
+        }
+    }
+
+    void bears(KindId kind, double share, uint leastEdges) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_SHAPES_GROUND);
+        } else if (!isKnownKind(kind)) {
+            refuse(UNKNOWN_KIND);
+        } else if (!(share >= 0) || share > 1) {
+            refuse("the share of a ground's vertices that bear grounds is from 0 to 1");
+        } else if (leastEdges < LOWEST_RISE_EDGES || leastEdges > builder.graph.horospheres.tallestRise) {
+            refuse("a ground rises at least two edges and at most as far as the tallest rise");
+        } else {
+            builder.graph.horospheres.kinds.ptr[kind.value].bears = cast(float) share;
+            builder.graph.horospheres.kinds.ptr[kind.value].leastRise = cast(ubyte) leastEdges;
         }
     }
 
@@ -1024,6 +1112,10 @@ struct StructureHost {
         return builder.graph.view.probeRelief(site, ROOT);
     }
 
+    ref GraphView groundView() {
+        return builder.graph.view;
+    }
+
     double probeBottomAt(Site site) {
         return builder.graph.view.probeBottom(site, ROOT);
     }
@@ -1238,6 +1330,9 @@ struct StructureHost {
             kept.data.release();
         }
         sights.release();
+        foreach (ref sown; seeded.slice()) {
+            sown.release();
+        }
         seeded.release();
         calls.release();
         tiles.release();
@@ -1324,7 +1419,19 @@ Api mainApi(StructureHost* host) {
     api.sight = &mainSight;
     api.sow = &mainSow;
     api.probeSown = &apiSown!mainHost;
+    api.bears = &mainBears;
+    api.spinZone = &mainSpinZone;
+    api.dropUnder = &mainDropUnder;
+    api.penClearance = &apiPenClearance!mainHost;
     return api;
+}
+
+void mainDropUnder(const(Api)* api, KindId ground, KindId dropped, uint edges) {
+    mainHost(api).dropUnder(ground, dropped, edges);
+}
+
+void mainBears(const(Api)* api, KindId kind, double share, uint leastEdges) {
+    mainHost(api).bears(kind, share, leastEdges);
 }
 
 void mainSow(const(Api)* api, const(Sowing)* sowing) {
@@ -1335,13 +1442,13 @@ bool apiSown(alias hostOf)(const(Api)* api, Site vertex, Site* ground) {
     return hostOf(api).probeSownAt(vertex, ground);
 }
 
-bool probeWorldSown(ref Graph graph, Site vertex, Site* ground) {
+bool probeWorldSown(ref Graph graph, Site vertex, HorosphereId over, Site* ground) {
     if (graph.structures.grower.context is null) {
         return false;
     } else {
         StructureHost* host = cast(StructureHost*) graph.structures.grower.context;
         host.builder.graph = &graph;
-        bool sown = host.probeSownAt(vertex, ground);
+        bool sown = host.probeSownOver(vertex, over, ground);
         host.takeRefusal();
         return sown;
     }
@@ -1376,7 +1483,11 @@ bool mainGrow(const(Api)* api, Site site, Structure structure, const(void)* data
 }
 
 void mainZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
-    mainHost(api).zone(site, area, down, weight);
+    mainHost(api).zone(site, area, down, weight, Spin.still);
+}
+
+void mainSpinZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
+    mainHost(api).zone(site, area, down, weight, Spin.spinning);
 }
 
 void mainFoot(const(Api)* api, uint tag, Tile tile, const(void)* data, size_t size, double spread) {
@@ -1525,6 +1636,29 @@ Pen apiPenLift(const(Api)* api, Pen pen, double degrees) {
 
 double apiPenRise(const(Api)* api, Pen pen) {
     return asin(PenFrame.fromPen(pen).up().z) / RADIANS_PER_DEGREE;
+}
+
+double apiPenClearance(alias hostOf)(const(Api)* api, Pen pen) {
+    return clearanceBelow(hostOf(api).groundView(), PenFrame.fromPen(pen));
+}
+
+double clearanceBelow(ref GraphView view, PenFrame pen) {
+    Position at = view.ensureNormalized(Position(view.idAt(pen.node), pen.frame.as!float()));
+    uint slot = view.slotOf(at.node).value;
+    Point!float point = at.local * Point!float.origin();
+    Grounds grounds = view.ensureGrounds(slot);
+    double cell = cellLengthOf(view.layout);
+    double least = double.infinity;
+    foreach (ground; grounds.items[0 .. grounds.count]) {
+        double over = ground.surface.distanceTo(point) / cell;
+        if (view.horospheres.fillOf(ground.horosphere) == Fill.terrain) {
+            over -= view.ensureClimateHere(slot, point).over(ground.dress).relief / cell;
+        }
+        if (over >= 0 && over < least) {
+            least = over;
+        }
+    }
+    return least;
 }
 
 double apiPenHeight(alias hostOf)(const(Api)* api, Pen pen) {
@@ -1693,10 +1827,10 @@ StructureProblem placeWorldStructure(ref Graph graph) {
         *host = StructureHost.make(graph);
         host.build(rootSite(graph.anchorSlot));
         StructureProblem problem = host.problem;
-        if (problem.isPresent || !(host.nextKey < host.queue.length || host.waiting > 0 || host.hasCover() || host.sights.length > 0 || host.calls.sowing.exists)) {
+        if (problem.isPresent || !(host.nextKey < host.queue.length || host.waiting > 0 || host.hasCover() || host.sights.length > 0 || host.calls.sowings.length > 0)) {
             releaseStructureHost(host);
         } else {
-            graph.structures.grower = Grower(&growStructures, &sproutStructures, &isSeedDueAt, &coverStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &releaseStructureHost, host);
+            graph.structures.grower = Grower(&growStructures, &sproutStructures, &isSeedDueAt, &coverStructures, &coverAllStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &releaseStructureHost, host);
         }
         return problem;
     }
@@ -1714,11 +1848,14 @@ void coverStructures(void* context, ref Graph graph, uint slot) {
     (cast(StructureHost*) context).cover(graph, slot);
 }
 
-void paintStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) {
+void coverAllStructures(void* context, ref Graph graph, const(uint)[] slots) {
+    (cast(StructureHost*) context).coverAll(graph, slots);
+}
+void paintStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) {
     (cast(StructureHost*) context).paintAhead(graph, candidates, executor, allowance);
 }
 
-void startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, double allowance) {
+void startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) {
     (cast(StructureHost*) context).startAhead(graph, candidates, executor, allowance);
 }
 

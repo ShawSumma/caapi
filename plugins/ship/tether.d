@@ -58,8 +58,8 @@ void tetherShaft(Turtle up, Span heights) {
 }
 
 void tetherZone(Turtle up, Span heights, Weight weight) {
-    up.zone(boxOf(across(), within(across()), heights), Down.zLow, weight);
-    up.zone(boxOf(Span(CAR_ACROSS - CAR_ROOM, -SHELL - 1), within(Span(CAR_ALONG - CAR_ROOM, CAR_ALONG + CAR_ROOM)), heights), Down.zLow, weight);
+    up.spinZone(boxOf(across(), within(across()), heights), Down.zLow, weight);
+    up.spinZone(boxOf(Span(CAR_ACROSS - CAR_ROOM, -SHELL - 1), within(Span(CAR_ALONG - CAR_ROOM, CAR_ALONG + CAR_ROOM)), heights), Down.zLow, weight);
 }
 
 bool isCarTread(int height) {
@@ -140,7 +140,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
     }
     double slope = (weight.atHigh - weight.atLow) / up.edgeCells();
     Weight here = Weight(weight.atLow + slope * ANNEX_FLOOR, weight.atLow + slope * (ANNEX_FLOOR + ANNEX_HEIGHT + 1));
-    up.zone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, here);
+    up.spinZone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, here);
 }
 
 void farmRacks(Turtle up, int floor) {

@@ -31,14 +31,14 @@ bool isFloating(ref const Script world) {
 
 Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref uint steps) {
     float rise = waypoint.rise.value;
-    if (world.isOnGround() && waypoint.horizontal.value < REACHED_DISTANCE && rise < REACHED_RISE && -rise < REACHED_RISE) {
+    if ((world.isOnGround() || isFloating(world)) && waypoint.horizontal.value < REACHED_DISTANCE && rise < REACHED_RISE && -rise < REACHED_RISE) {
         steps = 0;
         return Approach.reached;
     } else {
         if (steps >= MOST_STEPS_PER_WAYPOINT) {
             const(char)[] below = nameOf(lookBelow(world));
             const(char)[] ahead = nameOf(world.targetMaterial());
-            world.fail("stuck before waypoint %zu, %.4f away and %.4f up, altitude %.3f, on %.*s facing %.*s", index, waypoint.horizontal.value, rise, world.altitude().value, cast(int) below.length, below.ptr, cast(int) ahead.length, ahead.ptr);
+            world.fail("stuck before waypoint %zu, %.4f away and %.4f up, altitude %.3f, on %.*s facing %.*s, footing %d, pull %.4f", index, waypoint.horizontal.value, rise, world.altitude().value, cast(int) below.length, below.ptr, cast(int) ahead.length, ahead.ptr, cast(int) world.footing(), cast(double) world.game.characterState.pull.magnitude);
         }
         world.look(waypoint.yaw, degrees(0));
         world.step();

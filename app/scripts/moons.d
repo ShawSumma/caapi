@@ -361,9 +361,22 @@ void vault(ref Script world) {
     }
 }
 
+import base.array : Array;
+import plugins.pharmacology.genome : Genome, enzymesOf;
+import plugins.pharmacology.metabolism : Enzyme, productOf;
+
 enum double VAPOR_SECONDS = 20;
 enum float VAPOR_BREATHED = 1;
 enum float COMPETING_DOSE = 3;
+
+uint starterEnzymeCount() {
+    Array!Enzyme enzymes;
+    Genome starter = starterGenome();
+    enzymesOf(starter, enzymes);
+    uint count = cast(uint) enzymes.length;
+    enzymes.release();
+    return count;
+}
 
 float harmAfter(Molecule breathed, Maybe!Molecule beside, double seconds) {
     Organism body = Organism.make(starterGenome());
@@ -380,22 +393,37 @@ float harmAfter(Molecule breathed, Maybe!Molecule beside, double seconds) {
 void vapor(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.check(vaporMolecule.exists && breathedVapor.exists && breathedVapor.value != vaporMolecule.value, "the vapor the air carries is the harmful compound itself: no enzyme of the starter body makes it from another");
+    world.check(vaporMolecule.exists && breathedVapor.exists && breathedVapor.value != vaporMolecule.value, "the vapor the air carries is the harmful compound itself: no enzyme of the starter body makes it from another (vital site %d, starter enzymes %u)", cast(int) vaporMolecule.exists, starterEnzymeCount());
     if (!world.isFailed) {
         Molecule carried = breathedVapor.value;
         float direct = organism(world.game).dangerOf(vaporMolecule.value, Ratio(1)).value;
         float asBreathed = organism(world.game).dangerOf(carried, Ratio(1)).value;
         float alone = harmAfter(carried, Maybe!Molecule.init, VAPOR_SECONDS);
         float least = alone;
-        foreach (cell; 0 .. GRID_CELLS) {
-            Fragment at = carried.fragmentAt(cell);
-            if (at.isPresent) {
-                Molecule other = carried.withFragment(cell, Fragment.of(cast(ubyte)(at.properties ^ propertyBit(Property.bulky))));
-                if (!(organism(world.game).dangerOf(other, Ratio(COMPETING_DOSE)).value > 0)) {
-                    least = lowerOf(least, harmAfter(carried, Maybe!Molecule.of(other), VAPOR_SECONDS));
+        Array!Enzyme enzymes;
+        Genome starter = starterGenome();
+        enzymesOf(starter, enzymes);
+        foreach (ref enzyme; enzymes.slice()) {
+            Maybe!Molecule made = enzyme.productOf(carried);
+            if (made.exists) {
+                foreach (cell; 0 .. GRID_CELLS) {
+                    Fragment at = carried.fragmentAt(cell);
+                    if (at.isPresent) {
+                        Molecule lone = Molecule.init.withFragment(cell, at);
+                        if (enzyme.productOf(lone).exists && !(organism(world.game).dangerOf(lone, Ratio(COMPETING_DOSE)).value > 0)) {
+                            least = lowerOf(least, harmAfter(carried, Maybe!Molecule.of(lone), VAPOR_SECONDS));
+                        }
+                        foreach (flipped; [Property.bulky, Property.charged, Property.polar]) {
+                            Molecule other = carried.withFragment(cell, Fragment.of(cast(ubyte)(at.properties ^ propertyBit(flipped))));
+                            if (enzyme.productOf(other).exists && !(organism(world.game).dangerOf(other, Ratio(COMPETING_DOSE)).value > 0)) {
+                                least = lowerOf(least, harmAfter(carried, Maybe!Molecule.of(other), VAPOR_SECONDS));
+                            }
+                        }
+                    }
                 }
             }
         }
+        enzymes.release();
         world.claim(Topic.body, "The vapor of the toxic moon does less harm as it is breathed than the compound the body makes of it.", asBreathed < direct && alone > 0, Measure.of("harm one dose of the vapor settles to", asBreathed), Measure.of("harm one dose of what the body makes of it settles to", direct), Measure.of("harm twenty seconds after a breath", alone));
         world.claim(Topic.body, "A harmless compound that the same enzyme reworks, taken beside the vapor, buys time: the harm twenty seconds after the breath is less.", least < alone, Measure.of("harm after the breath alone", alone), Measure.of("least with a competing compound in the blood", least));
     }

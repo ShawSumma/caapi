@@ -34,13 +34,16 @@ import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
 import plugins.game.clones : Clone, LEAST_LOOP_SECONDS, NO_SPOOL_HELD, Tape, canTradeWith, cloneIndexOf, copySpool, deleteClone, heldTape, retimeHeld;
 import plugins.game.roles : spoolItem;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, JournalTab, Note, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
+import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, JournalTab, Note, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, Unfolded, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
 import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, describe, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, craftWait, rewardTitle, stackName, stationName, strainColor, toolName;
 import plugins.game.icons : TRASH_DRAWING;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.surveying : footnoteOf;
 
 enum float LEAST_CELL_LINES = 1.4f;
+immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "landmarks", SightKind.ground: "kinds of ground", SightKind.sought: "things to find"];
+enum string FOLDED_SIGN = "+";
+enum string UNFOLDED_SIGN = "-";
 enum float PROGRESS_LABEL_SHARE = 0.4f;
 enum float PROGRESS_FILL = 0.6f;
 enum uint SECONDS_PER_MINUTE_WHOLE = 60;
@@ -1182,36 +1185,80 @@ bool isStartChosen(ref const Game game, uint index) {
     }
 }
 
-void pickDetails(ref Hud hud, ref const Game game, Box box) {
+void startGrid(ref Hud hud, ref const Game game, ref Panel panel) {
+    WorldPick picked = game.worlds.picked.value;
+    hud.row(panel, pickTitle(picked), GOLD);
+    hud.row(panel, "where to start; home is where you start", DIM);
+    Choice startAt(uint index, char[] buffer) {
+        UiAction pick = {kind: UiKind.pickStart, index: index};
+        const(char)[] title = WORLD_START;
+        if (index > 0) {
+            title = game.worlds.starts.ptr[index - 1].slice();
+        }
+        return Choice(title, pick, markOf(isStartChosen(game, index)));
+    }
+    choiceGrid(hud, panel, 0, "", 1, &startAt);
+    if (game.worlds.starts.length > 0) {
+        foldRow(hud, game, panel, "other places to start", Unfolded.places);
+        if (isUnfolded(game, Unfolded.places)) {
+            Array!uint listed;
+            foreach (kind; 0 .. SightKind.max + 1) {
+                listed.clear();
+                foreach (index, ref start; game.worlds.starts.slice()) {
+                    if (start.kind == kind) {
+                        listed.append(cast(uint) index);
+                    }
+                }
+                if (listed.length > 0) {
+                    heading(hud, panel, START_KIND_TITLES[kind]);
+                    Choice placeAt(uint index, char[] buffer) {
+                        return startAt(listed.ptr[index] + 1, buffer);
+                    }
+                    choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &placeAt);
+                }
+            }
+            listed.release();
+        }
+    }
+}
+
+void unfold(ref Game game, uint section) {
+    Unfolded which = cast(Unfolded) section;
+    game.worlds.unfolded.put(which, !game.worlds.unfolded.has(which));
+}
+
+bool isUnfolded(ref const Game game, Unfolded section) {
+    return game.worlds.unfolded.has(section);
+}
+
+void foldRow(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, Unfolded section) {
+    Choice foldAt(uint index, char[] buffer) {
+        string sign = FOLDED_SIGN;
+        if (isUnfolded(game, section)) {
+            sign = UNFOLDED_SIGN;
+        }
+        return Choice(printed(buffer, "%.*s %.*s", cast(int) sign.length, sign.ptr, cast(int) title.length, title.ptr), actOn(&unfold, cast(uint) section), markOf(false));
+    }
+    choiceGrid(hud, panel, 0, "", 1, &foldAt);
+}
+
+void sceneDetails(ref Hud hud, ref const Game game, Box box) {
     Panel panel = hud.scrollPanel(box, Column.second);
     WorldPick picked = game.worlds.picked.value;
     hud.row(panel, pickTitle(picked), GOLD);
-    final switch (picked.kind) {
-        case PickKind.world:
-            hud.row(panel, "a world, saved as you play", DIM);
-            heading(hud, panel, "start at; home is where you start");
-            Choice startAt(uint index, char[] buffer) {
-                UiAction pick = {kind: UiKind.pickStart, index: index};
-                const(char)[] title = WORLD_START;
-                if (index > 0) {
-                    title = game.worlds.starts.ptr[index - 1].slice();
-                }
-                return Choice(title, pick, markOf(isStartChosen(game, index)));
-            }
-            choiceGrid(hud, panel, 0, "", cast(uint) game.worlds.starts.length + 1, &startAt);
-            break;
-        case PickKind.scene:
-            hud.row(panel, "a scene, never saved", DIM);
-            foreach (parameter, ref listed; sceneParametersAt(picked.index)) {
-                Choice choiceAt(uint index, char[] buffer) {
-                    UiAction pick = {kind: UiKind.pickChoice, index: cast(uint) parameter * MOST_CHOICES + index};
-                    return Choice(listed.choices[index], pick, markOf(picked.choices.picked[parameter] == index));
-                }
-                choiceGrid(hud, panel, hud.columns(CHEAT_LABEL_COLUMNS), listed.name, cast(uint) listed.choices.length, &choiceAt);
-            }
-            break;
+    hud.row(panel, "a scene, never saved", DIM);
+    foreach (parameter, ref listed; sceneParametersAt(picked.index)) {
+        Choice choiceAt(uint index, char[] buffer) {
+            UiAction pick = {kind: UiKind.pickChoice, index: cast(uint) parameter * MOST_CHOICES + index};
+            return Choice(listed.choices[index], pick, markOf(picked.choices.picked[parameter] == index));
+        }
+        choiceGrid(hud, panel, hud.columns(CHEAT_LABEL_COLUMNS), listed.name, cast(uint) listed.choices.length, &choiceAt);
     }
     hud.closeScroll(panel, box, Column.second);
+}
+
+bool isScenePicked(ref const Game game) {
+    return game.worlds.picked.exists && game.worlds.picked.value.kind == PickKind.scene;
 }
 
 void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
@@ -1233,15 +1280,24 @@ void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
     float top = content.y + NEW_WORLD_FIRST_ROW * row;
     Box body = Box(content.x, top, content.w, content.y + content.h - row - pad - top);
     float listed = body.w;
-    if (game.worlds.picked.exists) {
+    if (isScenePicked(game)) {
         listed = floorf(body.w * LIST_SHARE);
-        pickDetails(hud, game, Box(body.x + listed + 3 * pad, body.y, body.w - listed - 3 * pad, body.h));
+        sceneDetails(hud, game, Box(body.x + listed + 3 * pad, body.y, body.w - listed - 3 * pad, body.h));
     }
     Box list = Box(body.x, body.y, listed, body.h);
     Panel panel = hud.scrollPanel(list, Column.first);
-    pickGrid(hud, game, panel, "worlds", PickKind.world);
+    if (game.worlds.picked.exists && game.worlds.picked.value.kind == PickKind.world) {
+        startGrid(hud, game, panel);
+    }
+    foldRow(hud, game, panel, "other worlds", Unfolded.otherWorlds);
+    if (isUnfolded(game, Unfolded.otherWorlds)) {
+        pickGrid(hud, game, panel, "worlds", PickKind.world);
+    }
     if (listedScenes(game.worlds.newRules) > 0) {
-        pickGrid(hud, game, panel, "scenes", PickKind.scene);
+        foldRow(hud, game, panel, "scenes, for looking and testing", Unfolded.scenes);
+        if (isUnfolded(game, Unfolded.scenes)) {
+            pickGrid(hud, game, panel, "scenes", PickKind.scene);
+        }
     }
     hud.closeScroll(panel, list, Column.first);
     Maybe!UiAction start;

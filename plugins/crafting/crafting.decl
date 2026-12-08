@@ -38,7 +38,7 @@ kind insight {
         | "breaking" { broken: one -> item | group }
         | "reading" { read: one -> item | group }
         | "revealing" { revealed: one -> hidden-family }
-        | "landing" { landed: name ground }
+        | "confirming" { confirmed: one -> hidden-family }        | "landing" { landed: name ground }
         = "otherwise"
     earns: optional -> upgrade | item
 }

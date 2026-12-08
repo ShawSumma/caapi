@@ -15,8 +15,8 @@ import common.graph : Graph, NodeId, ParentEntry, ParentList, ROOT_NODE;
 import common.look : Look;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
-import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere;
-import common.worldgen.blueprint : Below, Cover, Under, floorDivision;
+import common.view : Foresight, GraphView, SlotCorner, SlotKey, WantedHorosphere;
+import common.worldgen.blueprint : Below, Cover, Spin, Under, floorDivision;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack, smoothRamp, strataSlack, swellBound, swellSlack;
 import common.worldgen.generation : NodeState;
@@ -45,6 +45,7 @@ enum ubyte LOWEST_RISE_EDGES = 2;
 enum ubyte RISE_EDGE_CHOICES = 3;
 enum float CLEARANCE_EDGES = 2.0f;
 enum float GRAVITY_FALLOFF = 0.15f;
+enum ulong BEARS_SALT = 0x4245_4152_5352_4953;
 enum float CHUNK_COORD_SLACK = 1e-3f;
 enum float RELIEF_SPREAD = 0.8f;
 enum float RISEN_SIDE_MARGIN = 2.0f * NODE_RADIUS + RELIEF_SPREAD;
@@ -163,6 +164,10 @@ struct HorosphereKind {
     float weight = 1;
     MaybeIndex!ubyte dress;
     Heights heights;
+    float bears = 1;
+    ubyte leastRise = LOWEST_RISE_EDGES;
+    MaybeIndex!ubyte dropsKind;
+    ubyte dropsEdges;
 }
 
 enum Thickness : ubyte {
@@ -537,12 +542,14 @@ struct Grounds {
 enum Hold : ubyte {
     pulled,
     declared,
+    shifted,
 }
 
 struct Gravity {
     Vec3!float up;
     float strength;
     Hold hold;
+    Spin spin;
 }
 
 struct ChunkPoint {
@@ -867,6 +874,24 @@ struct Horospheres {
             total += kind.odds;
         }
         return total;
+    }
+
+    float bearsOf(HorosphereId id) const {
+        MaybeIndex!ubyte kind = kindOf(id);
+        if (kind.exists) {
+            return kinds.ptr[kind.value].bears;
+        } else {
+            return 1;
+        }
+    }
+
+    ubyte leastRiseOver(HorosphereId id) const {
+        MaybeIndex!ubyte kind = kindOf(id);
+        if (kind.exists) {
+            return kinds.ptr[kind.value].leastRise;
+        } else {
+            return LOWEST_RISE_EDGES;
+        }
     }
 
     Rise rolled(ulong hash) const {
@@ -1320,7 +1345,7 @@ Rise ensureChosenRise(ref GraphView view, uint face, Corner corner, HorosphereId
         SiteFrame site = groundSite(face, corner, view.horospheres.labelOf(horosphere));
         ulong mine = view.ensureSiteHash(site, SitePart.vertex);
         Rise rise = view.horospheres.rolled(mine);
-        if (!rise.kind.exists || !view.horospheres.canRiseFrom(horosphere, rise.kind.value)) {
+        if (!rise.kind.exists || !view.horospheres.canRiseFrom(horosphere, rise.kind.value) || !(SplitMix(mine ^ BEARS_SALT).unit() < view.horospheres.bearsOf(horosphere))) {
             return Rise.init;
         } else {
             SiteFrame[GROUND_EDGES] neighbors = view.ensureNeighbors(site);
@@ -1331,6 +1356,9 @@ Rise ensureChosenRise(ref GraphView view, uint face, Corner corner, HorosphereId
             if (edge != GROUND_EDGES) {
                 return Rise.init;
             } else {
+                if (view.horospheres.kinds.ptr[rise.kind.value].form != HorosphereForm.hanging) {
+                    rise.edges = higherOf(rise.edges, view.horospheres.leastRiseOver(horosphere));
+                }
                 Rise fitting = view.ensureFittingRise(site, horosphere, rise, mine);
                 if (fitting.kind.exists && view.probeRiseClear(face, corner, horosphere, fitting)) {
                     return fitting;
@@ -1577,6 +1605,10 @@ HorosphereId makeHorosphere(ref Graph graph, ClaimKey rooted, uint face, Corner 
     graph.reference(rooted.slot);
     if (parent != ROOT) {
         graph.horospheres.horospheres.ptr[parent.index].users += 1;
+    }
+    const(HorosphereKind)* kind = &graph.horospheres.kinds.ptr[made.kind];
+    if (kind.dropsKind.exists) {
+        graph.dropGround(made.footNode, made.foot.corner, graph.view.turnSite(made.foot, Turn.pitchDown), cast(ubyte) kind.dropsKind.value, kind.dropsEdges);
     }
     return id;
 }
@@ -1895,9 +1927,11 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
         ClimateHere here = graph.loadedClimateHere(slot, point);
         float[MOST_GROUNDS] heights = void;
         float[MOST_GROUNDS] shares = void;
+        float[MOST_GROUNDS] altitudes = void;
         Vec3!float[MOST_GROUNDS] ups = void;
         foreach (index, ground; grounds.items[0 .. grounds.count]) {
             float altitude = ground.surface.distanceTo(point);
+            altitudes[index] = altitude;
             heights[index] = sign * heightAbove(here.over(ground.dress).relief, altitude, ground.fill);
             shares[index] = 1 - smoothRamp(altitude, GRAVITY_REACH - GRAVITY_FADE, GRAVITY_REACH);
             if (graph.horospheres.isHanging(ground.horosphere)) {
@@ -1907,6 +1941,7 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
         }
         heights[0] = lowerOf(heights[0], GRAVITY_REACH);
         shares[0] = 1;
+        holdUnderDropped(graph.horospheres, grounds, altitudes[0 .. grounds.count], DROPPED_HOLD_EDGES * edgeLength(graph.layout).value, heights[0 .. grounds.count]);
         weights = groundWeights(heights[0 .. grounds.count], shares[0 .. grounds.count]);
         field = weightedGravity(weights[0 .. grounds.count], ups[0 .. grounds.count]);
         float surface = 1;
@@ -1962,6 +1997,21 @@ Gravity bentAlongColumns(ref const Graph graph, Gravity field, ref const Grounds
         return field;
     } else {
         return gravityOfPull(pull, field.up, pull.magnitude);
+    }
+}
+
+enum float DROPPED_HOLD = 8;
+enum float DROPPED_HOLD_EDGES = 0.5f;
+
+void holdUnderDropped(ref const Horospheres horospheres, ref const Grounds grounds, const(float)[] altitudes, float over, float[] heights) {
+    foreach (index, ground; grounds.items[0 .. grounds.count]) {
+        if (horospheres.isDropped(ground.horosphere) && altitudes[index] < over) {
+            float deepest = heights[index];
+            foreach (other; heights) {
+                deepest = lowerOf(deepest, other);
+            }
+            heights[index] = deepest - DROPPED_HOLD * GRAVITY_FALLOFF;
+        }
     }
 }
 
@@ -2153,6 +2203,17 @@ struct ReliefSpan {
 }
 
 ReliefSpan reliefAround(ref GraphView view, uint slot) {
+    const(ReliefSpan)* known = view.reliefSpans.find(SlotKey(slot));
+    if (known !is null) {
+        return *known;
+    } else {
+        ReliefSpan span = measuredReliefAround(view, slot);
+        view.reliefSpans.insert(SlotKey(slot), span);
+        return span;
+    }
+}
+
+ReliefSpan measuredReliefAround(ref GraphView view, uint slot) {
     ReliefSpan span;
     Readiness started = Readiness.pending;
     foreach (index; 0 .. CORNER_COUNT) {

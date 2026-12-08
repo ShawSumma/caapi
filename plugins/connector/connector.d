@@ -169,6 +169,8 @@ struct Ground {
     Bridge bridge;
     Dress dress;
     Relief relief;
+    int above;
+    int leaving;
 }
 
 struct Pair {
@@ -1022,7 +1024,7 @@ void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) 
         chosen = Connection.forced(Style.hidden, how.routing);
     }
     if (upper.bridge != Bridge.none && lower.bridge == Bridge.built) {
-        bridge(site, risen, upperTag, chosen, layoutOf(site, risen, upper.level, lower.level), Ends(lower.dress, upper.dress, lower.relief, upper.relief));
+        bridge(site, risen, upperTag, chosen, layoutOf(site, risen, upper.level + upper.above, lower.level + lower.leaving), Ends(lower.dress, upper.dress, lower.relief, upper.relief));
     }
 }
 

@@ -16,6 +16,7 @@ import client.plugins : sceneNameAt;
 import client.structures : ensureRisingTag;
 import base.array : Array;
 import base.numbers : higherOf;
+import truths = app.scripts.truths;
 import common.worldgen.horospheres : Blend, HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGroundNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
 import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
@@ -27,10 +28,10 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use, toggleRecording;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.game : Click, JournalTab, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind;
+import plugins.game.game : Click, JournalTab, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind, Unfolded;
 import plugins.game.air : airBoardScreen;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed;
+import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed, unfold;
 import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed;
 import plugins.pharmacology.organism : starterDoses;
@@ -38,6 +39,8 @@ import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHE
 import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
+import canopy = app.scripts.canopy;
+import escher = app.scripts.escher;
 import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 import app.scripts.tests : SHIP_LIGHT, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, liftedOver, nearestAtHeight, ochreTowerStair;
@@ -184,6 +187,17 @@ void minimapFixtures(ref Script view) {
 
 enum float FIXTURES_BACK = 1.5f;
 
+void newWorldDefault(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.openScreen(Screen.newWorld);
+}
+
+void newWorldPlaces(ref Script view) {
+    newWorldDefault(view);
+    view.game.apply(actOn(&unfold, Unfolded.places), Click.primary);
+}
+
 void settingsView(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
@@ -248,14 +262,37 @@ immutable NamedScript[] VIEWS = [
     NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
     NamedScript("ochreroofs", &ochreRoofs),
     NamedScript("settings", &settingsView),
+    NamedScript("newworlddefault", &newWorldDefault),
+    NamedScript("newworldplaces", &newWorldPlaces),
     NamedScript("wiresandpipes", &wiresAndPipes),
     NamedScript("minimapfixtures", &minimapFixtures),
     NamedScript("toxic", &toxicView),
-    NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),
-    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
+    NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
     NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 180, 25)),
     NamedScript("valley",&rootFoot!(Relieved.deep, 1.6f, 1.6f, 180, 50)),
     NamedScript("arbor", &looking!("arbor", 0, -40)),
+    NamedScript("escher", &looking!("escher", 0, 0)),
+    NamedScript("eschervoid", &escher.voidView),
+    NamedScript("lamp", &escher.lampView),
+    NamedScript("canopy", &canopy.overview),
+    NamedScript("canopyworlds", &canopy.inWorlds),
+    NamedScript("canopyabove", &canopy.fromAbove),
+    NamedScript("canopystacked", &canopy.climbStackedHut),
+    NamedScript("canopyhamlet", &canopy.hamletFromGreen),
+    NamedScript("canopyperch", &canopy.perchView),
+    NamedScript("canopybridge", &canopy.bridgeView),
+    NamedScript("canopyriser", &canopy.riserView),
+    NamedScript("arborhut", &canopy.hutView),
+    NamedScript("arborvines", &canopy.vinesView),
+    NamedScript("arborbalcony", &canopy.balconyView),
+    NamedScript("arborbalconyside", &canopy.balconySideView),
+    NamedScript("arborbalconystand", &canopy.balconyStandView),
+    NamedScript("arborladder", &canopy.ladderView),
+    NamedScript("arboronward", &canopy.onwardView),
+    NamedScript("treesplit", &canopy.splitView),
+    NamedScript("lenstruth", &truths.lensTruth),
+    NamedScript("escherworlds", &escher.inWorlds),
+    NamedScript("escherstaircase", &escher.sownStaircaseView),
     NamedScript("arborclimb", &alongRoute!("arbor", 30, -30)),
     NamedScript("arboraside", &besideAxis!("arbor", 4.0f, 0.9f, 30)),
     NamedScript("arch", &arch),
@@ -329,8 +366,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("subwaycrossing", &backedFrom!("city", "base:acacia-wood", 6, 0.08f, 0.1f, 20)),
     NamedScript("subwayabandoned", &sidedView!(walk.isAbandonedStation, -0.5f, -6, 3, -0.5f, -7, 20, 0)),
     NamedScript("subwaytrain", &sidedView!(walk.isDeepParkedCar, 2.5f, -8.5f, 4, 0, -9, 16, 5)),
-    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, -0.5f, -8.5f, 5, -0.5f, -11, 1, 55)),    NamedScript("grove", &grove),
-    NamedScript("grovestair", &alongRoute!("grove", 10, 10)),
+    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, -0.5f, -8.5f, 5, -0.5f, -11, 1, 55)),
     NamedScript("watchtower", &landmarkFound!("worlds:watch-lamp", 8, 0.9f, 0.1f, 5)),
     NamedScript("towerfoot", &backedOut!("tower", 0.3f, -25)),
     NamedScript("hamletfoot", &backedOut!("hamlet", 0.2f, -8)),
@@ -1597,19 +1633,6 @@ void showcase(float height, double yaw, double pitch)(ref Script view) {
     view.step();
 }
 
-enum float GROVE_BACK = 0.45f;
-enum float GROVE_RISE = 0.4f;
-enum double GROVE_PITCH = 20;
-
-void grove(ref Script view) {
-    view.structure("grove");
-    view.mode(MovementMode.noclip);
-    noclip(view, GROVE_BACK, Key.back);
-    noclip(view, GROVE_RISE, Key.up);
-    view.look(degrees(0), degrees(GROVE_PITCH));
-    view.step();
-}
-
 enum double STREET_YAW = 40;
 enum float STREET_RISE = 0.5f;
 enum double STREET_PITCH = 5;
@@ -2098,10 +2121,9 @@ enum double ISLAND_PITCH = 30;
 
 void islandFound(ref Script view) {
     view.defaultWorld();
-    view.live();
     view.mode(MovementMode.noclip);
     noclip(view, ISLAND_FALL_DEPTH, Key.down);
-    view.wait(CAVES_LOAD_SECONDS);
+    view.game.generateWithin(view.game.characterState.position, Length(CAVES_FOUND_REACH));
     Maybe!Position turf = openFloorOf(view, materialNamed("base:grass"), ISLAND_LIFT, ISLAND_BACK);
     view.check(turf.exists, "no island turf with open room in front among %u loaded nodes %.1f under spawn", view.game.world.graph.slotCount, ISLAND_FALL_DEPTH);
     if (turf.exists) {
@@ -2484,11 +2506,9 @@ enum float CAVES_FOUND_REACH = 2.8f;
 
 void cavesFound(string wanted, float depth, double pitch, Key shift = Key.up, float shifted = CAVES_RISE, float back = CAVES_BACK)(ref Script view) {
     view.structure("caves");
-    view.live();
     view.enterRoute(CAVES_DEEP_STOP);
     view.mode(MovementMode.noclip);
     noclip(view, depth, Key.down);
-    view.wait(CAVES_LOAD_SECONDS);
     view.game.generateWithin(Position.origin(), Length(CAVES_FOUND_REACH));
     Maybe!Position found = firstOf(view, materialNamed(wanted));
     view.check(found.exists, "found no %s among %u loaded nodes %.1f down", wanted.ptr, view.game.world.graph.slotCount, depth);

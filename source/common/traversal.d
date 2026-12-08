@@ -3,7 +3,7 @@ module common.traversal;
 import core.atomic : atomicExchange;
 import core.stdc.math : acoshf, coshf, fabs;
 import base.array : Array;
-import base.clock : Deadline, nowMilliseconds;
+import base.clock : Allowance, Deadline, nowMilliseconds;
 import base.flags : Bits;
 import base.maybe : MaybeIndex;
 import base.numbers : higherOf, lowerOf;
@@ -18,10 +18,12 @@ enum size_t EXPAND_BATCH = 256;
 enum double PAINT_MILLISECONDS = 2.0;
 version (WebAssembly) {
     enum size_t PAINT_BATCH = 16;
+    enum size_t LOADING_PAINT_BATCH = PAINT_BATCH;
     enum double LOADING_PAINT_MILLISECONDS = PAINT_MILLISECONDS;
 } else {
     enum size_t PAINT_BATCH = 64;
-    enum double LOADING_PAINT_MILLISECONDS = 4.0;
+    enum size_t LOADING_PAINT_BATCH = 256;
+    enum double LOADING_PAINT_MILLISECONDS = 8.0;
 }
 enum size_t DERIVE_BATCH = 64;
 enum double SHELL_FLOOR = 0.01;
@@ -100,6 +102,7 @@ struct NearbyNode {
     Motion!float transform;
     uint slot;
 }
+
 
 struct MissingSide {
     uint index;
@@ -390,9 +393,9 @@ struct NearbyScratch {
         }
     }
 
-    void paintUnknownAhead(ref Graph graph, Executor executor, double paintAllowance) {
+    void paintUnknownAhead(ref Graph graph, Executor executor, Allowance paintAllowance, size_t batch) {
         candidates.clear();
-        size_t index = collectUnpainted(graph, candidates);
+        size_t index = collectUnpainted(graph, candidates, batch);
         graph.paintAhead(candidates.slice(), executor, paintAllowance);
         paintedHead = unknownHead + 1;
         while (paintedHead < index && isUnknownReady(graph, paintedHead)) {
@@ -400,10 +403,10 @@ struct NearbyScratch {
         }
     }
 
-    size_t collectUnpainted(ref Graph graph, ref Array!uint into) const {
+    size_t collectUnpainted(ref Graph graph, ref Array!uint into, size_t batch) const {
         size_t first = into.length;
         size_t index = unknownHead;
-        while (index < serial.unknown.length && into.length - first < PAINT_BATCH) {
+        while (index < serial.unknown.length && into.length - first < batch) {
             uint slot = nodes.ptr[serial.unknown.ptr[index]].slot;
             graph.ensureDepthAt(slot);
             if (!isUnknownReady(graph, index)) {
@@ -504,14 +507,14 @@ struct NearbyScratch {
         }
     }
 
-    void advance(ref Graph graph, Deadline deadline, Executor executor, double paintAllowance) {
+    void advance(ref Graph graph, Deadline deadline, Executor executor, Allowance paintAllowance, size_t paintBatch) {
         while (outputs.length < executor.workers) {
             outputs.append(ExpandOutput.init);
         }
         paintsThisAdvance = 0;
         while (!isKeeping() && isBuilding()) {
             if (hasSerialWork()) {
-                Drain drained = drainSerial(graph, deadline, executor, paintAllowance);
+                Drain drained = drainSerial(graph, deadline, executor, paintAllowance, paintBatch);
                 if (drained == Drain.stalled) {
                     return;
                 }
@@ -542,7 +545,7 @@ struct NearbyScratch {
         }
     }
 
-    Drain drainSerial(ref Graph graph, Deadline deadline, Executor executor, double paintAllowance) {
+    Drain drainSerial(ref Graph graph, Deadline deadline, Executor executor, Allowance paintAllowance, size_t paintBatch) {
         double now = nowMilliseconds();
         while (hasSerialWork() && !deadline.hasPassed(now)) {
             if (missingHead < serial.missing.length) {
@@ -557,7 +560,7 @@ struct NearbyScratch {
                 return Drain.stalled;
             } else if (unknownHead >= paintedHead) {
                 double start = nowMilliseconds();
-                paintUnknownAhead(graph, executor, paintAllowance);
+                paintUnknownAhead(graph, executor, paintAllowance, paintBatch);
                 paintingMs = nowMilliseconds() - start;
                 paintsThisAdvance += 1;
             } else {
@@ -749,7 +752,7 @@ struct NearbyScratch {
 
     NearbyNode[] collectAll(ref Graph graph, Position start, float distance) {
         begin(graph, start, distance, distance + NODE_RADIUS);
-        advance(graph, Deadline.init, Executor.init, PAINT_MILLISECONDS);
+        advance(graph, Deadline.init, Executor.init, Allowance(PAINT_MILLISECONDS), PAINT_BATCH);
         return nodes.slice();
     }
 }

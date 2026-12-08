@@ -1,7 +1,7 @@
 module common.character.controller;
 
 import core.stdc.math : acosf, atanhf, ceilf, cosf, expf, fabsf, sinf;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf;
 import base.units : Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cappedTo, cross, dot, magnitude, minus, negated, plus, projectedOntoPlane, rejectAlong, scaled;
@@ -10,13 +10,64 @@ import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SIN
 import common.graph : Graph;
 import common.position : Position;
 import common.settings : CharacterConfig;
+import common.worldgen.blueprint : Spin;
 import common.worldgen.horospheres : Gravity, Hold, gravityAt, isGravityKnown;
-import geometry.lorentz : Motion;
+import common.worldgen.structure : nodeToNode;
+import geometry.lorentz : Motion, Point;
 import plugins.api.flags : Flags;
 
 enum uint MOST_CONTACT_PLANES = 5;
 enum uint MOST_SLIDE_PLANES = MOST_CONTACT_PLANES + 1;
 enum float MOST_INPUT_LENGTH = 1.0f;
+
+enum Shift : ubyte {
+    none,
+    held,
+    toward,
+    away,
+}
+
+struct GravityShift {
+    Vec3!float up = Vec3!float(0, 1, 0);
+    Position target;
+    Shift kind;
+}
+
+Gravity shifted(ref const Graph graph, Gravity world, ref const GravityShift shift, Position position) {
+    final switch (shift.kind) {
+        case Shift.none:
+            return world;
+        case Shift.held:
+            return Gravity(shift.up, world.strength, Hold.shifted);
+        case Shift.toward:
+        case Shift.away:
+            Maybe!(Vec3!float) way = graph.wayTo(position, shift.target);
+            if (!way.exists) {
+                return world;
+            } else if (shift.kind == Shift.toward) {
+                return Gravity(way.value.negated, world.strength, Hold.shifted);
+            } else {
+                return Gravity(way.value, world.strength, Hold.shifted);
+            }
+    }
+}
+
+Maybe!(Vec3!float) wayTo(ref const Graph graph, Position from, Position to) {
+    MaybeIndex!uint here = graph.slotOf(from.node);
+    MaybeIndex!uint there = graph.slotOf(to.node);
+    if (!here.exists || !there.exists) {
+        return Maybe!(Vec3!float).init;
+    } else {
+        Point!float seen = from.local.inverse() * graph.ownView.nodeToNode(there.value, here.value) * to.local * Point!float.origin();
+        Vec3!float toward = seen.v.spatial();
+        float length = toward.magnitude;
+        if (!(length > 0)) {
+            return Maybe!(Vec3!float).init;
+        } else {
+            return Maybe!(Vec3!float).of(toward.scaled(1.0f / length));
+        }
+    }
+}
 
 enum MovementMode : ubyte {
     walk,
@@ -85,6 +136,8 @@ struct CharacterState {
     Vec3!float pull = Vec3!float(0, 1, 0);
     Footing footing;
     Hold hold;
+    Spin spin;
+    GravityShift shift;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
@@ -101,6 +154,7 @@ struct CharacterState {
             if (graph.isGravityKnown(graph.slotOf(position.node).value)) {
                 gravity = graph.gravityAt(position);
             }
+            gravity = graph.shifted(gravity, shift, position);
             Vec3!float turned = up;
             if (gravity.hold == Hold.declared || gravity.strength >= character.leastTurningGravity.value) {
                 turned = turnedToward(up, gravity.up, (character.upTurnRate * dt).value);
@@ -115,6 +169,7 @@ struct CharacterState {
             up = turned;
             pull = gravity.up.scaled(gravity.strength);
             hold = gravity.hold;
+            spin = gravity.spin;
             Vec3!float offset = ZERO_VECTOR;
             if (input.mode == MovementMode.noclip) {
                 offset = noclipStep(character, input, dt);

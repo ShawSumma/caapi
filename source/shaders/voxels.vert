@@ -28,6 +28,7 @@ STAGE_LINK(5) out vec2 grain_uv;
 STAGE_LINK(6) out vec3 recolor;
 STAGE_LINK(7) out vec4 world_point;
 STAGE_LINK(8) flat out float clearing;
+STAGE_LINK(9) flat out vec3 lamp_reflected;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -37,8 +38,8 @@ STAGE_LINK(8) flat out float clearing;
     uniform DrawTransform current_draw;
 
     Face load_face(uint index) {
-        uvec2 words = texelFetch(face_texture, ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT), 0).rg;
-        return Face(words.x, words.y);
+        uvec4 words = texelFetch(face_texture, ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT), 0);
+        return Face(words.x, words.y, words.z, words.w);
     }
 
     DrawTransform load_draw() {
@@ -173,7 +174,7 @@ void main() {
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
     face_uv = vec2(corner);
-    grid += step_along((axis + 1u) % 3u) * corner.x + step_along((axis + 2u) % 3u) * corner.y;
+    grid += (step_along((axis + 1u) % 3u) * corner.x + step_along((axis + 2u) % 3u) * corner.y) * face_size(face);
     vec4 placed = vec4(cube_of(grid), 1.0);
     vec4 shaped_normal = vec4(0.0);
     float smoothness = 0.0;
@@ -197,7 +198,8 @@ void main() {
     if (smoothness > 0.0) {
         shade = mix(shade, shade_facing(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
     }
-    brightness = occlusion * mix(shade, 1.0, face_light(face));
+    brightness = occlusion * shade;
+    lamp_reflected = face_reflected(face);
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     clearing = float(clear_pass);
     uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);

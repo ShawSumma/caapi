@@ -1,6 +1,7 @@
 module plugins.pharmacology.metabolism;
 
 import core.stdc.math : expf;
+import base.array : Array;
 import base.maybe : Maybe;
 import base.units : Rate, Ratio, Time;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Species;
@@ -123,14 +124,42 @@ float convertedOver(Rate rate, Ratio load, Time step) {
     return 1 - expf(-(rate * step).value * free);
 }
 
-void metabolize(ref Body body, const(Enzyme)[] enzymes, Time step) {
+struct Made {
+    Enzyme enzyme;
+    Molecule from;
+    Maybe!Molecule product;
+}
+
+struct ProductCache {
+    Array!Made known;
+
+    Maybe!Molecule productOf(ref const Enzyme enzyme, Molecule molecule) {
+        size_t index = 0;
+        while (index < known.length && !(known.ptr[index].from == molecule && known.ptr[index].enzyme == enzyme)) {
+            index += 1;
+        }
+        if (index < known.length) {
+            return known.ptr[index].product;
+        } else {
+            Maybe!Molecule made = .productOf(enzyme, molecule);
+            known.append(Made(enzyme, molecule, made));
+            return made;
+        }
+    }
+
+    void release() {
+        known.release();
+    }
+}
+
+void metabolize(ref Body body, const(Enzyme)[] enzymes, ref ProductCache cache, Time step) {
     uint existing = body.count;
-    foreach (enzyme; enzymes) {
+    foreach (ref enzyme; enzymes) {
         Maybe!Molecule[MOST_SPECIES] products;
         Ratio gutLoad = Ratio(0);
         Ratio bloodLoad = Ratio(0);
         foreach (index; 0 .. existing) {
-            products[index] = enzyme.productOf(body.species[index].molecule);
+            products[index] = cache.productOf(enzyme, body.species[index].molecule);
             if (products[index].exists) {
                 gutLoad = gutLoad + body.species[index].gut;
                 bloodLoad = bloodLoad + body.species[index].blood;

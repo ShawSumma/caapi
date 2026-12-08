@@ -41,6 +41,7 @@ enum ulong FORM_SALT = 0x243F6A88;
 enum Shaft : ubyte {
     none,
     open,
+    dropping,
 }
 
 enum Passage : ubyte {
@@ -291,6 +292,8 @@ void quarter(Turtle corner, ref const Root root, ref const(Biome)*[MOST_LEVELS] 
     QuarterKind kind = QuarterKind.plain;
     if (vertex == root.vertex && root.shaft == Shaft.open) {
         kind = QuarterKind.lobbyWithShaft;
+    } else if (vertex == root.vertex && root.shaft == Shaft.dropping) {
+        kind = QuarterKind.lobbyWithDrop;
     } else {
         bool lobby = vertex == root.vertex;
         if (!lobby) {

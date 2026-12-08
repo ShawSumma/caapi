@@ -1,6 +1,6 @@
 module plugins.turtle.turtle;
 
-import core.stdc.math : acosh, atan2, cos, sin;
+import core.stdc.math : acosh, atan2, cos, fabs, sin;
 import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, Site, SitePart, Span, Spot, Structure, Turn, Weight;
 
 enum double PI = 3.14159265358979323846;
@@ -26,11 +26,11 @@ enum size_t MOST_HASHES = 1024;
 enum size_t TIME_ROW = 3;
 enum size_t TIME_COLUMN = 4 * TIME_ROW;
 
-ulong mixed(ulong hash, ulong salt) {
+ulong mixed()(ulong hash, ulong salt) {
     return ((hash ^ salt) * MIX) >> MIX_SHIFT;
 }
 
-double roll(ulong hash, ulong salt) {
+double roll()(ulong hash, ulong salt) {
     return (mixed(hash, salt) % PERCENT) / cast(double) PERCENT;
 }
 
@@ -82,7 +82,7 @@ int floorDiv(int value, int divisor) {
     }
 }
 
-int floorMod(int value, int divisor) {
+int floorMod()(int value, int divisor) {
     int remainder = value % divisor;
     if (remainder < 0) {
         return remainder + divisor;
@@ -249,7 +249,7 @@ uint wedgeAt(int cellX, int cellY) {
     return lowerOf(cast(uint)(turns * TURN_TREADS), TURN_TREADS - 1);
 }
 
-Offset onWedge(int tread, double radius) {
+Offset onWedge()(int tread, double radius) {
     double angle = (floorMod(tread, TURN_TREADS) + 0.5) * 2 * PI / TURN_TREADS;
     return Offset(cast(float)(radius * cos(angle)), cast(float)(radius * sin(angle)));
 }
@@ -468,6 +468,10 @@ struct Turtle {
         api.zone(api, site, area, down, weight);
     }
 
+    void spinZone(Box area, Down down, Weight weight) const {
+        api.spinZone(api, site, area, down, weight);
+    }
+
     void paintRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
         foreach (row; rows.slice()) {
             paint(material, boxOf(row.x, Span(row.y, row.y), z), rhythm);
@@ -572,6 +576,107 @@ struct Turtle {
     }
 }
 
+enum Axis : ubyte {
+    x,
+    y,
+    z,
+}
+
+immutable Axis[2] CROSS = [Axis.x, Axis.y];
+
+Turtle along(Turtle frame, Axis axis, int sign) {
+    final switch (axis) {
+        case Axis.x:
+            if (sign > 0) {
+                return frame.right();
+            } else {
+                return frame.left();
+            }
+        case Axis.y:
+            if (sign > 0) {
+                return frame.pitchUp();
+            } else {
+                return frame.pitchDown();
+            }
+        case Axis.z:
+            if (sign > 0) {
+                return frame;
+            } else {
+                return frame.pitchUp().pitchUp();
+            }
+    }
+}
+
+double riseOf(Turtle frame, Axis axis) {
+    final switch (axis) {
+        case Axis.x:
+            return frame.openPen().turn(90, 0).rise();
+        case Axis.y:
+            return frame.openPen().turn(0, 90).rise();
+        case Axis.z:
+            return frame.openPen().rise();
+    }
+}
+
+Axis verticalOf(Turtle frame) {
+    Axis steepest = Axis.z;
+    double most = fabs(riseOf(frame, Axis.z));
+    foreach (axis; CROSS) {
+        double rise = fabs(riseOf(frame, axis));
+        if (rise > most) {
+            most = rise;
+            steepest = axis;
+        }
+    }
+    return steepest;
+}
+
+Span near(int sign, int from, int to) {
+    if (sign > 0) {
+        return Span(from, to);
+    } else {
+        return Span(-to - 1, -from - 1);
+    }
+}
+
+Axis upOf(Turtle start) {
+    if (fabs(riseOf(start, Axis.x)) > fabs(riseOf(start, Axis.y))) {
+        return Axis.x;
+    } else {
+        return Axis.y;
+    }
+}
+
+int downOf(Turtle start, Axis up) {
+    if (riseOf(start, up) < 0) {
+        return 1;
+    } else {
+        return -1;
+    }
+}
+
+Box boxAcross(Axis up, Span wide, Span height, Span along) {
+    if (up == Axis.y) {
+        return boxOf(wide, height, along);
+    } else {
+        return boxOf(height, wide, along);
+    }
+}
+
+Turtle upwardFrom(Turtle end) {
+    Turtle[6] ways = [end, end.right(), end.left(), end.pitchUp(), end.pitchDown(), end.pitchUp().pitchUp()];
+    Turtle steepest = end;
+    double most = end.openPen().rise();
+    foreach (way; ways[1 .. $]) {
+        double rise = way.openPen().rise();
+        if (rise > most) {
+            most = rise;
+            steepest = way;
+        }
+    }
+    return steepest;
+}
+
 struct Lie {
     double near = 0;
     double far = 0;
@@ -607,6 +712,10 @@ struct Drawing {
 
     double height() const {
         return api.penHeight(api, pen);
+    }
+
+    double clearance() const {
+        return api.penClearance(api, pen);
     }
 
     Drawing limb(Material material, double cells, double fromRadius, double toRadius) const {

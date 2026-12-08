@@ -503,11 +503,15 @@ void stepClone(ref Game game, ref Clone clone) {
     if (at.held.has(Key.up) && !clone.lastHeld.has(Key.up)) {
         jump = Jump.pressed;
     }
-    CharacterState trial = clone.state;
-    Stepped stepped = trial.runStep(clone.tape.body, game.world.graph, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf(clone.inventory)), at.dt);
-    if (!stepped.isStalled) {
-        clone.state = trial;
+    Stepped stepped = game.runBody(clone.state, clone.tape.body, CharacterInput(levelMoveOf(clone.camera, moveX, moveZ), MovementMode.walk, jump, moveY, game.kickOf(clone.inventory)), at.dt);
+    if (stepped.isStalled) {
+        clone.camera.turn(at.yaw, at.pitch);
+    } else {
+        actAs(game, clone, at);
     }
+}
+
+void actAs(ref Game game, ref Clone clone, CloneFrame at) {
     clone.gait.walk(Speed(clone.state.velocity.rejectAlong(clone.state.up).magnitude), clone.tape.body.walkSpeed, at.dt);
     clone.camera.follow(clone.state.position, Motion!float.shift(clone.state.up.scaled(clone.camera.eyeOffset.value)), clone.state.up);
     clone.lastHeld = at.held;

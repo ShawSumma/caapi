@@ -4,7 +4,7 @@ import core.atomic : atomicLoad;
 import core.stdc.math : acoshf, coshf;
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
-import base.clock : Deadline, nowMilliseconds;
+import base.clock : COUNTED_PAINT_TASKS, Deadline, nowMilliseconds;
 import base.flags : Readiness;
 import base.heap : rekeyed;
 import base.maybe : Maybe, MaybeIndex;
@@ -16,7 +16,7 @@ import client.tasks : BuildingRequest, BuildingResult, GenKind, GenRequest, GenR
 import common.character.features : RequiredChunks, visitCells;
 import common.eviction : KEEP_RADIUS, Unloaded;
 import common.graph : Exposure, Graph, NodeContent;
-import common.node : Chunk, ChunkSlot, ChunkState, Materials, Occupancy, Voxels;
+import common.node : Chunk, ChunkSlot, ChunkState, Level, Materials, Occupancy, Voxels;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS, ensureDepthAt;
 import common.view : Foresight, GraphView;
@@ -33,7 +33,7 @@ version (WebAssembly) {
     enum Maybe!uint MOST_SCANNED_PER_FRAME = Maybe!uint.init;
     enum size_t SCAN_WINDOW = 256;
 } else {
-    enum Maybe!uint MOST_SCANNED_PER_FRAME = Maybe!uint.of(4096);
+    enum Maybe!uint MOST_SCANNED_PER_FRAME = Maybe!uint.of(16384);
     enum size_t SCAN_WINDOW = 1024;
 }
 enum uint IN_FLIGHT_PER_WORKER = 256;
@@ -65,6 +65,7 @@ enum Urgency : ubyte {
 enum Pacing : ubyte {
     budgeted,
     unbudgeted,
+    counted,
 }
 
 enum Rescan : ubyte {
@@ -82,6 +83,7 @@ enum NextScan RESCAN_NOW = NextScan.init;
 struct ScanOutcome {
     Maybe!float nearestOutOfRange;
     Maybe!float nearestDropped;
+    Maybe!float nearestCoarse;
     ScanEnd end;
     float range = 0;
     float keepRange = 0;
@@ -110,9 +112,18 @@ struct ScanRange {
     float range;
     float keepRange;
     float deepRange;
+    float fineRange;
 
-    static ScanRange make(Point!float camera, float range, float keepRange, float deepRange) {
-        return ScanRange(camera, range, keepRange, deepRange);
+    static ScanRange make(Point!float camera, float range, float keepRange, float deepRange, float fineRange) {
+        return ScanRange(camera, range, keepRange, deepRange, fineRange);
+    }
+
+    Level levelAt(float product) const {
+        if (product > coshf(fineRange)) {
+            return Level.coarse;
+        } else {
+            return Level.fine;
+        }
     }
 
     float rangeFor(NodeContent content) const {
@@ -124,7 +135,7 @@ struct ScanRange {
     }
 
     NextScan nextAfter(double travel, ScanOutcome outcome) const {
-        Maybe!float margin = nearerOf(marginPast(outcome.nearestOutOfRange, outcome.range), marginPast(outcome.nearestDropped, outcome.keepRange));
+        Maybe!float margin = nearerOf(nearerOf(marginPast(outcome.nearestOutOfRange, outcome.range), marginPast(outcome.nearestDropped, outcome.keepRange)), marginPast(outcome.nearestCoarse, fineRange));
         if (margin.exists) {
             return NextScan(travel + margin.value, Rescan.onceTraveled);
         } else {
@@ -137,6 +148,7 @@ struct PlannedChunk {
     ChunkSlot chunk;
     float key;
     GenKind kind;
+    Level level;
 }
 
 struct PendingBuilding {
@@ -166,6 +178,7 @@ void computeParams(void* context, size_t index, uint worker) {
     ChunkStructure structure = view.ensureChunkStructure(chunk.slot);
     if (structure.isKnown) {
         made.params = ChunkParams.make(*view, chunk.slot, chunk.corner);
+        made.params.level = job.chunks[index].level;
         if (view.isBlocked) {
             view.forget();
         } else {
@@ -184,8 +197,10 @@ void computeParams(void* context, size_t index, uint worker) {
 struct ScanFacts {
     uint freshInRange;
     uint droppedInRange;
+    uint coarseInFine;
     Maybe!float nearestOutOfRange;
     Maybe!float nearestDropped;
+    Maybe!float nearestCoarse;
     float range = 0;
     float keepRange = 0;
     Exposure exposure;
@@ -242,6 +257,13 @@ ScanFacts scanFacts(ref const Graph graph, NearbyNode nearbyNode, ScanRange rang
                 found.droppedInRange |= 1u << index;
             } else {
                 found.nearestDropped = nearerOf(found.nearestDropped, Maybe!float.of(product));
+            }
+        } else if (state == ChunkState.populated && graph.chunks.at(ChunkSlot(nearbyNode.slot, corner)).level == Level.coarse) {
+            float product = range.camera.coshDistance(nearbyNode.transform * corner.cubeCenter);
+            if (range.levelAt(product) == Level.fine) {
+                found.coarseInFine |= 1u << index;
+            } else {
+                found.nearestCoarse = nearerOf(found.nearestCoarse, Maybe!float.of(product));
             }
         }
     }
@@ -373,6 +395,7 @@ struct Streamer {
                 PlannedParams* result = &made.ptr[index];
                 if (result.state == Readiness.pending) {
                     result.params = ChunkParams.make(graph.view, plan.chunk.slot, plan.chunk.corner);
+                    result.params.level = plan.level;
                     result.predicted = result.params.predictOccupancy();
                     if (plan.kind == GenKind.fresh) {
                         graph.chunks.existing(plan.chunk).predicted = result.predicted;
@@ -381,11 +404,11 @@ struct Streamer {
                         }
                     }
                 }
-                if (plan.kind == GenKind.restoring || !result.params.isUniformlyFilled(result.predicted)) {
+                if (plan.kind != GenKind.fresh || !result.params.isUniformlyFilled(result.predicted)) {
                     queues.generations.push(plan.key, GenRequest(result.params, plan.chunk, plan.kind));
                     pushed += 1;
                 } else {
-                    integrator.arrivals.append(GenResult(result.generated, plan.chunk, GenKind.fresh));
+                    integrator.arrivals.append(GenResult(result.generated, plan.chunk, GenKind.fresh, plan.level));
                 }
             }
             planned.clear();
@@ -423,11 +446,13 @@ struct Streamer {
         foreach (chunk; around.chunks.slice()) {
             ChunkState state = graph.chunks.at(chunk).state;
             if (state == ChunkState.dropped) {
-                plan(graph, chunk, GenKind.restoring, NEAREST_KEY);
+                plan(graph, chunk, GenKind.restoring, NEAREST_KEY, graph.chunks.at(chunk).level);
+            } else if (state == ChunkState.populated && graph.chunks.at(chunk).level == Level.coarse) {
+                plan(graph, chunk, GenKind.refining, NEAREST_KEY, Level.fine);
             } else if (state == ChunkState.fresh) {
                 bool ready = probeBuildingReady(graph, chunk.slot);
                 if (ready) {
-                    plan(graph, chunk, GenKind.fresh, NEAREST_KEY);
+                    plan(graph, chunk, GenKind.fresh, NEAREST_KEY, Level.fine);
                 } else {
                     scheduleBuilding(graph, chunk.slot, Urgency.urgent, NEAREST_KEY);
                 }
@@ -435,17 +460,17 @@ struct Streamer {
         }
     }
 
-    void drive(ref Graph graph, ref const NearbyScratch set, Position focus, Motion!float cameraLocal, float distance, float deepDistance, uint nearbyVersion, Pacing pacing, Deadline deadline) {
+    void drive(ref Graph graph, ref const NearbyScratch set, Position focus, Motion!float cameraLocal, float distance, float deepDistance, float fineDistance, uint nearbyVersion, Pacing pacing, Deadline deadline) {
         const(NearbyNode)[] nearby = set.nodes.slice();
         if (rescanAt.length < graph.slotCount) {
             rescanAt.resize(graph.slotCount);
         }
         integrate(graph, deadline);
         foreach (chunk; graph.chunks.restores.slice()) {
-            planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.restoring));
+            planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.restoring, graph.chunks.at(chunk).level));
         }
         graph.chunks.restores.clear();
-        ScanRange range = ScanRange.make(cameraLocal * Point!float.origin(), distance + CUBE_RADIUS, KEEP_RADIUS + CUBE_RADIUS, lowerOf(distance, deepDistance) + CUBE_RADIUS);
+        ScanRange range = ScanRange.make(cameraLocal * Point!float.origin(), distance + CUBE_RADIUS, KEEP_RADIUS + CUBE_RADIUS, lowerOf(distance, deepDistance) + CUBE_RADIUS, fineDistance);
         lastRange = range;
         if (scanVersion != nearbyVersion) {
             scanVersion = nearbyVersion;
@@ -583,9 +608,14 @@ struct Streamer {
                 graph.threadViews.finish(graph);
                 keepExposures(graph, nearby[first .. end]);
             }
+            size_t coveredTo = index;
             while (index < end) {
                 if (isScanPending(nearby[index].slot)) {
                     scanned += 1;
+                    if (index >= coveredTo) {
+                        coveredTo = lowerOf(index + PAINTED_PER_BATCH, end);
+                        coverAncestorsIn(graph, nearby[first .. end], index - first, coveredTo - first);
+                    }
                     paintFrom(graph, nearby[first .. end], index - first, deadline);
                     ScanEnd stopped = scanAt(graph, nearby, index, facts.ptr[index - first], range, budget, Urgency.normal);
                     if (stopped == ScanEnd.interrupted) {
@@ -616,9 +646,20 @@ struct Streamer {
                     }
                     ahead += 1;
                 }
-                graph.paintAhead(unpainted.slice(), executor(), PAINT_MILLISECONDS);
+                graph.paintAhead(unpainted.slice(), executor(), deadline.allowanceOf(PAINT_MILLISECONDS, COUNTED_PAINT_TASKS));
             }
         }
+    }
+
+    void coverAncestorsIn(ref Graph graph, const(NearbyNode)[] window, size_t from, size_t to) {
+        unpainted.clear();
+        foreach (offset; from .. to) {
+            uint slot = window[offset].slot;
+            if (isScanPending(slot) && facts.ptr[offset].freshInRange != 0 && facts.ptr[offset].exposure != Exposure.buried && !graph.isFinished(slot)) {
+                unpainted.append(slot);
+            }
+        }
+        graph.coverAncestors(unpainted.slice());
     }
 
     bool isUnpainted(ref const Graph graph, uint slot, ref const ScanFacts found) const {
@@ -732,9 +773,9 @@ struct Streamer {
     }
 
     ScanOutcome scanNode(ref Graph graph, NearbyNode nearbyNode, ScanFacts found, ScanRange range, Maybe!uint budget, Urgency urgency) {
-        ScanOutcome outcome = ScanOutcome(found.nearestOutOfRange, found.nearestDropped, ScanEnd.finished, found.range, found.keepRange);
+        ScanOutcome outcome = ScanOutcome(found.nearestOutOfRange, found.nearestDropped, found.nearestCoarse, ScanEnd.finished, found.range, found.keepRange);
         uint slot = nearbyNode.slot;
-        uint wanted = found.freshInRange | found.droppedInRange;
+        uint wanted = found.freshInRange | found.droppedInRange | found.coarseInFine;
         bool clear = found.exposure == Exposure.clear && found.freshInRange != 0 && probeOpenAir(graph, slot);
         foreach (index; 0 .. CORNER_COUNT) {
             uint bit = 1u << index;
@@ -745,13 +786,15 @@ struct Streamer {
                     outcome.end = ScanEnd.interrupted;
                     return outcome;
                 } else if ((found.droppedInRange & bit) != 0) {
-                    plan(graph, chunk, GenKind.restoring, key);
+                    plan(graph, chunk, GenKind.restoring, key, graph.chunks.at(chunk).level);
+                } else if ((found.coarseInFine & bit) != 0) {
+                    plan(graph, chunk, GenKind.refining, key, Level.fine);
                 } else if (clear) {
                     fillAir(graph, chunk);
                 } else {
                     bool ready = probeBuildingReady(graph, slot);
                     if (ready) {
-                        plan(graph, chunk, GenKind.fresh, key);
+                        plan(graph, chunk, GenKind.fresh, key, range.levelAt(key));
                     } else {
                         scheduleBuilding(graph, slot, urgency, range.camera.coshDistance(nearbyNode.transform * Point!float.origin()));
                         outcome.end = ScanEnd.waitingOnBuilding;
@@ -762,9 +805,9 @@ struct Streamer {
         return outcome;
     }
 
-    void plan(ref Graph graph, ChunkSlot slot, GenKind kind, float key) {
+    void plan(ref Graph graph, ChunkSlot slot, GenKind kind, float key, Level level) {
         graph.chunks.writable(slot).state = ChunkState.generating;
-        planned.append(PlannedChunk(slot, key, kind));
+        planned.append(PlannedChunk(slot, key, kind, level));
     }
 
     void fillAir(ref Graph graph, ChunkSlot slot) {
@@ -835,6 +878,13 @@ struct Streamer {
                 product = range.camera.coshDistance(set.nodes.ptr[index.value].transform * request.chunk.corner.cubeCenter);
             }
             if (request.kind == GenKind.restoring) {
+                return Maybe!float.of(product);
+            } else if (request.kind == GenKind.refining && range.levelAt(product) == Level.coarse) {
+                graph.chunks.existing(request.chunk).state = ChunkState.populated;
+                inFlight -= 1;
+                rescanAt.ptr[request.chunk.slot] = RESCAN_NOW;
+                return Maybe!float.init;
+            } else if (request.kind == GenKind.refining) {
                 return Maybe!float.of(product);
             } else if (product > coshf(range.rangeFor(graph.nodeAt(request.chunk.slot).content))) {
                 graph.chunks.existing(request.chunk).state = ChunkState.fresh;
@@ -961,3 +1011,4 @@ bool probeBuildingReady(ref Graph graph, uint slot) {
     bool needsBuilding = graph.ensureStructureAt(slot);
     return !needsBuilding || graph.structures.buildingAt(slot) !is null;
 }
+

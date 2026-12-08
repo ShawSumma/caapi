@@ -1,0 +1,3 @@
+extend material {
+    shifts: "none" | "restore" | "flip" | "quarter" | "toward" | "away" = "none" "how it turns the down of a body that steps onto it: back to the world's, upside down, a quarter turn toward where the body walks, toward this block or away from it"
+}

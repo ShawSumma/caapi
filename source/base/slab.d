@@ -23,14 +23,21 @@ struct Slab(T) {
     Array!ulong noted;
     size_t notedCount;
     size_t notedCursor;
+    size_t reserved;
     DiscardPass pass;
 
     inout(T)* at(size_t index) inout {
         return blocks.ptr[index >> SLAB_SHIFT] + (index & SLAB_MASK);
     }
 
+    void reserveFor(size_t most) {
+        blocks.reserve((most + SLAB_MASK) >> SLAB_SHIFT);
+        reserved = blocks.capacity;
+    }
+
     void ensure(size_t count) {
         while (blocks.length * SLAB_SIZE < count) {
+            assert(reserved == 0 || blocks.length < reserved);
             blocks.append(allocateBlock());
         }
     }

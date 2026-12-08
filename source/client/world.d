@@ -2,7 +2,7 @@ module client.world;
 
 import core.stdc.math : coshf, expf, logf, powf, tanhf;
 import base.array : Array;
-import base.clock : Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
+import base.clock : Allowance, COUNTED_PAINT_TASKS, Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.vector3 : Vec3;
@@ -15,10 +15,12 @@ import common.graph : Graph, MeshReach;
 import common.look : Color, Look, Tint;
 import common.neighbors : chunkNeighborId, hasGlowAround, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
-import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects;
+import common.material : MaterialSet, has, including, joined, without;
+import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects, lensMaterials;
+import perception = common.perception;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit, rayCast;
-import common.traversal : LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
+import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS;
 import common.worldgen.blueprint : Under;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : lookAt, underAt;
@@ -45,14 +47,16 @@ enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
 enum double STEP_BUDGET_MILLISECONDS = 8.0;
 enum double LEAST_STEP_BUDGET = 4.0;
-enum double MOST_STEP_BUDGET = 13.0;
+enum double LOADING_STEP_BUDGET = 30.0;
 enum double MOST_SETTLED_STEP_BUDGET = 8.0;
 enum double IDLE_TARGET_MILLISECONDS = 3.0;
 enum double BUDGET_GAIN = 0.25;
 enum double BUDGET_LOSS = 1.0;
-enum double NEARBY_SHARE = 0.5;
+enum double NEARBY_SHARE = 0.8;
 enum double NEARBY_LEAST_MILLISECONDS = 1.0;
 enum double STREAMER_LEAST_MILLISECONDS = 1.0;
+enum uint NEARBY_CHECKS = 512;
+enum uint STREAMER_CHECKS = 256;
 version (WebAssembly) {
     enum size_t STRUCTURE_CANDIDATES = 16;
     enum size_t LOADING_CANDIDATES = 16;
@@ -128,7 +132,11 @@ struct LocalWorld {
     double startTravel = 0;
     double stepBudget = STEP_BUDGET_MILLISECONDS;
     double stepOverrun = 0;
+    uint nearbyChecks;
+    uint streamerChecks;
+    Pacing pacing;
     double aheadMilliseconds = 0;
+    float fineReach = float.infinity;
     float renderRadius;
     float radiusCut = 0;
     float publishedCut = 0;
@@ -240,14 +248,10 @@ struct LocalWorld {
 
     void paceBy(double idleMilliseconds) {
         double spare = idleMilliseconds - IDLE_TARGET_MILLISECONDS;
-        stepBudget = clamped(stepBudget + gainOn(spare) * spare, LEAST_STEP_BUDGET, mostStepBudget());
-    }
-
-    double mostStepBudget() const {
         if (arrival == Arrival.settled) {
-            return MOST_SETTLED_STEP_BUDGET;
+            stepBudget = clamped(stepBudget + gainOn(spare) * spare, LEAST_STEP_BUDGET, MOST_SETTLED_STEP_BUDGET);
         } else {
-            return MOST_STEP_BUDGET;
+            stepBudget = LOADING_STEP_BUDGET;
         }
     }
 
@@ -264,9 +268,9 @@ struct LocalWorld {
             candidates.clear();
             const(NearbyScratch)* next = &nearby[1 - published];
             if (nearby[published].isBuilding()) {
-                nearby[published].collectUnpainted(graph, candidates);
+                nearby[published].collectUnpainted(graph, candidates, paintBatch());
             } else if (next.isBuilding() && !next.isKeeping()) {
-                next.collectUnpainted(graph, candidates);
+                next.collectUnpainted(graph, candidates, paintBatch());
             }
             streamer.collectUnstructured(graph, cachedNodes, candidates, candidates.length + paintCandidates());
             graph.startAhead(candidates.slice(), streamer.executor(), paintAllowance());
@@ -287,7 +291,8 @@ struct LocalWorld {
         }
     }
 
-    void update(Pacing pacing) {
+    void update(Pacing chosen) {
+        pacing = chosen;
         joinAhead();
         double start = nowMilliseconds();
         double end = start + stepBudget - phases.evict.lastMs - aheadMilliseconds;
@@ -296,7 +301,7 @@ struct LocalWorld {
         }
         double painted = nowMilliseconds();
         double paintedCpu = threadCpuMilliseconds();
-        Deadline deadline = phaseDeadline(pacing, higherOf(end - phases.streamer.lastMs, painted + (end - painted) * NEARBY_SHARE), NEARBY_LEAST_MILLISECONDS);
+        Deadline deadline = phaseDeadline(pacing, higherOf(end - phases.streamer.lastMs, painted + (end - painted) * NEARBY_SHARE), NEARBY_LEAST_MILLISECONDS, &nearbyChecks, NEARBY_CHECKS);
         if (nearbyStage == NearbyStage.initial) {
             buildInitialNearby(deadline);
         } else if (!cameraNearbyIndex().exists) {
@@ -309,7 +314,7 @@ struct LocalWorld {
         trackTravel();
         double found = nowMilliseconds();
         double foundCpu = threadCpuMilliseconds();
-        streamer.drive(graph, nearby[published], cameraPosition, cameraInNearbyFrame(), loadRadius(), deepRadius(), nearbyVersion, pacing, phaseDeadline(pacing, end, STREAMER_LEAST_MILLISECONDS));
+        streamer.drive(graph, nearby[published], cameraPosition, cameraInNearbyFrame(), loadRadius(), deepRadius(), fineReach, nearbyVersion, pacing, phaseDeadline(pacing, end, STREAMER_LEAST_MILLISECONDS, &streamerChecks, STREAMER_CHECKS));
         double streamed = nowMilliseconds();
         double streamedCpu = threadCpuMilliseconds();
         evict();
@@ -344,11 +349,27 @@ struct LocalWorld {
         }
     }
 
-    double paintAllowance() const {
+    double paintMilliseconds() const {
         if (nearbyStage == NearbyStage.initial) {
             return LOADING_PAINT_MILLISECONDS;
         } else {
             return PAINT_MILLISECONDS;
+        }
+    }
+
+    size_t paintBatch() const {
+        if (nearbyStage == NearbyStage.initial) {
+            return LOADING_PAINT_BATCH;
+        } else {
+            return PAINT_BATCH;
+        }
+    }
+
+    Allowance paintAllowance() const {
+        if (pacing == Pacing.counted) {
+            return Allowance(paintMilliseconds(), Maybe!size_t.of(COUNTED_PAINT_TASKS));
+        } else {
+            return Allowance(paintMilliseconds());
         }
     }
 
@@ -404,7 +425,7 @@ struct LocalWorld {
             streamer.travel += TELEPORT_TRAVEL;
             startTravel = streamer.travel;
         }
-        current.advance(graph, deadline, streamer.executor(), paintAllowance());
+        current.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
         if (!current.isBuilding()) {
             nearbyStage = NearbyStage.published;
         }
@@ -418,7 +439,7 @@ struct LocalWorld {
             next.begin(graph, cameraPosition, rebuildDistance(), FULL_RADIUS);
             pendingPoint = cameraPosition.local * Point!float.origin();
             pendingCut = radiusCut;
-            next.advance(graph, Deadline.at(start + RECOVERY_BUDGET_MILLISECONDS), streamer.executor(), paintAllowance());
+            next.advance(graph, Deadline.at(start + RECOVERY_BUDGET_MILLISECONDS), streamer.executor(), paintAllowance(), paintBatch());
         }
         nearbyStats.recoveries += 1;
         nearbyStats.recoveryMilliseconds += nowMilliseconds() - start;
@@ -435,7 +456,7 @@ struct LocalWorld {
         if ((current.isBuilding() || nearbyStage == NearbyStage.rebuilding) && streamer.travel - startTravel > REBUILD_ABANDON_TRAVEL) {
             abandonRebuild(deadline);
         } else if (current.isBuilding()) {
-            current.advance(graph, deadline, streamer.executor(), paintAllowance());
+            current.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
             cachedNodes = current.nodes.slice();
         } else {
             double traveled = streamer.travel - rebuildTravel;
@@ -451,7 +472,7 @@ struct LocalWorld {
             if (nearbyStage == NearbyStage.rebuilding) {
                 nearbyStats.pendingFrames += 1;
                 next.continueKeeping(*current, deadline, streamer.executor());
-                next.advance(graph, deadline, streamer.executor(), paintAllowance());
+                next.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
                 if (!next.isBuilding()) {
                     publishOrRestart();
                 }
@@ -468,7 +489,7 @@ struct LocalWorld {
         pendingCut = radiusCut;
         rebuildTravel = streamer.travel;
         startTravel = streamer.travel;
-        next.advance(graph, deadline, streamer.executor(), paintAllowance());
+        next.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
         nearbyStats.abandons += 1;
         publish(pendingPoint);
     }
@@ -574,11 +595,32 @@ struct LocalWorld {
     Maybe!Material targetMaterial() const {
         Maybe!GraphCastHit hit = castCenterRay();
         if (hit.exists) {
-            const(Chunk)* chunk = graph.chunks.at(ChunkSlot(graph.slotOf(hit.value.chunk.node).value, hit.value.chunk.corner));
-            Cell cell = hit.value.voxelCoords;
-            return Maybe!Material.of(chunk.voxels.at(cellIndex(graph.layout.dimension, cell.x, cell.y, cell.z)));
+            return Maybe!Material.of(materialAtHit(hit.value));
         } else {
             return Maybe!Material.init;
+        }
+    }
+
+    Material materialAtHit(GraphCastHit hit) const {
+        const(Chunk)* chunk = graph.chunks.at(ChunkSlot(graph.slotOf(hit.chunk.node).value, hit.chunk.corner));
+        Cell cell = hit.voxelCoords;
+        return chunk.voxels.at(cellIndex(graph.layout.dimension, cell.x, cell.y, cell.z));
+    }
+
+    Maybe!Material lensSeenMaterial() const {
+        Maybe!GraphCastHit first = castCenterRay();
+        if (!first.exists || !lensMaterials.has(materialAtHit(first.value))) {
+            return Maybe!Material.init;
+        } else {
+            Material lens = materialAtHit(first.value);
+            MaterialSet through = view.visible.joined(perception.lenses.ptr[lens.id].reveals).without(MaterialSet.init.including(lens));
+            Ray ray = Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
+            Maybe!GraphCastHit behind = graph.rayCast(cameraPosition, ray, tanhReach, through);
+            if (behind.exists && perception.lenses.ptr[lens.id].reveals.has(materialAtHit(behind.value))) {
+                return Maybe!Material.of(materialAtHit(behind.value));
+            } else {
+                return Maybe!Material.init;
+            }
         }
     }
 
@@ -668,10 +710,14 @@ bool isFarFromOrigin(Motion!float camera) {
     return (camera * Point!float.origin()).v.c[3] > coshf(REBASE_DISTANCE);
 }
 
-Deadline phaseDeadline(Pacing pacing, double planned, double leastMilliseconds) {
-    if (pacing == Pacing.unbudgeted) {
-        return Deadline.init;
-    } else {
-        return Deadline.at(higherOf(planned, nowMilliseconds() + leastMilliseconds));
+Deadline phaseDeadline(Pacing pacing, double planned, double leastMilliseconds, uint* checks, uint counted) {
+    final switch (pacing) {
+        case Pacing.unbudgeted:
+            return Deadline.init;
+        case Pacing.budgeted:
+            return Deadline.at(higherOf(planned, nowMilliseconds() + leastMilliseconds));
+        case Pacing.counted:
+            *checks = counted;
+            return Deadline.counted(checks);
     }
 }

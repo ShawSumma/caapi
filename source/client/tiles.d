@@ -3,14 +3,14 @@ module client.tiles;
 import core.stdc.math : asin, asinh;
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
-import base.clock : Deadline, nowMilliseconds;
+import base.clock : Allowance, Deadline, nowMilliseconds;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
-import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES,ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, apiLimbBuilt, apiPenStop, siteSpotOf, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiSown, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
+import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES,ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, apiLimbBuilt, apiPenStop, siteSpotOf, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenClearance, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiSown, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
 import client.sowing : SowCall, probeSown;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
@@ -118,7 +118,7 @@ struct TileCalls {
     Array!PortCall ports;
     Array!FootCall feet;
     Maybe!float edgeCeiling;
-    SowCall sowing;
+    Array!SowCall sowings;
 
     bool hasRoot() const {
         return root.tile !is null;
@@ -171,7 +171,10 @@ struct TileCalls {
             foot.call.data.release();
         }
         feet.release();
-        sowing.release();
+        foreach (ref call; sowings.slice()) {
+            call.release();
+        }
+        sowings.release();
     }
 }
 
@@ -955,7 +958,7 @@ struct TileHost {
 
     bool probeSownAt(Site site, Site* seeded) {
         rules += 1;
-        bool sown = (*view).probeSown(*calls, &api, site, seeded);
+        bool sown = (*view).probeSown(*calls, &api, site, horosphere, seeded);
         rules -= 1;
         return sown;
     }
@@ -976,6 +979,10 @@ struct TileHost {
         } else {
             return bottoms.keep(site, horosphere, (*view).probeBottom(site, horosphere));
         }
+    }
+
+    ref GraphView groundView() {
+        return *view;
     }
 
     double probeReliefAt(Site site) {
@@ -1136,6 +1143,7 @@ Api tileApi(TileHost* host) {
     api.sight = &tileSight;
     api.sow = &tileSow;
     api.probeSown = &apiSown!tileHost;
+    api.penClearance = &apiPenClearance!tileHost;
     return api;
 }
 
@@ -1387,8 +1395,12 @@ struct TileWork {
         }
     }
 
-    size_t taskBudget(double allowance) const {
-        return cast(size_t) clamped(allowance / msPerTask, TILE_TASK_LEAST, TILE_TASK_MOST);
+    size_t taskBudget(Allowance allowance) const {
+        if (allowance.tasks.exists) {
+            return allowance.tasks.value;
+        } else {
+            return cast(size_t) clamped(allowance.milliseconds / msPerTask, TILE_TASK_LEAST, TILE_TASK_MOST);
+        }
     }
 
     size_t candidatesFor(size_t room) const {
@@ -1422,7 +1434,7 @@ struct TileWork {
         }
     }
 
-    void paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, double allowance) {
+    void paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
         assert(ahead == AheadStage.idle);
         double start = nowMilliseconds();
         planTasks(target, candidates, executor, taskBudget(allowance));
@@ -1432,7 +1444,7 @@ struct TileWork {
         learnPace(start, painted);
     }
 
-    void startAhead(ref Graph target, const(uint)[] candidates, Executor executor, double allowance) {
+    void startAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
         assert(ahead == AheadStage.idle);
         aheadStart = nowMilliseconds();
         planTasks(target, candidates, executor, taskBudget(allowance));

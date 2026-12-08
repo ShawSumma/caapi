@@ -1,0 +1,11 @@
+kind escher-materials {
+    wall: one -> material
+    floor: one -> material
+    ceiling: one -> material
+    light: one -> material
+    plaster: one -> material
+    walk: one -> material
+    flip: one -> material
+    grounding: one -> material
+    tube: one -> material
+}

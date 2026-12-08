@@ -1,10 +1,14 @@
 module app.worldcheck;
 
+import client.meshing : Lighting;
+import client.tasks : GenKind;
+import common.traversal : PAINT_BATCH;
+import common.node : Level;
 import core.stdc.math : coshf, floor, floorf, roundf;
 import core.stdc.stdio : FILE, fprintf, fputc;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
-import base.clock : Deadline, NANOSECONDS_PER_MILLISECOND, nowMilliseconds;
+import base.clock : Allowance, Deadline, NANOSECONDS_PER_MILLISECOND, nowMilliseconds;
 import base.hashmap : HashMap, Present;
 import base.murmur : Hash128, murmurHash3;
 import base.names : ENUM_NAMES;
@@ -15,7 +19,7 @@ import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.arrivals : populateChunk, resolveMaterials;
 import client.detail : DetailSampler;
-import client.meshing : Mesher, Quad;
+import client.meshing : Meshed, Mesher, Quad;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, probeBottom, tileCounts;
 import client.world : FULL_RADIUS;
@@ -25,7 +29,7 @@ import client.plugins : registry;
 import common.content.content : content;
 import common.material : MaterialSet, including, joined, materialCount, materialNames, nameHashOf;
 import common.neighbors : needsMesh;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Materials, Voxels, cellIndex;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Materials, Voxels, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
 import common.view : SlotKey;
@@ -161,7 +165,7 @@ struct ChunkPass {
         double t1 = nowMilliseconds();
         GeneratedVoxels result = params.generateVoxels();
         double t2 = nowMilliseconds();
-        graph.populateChunk(slot, result);
+        graph.populateChunk(slot, result, GenKind.fresh);
         double t3 = nowMilliseconds();
         paramsMs += t1 - t0;
         voxelsMs += t2 - t1;
@@ -1084,7 +1088,7 @@ void note(Key)(ref HashMap!(Key, ulong) into, Key key, ulong value, ref uint cha
 void streamAround(ref Graph graph, ref const NearbyScratch scratch, Position center, size_t nodes) {
     Streamer streamer = Streamer.make();
     do {
-        streamer.drive(graph, scratch, center, Motion!float.identity(), ORDER_RADIUS, ORDER_RADIUS, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
+        streamer.drive(graph, scratch, center, Motion!float.identity(), ORDER_RADIUS, ORDER_RADIUS, float.infinity, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
         if (streamer.inFlight > 0) {
             streamer.integrate(graph, Deadline.init);
         }
@@ -1360,12 +1364,24 @@ ExitStatus benchGen(FILE* output, float radius, ubyte dimension, Worldgen worldg
     return exitStatus(!problem.isPresent);
 }
 
-void benchMesh(FILE* output, float radius, ubyte dimension) {
-    Graph graph = defaultGraph(dimension);
-    graph.generateWorld(radius);
+ExitStatus benchMesh(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    if (!problem.isPresent) {
+        graph.generateWorld(radius);
+        benchMeshing(output, graph, radius, dimension);
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent);
+}
+
+void benchMeshing(FILE* output, ref Graph graph, float radius, ubyte dimension) {
     Mesher mesher;
     mesher.setup(dimension);
     uint meshed = 0;
+    uint glowing = 0;
     size_t faces = 0;
     size_t mostFaces = 0;
     double totalMs = 0;
@@ -1373,8 +1389,12 @@ void benchMesh(FILE* output, float radius, ubyte dimension) {
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         if (graph.needsMesh(ChunkSlot.fromIndex(index))) {
             double start = nowMilliseconds();
-            size_t count = mesher.mesh(graph, ChunkSlot.fromIndex(index)).quads.length;
+            Meshed made = mesher.mesh(graph, ChunkSlot.fromIndex(index), Lighting.lit, Level.fine);
+            size_t count = made.quads.length;
             double elapsed = nowMilliseconds() - start;
+            if (made.glow == Glow.shown) {
+                glowing += 1;
+            }
             totalMs += elapsed;
             slowestMs = higherOf(elapsed, slowestMs);
             mostFaces = higherOf(count, mostFaces);
@@ -1382,10 +1402,9 @@ void benchMesh(FILE* output, float radius, ubyte dimension) {
             meshed += 1;
         }
     }
-    fprintf(output, "bench-mesh dim=%u radius=%.2f meshed=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms\n", cast(uint) dimension, cast(double) radius, meshed, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs);
+    fprintf(output, "bench-mesh dim=%u radius=%.2f meshed=%u glowing=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms\n", cast(uint) dimension, cast(double) radius, meshed, glowing, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs);
     benchDetail(output, graph, mesher, meshed);
     mesher.release();
-    graph.release();
 }
 
 void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) {
@@ -1397,7 +1416,7 @@ void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) 
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         ChunkSlot chunk = ChunkSlot.fromIndex(index);
         if (graph.needsMesh(chunk)) {
-            const(Quad)[] quads = mesher.mesh(graph, chunk).quads;
+            const(Quad)[] quads = mesher.mesh(graph, chunk, Lighting.lit, Level.fine).quads;
             double start = nowMilliseconds();
             sampler.begin(graph, chunk);
             foreach (ref quad; quads) {
@@ -1425,7 +1444,7 @@ ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worl
         uint drives = 0;
         do {
             double driveStart = nowMilliseconds();
-            streamer.drive(graph, scratch, Position.origin(), Motion!float.identity(), radius, radius, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(driveStart + DRIVE_BUDGET_MILLISECONDS));
+            streamer.drive(graph, scratch, Position.origin(), Motion!float.identity(), radius, radius, float.infinity, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(driveStart + DRIVE_BUDGET_MILLISECONDS));
             driveMs += nowMilliseconds() - driveStart;
             drives += 1;
             if (streamer.inFlight > 0) {
@@ -1442,7 +1461,7 @@ ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worl
         fprintf(output, "bench-drive dim=%u radius=%.2f populated=%u nodes=%u->%u drives=%u total=%.1fms drive=%.1fms integrate_and_wait=%.1fms\n", cast(uint) dimension, cast(double) radius, populated, nodesBefore, graph.slotCount, drives, totalMs, driveMs, totalMs - driveMs);
         double idleStart = nowMilliseconds();
         foreach (_; 0 .. DRIVE_IDLE_ITERATIONS) {
-            streamer.drive(graph, scratch, Position.origin(), Motion!float.identity(), radius, radius, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
+            streamer.drive(graph, scratch, Position.origin(), Motion!float.identity(), radius, radius, float.infinity, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
         }
         fprintf(output, "bench-drive idle scan=%.3fms/drive nodes=%zu\n", (nowMilliseconds() - idleStart) / DRIVE_IDLE_ITERATIONS, nearby.length);
         streamer.release();
@@ -1524,6 +1543,6 @@ void benchHashMap(FILE* output) {
 
 NearbyNode[] collectPruned(ref NearbyScratch scratch, ref Graph graph, float radius) {
     scratch.begin(graph, Position.origin(), radius, FULL_RADIUS);
-    scratch.advance(graph, Deadline.init, Executor.init, PAINT_MILLISECONDS);
+    scratch.advance(graph, Deadline.init, Executor.init, Allowance(PAINT_MILLISECONDS), PAINT_BATCH);
     return scratch.nodes.slice();
 }

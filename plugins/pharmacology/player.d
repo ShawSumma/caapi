@@ -1,5 +1,7 @@
 module plugins.pharmacology.player;
 
+import common.material : hiddenFamilyOf;
+
 import core.stdc.math : expf, fabsf, roundf;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
@@ -409,6 +411,12 @@ void step(ref Game game, Time dt) {
     } else if (own.assayed == Readiness.pending) {
         own.assayed = Readiness.ready;
         assayAll(game);
+    }
+    if (hasAssay(game)) {
+        Maybe!Material seen = game.world.lensSeenMaterial();
+        if (seen.exists && hiddenFamilyOf(seen.value).exists) {
+            game.noticeConfirming(hiddenFamilyOf(seen.value).value);
+        }
     }
     own.sight = Sight.nothing;
     own.organism.clearing = clearingAt(game);

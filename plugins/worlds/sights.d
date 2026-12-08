@@ -21,6 +21,10 @@ enum float DOOR_MIDDLE = 3;
 enum float PIVOT_SEEN = 20;
 enum double VOID_SPAN = 2;
 enum size_t MOST_GROUND_SIGHTS = 24;
+enum float BESIDE_GROUND = 10;
+enum float OVER_GROUND = 3;
+immutable Spot GROUND_STAND = Spot(BESIDE_GROUND, BESIDE_GROUND, OVER_GROUND);
+immutable Spot GROUND_MIDDLE = Spot(0, 0, OVER_GROUND);
 
 struct GroundSight {
     Text title;
@@ -58,9 +62,14 @@ void seek(const(Api)* api, const(char)[] title, SightRule rule) {
 
 void declareGrounds(const(Api)* api, ref const GroundSights grounds) {
     foreach (ref ground; grounds.sights.slice()) {
-        Sight sight = {title: ground.title.text, kind: SightKind.ground, ground: tagOrNone(ground.tag.text), over: tagOrNone(ground.over.text), below: ground.below};
+        Sight sight = {title: ground.title.text, kind: SightKind.ground, at: Sighting(Site.init, GROUND_STAND, GROUND_MIDDLE), ground: tagOrNone(ground.tag.text), over: tagOrNone(ground.over.text), below: ground.below};
         api.sight(api, &sight);
     }
+}
+
+void declareGround(const(Api)* api, const(char)[] title, KindTag ground, Spot stand, Spot toward) {
+    Sight sight = {title: title, kind: SightKind.ground, at: Sighting(Site.init, stand, toward), ground: ground};
+    api.sight(api, &sight);
 }
 
 float groundCells(Turtle vertex) {

@@ -5,7 +5,7 @@ import core.stdc.stdlib : calloc;
 import base.heap : WorkHeap;
 import base.numbers : higherOf;
 import base.parallel : ConcurrentQueue, MAIN_WORKER, WorkerPool, waitWhile, wake;
-import common.node : ChunkSlot;
+import common.node : ChunkSlot, Level;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, Yield;
 
@@ -15,6 +15,7 @@ enum size_t QUEUE_CAPACITY = 1 << 14;
 enum GenKind : ubyte {
     fresh,
     restoring,
+    refining,
 }
 
 struct GenRequest {
@@ -27,6 +28,7 @@ struct GenResult {
     GeneratedVoxels generated;
     ChunkSlot chunk;
     GenKind kind;
+    Level level;
 }
 
 struct BuildingRequest {
@@ -154,7 +156,7 @@ void makeBuilding(TaskQueues* queues, BuildingRequest building) {
 
 void generate(TaskQueues* queues, GenRequest request, uint worker) {
     JobHelp help = JobHelp(queues.pool, worker);
-    bool accepted = queues.generated.push(GenResult(request.params.generateVoxels(Yield(&yieldToJob, &help)), request.chunk, request.kind));
+    bool accepted = queues.generated.push(GenResult(request.params.generateVoxels(Yield(&yieldToJob, &help)), request.chunk, request.kind, request.params.level));
     assert(accepted);
 }
 

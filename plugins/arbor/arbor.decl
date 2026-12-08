@@ -5,4 +5,7 @@ kind arbor-materials {
     lantern: one -> material
     lawn: one -> material
     bench: one -> material
+    vine: one -> material
+    hut: one -> material
+    roof: one -> material
 }

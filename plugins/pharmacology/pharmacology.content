@@ -177,6 +177,59 @@ insight seen-ember {
     noticed: revealing { revealed -> base:ember }
 }
 
+perception-preset mist-view { sets -> base:mist { level: 1 } }
+perception-preset tide-view { sets -> base:tide { level: 1 } }
+perception-preset ember-view { sets -> base:ember { level: 1 } }
+
+material mist-lens {
+    color: #d8e0ea
+    grain: 0.02
+    see-through
+    lens -> mist-view
+    about: "Set down, it shows the pale mist stones behind it to any eye."
+}
+
+material tide-lens {
+    color: #8fd0c8
+    grain: 0.02
+    see-through
+    lens -> tide-view
+    about: "Set down, it shows the teal tide stones behind it to any eye."
+}
+
+material ember-lens {
+    color: #e0a08a
+    grain: 0.02
+    see-through
+    lens -> ember-view
+    about: "Set down, it shows the warm ember stones behind it to any eye."
+}
+
+recipe make-mist-lens { seconds: 3, at -> lab-station, produces -> mist-lens, consumes -> [game:lens base:mist-stone { count: 3 }] }
+recipe make-tide-lens { seconds: 3, at -> lab-station, produces -> tide-lens, consumes -> [game:lens base:tide-stone { count: 3 }] }
+recipe make-ember-lens { seconds: 3, at -> lab-station, produces -> ember-lens, consumes -> [game:lens base:ember-stone { count: 3 }] }
+
+insight truth-mist {
+    title: "a truth: the mist stones"
+    notice: "Through a lens the assay kit reads the pale stones as it reads any stone: charge and bulk, there whether your eye sees them or not."
+    noticed: confirming { confirmed -> base:mist }
+    earns -> tide-lens
+}
+
+insight truth-tide {
+    title: "a truth: the tide stones"
+    notice: "Through a lens the assay kit reads the teal stones as solid stone with charge and bulk in it. They stand where they stand; only seeing them comes and goes."
+    noticed: confirming { confirmed -> base:tide }
+    earns -> ember-lens
+}
+
+insight truth-ember {
+    title: "a truth: the ember stones"
+    notice: "Through a lens the assay kit reads the warm red stones as stone with charge and bulk, the same whether or not the eye is lifted and opened at once."
+    noticed: confirming { confirmed -> base:ember }
+    earns -> game:lens
+}
+
 template rumor { noticed: reading { read -> game:pamphlet } }
 
 insight rumor-lock like rumor {
@@ -246,7 +299,7 @@ dose-route inject { title: "inject (uses a syringe)", route: injected, needs-dev
 
 starter-body starter {
     halves -> [receptor-a receptor-b receptor-c receptor-d receptor-e receptor-f receptor-g receptor-h receptor-i]
-    enzymes -> [oxidase conjugase]
+    enzymes -> [oxidase conjugase cleavase]
     doses -> [swallowed-dose inhaled-dose injected-dose]
 }
 
@@ -274,6 +327,7 @@ table harm-drive [gain: drives ->] {
 
 enzyme oxidase { operation: oxidize, wants: bulky+charged }
 enzyme conjugase { operation: conjugate, wants: polar+charged }
+enzyme cleavase { operation: cleave, wants: polar }
 
 table chemistry [targets -> skips:] {
     mist-opening [receptor-a brake]

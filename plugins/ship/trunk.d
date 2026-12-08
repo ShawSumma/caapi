@@ -136,7 +136,7 @@ void trunkZone(Turtle up, Span heights, Span x, Span y, Span z, double low, doub
     if (overlaps(z, heights)) {
         Span held = overlapOf(z, heights);
         double slope = (high - low) / (z.high + 1 - z.low);
-        up.zone(boxOf(x, y, held), Down.zLow, Weight(low + slope * (held.low - z.low), low + slope * (held.high + 1 - z.low)));
+        up.spinZone(boxOf(x, y, held), Down.zLow, Weight(low + slope * (held.low - z.low), low + slope * (held.high + 1 - z.low)));
     }
 }
 

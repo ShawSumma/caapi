@@ -312,7 +312,7 @@ void pivotRoom(Turtle arm) {
     int edge = arm.edgeCells();
     arm.paint(Material.none, boxOf(inside, Span(HUB_FLOOR + 1, HUB_CEILING - 1), Span(0, edge - 1)));
     arm.paint(materials.lamp, boxOf(Span(-1, 0), Span(HUB_CEILING, HUB_CEILING), Span(edge / 2 - 1, edge / 2)));
-    arm.zone(boxOf(column, Span(HUB_FLOOR, column.high), Span(0, edge - 1)), Down.yLow, Weight(PIVOT_WEIGHT, PIVOT_WEIGHT));
+    arm.spinZone(boxOf(column, Span(HUB_FLOOR, column.high), Span(0, edge - 1)), Down.yLow, Weight(PIVOT_WEIGHT, PIVOT_WEIGHT));
 }
 
 void pivotEnd(Turtle arm) {
@@ -459,7 +459,7 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
         cabinStairs(site);
     }
     furnishCabin(site, within, kind, spin, keel);
-    site.zone(boxOf(column, column, along), Down.yLow, steadyWeight(spunWeight(CABIN_WEIGHTS[kind], spin)));
+    site.spinZone(boxOf(column, column, along), Down.yLow, steadyWeight(spunWeight(CABIN_WEIGHTS[kind], spin)));
 }
 
 void bulkhead(Turtle site, int at, Span door) {

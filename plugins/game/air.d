@@ -185,7 +185,9 @@ float tideOver(ubyte dress, Time time) {
 
 Air tidedOver(ubyte dress, float edges, Time time) {
     Air air = airOver(dress, edges);
-    air.flood = higherOf(tideOver(dress, time) - edges, 0.0f);
+    if (!(edges < 0)) {
+        air.flood = higherOf(tideOver(dress, time) - edges, 0.0f);
+    }
     if (air.flood > 0) {
         air.burn = 0;
     }
