@@ -19,6 +19,7 @@ import base.parallel : ConcurrentQueue, QueueCell;
 import base.slab : RunPool, SLAB_SIZE, Slab;
 import base.units : Angle, Speed, Time;
 import app.linked : LINKED;
+import app.farcheck : GroundRays, groundRays;
 import bindings.platform : VkExtent2D;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, parseOptions, sliceOf, usageOf;
 import client.frames : RenderTimes;
@@ -38,6 +39,8 @@ import client.tiles : PlanOutputs, TileHost, TilePainter, TileWork;
 import client.world : LocalWorld, NearbyStage, NearbyStats, RENDER_RADIUS, StepPhases, fogVisibility;
 import common.character.controller : MovementMode;
 import common.eviction : isResident;
+import common.worldgen.store : holdsTouch;
+import common.worldgen.blueprint : EdgeRecord;
 import common.graph : Graph, Node, NodeContent, childParentFaces;
 import common.neighbors : chunkNeighborSlot, needsMesh;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
@@ -74,6 +77,21 @@ import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
 import app.scripts.tests : LOAD_PLACES;
 import app.scripts.views : VIEWS;
+import app.farcheck : FarMatch, Frame, HedgeSight, Struck, hedgeSight, LEAST_SEAM_PIXELS, Seam, Shimmer, ZONE_FAR, ZONE_VOXELS, addFlicker, addShimmer, eyeInNodeOf, eyeToAnchorOf, farMatch, farSeam, frameOf, unzonedOf, zonesOf;
+import common.graph : NodeId;
+import core.stdc.string : memcpy;
+
+enum uint SHIMMER_FRAMES = 8;
+enum float SHIMMER_TURN = 0.002f;
+enum float SHIMMER_SECONDS = 1.0f / 60;
+import core.stdc.math : acosh;
+import geometry.lorentz : Vec4;
+import client.graphics.voxels.drawlist : lampReach;
+import client.structures : cellLengthOf;
+import common.worldgen.shell : MOST_SHELL_REGIONS;
+
+enum double FAR_LEAST_MATCH = 0.9;
+enum double FAR_SEAM_TOLERANCE = 0.1;
 
 enum uint WINDOW_WIDTH = 1280;
 enum uint WINDOW_HEIGHT = 720;
@@ -127,6 +145,10 @@ enum Option : ubyte {
     from,
     brief,
     flightSpeed,
+    legs,
+    width,
+    height,
+    renderScale,
     output,
     save,
     creative,
@@ -150,6 +172,10 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.from: OptionSpec("--from", "<place>", "start the benchmark at one of these places instead of where the world starts: " ~ PLACE_NAMES),
     Option.brief: OptionSpec("--brief", "", "print only the lines of the benchmark that two runs are compared by"),
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
+    Option.legs: OptionSpec("--legs", "<count>", "how many legs of five seconds the benchmark flies (default 6), each reported with its frame times, memory and loaded nodes"),
+    Option.width: OptionSpec("--width", "<pixels>", "the benchmark's or screenshot's image width (default 640)"),
+    Option.height: OptionSpec("--height", "<pixels>", "the benchmark's or screenshot's image height (default 360)"),
+    Option.renderScale: OptionSpec("--render-scale", "<scale>", "the benchmark's scene pixels per image pixel along each axis (default the setting's default)"),
     Option.output: OUTPUT_OPTION,
     Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<number>.save"),
     Option.creative: OptionSpec("--creative", "", "creative mode: take any block from the catalog, mine fast, fly, noclip, change worlds, test doses"),
@@ -409,6 +435,10 @@ struct Arguments {
     Maybe!float sensitivity;
     float renderRadius = RENDER_RADIUS;
     float flightSpeed = 0;
+    float flightLegs = BENCH_FLIGHT_LEGS;
+    float benchWidth = SCREENSHOT_WIDTH;
+    float benchHeight = SCREENSHOT_HEIGHT;
+    Maybe!float renderScale;
     PitchAxis pitchAxis;
     RunKind kind;
     Profiling profiling;
@@ -473,6 +503,20 @@ struct Arguments {
                 break;
             case Option.flightSpeed:
                 parsePositive(flightSpeed, option, cursor.next());
+                break;
+            case Option.legs:
+                parsePositive(flightLegs, option, cursor.next());
+                break;
+            case Option.width:
+                parsePositive(benchWidth, option, cursor.next());
+                break;
+            case Option.height:
+                parsePositive(benchHeight, option, cursor.next());
+                break;
+            case Option.renderScale:
+                float scale = 0;
+                parsePositive(scale, option, cursor.next());
+                renderScale = Maybe!float.of(scale);
                 break;
             case Option.output:
                 reportPath = cursor.next();
@@ -569,6 +613,12 @@ struct Arguments {
             return onlyFor(Option.brief, Option.benchLoad);
         } else if (flightSpeed > 0 && kind != RunKind.benchLoad) {
             return onlyFor(Option.flightSpeed, Option.benchLoad);
+        } else if (flightLegs != BENCH_FLIGHT_LEGS && kind != RunKind.benchLoad) {
+            return onlyFor(Option.legs, Option.benchLoad);
+        } else if ((benchWidth != SCREENSHOT_WIDTH || benchHeight != SCREENSHOT_HEIGHT) && kind != RunKind.benchLoad && screenshotPath is null) {
+            return StartupError(null, "is only for --bench-load and --screenshot", null, OPTIONS[Option.width].name);
+        } else if (renderScale.exists && kind != RunKind.benchLoad) {
+            return onlyFor(Option.renderScale, Option.benchLoad);
         } else if (drive !is null && screenshotPath !is null) {
             return mixed(Option.screenshot);
         } else if (drive !is null && kind == RunKind.benchLoad) {
@@ -870,6 +920,7 @@ struct Session {
             StartupError(null, WINDOW_REQUIREMENT, null).report(arguments.program);
             return ExitStatus.failed;
         } else {
+            renderer.swapchain.scaleSetting = config.renderScale.value;
             const(char)* problem = renderer.setup(surfaceSource(), CHUNK_DIMENSION);
             ExitStatus status = ExitStatus.failed;
             if (problem !is null) {
@@ -1332,6 +1383,7 @@ struct Session {
             saveConfig();
         } else if (action.value.kind == UiKind.setting) {
             config.set(settingOf(action.value.index), settingValueOf(action.value.index));
+            renderer.rescale(config.renderScale.value);
             saveConfig();
         } else {
             chosenSave = null;
@@ -1545,6 +1597,11 @@ ExitStatus withOffscreen(alias work)(Arguments arguments, uint width, uint heigh
     } else {
         Renderer* renderer = cast(Renderer*) malloc(Renderer.sizeof);
         *renderer = Renderer.init;
+        ClientConfig config;
+        renderer.swapchain.scaleSetting = config.renderScale.value;
+        if (arguments.renderScale.exists) {
+            renderer.swapchain.scaleSetting = arguments.renderScale.value;
+        }
         const(char)* problem = renderer.setupOffscreen(VkExtent2D(width, height), CHUNK_DIMENSION);
         ExitStatus status = ExitStatus.failed;
         if (problem !is null) {
@@ -1579,7 +1636,7 @@ ExitStatus renderScreenshot(Arguments arguments) {
     ExitStatus work(FILE* report, ref Renderer renderer, ref Game game) {
         return captureScreenshot(arguments, report, renderer, game);
     }
-    return withOnDemandGame!work(arguments, SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT);
+    return withOnDemandGame!work(arguments, cast(uint) arguments.benchWidth, cast(uint) arguments.benchHeight);
 }
 
 ExitStatus captureScreenshot(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game) {
@@ -1606,14 +1663,104 @@ void makeParentDirectories(const(char)* path) {
 }
 
 ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game, Maybe!UiAction hovered) {
-    SettledFrame frame = SettledFrame.of(renderer, game, report, SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT);
+    uint width = cast(uint) arguments.benchWidth;
+    uint height = cast(uint) arguments.benchHeight;
+    SettledFrame frame = SettledFrame.of(renderer, game, report, width, height);
     frame.hovered = hovered;
     ExitStatus settled = frame.render();
     makeParentDirectories(arguments.screenshotPath);
-    ExitStatus written = exitStatus(writePng(arguments.screenshotPath, SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT, renderer.capture()));
+    ExitStatus written = exitStatus(writePng(arguments.screenshotPath, width, height, renderer.capture()));
     fprintf(report, "screenshot: %s after %u frames (%u chunks meshed, %u faces, %u of them with surface detail)\n", textFor(written == ExitStatus.ok, "written", "failed"), frame.frames, renderer.meshes.meshedChunks, renderer.meshes.allocator.used(), renderer.meshes.detailAllocator.used());
+    fprintf(report, "screenshot: the medium at the camera: air reach %.2f, view radius %.2f, load radius %.2f, deep radius %.2f\n", game.world.airRadius(), game.world.viewRadius(), game.world.loadRadius(), game.world.deepRadius());
+    GroundRays rays = groundRays(game.world, width, height);
+    fprintf(report, "screenshot: rays meeting one of the camera node's %u ground planes: %u of %u pixels, nearest at %.2f, farthest at %.2f\n", rays.grounds, rays.hit, rays.pixels, rays.nearest, rays.farthest);
+    bool matching = true;
+    if (game.world.graph.structures.blueprint.shell.exists) {
+        double switchAt = lampReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
+        FarMatch match = farMatch(game.world, renderer.shellColors, renderer.capture(), width, height, switchAt);
+        matching = match.edgesSeen >= FAR_LEAST_MATCH * match.edges;
+        fprintf(report, "screenshot: far field against the CPU's regions: %u of %u predicted borders seen, %u of %u predicted insides even, from %.2f out of the centre\n", match.edgesSeen, match.edges, match.flatsSeen, match.flats, acosh((eyeToAnchorOf(game.world) * Vec4!double.origin()).c[3]));
+        HedgeSight sight = hedgeSight(game.world, renderer.capture(), width, height, switchAt);
+        if (sight.pixels > 0) {
+            fprintf(report, "screenshot: rays through the generator past the switch: %u pixels, mean elevation cosine %.3f, hedge standing over the hit %.3f, first struck floor %.3f hedge %.3f other %.3f nothing %.3f\n", sight.pixels, sight.elevation / sight.pixels, cast(double) sight.covered / sight.pixels, cast(double) sight.struck[Struck.floor] / sight.pixels, cast(double) sight.struck[Struck.hedge] / sight.pixels, cast(double) sight.struck[Struck.other] / sight.pixels, cast(double) sight.struck[Struck.nothing] / sight.pixels);
+        }
+        if (sight.voxels[Struck.floor].count > 0 && sight.voxels[Struck.hedge].count > 0) {
+            fprintf(report, "screenshot: voxels before the switch by the generator's first struck: floor %u pixels luminance %.4f spread %.4f, hedge %u pixels luminance %.4f spread %.4f\n", sight.voxels[Struck.floor].count, sight.voxels[Struck.floor].mean(), sight.voxels[Struck.floor].spread(), sight.voxels[Struck.hedge].count, sight.voxels[Struck.hedge].mean(), sight.voxels[Struck.hedge].spread());
+        }
+        if (sight.far[Struck.floor].count > 0 && sight.far[Struck.hedge].count > 0 && sight.voxels[Struck.floor].count > 0 && sight.voxels[Struck.hedge].count > 0) {
+            fprintf(report, "screenshot: by class across the switch: floor far field %.4f against voxels %.4f (ratio %.3f), hedge far field %.4f against voxels %.4f (ratio %.3f)\n", sight.far[Struck.floor].mean(), sight.voxels[Struck.floor].mean(), sight.far[Struck.floor].mean() / sight.voxels[Struck.floor].mean(), sight.far[Struck.hedge].mean(), sight.voxels[Struck.hedge].mean(), sight.far[Struck.hedge].mean() / sight.voxels[Struck.hedge].mean());
+        }
+        bool isMixMeasured = sight.pixels >= LEAST_SEAM_PIXELS && sight.predictedFar() > 0;
+        if (isMixMeasured) {
+            double mixRatio = sight.farSum / sight.pixels / sight.predictedFar();
+            fprintf(report, "screenshot: far field past the switch %.4f against the voxels' class luminances at its footprints' own mix (floor %.3f hedge %.3f other %.3f) %.4f, ratio %.3f\n", sight.farSum / sight.pixels, sight.footprintShares[Struck.floor] / sight.pixels, sight.footprintShares[Struck.hedge] / sight.pixels, sight.footprintShares[Struck.other] / sight.pixels, sight.predictedFar(), mixRatio);
+            fprintf(report, "screenshot: far field's spread between pixels %.4f against the spread of the voxels' class luminances at each pixel's footprint %.4f, ratio %.3f\n", sight.farSpread(), sight.predictedSpread(), sight.farSpread() / sight.predictedSpread());
+            if (!(mixRatio > 1 - FAR_SEAM_TOLERANCE) || !(mixRatio < 1 + FAR_SEAM_TOLERANCE)) {
+                matching = false;
+            }
+        }
+        if (sight.besideHedge.count > 0 && sight.openFloor.count > 0) {
+            fprintf(report, "screenshot: voxel floor within a block of a hedge %u pixels luminance %.4f, farther %u pixels luminance %.4f\n", sight.besideHedge.count, sight.besideHedge.mean(), sight.openFloor.count, sight.openFloor.mean());
+        }
+        Seam seam = farSeam(game.world, renderer.capture(), width, height, switchAt, cellLengthOf(game.world.graph.layout));
+        foreach (region; 0 .. MOST_SHELL_REGIONS) {
+            if (seam.voxels[region].count >= LEAST_SEAM_PIXELS && seam.far[region].count >= LEAST_SEAM_PIXELS) {
+                double ratio = seam.far[region].mean() / seam.voxels[region].mean();
+                double spreads = seam.far[region].cellSpread() / seam.voxels[region].cellSpread();
+                fprintf(report, "screenshot: region %u across the switch at %.2f: voxels %u pixels luminance %.4f spread %.4f (a cell's %.4f), far field %u pixels luminance %.4f spread %.4f (a cell's %.4f), luminance ratio %.3f, cell spread ratio %.3f\n", region, switchAt, seam.voxels[region].count, seam.voxels[region].mean(), seam.voxels[region].spread(), seam.voxels[region].cellSpread(), seam.far[region].count, seam.far[region].mean(), seam.far[region].spread(), seam.far[region].cellSpread(), ratio, spreads);
+                if (!isMixMeasured && (!(ratio > 1 - FAR_SEAM_TOLERANCE) || !(ratio < 1 + FAR_SEAM_TOLERANCE))) {
+                    matching = false;
+                }
+            }
+        }
+        sight.release();
+    }
+    if (settled == ExitStatus.ok) {
+        double switchAt = lampReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
+        size_t pixels = cast(size_t) width * height;
+        ubyte[] zones = (cast(ubyte*) malloc(pixels))[0 .. pixels];
+        if (game.world.graph.structures.blueprint.shell.exists) {
+            zonesOf(game.world, width, height, switchAt, zones);
+        } else {
+            unzonedOf(width, height, zones);
+        }
+        Array!ubyte before;
+        before.resize(pixels * 4);
+        memcpy(before.ptr, renderer.capture().ptr, pixels * 4);
+        Shimmer shimmer;
+        Frame shape = frameOf(game.world, width, height);
+        Array!ubyte older;
+        older.resize(pixels * 4);
+        NodeId olderNode = game.world.cameraPosition.node;
+        Motion!double eyeOlder = eyeInNodeOf(game.world);
+        foreach (step; 0 .. SHIMMER_FRAMES) {
+            NodeId node = game.world.cameraPosition.node;
+            Motion!double eyeBefore = eyeInNodeOf(game.world);
+            game.step(FrameInput(Angle(SHIMMER_TURN), Angle(0), Flags!Key.init), Time(SHIMMER_SECONDS));
+            frame.render();
+            const(ubyte)[] after = renderer.capture()[0 .. pixels * 4];
+            Motion!double eyeNow = eyeInNodeOf(game.world);
+            if (game.world.cameraPosition.node == node) {
+                addShimmer(shimmer, zones, shape, before.slice(), after, eyeBefore.inverse() * eyeNow);
+                if (step > 0 && olderNode == node) {
+                    addFlicker(shimmer, zones, shape, older.slice(), before.slice(), after, eyeOlder.inverse() * eyeNow, eyeBefore.inverse() * eyeNow);
+                }
+            } else {
+                shimmer.skipped += 1;
+            }
+            memcpy(older.ptr, before.ptr, pixels * 4);
+            olderNode = node;
+            eyeOlder = eyeBefore;
+            memcpy(before.ptr, after.ptr, pixels * 4);
+        }
+        older.release();
+        fprintf(report, "screenshot: flicker, the second difference along each pixel's track over three frames: voxels %.5f over %u, far field %.5f over %u\n", shimmer.flicker[ZONE_VOXELS] / higherOf(shimmer.tracked[ZONE_VOXELS], 1u), shimmer.tracked[ZONE_VOXELS], shimmer.flicker[ZONE_FAR] / higherOf(shimmer.tracked[ZONE_FAR], 1u), shimmer.tracked[ZONE_FAR]);
+        fprintf(report, "screenshot: shimmer turning %.4f rad a frame over %u frames (%u skipped, eye moved at most %.6f): voxels %.5f a pixel a frame explained by neither the turn nor the screen, %.5f unturned, over %u; far field %.5f, %.5f unturned, over %u\n", cast(double) SHIMMER_TURN, SHIMMER_FRAMES, shimmer.skipped, shimmer.moved, shimmer.change[ZONE_VOXELS] / higherOf(shimmer.pixels[ZONE_VOXELS], 1u), shimmer.raw[ZONE_VOXELS] / higherOf(shimmer.pixels[ZONE_VOXELS], 1u), shimmer.pixels[ZONE_VOXELS], shimmer.change[ZONE_FAR] / higherOf(shimmer.pixels[ZONE_FAR], 1u), shimmer.raw[ZONE_FAR] / higherOf(shimmer.pixels[ZONE_FAR], 1u), shimmer.pixels[ZONE_FAR]);
+        before.release();
+        free(zones.ptr);
+    }
     frame.release();
-    return exitStatus(written == ExitStatus.ok && settled == ExitStatus.ok);
+    return exitStatus(written == ExitStatus.ok && settled == ExitStatus.ok && matching);
 }
 
 struct SettledFrame {
@@ -1830,7 +1977,7 @@ ExitStatus benchLoad(Arguments arguments) {
     ExitStatus work(FILE* report, ref Renderer renderer) {
         return benchLoadWith(arguments, report, renderer);
     }
-    return withOffscreen!work(arguments, SCREENSHOT_WIDTH, SCREENSHOT_HEIGHT);
+    return withOffscreen!work(arguments, cast(uint) arguments.benchWidth, cast(uint) arguments.benchHeight);
 }
 
 ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer renderer) {
@@ -1856,7 +2003,7 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
         if (arguments.flightSpeed > 0) {
             game.character.noclipSpeed = Speed(arguments.flightSpeed);
         }
-        measureFlight(report, renderer, game, arguments.detail);
+        measureFlight(report, renderer, game, arguments.detail, cast(uint) arguments.flightLegs);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "flight");
             sampler.start();
@@ -2023,15 +2170,18 @@ bool isBesideDropped(ref const Graph graph, ChunkSlot chunk) {
     return false;
 }
 
-void measureFlight(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
+void measureFlight(FILE* report, ref Renderer renderer, ref Game game, Detail detail, uint legs) {
     game.mode = MovementMode.noclip;
     uint late = 0;
-    foreach (leg; 0 .. BENCH_FLIGHT_LEGS) {
+    foreach (leg; 0 .. legs) {
         fprintf(report, "flight leg %u from depth %u, %.2f above the ground:\n", leg + 1, game.world.graph.depthOf(game.world.graph.slotOf(game.characterState.position.node).value), cast(double) game.altitude.value);
         late += measureLeg(report, renderer, game, detail);
+        printMemory(report, game.world);
+        printTileCounts(report, game.world);
+        printStuckTiles(report, game.world);
         fflush(report);
     }
-    fprintf(report, "flight: %u of %u frames over %.1fms\n", late, BENCH_FLIGHT_LEGS * BENCH_MOVE_FRAMES, FRAME_DEADLINE_MS);
+    fprintf(report, "flight: %u of %u frames over %.1fms\n", late, legs * BENCH_MOVE_FRAMES, FRAME_DEADLINE_MS);
 }
 
 void settleFrame(ref Renderer renderer, ref Game game) {
@@ -2252,9 +2402,50 @@ void printRebuilds(FILE* report, NearbyStats start, NearbyStats end) {
     }
 }
 
+enum Holding : ubyte {
+    routed,
+    unfinished,
+    otherTouch,
+}
+
+void printStuckTiles(FILE* report, ref const LocalWorld world) {
+    const(Graph)* graph = &world.graph;
+    const(Blueprint)* blueprint = &graph.structures.blueprint;
+    uint[Holding.max + 1] held;
+    uint stuck = 0;
+    foreach (tile; blueprint.droppedTiles.slice()) {
+        Maybe!Holding why;
+        if (blueprint.tiles.ptr[tile].isRouted) {
+            why = Maybe!Holding.of(Holding.routed);
+        }
+        foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
+            const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
+            foreach (index, node; record.nodes) {
+                MaybeIndex!uint slot = graph.slotOf(node);
+                if (!why.exists && slot.exists) {
+                    if (!graph.structures.at(slot.value).isFinished) {
+                        why = Maybe!Holding.of(Holding.unfinished);
+                    } else if (!(*graph).holdsTouch(slot.value, record.touches[index])) {
+                        why = Maybe!Holding.of(Holding.otherTouch);
+                    }
+                }
+            }
+        }
+        if (why.exists) {
+            stuck += 1;
+            held[why.value] += 1;
+        }
+    }
+    fprintf(report, "dropped tiles %zu, %u held, by the first condition that keeps them:", blueprint.droppedTiles.length, stuck);
+    foreach (kind, name; ENUM_NAMES!Holding) {
+        fprintf(report, " %.*s %u", cast(int) name.length, name.ptr, held[kind]);
+    }
+    fprintf(report, "\n");
+}
+
 void printTileCounts(FILE* report, ref const LocalWorld world) {
     TileCounts tiles = tileCounts(world.graph);
-    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned);}
+    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning; %u grown structures waiting for someone to come near\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned, tiles.sprouts);}
 
 void printWorldStats(FILE* report, ref const LocalWorld world) {
     fprintf(report, "evicted %u nodes, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.evictor.evicted, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);
@@ -2455,10 +2646,7 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
         paintedStrokeBytes += bytesIn(tile.painted.strokes) + bytesIn(tile.painted.strokeRuns) + bytesIn(tile.painted.reached);
         recordBytes += bytesIn(tile.edges);
     }
-    size_t pendingBytes = bytesIn(structures.pending);
-    foreach (ref const id, ref const list; structures.pending) {
-        pendingBytes += bytesIn(list);
-    }
+    size_t pendingBytes = bytesIn(structures.pending) + bytesIn(structures.pendingTouches);
     fprintf(report, "  structures: touches %zu, pending touches %zu, tiled faces %zu, buildings %zu; strokes in tiles %zu, reach index %zu, in buildings %zu\n", megabytes(bytesIn(structures.touches)), megabytes(pendingBytes), megabytes(bytesIn(structures.tiledFaces)), megabytes(buildingBytes), megabytes(paintedStrokeBytes), megabytes(reachBytes), megabytes(builtStrokeBytes));
     size_t runBytes = bytesIn(blueprint.runsOn);
     foreach (ref listed; blueprint.runsOn.slice()) {
@@ -2596,7 +2784,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
         } else {
             float inner = cast(float) index;
             float chunkPixels = 2 * asinf(lowerOf(1.0f, sinhf(CUBE_RADIUS) / sinhf(higherOf(inner, CUBE_RADIUS)))) / pixelAngle;
-            fprintf(report, "  %u-%u: fog leaves %.3f, chunk %.1fpx:", cast(uint) index, cast(uint) index + 1, cast(double) fogVisibility(inner, world.viewRadius()), cast(double) chunkPixels);
+            fprintf(report, "  %u-%u: fog leaves %.3f, chunk %.1fpx:", cast(uint) index, cast(uint) index + 1, cast(double) fogVisibility(inner, world.seenDensity()), cast(double) chunkPixels);
         }
         fprintf(report, " nodes %zu holding chunks %zu (one uniform fill %zu), dense chunks %zu, faces %zu, buildings %zu (%zuMB), tiles %zu (%zu outside the set), brushes %zu, about %zuMB\n", shell.nodes, shell.holding, shell.singleFill, shell.dense, shell.faces, shell.buildings, megabytes(shell.buildingBytes), shell.tiles, shell.unlistedTiles, shell.brushes, megabytes(bytes));
         fprintf(report, "    tiles that painted nothing %zu, edge tiles %zu of which %zu painted nothing; nodes by content:", shell.blankTiles, shell.edgeTiles, shell.blankEdgeTiles);

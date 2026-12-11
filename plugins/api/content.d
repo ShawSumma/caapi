@@ -107,6 +107,7 @@ double settingAt(const(Content)* content, const(char)[] mod, const(char)[] list,
 }
 
 enum string BASE = "base";
+enum string GAME = "game";
 enum Version FIRST_VERSION = Version(1, 0, 0);
 
 Dependency dependencyOn(const(char)[] name) {

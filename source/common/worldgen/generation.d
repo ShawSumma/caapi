@@ -1,6 +1,6 @@
 module common.worldgen.generation;
 
-import core.stdc.math : asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, tanf;
+import core.stdc.math : acosh, asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, tanf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.flags : Readiness;
@@ -11,7 +11,7 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, MOST_PARENTS, NodeId, ParentList;
 import common.neighbors : isInside;
-import common.node : COARSE_SCALE, ChunkLayout, Level, Materials, Occupancy, Voxels, cellIndex;
+import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
@@ -20,12 +20,13 @@ import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT
 import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : GroundDress, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
+import common.worldgen.shell : SHELL_SALT, WorldShell;
 import common.worldgen.store : Standing;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, layerOf;
-import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, ringFaces;
+import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, pathBetween, ringFaces;
 import geometry.cube : CELL_STEPS;
-import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode;
-import geometry.lorentz : Mat4, Point, Vec4;
+import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode, mirror;
+import geometry.lorentz : Mat4, Motion, Point, Vec4;
 import plugins.api.api : Choices, Material, Part;
 
 enum Cladding : ubyte {
@@ -176,6 +177,20 @@ struct NodeState {
     }
 }
 
+Motion!double anchorMotionOf(ref const GraphView view, uint slot) {
+    Array!Face path = view.pathBetween(slot, view.graph.anchorSlot);
+    Motion!double motion = Motion!double.identity();
+    foreach (side; path.slice()) {
+        motion = motion * mirror(side).as!double();
+    }
+    path.release();
+    return motion;
+}
+
+double anchorDistanceOf(ref const GraphView view, uint slot) {
+    return acosh((view.anchorMotionOf(slot) * Vec4!double.origin()).c[3]);
+}
+
 struct ValueRange {
     float low;
     float high;
@@ -210,8 +225,8 @@ struct ChunkParams {
     Standing standing;
     MaterialPass materials;
     Grown grown;
-    Level level;
-    uint cellScale = 1;
+    const(WorldShell)* shell;
+    Motion!double toAnchor;
 
     bool hasStructure() const {
         return standing == Standing.inside;
@@ -220,6 +235,10 @@ struct ChunkParams {
     static ChunkParams make(ref GraphView view, uint slot, Corner chunk) {
         ChunkStructure structure = view.ensureChunkStructure(slot);
         assert(structure.isKnown);
+        return made(view, slot, chunk, structure);
+    }
+
+    static ChunkParams made(ref GraphView view, uint slot, Corner chunk, ChunkStructure structure) {
         NodeState state = view.ensureState(slot);
         FlatLines flats = flatLinesNear(view.horospheres, view.ensureHorospheresAt(slot), cubeCenter(chunk), view.edgeOf());
         CubeClimate climate = CubeClimate.ensureAround(view, slot, chunk);
@@ -227,7 +246,7 @@ struct ChunkParams {
             climate = climate.reachingFlat();
         }
         Grounds grounds = view.ensureGrounds(slot);
-        return ChunkParams(
+        ChunkParams params = ChunkParams(
             structure.building,
             strokesNear(strokesIn(structure.building), chunk),
             view.idAt(slot).spice(),
@@ -243,6 +262,15 @@ struct ChunkParams {
             MaterialPass.deferring,
             grownNear(view, slot, chunk, grounds, climate),
         );
+        if (view.blueprint.shell.exists) {
+            Motion!double toAnchor = view.anchorMotionOf(slot);
+            double center = acosh((toAnchor * chunkPoint(chunk, Vec3!float(0.5f, 0.5f, 0.5f)).v.as!double()).c[3]);
+            if (view.blueprint.shell.meets(center - CUBE_RADIUS, center + CUBE_RADIUS)) {
+                params.shell = &view.blueprint.shell;
+                params.toAnchor = toAnchor;
+            }
+        }
+        return params;
     }
 
     ubyte dimension() const {
@@ -383,7 +411,7 @@ struct ChunkParams {
     }
 
     bool isProvenClear() const {
-        return !hasStructure && strokes.length == 0 && grown.count == 0 && isClearOfAll();
+        return !hasStructure && strokes.length == 0 && grown.count == 0 && shell is null && isClearOfAll();
     }
 
     bool isProvenBelowTerrain(uint index, float highest) const {
@@ -392,7 +420,7 @@ struct ChunkParams {
 
     Occupancy predictOccupancy() const {
         Occupancy predicted = Occupancy.unknown;
-        if (!hasStructure && strokes.length == 0 && grown.count == 0) {
+        if (!hasStructure && strokes.length == 0 && grown.count == 0 && shell is null) {
             if (isClearOfAll()) {
                 predicted = Occupancy.empty;
             } else if (isFullOfAny()) {
@@ -411,19 +439,6 @@ struct ChunkParams {
     }
 
     GeneratedVoxels generateVoxels(Yield yield = Yield.init) const {
-        final switch (level) {
-            case Level.fine:
-                return generatedAtLayout(yield);
-            case Level.coarse:
-                ChunkParams coarse = this;
-                coarse.layout = ChunkLayout.make(cast(ubyte)(dimension / COARSE_SCALE));
-                coarse.cellScale = COARSE_SCALE;
-                GeneratedVoxels made = coarse.generatedAtLayout(yield);
-                return GeneratedVoxels(enlarged(made.voxels, coarse.dimension, dimension), made.materials);
-        }
-    }
-
-    GeneratedVoxels generatedAtLayout(Yield yield) const {
         TerrainGenerator generator = TerrainGenerator(Voxels.filled(Material.none), this, SplitMix(nodeSpice ^ chunk), yield);
         foreach (index; 0 .. grounds.count) {
             final switch (ground(index).fill) {
@@ -445,6 +460,7 @@ struct ChunkParams {
                     break;
             }
         }
+        generator.generateShell();
         generator.generateGrown();
         generator.generateStrokes(StrokeLayer.underStructure);
         generator.generateStructure();
@@ -452,26 +468,6 @@ struct ChunkParams {
         generator.voxels.compress(dimension);
         generator.shares.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
-    }
-}
-
-Voxels enlarged(Voxels small, ubyte from, ubyte to) {
-    if (small.isUniform()) {
-        return small;
-    } else {
-        uint scale = to / from;
-        Voxels large = Voxels.filled(Material.none);
-        Material[] cells = large.toDense(to);
-        const(Material)[] source = small.cells(from);
-        foreach (z; 0 .. to) {
-            foreach (y; 0 .. to) {
-                foreach (x; 0 .. to) {
-                    cells[cellIndex(to, x, y, z)] = source[cellIndex(from, x / scale, y / scale, z / scale)];
-                }
-            }
-        }
-        small.release();
-        return large;
     }
 }
 
@@ -667,6 +663,26 @@ struct TerrainGenerator {
         }
     }
 
+    void generateShell() {
+        if (params.shell !is null) {
+            prepareCells();
+            ubyte dimension = params.dimension;
+            foreach (x; 0 .. dimension) {
+                foreach (y; 0 .. dimension) {
+                    foreach (z; 0 .. dimension) {
+                        Vec4!double point = params.toAnchor * cubePoint(toNode, centerOf(x, y, z)).v.as!double();
+                        size_t index = cellIndex(dimension, x, y, z);
+                        double roll = SplitMix(params.nodeSpice ^ SHELL_SALT ^ (cast(ulong) params.chunk << CHUNK_ROLL_SHIFT) ^ index).roll();
+                        Material laid = params.shell.materialAt(point.c[0], point.c[1], point.c[2], acosh(point.c[3]), roll);
+                        if (laid != Material.none) {
+                            setIfEmpty(Vec3!int(x, y, z), laid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     void fillEmpty(Material material) {
         if (voxels.isFilledWith(Material.none)) {
             voxels = Voxels.filled(material);
@@ -721,9 +737,7 @@ struct TerrainGenerator {
                     foreach (z; 0 .. dimension) {
                         size_t index = cellIndex(dimension, x, y, z);
                         Material existing = voxels.at(index);
-                        int half = cast(int)(params.cellScale / 2);
-                        Vec3!int fine = Vec3!int(x * cast(int) params.cellScale + half, y * cast(int) params.cellScale + half, z * cast(int) params.cellScale + half);
-                        Material material = params.building.materialAt(params.chunk, fine, existing);
+                        Material material = params.building.materialAt(params.chunk, Vec3!int(x, y, z), existing);
                         if (material != existing) {
                             voxels.toDense(dimension)[index] = material;
                         }
@@ -862,38 +876,26 @@ struct TerrainGenerator {
         return RISER_MARGIN * most;
     }
 
+    float riserIfNeeded(uint ground, Vec3!uint cell, Climate here, float altitude) {
+        float depth = here.relief - altitude;
+        if (isRiserBand(depth)) {
+            return riserAt(ground, cell, depth);
+        } else {
+            return 0;
+        }
+    }
+
     void generateTerrainVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
         Climate here = climateOfCell(cell);
-        float depth = here.relief - altitude;
-        Material material;
-        if (isHollowAt(params.ground(ground).crust, here, altitude)) {
-            material = Material.none;
-        } else if (depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth) {
-            material = groundAt(depth, riserAt(ground, cell, depth), here);
-        } else if (depth >= 0.0f) {
-            material = groundAt(depth, 0, here);
-        } else {
-            material = openAt(altitude, here);
-        }
+        Material material = terrainMaterial(params.ground(ground), here, altitude, riserIfNeeded(ground, cell, here, altitude));
         if (material != Material.none) {
             voxels.toDense(params.dimension)[index] = material;
         }
     }
 
     void generateDressedVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
-        const(GroundDress)* dress = &palette.dresses.ptr[params.ground(ground).dress.value];
         Climate here = climateOver(ground, cell);
-        float depth = here.relief - altitude;
-        Material material;
-        if (isHollowAt(params.ground(ground).crust, here, altitude)) {
-            material = Material.none;
-        } else if (depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth) {
-            material = dressedAt(*dress, depth, riserAt(ground, cell, depth), here);
-        } else if (depth >= 0.0f) {
-            material = dressedAt(*dress, depth, 0, here);
-        } else {
-            material = dressedOpenAt(*dress, altitude);
-        }
+        Material material = dressedMaterial(params.ground(ground), here, altitude, riserIfNeeded(ground, cell, here, altitude));
         if (material != Material.none) {
             voxels.toDense(params.dimension)[index] = material;
         }
@@ -990,6 +992,33 @@ struct TerrainGenerator {
         if (voxels.at(index) == Material.none) {
             voxels.toDense(params.dimension)[index] = material;
         }
+    }
+}
+
+bool isRiserBand(float depth) {
+    return depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth;
+}
+
+Material terrainMaterial(ref const Ground ground, Climate here, float altitude, float riser) {
+    float depth = here.relief - altitude;
+    if (isHollowAt(ground.crust, here, altitude)) {
+        return Material.none;
+    } else if (depth >= 0.0f) {
+        return groundAt(depth, riser, here);
+    } else {
+        return openAt(altitude, here);
+    }
+}
+
+Material dressedMaterial(ref const Ground ground, Climate here, float altitude, float riser) {
+    const(GroundDress)* dress = &palette.dresses.ptr[ground.dress.value];
+    float depth = here.relief - altitude;
+    if (isHollowAt(ground.crust, here, altitude)) {
+        return Material.none;
+    } else if (depth >= 0.0f) {
+        return dressedAt(*dress, depth, riser, here);
+    } else {
+        return dressedOpenAt(*dress, altitude);
     }
 }
 

@@ -32,11 +32,14 @@ import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, isBeyond, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, spreadCalm, turnSite;
 import geometry.honeycomb : Corner, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
+import plugins.api.api : Shell, ShellRegion;
+import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
 import plugins.api.api : Api, Box, Choices, ColumnCell, Down, Extent, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Sight, SightKind, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum size_t MESSAGE_CAPACITY = 1024;
 enum string UNBOUNDED_PAINT = "paints bounded heights: give the box a z range";
+enum string ONLY_WORLD_SHELLS = "only the world's own structure declares a shell around it";
 enum string BOUNDED_ZONE = "a zone covers bounded heights: give its box a z range";
 enum string UNKNOWN_LOOK = "names a look that no mod defines";
 enum string BAD_PEN_DRAW = "a pen draws a length of at least zero with radii above zero";
@@ -1000,6 +1003,50 @@ struct StructureHost {
         }
     }
 
+    void shell(const(Shell)* declared) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_SHELLS);
+        } else if (!(declared.radius > 0) || !(declared.thickness > 0) || declared.count == 0 || declared.count > MOST_SHELL_REGIONS) {
+            refuse("a shell has a radius and a thickness above zero and from one to sixteen regions");
+        } else if (!(declared.warp >= 0) || !(declared.warpFrequency > 0) || !(declared.warpGain >= 0) || !(declared.warpGain < 1)) {
+            refuse("a shell's warp is at least zero, its frequency above zero and its gain from 0 to under 1");
+        } else if (!(declared.hedgeHeight >= 0) || !(declared.mazePitch >= 2) || !(declared.slope >= 0) || !(declared.slopeLength > 0)) {
+            refuse("a shell's hedges are at least zero tall, its maze at least two blocks a cell, its slope at least zero over a length above zero");
+        } else {
+            WorldShell* made = &builder.graph.structures.blueprint.shell;
+            made.release();
+            made.radius = declared.radius;
+            made.thickness = declared.thickness;
+            made.warp = declared.warp;
+            made.warpFrequency = declared.warpFrequency;
+            made.warpGain = declared.warpGain;
+            made.octaves = warpOctaves(declared.warpFrequency, declared.radius, cellLengthOf(builder.graph.layout));
+            made.cell = cellLengthOf(builder.graph.layout);
+            made.floorMaterial = declared.floor;
+            made.stone = declared.stone;
+            made.light = declared.light;
+            made.water = declared.water;
+            made.flower = declared.flower;
+            made.chest = declared.chest;
+            made.hedgeHeight = declared.hedgeHeight;
+            made.slope = declared.slope;
+            made.slopeLength = declared.slopeLength;
+            made.mazeLevels = mazeLevelsOf(declared.radius, declared.mazePitch * made.cell);
+            foreach (region; declared.regions[0 .. declared.count]) {
+                double length = sqrt(region.direction[0] * region.direction[0] + region.direction[1] * region.direction[1] + region.direction[2] * region.direction[2]);
+                if (!(length > 0) || !(region.share >= 0) || region.share > 1) {
+                    refuse("a shell region points somewhere and mixes its two materials by a share from 0 to 1");
+                } else {
+                    ShellRegion kept = region;
+                    foreach (axis; 0 .. 3) {
+                        kept.direction[axis] = region.direction[axis] / length;
+                    }
+                    made.regions.append(kept);
+                }
+            }
+        }
+    }
+
     KindId horosphere(double odds, HorosphereForm form, uint tag, Tile tile, const(void)* data, size_t size) {
         if (form == HorosphereForm.hanging) {
             refuse("a hanging kind says how many edges it hangs under its ground, so it is given with hanging");
@@ -1423,7 +1470,12 @@ Api mainApi(StructureHost* host) {
     api.spinZone = &mainSpinZone;
     api.dropUnder = &mainDropUnder;
     api.penClearance = &apiPenClearance!mainHost;
+    api.shell = &mainShell;
     return api;
+}
+
+void mainShell(const(Api)* api, const(Shell)* shell) {
+    mainHost(api).shell(shell);
 }
 
 void mainDropUnder(const(Api)* api, KindId ground, KindId dropped, uint edges) {
@@ -1874,14 +1926,16 @@ struct TileCounts {
     uint fallback;
     uint repainted;
     uint replanned;
+    uint sprouts;
 }
 
 TileCounts tileCounts(ref const Graph graph) {
     if (graph.structures.grower.context is null) {
         return TileCounts.init;
     } else {
-        const(TileWork)* tiles = &(cast(const(StructureHost)*) graph.structures.grower.context).tiles;
-        return TileCounts(tiles.preparedTiles, tiles.fallbackTiles, tiles.repaintedTiles, tiles.replannedCandidates);
+        const(StructureHost)* host = cast(const(StructureHost)*) graph.structures.grower.context;
+        const(TileWork)* tiles = &host.tiles;
+        return TileCounts(tiles.preparedTiles, tiles.fallbackTiles, tiles.repaintedTiles, tiles.replannedCandidates, host.waiting);
     }
 }
 

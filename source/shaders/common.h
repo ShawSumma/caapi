@@ -24,7 +24,7 @@ BOUND(0, 0) uniform Common {
     vec4 grain_scales;
     vec2 half_tangents;
     float depth_scale;
-    float fog_reach;
+    float fog_density;
     float fog_sharpness;
     float view_parity;
     float cull_sinh_radius;
@@ -60,6 +60,38 @@ BOUND(0, 0) uniform Common {
     uvec4 lens_reveals[LENS_CELLS * SET_VECTORS];
     uvec4 lens_elements[LENS_CELLS / 4];
     uint lens_count;
+    mat4 far_from_world;
+    vec4 far_directions[16];
+    vec4 far_colors[16];
+    vec4 far_spreads[16];
+    vec4 far_facing_shares[8];
+    vec4 far_facing_normals[8];
+    vec4 far_facing_views[8];
+    vec4 far_hedge_shares[8];
+    vec4 far_hedge_normals[8];
+    vec4 far_hedge_views[8];
+    vec4 far_floor_moments[8];
+    vec4 far_hedge_moments[8];
+    float far_cosh_radius;
+    float far_warp;
+    float far_warp_frequency;
+    float far_warp_gain;
+    float far_noise_variance;
+    uint far_octaves;
+    uint far_regions;
+    float far_sub_pixel;
+    float far_cell;
+    float far_wall_share;
+    float far_relief;
+    uint far_maze_levels;
+    float far_relief_amplitude;
+    float far_relief_frequency;
+    float far_render_scale;
+    float far_wall_aspect;
+    vec4 far_floor_color;
+    vec4 far_floor_spread;
+    vec4 far_stone_color;
+    float far_loaded;
 };
 
 vec3 seen_color(vec3 linear) {

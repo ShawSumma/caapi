@@ -452,9 +452,10 @@ struct Graph {
     void finishStructure(uint slot) {
         growBefore(depthOf(slot));
         sproutAt(slot);
-        if (structures.grower.cover !is null && !structures.at(slot).isCovered) {
+        if (structures.grower.cover !is null && (!structures.at(slot).isCovered || structures.at(slot).isLapsed)) {
             structures.grower.cover(structures.grower.context, this, slot);
         }
+        structures.at(slot).marks.clear(NodeMark.lapsed);
         this.finalizeStructure(slot);
         structures.at(slot).marks.set(NodeMark.finished);
     }

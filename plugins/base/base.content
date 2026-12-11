@@ -96,6 +96,7 @@ table material [color: grain:] {
     flower-stem [#50963c 0.08]
     petals [#eb8cc8 0.06]
     pollen [#f5cd3c 0.15]
+    berries [#8c2850 0.12]
 }
 
 hidden-family mist {

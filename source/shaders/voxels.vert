@@ -10,12 +10,12 @@
 #include "detail.h"
 
 const uint VERTICES_PER_FACE = 6u;
+const uint WINDOWS_PER_SIDE = 16u;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const uint BITS_PER_WORD = 32u;
 const uint BITS_PER_VECTOR = 128u;
 const float LEVEL_FACE = 0.85;
 const float SCREEN_UP_SHARE = 0.05;
-const uint WINDOWS_PER_SIDE = 16u;
 const float AXIS_SEED = 0.37;
 const float FADE_STARTS = 0.75;
 
@@ -29,6 +29,7 @@ STAGE_LINK(6) out vec3 recolor;
 STAGE_LINK(7) out vec4 world_point;
 STAGE_LINK(8) flat out float clearing;
 STAGE_LINK(9) flat out vec3 lamp_reflected;
+STAGE_LINK(10) flat out uint exposed;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -199,7 +200,13 @@ void main() {
         shade = mix(shade, shade_facing(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
     }
     brightness = occlusion * shade;
-    lamp_reflected = face_reflected(face);
+    if (is_coarse_face(face)) {
+        exposed = face.light;
+        lamp_reflected = vec3(0.0);
+    } else {
+        exposed = 0u;
+        lamp_reflected = face_reflected(face);
+    }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     clearing = float(clear_pass);
     uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);

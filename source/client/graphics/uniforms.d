@@ -1,6 +1,9 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : expf, sinhf, tanf;
+import core.stdc.math : cosh, expf, sinh, sinhf, tanf;
+import common.worldgen.generation : anchorMotionOf;
+import common.worldgen.shell : GARDEN_KINDS, Garden, HEDGE_CELLS, MOST_SHELL_REGIONS, PYRAMID_SIDE, SPONGE_SIDE, TERRACE_SIDE, NOISE_VARIANCE, WorldShell;
+import client.farfield : FACING_MOMENTS, FACING_STEPS, OCCLUSION_KINDS, ShellColors;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, lowerOf;
 import base.units : Angle, Time;
@@ -9,9 +12,10 @@ import client.camera : CAMERA_FORWARD;
 import client.lenses : PlacedLens;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
-import client.graphics.voxels.drawlist : DetailStage;
+import client.graphics.voxels.drawlist : DetailStage, lampReach;
+import client.structures : cellLengthOf;
 import client.graphics.voxels.textures : OCTAVES;
-import client.world : LocalWorld, fogReach;
+import client.world : LocalWorld;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.look : Color;
 import common.material : MaterialSet, clear, hazy, hidden, joined, lettered, within, without;
@@ -47,7 +51,7 @@ struct CommonUniforms {
     float[GRAIN_OCTAVES] grainScales;
     Frustum frustum;
     float depthScale;
-    float fogReach;
+    float fogDensity;
     float fogSharpness;
     float viewParity;
     float cullSinhRadius;
@@ -75,6 +79,128 @@ struct CommonUniforms {
     align(4 * float.sizeof) MaterialSet hazyMaterials;
     align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
+    align(4 * float.sizeof) FarUniforms far;
+}
+
+static assert(CommonUniforms.far.offsetof % (4 * float.sizeof) == 0);
+enum uint SHADER_SHELL_REGIONS = 16;
+static assert(MOST_SHELL_REGIONS == SHADER_SHELL_REGIONS);
+enum uint SHADER_FACING_STEPS = 8;
+static assert(FACING_STEPS == SHADER_FACING_STEPS);
+static assert(OCCLUSION_KINDS == VECTOR_FLOATS);
+static assert(FACING_MOMENTS == VECTOR_FLOATS);
+enum uint SHADER_GARDEN_KINDS = 9;
+static assert(GARDEN_KINDS == SHADER_GARDEN_KINDS);
+
+struct FarUniforms {
+    float[MATRIX_FLOATS] fromWorld = 0;
+    float[VECTOR_FLOATS][MOST_SHELL_REGIONS] directions = 0;
+    float[VECTOR_FLOATS][MOST_SHELL_REGIONS] colors = 0;
+    float[VECTOR_FLOATS][MOST_SHELL_REGIONS] spreads = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] facingShares = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] facingNormals = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] facingViews = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] hedgeShares = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] hedgeNormals = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] hedgeViews = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] floorMoments = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] hedgeMoments = 0;
+    float coshRadius = 0;
+    float warp = 0;
+    float warpFrequency = 0;
+    float warpGain = 0;
+    float noiseVariance = 0;
+    uint octaves;
+    uint regions;
+    float subPixel = 0;
+    float cell = 0;
+    float wallShare = 0;
+    float relief = 0;
+    uint mazeLevels;
+    float reliefAmplitude = 0;
+    float reliefFrequency = 0;
+    float renderScale = 1;
+    float wallAspect = 0;
+    align(4 * float.sizeof) float[VECTOR_FLOATS] floorColor = 0;
+    float[VECTOR_FLOATS] floorSpread = 0;
+    float[VECTOR_FLOATS] stoneColor = 0;
+    float loaded = 0;
+}
+
+enum uint SHADER_GARDEN_SPONGE = 6;
+enum uint SHADER_GARDEN_PYRAMID = 7;
+enum uint SHADER_GARDEN_TERRACES = 8;
+enum double SHADER_HEDGE_CELLS = 2;
+enum double SHADER_SPONGE_HALF = 13.5;
+enum double SHADER_PYRAMID_HALF = 16;
+enum double SHADER_TERRACE_HALF = 13.5;
+static assert(Garden.sponge == SHADER_GARDEN_SPONGE && Garden.pyramid == SHADER_GARDEN_PYRAMID && Garden.terraces == SHADER_GARDEN_TERRACES);
+static assert(HEDGE_CELLS == SHADER_HEDGE_CELLS && SPONGE_SIDE == 2 * SHADER_SPONGE_HALF && PYRAMID_SIDE == 2 * SHADER_PYRAMID_HALF && TERRACE_SIDE == 2 * SHADER_TERRACE_HALF);
+
+static assert(FarUniforms.wallAspect.offsetof == FarUniforms.renderScale.offsetof + float.sizeof);
+static assert(FarUniforms.floorColor.offsetof % (4 * float.sizeof) == 0);
+
+FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors, uint pixelsTall, float renderScale) {
+    FarUniforms made;
+    made.renderScale = renderScale;
+    made.loaded = cast(float) world.loadRadius();
+    Motion!double nearbyToNode = world.cachedNodes[world.cameraNearbyIndex().value].transform.as!double();
+    Motion!double nodeToAnchor = world.graph.ownView.anchorMotionOf(world.graph.slotOf(world.cameraPosition.node).value);
+    made.fromWorld = flatten((nodeToAnchor * nearbyToNode.inverse()).as!float().m);
+    const(WorldShell)* shell = &world.graph.structures.blueprint.shell;
+    if (shell.exists) {
+        made.cell = cast(float) cellLengthOf(world.graph.layout);
+        made.wallShare = cast(float) shell.wallShare();
+        made.wallAspect = cast(float)(shell.meanWallHeight() / HEDGE_CELLS);
+        made.mazeLevels = shell.mazeLevels;
+        made.reliefAmplitude = cast(float)(shell.slope * shell.cell);
+        made.reliefFrequency = cast(float)(sinh(shell.radius) / (shell.slopeLength * shell.cell));
+        made.relief = cast(float)(shell.radius - shell.innermost() + shell.cell);
+        made.floorColor[0] = colors.floor.red;
+        made.floorColor[1] = colors.floor.green;
+        made.floorColor[2] = colors.floor.blue;
+        made.stoneColor[0] = colors.stone.red;
+        made.stoneColor[1] = colors.stone.green;
+        made.stoneColor[2] = colors.stone.blue;
+        made.floorSpread[0] = colors.floorSpread.red;
+        made.floorSpread[1] = colors.floorSpread.green;
+        made.floorSpread[2] = colors.floorSpread.blue;
+        made.subPixel = lampReach(made.cell, pixelsTall, HALF_VERTICAL_FOV.value);
+        foreach (index, ref region; shell.regions.slice()) {
+            foreach (axis; 0 .. 3) {
+                made.directions[index][axis] = cast(float) region.direction[axis];
+            }
+            made.colors[index][0] = colors.colors[index].red;
+            made.colors[index][1] = colors.colors[index].green;
+            made.colors[index][2] = colors.colors[index].blue;
+            made.spreads[index][0] = colors.spreads[index].red;
+            made.spreads[index][1] = colors.spreads[index].green;
+            made.spreads[index][2] = colors.spreads[index].blue;
+        }
+        foreach (step, ref along; colors.facing) {
+            foreach (level; 0 .. VECTOR_FLOATS) {
+                made.facingShares[step][level] = cast(float) along.share[level];
+                made.facingNormals[step][level] = cast(float) along.alongNormal[level];
+                made.facingViews[step][level] = cast(float) along.alongView[level];            }
+        }
+        foreach (step, ref along; colors.hedgeFacing) {
+            foreach (level; 0 .. VECTOR_FLOATS) {
+                made.hedgeShares[step][level] = cast(float) along.share[level];
+                made.hedgeNormals[step][level] = cast(float) along.alongNormal[level];
+                made.hedgeViews[step][level] = cast(float) along.alongView[level];
+                made.hedgeMoments[step][level] = cast(float) along.moments[level];
+                made.floorMoments[step][level] = cast(float) colors.facing[step].moments[level];
+            }
+        }
+        made.coshRadius = cast(float) cosh(shell.radius);
+        made.warp = cast(float) shell.warp;
+        made.warpFrequency = cast(float) shell.warpFrequency;
+        made.warpGain = cast(float) shell.warpGain;
+        made.noiseVariance = cast(float) NOISE_VARIANCE;
+        made.octaves = shell.octaves;
+        made.regions = cast(uint) shell.regions.length;
+    }
+    return made;
 }
 
 static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 0);
@@ -282,7 +408,8 @@ struct HighlightTarget {
     Vec3!float high;
 }
 
-CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear, float widthOverHeight, DetailStage stage) {
+CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors) {
+    float widthOverHeight = cast(float) pixelsWide / cast(float) pixelsTall;
     DetailUniforms detail = detailUniforms(world.view, stage);
     Frustum frustum = Frustum.fromVerticalTangent(tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value, widthOverHeight);
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
@@ -303,7 +430,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.grain.scales,
         frustum,
         kleinDepthScale(NEAR_PLANE),
-        fogReach(world.viewRadius()) * world.view.fogShare.value,
+        world.seenDensity(),
         world.view.fogSharpness,
         parityOf(determinant(matrixMultiply(projection, cameraInverse))),
         sinhf(CUBE_RADIUS),
@@ -331,6 +458,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         hazy,
         clear,
         lensUniforms(world, camera * Point!float.origin()),
+        farUniforms(world, shellColors, pixelsTall, renderScale),
     );
 }
 

@@ -12,7 +12,7 @@ import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
 import app.meals : Breadth, FEW_EFFECTS, MealTally;
 import app.stress : benchEdits;
-import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkContent, checkForget, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printHeightCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
+import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkCoarseClimate, checkCoarseFootprints, checkCoarseRelief, checkCoarseSurface, checkCoarseUnderside, checkFarMap, checkFarRefinement, checkFarSampling, checkContent, checkFarMix, checkForget, writeFarImage, checkShell, checkVirtualChunks, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printGroundCensus, printHeightCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
 import client.structures : StructureProblem;
@@ -92,9 +92,22 @@ enum Command : ubyte {
     surfaceCensus,
     heightCensus,
     caveCensus,
+    groundCensus,
     dumpStructure,
     slice,
     checkRepaint,
+    checkVirtualChunks,
+    checkShell,
+    checkFarMix,
+    checkCoarseClimate,
+    checkCoarseFootprints,
+    checkCoarseRelief,
+    checkCoarseSurface,
+    checkCoarseUnderside,
+    checkFarMap,
+    checkFarRefinement,
+    checkFarSampling,
+    farImage,
     checkForget,
     checkOrder,
     benchGen,
@@ -124,9 +137,22 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.surfaceCensus: OptionSpec("surface-census", "", "count the cells of each material that touch air around the world's root"),
     Command.heightCensus: OptionSpec("height-census", "", "tell by the root ground's relief what covers it from above and which grounds rise from it"),
     Command.caveCensus: OptionSpec("cave-census", "", "count the separate air spaces in a band of rock under the root's ground, and how large the largest is"),
+    Command.groundCensus: OptionSpec("ground-census", "", "walk the root ground's rings outward from the anchor and count the ground nodes and real nodes each ring step adds, with how far the step reaches"),
     Command.dumpStructure: OptionSpec("dump-structure", "", "print a structure world"),
     Command.slice: OptionSpec("slice", "", "print slices of a structure world"),
-    Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
+    Command.checkRepaint: OptionSpec("check-repaint", "", "check a dropped tile repaints identically"),
+    Command.checkShell: OptionSpec("check-shell", "", "generate chunks at random directions on the world's shell and check each cell lies in the band with its region's materials, each region's mix within its binomial interval"),
+    Command.checkFarMix: OptionSpec("check-far-mix", "", "aim wide footprints across the shell's region borders and check the computed mix of materials against chunks generated at random points in each footprint"),
+    Command.checkCoarseClimate: OptionSpec("check-coarse-climate", "", "check each ground node's climate against its coarse form (the generator's recursion with the last generations' innovations at their mean): residuals centred on zero, their mean square within the variance bound"),
+    Command.checkCoarseFootprints: OptionSpec("check-coarse-footprints", "", "check footprints of ground nodes with independent ancestry: the real mean of each climate drift against the coarse mean, scored by the exact standard deviation of the footprint's mean"),
+    Command.checkCoarseRelief: OptionSpec("check-coarse-relief", "", "check each ground node's relief against its expected relief over the coarse climate's residuals, on footprints with independent ancestry: offsets centred on zero, mean squared offset equal to the predicted variance"),
+    Command.checkCoarseSurface: OptionSpec("check-coarse-surface", "", "check the share of each surface material on footprints with independent ancestry against its share drawn from the coarse climate's residuals"),
+    Command.checkCoarseUnderside: OptionSpec("check-coarse-underside", "", "check the base ground's underside depth and the rock at its roof on footprints with independent ancestry against draws from the coarse climate's residuals"),
+    Command.checkFarMap: OptionSpec("check-far-map", "", "build the far map of the base ground around the anchor and check each cell's summed conditional moments (relief, underside depth) against the generator's nodes in the cell"),
+    Command.checkFarRefinement: OptionSpec("check-far-refinement", "", "build the far map's structure and count the cells drawn when each cell is expanded while its unresolved relief would show at a 4K pixel, against nodes and pixels"),
+    Command.checkFarSampling: OptionSpec("check-far-sampling", "", "walk geodesics along the base ground from the anchor, find the drawn far cell covering each point through its ground node, and check the cell's predicted relief against the node's"),
+    Command.farImage: OptionSpec("far-image", "", "write to --out a PNG of the world's shell as the far field draws it, from the centre looking up"),
+    Command.checkVirtualChunks: OptionSpec("check-virtual-chunks", "", "check that chunks generated on a thread view's virtual nodes equal the same chunks generated on real nodes, where no building is involved"),    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
     Command.checkOrder: OptionSpec("check-order", "", "check that the same places come out the same whatever order they are visited in, with and without workers and unloading"),
     Command.benchGen: OptionSpec("bench-gen", "", "benchmark generating the world around its root"),
     Command.benchMesh: OptionSpec("bench-mesh", "", "benchmark meshing"),
@@ -259,7 +285,7 @@ struct HeadlessArguments {
             return StartupError(null, "nothing to do: give a command");
         } else if (needsStructure() && worldgen.kind != WorldgenKind.structure) {
             return StartupError(registry().allNames(), "needs a structure world", null, COMMANDS[command.value].name);
-        } else if (command.value == Command.captureSample && outputPath is null) {
+        } else if ((command.value == Command.captureSample || command.value == Command.farImage) && outputPath is null) {
             return StartupError(null, "needs --out <file> to say where the capture goes", null, COMMANDS[command.value].name);
         } else if (takesSelectors() && unknownSelector().exists) {
             return StartupError(ENUM_NAMES!Topic[], "knows no topic by this name and no test whose name starts with it:", unknownSelector().value, COMMANDS[command.value].name);
@@ -426,6 +452,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
         case Command.caveCensus:
             status = printCaveCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
+        case Command.groundCensus:
+            status = printGroundCensus(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
         case Command.dumpStructure:
             status = dumpStructure(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
@@ -434,7 +463,43 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
             break;
         case Command.checkRepaint:
             status = checkRepaint(output, CHUNK_DIMENSION, arguments.worldgen);
-            break;        case Command.checkForget:
+            break;        case Command.checkShell:
+            status = checkShell(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkFarMix:
+            status = checkFarMix(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkCoarseClimate:
+            status = checkCoarseClimate(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkCoarseFootprints:
+            status = checkCoarseFootprints(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkCoarseRelief:
+            status = checkCoarseRelief(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkCoarseSurface:
+            status = checkCoarseSurface(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkCoarseUnderside:
+            status = checkCoarseUnderside(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkFarMap:
+            status = checkFarMap(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkFarRefinement:
+            status = checkFarRefinement(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkFarSampling:
+            status = checkFarSampling(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.farImage:
+            status = writeFarImage(stderr, arguments.outputPath, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkVirtualChunks:
+            status = checkVirtualChunks(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkForget:
             status = checkForget(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkOrder:
@@ -603,7 +668,7 @@ void printBiologyTables(FILE* output) {
 }
 
 ExitStatus runWithOutput(ref const HeadlessArguments arguments, const(char)* program) {
-    if (arguments.command.value == Command.wiki) {
+    if (arguments.command.value == Command.wiki || arguments.command.value == Command.farImage) {
         return runCommand(arguments, null, program);
     } else {
         FILE* output = openReport(arguments.outputPath);

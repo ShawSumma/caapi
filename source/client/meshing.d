@@ -109,6 +109,10 @@ CellClass classOf(Material material) {
 }
 
 enum uint COARSE_CELLS = COARSE_SCALE * COARSE_SCALE * COARSE_SCALE;
+enum uint EXPOSED_COLUMNS = COARSE_SCALE * COARSE_SCALE;
+enum uint MATERIAL_BITS = 8;
+static assert(EXPOSED_COLUMNS * MATERIAL_BITS == uint.sizeof * 8);
+static assert(MATERIAL_MASK == (1 << MATERIAL_BITS) - 1);
 
 uint rankOf(CellClass kind) {
     final switch (kind) {
@@ -620,8 +624,10 @@ struct Mesher {
                 ChunkCells cells = ChunkCells(classes.ptr, coarsePadded, &graph, chunk, coarse, stride, seed, Level.coarse);
                 made = quads[0 .. cells.extractQuads(quads, seen)];
                 foreach (ref quad; made) {
+                    quad.light = exposedOf(quad, graph.layout.dimension);
                     quad.enlarge(COARSE_SCALE);
                 }
+                markCells(graph.chunks.at(chunk).voxels, graph.layout.dimension, seen);
                 break;
         }
         Glow glow = glowOf(seen);
@@ -629,6 +635,20 @@ struct Mesher {
             lightQuads(graph, chunk, made, glow);
         }
         return Meshed(made, glow, blendedOf(seen));
+    }
+
+    void markCells(const(Voxels) voxels, ubyte dimension, ref uint[SEEN_WORDS] seen) const {
+        if (voxels.isUniform()) {
+            if (glowing.has(voxels.fill)) {
+                seen[voxels.fill.id / SEEN_BITS] |= 1u << (voxels.fill.id % SEEN_BITS);
+            }
+        } else {
+            foreach (material; voxels.cells(dimension)) {
+                if (glowing.has(material)) {
+                    seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
+                }
+            }
+        }
     }
 
     Blended blendedOf(ref const uint[SEEN_WORDS] seen) const {
@@ -887,6 +907,41 @@ struct Mesher {
             }
         }
         return sum;
+    }
+
+    uint exposedOf(ref const Quad quad, ubyte dimension) const {
+        size_t axis = quad.axis();
+        Vec3!int solid = quad.voxel();
+        int first = solid[axis] * COARSE_SCALE;
+        int step = 1;
+        if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) != 0) {
+            solid[axis] -= 1;
+            first = solid[axis] * COARSE_SCALE + COARSE_SCALE - 1;
+            step = -1;
+        }
+        uint packed = 0;
+        bool special = false;
+        foreach (column; 0 .. EXPOSED_COLUMNS) {
+            Vec3!int fine;
+            fine[(axis + 1) % AXIS_COUNT] = solid[(axis + 1) % AXIS_COUNT] * COARSE_SCALE + cast(int)(column % COARSE_SCALE);
+            fine[(axis + 2) % AXIS_COUNT] = solid[(axis + 2) % AXIS_COUNT] * COARSE_SCALE + cast(int)(column / COARSE_SCALE);
+            Material found = Material.none;
+            int depth = 0;
+            while (depth < COARSE_SCALE && found == Material.none) {
+                fine[axis] = first + step * depth;
+                found = padded[paddedIndex(dimension, fine)];
+                depth += 1;
+            }
+            if (classes[found.id] == CellClass.special) {
+                special = true;
+            }
+            packed |= cast(uint) found.id << (MATERIAL_BITS * column);
+        }
+        if (special) {
+            return 0;
+        } else {
+            return packed;
+        }
     }
 
     void coarsen(ubyte dimension, ubyte coarse) {

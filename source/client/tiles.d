@@ -15,14 +15,16 @@ import client.sowing : SowCall, probeSown;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.traversal : PAINT_MILLISECONDS;
 import common.view : Foresight, GraphView;
-import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, SiteLine, TileEdge, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
+import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, Routing, SiteLine, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
 import common.worldgen.horospheres : columnDistanceOf, edgeOf, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
 import common.worldgen.plane : PlaneMeasure;
-import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit;
+import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit, holdsTouch;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, seedTouch, sideAxis, siteOf, sitePlacement, turnSite, walkTouch;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point;
+import plugins.api.api : Shell;
+import client.structures : ONLY_WORLD_SHELLS;
 import plugins.api.api : Api, Box, Down, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, Sight, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
@@ -321,8 +323,17 @@ struct TilePainter {
             Reached within = Reached.within;
             bool ahead = true;
             if (pass == TilePass.first) {
-                bool isClosed(uint slot) {
-                    return view.hasStructureAt(slot);
+                const(uint)* existing = view.blueprint.lineIndex.find(lines.ptr[found.line].key);
+                bool isClosed(SlotTouch around) {
+                    if (!view.hasStructureAt(around.slot)) {
+                        return false;
+                    } else if (existing is null) {
+                        return true;
+                    } else {
+                        LineTouch touch = around.touch;
+                        touch.line = *existing;
+                        return !(*view.graph).holdsTouch(around.slot, touch);
+                    }
                 }
                 within = record(view, *found, lowEdge, highEdge);
                 ahead = probeLineAhead!isClosed(view, *found, lines.ptr[found.line].spec, lowEdge, highEdge);
@@ -1144,7 +1155,12 @@ Api tileApi(TileHost* host) {
     api.sow = &tileSow;
     api.probeSown = &apiSown!tileHost;
     api.penClearance = &apiPenClearance!tileHost;
+    api.shell = &tileShell;
     return api;
+}
+
+void tileShell(const(Api)* api, const(Shell)* shell) {
+    tileHost(api).refuse(ONLY_WORLD_SHELLS);
 }
 
 void tileSow(const(Api)* api, const(Sowing)* sowing) {
@@ -1709,16 +1725,19 @@ struct TileWork {
         foreach (touched; painter.touches.ptr[output.touchStart .. output.touchStart + output.touchCount]) {
             uint line = lines[touched.line - output.lineStart];
             if (!blueprint.isEdgeTouched(LineEdge(line, touched.level))) {
-                blueprint.touchEdge(LineEdge(line, touched.level), touched.nodes);
+                LineTouch[EDGE_NODES] touches = touched.touches;
                 foreach (corner; 0 .. EDGE_NODES) {
-                    LineTouch touch = touched.touches[corner];
-                    touch.line = line;
-                    target.addPendingTouch(touched.nodes[corner], touch);
+                    touches[corner].line = line;
+                    target.addPendingTouch(touched.nodes[corner], touches[corner]);
                 }
+                blueprint.touchEdge(LineEdge(line, touched.level), touched.nodes, touches);
             }
         }
         if (task.pass == TilePass.first) {
             useEdges(blueprint, record, painted, lines, output.lineStart);
+        }
+        if (output.stopCount > 0) {
+            blueprint.tiles.ptr[record].routing = Routing.stops;
         }
         foreach (stop; painter.stops.ptr[output.stopStart .. output.stopStart + output.stopCount]) {
             uint slot = target.slotAlong(stop.start, painter.paths.ptr[stop.pathStart .. stop.pathStart + stop.pathLength]);
@@ -1742,17 +1761,18 @@ struct TileWork {
     }
 
     void useEdges(Blueprint* blueprint, uint tile, const(BrushOutput)[] painted, const(uint)[] lines, uint lineStart) {
-        Array!TileEdge* edges = &blueprint.tiles.ptr[tile].edges;
+        Array!LineEdge* edges = &blueprint.tiles.ptr[tile].edges;
         foreach (ref made; painted) {
             uint line = lines[made.line - lineStart];
             foreach (level; edgeOf(made.brush.box.low.z, blueprint.dimension) .. edgeOf(made.brush.box.high.z, blueprint.dimension) + 1) {
                 LineEdge edge = LineEdge(line, level);
                 size_t index = 0;
-                while (index < edges.length && edges.ptr[index].edge != edge) {
+                while (index < edges.length && edges.ptr[index] != edge) {
                     index += 1;
                 }
                 if (index == edges.length) {
-                    edges.append(TileEdge(edge, blueprint.useEdge(edge)));
+                    blueprint.useEdge(edge);
+                    edges.append(edge);
                 }
             }
         }

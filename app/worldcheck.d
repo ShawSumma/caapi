@@ -4,15 +4,27 @@ import client.meshing : Lighting;
 import client.tasks : GenKind;
 import common.traversal : PAINT_BATCH;
 import common.node : Level;
-import core.stdc.math : coshf, floor, floorf, roundf;
+import core.stdc.math : acosh, ceil, cos, cosh, coshf, fabs, floor, floorf, roundf, sin, sinh, sqrt;
+import common.worldgen.plane : cubePoint;
+import common.worldgen.aggregate : MaterialMix, shellMix;
+import client.farfield : FarImage, FarView, SurfaceColors;
+import client.png : writePng;
+import common.color : linearToSrgb;
+import core.stdc.math : erfc, exp, tan;
+enum double HALF_FIELD_RADIANS = 45 * PI / 180;
+import common.worldgen.shell : WorldShell;
+import geometry.honeycomb : cubeToNode;
+import geometry.lorentz : Vec4;
+import plugins.turtle.turtle : PI;
 import core.stdc.stdio : FILE, fprintf, fputc;
 import core.stdc.stdlib : free, malloc;
+import core.stdc.string : memcmp;
 import base.array : Array;
 import base.clock : Allowance, Deadline, NANOSECONDS_PER_MILLISECOND, nowMilliseconds;
 import base.hashmap : HashMap, Present;
 import base.murmur : Hash128, murmurHash3;
 import base.names : ENUM_NAMES;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
@@ -34,12 +46,24 @@ import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
 import common.view : SlotKey;
 import common.worldgen.blueprint : Blueprint, EdgeUses;
-import common.worldgen.climate : Climate, openAt;
-import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, CornerKey, Horosphere, HorosphereStage, Gravity, ROOT, Rise, chunkPointOf, ensureGravityAt, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
+import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, addSurfaceShares, climateSpread, surfaceOf;
+import common.worldgen.farmap : CellBatch, CellInput, CellShape, FarMap, FarMoments, Filling, GenerationVariances, MOST_CELL_DEPTH, MOST_TABLED_GENERATIONS, NO_PARENT, Refined, apartOf, cellInputOf, cellMoments, cellMomentsJob, momentsByDepth;
+import base.parallel : ParallelJob, TaskSource, WorkerPool, processorCount;
+import common.worldgen.farmap : NOT_DRAWN, coveringCells;
+import common.worldgen.plane : Plane;
+import common.worldgen.horospheres : ensureGroundNode;
+import common.worldgen.structure : isBeyond;
+import common.worldgen.horospheres : Crust, UndersideSpread, ensureGrounds, undersideMaterial, undersideOf, undersideSpread;
+import common.worldgen.climate : Climate, NodeClimate, ReliefMoments, addInnovationWeights, coarseClimate, driftOf, gaussianDistance, reliefMomentsExact, uniformSumDensity, innovationVariance, openAt, reliefMoments, residualBound, skippedInnovations;
+import common.worldgen.palette : DRIFT_COUNT, Drift;
+import base.names : textFor;
+import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, StructureWorld, Worldgen;
+import common.worldgen.store : Standing;
+import common.view : Foresight, GraphView;
+import common.worldgen.horospheres : centerAlong, ChunkPoint, CornerKey, Horosphere, HorosphereStage, Gravity, ROOT, Rise, chunkPointOf, ensureGravityAt, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
 import common.worldgen.palette : GroundDress, laidBy, palette;
 import common.worldgen.store : dropTile;
-import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, altitude, columnPoint, edgeCells, edgeLength, ensureGroundRing,forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, pathBetween, altitude, columnPoint, edgeCells, edgeLength, ensureGroundRing,forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter;
 import geometry.lorentz : Motion, Point;
 import plugins.api.api : HorosphereForm, MOST_MATERIALS, Material, Turn;
@@ -437,6 +461,1295 @@ ExitStatus printHeightCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
     return exitStatus(!problem.isPresent);
 }
 
+enum uint SHELL_SAMPLES = 400;
+enum ulong SHELL_CHECK_SALT = 0x5348_454C_434B;
+enum double SHELL_MOST_DEVIATIONS = 4;
+
+struct ShellCount {
+    uint[MOST_SHELL_REGIONS] firsts;
+    uint[MOST_SHELL_REGIONS] totals;
+    uint outside;
+    uint holes;
+    uint strays;
+    uint chunks;
+    uint blocked;
+    uint missed;
+    uint nearShell;
+}
+
+enum float SHELL_CLEAR_RADIUS = 2.0f;
+enum double LAST_ROLL = 1 - 1e-9;
+
+enum size_t MOST_SHELL_REGIONS = 64;
+
+void countShellChunk(ref const ChunkParams params, const Voxels voxels, ref ShellCount count) {
+    const(WorldShell)* shell = params.shell;
+    ubyte dimension = params.dimension;
+    foreach (x; 0 .. dimension) {
+        foreach (y; 0 .. dimension) {
+            foreach (z; 0 .. dimension) {
+                Vec3!float center = Vec3!float(params.layout.cellCenterAlong(x), params.layout.cellCenterAlong(y), params.layout.cellCenterAlong(z));
+                Vec4!double point = params.toAnchor * cubePoint(params.chunk.cubeToNode, center).v.as!double();
+                Material material = voxels.at(cellIndex(dimension, x, y, z));
+                double apart = acosh(point.c[3]);
+                Material least = shell.materialAt(point.c[0], point.c[1], point.c[2], apart, 0);
+                Material most = shell.materialAt(point.c[0], point.c[1], point.c[2], apart, LAST_ROLL);
+                if (least == Material.none) {
+                    if (material != Material.none) {
+                        count.outside += 1;
+                    }
+                } else if (most == Material.none) {
+                    if (material != Material.none && material != least) {
+                        count.strays += 1;
+                    }
+                } else if (least == most) {
+                    if (material == Material.none) {
+                        count.holes += 1;
+                    } else if (material != least) {
+                        count.strays += 1;
+                    }
+                } else {
+                    uint region = shell.regionOf(point.c[0], point.c[1], point.c[2]);
+                    if (material == shell.regions.ptr[region].first) {
+                        count.firsts[region] += 1;
+                        count.totals[region] += 1;
+                    } else if (material == shell.regions.ptr[region].second) {
+                        count.totals[region] += 1;
+                    } else if (material == Material.none) {
+                        count.holes += 1;
+                    } else {
+                        count.strays += 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+ExitStatus checkShell(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    ShellCount count;
+    if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
+        fprintf(output, "check-shell: this world declares no shell\n");
+        fitting = false;
+    } else if (!problem.isPresent) {
+        const(WorldShell)* shell = &graph.structures.blueprint.shell;
+        assert(shell.regions.length <= MOST_SHELL_REGIONS);
+        NearbyScratch near;
+        NearbyNode[] around = near.collectAll(graph, Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), SHELL_CLEAR_RADIUS);
+        uint nearChunks = 0;
+        foreach (node; around) {
+            graph.ensureStructureAt(node.slot);
+            foreach (index; 0 .. CORNER_COUNT) {
+                if (ChunkParams.make(graph.view, node.slot, cast(Corner) index).shell !is null) {
+                    count.nearShell += 1;
+                }
+                nearChunks += 1;
+            }
+        }
+        fprintf(output, "check-shell within %.1f of the centre: %u chunks, %u meeting the shell\n", cast(double) SHELL_CLEAR_RADIUS, nearChunks, count.nearShell);
+        near.release();
+        SplitMix draw = SplitMix(SHELL_CHECK_SALT);
+        double depth = shell.radius - shell.hedgeHeight * shell.cell / 2;
+        Array!Position targets;
+        foreach (sample; 0 .. SHELL_SAMPLES) {
+            double height = 2 * draw.unit() - 1;
+            double turn = 2 * PI * draw.unit();
+            double across = sqrt(1 - height * height);
+            uint steps = cast(uint) ceil(depth);
+            double step = depth / steps;
+            Motion!float boost = Motion!float.shift(Vec3!float(cast(float)(step * across * cos(turn)), cast(float)(step * height), cast(float)(step * across * sin(turn))));
+            Position at = Position(graph.idAt(graph.anchorSlot), Motion!float.identity());
+            foreach (taken; 0 .. steps) {
+                at = graph.ensureNormalized(Position(at.node, (at.local * boost).orthonormalized()));
+            }
+            targets.append(at);
+        }
+        graph.threadViews.begin(graph, 1, Foresight.provisional);
+        GraphView* view = &graph.threadViews[0];
+        foreach (sample, at; targets.slice()) {
+            uint slot = view.slotOf(at.node).value;
+            Corner corner = chunkPointOf(at.local * Point!float.origin()).corner;
+            ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Standing.outside));
+            if (view.isBlocked) {
+                view.forget();
+                count.blocked += 1;
+            } else if (params.shell is null) {
+                count.missed += 1;
+            } else {
+                GeneratedVoxels generated = params.generateVoxels();
+                countShellChunk(params, generated.voxels, count);
+                generated.voxels.release();
+                count.chunks += 1;
+            }
+        }
+        graph.threadViews.finish(graph);
+        targets.release();
+        foreach (index, ref region; shell.regions.slice()) {
+            uint total = count.totals[index];
+            double deviation = 0;
+            if (total > 0 && region.share > 0 && region.share < 1) {
+                double expected = total * region.share;
+                deviation = (count.firsts[index] - expected) / sqrt(expected * (1 - region.share));
+            } else if (total > 0 && (count.firsts[index] != cast(uint)(total * region.share))) {
+                deviation = double.infinity;
+            }
+            if (fabs(deviation) > SHELL_MOST_DEVIATIONS) {
+                fitting = false;
+            }
+            double observed = 0;
+            if (total > 0) {
+                observed = cast(double) count.firsts[index] / total;
+            }
+            fprintf(output, "shell region %2zu share %.2f cells %7u first %7u (%.4f) deviation %+.2f\n", index, region.share, total, count.firsts[index], observed, deviation);
+        }
+        fprintf(output, "check-shell chunks=%u blocked=%u off the band=%u material outside the band=%u empty inside it=%u foreign=%u\n", count.chunks, count.blocked, count.missed, count.outside, count.holes, count.strays);
+        if (count.outside > 0 || count.holes > 0 || count.strays > 0 || count.missed > 0 || count.nearShell > 0 || count.chunks == 0) {
+            fitting = false;
+        }
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+enum uint FAR_WIDTH = 640;
+enum uint FAR_HEIGHT = 360;
+enum double FAR_PITCH_DEGREES = 20;
+
+ExitStatus writeFarImage(FILE* output, const(char)* path, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool written = false;
+    if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
+        fprintf(output, "far-image: this world declares no shell\n");
+    } else if (!problem.isPresent) {
+        SurfaceColors surfaces = SurfaceColors.make();
+        double pitch = FAR_PITCH_DEGREES * PI / 180;
+        Motion!double turned = Motion!double.identity();
+        turned.m.c[1][1] = cos(pitch);
+        turned.m.c[1][2] = -sin(pitch);
+        turned.m.c[2][1] = sin(pitch);
+        turned.m.c[2][2] = cos(pitch);
+        double halfTangentY = tan(HALF_FIELD_RADIANS);
+        FarView view = FarView(turned, halfTangentY * FAR_WIDTH / FAR_HEIGHT, halfTangentY, FAR_WIDTH, FAR_HEIGHT);
+        FarImage image;
+        image.render(graph.structures.blueprint.shell, surfaces, view);
+        ubyte[] rgba = (cast(ubyte*) malloc(cast(size_t) FAR_WIDTH * FAR_HEIGHT * 4))[0 .. cast(size_t) FAR_WIDTH * FAR_HEIGHT * 4];
+        foreach (pixel; 0 .. cast(size_t) FAR_WIDTH * FAR_HEIGHT) {
+            foreach (channel; 0 .. 3) {
+                rgba[pixel * 4 + channel] = cast(ubyte)(linearToSrgb(image.pixels.ptr[pixel * 4 + channel]) * 255 + 0.5f);
+            }
+            rgba[pixel * 4 + 3] = 255;
+        }
+        written = writePng(path, FAR_WIDTH, FAR_HEIGHT, rgba);
+        free(rgba.ptr);
+        image.release();
+        surfaces.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && written);
+}
+
+enum uint MIX_FOOTPRINTS = 8;
+enum double MIX_HALF_ANGLE = 0.15;
+immutable uint[2] MIX_GRIDS = [64, 8];
+enum uint MIX_CHUNKS = 640;
+enum ulong MIX_SALT = 0x4D49_5843_484B;
+enum double MIX_MOST_ERRORS = 4;
+
+struct Cone {
+    Vec3!double center;
+    Vec3!double side;
+    Vec3!double up;
+    double cosine;
+
+    static Cone around(Vec3!double toward, double halfAngle) {
+        Vec3!double center = unit(toward);
+        Vec3!double helper = Vec3!double(1, 0, 0);
+        if (center.x * center.x > 0.5) {
+            helper = Vec3!double(0, 1, 0);
+        }
+        Vec3!double side = unit(crossOf(center, helper));
+        return Cone(center, side, crossOf(center, side), cos(halfAngle));
+    }
+
+    Vec4!double toward(double coneCosine, double turn) const {
+        double sine = sqrt(1 - coneCosine * coneCosine);
+        Vec4!double made;
+        made.c[0] = coneCosine * center.x + sine * (cos(turn) * side.x + sin(turn) * up.x);
+        made.c[1] = coneCosine * center.y + sine * (cos(turn) * side.y + sin(turn) * up.y);
+        made.c[2] = coneCosine * center.z + sine * (cos(turn) * side.z + sin(turn) * up.z);
+        made.c[3] = 0;
+        return made;
+    }
+}
+
+Vec3!double unit(Vec3!double v) {
+    double length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return Vec3!double(v.x / length, v.y / length, v.z / length);
+}
+
+Vec3!double crossOf(Vec3!double a, Vec3!double b) {
+    return Vec3!double(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+MaterialMix predictedMix(ref const WorldShell shell, ref const Cone cone, uint grid) {
+    Array!(Vec4!double) towards;
+    if (grid == 1) {
+        towards.append(cone.toward(1, 0));
+    } else {
+        foreach (row; 0 .. grid) {
+            double coneCosine = 1 - (row + 0.5) / grid * (1 - cone.cosine);
+            foreach (column; 0 .. grid) {
+                towards.append(cone.toward(coneCosine, 2 * PI * (column + 0.5) / grid));
+            }
+        }
+    }
+    MaterialMix mix = shellMix(shell, Vec4!double.origin(), towards.slice(), 2 * MIX_HALF_ANGLE / grid);
+    towards.release();
+    return mix;
+}
+
+Position walkedTo(ref Graph graph, Vec4!double toward, double depth) {
+    return graph.walkedFrom(Motion!float.identity(), toward, depth);
+}
+
+Position walkedFrom(ref Graph graph, Motion!float from, Vec4!double toward, double depth) {
+    uint steps = cast(uint) ceil(depth);
+    double step = depth / steps;
+    Motion!float boost = Motion!float.shift(Vec3!float(cast(float)(step * toward.c[0]), cast(float)(step * toward.c[1]), cast(float)(step * toward.c[2])));
+    Position at = Position(graph.idAt(graph.anchorSlot), from);
+    foreach (taken; 0 .. steps) {
+        at = graph.ensureNormalized(Position(at.node, (at.local * boost).orthonormalized()));
+    }
+    return at;
+}
+
+ExitStatus checkFarMix(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
+        fprintf(output, "check-far-mix: this world declares no shell\n");
+        fitting = false;
+    } else if (!problem.isPresent) {
+        const(WorldShell)* shell = &graph.structures.blueprint.shell;
+        SplitMix draw = SplitMix(MIX_SALT);
+        double depth = shell.radius + shell.thickness / 2;
+        foreach (footprint; 0 .. MIX_FOOTPRINTS) {
+            uint first = footprint % cast(uint) shell.regions.length;
+            uint second = nearestOtherRegion(*shell, first);
+            const(double)[] a = shell.regions.ptr[first].direction[];
+            const(double)[] b = shell.regions.ptr[second].direction[];
+            Cone cone = Cone.around(Vec3!double(a[0] + b[0], a[1] + b[1], a[2] + b[2]), MIX_HALF_ANGLE);
+            MaterialMix predicted = predictedMix(*shell, cone, MIX_GRIDS[0]);
+            Array!Position targets;
+            foreach (sample; 0 .. MIX_CHUNKS) {
+                double coneCosine = 1 - draw.unit() * (1 - cone.cosine);
+                targets.append(graph.walkedTo(cone.toward(coneCosine, 2 * PI * draw.unit()), depth));
+            }
+            Material watched = predicted.materials[0];
+            foreach (index; 1 .. predicted.count) {
+                if (fabs(predictedShareOf(predicted, predicted.materials[index]) - 0.5) < fabs(predictedShareOf(predicted, watched) - 0.5)) {
+                    watched = predicted.materials[index];
+                }
+            }
+            graph.threadViews.begin(graph, 1, Foresight.provisional);
+            GraphView* view = &graph.threadViews[0];
+            double total = 0;
+            double squares = 0;
+            uint chunks = 0;
+            foreach (at; targets.slice()) {
+                uint slot = view.slotOf(at.node).value;
+                Corner corner = chunkPointOf(at.local * Point!float.origin()).corner;
+                ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Standing.outside));
+                if (!view.isBlocked && params.shell !is null) {
+                    GeneratedVoxels generated = params.generateVoxels();
+                    uint watchedCells = 0;
+                    uint shellCells = 0;
+                    if (generated.voxels.isUniform()) {
+                        if (generated.voxels.fill != Material.none) {
+                            shellCells = cast(uint) dimension * dimension * dimension;
+                            if (generated.voxels.fill == watched) {
+                                watchedCells = shellCells;
+                            }
+                        }
+                    } else {
+                        foreach (material; generated.voxels.cells(dimension)) {
+                            if (material != Material.none) {
+                                shellCells += 1;
+                                if (material == watched) {
+                                    watchedCells += 1;
+                                }
+                            }
+                        }
+                    }
+                    generated.voxels.release();
+                    if (shellCells > 0) {
+                        double fraction = cast(double) watchedCells / shellCells;
+                        total += fraction;
+                        squares += fraction * fraction;
+                        chunks += 1;
+                    }
+                } else if (view.isBlocked) {
+                    view.forget();
+                }
+            }
+            graph.threadViews.finish(graph);
+            targets.release();
+            double mean = total / chunks;
+            double spread = sqrt(higherOf(squares / chunks - mean * mean, 0.0) / chunks);
+            fprintf(output, "far-mix footprint %u between regions %u and %u: watched share measured %.4f over %u chunks (standard error %.4f)\n", footprint, first, second, mean, chunks, spread);
+            if (chunks == 0) {
+                fitting = false;
+            }
+            foreach (grid; MIX_GRIDS) {
+                MaterialMix gridded = predictedMix(*shell, cone, grid);
+                double expected = predictedShareOf(gridded, watched);
+                double error = 0;
+                if (spread > 0) {
+                    error = (mean - expected) / spread;
+                } else if (mean != expected) {
+                    error = double.infinity;
+                }
+                if (fabs(error) > MIX_MOST_ERRORS) {
+                    fitting = false;
+                }
+                fprintf(output, "  predicted on a %2u-wide grid: %u kinds, watched share %.4f (%+.2f)\n", grid, gridded.count, expected, error);
+            }
+        }
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+uint nearestOtherRegion(ref const WorldShell shell, uint from) {
+    const(double)[] own = shell.regions.ptr[from].direction[];
+    uint best = from;
+    double most = -double.infinity;
+    foreach (index, ref region; shell.regions.slice()) {
+        double along = own[0] * region.direction[0] + own[1] * region.direction[1] + own[2] * region.direction[2];
+        if (index != from && along > most) {
+            most = along;
+            best = cast(uint) index;
+        }
+    }
+    return best;
+}
+
+double predictedShareOf(ref const MaterialMix mix, Material material) {
+    return mix.shareOf(material) / mix.coverage;
+}
+
+enum uint VIRTUAL_WALKS = 96;
+enum uint VIRTUAL_STEPS = 9;
+enum ulong VIRTUAL_SALT = 0x5649_5254;
+
+struct VirtualCount {
+    uint compared;
+    uint differing;
+    uint structured;
+    uint blocked;
+}
+
+void hashVirtualChunks(ref Graph graph, ref HashMap!(ChunkId, ulong) hashes, ref VirtualCount count) {
+    graph.threadViews.begin(graph, 1, Foresight.provisional);
+    GraphView* view = &graph.threadViews[0];
+    SplitMix draw = SplitMix(VIRTUAL_SALT);
+    foreach (walk; 0 .. VIRTUAL_WALKS) {
+        uint slot = graph.anchorSlot;
+        foreach (step; 0 .. VIRTUAL_STEPS) {
+            slot = (*view).ensureNeighborSlot(slot, cast(Face)(draw.next() % FACE_COUNT));
+        }
+        foreach (index; 0 .. CORNER_COUNT) {
+            ChunkParams params = ChunkParams.made(*view, slot, cast(Corner) index, ChunkStructure(null, Standing.outside));
+            if (view.isBlocked) {
+                view.forget();
+                count.blocked += 1;
+            } else {
+                GeneratedVoxels generated = params.generateVoxels();
+                hashes.insert(ChunkId(view.idAt(slot), cast(Corner) index), ContentHashes.fromVoxels(cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first);
+                generated.voxels.release();
+            }
+        }
+    }
+    graph.threadViews.finish(graph);
+}
+
+void compareRealChunks(ref Graph graph, ref const HashMap!(ChunkId, ulong) hashes, ref VirtualCount count) {
+    SplitMix draw = SplitMix(VIRTUAL_SALT);
+    foreach (walk; 0 .. VIRTUAL_WALKS) {
+        uint slot = graph.anchorSlot;
+        foreach (step; 0 .. VIRTUAL_STEPS) {
+            slot = graph.ensureNeighborSlot(slot, cast(Face)(draw.next() % FACE_COUNT));
+        }
+        bool needsBuilding = graph.ensureStructureAt(slot);
+        if (needsBuilding) {
+            count.structured += 1;
+        } else {
+            foreach (index; 0 .. CORNER_COUNT) {
+                const(ulong)* known = hashes.find(ChunkId(graph.idAt(slot), cast(Corner) index));
+                if (known !is null) {
+                    GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) index).generateVoxels();
+                    count.compared += 1;
+                    if (ContentHashes.fromVoxels(cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first != *known) {
+                        count.differing += 1;
+                    }
+                    generated.voxels.release();
+                }
+            }
+        }
+    }
+}
+
+ExitStatus checkVirtualChunks(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    VirtualCount count;
+    if (!problem.isPresent) {
+        HashMap!(ChunkId, ulong) hashes;
+        graph.hashVirtualChunks(hashes, count);
+        graph.compareRealChunks(hashes, count);
+        fprintf(output, "virtual-chunks walks=%u steps=%u chunks compared=%u differing=%u, nodes needing a building (not compared)=%u, chunks blocked on a view=%u\n", VIRTUAL_WALKS, VIRTUAL_STEPS, count.compared, count.differing, count.structured, count.blocked);
+        hashes.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && count.differing == 0 && count.compared > 0);
+}
+
+enum uint COARSE_RINGS = 4;
+enum uint MOST_COARSE_GENERATIONS = 4;
+enum double COARSE_MOST_ERRORS = 4;
+enum double COARSE_FLOAT_TOLERANCE = 1e-5;
+
+struct Residuals {
+    double sum = 0;
+    double squares = 0;
+    double fourths = 0;
+    uint count;
+
+    void add(double value) {
+        sum += value;
+        squares += value * value;
+        fourths += value * value * value * value;
+        count += 1;
+    }
+
+    double mean() const {
+        return sum / count;
+    }
+
+    double meanSquare() const {
+        return squares / count;
+    }
+
+    double meanError() const {
+        return sqrt(higherOf(meanSquare() - mean() * mean(), 0.0) / count);
+    }
+
+    double squareError() const {
+        return sqrt(higherOf(fourths / count - meanSquare() * meanSquare(), 0.0) / count);
+    }
+}
+
+Array!uint groundsWithin(ref Graph graph, uint rings) {
+    Array!uint found;
+    Array!uint level;
+    Array!uint next;
+    HashMap!(SlotKey, Present) seen;
+    uint start = graph.view.ensureGroundNode(graph.anchorSlot, ROOT);
+    level.append(start);
+    found.append(start);
+    seen.insert(SlotKey(start), Present.init);
+    foreach (ring; 0 .. rings) {
+        next.clear();
+        foreach (ground; level.slice()) {
+            foreach (beside; graph.view.ensureGroundRing(ground, Face.first)) {
+                if (seen.find(SlotKey(beside)) is null) {
+                    seen.insert(SlotKey(beside), Present.init);
+                    next.append(beside);
+                    found.append(beside);
+                }
+            }
+        }
+        Array!uint swapped = level;
+        level = next;
+        next = swapped;
+    }
+    level.release();
+    next.release();
+    seen.release();
+    return found;
+}
+
+ExitStatus checkCoarseClimate(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        Array!uint grounds = graph.groundsWithin(COARSE_RINGS);
+        fprintf(output, "check-coarse-climate: %zu ground nodes within %u ring steps of the anchor; each drift's climate against its coarse form with the last g generations' innovations at their mean (residuals of neighbouring nodes share ancestors, so the standard errors are optimistic)\n", grounds.length, COARSE_RINGS);
+        foreach (generations; 1 .. MOST_COARSE_GENERATIONS + 1) {
+            foreach (index; 0 .. DRIFT_COUNT) {
+                Drift drift = cast(Drift) index;
+                Residuals residuals;
+                double worst = 0;
+                double distance = 0;
+                foreach (slot; grounds.slice()) {
+                    if (graph.depthOf(slot) > generations) {
+                        distance = higherOf(distance, graph.view.gaussianDistance(slot, cast(uint) generations, drift));
+                        NodeClimate coarse = graph.view.coarseClimate(slot, generations);
+                        double residual = driftOf(graph.view.ensureState(slot).climate, drift) - driftOf(coarse, drift);
+                        residuals.add(residual);
+                        worst = higherOf(worst, fabs(residual - graph.view.skippedInnovations(slot, cast(uint) generations, drift)));
+                    }
+                }
+                double bound = residualBound(drift, cast(uint) generations);
+                bool exact = worst <= COARSE_FLOAT_TOLERANCE;
+                bool bounded = residuals.meanSquare() <= bound + COARSE_MOST_ERRORS * residuals.squareError();
+                if (!exact || !bounded) {
+                    fitting = false;
+                }
+                const(char)[] name = ENUM_NAMES!Drift[drift];
+                fprintf(output, "g=%u %-10.*s nodes %u residual minus the skipped innovations at most %.2e; mean residual %+.5f, mean square %.6f against the bound %.6f (ratio %.3f); Berry-Esseen bound on the residual's distance from a Gaussian at most %.3f%s\n", cast(uint) generations, cast(int) name.length, name.ptr, residuals.count, worst, residuals.mean(), residuals.meanSquare(), bound, residuals.meanSquare() / bound, distance, textFor(exact && bounded, "", " FAILS"));
+            }
+        }
+        grounds.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+enum uint FOOTPRINT_RINGS = 6;
+enum uint FOOTPRINT_GENERATIONS = 3;
+
+struct Scores {
+    double sum = 0;
+    double squares = 0;
+    uint count;
+
+    void add(double z) {
+        sum += z;
+        squares += z * z;
+        count += 1;
+    }
+}
+
+Array!(uint[GROUND_RING]) independentFootprints(ref Graph graph) {
+    Array!(uint[GROUND_RING]) chosen;
+    Array!uint inner = graph.groundsWithin(FOOTPRINT_RINGS - 1);
+    Array!uint grounds = graph.groundsWithin(FOOTPRINT_RINGS);
+    HashMap!(SlotKey, Present) used;
+    foreach (center; grounds.slice()[inner.length .. $]) {
+        uint[GROUND_RING] footprint = graph.view.ensureGroundRing(center, Face.first);
+        HashMap!(SlotKey, double) weights;
+        foreach (slot; footprint) {
+            graph.view.addInnovationWeights(slot, FOOTPRINT_GENERATIONS, 1.0 / GROUND_RING, Drift.broad, weights);
+        }
+        bool apart = true;
+        foreach (key, weight; weights) {
+            if (used.find(key) !is null) {
+                apart = false;
+            }
+        }
+        if (apart) {
+            foreach (key, weight; weights) {
+                used.insert(key, Present.init);
+            }
+            chosen.append(footprint);
+        }
+        weights.release();
+    }
+    used.release();
+    inner.release();
+    grounds.release();
+    return chosen;
+}
+
+ExitStatus checkCoarseFootprints(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
+        Scores[DRIFT_COUNT] scores;
+        foreach (footprint; footprints.slice()) {
+            HashMap!(SlotKey, double)[DRIFT_COUNT] weights;
+            foreach (index; 0 .. DRIFT_COUNT) {
+                foreach (slot; footprint) {
+                    graph.view.addInnovationWeights(slot, FOOTPRINT_GENERATIONS, 1.0 / GROUND_RING, cast(Drift) index, weights[index]);
+                }
+            }
+            {
+                foreach (index; 0 .. DRIFT_COUNT) {
+                    Drift drift = cast(Drift) index;
+                    double actual = 0;
+                    double predicted = 0;
+                    foreach (slot; footprint) {
+                        actual += driftOf(graph.view.ensureState(slot).climate, drift) / GROUND_RING;
+                        predicted += driftOf(graph.view.coarseClimate(slot, FOOTPRINT_GENERATIONS), drift) / GROUND_RING;
+                    }
+                    double variance = 0;
+                    foreach (key, weight; weights[index]) {
+                        variance += weight * weight / 3;
+                    }
+                    scores[index].add((actual - predicted) / sqrt(variance));
+                }
+            }
+            foreach (index; 0 .. DRIFT_COUNT) {
+                weights[index].release();
+            }
+        }
+        fprintf(output, "check-coarse-footprints: footprints of %u ground nodes (a node and its ground ring) centred %u ring steps out, %u generations coarse, kept only where their ancestor weights share no node, so their errors are independent; z = (real mean - coarse mean) / the exact standard deviation of the footprint's mean\n", GROUND_RING, FOOTPRINT_RINGS, FOOTPRINT_GENERATIONS);
+        foreach (index; 0 .. DRIFT_COUNT) {
+            Scores held = scores[index];
+            double mean = held.sum / held.count;
+            double square = held.squares / held.count;
+            bool centred = fabs(mean) <= COARSE_MOST_ERRORS / sqrt(cast(double) held.count);
+            bool scaled = fabs(square - 1) <= COARSE_MOST_ERRORS * sqrt(2.0 / held.count);
+            if (!centred || !scaled) {
+                fitting = false;
+            }
+            const(char)[] name = ENUM_NAMES!Drift[cast(Drift) index];
+            fprintf(output, "%-10.*s footprints %u mean z %+.3f (allowed %.3f) mean z squared %.3f (allowed 1 +- %.3f)%s\n", cast(int) name.length, name.ptr, held.count, mean, COARSE_MOST_ERRORS / sqrt(cast(double) held.count), square, COARSE_MOST_ERRORS * sqrt(2.0 / held.count), textFor(centred && scaled, "", " FAILS"));
+        }
+        footprints.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+ExitStatus checkCoarseRelief(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
+        Residuals offsets;
+        Residuals gaussianOffsets;
+        double densityRatio = 0;
+        uint densityCount = 0;
+        double squared = 0;
+        double predicted = 0;
+        double gaussianSquared = 0;
+        double gaussianPredicted = 0;
+        Residuals spreads;
+        foreach (footprint; footprints.slice()) {
+            double offset = 0;
+            double squares = 0;
+            double variances = 0;
+            double gaussianOffset = 0;
+            double gaussianSquares = 0;
+            double gaussianVariances = 0;
+            foreach (slot; footprint) {
+                NodeClimate actual = graph.view.ensureState(slot).climate;
+                NodeClimate coarse = graph.view.coarseClimate(slot, FOOTPRINT_GENERATIONS);
+                double hillsVariance = graph.view.innovationVariance(slot, FOOTPRINT_GENERATIONS, Drift.broad) + graph.view.innovationVariance(slot, FOOTPRINT_GENERATIONS, Drift.local);
+                double ruggedVariance = graph.view.innovationVariance(slot, FOOTPRINT_GENERATIONS, Drift.ruggedness);
+                HashMap!(SlotKey, double) ruggedWeights;
+                graph.view.addInnovationWeights(slot, FOOTPRINT_GENERATIONS, 1, Drift.ruggedness, ruggedWeights);
+                ReliefMoments moments = reliefMomentsExact(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedWeights);
+                double span;
+                Array!double density = uniformSumDensity(ruggedWeights, span);
+                double mass = 0;
+                double spread = 0;
+                foreach (index; 0 .. density.length) {
+                    double at = -span + 2 * span * index / (density.length - 1);
+                    mass += density.ptr[index];
+                    spread += density.ptr[index] * at * at;
+                }
+                densityRatio += spread / mass / ruggedVariance;
+                densityCount += 1;
+                density.release();
+                ruggedWeights.release();
+                ReliefMoments gaussian = reliefMoments(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedVariance);
+                double calm = actual.calm;
+                double relief = actual.climate().relief;
+                double difference = relief - calm * moments.mean;
+                offset += difference / GROUND_RING;
+                squares += difference * difference / GROUND_RING;
+                variances += calm * calm * (moments.square - moments.mean * moments.mean) / GROUND_RING;
+                double gaussianDifference = relief - calm * gaussian.mean;
+                gaussianOffset += gaussianDifference / GROUND_RING;
+                gaussianSquares += gaussianDifference * gaussianDifference / GROUND_RING;
+                gaussianVariances += calm * calm * (gaussian.square - gaussian.mean * gaussian.mean) / GROUND_RING;
+            }
+            offsets.add(offset);
+            gaussianOffsets.add(gaussianOffset);
+            spreads.add(squares - variances);
+            squared += squares;
+            predicted += variances;
+            gaussianSquared += gaussianSquares;
+            gaussianPredicted += gaussianVariances;
+        }
+        bool centred = fabs(offsets.mean()) <= COARSE_MOST_ERRORS * offsets.meanError();
+        bool scaled = fabs(spreads.mean()) <= COARSE_MOST_ERRORS * spreads.meanError();
+        if (!centred || !scaled) {
+            fitting = false;
+        }
+        fprintf(output, "check-coarse-relief: %u footprints of %u ground nodes with independent ancestry, %u generations coarse; each node's relief against the expected relief over its coarse climate's residuals, ruggedness by the residual's exact density (a convolution of uniform boxes)\n", offsets.count, GROUND_RING, FOOTPRINT_GENERATIONS);
+        fprintf(output, "exact density: mean offset %+.5f (%.2f standard errors)%s; mean squared offset %.6f against the predicted variance %.6f (ratio %.3f, difference %.2f standard errors)%s\n", offsets.mean(), offsets.mean() / offsets.meanError(), textFor(centred, "", " FAILS"), squared / footprints.length, predicted / footprints.length, squared / predicted, spreads.mean() / spreads.meanError(), textFor(scaled, "", " FAILS"));
+        fprintf(output, "the exact density's variance against the residual's exact variance, mean ratio %.4f over %u nodes\n", densityRatio / densityCount, densityCount);
+        fprintf(output, "Gaussian ruggedness, for comparison: mean offset %+.5f (%.2f standard errors); mean squared offset %.6f against %.6f (ratio %.3f)\n", gaussianOffsets.mean(), gaussianOffsets.mean() / gaussianOffsets.meanError(), gaussianSquared / footprints.length, gaussianPredicted / footprints.length, gaussianSquared / gaussianPredicted);
+        footprints.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+enum double POISSON_LIMIT = 20;
+
+double poissonTail(double expected, double seen) {
+    uint count = cast(uint)(seen + 0.5);
+    double term = exp(-expected);
+    double below = 0;
+    foreach (k; 0 .. count + 1) {
+        if (k > 0) {
+            term *= expected / k;
+        }
+        below += term;
+    }
+    double atOrAbove = 1 - below + term;
+    return lowerOf(below, atOrAbove);
+}
+
+void printMaterialLine(FILE* output, Material material, double seenShare, double expectedShare, double seenCount, double expectedCount, double offset, double error, bool matched) {
+    const(char)[] name = materialNames.ptr[material.id];
+    if (expectedCount < POISSON_LIMIT) {
+        fprintf(output, "%-28.*s seen %.4f expected %.4f (nodes %.0f against %.1f, Poisson tail %.3g)%s\n", cast(int) name.length, name.ptr, seenShare, expectedShare, seenCount, expectedCount, poissonTail(expectedCount, seenCount), textFor(matched, "", " FAILS"));
+    } else {
+        fprintf(output, "%-28.*s seen %.4f expected %.4f (nodes %.0f against %.1f), mean offset %+.4f (%.2f standard errors)%s\n", cast(int) name.length, name.ptr, seenShare, expectedShare, seenCount, expectedCount, offset, offset / error, textFor(matched, "", " FAILS"));
+    }
+}
+
+bool isMaterialMatched(double expectedCount, double seenCount, double offset, double error) {
+    if (expectedCount < POISSON_LIMIT) {
+        return poissonTail(expectedCount, seenCount) >= erfc(COARSE_MOST_ERRORS / sqrt(2.0)) / 2;
+    } else {
+        return fabs(offset) <= COARSE_MOST_ERRORS * error;
+    }
+}
+
+ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
+        Residuals[MOST_MATERIALS] offsets;
+        double[MOST_MATERIALS] chance = 0;
+        double[MOST_MATERIALS] expectedTotal = 0;
+        double[MOST_MATERIALS] seenTotal = 0;
+        foreach (footprint; footprints.slice()) {
+            double[MOST_MATERIALS] expected = 0;
+            double[MOST_MATERIALS] seen = 0;
+            foreach (slot; footprint) {
+                double[MOST_MATERIALS] own = 0;
+                ClimateSpread spread = graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS);
+                addSurfaceShares(spread, graph.idAt(slot).spice(), 1, own);
+                foreach (id; 0 .. MOST_MATERIALS) {
+                    expected[id] += own[id] / GROUND_RING;
+                    chance[id] += own[id] * (1 - own[id]) / (GROUND_RING * GROUND_RING);
+                }
+                seen[surfaceOf(graph.view.ensureState(slot).climate.climate()).id] += 1.0 / GROUND_RING;
+            }
+            foreach (id; 0 .. MOST_MATERIALS) {
+                if (expected[id] > 0 || seen[id] > 0) {
+                    offsets[id].add(seen[id] - expected[id]);
+                    expectedTotal[id] += expected[id];
+                    seenTotal[id] += seen[id];
+                }
+            }
+        }
+        fprintf(output, "check-coarse-surface: %zu footprints of %u ground nodes with independent ancestry, %u generations coarse; the share of each surface material (water below the water level, else the cover rule) seen at the nodes against its share drawn %u times from the coarse climate's residuals\n", footprints.length, GROUND_RING, FOOTPRINT_GENERATIONS, SURFACE_DRAWS);
+        foreach (id; 0 .. MOST_MATERIALS) {
+            if (offsets[id].count > 0) {
+                double error = higherOf(offsets[id].meanError(), sqrt(chance[id] / footprints.length / footprints.length));
+                double expectedCount = expectedTotal[id] * GROUND_RING;
+                double seenCount = seenTotal[id] * GROUND_RING;
+                bool centred = isMaterialMatched(expectedCount, seenCount, offsets[id].mean(), error);
+                if (!centred) {
+                    fitting = false;
+                }
+                printMaterialLine(output, Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, centred);
+            }
+        }
+        footprints.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+ExitStatus checkCoarseUnderside(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
+        Residuals depths;
+        Residuals depthSpreads;
+        Residuals[MOST_MATERIALS] offsets;
+        double[MOST_MATERIALS] chance = 0;
+        double[MOST_MATERIALS] expectedTotal = 0;
+        double[MOST_MATERIALS] seenTotal = 0;
+        foreach (footprint; footprints.slice()) {
+            double depthOffset = 0;
+            double depthSquares = 0;
+            double depthVariance = 0;
+            double[MOST_MATERIALS] expected = 0;
+            double[MOST_MATERIALS] seen = 0;
+            foreach (slot; footprint) {
+                Crust crust = graph.view.ensureGrounds(slot).items[0].crust;
+                Climate actual = graph.view.ensureState(slot).climate.climate();
+                UndersideSpread spread = undersideSpread(graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS), crust, graph.idAt(slot).spice());
+                double difference = undersideOf(crust, actual) - spread.depth;
+                depthOffset += difference / GROUND_RING;
+                depthSquares += difference * difference / GROUND_RING;
+                depthVariance += (spread.depthSquare - spread.depth * spread.depth) / GROUND_RING;
+                foreach (id; 0 .. MOST_MATERIALS) {
+                    expected[id] += spread.shares[id] / GROUND_RING;
+                    chance[id] += spread.shares[id] * (1 - spread.shares[id]) / (GROUND_RING * GROUND_RING);
+                }
+                seen[undersideMaterial(crust, actual).id] += 1.0 / GROUND_RING;
+            }
+            depths.add(depthOffset);
+            depthSpreads.add(depthSquares - depthVariance);
+            foreach (id; 0 .. MOST_MATERIALS) {
+                if (expected[id] > 0 || seen[id] > 0) {
+                    offsets[id].add(seen[id] - expected[id]);
+                    expectedTotal[id] += expected[id];
+                    seenTotal[id] += seen[id];
+                }
+            }
+        }
+        bool centred = fabs(depths.mean()) <= COARSE_MOST_ERRORS * depths.meanError();
+        bool scaled = fabs(depthSpreads.mean()) <= COARSE_MOST_ERRORS * depthSpreads.meanError();
+        if (!centred || !scaled) {
+            fitting = false;
+        }
+        fprintf(output, "check-coarse-underside: %zu footprints of %u ground nodes with independent ancestry, %u generations coarse; the base ground's underside depth and the rock at its roof at each node against %u draws from the coarse climate's residuals\n", footprints.length, GROUND_RING, FOOTPRINT_GENERATIONS, SURFACE_DRAWS);
+        fprintf(output, "depth: mean offset %+.5f (%.2f standard errors)%s; mean squared offset against the predicted variance differs by %.2f standard errors%s\n", depths.mean(), depths.mean() / depths.meanError(), textFor(centred, "", " FAILS"), depthSpreads.mean() / depthSpreads.meanError(), textFor(scaled, "", " FAILS"));
+        foreach (id; 0 .. MOST_MATERIALS) {
+            if (offsets[id].count > 0) {
+                double error = higherOf(offsets[id].meanError(), sqrt(chance[id] / footprints.length / footprints.length));
+                double expectedCount = expectedTotal[id] * GROUND_RING;
+                double seenCount = seenTotal[id] * GROUND_RING;
+                bool matched = isMaterialMatched(expectedCount, seenCount, offsets[id].mean(), error);
+                if (!matched) {
+                    fitting = false;
+                }
+                printMaterialLine(output, Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, matched);
+            }
+        }
+        footprints.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+enum uint FAR_MAP_RINGS = 5;
+immutable uint[2] FAR_MAP_CELL_RINGS = [2, 3];
+
+ExitStatus checkFarMap(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool fitting = true;
+    if (!problem.isPresent) {
+        FarMap map;
+        double started = nowMilliseconds();
+        map.build(graph, FAR_MAP_RINGS, FOOTPRINT_GENERATIONS);
+        double built = nowMilliseconds() - started;
+        Array!FarMoments actual;
+        actual.resize(map.nodes.length);
+        foreach (index, ref node; map.nodes.slice()) {
+            Climate climate = graph.view.ensureState(node.slot).climate.climate();
+            double relief = climate.relief;
+            double underside = undersideOf(graph.view.ensureGrounds(node.slot).items[0].crust, climate);
+            actual.ptr[index] = FarMoments(relief, relief * relief, underside, underside * underside, 1);
+        }
+        foreach_reverse (index; 1 .. map.nodes.length) {
+            actual.ptr[map.nodes.ptr[index].parent].add(actual.ptr[index]);
+        }
+        fprintf(output, "check-far-map: %zu ground nodes within %u ring steps of the anchor, %u generations coarse, built in %.0f ms (%.3f ms a node); each cell is a node's subtree in the ring tree, its moments summed from its nodes' conditional moments\n", map.nodes.length, FAR_MAP_RINGS, FOOTPRINT_GENERATIONS, built, built / map.nodes.length);
+        foreach (cellRing; FAR_MAP_CELL_RINGS) {
+            Residuals reliefOffsets;
+            Residuals reliefSquares;
+            Residuals undersideOffsets;
+            Residuals undersideSquares;
+            double nodes = 0;
+            foreach (index, ref node; map.nodes.slice()) {
+                if (node.ring == cellRing) {
+                    FarMoments seen = actual.ptr[index];
+                    reliefOffsets.add(seen.meanRelief() - node.cell.meanRelief());
+                    reliefSquares.add(seen.reliefSquare / seen.nodes - node.cell.reliefSquare / node.cell.nodes);
+                    undersideOffsets.add(seen.meanUnderside() - node.cell.meanUnderside());
+                    undersideSquares.add(seen.undersideSquare / seen.nodes - node.cell.undersideSquare / node.cell.nodes);
+                    nodes += node.cell.nodes;
+                }
+            }
+            uint descending = 0;
+            uint members = 0;
+            foreach (index, ref node; map.nodes.slice()) {
+                uint root = cast(uint) index;
+                while (root != NO_PARENT && map.nodes.ptr[root].ring > cellRing) {
+                    root = map.nodes.ptr[root].parent;
+                }
+                if (root != NO_PARENT && map.nodes.ptr[root].ring == cellRing && root != index) {
+                    members += 1;
+                    if (graph.view.isBeyond(node.slot, map.nodes.ptr[root].slot)) {
+                        descending += 1;
+                    }
+                }
+            }
+            fprintf(output, "cells rooted at ring %u: %u of %u members (%.3f) descend from their cell's root in the ancestry graph\n", cellRing, descending, members, cast(double) descending / members);
+            double[MOST_CELL_DEPTH][MOST_CELL_DEPTH] byRingAndDepth = 0;
+            uint cells = 0;
+            foreach (index, ref node; map.nodes.slice()) {
+                if (node.ring == cellRing) {
+                    cells += 1;
+                }
+                uint root = cast(uint) index;
+                while (root != NO_PARENT && map.nodes.ptr[root].ring > cellRing) {
+                    root = map.nodes.ptr[root].parent;
+                }
+                if (root != NO_PARENT && map.nodes.ptr[root].ring == cellRing) {
+                    uint ringOffset = node.ring - cellRing;
+                    uint depthOffset = lowerOf(graph.depthOf(node.slot) - graph.depthOf(map.nodes.ptr[root].slot), MOST_CELL_DEPTH - 1);
+                    byRingAndDepth[ringOffset][depthOffset] += 1;
+                }
+            }
+            foreach (ringOffset; 0 .. FAR_MAP_RINGS - cellRing + 1) {
+                fprintf(output, "  members per cell %u rings out, by lineage depth below the root:", ringOffset);
+                foreach (depthOffset; 0 .. MOST_CELL_DEPTH) {
+                    if (byRingAndDepth[ringOffset][depthOffset] > 0) {
+                        fprintf(output, " %u: %.2f", depthOffset, byRingAndDepth[ringOffset][depthOffset] / cells);
+                    }
+                }
+                fprintf(output, "\n");
+            }
+            GenerationVariances table = GenerationVariances.measured(graph.view, map.nodes.slice());
+            Residuals rootReliefOffsets;
+            Residuals rootReliefSquares;
+            Residuals rootUndersideOffsets;
+            foreach (index, ref node; map.nodes.slice()) {
+                if (node.ring == cellRing) {
+                    double[MOST_CELL_DEPTH] atDepth = 0;
+                    foreach (memberIndex, ref member; map.nodes.slice()) {
+                        uint root = cast(uint) memberIndex;
+                        while (root != NO_PARENT && map.nodes.ptr[root].ring > cellRing) {
+                            root = map.nodes.ptr[root].parent;
+                        }
+                        if (root == index) {
+                            atDepth[lowerOf(graph.depthOf(member.slot) - graph.depthOf(node.slot), MOST_CELL_DEPTH - 1)] += 1;
+                        }
+                    }
+                    FarMoments predicted = momentsByDepth(graph.view, table, node.slot, atDepth[]);
+                    FarMoments seen = actual.ptr[index];
+                    rootReliefOffsets.add(seen.meanRelief() - predicted.meanRelief());
+                    rootReliefSquares.add(seen.reliefSquare / seen.nodes - predicted.reliefSquare / predicted.nodes);
+                    rootUndersideOffsets.add(seen.meanUnderside() - predicted.meanUnderside());
+                }
+            }
+            if (!(fabs(rootReliefOffsets.mean()) <= COARSE_MOST_ERRORS * rootReliefOffsets.meanError()) || !(fabs(rootReliefSquares.mean()) <= COARSE_MOST_ERRORS * rootReliefSquares.meanError()) || !(fabs(rootUndersideOffsets.mean()) <= COARSE_MOST_ERRORS * rootUndersideOffsets.meanError())) {
+                fitting = false;
+            }
+            fprintf(output, "cells rooted at ring %u predicted from the root alone (its known climate, variance from the generator's measured innovation variance at each member's depth below it): relief mean offset %+.4f (%.2f standard errors), mean square offset %+.4f (%.2f); underside mean offset %+.4f (%.2f)\n", cellRing, rootReliefOffsets.mean(), rootReliefOffsets.mean() / rootReliefOffsets.meanError(), rootReliefSquares.mean(), rootReliefSquares.mean() / rootReliefSquares.meanError(), rootUndersideOffsets.mean(), rootUndersideOffsets.mean() / rootUndersideOffsets.meanError());
+            bool matched = fabs(reliefOffsets.mean()) <= COARSE_MOST_ERRORS * reliefOffsets.meanError() && fabs(reliefSquares.mean()) <= COARSE_MOST_ERRORS * reliefSquares.meanError() && fabs(undersideOffsets.mean()) <= COARSE_MOST_ERRORS * undersideOffsets.meanError() && fabs(undersideSquares.mean()) <= COARSE_MOST_ERRORS * undersideSquares.meanError();
+            if (!matched) {
+                fitting = false;
+            }
+            fprintf(output, "cells rooted at ring %u: %u cells of %.1f nodes on average; relief mean offset %+.4f (%.2f standard errors), mean square offset %+.4f (%.2f); underside mean offset %+.4f (%.2f), mean square offset %+.4f (%.2f)%s\n", cellRing, reliefOffsets.count, nodes / reliefOffsets.count, reliefOffsets.mean(), reliefOffsets.mean() / reliefOffsets.meanError(), reliefSquares.mean(), reliefSquares.mean() / reliefSquares.meanError(), undersideOffsets.mean(), undersideOffsets.mean() / undersideOffsets.meanError(), undersideSquares.mean(), undersideSquares.mean() / undersideSquares.meanError(), textFor(matched, "", " FAILS"));
+        }
+        CellShape shape = CellShape.measured(map, graph.view, FAR_MAP_CELL_RINGS[0]);
+        GenerationVariances variances = GenerationVariances.measured(graph.view, map.nodes.slice());
+        uint predictedRing = FAR_MAP_CELL_RINGS[1];
+        double[MOST_CELL_DEPTH] spanned = shape.spanning(FAR_MAP_RINGS - predictedRing);
+        Residuals shapeReliefOffsets;
+        Residuals shapeReliefSquares;
+        Residuals shapeUndersideOffsets;
+        Residuals countOffsets;
+        foreach (index, ref node; map.nodes.slice()) {
+            if (node.ring == predictedRing) {
+                FarMoments predicted = momentsByDepth(graph.view, variances, node.slot, spanned[]);
+                FarMoments seen = actual.ptr[index];
+                shapeReliefOffsets.add(seen.meanRelief() - predicted.meanRelief());
+                shapeReliefSquares.add(seen.reliefSquare / seen.nodes - predicted.reliefSquare / predicted.nodes);
+                shapeUndersideOffsets.add(seen.meanUnderside() - predicted.meanUnderside());
+                countOffsets.add(seen.nodes - predicted.nodes);
+            }
+        }
+        bool shaped = fabs(shapeReliefOffsets.mean()) <= COARSE_MOST_ERRORS * shapeReliefOffsets.meanError() && fabs(shapeReliefSquares.mean()) <= COARSE_MOST_ERRORS * shapeReliefSquares.meanError() && fabs(shapeUndersideOffsets.mean()) <= COARSE_MOST_ERRORS * shapeUndersideOffsets.meanError();
+        if (!shaped) {
+            fitting = false;
+        }
+        fprintf(output, "cells rooted at ring %u predicted with no member enumerated (the root's known climate and the members by ring and depth measured on cells rooted at ring %u): members %+.2f a cell (spread %.2f); relief mean offset %+.4f (%.2f standard errors), mean square offset %+.4f (%.2f); underside mean offset %+.4f (%.2f)%s\n", predictedRing, FAR_MAP_CELL_RINGS[0], countOffsets.mean(), sqrt(countOffsets.meanSquare()), shapeReliefOffsets.mean(), shapeReliefOffsets.mean() / shapeReliefOffsets.meanError(), shapeReliefSquares.mean(), shapeReliefSquares.mean() / shapeReliefSquares.meanError(), shapeUndersideOffsets.mean(), shapeUndersideOffsets.mean() / shapeUndersideOffsets.meanError(), textFor(shaped, "", " FAILS"));
+        actual.release();
+        map.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && fitting);
+}
+
+enum uint REFINED_RINGS = 8;
+enum double REFINED_HALF_FIELD_DEGREES = 45;
+enum uint REFINED_PIXELS_TALL = 2160;
+enum uint REFINED_PIXELS_WIDE = 3840;
+
+bool takesNothing(void* context, uint worker) {
+    return false;
+}
+
+ExitStatus checkFarRefinement(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool matching = true;
+    if (!problem.isPresent) {
+        FarMap map;
+        double started = nowMilliseconds();
+        map.build(graph, REFINED_RINGS, FOOTPRINT_GENERATIONS, Filling.structure);
+        double built = nowMilliseconds() - started;
+        GenerationVariances table = GenerationVariances.measured(graph.view, map.nodes.slice());
+        double farthest = 0;
+        double[REFINED_RINGS + 1] ringFarthest = 0;
+        foreach (ref node; map.nodes.slice()) {
+            double apart = apartOf(map.nodes.ptr[0].at, node.at);
+            farthest = higherOf(farthest, apart);
+            ringFarthest[node.ring] = higherOf(ringFarthest[node.ring], apart);
+        }
+        fprintf(output, "distance from the eye to the farthest node %.3f; farthest by ring:", farthest);
+        foreach (ring, apart; ringFarthest) {
+            fprintf(output, " %zu: %.2f", ring, apart);
+        }
+        fprintf(output, "\n");
+        double pixelAngle = 2 * tan(REFINED_HALF_FIELD_DEGREES * PI / 180) / REFINED_PIXELS_TALL;
+        started = nowMilliseconds();
+        Refined refined = map.refine(graph.view, table, map.nodes.ptr[0].at, pixelAngle);
+        double refining = nowMilliseconds() - started;
+        fprintf(output, "check-far-refinement: %zu ground nodes within %u ring steps (structure built in %.0f ms, mean ring step %.3f); from the anchor's ground node, a cell is expanded while its unresolved relief's standard deviation over sinh of its nearest distance exceeds half a pixel of a %u-tall 90 degree view\n", map.nodes.length, REFINED_RINGS, built, map.meanRingStep(), REFINED_PIXELS_TALL);
+        fprintf(output, "cells drawn %u (%u expanded) in %.0f ms, against %zu nodes (%.4f of them) and %u pixels (%.5f a pixel)\n", refined.cells, refined.expanded, refining, map.nodes.length, cast(double) refined.cells / map.nodes.length, REFINED_PIXELS_TALL * REFINED_PIXELS_WIDE, cast(double) refined.cells / (REFINED_PIXELS_TALL * REFINED_PIXELS_WIDE));
+        CellShape shape = CellShape.measured(map, graph.view, 1);
+        Array!CellInput inputs;
+        started = nowMilliseconds();
+        foreach (cell; refined.drawn.slice()) {
+            double[MOST_CELL_DEPTH] atDepth = shape.spanning(cell.span);
+            if (cell.span == 0) {
+                atDepth[] = 0;
+                atDepth[0] = 1;
+            }
+            inputs.append(cellInputOf(graph.view, map.nodes.ptr[cell.node].slot, atDepth[]));
+        }
+        double gathered = nowMilliseconds() - started;
+        Array!FarMoments alone;
+        alone.resize(inputs.length);
+        started = nowMilliseconds();
+        foreach (index, ref input; inputs.slice()) {
+            alone.ptr[index] = cellMoments(input, table);
+        }
+        double serial = nowMilliseconds() - started;
+        Array!FarMoments pooled;
+        pooled.resize(inputs.length);
+        uint helpers = cast(uint) higherOf(processorCount() - 1, 0L);
+        WorkerPool* pool = WorkerPool.make(helpers, TaskSource(&takesNothing, null));
+        CellBatch batch = CellBatch(inputs.slice(), pooled.slice(), &table);
+        ParallelJob job = ParallelJob(&cellMomentsJob, &batch, Deadline.init, inputs.length);
+        started = nowMilliseconds();
+        Executor(pool).run(&job);
+        double parallel = nowMilliseconds() - started;
+        pool.release();
+        free(pool);
+        uint differing = 0;
+        foreach (index; 0 .. inputs.length) {
+            if (memcmp(&alone.ptr[index], &pooled.ptr[index], FarMoments.sizeof) != 0) {
+                differing += 1;
+            }
+        }
+        fprintf(output, "moments of the %zu drawn cells: inputs read from the graph in %.0f ms; computed on one thread in %.0f ms, on %u participants in %.0f ms; %u cells differ between the two\n", inputs.length, gathered, serial, helpers + 1, parallel, differing);
+        if (differing > 0) {
+            matching = false;
+        }
+        inputs.release();
+        alone.release();
+        pooled.release();
+        refined.release();
+        foreach (generations; 1 .. MOST_TABLED_GENERATIONS + 1) {
+            fprintf(output, "  relief-driving variances at %2u generations: broad %.4f local %.4f ruggedness %.4f\n", cast(uint) generations, table.variances[generations][Drift.broad], table.variances[generations][Drift.local], table.variances[generations][Drift.ruggedness]);
+        }
+        map.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && matching);
+}
+
+enum uint SAMPLED_AZIMUTHS = 64;
+enum double SAMPLED_STEP = 0.5;
+enum double SAMPLED_FARTHEST = 13;
+
+ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    bool matching = true;
+    if (!problem.isPresent) {
+        FarMap map;
+        map.build(graph, REFINED_RINGS, FOOTPRINT_GENERATIONS, Filling.structure);
+        GenerationVariances table = GenerationVariances.measured(graph.view, map.nodes.slice());
+        double pixelAngle = 2 * tan(REFINED_HALF_FIELD_DEGREES * PI / 180) / REFINED_PIXELS_TALL;
+        Refined refined = map.refine(graph.view, table, map.nodes.ptr[0].at, pixelAngle);
+        CellShape shape = CellShape.measured(map, graph.view, 1);
+        Array!FarMoments moments;
+        foreach (cell; refined.drawn.slice()) {
+            double[MOST_CELL_DEPTH] atDepth = shape.spanning(cell.span);
+            if (cell.span == 0) {
+                atDepth[] = 0;
+                atDepth[0] = 1;
+            }
+            CellInput input = cellInputOf(graph.view, map.nodes.ptr[cell.node].slot, atDepth[]);
+            moments.append(cellMoments(input, table));
+        }
+        Array!uint covering = coveringCells(map, refined);
+        Plane surface = graph.view.ensureGrounds(graph.anchorSlot).items[0].surface;
+        Vec4!double normal = Vec4!double([surface.up.x * cosh(surface.height), surface.up.y * cosh(surface.height), surface.up.z * cosh(surface.height), -sinh(surface.height)]);
+        Vec4!double origin = Vec4!double.origin();
+        double lift = sinh(surface.height);
+        Vec4!double foot = Vec4!double([(origin.c[0] - lift * normal.c[0]) / cosh(surface.height), (origin.c[1] - lift * normal.c[1]) / cosh(surface.height), (origin.c[2] - lift * normal.c[2]) / cosh(surface.height), (origin.c[3] - lift * normal.c[3]) / cosh(surface.height)]);
+        Motion!float atFoot = Motion!float.shiftTo(Vec4!float([cast(float) foot.c[0], cast(float) foot.c[1], cast(float) foot.c[2], cast(float) foot.c[3]]).toPoint());
+        Vec4!double localNormal = atFoot.inverse().as!double() * normal;
+        Vec3!double upward = unit(Vec3!double(localNormal.c[0], localNormal.c[1], localNormal.c[2]));
+        Vec3!double helper = Vec3!double(1, 0, 0);
+        if (fabs(upward.x) > 0.5) {
+            helper = Vec3!double(0, 1, 0);
+        }
+        Vec3!double first = unit(crossOf(upward, helper));
+        Vec3!double second = crossOf(upward, first);
+        Residuals scores;
+        uint sampled = 0;
+        uint outside = 0;
+        uint exact = 0;
+        HashMap!(SlotKey, Present) grounds;
+        HashMap!(SlotKey, Present) cells;
+        foreach (azimuth; 0 .. SAMPLED_AZIMUTHS) {
+            double turn = 2 * PI * azimuth / SAMPLED_AZIMUTHS;
+            Vec4!double toward;
+            toward.c[0] = cos(turn) * first.x + sin(turn) * second.x;
+            toward.c[1] = cos(turn) * first.y + sin(turn) * second.y;
+            toward.c[2] = cos(turn) * first.z + sin(turn) * second.z;
+            for (double reach = SAMPLED_STEP; reach <= SAMPLED_FARTHEST; reach += SAMPLED_STEP) {
+                Position at = graph.walkedFrom(atFoot, toward, reach);
+                uint ground = graph.view.ensureGroundNode(graph.slotOf(at.node).value, ROOT);
+                const(uint)* index = map.indexOf.find(SlotKey(ground));
+                sampled += 1;
+                grounds.insert(SlotKey(ground), Present.init);
+                if (index is null || covering.ptr[*index] == NOT_DRAWN) {
+                    outside += 1;
+                } else if (refined.drawn.ptr[covering.ptr[*index]].span == 0) {
+                    exact += 1;
+                    cells.insert(SlotKey(covering.ptr[*index]), Present.init);
+                } else {
+                    cells.insert(SlotKey(covering.ptr[*index]), Present.init);
+                    FarMoments cell = moments.ptr[covering.ptr[*index]];
+                    double actual = graph.view.ensureState(ground).climate.climate().relief;
+                    scores.add((actual - cell.meanRelief()) / sqrt(higherOf(cell.reliefVariance(), 1e-12)));
+                }
+            }
+        }
+        double square = scores.meanSquare();
+        bool centred = fabs(scores.mean()) <= COARSE_MOST_ERRORS * scores.meanError();
+        if (!centred || !(square < 1 + COARSE_MOST_ERRORS * scores.squareError())) {
+            matching = false;
+        }
+        uint distinctGrounds = 0;
+        foreach (key, present; grounds) {
+            distinctGrounds += 1;
+        }
+        uint distinctCells = 0;
+        foreach (key, present; cells) {
+            distinctCells += 1;
+        }
+        grounds.release();
+        cells.release();
+        fprintf(output, "check-far-sampling: %u distinct ground nodes and %u distinct drawn cells reached; %u points in cells drawn as one known node (exact)\n", distinctGrounds, distinctCells, exact);
+        fprintf(output, "check-far-sampling: %u points on geodesics along the base ground from the anchor (%u azimuths, every %.1f out to %.0f); %u fall in no drawn cell; in unexpanded cells (%u points), the ground node's relief against its covering cell's predicted relief: mean z %+.3f (%.2f standard errors), mean z squared %.3f%s\n", sampled, SAMPLED_AZIMUTHS, SAMPLED_STEP, SAMPLED_FARTHEST, outside, scores.count, scores.mean(), scores.mean() / scores.meanError(), square, textFor(centred, "", " FAILS"));
+        covering.release();
+        moments.release();
+        refined.release();
+        map.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent && matching);
+}
+
+enum uint GROUND_CENSUS_STEPS = 120;
+enum size_t GROUND_CENSUS_MOST = 400_000;
+
+ExitStatus printGroundCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen);
+    StructureProblem problem = graph.placeWorldStructure();
+    if (!problem.isPresent) {
+        uint start = graph.view.ensureGroundNode(graph.anchorSlot, ROOT);
+        Array!uint level;
+        Array!uint next;
+        HashMap!(SlotKey, Present) seen;
+        level.append(start);
+        seen.insert(SlotKey(start), Present.init);
+        size_t reached = 1;
+        uint made = graph.madeNodes;
+        fprintf(output, "ground-census: ring steps from the anchor's ground node over the root ground; ground nodes at the step, reached so far, real nodes made so far, distance of one node at the step\n");
+        uint step = 0;
+        while (step < GROUND_CENSUS_STEPS && reached < GROUND_CENSUS_MOST) {
+            step += 1;
+            next.clear();
+            foreach (ground; level.slice()) {
+                foreach (beside; graph.view.ensureGroundRing(ground, Face.first)) {
+                    if (seen.find(SlotKey(beside)) is null) {
+                        seen.insert(SlotKey(beside), Present.init);
+                        next.append(beside);
+                    }
+                }
+            }
+            reached += next.length;
+            Array!Face path = graph.view.pathBetween(start, next.ptr[0]);
+            double distance = acosh(centerAlong(path.slice()).c[3]);
+            path.release();
+            fprintf(output, "%4u %8zu %10zu %10u %6.2f\n", step, next.length, reached, graph.madeNodes - made, distance);
+            Array!uint swapped = level;
+            level = next;
+            next = swapped;
+        }
+        level.release();
+        next.release();
+        seen.release();
+        problem = growthProblem(graph);
+    }
+    printProblem(output, problem);
+    graph.release();
+    return exitStatus(!problem.isPresent);
+}
+
 ExitStatus printCaveCensus(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
     Graph graph = Graph.make(dimension, worldgen);
     StructureProblem problem = graph.placeWorldStructure();
@@ -689,6 +2002,11 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
         foreach (material; graph.structures.blueprint.materials.slice()) {
             placed = placed.including(material);
         }
+        Array!Material shellMaterials = graph.structures.blueprint.shell.materials();
+        foreach (material; shellMaterials.slice()) {
+            placed = placed.including(material);
+        }
+        shellMaterials.release();
         placed = placed.joined(onBottomRock(graph));
         placed = placed.joined(atDressedFeet(graph));
         foreach (ref kind; graph.horospheres.kinds.slice()) {

@@ -152,3 +152,11 @@ float srgbToLinear(float encoded) {
         return encoded / SRGB_LINEAR_SLOPE;
     }
 }
+
+float linearToSrgb(float linear) {
+    if (linear > SRGB_LINEAR_LIMIT / SRGB_LINEAR_SLOPE) {
+        return (1.0f + SRGB_OFFSET) * powf(linear, 1.0f / SRGB_GAMMA) - SRGB_OFFSET;
+    } else {
+        return linear * SRGB_LINEAR_SLOPE;
+    }
+}

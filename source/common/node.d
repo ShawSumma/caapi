@@ -1,6 +1,6 @@
 module common.node;
 
-import core.atomic : atomicLoad, cas;
+import core.atomic : atomicLoad, atomicOp, cas;
 import core.stdc.math : coshf, floorf, logf, powf;
 import core.stdc.stdlib : free, malloc;
 import base.maybe : Maybe;
@@ -14,7 +14,7 @@ enum float DENSITY_EXPONENT = -4.0f / 3.0f;
 enum uint FLAG_SHIFT = 56;
 enum uint POINTER_BITS = 48;
 enum ulong VOXEL_MASK = (1UL << POINTER_BITS) - 1;
-enum ulong COARSE_BIT = 1UL << POINTER_BITS;
+enum ulong REMESH_BIT = 1UL << POINTER_BITS;
 enum uint STATE_SHIFT = FLAG_SHIFT;
 enum uint PREDICTED_SHIFT = FLAG_SHIFT + 2;
 enum ulong FIELD_MASK = 3;
@@ -313,23 +313,20 @@ struct Chunk {
         word |= EDITED_BIT;
     }
 
-    Level level() const {
-        if ((word & COARSE_BIT) != 0) {
-            return Level.coarse;
-        } else {
-            return Level.fine;
-        }
+    void markRemesh() {
+        atomicOp!"|="(*cast(shared(ulong)*) &word, REMESH_BIT);
     }
 
-    void level(Level value) {
-        final switch (value) {
-            case Level.fine:
-                word &= ~COARSE_BIT;
-                break;
-            case Level.coarse:
-                word |= COARSE_BIT;
-                break;
+    bool takeRemesh() {
+        ulong seen = atomicLoad(*cast(shared(ulong)*) &word);
+        while ((seen & REMESH_BIT) != 0) {
+            bool won = cas(cast(shared(ulong)*) &word, seen, seen & ~REMESH_BIT);
+            if (won) {
+                return true;
+            }
+            seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
+        return false;
     }
 }
 

@@ -45,6 +45,10 @@ uint face_window(Face face) {
     return (face.occlusion_material >> WINDOW_SHIFT) & WINDOW_MASK;
 }
 
+bool is_coarse_face(Face face) {
+    return face.padding > 0u;
+}
+
 vec3 face_reflected(Face face) {
     uvec3 codes = (uvec3(face.light) >> (uvec3(0u, 1u, 2u) * IRRADIANCE_BITS)) & IRRADIANCE_MOST;
     vec3 root = vec3(codes) / float(IRRADIANCE_MOST);

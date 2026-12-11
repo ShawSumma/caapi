@@ -1,0 +1,16 @@
+names ground [hollow:hollow]
+
+kind hollow-hedge {
+    leaves: one -> material
+    feature: one -> material
+}
+
+kind hollow-materials {
+    floor: one -> material
+    stone: one -> material
+    light: one -> material
+    water: one -> material
+    flower: one -> material
+    chest: one -> material
+    hedges: some -> hollow-hedge
+}

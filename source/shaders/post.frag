@@ -71,7 +71,9 @@ vec3 bloom_around(vec2 pixel, ivec2 size) {
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 size = textureSize(scene, 0);
-    vec3 seen = mix(texelFetch(scene, pixel, 0).rgb, texelFetch(previous, pixel, 0).rgb, afterimage);
+    vec2 shown = vec2(textureSize(previous, 0));
+    vec2 at = gl_FragCoord.xy / shown;
+    vec3 seen = mix(texture(scene, at).rgb, texelFetch(previous, pixel, 0).rgb, afterimage);
     kept = vec4(seen, 1.0);
-    color = vec4(graded(seen + BLOOM_STRENGTH * bloom_around(gl_FragCoord.xy, size), gl_FragCoord.xy, vec2(size)), 1.0);
+    color = vec4(graded(seen + BLOOM_STRENGTH * bloom_around(at * vec2(size), size), gl_FragCoord.xy, shown), 1.0);
 }

@@ -3,7 +3,7 @@ module plugins.game.plugin;
 import common.content.content : graphOf;
 import common.content.graph : ContentGraph;
 import plugins.api.api : Registry;
-import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, GAME, Manifest, dependencyOn;
 import crafting = plugins.crafting.plugin;
 import plugins.game.air : airBoardScreen, buildAir, buildAirBoard;
 import plugins.game.chat : CHAT;
@@ -35,7 +35,7 @@ import plugins.game.found : buildFound;
 import plugins.game.turning : buildTurning;
 import plugins.game.weighing : buildWeighing;
 
-enum string NAME = "game";
+enum string NAME = GAME;
 
 void resolve(const(Content)* content) {
     ContentGraph* graph = &graphOf(content);

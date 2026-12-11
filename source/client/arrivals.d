@@ -108,10 +108,6 @@ void storeArrival(void* context, size_t item, uint worker) {
     IntegrationJob* job = cast(IntegrationJob*) context;
     GenResult arrival = job.arrivals[item];
     Chunk* chunk = job.graph.chunks.existing(arrival.chunk);
-    if (arrival.kind == GenKind.refining) {
-        chunk.releaseVoxels();
-    }
-    chunk.level = arrival.level;
     chunk.voxels = arrival.generated.voxels;
     chunk.materials = arrival.generated.materials;
     const(ChunkEdits)* edits = (*job.graph).editsAt(arrival.chunk);
@@ -135,11 +131,10 @@ void settleArrival(void* context, size_t item, uint worker) {
 
 void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
     const(Chunk)* chunk = graph.chunks.at(arrival.chunk);
-    if (arrival.kind == GenKind.refining && graph.chunks.existing(arrival.chunk).claimQueued()) {
-        output.changed.append(arrival.chunk);
+    if (arrival.kind == GenKind.fresh || graph.chunks.existing(arrival.chunk).takeRemesh()) {
+        queueMesh(graph, arrival.chunk, output);
     }
     if (arrival.kind == GenKind.fresh) {
-        queueMesh(graph, arrival.chunk, output);
         if ((*chunk).isPredictionContradicted()) {
             graph.touchChunksAround(arrival.chunk, output.holders);
         }
@@ -156,6 +151,7 @@ void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
                 restored = other.casState(ChunkState.dropped, ChunkState.generating);
             }
             if (restored) {
+                other.markRemesh();
                 output.restored.append(neighbor.value);
             } else {
                 ChunkState state = other.loadState();
@@ -186,15 +182,12 @@ void generateNow(ref Graph graph, ChunkSlot chunk) {
         ChunkParams params = ChunkParams.make(graph.view, chunk.slot, chunk.corner);
         graph.chunks.writable(chunk).predicted = params.predictOccupancy();
         graph.populateChunk(chunk, params.generateVoxels(), GenKind.fresh);
-    } else if (graph.chunks.at(chunk).state == ChunkState.populated && graph.chunks.at(chunk).level == Level.coarse) {
-        ChunkParams params = ChunkParams.make(graph.view, chunk.slot, chunk.corner);
-        graph.populateChunk(chunk, params.generateVoxels(), GenKind.refining);
     }
 }
 
 void populateChunk(ref Graph graph, ChunkSlot chunk, GeneratedVoxels generated, GenKind kind) {
     Integrator integrator = Integrator.make(1);
-    integrator.arrivals.append(GenResult(generated, chunk, kind, Level.fine));
+    integrator.arrivals.append(GenResult(generated, chunk, kind));
     integrator.run(graph, Executor(null));
     integrator.release();
 }
@@ -211,7 +204,6 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
     GeneratedVoxels generated = params.generateVoxels();
     Chunk* target = graph.chunks.existing(chunk);
     target.releaseVoxels();
-    target.level = Level.fine;
     target.voxels = generated.voxels;
     target.materials = Materials.resolved;
     const(ChunkEdits)* edits = graph.editsAt(chunk);

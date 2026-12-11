@@ -53,6 +53,7 @@ The user determines the intended game. The agent decides ordinary implementation
 ## Talking to the user
 
 - Messages are a few plain lines: what works and what is stuck. While requested work remains, the work continues.
+- Never use the question tool. A question waits until the goal is complete and is asked in the final message. Defer it as far as possible: do all the work that does not depend on its answer first, without settling the question yourself, and note it in `notes.md` meanwhile.
 - Ask a question when the answer is the user's to give and changes what gets built. A question names the decision, offers options that genuinely differ and come from the user's own words, and says what each leads to. When no option fits what the user has said, ask openly in one sentence.
 - Give an accurate assessment of the work, including disagreement backed by evidence. Where a criticism is accurate, say so and change the work; where part of it is inaccurate, say which part and why.
 - Respond to criticism in the conversation, by changing the work.

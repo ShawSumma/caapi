@@ -43,6 +43,7 @@ enum float RENDER_RADIUS = 8.0f;
 enum float FOG_VISIBILITY_THRESHOLD = 1e-3f;
 enum float FOG_LOAD_THRESHOLD = 1.0f / 8;
 enum float FOG_FAINT_THRESHOLD = 1.0f / 256;
+enum float LOAD_FALLOFF = 4;
 enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
 enum double STEP_BUDGET_MILLISECONDS = 8.0;
@@ -123,6 +124,7 @@ struct LocalWorld {
     Vec3!float sunward = Vec3!float(0, 1, 0);
     Vec3!float cameraUp = Vec3!float(0, 1, 0);
     Color fogColor = SKY_SRGB;
+    float airDensity = 0;
     ViewEffects view;
     uint trackedVersion;
     NearbyNode[] cachedNodes;
@@ -136,7 +138,7 @@ struct LocalWorld {
     uint streamerChecks;
     Pacing pacing;
     double aheadMilliseconds = 0;
-    float fineReach = float.infinity;
+    float shellReach = float.infinity;
     float renderRadius;
     float radiusCut = 0;
     float publishedCut = 0;
@@ -203,6 +205,7 @@ struct LocalWorld {
 
     void settleFogColor() {
         fogColor = wantedFogColor();
+        airDensity = densityOf(airRadius());
     }
 
     void approachFogColor(float seconds) {
@@ -211,19 +214,30 @@ struct LocalWorld {
         fogColor.red = wanted.red + (fogColor.red - wanted.red) * kept;
         fogColor.green = wanted.green + (fogColor.green - wanted.green) * kept;
         fogColor.blue = wanted.blue + (fogColor.blue - wanted.blue) * kept;
+        float density = densityOf(airRadius());
+        airDensity = density + (airDensity - density) * kept;
+    }
+
+    float seenDensity() const {
+        float share = view.fogShare.value;
+        return airDensity / share + (1 / share - 1) / renderRadius;
     }
 
     float viewRadius() const {
+        return lowerOf(renderRadius, airRadius());
+    }
+
+    float airRadius() const {
         const(Under)* under = graph.underAt(cameraPosition);
         Maybe!float fog = graph.structures.blueprint.fog;
         if (under !is null) {
-            return lowerOf(renderRadius, under.fog);
+            return under.fog;
         } else if (graph.lookAt(cameraPosition).reach.exists) {
-            return lowerOf(renderRadius, graph.lookAt(cameraPosition).reach.value);
+            return graph.lookAt(cameraPosition).reach.value;
         } else if (fog.exists) {
-            return lowerOf(renderRadius, fog.value);
+            return fog.value;
         } else {
-            return renderRadius;
+            return float.infinity;
         }
     }
 
@@ -314,7 +328,7 @@ struct LocalWorld {
         trackTravel();
         double found = nowMilliseconds();
         double foundCpu = threadCpuMilliseconds();
-        streamer.drive(graph, nearby[published], cameraPosition, cameraInNearbyFrame(), loadRadius(), deepRadius(), fineReach, nearbyVersion, pacing, phaseDeadline(pacing, end, STREAMER_LEAST_MILLISECONDS, &streamerChecks, STREAMER_CHECKS));
+        streamer.drive(graph, nearby[published], cameraPosition, cameraInNearbyFrame(), loadRadius(), deepRadius(), shellReach, nearbyVersion, pacing, phaseDeadline(pacing, end, STREAMER_LEAST_MILLISECONDS, &streamerChecks, STREAMER_CHECKS));
         double streamed = nowMilliseconds();
         double streamedCpu = threadCpuMilliseconds();
         evict();
@@ -690,20 +704,24 @@ struct LocalWorld {
     }
 }
 
-float fogReach(float renderRadius) {
-    return renderRadius / powf(logf(1.0f / FOG_VISIBILITY_THRESHOLD), 1.0f / PLAIN_FOG_SHARPNESS);
+float loadScale(float viewRadius) {
+    return viewRadius / powf(logf(1.0f / FOG_VISIBILITY_THRESHOLD), 1.0f / LOAD_FALLOFF);
 }
 
 float fogDistance(float viewRadius, float left) {
-    return fogReach(viewRadius) * powf(logf(1.0f / left), 1.0f / PLAIN_FOG_SHARPNESS);
+    return loadScale(viewRadius) * powf(logf(1.0f / left), 1.0f / LOAD_FALLOFF);
 }
 
 float loadReach(float viewRadius) {
     return fogDistance(viewRadius, FOG_LOAD_THRESHOLD);
 }
 
-float fogVisibility(float distance, float renderRadius) {
-    return expf(-powf(distance / fogReach(renderRadius), PLAIN_FOG_SHARPNESS));
+float densityOf(float reach) {
+    return 1.0f / reach;
+}
+
+float fogVisibility(float distance, float density) {
+    return powf(FOG_VISIBILITY_THRESHOLD, distance * density);
 }
 
 bool isFarFromOrigin(Motion!float camera) {

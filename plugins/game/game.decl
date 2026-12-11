@@ -28,6 +28,17 @@ extend material {
     shields: flag "radiation does not pass it"
 }
 
+kind found-stack {
+    item: one -> item
+    count: integer 1.. = 1 "how many of it a find holds"
+    share: number 0.. = 1 "how often a draw finds it, against the material's other finds"
+}
+
+extend material {
+    finds: many -> found-stack "what a container of it holds the first time it is opened, if no one set it down"
+    draws: integer 0.. = 0 "how many finds are drawn into such a container"
+}
+
 kind found-tape {
     title: text
     weight: number 0.. = 0 "the weight it was wound at and plays at, 0 for one that plays anywhere"

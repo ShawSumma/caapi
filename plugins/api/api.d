@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_67";
+enum string ENTRY = "caapi_plugin_73";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -360,6 +360,34 @@ struct Api {
     void function(const(Api)* api, Site site, Box area, Down down, Weight weight) spinZone;
     void function(const(Api)* api, KindId ground, KindId dropped, uint edges) dropUnder;
     double function(const(Api)* api, Pen pen) penClearance;
+    void function(const(Api)* api, const(Shell)* shell) shell;
+}
+
+struct ShellRegion {
+    double[3] direction;
+    Material first;
+    Material second;
+    double share;
+}
+
+struct Shell {
+    double radius;
+    double thickness;
+    const(ShellRegion)* regions;
+    size_t count;
+    double warp;
+    double warpFrequency;
+    double warpGain;
+    Material floor;
+    double hedgeHeight;
+    double mazePitch;
+    double slope;
+    double slopeLength;
+    Material stone;
+    Material light;
+    Material water;
+    Material flower;
+    Material chest;
 }
 
 enum Part : ubyte {

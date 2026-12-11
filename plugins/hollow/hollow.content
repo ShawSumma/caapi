@@ -1,0 +1,64 @@
+hollow-materials hollow:materials {
+    floor -> base:gravel
+    stone -> base:marble
+    light -> base:sunlight
+    water -> base:water
+    flower -> base:flower
+    chest -> garden-chest
+    hedges -> [hollow:oak-hedge hollow:birch-hedge hollow:spruce-hedge hollow:cherry-hedge hollow:maple-hedge hollow:willow-hedge hollow:jungle-hedge hollow:acacia-hedge]
+}
+
+material garden-chest {
+    color: #8a6a3c
+    grain: 0.08
+    container
+    icon: storage
+    draws: 3
+    finds -> [garden-glass garden-copper garden-iron garden-lamp]
+    about: "A chest left at the heart of one of the hollow's great gardens. The first to open it finds what was left there."
+}
+
+found-stack garden-glass { item -> base:glass, count: 6, share: 3 }
+found-stack garden-copper { item -> game:copper-bar, count: 3, share: 2 }
+found-stack garden-iron { item -> game:iron-bar, count: 2, share: 1 }
+found-stack garden-lamp { item -> base:sunlight, count: 2, share: 1 }
+
+hollow-hedge hollow:oak-hedge {
+    leaves -> base:oak-leaves
+    feature -> base:berries
+}
+
+hollow-hedge hollow:birch-hedge {
+    leaves -> base:birch-leaves
+    feature -> base:pollen
+}
+
+hollow-hedge hollow:spruce-hedge {
+    leaves -> base:spruce-leaves
+    feature -> base:mushroom-cap
+}
+
+hollow-hedge hollow:cherry-hedge {
+    leaves -> base:cherry-leaves
+    feature -> base:flower
+}
+
+hollow-hedge hollow:maple-hedge {
+    leaves -> base:maple-leaves
+    feature -> base:pollen
+}
+
+hollow-hedge hollow:willow-hedge {
+    leaves -> base:willow-leaves
+    feature -> base:berries
+}
+
+hollow-hedge hollow:jungle-hedge {
+    leaves -> base:jungle-leaves
+    feature -> base:mushroom-cap
+}
+
+hollow-hedge hollow:acacia-hedge {
+    leaves -> base:acacia-leaves
+    feature -> base:flower
+}

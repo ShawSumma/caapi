@@ -10,8 +10,9 @@ import common.graph : Graph, NodeId;
 import common.look : Look;
 import common.view : GraphView;
 import common.worldgen.horospheres : HorosphereId;
+import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
-import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
+import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
 import plugins.api.api : Down, Extent, KindTag, MOST_MATERIALS, Material, Repeat, Span, Weight;
 
@@ -287,28 +288,34 @@ enum TileState : ubyte {
     free,
 }
 
-struct TileEdge {
-    LineEdge edge;
-    NodeId[EDGE_NODES] nodes;
-}
-
 struct TileRecord {
     Painted painted;
-    Array!TileEdge edges;
+    Array!LineEdge edges;
     NodeId face;
     HorosphereId horosphere;
     MaybeIndex!uint nextOnFace;
     uint listIndex;
     ubyte feature;
     TileState state;
+    Routing routing;
 
     bool isDropped() const {
         return state == TileState.dropped;
     }
+
+    bool isRouted() const {
+        return routing == Routing.stops;
+    }
+}
+
+enum Routing : ubyte {
+    none,
+    stops,
 }
 
 struct EdgeRecord {
     NodeId[EDGE_NODES] nodes;
+    LineTouch[EDGE_NODES] touches;
     uint users;
     LineLife life;
 }
@@ -423,6 +430,7 @@ struct Blueprint {
     Maybe!RouteStop entrance;
     Look look;
     Maybe!float fog;
+    WorldShell shell;
     double portOdds = 0;
     uint sweep;
     uint madeLive;
@@ -520,15 +528,13 @@ struct Blueprint {
         return touchedEdges.find(edge) !is null;
     }
 
-    void touchEdge(LineEdge edge, NodeId[EDGE_NODES] nodes) {
-        touchedEdges.insert(edge, EdgeRecord(nodes));
+    void touchEdge(LineEdge edge, NodeId[EDGE_NODES] nodes, LineTouch[EDGE_NODES] touches) {
+        touchedEdges.insert(edge, EdgeRecord(nodes, touches));
         lineStates.ptr[edge.line].edges += 1;
     }
 
-    NodeId[EDGE_NODES] useEdge(LineEdge edge) {
-        EdgeRecord* found = touchedEdges.find(edge);
-        found.users += 1;
-        return found.nodes;
+    void useEdge(LineEdge edge) {
+        touchedEdges.find(edge).users += 1;
     }
 
     void keepEdge(LineEdge edge) {
@@ -696,6 +702,9 @@ struct Blueprint {
             listed.length -= 1;
             listed.ptr[at] = listed.ptr[listed.length];
         }
+        foreach (run; record.painted.runs.slice()) {
+            forgetLineIfUnused(run.line);
+        }
         record.painted.release();
         removeLive(tile);
         record.state = TileState.dropped;
@@ -801,6 +810,7 @@ struct Blueprint {
         touchedEdges.release();
         claims.release();
         calms.release();
+        shell.release();
     }
 }
 
@@ -897,8 +907,8 @@ struct BlueprintBuilder {
         } else {
             bool ahead = true;
             if (isGrowing) {
-                bool isClosed(uint slot) {
-                    return !isOpen(slot);
+                bool isClosed(SlotTouch around) {
+                    return !isOpen(around.slot);
                 }
                 ahead = probeLineAhead!isClosed(graph.view, found, blueprint.lines.ptr[found.line], lowEdge, highEdge);
             }
@@ -942,11 +952,13 @@ struct BlueprintBuilder {
             if (!blueprint.isEdgeTouched(key)) {
                 edge = graph.view.walkTouch(edge, spec, level);
                 NodeId[EDGE_NODES] nodes = void;
+                LineTouch[EDGE_NODES] touches = void;
                 foreach (index, around; graph.view.ensureAroundEdge(edge, spec)) {
                     nodes[index] = graph.idAt(around.slot);
+                    touches[index] = around.touch;
                     (*graph).addPendingTouch(around.slot, around.touch);
                 }
-                blueprint.touchEdge(key, nodes);
+                blueprint.touchEdge(key, nodes, touches);
             }
             blueprint.keepEdge(key);
         }
@@ -986,7 +998,7 @@ bool probeLineAhead(alias isClosed)(ref GraphView view, ref SiteLine found, Line
         while (level <= highEdge) {
             edge = view.walkTouch(edge, spec, level);
             foreach (around; view.ensureAroundEdge(edge, spec)) {
-                if (isClosed(around.slot)) {
+                if (isClosed(around)) {
                     return false;
                 }
             }

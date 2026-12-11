@@ -181,6 +181,7 @@ import common.worldgen.store : TileKey;
 import common.worldgen.horospheres : ensureNeighbors, ensureReliefAt;
 import common.worldgen.structure : frameOf;
 import plugins.api.api : Site;
+import app.scripts.views : hollowChest, hollowTerraceClimb;
 
 immutable NamedScript[] TESTS = [
     NamedScript("api", &api),
@@ -267,6 +268,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("gene/synthesis", &geneSynthesis),
     NamedScript("gene/compounds", &geneCompounds),
     NamedScript("hidden/climb", &hiddenClimb),
+    NamedScript("hollow/terraces", &hollowTerraceClimb),
+    NamedScript("hollow/chest", &hollowChest),
+    NamedScript("mesh/restored", &meshRestored),
     NamedScript("hidden/reveal-inside", &hiddenRevealInside),
     NamedScript("hidden/unrevealed", &hiddenUnrevealed),
     NamedScript("live/drift", &liveDrift),
@@ -12919,6 +12923,46 @@ void structureWindow(ref Script world) {
         world.wait(WINDOW_FALL_SECONDS);
         float fell = start - world.altitude().value;
         world.claim(Topic.structures, "Near spawn the default world's crust is thin in places: a body let go three and a half edges under the ground there is in the open and falls.", solid == 0 && fell >= VOID_LEAST_FALL, Measure.of("let go this far below the ground", -start), Measure.of("rock ends there this many edges down", rock), Measure.of("solid cells where it was let go", solid), Measure.of("fell in a second", fell));
+    }
+}
+
+void meshRestored(ref Script world) {
+    import client.arrivals : generateNow, populateChunk;
+    import client.tasks : GenKind;
+    import common.neighbors : chunkNeighborSlot;
+    import common.worldgen.generation : ChunkParams;
+    import common.node : Chunk;
+    world.defaultWorld();
+    walk.spawn(world);
+    Graph* graph = &world.game.world.graph;
+    Maybe!BlockSpot spot = spotAt(world.game, world.game.characterState.position);
+    world.check(spot.exists, "the body stands in no loaded chunk");
+    if (!world.isFailed) {
+        ChunkSlot restored = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
+        Maybe!ChunkSlot arriving;
+        foreach (direction; DIRECTIONS) {
+            Maybe!ChunkSlot beside = (*graph).chunkNeighborSlot(restored, direction);
+            if (!arriving.exists && beside.exists && graph.chunks.has(beside.value.slot) && graph.chunks.at(beside.value).state == ChunkState.populated && (*graph).needsMesh(beside.value)) {
+                arriving = beside;
+            }
+        }
+        world.check((*graph).needsMesh(restored) && arriving.exists, "the chunk the body stands in has no meshed neighbour, or needs no mesh itself");
+        if (!world.isFailed) {
+            Chunk* kept = graph.chunks.existing(restored);
+            kept.releaseVoxels();
+            kept.state = ChunkState.dropped;
+            Chunk* other = graph.chunks.existing(arriving.value);
+            other.releaseVoxels();
+            other.state = ChunkState.fresh;
+            (*graph).generateNow(arriving.value);
+            world.check(graph.chunks.at(restored).state == ChunkState.generating, "a fresh neighbour arriving did not restore the dropped chunk beside it");
+            if (!world.isFailed) {
+                graph.chunks.existing(restored).unmarkQueued();
+                ChunkParams params = ChunkParams.make(graph.view, restored.slot, restored.corner);
+                (*graph).populateChunk(restored, params.generateVoxels(), GenKind.restoring);
+                world.check(graph.chunks.at(restored).isQueued, "a chunk restored because a fresh neighbour arrived while it was dropped was not queued to mesh again, so it would keep faces it hid toward the missing neighbour");
+            }
+        }
     }
 }
 

@@ -17,7 +17,7 @@ import plugins.api.content : ContentRef, Holder;
 
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
-enum float PLAIN_FOG_SHARPNESS = 4;
+enum float PLAIN_FOG_SHARPNESS = 1;
 enum float PLAIN_WARP_FREQUENCY = 6;
 enum float PLAIN_WARP_RATE_UP = 1.3f;
 enum float PLAIN_WARP_RATE_ACROSS = 0.9f;

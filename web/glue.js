@@ -154,6 +154,9 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     let targets = [];
     let targetWidth = 0;
     let targetHeight = 0;
+    let sceneScale = 1;
+    let sceneWidth = 0;
+    let sceneHeight = 0;
 
     const makeIntegerTexture = (unit, format, rows) => {
         const texture = gl.createTexture();
@@ -193,12 +196,12 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
 
     const detailRowsFor = (capacity) => rowsFor(capacity * DETAIL_TEXELS_PER_FACE);
 
-    const makeTarget = (format, attachment, framebuffers) => {
+    const makeTarget = (format, attachment, framebuffers, width, height, filter) => {
         const texture = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texStorage2D(gl.TEXTURE_2D, 1, format, targetWidth, targetHeight);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, format, width, height);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         for (const framebuffer of framebuffers) {
@@ -216,12 +219,14 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         targets = [];
         targetWidth = width;
         targetHeight = height;
+        sceneWidth = Math.max(1, Math.round(width * sceneScale));
+        sceneHeight = Math.max(1, Math.round(height * sceneScale));
         gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGE);
-        sceneTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [geometryFramebuffer, overlayFramebuffer]);
+        sceneTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [geometryFramebuffer, overlayFramebuffer], sceneWidth, sceneHeight, gl.LINEAR);
         gl.activeTexture(gl.TEXTURE0 + UNIT_SHOWN);
-        shownTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [shownFramebuffer, ...postFramebuffers]);
+        shownTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [shownFramebuffer, ...postFramebuffers], width, height, gl.NEAREST);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PREVIOUS);
-        historyTextures = postFramebuffers.map((framebuffer) => makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT1, [framebuffer]));
+        historyTextures = postFramebuffers.map((framebuffer) => makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT1, [framebuffer], width, height, gl.NEAREST));
         for (const framebuffer of postFramebuffers) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
@@ -232,9 +237,9 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         historyAt = 0;
         historyKept = false;
         gl.activeTexture(gl.TEXTURE0 + UNIT_GLOW);
-        makeTarget(gl.R8, gl.COLOR_ATTACHMENT1, [geometryFramebuffer]);
+        makeTarget(gl.R8, gl.COLOR_ATTACHMENT1, [geometryFramebuffer], sceneWidth, sceneHeight, gl.NEAREST);
         gl.activeTexture(gl.TEXTURE0 + UNIT_DEPTH);
-        makeTarget(gl.DEPTH_COMPONENT32F, gl.DEPTH_ATTACHMENT, [geometryFramebuffer]);
+        makeTarget(gl.DEPTH_COMPONENT32F, gl.DEPTH_ATTACHMENT, [geometryFramebuffer], sceneWidth, sceneHeight, gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, geometryFramebuffer);
         gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
@@ -244,9 +249,10 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     };
 
-    const makeTextureArray = (unit, format, pixels, size, mips, layers) => {
+    const makeTextureArray = (unit, format, pixels, size, mips, layers, edges) => {
+        const texture = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
         gl.texStorage3D(gl.TEXTURE_2D_ARRAY, mips, format, size, size, layers);
         let offset = pixels;
         for (let mip = 0; mip < mips; mip += 1) {
@@ -256,8 +262,9 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, edges);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, edges);
+        return texture;
     };
 
     const web_gl_setup = (pixels, grain, size, mips, layers, faceCapacity) => {
@@ -282,8 +289,8 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         const hud = programs[PROGRAM_HUD];
         gl.useProgram(hud.made);
         gl.uniform1i(hud.uniforms.glyph_atlas, UNIT_ATLAS);
-        makeTextureArray(UNIT_TEXTURES, gl.SRGB8_ALPHA8, pixels, size, mips, layers);
-        makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, size, mips, 1);
+        makeTextureArray(UNIT_TEXTURES, gl.SRGB8_ALPHA8, pixels, size, mips, layers, gl.REPEAT);
+        makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, size, mips, 1, gl.REPEAT);
         faceRows = rowsFor(faceCapacity);
         faceTexture = makeIntegerTexture(UNIT_FACES, gl.RGBA32UI, faceRows);
         detailRows = 1;
@@ -327,7 +334,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, bytes, uniforms, count);
         gl.bindFramebuffer(gl.FRAMEBUFFER, geometryFramebuffer);
-        gl.viewport(0, 0, targetWidth, targetHeight);
+        gl.viewport(0, 0, sceneWidth, sceneHeight);
         gl.depthMask(true);
         gl.colorMask(true, true, true, true);
         gl.clearBufferfv(gl.COLOR, 0, [red, green, blue, 0]);
@@ -420,7 +427,15 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.drawArrays(gl.TRIANGLES, 0, count);
     };
 
+    const web_gl_scale = (scale) => {
+        if (scale !== sceneScale) {
+            sceneScale = scale;
+            makeTargets(targetWidth, targetHeight);
+        }
+    };
+
     const compose = (afterimage) => {
+        gl.viewport(0, 0, targetWidth, targetHeight);
         gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGE);
         gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PREVIOUS);
@@ -637,7 +652,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return WASI_ERRNO_SUCCESS;
     };
 
-    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
+    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
     const game = {gl, imports, makeTargets, exports: null};
     game.name = (text) => {
         refreshViews();

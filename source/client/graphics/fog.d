@@ -1,20 +1,25 @@
 module client.graphics.fog;
 
-import bindings.platform : VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VkCommandBuffer, VkDescriptorSet, VkDescriptorSetLayout, VkDevice, VkPipeline, VkPipelineLayout, VkRenderPass, VkShaderModule, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyShaderModule;
-import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, createGraphicsPipeline, createPipelineLayout, createShader;
+import bindings.platform : VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLE_COUNT_1_BIT, VkCommandBuffer, VkDescriptorSet, VkDescriptorSetLayout, VkDevice, VkPipeline, VkPipelineLayout, VkRenderPass, VkShaderModule, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyShaderModule;
+import client.graphics.core : SCENE_SAMPLES;
+import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, Shading, createGraphicsPipeline, createPipelineLayout, createShader;
 
 enum string FULLSCREEN_VERT_SPV = import("fullscreen.vert.spv");
 enum string FOG_FRAG_SPV = import("fog.frag.spv");
+enum string FAR_FRAG_SPV = import("far.frag.spv");
 enum uint FULLSCREEN_TRIANGLE_VERTICES = 3;
-enum uint FOG_SUBPASS = 1;
+enum uint FAR_SUBPASS = 1;
+enum uint FOG_SUBPASS = 2;
 
 struct FogPipeline {
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
+    VkPipeline farPipeline;
 
     void setup(VkDevice device, VkRenderPass renderPass, VkDescriptorSetLayout commonLayout) {
         VkShaderModule vertexShader = createShader(device, FULLSCREEN_VERT_SPV);
         VkShaderModule fragmentShader = createShader(device, FOG_FRAG_SPV);
+        VkShaderModule farShader = createShader(device, FAR_FRAG_SPV);
         VkDescriptorSetLayout[1] setLayouts = [
             commonLayout,
         ];
@@ -30,20 +35,47 @@ struct FogPipeline {
             Depth.ignored,
             Culling.none,
             Outputs.color,
+            SCENE_SAMPLES,
+            Shading.perSample,
         );
         pipeline = createGraphicsPipeline(device, settings);
+        PipelineSettings far = PipelineSettings(
+            pipelineLayout,
+            renderPass,
+            vertexShader,
+            farShader,
+            VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+            FAR_SUBPASS,
+            Blend.opaque,
+            Depth.ignored,
+            Culling.none,
+            Outputs.color,
+            VK_SAMPLE_COUNT_1_BIT,
+            Shading.perPixel,
+        );
+        farPipeline = createGraphicsPipeline(device, far);
         vkDestroyShaderModule(device, vertexShader, null);
         vkDestroyShaderModule(device, fragmentShader, null);
+        vkDestroyShaderModule(device, farShader, null);
+    }
+
+    void drawFar(VkCommandBuffer commands, VkDescriptorSet commonSet) {
+        drawWith(commands, farPipeline, commonSet);
     }
 
     void draw(VkCommandBuffer commands, VkDescriptorSet commonSet) {
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        drawWith(commands, pipeline, commonSet);
+    }
+
+    void drawWith(VkCommandBuffer commands, VkPipeline chosen, VkDescriptorSet commonSet) {
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, chosen);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &commonSet, 0, null);
         vkCmdDraw(commands, FULLSCREEN_TRIANGLE_VERTICES, 1, 0, 0);
     }
 
     void cleanup(VkDevice device) {
         vkDestroyPipeline(device, pipeline, null);
+        vkDestroyPipeline(device, farPipeline, null);
         vkDestroyPipelineLayout(device, pipelineLayout, null);
     }
 }

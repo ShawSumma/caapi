@@ -13,8 +13,10 @@ import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, 
 import common.material : MaterialSet, glowing, seeThrough;
 import client.detail : FaceDetail;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
-import client.graphics.voxels.textures : TEXTURE_MIPS, TEXTURE_SIZE, makeGrainPixels, makeTexturePixels, textureLayers;
-import client.drawing : CUBE_VERTICES, HudVertex, Marker;
+import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, textureLayers;
+import client.texels : TEXTURE_SIZE;
+import client.farfield : ShellColors;
+import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
 import client.meshing : Quad, meshJob;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
@@ -40,7 +42,9 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[12] SHADER_HEADERS = [
+immutable ShaderHeader[14] SHADER_HEADERS = [
+    ShaderHeader("far.h", import("far.h")),
+    ShaderHeader("dither.h", import("dither.h")),
     ShaderHeader("pick.h", import("pick.h")),
     ShaderHeader("lens.h", import("lens.h")),
     ShaderHeader("scene.h", import("scene.h")),
@@ -137,6 +141,7 @@ extern (C) nothrow @nogc {
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, float afterimage);
     void web_gl_hud_only(const(HudVertex)* hud, uint hudVertices);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
+    void web_gl_scale(float scale);
 }
 
 Vec4!float transformed(ref const float[MATRIX_FLOATS] matrix, Vec4!float point) {
@@ -250,6 +255,7 @@ struct WebRenderer {
     uint width;
     uint height;
     Maybe!uint worldEpoch;
+    ShellColors shellColors;
     Maybe!uint uploadedAtlas;
     uint backlog;
     Maybe!double previousFrame;
@@ -319,12 +325,15 @@ struct WebRenderer {
         web_gl_hud_only(hudVertices.ptr, cast(uint) hudVertices.length);
     }
 
-    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas) {
+    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas, float renderScale) {
         uploadAtlas(atlas);
+        float scale = sceneScaleFor(renderScale, width, height);
+        web_gl_scale(scale);
         fogLinear = perceivedFog(world);
         world.lenses.refresh(world.graph.edits);
         updateChunks(world);
-        CommonUniforms uniforms = commonUniforms(world, fogLinear, aspect(), meshes.detailFill.stage);
+        shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
+        CommonUniforms uniforms = commonUniforms(world, fogLinear, width, height, scale, meshes.detailFill.stage, shellColors);
         meshes.collectVisible(uniforms, visible, blended);
         web_gl_begin(&uniforms, CommonUniforms.sizeof, fogLinear.red, fogLinear.green, fogLinear.blue);
         MaterialSet unseen = unseenMaterials(world, uniforms);

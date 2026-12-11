@@ -1095,6 +1095,8 @@ const(char)[] settingText(Setting setting, float value, char[] buffer) {
         case Setting.menuOpacity:
         case Setting.backdropShade:
             return printed(buffer, "%.0f%%", cast(double)(value * 100));
+        case Setting.renderScale:
+            return printed(buffer, "%.2f scene pixels across a screen pixel", cast(double) value);
     }
 }
 

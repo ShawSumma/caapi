@@ -4,7 +4,8 @@ import core.stdc.math : asinhf, fabsf, tanf;
 import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import client.graphics.matrices : MATRIX_FLOATS, flatten;
-import geometry.honeycomb : CORNER_COUNT, Corner, cubeCenter, cubeToNode;
+import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter, cubeToNode;
+import common.node : COARSE_SCALE;
 import geometry.lorentz : Point;
 import plugins.api.flags : Flags;
 
@@ -89,6 +90,10 @@ float lampReach(float cellLength, uint pixelsTall, float halfVerticalFov) {
     return asinhf(cellLength * pixelsTall / (2 * tanf(halfVerticalFov)));
 }
 
+float fineReachOf(float cellLength, uint pixelsTall, float halfVerticalFov) {
+    return lampReach(cellLength * COARSE_SCALE, pixelsTall, halfVerticalFov) + CUBE_RADIUS + DETAIL_MARGIN;
+}
+
 struct RenderChunk {
     uint faceOffset;
     uint faceCount;
@@ -134,7 +139,7 @@ mixin template DrawList() {
     import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, RenderChunk, recordedNode;
     import client.meshing : Blended, Lighting, MeshBatch, MeshRecord, Quad, WorkerMeshes;
     import common.node : COARSE_SCALE, Level;
-    import client.graphics.voxels.drawlist : LightFill, lampReach;
+    import client.graphics.voxels.drawlist : LightFill, fineReachOf, lampReach;
     import client.graphics.uniforms : HALF_VERTICAL_FOV;
     import client.structures : cellLengthOf;
     import client.world : LocalWorld;
@@ -142,7 +147,7 @@ mixin template DrawList() {
     import common.graph : MeshReach;
     import common.node : ChunkSlot;
     import common.traversal : NearbyScratch;
-    import core.stdc.math : coshf;
+    import core.stdc.math : coshf, logf;
     import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
     import geometry.lorentz : Point;
     import plugins.api.flags : Flags;
@@ -315,11 +320,11 @@ mixin template DrawList() {
     void settleLight(ref LocalWorld world, uint pixelsTall) {
         float cell = cast(float) cellLengthOf(world.graph.layout);
         float reach = lampReach(cell, pixelsTall, HALF_VERTICAL_FOV.value);
-        float fineReach = lampReach(cell * COARSE_SCALE, pixelsTall, HALF_VERTICAL_FOV.value);
+        float fineReach = fineReachOf(cell, pixelsTall, HALF_VERTICAL_FOV.value);
         Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
         batch.lit = DetailZone(&world.nearby[world.published], camera, coshf(reach + CUBE_RADIUS + DETAIL_MARGIN));
-        batch.fine = DetailZone(&world.nearby[world.published], camera, coshf(fineReach + CUBE_RADIUS + DETAIL_MARGIN));
-        world.fineReach = fineReach + CUBE_RADIUS + DETAIL_MARGIN;
+        batch.fine = DetailZone(&world.nearby[world.published], camera, coshf(fineReach));
+        world.shellReach = reach + logf(2.0f);
         if (lightFill.isScanDue(world.streamer.travel, world.listVersion, reach)) {
             foreach (drawable, chunkIndex; drawableChunks.slice()) {
                 RenderChunk* entry = chunks.at(chunkIndex);

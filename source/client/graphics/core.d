@@ -1,12 +1,16 @@
 module client.graphics.core;
 
 import bindings.platform : PFN_vkWaitForPresentKHR, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, VkPhysicalDeviceFeatures2, VkPhysicalDevicePresentIdFeaturesKHR, VkPhysicalDevicePresentWaitFeaturesKHR, vkGetDeviceProcAddr, vkGetPhysicalDeviceFeatures2, VULKAN_API_1_1, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU, VK_QUEUE_GRAPHICS_BIT, VK_STRUCTURE_TYPE_APPLICATION_INFO, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, VK_SUCCESS, VkApplicationInfo, VkBool32, VkDevice, VkDeviceCreateInfo, VkDeviceQueueCreateInfo, VkInstance, VkInstanceCreateFlags, VkInstanceCreateInfo, VkPhysicalDevice, VkPhysicalDeviceFeatures, VkPhysicalDeviceProperties, VkQueue, VkQueueFamilyProperties, VkResult, VkSurfaceKHR, vkCreateDevice, vkCreateInstance, vkDestroyDevice, vkDestroyInstance, vkDestroySurfaceKHR, vkDeviceWaitIdle, vkEnumeratePhysicalDevices, vkGetDeviceQueue, vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceProperties, vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceSurfaceSupportKHR;
+import bindings.platform : VK_SAMPLE_COUNT_4_BIT, VkSampleCountFlagBits;
 import base.maybe : Maybe;
 import client.graphics.base : srgbSurfaceFormat;
 import client.graphics.pipeline : VULKAN_TRUE, expectSuccess;
 
 enum string NO_INSTANCE = "cannot create a Vulkan 1.1 instance with the extensions this needs";
-enum string NO_DEVICE = "no usable Vulkan device: needs multiDrawIndirect, drawIndirectFirstInstance and, for a window, an 8-bit sRGB surface format";
+enum string NO_DEVICE = "no usable Vulkan device: needs multiDrawIndirect, drawIndirectFirstInstance, independentBlend, sampleRateShading, 4 samples for colour and depth and, for a window, an 8-bit sRGB surface format";
+enum VkSampleCountFlagBits SCENE_SAMPLES = VK_SAMPLE_COUNT_4_BIT;
+enum uint SHADER_SCENE_SAMPLES = 4;
+static assert(SCENE_SAMPLES == SHADER_SCENE_SAMPLES);
 enum uint MAX_PHYSICAL_DEVICES = 16;
 enum uint MAX_QUEUE_FAMILIES = 32;
 enum uint MAX_EXTENSIONS = 5;
@@ -115,10 +119,19 @@ DeviceRank deviceTypeRank(VkPhysicalDevice device) {
     }
 }
 
-bool isIndirectDrawingSupported(VkPhysicalDevice device) {
+bool hasNeededFeatures(VkPhysicalDevice device) {
     VkPhysicalDeviceFeatures features;
     vkGetPhysicalDeviceFeatures(device, &features);
-    return features.multiDrawIndirect != 0 && features.drawIndirectFirstInstance != 0;
+    return features.multiDrawIndirect != 0 && features.drawIndirectFirstInstance != 0 && features.independentBlend != 0;
+}
+
+bool isSceneMultisampled(VkPhysicalDevice device) {
+    VkPhysicalDeviceFeatures features;
+    vkGetPhysicalDeviceFeatures(device, &features);
+    VkPhysicalDeviceProperties properties;
+    vkGetPhysicalDeviceProperties(device, &properties);
+    uint counts = properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts;
+    return features.sampleRateShading != 0 && (counts & SCENE_SAMPLES) != 0;
 }
 
 enum CoreTarget : ubyte {
@@ -234,9 +247,10 @@ struct VulkanCore {
 
     DeviceRank usableRank(VkPhysicalDevice candidate) {
         Maybe!uint family = usableGraphicsFamily(candidate);
-        bool indirect = isIndirectDrawingSupported(candidate);
+        bool featured = hasNeededFeatures(candidate);
         bool formatted = hasSurfaceFormat(candidate);
-        if (family.exists && indirect && formatted) {
+        bool multisampled = isSceneMultisampled(candidate);
+        if (family.exists && featured && formatted && multisampled) {
             return deviceTypeRank(candidate);
         } else {
             return DeviceRank.unusable;
@@ -310,6 +324,8 @@ struct VulkanCore {
         VkPhysicalDeviceFeatures features;
         features.multiDrawIndirect = VULKAN_TRUE;
         features.drawIndirectFirstInstance = VULKAN_TRUE;
+        features.sampleRateShading = VULKAN_TRUE;
+        features.independentBlend = VULKAN_TRUE;
         VkPhysicalDevicePresentWaitFeaturesKHR wait;
         wait.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
         wait.presentWait = VULKAN_TRUE;

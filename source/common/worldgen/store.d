@@ -6,10 +6,10 @@ import base.clock : Allowance;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.parallel : Executor;
-import base.slab : Run, RunPool, Slab;
+import base.slab : Run, RunPool, Slab, runClass;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
-import common.worldgen.blueprint : Blueprint, LineEdge, PaintOwner, Painted, TileRecord;
+import common.worldgen.blueprint : Blueprint, EdgeRecord, LineEdge, PaintOwner, Painted, TileRecord;
 import common.worldgen.building : Building;
 import common.worldgen.horospheres : HorosphereId, ROOT;
 import common.worldgen.strokes : Stroke, StrokeReached, Strokes;
@@ -55,6 +55,7 @@ enum NodeMark : ubyte {
     buildingQueued,
     buildingUrgent,
     sprouting,
+    lapsed,
 }
 
 enum Standing : ubyte {
@@ -103,6 +104,10 @@ struct NodeStructure {
         return marks.has(NodeMark.covered);
     }
 
+    bool isLapsed() const {
+        return marks.has(NodeMark.lapsed);
+    }
+
     bool isBuildingQueued() const {
         return marks.has(NodeMark.buildingQueued);
     }
@@ -127,7 +132,8 @@ struct NodeStructure {
 struct StructureStore {
     Slab!NodeStructure nodes;
     RunPool!LineTouch touches;
-    HashMap!(NodeId, Array!LineTouch) pending;
+    HashMap!(NodeId, Run) pending;
+    RunPool!LineTouch pendingTouches;
     HashMap!(TileKey, uint) tiledFaces;
     Array!LineTouch scratch;
     Slab!Building buildings;
@@ -160,38 +166,49 @@ struct StructureStore {
     }
 
     void addPending(NodeId id, LineTouch touch) {
-        Array!LineTouch* found = pending.find(id);
-        if (found !is null) {
-            found.append(touch);
-        } else {
-            Array!LineTouch made;
-            made.append(touch);
+        Run* found = pending.find(id);
+        if (found is null) {
+            Run made = pendingTouches.reserve(1);
+            pendingTouches.slice(made)[0] = touch;
             pending.insert(id, made);
+        } else if (found.length < 1u << runClass(found.length)) {
+            found.length += 1;
+            pendingTouches.slice(*found)[found.length - 1] = touch;
+        } else {
+            Run grown = pendingTouches.reserve(found.length + 1);
+            memcpy(pendingTouches.slice(grown).ptr, pendingTouches.slice(*found).ptr, found.length * LineTouch.sizeof);
+            pendingTouches.slice(grown)[found.length] = touch;
+            pendingTouches.release(*found);
+            *found = grown;
         }
     }
 
     const(LineTouch)[] pendingAt(NodeId id) const {
-        const(Array!LineTouch)* found = pending.find(id);
+        const(Run)* found = pending.find(id);
         if (found is null) {
             return null;
         } else {
-            return found.slice();
+            return pendingTouches.slice(*found);
         }
     }
 
     void removePending(NodeId id, LineEdge edge) {
-        Array!LineTouch* touched = pending.find(id);
+        Run* found = pending.find(id);
+        LineTouch[] touched = pendingTouches.slice(*found);
         size_t index = 0;
-        while (touched.ptr[index].line != edge.line || touched.ptr[index].level != edge.level) {
+        while (touched[index].line != edge.line || touched[index].level != edge.level) {
             index += 1;
         }
-        foreach (moved; index + 1 .. touched.length) {
-            touched.ptr[moved - 1] = touched.ptr[moved];
-        }
-        touched.length -= 1;
-        if (touched.length == 0) {
-            touched.release();
+        if (touched.length == 1) {
+            pendingTouches.release(*found);
             pending.remove(id);
+        } else {
+            Run kept = pendingTouches.reserve(found.length - 1);
+            LineTouch[] into = pendingTouches.slice(kept);
+            memcpy(into.ptr, touched.ptr, index * LineTouch.sizeof);
+            memcpy(into.ptr + index, touched.ptr + index + 1, (touched.length - index - 1) * LineTouch.sizeof);
+            pendingTouches.release(*found);
+            *found = kept;
         }
     }
 
@@ -246,6 +263,7 @@ struct StructureStore {
         releaseBuilding(slot);
         foreach (touch; touchesAt(slot)) {
             blueprint.lineStates.ptr[touch.line].touchers -= 1;
+            blueprint.forgetLineIfUnused(touch.line);
         }
         touches.release(at(slot).touches);
         at(slot) = NodeStructure.init;
@@ -271,10 +289,8 @@ struct StructureStore {
         }
         nodes.release();
         touches.release();
-        foreach (ref const id, ref list; pending) {
-            list.release();
-        }
         pending.release();
+        pendingTouches.release();
         tiledFaces.release();
         scratch.release();
         buildings.release();
@@ -299,8 +315,18 @@ void unpin(ref Graph graph, uint slot) {
         Blueprint* blueprint = &graph.structures.blueprint;
         foreach (touch; graph.structures.touchesAt(slot)) {
             blueprint.linePins.ptr[touch.line] -= 1;
+            blueprint.forgetLineIfUnused(touch.line);
         }
     }
+}
+
+bool holdsTouch(ref const Graph graph, uint slot, LineTouch touch) {
+    size_t index = 0;
+    const(LineTouch)[] held = graph.structures.touchesAt(slot);
+    while (index < held.length && held[index] != touch) {
+        index += 1;
+    }
+    return index < held.length;
 }
 
 bool isTilePinned(ref const Graph graph, uint tile) {
@@ -368,9 +394,15 @@ void dropTile(ref Graph graph, uint tile) {
 }
 
 bool isTileGone(ref const Graph graph, uint tile) {
-    foreach (ref used; graph.structures.blueprint.tiles.ptr[tile].edges.slice()) {
-        foreach (node; used.nodes) {
-            if (graph.slotOf(node).exists) {
+    const(Blueprint)* blueprint = &graph.structures.blueprint;
+    if (blueprint.tiles.ptr[tile].isRouted) {
+        return false;
+    }
+    foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
+        const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
+        foreach (index, node; record.nodes) {
+            MaybeIndex!uint slot = graph.slotOf(node);
+            if (slot.exists && graph.structures.at(slot.value).isFinished && !graph.holdsTouch(slot.value, record.touches[index])) {
                 return false;
             }
         }
@@ -383,13 +415,19 @@ void forgetTile(ref Graph graph, uint tile) {
     Blueprint* blueprint = &structures.blueprint;
     TileRecord* record = &blueprint.tiles.ptr[tile];
     structures.tiledFaces.remove(TileKey(record.face, record.feature));
-    foreach (ref used; record.edges.slice()) {
-        bool unused = blueprint.releaseEdge(used.edge);
+    foreach (edge; record.edges.slice()) {
+        bool unused = blueprint.releaseEdge(edge);
         if (unused) {
-            foreach (node; used.nodes) {
-                structures.removePending(node, used.edge);
+            foreach (node; blueprint.touchedEdges.find(edge).nodes) {
+                if (structures.pending.find(node) !is null) {
+                    structures.removePending(node, edge);
+                    MaybeIndex!uint slot = graph.slotOf(node);
+                    if (slot.exists && !structures.at(slot.value).isFinished) {
+                        structures.at(slot.value).marks.set(NodeMark.lapsed);
+                    }
+                }
             }
-            blueprint.forgetEdge(used.edge);
+            blueprint.forgetEdge(edge);
         }
     }
     blueprint.freeTile(tile);

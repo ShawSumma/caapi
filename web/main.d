@@ -36,6 +36,7 @@ import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName,
 import plugins.game.restart : worldgenOf;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import horospheres = plugins.horospheres.plugin;
+import hollow = plugins.hollow.plugin;
 import lattice = plugins.lattice.plugin;
 import library = plugins.library.plugin;
 import palace = plugins.palace.plugin;
@@ -50,7 +51,7 @@ import vaults = plugins.vaults.plugin;
 import worlds = plugins.worlds.plugin;
 import web.renderer : WebRenderer;
 
-immutable Linked[27] WORLD_PLUGINS = [
+immutable Linked[28] WORLD_PLUGINS = [
     Linked("base", &base.plugin),
     Linked("blocks", &blocks.plugin),
     Linked("box", &box.plugin),
@@ -67,6 +68,7 @@ immutable Linked[27] WORLD_PLUGINS = [
     Linked("crown", &crown.plugin),
     Linked("escher", &escher.plugin),
     Linked("fixtures", &fixtures.plugin),
+    Linked("hollow", &hollow.plugin),
     Linked("lattice", &lattice.plugin),
     Linked("library", &library.plugin),
     Linked("palace", &palace.plugin),
@@ -301,7 +303,7 @@ struct Session {
         hud.config = config;
         hud.build(game, controls, renderer.width, renderer.height);
         if (flow.isInWorld()) {
-            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas);
+            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas, config.renderScale.value);
         } else {
             renderer.renderHudOnly(hud.vertices.slice(), hud.atlas);
         }

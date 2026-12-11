@@ -1,9 +1,17 @@
 module client.drawing;
 
+import core.stdc.math : sqrt;
+import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3;
 import geometry.lorentz : Mat4;
 
 enum uint MOST_VERTICES = 1 << 18;
+enum double MOST_SCENE_PIXELS = 3840.0 * 2160.0;
+
+float sceneScaleFor(float setting, uint width, uint height) {
+    float most = cast(float) sqrt(MOST_SCENE_PIXELS / (cast(double) width * height));
+    return higherOf(1.0f, lowerOf(setting, most));
+}
 
 struct ScreenPoint {
     float x;

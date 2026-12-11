@@ -1,6 +1,12 @@
 module common.worldgen.climate;
 
-import core.stdc.math : fabsf;
+import core.stdc.math : cos, exp, fabs, fabsf, log, pow, sqrt;
+import plugins.api.api : MOST_MATERIALS;
+import base.numbers : PI;
+import common.graph : ParentList;
+import base.hashmap : HashMap;
+import base.array : Array;
+import common.view : SlotKey;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
@@ -104,6 +110,296 @@ struct NodeClimate {
     Climate climate() const {
         return Climate(calm * uncalmedRelief(), heat, wetness, strata, shield, calm * swellOf(broad + local, ruggedness));
     }
+}
+
+float driftOf(NodeClimate climate, Drift drift) {
+    final switch (drift) {
+        case Drift.broad:
+            return climate.broad;
+        case Drift.local:
+            return climate.local;
+        case Drift.heat:
+            return climate.heat;
+        case Drift.wetness:
+            return climate.wetness;
+        case Drift.strata:
+            return climate.strata;
+        case Drift.ruggedness:
+            return climate.ruggedness;
+        case Drift.shield:
+            return climate.shield;
+    }
+}
+
+NodeClimate coarseClimate(ref GraphView view, uint slot, uint generations) {
+    ParentList parents = view.parents(slot);
+    if (generations == 0 || parents.count == 0) {
+        return view.ensureState(slot).climate;
+    } else {
+        NodeClimate mean;
+        foreach (link; parents.links[0 .. parents.count]) {
+            NodeClimate parent = coarseClimate(view, link.slot, generations - 1);
+            mean.broad += parent.broad / parents.count;
+            mean.local += parent.local / parents.count;
+            mean.heat += parent.heat / parents.count;
+            mean.wetness += parent.wetness / parents.count;
+            mean.strata += parent.strata / parents.count;
+            mean.ruggedness += parent.ruggedness / parents.count;
+            mean.shield += parent.shield / parents.count;
+        }
+        return NodeClimate(palette.shape.keep[Drift.broad] * mean.broad, palette.shape.keep[Drift.local] * mean.local, palette.shape.keep[Drift.heat] * mean.heat, palette.shape.keep[Drift.wetness] * mean.wetness, palette.shape.keep[Drift.strata] * mean.strata, palette.shape.keep[Drift.ruggedness] * mean.ruggedness, palette.shape.keep[Drift.shield] * mean.shield);
+    }
+}
+
+double skippedInnovations(ref GraphView view, uint slot, uint generations, Drift drift) {
+    ParentList parents = view.parents(slot);
+    if (generations == 0 || parents.count == 0) {
+        return 0;
+    } else {
+        double mean = 0;
+        foreach (link; parents.links[0 .. parents.count]) {
+            mean += skippedInnovations(view, link.slot, generations - 1, drift) / parents.count;
+        }
+        return palette.shape.spread[drift] * noiseOf(view.idAt(slot).spice() ^ DRIFT_SALTS[drift]) + palette.shape.keep[drift] * mean;
+    }
+}
+
+void addWeight(ref HashMap!(SlotKey, double) weights, uint slot, double weight) {
+    double* held = weights.find(SlotKey(slot));
+    if (held is null) {
+        weights.insert(SlotKey(slot), weight);
+    } else {
+        *held += weight;
+    }
+}
+
+void addInnovationWeights(ref GraphView view, uint slot, uint generations, double weight, Drift drift, ref HashMap!(SlotKey, double) weights) {
+    HashMap!(SlotKey, double) frontier;
+    HashMap!(SlotKey, double) next;
+    frontier.insert(SlotKey(slot), weight);
+    foreach (generation; 0 .. generations) {
+        next.clear();
+        foreach (key, carried; frontier) {
+            ParentList parents = view.parents(key.slot);
+            if (parents.count > 0) {
+                addWeight(weights, key.slot, carried * palette.shape.spread[drift]);
+                foreach (link; parents.links[0 .. parents.count]) {
+                    addWeight(next, link.slot, carried * palette.shape.keep[drift] / parents.count);
+                }
+            }
+        }
+        HashMap!(SlotKey, double) swapped = frontier;
+        frontier = next;
+        next = swapped;
+    }
+    frontier.release();
+    next.release();
+}
+
+double innovationVariance(ref GraphView view, uint slot, uint generations, Drift drift) {
+    HashMap!(SlotKey, double) weights;
+    view.addInnovationWeights(slot, generations, 1, drift, weights);
+    double variance = 0;
+    foreach (key, weight; weights) {
+        variance += weight * weight / 3;
+    }
+    weights.release();
+    return variance;
+}
+
+enum double LYAPUNOV_CONSTANT = 0.5600;
+enum double UNIFORM_THIRD_MOMENT = 0.25;
+enum double UNIFORM_SECOND_MOMENT = 1.0 / 3;
+
+double gaussianDistance(ref GraphView view, uint slot, uint generations, Drift drift) {
+    HashMap!(SlotKey, double) weights;
+    view.addInnovationWeights(slot, generations, 1, drift, weights);
+    double third = 0;
+    double second = 0;
+    foreach (key, weight; weights) {
+        double size = fabs(weight);
+        third += size * size * size * UNIFORM_THIRD_MOMENT;
+        second += weight * weight * UNIFORM_SECOND_MOMENT;
+    }
+    weights.release();
+    return LYAPUNOV_CONSTANT * third / (second * sqrt(second));
+}
+
+enum uint RELIEF_QUADRATURE = 240;
+enum double QUADRATURE_SIGMAS = 6;
+static assert(RELIEF_QUADRATURE % 2 == 0);
+
+struct ReliefMoments {
+    double mean = 0;
+    double square = 0;
+}
+
+ReliefMoments reliefMoments(double hillsMean, double hillsVariance, double ruggedMean, double ruggedVariance) {
+    double hillsSquare = hillsMean * hillsMean + hillsVariance;
+    double shown = 0;
+    double shownSquare = 0;
+    double shownStanding = 0;
+    double standing = 0;
+    double standingSquare = 0;
+    if (ruggedVariance <= 0) {
+        double s = reliefOf(1, ruggedMean) - reliefOf(0, ruggedMean);
+        double m = reliefOf(0, ruggedMean);
+        shown = s;
+        shownSquare = s * s;
+        shownStanding = s * m;
+        standing = m;
+        standingSquare = m * m;
+    } else {
+        double deviation = sqrt(ruggedVariance);
+        double step = 2 * QUADRATURE_SIGMAS / RELIEF_QUADRATURE;
+        double total = 0;
+        foreach (index; 0 .. RELIEF_QUADRATURE + 1) {
+            double z = -QUADRATURE_SIGMAS + index * step;
+            double simpson = 2;
+            if (index == 0 || index == RELIEF_QUADRATURE) {
+                simpson = 1;
+            } else if (index % 2 == 1) {
+                simpson = 4;
+            }
+            double weight = simpson * exp(-z * z / 2);
+            double r = ruggedMean + deviation * z;
+            double s = reliefOf(1, cast(float) r) - reliefOf(0, cast(float) r);
+            double m = reliefOf(0, cast(float) r);
+            total += weight;
+            shown += weight * s;
+            shownSquare += weight * s * s;
+            shownStanding += weight * s * m;
+            standing += weight * m;
+            standingSquare += weight * m * m;
+        }
+        shown /= total;
+        shownSquare /= total;
+        shownStanding /= total;
+        standing /= total;
+        standingSquare /= total;
+    }
+    return ReliefMoments(shown * hillsMean + standing, shownSquare * hillsSquare + 2 * shownStanding * hillsMean + standingSquare);
+}
+
+Material surfaceOf(Climate climate) {
+    Material open = openAt(climate.relief, climate);
+    if (open != Material.none) {
+        return open;
+    } else {
+        return palette.cover.slice().laidBy(climate.warmth(), climate.wetness, climate.relief);
+    }
+}
+
+enum uint SURFACE_DRAWS = 1024;
+enum ulong SURFACE_SALT = 0x5355_5246_4143_45;
+
+struct ClimateSpread {
+    NodeClimate mean;
+    double[DRIFT_COUNT] variances = 0;
+}
+
+ClimateSpread climateSpread(ref GraphView view, uint slot, uint generations) {
+    ClimateSpread made;
+    made.mean = view.coarseClimate(slot, generations);
+    made.mean.calm = view.ensureState(slot).climate.calm;
+    foreach (index; 0 .. DRIFT_COUNT) {
+        made.variances[index] = view.innovationVariance(slot, generations, cast(Drift) index);
+    }
+    return made;
+}
+
+double normalDraw(ref SplitMix draws) {
+    double first = 1 - draws.roll();
+    double second = draws.roll();
+    return sqrt(-2 * log(first)) * cos(2 * PI * second);
+}
+
+Climate drawnClimate(ClimateSpread spread, ref SplitMix draws) {
+    NodeClimate drawn = spread.mean;
+    drawn.broad += sqrt(spread.variances[Drift.broad]) * normalDraw(draws);
+    drawn.local += sqrt(spread.variances[Drift.local]) * normalDraw(draws);
+    drawn.heat += sqrt(spread.variances[Drift.heat]) * normalDraw(draws);
+    drawn.wetness += sqrt(spread.variances[Drift.wetness]) * normalDraw(draws);
+    drawn.strata += sqrt(spread.variances[Drift.strata]) * normalDraw(draws);
+    drawn.ruggedness += sqrt(spread.variances[Drift.ruggedness]) * normalDraw(draws);
+    drawn.shield += sqrt(spread.variances[Drift.shield]) * normalDraw(draws);
+    return drawn.climate();
+}
+
+void addSurfaceShares(ClimateSpread spread, ulong seed, double weight, ref double[MOST_MATERIALS] shares) {
+    SplitMix draws = SplitMix(seed ^ SURFACE_SALT);
+    foreach (draw; 0 .. SURFACE_DRAWS) {
+        shares[surfaceOf(drawnClimate(spread, draws)).id] += weight / SURFACE_DRAWS;
+    }
+}
+
+enum uint DENSITY_CELLS = 16384;
+
+Array!double uniformSumDensity(ref const HashMap!(SlotKey, double) weights, out double span) {
+    span = 0;
+    foreach (key, weight; weights) {
+        span += fabs(weight);
+    }
+    Array!double density;
+    density.resize(DENSITY_CELLS + 1);
+    density.slice()[] = 0;
+    density.ptr[DENSITY_CELLS / 2] = 1;
+    Array!double sums;
+    sums.resize(DENSITY_CELLS + 2);
+    double step = 2 * span / DENSITY_CELLS;
+    foreach (key, weight; weights) {
+        int half = cast(int)(fabs(weight) / step + 0.5);
+        if (half > 0) {
+            sums.ptr[0] = 0;
+            foreach (index; 0 .. DENSITY_CELLS + 1) {
+                sums.ptr[index + 1] = sums.ptr[index] + density.ptr[index];
+            }
+            foreach (index; 0 .. DENSITY_CELLS + 1) {
+                int low = higherOf(cast(int) index - half, 0);
+                int high = lowerOf(cast(int) index + half, cast(int) DENSITY_CELLS);
+                density.ptr[index] = (sums.ptr[high + 1] - sums.ptr[low]) / (2 * half + 1);
+            }
+        }
+    }
+    sums.release();
+    return density;
+}
+
+ReliefMoments reliefMomentsExact(double hillsMean, double hillsVariance, double ruggedMean, ref const HashMap!(SlotKey, double) ruggedWeights) {
+    double span;
+    Array!double density = uniformSumDensity(ruggedWeights, span);
+    double hillsSquare = hillsMean * hillsMean + hillsVariance;
+    double total = 0;
+    double shown = 0;
+    double shownSquare = 0;
+    double shownStanding = 0;
+    double standing = 0;
+    double standingSquare = 0;
+    foreach (index; 0 .. DENSITY_CELLS + 1) {
+        double weight = density.ptr[index];
+        double r = ruggedMean - span + 2 * span * index / DENSITY_CELLS;
+        double s = reliefOf(1, cast(float) r) - reliefOf(0, cast(float) r);
+        double m = reliefOf(0, cast(float) r);
+        total += weight;
+        shown += weight * s;
+        shownSquare += weight * s * s;
+        shownStanding += weight * s * m;
+        standing += weight * m;
+        standingSquare += weight * m * m;
+    }
+    density.release();
+    shown /= total;
+    shownSquare /= total;
+    shownStanding /= total;
+    standing /= total;
+    standingSquare /= total;
+    return ReliefMoments(shown * hillsMean + standing, shownSquare * hillsSquare + 2 * shownStanding * hillsMean + standingSquare);
+}
+
+double residualBound(Drift drift, uint generations) {
+    double keep = palette.shape.keep[drift];
+    double spread = palette.shape.spread[drift];
+    return spread * spread / 3 * (1 - pow(keep * keep, generations)) / (1 - keep * keep);
 }
 
 float stepped(float mean, Drift drift, ulong spice) {

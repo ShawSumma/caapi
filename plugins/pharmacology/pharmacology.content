@@ -9,7 +9,7 @@ decompression decompression { settles-seconds: 60, safe-ratio: 1.6, harm-rate: 0
 extend material base:water { quenches }
 extend material base:sunlight { purges }
 extend material [base:cactus base:mushroom-cap] { living, makes -> swayer }
-extend material [base:petals base:pollen] { living, makes -> lifting }
+extend material [base:petals base:pollen base:berries] { living, makes -> lifting }
 extend material base:fern { living, plant, thrives: wet, makes -> mist-opening }
 extend material base:flower { living, plant, makes -> lifting }
 extend material base:thornbush { living, plant, thrives: arid, makes -> mist-closing }

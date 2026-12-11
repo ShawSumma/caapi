@@ -13,7 +13,7 @@ import common.node : ChunkLayout;
 import common.view : GraphView, SlotKey;
 import common.worldgen.blueprint : CellBox, LevelRange, LineSpec, canonicalBox, floorDivision;
 import common.worldgen.generation : NodeState;
-import common.worldgen.store : NodeMark, pin;
+import common.worldgen.store : NodeMark, holdsTouch, pin;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, across, cornerToNode, faceBit, faces, isAdjacentTo, mirror;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
 import plugins.api.api : Extent, Site, SitePart, Turn;
@@ -230,7 +230,7 @@ void addPendingTouch(ref Graph graph, uint slot, LineTouch touch) {
 }
 
 void addPendingTouch(ref Graph graph, NodeId id, LineTouch touch) {
-    assert(!graph.slotOf(id).exists || !graph.isFinished(graph.slotOf(id).value));
+    assert(!graph.slotOf(id).exists || !graph.isFinished(graph.slotOf(id).value) || graph.holdsTouch(graph.slotOf(id).value, touch));
     graph.structures.addPending(id, touch);
 }
 

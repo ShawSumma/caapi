@@ -1,7 +1,13 @@
 module plugins.game.storage;
 
+import base.array : Array;
+import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
+import base.splitmix : SplitMix;
+import common.node : ChunkSlot;
+import plugins.crafting.items : Item, itemOfNode;
+import plugins.game.found : FOUND_CORNER_SHIFT;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
 import plugins.api.api : Material;
@@ -22,7 +28,22 @@ struct Chest {
     Inventory held;
 }
 
+enum ulong CHEST_SALT = 0x43_4845_5354;
+
+struct Find {
+    Item item;
+    uint count;
+    float share = 0;
+}
+
+struct ChestFinds {
+    Material chest;
+    uint draws;
+    Array!Find finds;
+}
+
 __gshared MaterialSet containers;
+__gshared Array!ChestFinds chestFinds;
 __gshared uint chestScreen;
 
 bool isContainer(Material material) {
@@ -30,9 +51,65 @@ bool isContainer(Material material) {
 }
 
 void buildStorage(ref ContentGraph graph) {
+    foreach (ref listed; chestFinds.slice()) {
+        listed.finds.release();
+    }
+    chestFinds.clear();
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "container") != 0) {
             containers = containers.including(graph.materialOfNode(node));
+            ChestFinds listed = ChestFinds(graph.materialOfNode(node), cast(uint) graph.number(ContentRef(node, Holder.node), "draws"));
+            foreach (edge; graph.edgesFrom(node)) {
+                if (graph.isEdgeKind(edge, "finds")) {
+                    listed.finds.append(findOf(graph, graph.edges.ptr[edge].to));
+                }
+            }
+            if (listed.draws > 0 && listed.finds.length > 0) {
+                chestFinds.append(listed);
+            } else {
+                listed.finds.release();
+            }
+        }
+    }
+}
+
+Find findOf(ref ContentGraph graph, uint node) {
+    ContentRef at = ContentRef(node, Holder.node);
+    Find made = Find(Item.init, cast(uint) graph.number(at, "count"), cast(float) graph.number(at, "share"));
+    foreach (edge; graph.edgesFrom(node)) {
+        if (graph.isEdgeKind(edge, "item")) {
+            made.item = itemOfNode(graph.edges.ptr[edge].to).value;
+        }
+    }
+    return made;
+}
+
+Material blockAt(ref const Game game, BlockSpot spot) {
+    uint slot = game.world.graph.slotOf(spot.chunk.node).value;
+    return game.world.graph.chunks.at(ChunkSlot(slot, spot.chunk.corner)).voxels.at(spot.cell);
+}
+
+void stockFound(ref Inventory held, BlockSpot spot, Material chest) {
+    size_t index = 0;
+    while (index < chestFinds.length && chestFinds.ptr[index].chest != chest) {
+        index += 1;
+    }
+    if (index < chestFinds.length) {
+        const(ChestFinds)* listed = &chestFinds.ptr[index];
+        float total = 0;
+        foreach (ref find; listed.finds.slice()) {
+            total += find.share;
+        }
+        ulong place = (cast(ulong) spot.chunk.corner << FOUND_CORNER_SHIFT) | spot.cell;
+        SplitMix draw = SplitMix(spot.chunk.node.spice() ^ CHEST_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER));
+        foreach (slot; 0 .. lowerOf(listed.draws, cast(uint) SLOT_COUNT)) {
+            float left = draw.roll() * total;
+            size_t picked = 0;
+            while (picked + 1 < listed.finds.length && !(left < listed.finds.ptr[picked].share)) {
+                left -= listed.finds.ptr[picked].share;
+                picked += 1;
+            }
+            held.slots[slot] = Stack(listed.finds.ptr[picked].item, listed.finds.ptr[picked].count);
         }
     }
 }
@@ -52,7 +129,11 @@ MaybeIndex!uint chestAt(ref const Game game, BlockSpot spot) {
 void openChest(ref Game game) {
     BlockSpot spot = BlockSpot(game.machine, game.machineCell);
     if (!chestAt(game, spot).exists) {
-        game.chests.append(Chest(spot));
+        Chest made = Chest(spot);
+        if (game.placingOf.find(spot) is null) {
+            stockFound(made.held, spot, blockAt(game, spot));
+        }
+        game.chests.append(made);
     }
     game.openMachine(chestScreen);
 }

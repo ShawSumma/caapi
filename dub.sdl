@@ -33,6 +33,7 @@ preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$D
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :caves-mod"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :vaults"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :skies"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :hollow"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :ship-mod"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :staircases-mod"
 preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :escher-mod"
@@ -56,6 +57,9 @@ configuration "application" {
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/fog.frag -o source/shaders/spv/fog.frag.spv"
+	preBuildCommands "glslc -I source/shaders source/shaders/far.frag -o source/shaders/spv/far.frag.spv"
+	preBuildCommands "glslc -I source/shaders source/shaders/farmesh.vert -o source/shaders/spv/farmesh.vert.spv"
+	preBuildCommands "glslc -I source/shaders source/shaders/farmesh.frag -o source/shaders/spv/farmesh.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/post.frag -o source/shaders/spv/post.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/highlight.vert -o source/shaders/spv/highlight.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/highlight.frag -o source/shaders/spv/highlight.frag.spv"
@@ -637,4 +641,17 @@ subPackage {
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:blocks" version="*"
+}
+
+subPackage {
+	name "hollow"
+	targetType "dynamicLibrary"
+	targetPath "lib"
+	sourcePaths "plugins/hollow"
+	importPaths
+	stringImportPaths "plugins/hollow"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
+	libs "m" platform="posix"
+	dependency "caapi:turtle" version="*"
 }

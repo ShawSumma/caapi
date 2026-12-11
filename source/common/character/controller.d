@@ -382,6 +382,12 @@ Vec3!float alongGround(Vec3!float wish, Vec3!float normal) {
     return wish.minus(normal.scaled(wish.dot(normal)));
 }
 
+enum StepFound : ubyte {
+    searching,
+    footing,
+    refused,
+}
+
 struct Mover {
     const(Features)* features;
     Capsule capsule;
@@ -445,11 +451,26 @@ struct Mover {
 
     bool isStepClear(Vec3!float start, Vec3!float displacement, ref const Slide walked) const {
         float length = displacement.magnitude;
-        Vec3!float reach = displacement.scaled(higherOf(length, (character.radius + character.skin).value) / length);
+        float stride = higherOf(length, (character.radius + character.skin).value);
         Slide raised = slide(start, up.scaled(stepRise.value), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
-        Slide across = slide(raised.position, reach, ZERO_VECTOR, SlideKind.move, PlaneSet.init);
-        Slide lowered = settle(across.position, Length(raised.position.minus(start).dot(up)) + character.skin);
-        return lowered.hasLanded && lowered.position.minus(walked.position).dot(up) > character.skin.value && lowered.position.minus(start).dot(reach) > walked.position.minus(start).dot(reach);
+        Length lift = Length(raised.position.minus(start).dot(up)) + character.skin;
+        StepFound found = StepFound.searching;
+        float distance = stride;
+        while (found == StepFound.searching) {
+            Vec3!float reach = displacement.scaled(distance / length);
+            Slide across = slide(raised.position, reach, ZERO_VECTOR, SlideKind.move, PlaneSet.init);
+            Slide lowered = settle(across.position, lift);
+            if (!lowered.hasLanded) {
+                found = StepFound.refused;
+            } else if (lowered.position.minus(walked.position).dot(up) > character.skin.value && lowered.position.minus(start).dot(reach) > walked.position.minus(start).dot(reach)) {
+                found = StepFound.footing;
+            } else if (across.isObstructed || distance >= stepRise.value) {
+                found = StepFound.refused;
+            } else {
+                distance += stride;
+            }
+        }
+        return found == StepFound.footing;
     }
 
     Slide slide(Vec3!float start, Vec3!float displacement, Vec3!float velocity, SlideKind kind, PlaneSet planes) const {

@@ -109,6 +109,21 @@ void pan(ref Script shot) {
     shot.ease(degrees(30), degrees(-10), 1);
 }
 
+enum double SEAM_PAN_DEGREES = 10;
+enum double SEAM_PAN_SECONDS = 1;
+
+void hollowSeam(ref Script shot) {
+    import app.scripts.views : hollowEdgeView;
+    hollowEdgeView!(0, 0, -25)(shot);
+    shot.setTimestep(FILM_STEP);
+    shot.roll();
+    shot.ease(degrees(SEAM_PAN_DEGREES), degrees(0), SEAM_PAN_SECONDS);
+}
+
+immutable NamedScript[] SEAM = [
+    NamedScript("hollow/seam", &hollowSeam),
+];
+
 immutable NamedScript[] TRAILER = [
     NamedScript("trailer/takeoff", &takeOff),
     NamedScript("trailer/citylap", &cityLap),
@@ -127,4 +142,5 @@ immutable NamedScript[] PAN = [
 immutable NamedFilm[] FILMS = [
     NamedFilm("trailer", TRAILER),
     NamedFilm("pan", PAN),
+    NamedFilm("hollowseam", SEAM),
 ];

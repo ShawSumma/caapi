@@ -29,6 +29,7 @@ enum Setting : ubyte {
     sensitivity,
     menuOpacity,
     backdropShade,
+    renderScale,
 }
 
 enum SettingScale : ubyte {
@@ -47,6 +48,7 @@ immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
     Setting.sensitivity: SettingRange("mouse sensitivity", 0.0002f, 0.005f, SettingScale.logarithmic),
     Setting.menuOpacity: SettingRange("menu opacity", 0.2f, 1.0f, SettingScale.linear),
     Setting.backdropShade: SettingRange("darkening behind menus", 0.0f, 0.95f, SettingScale.linear),
+    Setting.renderScale: SettingRange("render scale", 1.0f, 2.0f, SettingScale.linear),
 ];
 
 float shareOf(Setting setting, float value) {
@@ -77,6 +79,7 @@ struct ClientConfig {
     Ratio comfort = Ratio(1);
     Ratio menuOpacity = Ratio(0.96f);
     Ratio backdropShade = Ratio(0.5f);
+    Ratio renderScale = Ratio(2.0f);
     PitchAxis pitchAxis;
 
     float valueOf(Setting setting) const {
@@ -87,6 +90,8 @@ struct ClientConfig {
                 return menuOpacity.value;
             case Setting.backdropShade:
                 return backdropShade.value;
+            case Setting.renderScale:
+                return renderScale.value;
         }
     }
 
@@ -102,6 +107,9 @@ struct ClientConfig {
                 break;
             case Setting.backdropShade:
                 backdropShade = Ratio(kept);
+                break;
+            case Setting.renderScale:
+                renderScale = Ratio(kept);
                 break;
         }
     }
@@ -151,6 +159,7 @@ struct ClientConfig {
         text.appendAll(printed(line[], "comfort = %g\n", cast(double) comfort.value));
         text.appendAll(printed(line[], "menu_opacity = %g\n", cast(double) menuOpacity.value));
         text.appendAll(printed(line[], "backdrop_shade = %g\n", cast(double) backdropShade.value));
+        text.appendAll(printed(line[], "render_scale = %g\n", cast(double) renderScale.value));
         text.appendAll(printed(line[], "invert_y = %s\n", textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
         foreach (id; 0 .. boundCount()) {
             const(char)[] action = nameOf(Bound(cast(ubyte) id));
@@ -173,6 +182,8 @@ struct ClientConfig {
             set(Setting.menuOpacity, strtof(entry.value.ptr, null));
         } else if (entry.key == "backdrop_shade") {
             set(Setting.backdropShade, strtof(entry.value.ptr, null));
+        } else if (entry.key == "render_scale") {
+            set(Setting.renderScale, strtof(entry.value.ptr, null));
         } else if (entry.key == "invert_y") {
             pitchAxis = PitchAxis.normal;
             if (entry.value == "1" || entry.value == "true" || entry.value == "yes" || entry.value == "on") {

@@ -18,8 +18,10 @@ import common.traversal : MIRRORED_ORIGINS, isListed;
 import common.view : Foresight, GraphView, SlotCorner, SlotKey, WantedHorosphere;
 import common.worldgen.blueprint : Below, Cover, Spin, Under, floorDivision;
 import common.worldgen.building : Building;
+import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, drawnClimate, groundAt;
+import plugins.api.api : MOST_MATERIALS;
 import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack, smoothRamp, strataSlack, swellBound, swellSlack;
-import common.worldgen.generation : NodeState;
+import common.worldgen.generation : NodeState, anchorDistanceOf, anchorMotionOf;
 import common.worldgen.palette : canopyOver, highestBy, lowestBy;
 import common.worldgen.plane : Plane, PlaneMeasure, logCosh;
 import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
@@ -37,6 +39,7 @@ enum float GROUND_REACH = 4.5f;
 enum float GRAVITY_REACH = GROUND_REACH - NODE_RADIUS;
 enum float GRAVITY_FADE = 0.7f;
 enum float LEAST_PULL = 1e-4f;
+enum double SHELL_GRAVITY_CENTRE = 1e-6;
 enum float OPPOSED_FROM = 0.88f;
 enum float OPPOSED_FULLY = 0.95f;
 enum float OPPOSED_WEIGHT = 0.1f;
@@ -92,6 +95,7 @@ enum float RING_SPREAD = 3.5f;
 enum float BOTTOM_SWING = 0.3f;
 enum float LEAST_ROOF = 0.5f;
 enum float BOTTOM_GAP = 8.0f;
+enum ulong UNDERSIDE_SALT = 0x554E_4445_5253_4944;
 
 enum Fill : ubyte {
     none,
@@ -419,6 +423,29 @@ float bottomAt(Crust crust, float swell) {
 
 float bottomOf(Crust crust, Climate climate) {
     return bottomAt(crust, climate.swell);
+}
+
+Material undersideMaterial(Crust crust, Climate climate) {
+    return groundAt(climate.relief + undersideOf(crust, climate), 0, climate);
+}
+
+struct UndersideSpread {
+    double depth = 0;
+    double depthSquare = 0;
+    double[MOST_MATERIALS] shares = 0;
+}
+
+UndersideSpread undersideSpread(ClimateSpread spread, Crust crust, ulong seed) {
+    UndersideSpread made;
+    SplitMix draws = SplitMix(seed ^ UNDERSIDE_SALT);
+    foreach (draw; 0 .. SURFACE_DRAWS) {
+        Climate drawn = drawnClimate(spread, draws);
+        double depth = undersideOf(crust, drawn);
+        made.depth += depth / SURFACE_DRAWS;
+        made.depthSquare += depth * depth / SURFACE_DRAWS;
+        made.shares[undersideMaterial(crust, drawn).id] += 1.0 / SURFACE_DRAWS;
+    }
+    return made;
 }
 
 bool isHollowAt(Crust crust, Climate climate, float altitude) {
@@ -1915,7 +1942,27 @@ Gravity gravityAt(ref const Graph graph, Position position) {
     uint slot = graph.slotOf(position.node).value;
     assert(graph.isGravityKnown(slot));
     Point!float point = position.local * Point!float.origin();
-    return graph.zonedOr(graph.groundGravity(slot, position, point), position, point);
+    Maybe!Gravity outward = graph.shellGravity(slot, position);
+    if (outward.exists) {
+        return graph.zonedOr(outward.value, position, point);
+    } else {
+        return graph.zonedOr(graph.groundGravity(slot, position, point), position, point);
+    }
+}
+
+Maybe!Gravity shellGravity(ref const Graph graph, uint slot, Position position) {
+    if (!graph.structures.blueprint.shell.exists) {
+        return Maybe!Gravity.init;
+    } else {
+        Vec4!double anchor = graph.ownView.anchorMotionOf(slot).inverse() * Vec4!double.origin();
+        Vec4!double seen = position.local.as!double().inverse() * anchor;
+        double length = sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]);
+        if (!(length > SHELL_GRAVITY_CENTRE)) {
+            return Maybe!Gravity.init;
+        } else {
+            return Maybe!Gravity.of(Gravity(Vec3!float(cast(float)(seen.c[0] / length), cast(float)(seen.c[1] / length), cast(float)(seen.c[2] / length)), 1.0f));
+        }
+    }
 }
 
 Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point!float point) {
@@ -2299,9 +2346,20 @@ float cellOf(ref const GraphView view) {
     return view.edgeOf() / edgeCells(view.layout.dimension);
 }
 
+bool isNearShell(ref const GraphView view, uint slot) {
+    if (!view.blueprint.shell.exists) {
+        return false;
+    } else {
+        double distance = view.anchorDistanceOf(slot);
+        return view.blueprint.shell.meets(distance - NODE_RADIUS, distance + NODE_RADIUS);
+    }
+}
+
 bool probeClear(ref GraphView view, uint slot) {
     Grounds grounds = view.ensureGrounds(slot);
-    if (view.worldgen.groundTiltRadians() != 0 || !isOverAll(grounds, ReliefSpan.init, view.cellOf())) {
+    if (view.isNearShell(slot)) {
+        return false;
+    } else if (view.worldgen.groundTiltRadians() != 0 || !isOverAll(grounds, ReliefSpan.init, view.cellOf())) {
         return false;
     } else if (!hasTerrain(grounds)) {
         return true;
@@ -2311,6 +2369,9 @@ bool probeClear(ref GraphView view, uint slot) {
 }
 
 bool probeMayHoldContent(ref Graph graph, uint slot) {
+    if (graph.view.isNearShell(slot)) {
+        return true;
+    }
     NodeState state = *graph.ensureState(slot);
     Climate climate = state.climate.climate();
     const(HorosphereRef)[] nearby = graph.view.ensureHorospheresAt(slot);

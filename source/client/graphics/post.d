@@ -31,7 +31,7 @@ struct Target {
     static Target make(VkPhysicalDevice physicalDevice, VkDevice device, VkExtent2D extent) {
         Target made;
         made.extent = extent;
-        made.image = createImage(device, SCENE_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+        made.image = createImage(device, SCENE_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT);
         made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
         made.view = createImageView(device, made.image, SCENE_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
         return made;
