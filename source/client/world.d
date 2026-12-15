@@ -5,17 +5,19 @@ import base.array : Array;
 import base.clock : Allowance, COUNTED_PAINT_TASKS, Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
+import base.parallel : ParallelJob;
 import base.vector3 : Vec3;
 import client.arrivals : resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
 import client.lenses : PlacedLenses;
-import client.streaming : Pacing, Streamer;
+import client.meshing : touchChunksTracing;
+import client.streaming : Pacing, Streamer, isSamePoint;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, MeshReach;
 import common.look : Color, Look, Tint;
 import common.neighbors : chunkNeighborId, hasGlowAround, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
-import common.material : MaterialSet, has, including, joined, without;
+import common.material : MaterialSet, glowing, has, including, isOccluding, isSeeThrough, joined, without;
 import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects, lensMaterials;
 import perception = common.perception;
 import common.position : Position;
@@ -24,7 +26,7 @@ import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, Nearb
 import common.worldgen.blueprint : Under;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : lookAt, underAt;
-import common.worldgen.store : AheadPass;
+import common.worldgen.store : AheadPass, AheadStart;
 import geometry.cube : Cell, Direction, boundaryOf;
 import geometry.honeycomb : NODE_RADIUS;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -49,6 +51,7 @@ enum float CAMERA_REACH = 2.0f;
 enum double STEP_BUDGET_MILLISECONDS = 8.0;
 enum double LEAST_STEP_BUDGET = 4.0;
 enum double LOADING_STEP_BUDGET = 30.0;
+enum double ARRIVED_MESH_BUDGET = 2 * LOADING_STEP_BUDGET;
 enum double MOST_SETTLED_STEP_BUDGET = 8.0;
 enum double IDLE_TARGET_MILLISECONDS = 3.0;
 enum double BUDGET_GAIN = 0.25;
@@ -85,10 +88,22 @@ enum Arrival : ubyte {
     settled,
 }
 
+enum Adapting : ubyte {
+    following,
+    placed,
+}
+
 enum Ahead : ubyte {
     idle,
+    planned,
     started,
     finished,
+}
+
+struct Rider {
+    ParallelJob* job;
+    void function(void* context, ref LocalWorld world) settle;
+    void* context;
 }
 
 struct NearbyStats {
@@ -102,6 +117,15 @@ struct NearbyStats {
     uint narrowings;
     uint abandons;
     uint rebases;
+}
+
+struct StepTimes {
+    double join = 0;
+    double paint = 0;
+    double start = 0;
+    double keep = 0;
+    double advance = 0;
+    double follow = 0;
 }
 
 struct StepPhases {
@@ -121,10 +145,11 @@ struct LocalWorld {
     Point!float publishedPoint;
     Point!float pendingPoint;
     Point!float trackedCamera;
-    Vec3!float sunward = Vec3!float(0, 1, 0);
     Vec3!float cameraUp = Vec3!float(0, 1, 0);
     Color fogColor = SKY_SRGB;
     float airDensity = 0;
+    Maybe!float adaptedLight;
+    Adapting adapting;
     ViewEffects view;
     uint trackedVersion;
     NearbyNode[] cachedNodes;
@@ -133,7 +158,6 @@ struct LocalWorld {
     double rebuildTravel = 0;
     double startTravel = 0;
     double stepBudget = STEP_BUDGET_MILLISECONDS;
-    double stepOverrun = 0;
     uint nearbyChecks;
     uint streamerChecks;
     Pacing pacing;
@@ -151,10 +175,17 @@ struct LocalWorld {
     Evictor evictor;
     PlacedLenses lenses;
     StepPhases phases;
+    StepTimes times;
     NearbyStats nearbyStats;
     NearbyStage nearbyStage;
     Arrival arrival;
+    Arrival meshing;
     Ahead ahead;
+    Maybe!Rider rider;
+    Maybe!Rider meshPass;
+    double meshFloor = 0;
+    double meshJoined = 0;
+    double meshStopped = 0;
 
     static LocalWorld make(ubyte dimension, Worldgen worldgen, float tanhReach) {
         LocalWorld world;
@@ -269,6 +300,22 @@ struct LocalWorld {
         }
     }
 
+    double meshMilliseconds(double settled) const {
+        if (meshing == Arrival.loading && arrival == Arrival.settled) {
+            return ARRIVED_MESH_BUDGET;
+        } else if (meshing == Arrival.loading) {
+            return LOADING_STEP_BUDGET;
+        } else {
+            return settled;
+        }
+    }
+
+    void settleMeshing(size_t backlog) {
+        if (arrival == Arrival.settled && backlog == 0) {
+            meshing = Arrival.settled;
+        }
+    }
+
     double gainOn(double spare) const {
         if (spare < 0 && arrival == Arrival.settled) {
             return BUDGET_LOSS;
@@ -287,12 +334,41 @@ struct LocalWorld {
                 next.collectUnpainted(graph, candidates, paintBatch());
             }
             streamer.collectUnstructured(graph, cachedNodes, candidates, candidates.length + paintCandidates());
-            graph.startAhead(candidates.slice(), streamer.executor(), paintAllowance());
-            ahead = Ahead.started;
+            if (graph.startAhead(candidates.slice(), streamer.executor(), paintAllowance()) == AheadStart.painting) {
+                ahead = Ahead.started;
+            } else {
+                ahead = Ahead.planned;
+            }
         }
     }
 
+    bool isRidable() const {
+        return ahead != Ahead.started && !rider.exists;
+    }
+
+    void ride(Rider started) {
+        assert(isRidable());
+        rider = Maybe!Rider.of(started);
+        streamer.executor().start(started.job);
+    }
+
+    void passMeshes(Rider started, double floor) {
+        assert(!meshPass.exists);
+        meshPass = Maybe!Rider.of(started);
+        meshFloor = floor;
+        streamer.executor().start(started.job);
+    }
+
     void joinAhead() {
+        if (meshPass.exists) {
+            double now = nowMilliseconds();
+            meshJoined = now;
+            while (now < meshFloor) {
+                now = nowMilliseconds();
+            }
+            meshStopped = now;
+            streamer.executor().stop(meshPass.value.job);
+        }
         if (ahead == Ahead.started) {
             double start = nowMilliseconds();
             AheadPass pass = graph.finishAhead(streamer.executor());
@@ -302,18 +378,47 @@ struct LocalWorld {
             } else {
                 ahead = Ahead.idle;
             }
+        } else if (ahead == Ahead.planned) {
+            ahead = Ahead.idle;
+        }
+        joinRider();
+        joinMeshes();
+    }
+
+    void joinMeshes() {
+        if (meshPass.exists) {
+            double start = nowMilliseconds();
+            Rider done = meshPass.value;
+            meshPass = Maybe!Rider.init;
+            streamer.executor().joinClaimed(done.job);
+            done.settle(done.context, this);
+            aheadMilliseconds += nowMilliseconds() - start;
+        }
+    }
+
+    void joinRider() {
+        if (rider.exists) {
+            double start = nowMilliseconds();
+            Rider done = rider.value;
+            rider = Maybe!Rider.init;
+            streamer.executor().joinClaimed(done.job);
+            done.settle(done.context, this);
+            aheadMilliseconds += nowMilliseconds() - start;
         }
     }
 
     void update(Pacing chosen) {
         pacing = chosen;
+        times = StepTimes.init;
         joinAhead();
         double start = nowMilliseconds();
+        times.join = aheadMilliseconds;
         double end = start + stepBudget - phases.evict.lastMs - aheadMilliseconds;
         if (ahead == Ahead.idle) {
             paintAhead();
         }
         double painted = nowMilliseconds();
+        times.paint = painted - start;
         double paintedCpu = threadCpuMilliseconds();
         Deadline deadline = phaseDeadline(pacing, higherOf(end - phases.streamer.lastMs, painted + (end - painted) * NEARBY_SHARE), NEARBY_LEAST_MILLISECONDS, &nearbyChecks, NEARBY_CHECKS);
         if (nearbyStage == NearbyStage.initial) {
@@ -323,7 +428,9 @@ struct LocalWorld {
         } else {
             refreshNearby(deadline);
         }
+        double followed = nowMilliseconds();
         followCamera();
+        times.follow = nowMilliseconds() - followed;
         keepCameraCollected();
         trackTravel();
         double found = nowMilliseconds();
@@ -332,9 +439,7 @@ struct LocalWorld {
         double streamed = nowMilliseconds();
         double streamedCpu = threadCpuMilliseconds();
         evict();
-        if (isWorldgenSettled()) {
-            arrival = Arrival.settled;
-        }
+        settleArrival();
         double ended = nowMilliseconds();
         phases.paint.add(painted - start + aheadMilliseconds);
         phases.nearby.add(found - painted);
@@ -342,16 +447,13 @@ struct LocalWorld {
         phases.evict.add(ended - streamed);
         phases.nearbyCpu.add(foundCpu - paintedCpu);
         phases.streamerCpu.add(streamedCpu - foundCpu);
-        stepOverrun = overrunOf(ended - start + aheadMilliseconds);
         ahead = Ahead.idle;
         aheadMilliseconds = 0;
     }
 
-    double overrunOf(double stepMilliseconds) const {
-        if (arrival == Arrival.settled) {
-            return higherOf(stepMilliseconds - MOST_SETTLED_STEP_BUDGET, 0.0);
-        } else {
-            return 0;
+    void settleArrival() {
+        if (isWorldgenSettled()) {
+            arrival = Arrival.settled;
         }
     }
 
@@ -419,10 +521,10 @@ struct LocalWorld {
 
     void trackTravel() {
         Point!float camera = cameraInNearbyFrame() * Point!float.origin();
-        if (trackedVersion == nearbyVersion) {
-            streamer.travel += trackedCamera.distance(camera);
-        } else {
+        if (trackedVersion != nearbyVersion) {
             streamer.travel += NEARBY_PADDING;
+        } else if (!isSamePoint(camera, trackedCamera)) {
+            streamer.travel += trackedCamera.distance(camera);
         }
         trackedCamera = camera;
         trackedVersion = nearbyVersion;
@@ -439,7 +541,9 @@ struct LocalWorld {
             streamer.travel += TELEPORT_TRAVEL;
             startTravel = streamer.travel;
         }
+        double advancing = nowMilliseconds();
         current.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
+        times.advance = nowMilliseconds() - advancing;
         if (!current.isBuilding()) {
             nearbyStage = NearbyStage.published;
         }
@@ -480,13 +584,19 @@ struct LocalWorld {
                 pendingCut = radiusCut;
                 rebuildTravel = streamer.travel;
                 nearbyStats.narrowings += 1;
-            } else if (nearbyStage == NearbyStage.published && (publishedPoint.coshDistance(camera) > coshf(NEARBY_REBUILD_DISTANCE) || publishedCut > 0)) {
+            } else if (nearbyStage == NearbyStage.published && (publishedPoint.coshDistance(camera) > coshf(NEARBY_REBUILD_DISTANCE) || publishedCut > 0 || radiusCut > 0)) {
+                double starting = nowMilliseconds();
                 startNext(camera);
+                times.start = nowMilliseconds() - starting;
             }
             if (nearbyStage == NearbyStage.rebuilding) {
                 nearbyStats.pendingFrames += 1;
+                double keeping = nowMilliseconds();
                 next.continueKeeping(*current, deadline, streamer.executor());
+                double advancing = nowMilliseconds();
+                times.keep = advancing - keeping;
                 next.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
+                times.advance = nowMilliseconds() - advancing;
                 if (!next.isBuilding()) {
                     publishOrRestart();
                 }
@@ -685,23 +795,42 @@ struct LocalWorld {
             if (chunk.hasDeferredMaterials) {
                 graph.resolveMaterials(slot);
             }
-            chunk.denseVoxels(dimension)[cellIndex(dimension, coords.x, coords.y, coords.z)] = material;
             chunk.markEdited();
-            graph.markChanged(slot);
-            Array!ChunkSlot holders;
-            if (graph.meshReach == MeshReach.surroundings || (graph.lamps == Glow.shown && (chunk.isGlowing || graph.hasGlowAround(slot)))) {
-                graph.touchChunksSurrounding(slot, holders);
-            } else {
-                graph.touchChunksReading(slot, coords.as!int(), holders);
-            }
-            foreach (holder; holders.slice()) {
-                graph.markChanged(holder);
-                graph.resolveIfExposed(holder);
-            }
-            holders.release();
+            layVoxel(slot, coords, material);
             return true;
         }
     }
+
+    void layVoxel(ChunkSlot slot, Cell coords, Material material) {
+        ubyte dimension = graph.layout.dimension;
+        Chunk* chunk = graph.chunks.existing(slot);
+        Material[] cells = chunk.denseVoxels(dimension);
+        Material before = cells[cellIndex(dimension, coords.x, coords.y, coords.z)];
+        cells[cellIndex(dimension, coords.x, coords.y, coords.z)] = material;
+        graph.markChanged(slot);
+        Array!ChunkSlot holders;
+        if (graph.meshReach == MeshReach.surroundings || (graph.lamps == Glow.shown && isLampLightChanged(before, material) && (chunk.isGlowing || graph.hasGlowAround(slot)))) {
+            graph.touchChunksSurrounding(slot, holders);
+        } else {
+            graph.touchChunksReading(slot, coords.as!int(), holders);
+        }
+        if (isLightChanged(before, material)) {
+            graph.touchChunksTracing(slot, holders);
+        }
+        foreach (holder; holders.slice()) {
+            graph.markChanged(holder);
+            graph.resolveIfExposed(holder);
+        }
+        holders.release();
+    }
+}
+
+bool isLampLightChanged(Material before, Material after) {
+    return glowing.has(before) || glowing.has(after) || isSeeThrough(before) != isSeeThrough(after) || isOccluding(before) != isOccluding(after);
+}
+
+bool isLightChanged(Material before, Material after) {
+    return isOccluding(before) || isOccluding(after) || glowing.has(before) || glowing.has(after);
 }
 
 float loadScale(float viewRadius) {

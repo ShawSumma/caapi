@@ -1,12 +1,202 @@
 module common.chunks;
 
 import base.array : Array;
+import base.flags : Bits;
+import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.slab : FreeIndices, Slab;
-import common.node : Chunk, ChunkSlot;
+import common.node : AWAITED_PARTS, Awaited, Chunk, ChunkSlot, GROUND_PART;
 import geometry.honeycomb : CORNER_COUNT;
 
 immutable Chunk FRESH_CHUNK = Chunk.init;
+
+enum Registration : ubyte {
+    meshed,
+    carried,
+    deferred,
+}
+
+struct WaitLink {
+    Awaited awaited;
+    ChunkSlot waiter;
+    MaybeIndex!uint next;
+    MaybeIndex!uint previous;
+    MaybeIndex!uint nextLack;
+    MaybeIndex!uint previousLack;
+    Registration registration;
+}
+
+struct Woken {
+    ChunkSlot waiter;
+    Registration registration;
+}
+
+enum Wake : ubyte {
+    chunk,
+    face,
+    ground,
+    putOff,
+}
+
+Wake wakeOf(Awaited awaited) {
+    if (awaited.part < CORNER_COUNT) {
+        return Wake.chunk;
+    } else if (awaited.part == GROUND_PART) {
+        return Wake.ground;
+    } else {
+        return Wake.face;
+    }
+}
+
+struct Waits {
+    HashMap!(Awaited, uint) heads;
+    HashMap!(ChunkSlot, uint) lackHeads;
+    Array!WaitLink links;
+    Array!uint free;
+    size_t count;
+    Array!Woken forgotten;
+    Array!Woken woken;
+    Bits keyed;
+    ulong requeued;
+    ulong[Wake.max + 1] requeuedBy;
+
+    MaybeIndex!uint linkOf(Awaited awaited, ChunkSlot waiter) const {
+        MaybeIndex!uint at;
+        const(uint)* first = lackHeads.find(waiter);
+        if (first !is null) {
+            at = MaybeIndex!uint.of(*first);
+        }
+        while (at.exists && links.ptr[at.value].awaited != awaited) {
+            at = links.ptr[at.value].nextLack;
+        }
+        return at;
+    }
+
+    void await(Awaited awaited, ChunkSlot waiter, Registration registration) {
+        keyed.cover(awaited.slot + 1);
+        keyed.set(awaited.slot);
+        MaybeIndex!uint held = linkOf(awaited, waiter);
+        if (held.exists) {
+            links.ptr[held.value].registration = registration;
+        } else {
+            uint index = cast(uint) links.length;
+            if (free.length > 0) {
+                index = free.ptr[free.length - 1];
+                free.length -= 1;
+            } else {
+                links.append(WaitLink.init);
+            }
+            WaitLink made = WaitLink(awaited, waiter);
+            made.registration = registration;
+            const(uint)* head = heads.find(awaited);
+            if (head !is null) {
+                made.next = MaybeIndex!uint.of(*head);
+                links.ptr[*head].previous = MaybeIndex!uint.of(index);
+            }
+            const(uint)* first = lackHeads.find(waiter);
+            if (first !is null) {
+                made.nextLack = MaybeIndex!uint.of(*first);
+                links.ptr[*first].previousLack = MaybeIndex!uint.of(index);
+            }
+            links.ptr[index] = made;
+            heads.insert(awaited, index);
+            lackHeads.insert(waiter, index);
+            count += 1;
+        }
+    }
+
+    void drop(uint index) {
+        free.append(index);
+        count -= 1;
+    }
+
+    void take(Awaited awaited, ref Array!Woken waiters) {
+        const(uint)* head = null;
+        if (awaited.slot < keyed.count() && keyed.has(awaited.slot)) {
+            head = heads.find(awaited);
+        }
+        if (head !is null) {
+            MaybeIndex!uint at = MaybeIndex!uint.of(*head);
+            heads.remove(awaited);
+            while (at.exists) {
+                WaitLink link = links.ptr[at.value];
+                unlinkLack(link);
+                drop(at.value);
+                waiters.append(Woken(link.waiter, link.registration));
+                at = link.next;
+            }
+        }
+    }
+
+    void forget(ChunkSlot waiter) {
+        const(uint)* first = lackHeads.find(waiter);
+        if (first !is null) {
+            MaybeIndex!uint at = MaybeIndex!uint.of(*first);
+            lackHeads.remove(waiter);
+            while (at.exists) {
+                WaitLink link = links.ptr[at.value];
+                unlinkWaiter(link);
+                drop(at.value);
+                at = link.nextLack;
+            }
+        }
+    }
+
+    void unlinkWaiter(ref const WaitLink link) {
+        if (link.previous.exists) {
+            links.ptr[link.previous.value].next = link.next;
+        } else if (link.next.exists) {
+            heads.insert(link.awaited, link.next.value);
+        } else {
+            heads.remove(link.awaited);
+        }
+        if (link.next.exists) {
+            links.ptr[link.next.value].previous = link.previous;
+        }
+    }
+
+    void unlinkLack(ref const WaitLink link) {
+        if (link.previousLack.exists) {
+            links.ptr[link.previousLack.value].nextLack = link.nextLack;
+        } else if (link.nextLack.exists) {
+            lackHeads.insert(link.waiter, link.nextLack.value);
+        } else {
+            lackHeads.remove(link.waiter);
+        }
+        if (link.nextLack.exists) {
+            links.ptr[link.nextLack.value].previousLack = link.previousLack;
+        }
+    }
+
+    bool isAwaitingSinceMeshed(Awaited awaited, ChunkSlot waiter) const {
+        MaybeIndex!uint link = linkOf(awaited, waiter);
+        return link.exists && links.ptr[link.value].registration == Registration.meshed;
+    }
+
+    const(Woken)[] takeAll(uint slot) {
+        forgotten.clear();
+        foreach (part; 0 .. AWAITED_PARTS) {
+            take(Awaited(slot, cast(ubyte) part), forgotten);
+        }
+        if (slot < keyed.count()) {
+            keyed.clear(slot);
+        }
+        return forgotten.slice();
+    }
+
+    void release() {
+        heads.release();
+        lackHeads.release();
+        links.release();
+        free.release();
+        count = 0;
+        forgotten.release();
+        woken.release();
+        keyed.release();
+        requeued = 0;
+        requeuedBy[] = 0;
+    }
+}
 
 struct ChunkStore {
     Slab!Chunk records;
@@ -14,6 +204,7 @@ struct ChunkStore {
     FreeIndices freeBlocks;
     Array!ChunkSlot changed;
     Array!ChunkSlot restores;
+    Waits waits;
     size_t changedHead;
     uint blockCount;
 
@@ -80,7 +271,19 @@ struct ChunkStore {
 
     void queue(ChunkSlot chunk) {
         writable(chunk).markQueued();
+        writable(chunk).unmarkFineWaiting();
         changed.append(chunk);
+    }
+
+    void queueFirst(ChunkSlot chunk) {
+        if (changedHead > 0) {
+            writable(chunk).markQueued();
+            writable(chunk).unmarkFineWaiting();
+            changedHead -= 1;
+            changed.ptr[changedHead] = chunk;
+        } else {
+            queue(chunk);
+        }
     }
 
     const(ChunkSlot)[] pending() const {
@@ -113,6 +316,7 @@ struct ChunkStore {
         freeBlocks.release();
         changed.release();
         restores.release();
+        waits.release();
         changedHead = 0;
         blockCount = 0;
     }

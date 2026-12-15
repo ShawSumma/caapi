@@ -19,9 +19,15 @@ insight monu-landfall like landfall {
     landed: ship:monu
 }
 
-look ochre-sky { color: #e2a07e, tint: fog, reach: 9 }
-look monu-sky { color: #dcd8cf, tint: fog, reach: 14 }
-look toxic-sky { color: #75801f, tint: fog }
+look ochre-sky { color: #e2a07e, tint: fog, reach: 9, air -> ochre-glow }
+look monu-sky { color: #dcd8cf, tint: fog, reach: 14, air -> monu-glow }
+look toxic-sky { color: #75801f, tint: fog, air -> toxic-glow }
+
+table upper-air [color: from: depth: brightness: clearing:] {
+    ochre-glow [#e2a07e 8 2 1.49 4]
+    monu-glow [#dcd8cf 8 2 0.925 4]
+    toxic-glow [#75801f 8 2 3.3 4]
+}
 
 material peroxide { color: #0e0d12, grain: 0.02, fluid, break-seconds: 0.7 }
 
@@ -160,6 +166,12 @@ material ring-ice {
     quench: 3
     about: "Ice from the rings that hang round Ochre's towers. Nothing has been dissolved in it: one piece waters the body as three drinks of water do."
 }
+
+extend group game:waters {
+    member += ring-ice
+}
+
+recipe melt-ring-ice { seconds: 1, produces -> base:water { yield: 3 }, consumes -> ring-ice }
 
 goal quest-ring-ice { topic: "Built worlds", title: "the cleanest water", text: "A ring of ice hangs round each of Ochre's towers, out of a jump's reach. Get onto one and break a piece off.", broke -> ring-ice }
 

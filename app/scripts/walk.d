@@ -1,6 +1,7 @@
 module app.scripts.walk;
 
 import core.stdc.math : atan2, ceil, cosf, sinf, sinh;
+import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
@@ -14,9 +15,10 @@ import common.graph : Graph;
 import common.material : materialNames;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
-import geometry.honeycomb : Face;
+import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureGroundNode, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
+import common.worldgen.palette : palette;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Point, Shift = Motion;
 import plugins.api.api : KindTag, Material, Turn, tagNamed;
 import plugins.game.game : Key;
@@ -201,6 +203,86 @@ Position ensureVertex(ref Graph graph, SiteFrame site) {
     return graph.ensureNormalized(Position(graph.idAt(site.node), Shift!float.shiftTo(vertex)));
 }
 
+Array!uint groundsAround(ref Script world, size_t most) {
+    Graph* graph = &world.game.world.graph;
+    Array!uint grounds;
+    grounds.append(graph.view.ensureGroundNode(graph.anchorSlot, ROOT));
+    size_t head = 0;
+    while (head < grounds.length) {
+        foreach (beside; graph.view.ensureGroundRing(grounds.ptr[head], Face.first)) {
+            size_t seen = 0;
+            while (seen < grounds.length && grounds.ptr[seen] != beside) {
+                seen += 1;
+            }
+            if (seen == grounds.length && grounds.length < most) {
+                grounds.append(beside);
+            }
+        }
+        head += 1;
+    }
+    return grounds;
+}
+
+enum size_t VALLEY_GROUNDS = 300;
+enum float VALLEY_DRY = 0.15f;
+enum float VALLEY_DROP = 0.3f;
+enum uint PLANE_TURNS = 4;
+
+struct Valley {
+    SiteFrame floor;
+    SiteFrame slope;
+    float relief = 0;
+    float depth = 0;
+}
+
+float reliefAtSite(ref Graph graph, SiteFrame site) {
+    SiteFrame at = graph.view.moveToLevel(site, 0);
+    return graph.view.ensureVertexClimate(graph.view.rootedCorner(at.node, at.corner).key.slot, at.corner).relief;
+}
+
+Maybe!Valley ensureValley(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    Array!uint grounds = groundsAround(world, VALLEY_GROUNDS);
+    Maybe!Valley best;
+    foreach (ground; grounds.slice()) {
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            if (sideAxis(corner, Face.first) < 3) {
+                SiteFrame floor = groundSite(ground, corner, Face.first);
+                float relief = (*graph).reliefAtSite(floor);
+                if (relief > palette.shape.waterLevel + VALLEY_DRY) {
+                    SiteFrame turned = floor;
+                    SiteFrame slope = floor;
+                    float highest = -float.infinity;
+                    float around = 0;
+                    foreach (turn; 0 .. PLANE_TURNS) {
+                        turned = graph.view.turnSite(turned, Turn.right);
+                        SiteFrame next = graph.view.moveToLevel(forwarded(turned, 1), 0);
+                        float beside = (*graph).reliefAtSite(next);
+                        around += beside / PLANE_TURNS;
+                        if (beside > highest) {
+                            highest = beside;
+                            slope = next;
+                        }
+                    }
+                    if (!best.exists || around - relief > best.value.depth) {
+                        best = Maybe!Valley.of(Valley(floor, slope, relief, around - relief));
+                    }
+                }
+            }
+        }
+    }
+    grounds.release();
+    return best;
+}
+
+void standInValley(ref Script world, Valley valley) {
+    world.mode(MovementMode.noclip);
+    world.game.placeAt(world.game.world.graph.ensureVertex(valley.floor), Length(valley.relief + VALLEY_DROP));
+    world.mode(MovementMode.walk);
+    world.wait(LANDING_SECONDS);
+}
+
 Maybe!Position ensureLastFlat(ref Script world) {
     Graph* graph = &world.game.world.graph;
     const(SiteFrame)[] flats = graph.structures.blueprint.flats.slice();
@@ -212,10 +294,10 @@ Maybe!Position ensureLastFlat(ref Script world) {
 }
 
 Position ensureBelowVertex(ref Graph graph, SiteFrame site, int edges) {
-    SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
+    SiteFrame down = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchUp), -edges), 0);
     float center = graph.layout.dimension;
-    Point!float spot = sitePlacement(up, graph.layout) * columnPoint(graph.layout, ColumnSpot(center, center, -edges * edgeCells(graph.layout.dimension) - center));
-    return graph.ensureNormalized(Position(graph.idAt(up.node), Shift!float.shiftTo(spot)));
+    Point!float spot = sitePlacement(down, graph.layout) * columnPoint(graph.layout, ColumnSpot(center, center, -center));
+    return graph.ensureNormalized(Position(graph.idAt(down.node), Shift!float.shiftTo(spot)));
 }
 
 bool isBeneath(Beneath wanted, float depth, float underside, float margin) {

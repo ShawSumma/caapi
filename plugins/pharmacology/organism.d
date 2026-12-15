@@ -417,6 +417,8 @@ struct Organism {
     Array!Ratio reserve;
     Array!Ratio lasting;
     Array!(Ratio[MOST_SPECIES]) bound;
+    Array!(Maybe!Molecule[MOST_SPECIES]) seen;
+    Array!(Binding[MOST_SPECIES]) known;
     Body body;
     Signaling signaling;
     BindingCache cache;
@@ -443,6 +445,8 @@ struct Organism {
             kept = Ratio(0);
         }
         organism.bound.resize(organism.receptors.length);
+        organism.seen.resize(organism.receptors.length);
+        organism.known.resize(organism.receptors.length);
         organism.signaling = Signaling.atRest();
         return organism;
     }
@@ -499,7 +503,7 @@ struct Organism {
         activation = Ratio(0);
         foreach (index, ref receptor; receptors.slice()) {
             foreach (held; 0 .. body.count) {
-                bindings[held] = cache.bindingOf(receptor.pocket, body.species[held].molecule);
+                bindings[held] = bindingAt(index, held);
                 concentrations[held] = body.species[held].blood;
                 affinities[held] = bindings[held].affinity;
             }
@@ -538,6 +542,15 @@ struct Organism {
         }
     }
 
+    Binding bindingAt(size_t receptor, size_t held) {
+        Molecule molecule = body.species[held].molecule;
+        if (seen.ptr[receptor][held] != Maybe!Molecule.of(molecule)) {
+            known.ptr[receptor][held] = cache.bindingOf(receptors.ptr[receptor].pocket, molecule);
+            seen.ptr[receptor][held] = Maybe!Molecule.of(molecule);
+        }
+        return known.ptr[receptor][held];
+    }
+
     void injure(Time step) {
         Ratio[MOST_SPECIES] concentrations;
         Ratio[MOST_SPECIES] affinities;
@@ -568,7 +581,7 @@ struct Organism {
         uint existing = body.count;
         foreach (index, ref receptor; receptors.slice()) {
             foreach (held; 0 .. existing) {
-                Binding binding = cache.bindingOf(receptor.pocket, body.species[held].molecule);
+                Binding binding = bindingAt(index, held);
                 float fullness = bound.ptr[index][held].value;
                 if (binding.product.exists && fullness > 0 && hasRoomForProduct(binding.product.value)) {
                     float share = 1 - expf(-(REWRITE_RATE * step).value * receptor.amount.value * fullness);
@@ -589,6 +602,8 @@ struct Organism {
         reserve.release();
         lasting.release();
         bound.release();
+        seen.release();
+        known.release();
         cache.release();
         products.release();
     }

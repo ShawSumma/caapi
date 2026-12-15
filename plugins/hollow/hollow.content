@@ -8,6 +8,8 @@ hollow-materials hollow:materials {
     hedges -> [hollow:oak-hedge hollow:birch-hedge hollow:spruce-hedge hollow:cherry-hedge hollow:maple-hedge hollow:willow-hedge hollow:jungle-hedge hollow:acacia-hedge]
 }
 
+look dark {}
+
 material garden-chest {
     color: #8a6a3c
     grain: 0.08

@@ -1,13 +1,16 @@
 module common.neighbors;
 
+import core.stdc.stdlib : calloc, free;
+import core.stdc.string : memset;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
-import common.material : isOccluding, isSeeThrough, isShownAgainst;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Occupancy, cellIndex;
+import common.material : glowing, has, isOccluding, isSeeThrough, isShownAgainst;
+import common.node : Awaited, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Occupancy, Voxels, cellIndex;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
-import geometry.honeycomb : Corner, across, axisMaps, faces;
+import geometry.honeycomb : CORNER_COUNT, Corner, across, axisMaps, faces;
 import plugins.api.api : Material;
 
 struct CellHop {
@@ -91,7 +94,7 @@ CellHop hopCell(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, size_t ax
     }
 }
 
-Material materialNear(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
+Material materialNear(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Lacking lacking) {
     ubyte dimension = graph.layout.dimension;
     if (isInside(dimension, cell)) {
         return graph.chunks.at(chunk).voxels.at(indexIn(dimension, cell));
@@ -104,6 +107,7 @@ Material materialNear(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
         if (hop.isPopulated) {
             return graph.chunks.at(hop.chunk.value).voxels.at(indexIn(dimension, hop.cell));
         } else {
+            lacking.noteHop(chunk, borderCrossed(cell, axis), hop.chunk);
             return Material.none;
         }
     }
@@ -143,7 +147,7 @@ uint hopOrdersOf(ubyte dimension, Vec3!int cell) {
     }
 }
 
-Maybe!DeepCell deepCell(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, uint order) {
+Maybe!DeepCell deepCell(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, uint order, ref Lacking lacking) {
     ubyte dimension = graph.layout.dimension;
     DeepCell at = DeepCell(chunk, cell);
     Maybe!ChunkSlot reached = Maybe!ChunkSlot.of(chunk);
@@ -159,10 +163,15 @@ Maybe!DeepCell deepCell(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, u
             Vec3!int moved = at.cell;
             moved[axis] = mirrored(dimension, at.cell[axis]);
             at = DeepCell(reached.value, neighborAxisMap(at.chunk.corner, direction).apply(moved));
+        } else {
+            lacking.noteHop(at.chunk, direction, reached);
         }
     }
     if (reached.exists && graph.chunks.at(at.chunk).state == ChunkState.populated) {
         return Maybe!DeepCell.of(at);
+    } else if (reached.exists) {
+        lacking.note(awaitedChunk(at.chunk));
+        return Maybe!DeepCell.init;
     } else {
         return Maybe!DeepCell.init;
     }
@@ -178,6 +187,24 @@ int justBeside(ubyte dimension, int side) {
     }
 }
 
+void touchChunksBeside(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot holders) {
+    ubyte dimension = graph.layout.dimension;
+    foreach (z; -1 .. 2) {
+        foreach (y; -1 .. 2) {
+            foreach (x; -1 .. 2) {
+                Vec3!int cell = Vec3!int(justBeside(dimension, x), justBeside(dimension, y), justBeside(dimension, z));
+                foreach (order; 0 .. hopOrdersOf(dimension, cell)) {
+                    Lacking lacking;
+                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order, lacking);
+                    if (beside.exists && beside.value.chunk != chunk) {
+                        holders.append(beside.value.chunk);
+                    }
+                }
+            }
+        }
+    }
+}
+
 bool hasGlowAround(ref const Graph graph, ChunkSlot chunk) {
     ubyte dimension = graph.layout.dimension;
     foreach (z; -1 .. 2) {
@@ -185,7 +212,8 @@ bool hasGlowAround(ref const Graph graph, ChunkSlot chunk) {
             foreach (x; -1 .. 2) {
                 Vec3!int cell = Vec3!int(justBeside(dimension, x), justBeside(dimension, y), justBeside(dimension, z));
                 foreach (order; 0 .. hopOrdersOf(dimension, cell)) {
-                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order);
+                    Lacking lacking;
+                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order, lacking);
                     if (beside.exists && beside.value.chunk != chunk && graph.chunks.at(beside.value.chunk).isGlowing) {
                         return true;
                     }
@@ -196,28 +224,148 @@ bool hasGlowAround(ref const Graph graph, ChunkSlot chunk) {
     return false;
 }
 
-bool isOccupiedAcross(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, size_t axis) {
-    return isOutside(graph.layout.dimension, cell[axis]) && graph.isHopOccupied(graph.hopCell(chunk, cell, axis));
+Glow glowOf(const(Voxels) voxels, ubyte dimension) {
+    if (voxels.isUniform()) {
+        if (glowing.has(voxels.fill)) {
+            return Glow.shown;
+        } else {
+            return Glow.none;
+        }
+    } else {
+        foreach (material; voxels.cells(dimension)) {
+            if (glowing.has(material)) {
+                return Glow.shown;
+            }
+        }
+        return Glow.none;
+    }
 }
 
-bool isCellOccupied(ref const Graph graph, ChunkSlot chunk, Vec3!int cell) {
+enum Neighbourhood : ubyte {
+    whole,
+    partial,
+}
+
+enum size_t VISIT_SLOTS = 1 << 12;
+
+struct VisitSet {
+    Array!ChunkSlot list;
+    ulong* table;
+    size_t capacity;
+
+    void add(ChunkSlot chunk) {
+        if (table is null) {
+            grow(VISIT_SLOTS);
+        } else if ((list.length + 1) * 2 > capacity) {
+            grow(capacity * 2);
+        }
+        if (insert(chunk)) {
+            list.append(chunk);
+        }
+    }
+
+    bool insert(ChunkSlot chunk) {
+        ulong key = (cast(ulong) chunk.slot + 1) << 8 | chunk.corner;
+        size_t at = SplitMix(key).next() & (capacity - 1);
+        while (table[at] != 0 && table[at] != key) {
+            at = (at + 1) & (capacity - 1);
+        }
+        if (table[at] == 0) {
+            table[at] = key;
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    void grow(size_t size) {
+        free(table);
+        table = cast(ulong*) calloc(size, ulong.sizeof);
+        capacity = size;
+        foreach (held; list.slice()) {
+            insert(held);
+        }
+    }
+
+    void clear() {
+        if (list.length > 0) {
+            memset(table, 0, capacity * ulong.sizeof);
+            list.clear();
+        }
+    }
+
+    void release() {
+        free(table);
+        table = null;
+        capacity = 0;
+        list.release();
+    }
+}
+
+struct Lacking {
+    Array!Awaited* awaited;
+    Neighbourhood read;
+    VisitSet* visited;
+
+    void visit(ChunkSlot chunk) {
+        if (visited !is null) {
+            visited.add(chunk);
+        }
+    }
+
+    void note(Awaited missing) {
+        read = Neighbourhood.partial;
+        if (awaited !is null && !isNoted(missing)) {
+            awaited.append(missing);
+        }
+    }
+
+    bool isNoted(Awaited missing) const {
+        foreach (held; awaited.slice()) {
+            if (held == missing) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void noteHop(ChunkSlot from, Direction direction, Maybe!ChunkSlot reached) {
+        if (reached.exists) {
+            note(awaitedChunk(reached.value));
+        } else {
+            note(Awaited(from.slot, cast(ubyte)(CORNER_COUNT + from.corner.faces[direction.axis])));
+        }
+    }
+}
+
+Awaited awaitedChunk(ChunkSlot chunk) {
+    return Awaited(chunk.slot, cast(ubyte) chunk.corner);
+}
+
+bool isOccupiedAcross(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, size_t axis, ref Lacking lacking) {
+    if (isOutside(graph.layout.dimension, cell[axis])) {
+        CellHop hop = graph.hopCell(chunk, cell, axis);
+        if (hop.isPopulated) {
+            return graph.isCellOccupied(hop.chunk.value, hop.cell, lacking);
+        } else {
+            lacking.noteHop(chunk, borderCrossed(cell, axis), hop.chunk);
+            return !hop.chunk.exists || isAssumedOccupied(graph.chunks.at(hop.chunk.value).predicted);
+        }
+    } else {
+        return false;
+    }
+}
+
+bool isCellOccupied(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Lacking lacking) {
     ubyte dimension = graph.layout.dimension;
     if (isInside(dimension, cell)) {
         return isOccluding(graph.chunks.at(chunk).voxels.at(indexIn(dimension, cell)));
     } else {
         uint axis = 0;
-        while (axis < AXIS_COUNT && !graph.isOccupiedAcross(chunk, cell, axis)) {
+        while (axis < AXIS_COUNT && !graph.isOccupiedAcross(chunk, cell, axis, lacking)) {
             axis += 1;
         }
         return axis < AXIS_COUNT;
-    }
-}
-
-bool isHopOccupied(ref const Graph graph, CellHop hop) {
-    if (hop.isPopulated) {
-        return graph.isCellOccupied(hop.chunk.value, hop.cell);
-    } else {
-        return !hop.chunk.exists || isAssumedOccupied(graph.chunks.at(hop.chunk.value).predicted);
     }
 }
 

@@ -6,9 +6,10 @@ import base.clock : nowMilliseconds;
 import base.flags : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
+import common.chunks : Registration;
 import common.graph : Graph, ParentList;
 import common.neighbors : chunkNeighborSlot;
-import common.node : Chunk, ChunkSlot, ChunkState;
+import common.node : Awaited, Chunk, ChunkSlot, ChunkState, Drawn;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.horospheres : releaseIdleHorospheres;
@@ -27,6 +28,7 @@ enum float DROP_RADIUS = 3.5f;
 struct Evictor {
     Array!uint stack;
     Bits recent;
+    Bits held;
     uint cursor;
     uint forgetCursor;
     uint seenNodes;
@@ -38,6 +40,7 @@ struct Evictor {
     void sweep(ref Graph graph, ref const NearbyScratch published, const(NearbyScratch)* building, Point!float camera, ref Array!Unloaded unloaded, double start) {
         Near near = Near(&published, building);
         recent.cover(graph.slotCount);
+        held.cover(graph.slotCount);
         double deadline = start + SWEEP_MOST_MILLISECONDS;
         graph.structures.blueprint.sweep += 1;
         forgetGoneTiles(graph);
@@ -71,7 +74,7 @@ struct Evictor {
                     if (index.exists && graph.chunks.has(slot)) {
                         dropped += graph.dropFarChunks(published.nodes.ptr[index.value], camera, dropThreshold);
                     }
-                } else {
+                } else if (!held.has(slot)) {
                     TileDrops drops = graph.dropIdleTilesAt(slot);
                     droppedTiles += drops.dropped;
                     forgottenTiles += drops.forgotten;
@@ -86,6 +89,15 @@ struct Evictor {
         graph.discardFreed();
     }
 
+    void hold(uint slot) {
+        held.cover(slot + 1);
+        held.set(slot);
+    }
+
+    void releaseHeld() {
+        held.clearAll();
+    }
+
     void evictFrom(ref Graph graph, uint slot, Near near, ref Array!Unloaded unloaded) {
         stack.append(slot);
         while (stack.length > 0) {
@@ -95,7 +107,7 @@ struct Evictor {
             graph.evictNode(current, unloaded);
             evicted += 1;
             foreach (link; parents.links[0 .. parents.count]) {
-                if (!recent.has(link.slot) && !near.contains(link.slot) && graph.isEvictable(link.slot)) {
+                if (!recent.has(link.slot) && !near.contains(link.slot) && !held.has(link.slot) && graph.isEvictable(link.slot)) {
                     stack.append(link.slot);
                 }
             }
@@ -124,6 +136,7 @@ struct Evictor {
     void release() {
         stack.release();
         recent.release();
+        held.release();
     }
 }
 
@@ -214,6 +227,10 @@ void unloadNode(ref Graph graph, uint slot, ref Array!Unloaded unloaded) {
             unloaded.append(Unloaded(slot, graph.chunks.blockOf(slot)));
         }
         graph.chunks.releaseBlock(slot);
+        foreach (corner; 0 .. CORNER_COUNT) {
+            graph.chunks.waits.forget(ChunkSlot(slot, cast(Corner) corner));
+            graph.wakePutOff(Awaited(slot, cast(ubyte) corner));
+        }
         graph.structures.releaseBuilding(slot);
         graph.horospheres.forget(slot);
     }
@@ -221,6 +238,24 @@ void unloadNode(ref Graph graph, uint slot, ref Array!Unloaded unloaded) {
 }
 
 void evictNode(ref Graph graph, uint slot, ref Array!Unloaded unloaded) {
+    ParentList parents = graph.parents(slot);
+    Awaited across = Awaited(parents.links[0].slot, cast(ubyte)(CORNER_COUNT + parents.links[0].side));
+    if (graph.chunks.has(slot)) {
+        foreach (corner; 0 .. CORNER_COUNT) {
+            graph.chunks.waits.forget(ChunkSlot(slot, cast(Corner) corner));
+        }
+    }
+    foreach (woken; graph.chunks.waits.takeAll(slot)) {
+        ChunkSlot waiter = woken.waiter;
+        if (waiter.slot != slot && graph.isLive(waiter.slot)) {
+            if (graph.chunks.at(waiter).drawn == Drawn.partial) {
+                graph.chunks.existing(waiter).drawn = Drawn.lost;
+            } else if (graph.chunks.at(waiter).drawn == Drawn.none) {
+                graph.markChanged(waiter);
+            }
+            graph.chunks.waits.await(across, waiter, Registration.carried);
+        }
+    }
     unloaded.append(Unloaded(slot, graph.chunks.blockOf(slot)));
     if (graph.chunks.has(slot)) {
         graph.chunks.releaseBlock(slot);

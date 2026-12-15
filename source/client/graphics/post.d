@@ -1,25 +1,47 @@
 module client.graphics.post;
 
 import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_DEPENDENCY_BY_REGION_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_SUBPASS_CONTENTS_INLINE, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkExtent2D, VkFramebuffer, VkFramebufferCreateInfo, VkImage, VkImageView, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkRenderPassCreateInfo, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubpassDependency, VkSubpassDescription, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdEndRenderPass, vkCmdPushConstants, vkCmdSetScissor, vkCmdSetViewport, vkCreateDescriptorPool, vkCreateFramebuffer, vkCreateRenderPass, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyFramebuffer, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyRenderPass, vkDestroySampler, vkDestroyShaderModule, vkFreeMemory, vkUpdateDescriptorSets;
-import client.graphics.base : MAX_SWAPCHAIN_IMAGES, SCENE_FORMAT, SwapchainState, createImage, createImageView;
+import bindings.platform : VkFormat;
+import base.numbers : higherOf;
+import client.graphics.base : FAR_FORMAT, MAX_SWAPCHAIN_IMAGES, SwapchainState, createImage, createImageView;
 import client.graphics.fog : FULLSCREEN_TRIANGLE_VERTICES, FULLSCREEN_VERT_SPV;
 import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, SUBPASS_EXTERNAL, bindDeviceLocalImage, createGraphicsPipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, imageWrite, layoutBinding;
 import client.graphics.renderer : imageBarrier;
 import client.graphics.uniforms : PostSettings;
 
 enum string POST_FRAG_SPV = import("post.frag.spv");
+enum string GLARE_FRAG_SPV = import("glare.frag.spv");
 enum uint HISTORY_COUNT = 2;
+enum VkFormat HISTORY_FORMAT = FAR_FORMAT;
 enum uint SCENE_BINDING = 0;
 enum uint PREVIOUS_BINDING = 1;
-enum uint POST_SAMPLERS = 2;
+enum uint GLARE_CORE_BINDING = 2;
+enum uint POST_SAMPLERS = 4;
 enum uint SAMPLER_DESCRIPTORS = HISTORY_COUNT * POST_SAMPLERS;
 enum uint POST_SETS = HISTORY_COUNT;
+enum uint GLARE_ROWS = 540;
+enum uint GLARE_STAGES = GlareStage.max + 1;
+enum uint GLARE_INPUT_BINDING = 0;
+enum uint GLARE_DEPENDENCIES = 2;
 enum uint PRESENTING_COMPOSITE_DEPENDENCIES = 3;
 enum uint OFFSCREEN_COMPOSITE_DEPENDENCIES = 4;
 
 enum History : ubyte {
     fresh,
     kept,
+}
+
+enum GlareStage : int {
+    gather,
+    coreAcross,
+    coreDown,
+    tailAcross,
+    tailDown,
+}
+
+struct GlarePush {
+    GlareStage stage;
+    int cell;
 }
 
 struct Target {
@@ -31,9 +53,9 @@ struct Target {
     static Target make(VkPhysicalDevice physicalDevice, VkDevice device, VkExtent2D extent) {
         Target made;
         made.extent = extent;
-        made.image = createImage(device, SCENE_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT);
+        made.image = createImage(device, HISTORY_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT);
         made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
-        made.view = createImageView(device, made.image, SCENE_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
+        made.view = createImageView(device, made.image, HISTORY_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
         return made;
     }
 
@@ -55,6 +77,15 @@ struct PostChain {
     VkPipelineLayout postPipelineLayout;
     VkPipeline postPipeline;
     VkSampler sampler;
+    Target[GLARE_STAGES] glares;
+    VkFramebuffer[GLARE_STAGES] glareFramebuffers;
+    VkDescriptorSet[GLARE_STAGES] glareSets;
+    VkExtent2D glareExtent;
+    uint glareCell;
+    VkRenderPass glarePass;
+    VkDescriptorSetLayout glareLayout;
+    VkPipelineLayout glarePipelineLayout;
+    VkPipeline glarePipeline;
     uint current;
     History history;
 
@@ -65,7 +96,20 @@ struct PostChain {
             postBindings[binding] = layoutBinding(binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT);
         }
         postLayout = createSetLayout(device, postBindings[]);
+        VkDescriptorSetLayoutBinding[1] glareBindings = [
+            layoutBinding(GLARE_INPUT_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT),
+        ];
+        glareLayout = createSetLayout(device, glareBindings[]);
         allocateSets(device);
+        glarePass = createGlarePass(device);
+        VkDescriptorSetLayout[1] glareLayouts = [
+            glareLayout,
+        ];
+        VkPushConstantRange[1] glarePushes = [
+            VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, GlarePush.sizeof),
+        ];
+        glarePipelineLayout = createPipelineLayout(device, glareLayouts[], glarePushes[]);
+        glarePipeline = fullscreenPipeline(device, glarePipelineLayout, glarePass, GLARE_FRAG_SPV, Outputs.color);
         compositePass = createCompositePass(device, swapchain);
         VkDescriptorSetLayout[1] postLayouts = [
             postLayout,
@@ -91,11 +135,11 @@ struct PostChain {
 
     void allocateSets(VkDevice device) {
         VkDescriptorPoolSize[1] sizes = [
-            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SAMPLER_DESCRIPTORS),
+            VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SAMPLER_DESCRIPTORS + GLARE_STAGES),
         ];
         VkDescriptorPoolCreateInfo poolInfo;
         poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = POST_SETS;
+        poolInfo.maxSets = POST_SETS + GLARE_STAGES;
         poolInfo.poolSizeCount = sizes.length;
         poolInfo.pPoolSizes = sizes.ptr;
         expectSuccess(vkCreateDescriptorPool(device, &poolInfo, null, &pool));
@@ -106,6 +150,10 @@ struct PostChain {
         allocateInfo.descriptorSetCount = setLayouts.length;
         allocateInfo.pSetLayouts = setLayouts.ptr;
         expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, postSets.ptr));
+        VkDescriptorSetLayout[GLARE_STAGES] glareLayouts = glareLayout;
+        allocateInfo.descriptorSetCount = glareLayouts.length;
+        allocateInfo.pSetLayouts = glareLayouts.ptr;
+        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, glareSets.ptr));
     }
 
     void rebuild(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
@@ -128,6 +176,15 @@ struct PostChain {
                 compositeFramebuffers[image * HISTORY_COUNT + index] = framebufferOf(device, compositePass, attachments[], swapchain.extent);
             }
         }
+        glareCell = higherOf(1u, swapchain.sceneExtent.height / GLARE_ROWS);
+        glareExtent = VkExtent2D((swapchain.sceneExtent.width + glareCell - 1) / glareCell, (swapchain.sceneExtent.height + glareCell - 1) / glareCell);
+        foreach (stage; 0 .. GLARE_STAGES) {
+            glares[stage] = Target.make(physicalDevice, device, glareExtent);
+            VkImageView[1] attachments = [
+                glares[stage].view,
+            ];
+            glareFramebuffers[stage] = framebufferOf(device, glarePass, attachments[], glareExtent);
+        }
         writeSets(device, swapchain.sceneView);
         current = 0;
         history = History.fresh;
@@ -138,8 +195,8 @@ struct PostChain {
     }
 
     void writeSets(VkDevice device, VkImageView sceneView) {
-        VkDescriptorImageInfo[SAMPLER_DESCRIPTORS] infos;
-        VkWriteDescriptorSet[SAMPLER_DESCRIPTORS] writes;
+        VkDescriptorImageInfo[SAMPLER_DESCRIPTORS + GLARE_STAGES] infos;
+        VkWriteDescriptorSet[SAMPLER_DESCRIPTORS + GLARE_STAGES] writes;
         uint count = 0;
         foreach (index; 0 .. HISTORY_COUNT) {
             foreach (binding; 0 .. POST_SAMPLERS) {
@@ -148,14 +205,50 @@ struct PostChain {
                 count += 1;
             }
         }
+        foreach (stage; 0 .. GLARE_STAGES) {
+            infos[count] = sampled(glareInputOf(cast(GlareStage) stage, sceneView));
+            writes[count] = imageWrite(glareSets[stage], GLARE_INPUT_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &infos[count]);
+            count += 1;
+        }
         vkUpdateDescriptorSets(device, count, writes.ptr, 0, null);
+    }
+
+    VkImageView glareInputOf(GlareStage stage, VkImageView sceneView) {
+        final switch (stage) {
+            case GlareStage.gather:
+                return sceneView;
+            case GlareStage.coreAcross:
+                return glares[GlareStage.gather].view;
+            case GlareStage.coreDown:
+                return glares[GlareStage.coreAcross].view;
+            case GlareStage.tailAcross:
+                return glares[GlareStage.gather].view;
+            case GlareStage.tailDown:
+                return glares[GlareStage.tailAcross].view;
+        }
+    }
+
+    void recordGlare(VkCommandBuffer commands) {
+        foreach (stage; 0 .. GLARE_STAGES) {
+            beginPass(commands, glarePass, glareFramebuffers[stage], glareExtent);
+            vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, glarePipeline);
+            vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, glarePipelineLayout, 0, 1, &glareSets[stage], 0, null);
+            GlarePush push = GlarePush(cast(GlareStage) stage, cast(int) glareCell);
+            vkCmdPushConstants(commands, glarePipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, GlarePush.sizeof, &push);
+            vkCmdDraw(commands, FULLSCREEN_TRIANGLE_VERTICES, 1, 0, 0);
+            vkCmdEndRenderPass(commands);
+        }
     }
 
     VkImageView postInput(uint binding, uint index, VkImageView sceneView) {
         if (binding == SCENE_BINDING) {
             return sceneView;
-        } else {
+        } else if (binding == PREVIOUS_BINDING) {
             return histories[(index + 1) % HISTORY_COUNT].view;
+        } else if (binding == GLARE_CORE_BINDING) {
+            return glares[GlareStage.coreDown].view;
+        } else {
+            return glares[GlareStage.tailDown].view;
         }
     }
 
@@ -185,10 +278,21 @@ struct PostChain {
         foreach (ref kept; histories) {
             kept.destroy(device);
         }
+        foreach (ref framebuffer; glareFramebuffers) {
+            vkDestroyFramebuffer(device, framebuffer, null);
+            framebuffer = null;
+        }
+        foreach (ref glare; glares) {
+            glare.destroy(device);
+        }
     }
 
     void cleanup(VkDevice device) {
         destroySized(device);
+        vkDestroyPipeline(device, glarePipeline, null);
+        vkDestroyPipelineLayout(device, glarePipelineLayout, null);
+        vkDestroyDescriptorSetLayout(device, glareLayout, null);
+        vkDestroyRenderPass(device, glarePass, null);
         vkDestroyPipeline(device, postPipeline, null);
         vkDestroyPipelineLayout(device, postPipelineLayout, null);
         vkDestroyDescriptorPool(device, pool, null);
@@ -290,7 +394,7 @@ VkRenderPass createCompositePass(VkDevice device, ref const SwapchainState swapc
     display.format = swapchain.format;
     display.finalLayout = swapchain.colorFinalLayout();
     VkAttachmentDescription kept;
-    kept.format = SCENE_FORMAT;
+    kept.format = HISTORY_FORMAT;
     kept.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkAttachmentDescription[2] attachments = [
         sampledTarget(display),
@@ -335,6 +439,37 @@ VkRenderPass createCompositePass(VkDevice device, ref const SwapchainState swapc
     info.subpassCount = subpasses.length;
     info.pSubpasses = subpasses.ptr;
     info.dependencyCount = compositeDependencyCount(swapchain);
+    info.pDependencies = dependencies.ptr;
+    VkRenderPass made;
+    expectSuccess(vkCreateRenderPass(device, &info, null, &made));
+    return made;
+}
+
+VkRenderPass createGlarePass(VkDevice device) {
+    VkAttachmentDescription glare;
+    glare.format = HISTORY_FORMAT;
+    glare.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkAttachmentDescription[1] attachments = [
+        sampledTarget(glare),
+    ];
+    VkAttachmentReference[1] colors = [
+        VkAttachmentReference(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+    ];
+    VkSubpassDescription subpass;
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = colors.length;
+    subpass.pColorAttachments = colors.ptr;
+    VkSubpassDependency[GLARE_DEPENDENCIES] dependencies = [
+        afterSampling(),
+        writtenForSampling(0),
+    ];
+    VkRenderPassCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    info.attachmentCount = attachments.length;
+    info.pAttachments = attachments.ptr;
+    info.subpassCount = 1;
+    info.pSubpasses = &subpass;
+    info.dependencyCount = dependencies.length;
     info.pDependencies = dependencies.ptr;
     VkRenderPass made;
     expectSuccess(vkCreateRenderPass(device, &info, null, &made));

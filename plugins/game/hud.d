@@ -478,7 +478,6 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.grainWidth: ["wide grain band", "tight grain band"],
     Channel.grainGain: ["gritty grain", "hushed grain"],
     Channel.grainShift: ["grain made finer", "grain made coarser"],
-    Channel.sunShading: ["harsh shadows", "faint shadows"],
     Channel.cornerShading: ["deep corners", "faint corners"],
     Channel.oreSight: ["seeing ore", "seeing ore"],
     Channel.oreSightGrey: ["brighter ore sight", "darker ore sight"],

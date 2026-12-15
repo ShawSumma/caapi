@@ -7,13 +7,27 @@ import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
 import base.flags : Readiness;
+import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
-import common.edits : BlockRecord, RecordTag;
+import common.edits : BlockRecord, ChunkEdits, RecordTag;
+import common.character.features : CellRange, LocalFrame, visitCells;
+import common.node : ChunkSlot;
+import geometry.honeycomb : Face;
+import base.vector3 : ZERO_VECTOR;
+import base.units : Length;
+import plugins.pharmacology.drives : exhaledAt, exhaledReach;
+import base.splitmix : unitOf;
+import client.world : Placement;
+import common.material : has, plainSolid;
+import common.node : ChunkState;
+import geometry.cube : DIRECTIONS, Direction;
+import plugins.game.around : coordsOfBlock;
+import plugins.game.game : Held;
 import common.graph : Graph;
 import base.vector3 : Vec3, magnitude, scaled;
 import common.content.graph : ContentGraph;
@@ -30,6 +44,7 @@ import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
 import geometry.cube : Cell;
 import common.worldgen.grown : grownPlantAt;
+import common.worldgen.palette : isGroundForPlant;
 import geometry.lorentz : Motion, Point;
 import plugins.api.api : Material;
 import plugins.api.flags : Flags;
@@ -38,7 +53,7 @@ import plugins.crafting.inventory : Inventory, MOST_STRAINS, SLOT_COUNT, Stack, 
 import plugins.crafting.items : Item, ItemKind, itemOf;
 import plugins.game.bindings : ActionInfo, Extra, Rules;
 import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_CAPACITY, NameOwner, Screen, Work;
-import plugins.game.air : Air, PLAIN_AIR, airAround, airAt;
+import plugins.game.air : Air, PLAIN_AIR, airAround, airAt, paceAt;
 import plugins.game.clones : Dosage, MOST_TAPE_CONTENTS, Tape;
 import plugins.game.hud : itemName, materialName;
 import plugins.game.tags : PLACED_BY_YOU, Placer;
@@ -50,6 +65,7 @@ import plugins.pharmacology.drives : ailing, felt, feltThrough, lingering;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
 import plugins.pharmacology.grounds : Mark, decompression, isWhole, keyedInsights, marksGivenAt;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
+import plugins.pharmacology.life : WildChunk, liveWild, releaseWilds;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock, grantsAssay, mutagenItem;
 import plugins.pharmacology.metabolism : Enzyme, Operation;
@@ -67,7 +83,10 @@ enum Time MOST_COLLECTED_SECONDS = Time(120);
 enum Rate COLLECTION_RATE = Rate(0.02f);
 enum Ratio SEALED_GAIN = Ratio(3);
 enum float SEALED_DEPTH_EDGES = 1.9f;
-enum Time GROWN_SECONDS = Time(60);
+enum Time GROWN_SECONDS = Time(240);
+enum float LIFE_GROWINGS = 2;
+enum Time SPREAD_EVERY = Time(1);
+enum ulong SOWING_SALT = 0x534F_5749_4E47;
 enum float MOST_EXTRA_YIELD = 2;
 enum int MOST_TENTHS_APART = 1;
 enum Time EAT_TIME = Time(1.5f);
@@ -238,6 +257,9 @@ struct Pharma {
     Time historyOwed;
     Array!Lineage ripened;
     float settled = 1;
+    Time spreadOwed;
+    HashMap!(ChunkId, WildChunk) wilds;
+    Time wildOwed;
 
     void remember(Time dt) {
         historyOwed = historyOwed + dt;
@@ -324,6 +346,7 @@ void detach(ref Game game) {
     own.compounds.release();
     own.drips.release();
     own.ripened.release();
+    releaseWilds(*own);
     free(own);
     game.guests[guest] = null;
 }
@@ -333,6 +356,8 @@ void startOver(ref Game game) {
     own.compounds.clear();
     own.drips.clear();
     own.ripened.clear();
+    releaseWilds(*own);
+    own.wildOwed = Time(0);
     own.settled = 1;
     own.chosenCompound = MaybeIndex!uint.init;
     own.chosen[] = MaybeIndex!uint.init;
@@ -395,7 +420,7 @@ Flags!Mark marksAfter(ref const Game game, Flags!Mark had, Reaction reaction) {
     Flags!Mark marks = had;
     if (reaction == Reaction.oxidize && marks.has(Mark.grown) && oxidantAt(game) == Oxidant.sea) {
         marks.set(Mark.oxidised);
-    } else if (marks.has(Mark.grown) && marks.has(Mark.oxidised) && !(airAround(game).catalysis < 1)) {
+    } else if (marks.has(Mark.grown) && marks.has(Mark.oxidised) && !(catalysisAround(game) < 1)) {
         marks.set(Mark.finished);
     }
     return marks;
@@ -421,6 +446,9 @@ void step(ref Game game, Time dt) {
     own.sight = Sight.nothing;
     own.organism.clearing = clearingAt(game);
     stepDrips(game, dt);
+    quicken(game, dt);
+    spreadLife(game, dt);
+    liveWild(game, dt);
     own.organism.advance(dt);
     own.remember(dt);
     if (own.bite != Bite.none && game.screen == Screen.none) {
@@ -462,7 +490,65 @@ Ratio clearingAt(ref const Game game) {
 }
 
 Dose breathedHere(ref const Game game, Molecule molecule, Ratio amount) {
-    return breathedIn(airAround(game), molecule, amount);
+    Air air = airAround(game);
+    air.catalysis += exhaledFrom(game, 0);
+    return breathedIn(air, molecule, amount);
+}
+
+float exhaledFrom(ref const Game game, float blocksAway) {
+    const(Organism)* body = &pharma(game).organism;
+    return exhaledAt(body.receptors.slice(), body.activity.slice(), blocksAway);
+}
+
+float catalysisAround(ref const Game game) {
+    return airAround(game).catalysis + exhaledFrom(game, 0);
+}
+
+struct Planted {
+    ChunkId chunk;
+    uint cell;
+    float blocksAway = 0;
+}
+
+struct PlantedGatherer {
+    Array!Planted* found;
+    float block = 0;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        ChunkId chunk = ChunkId(graph.idAt(slot.slot), slot.corner);
+        const(ChunkEdits)* edits = graph.edits.editsOf(chunk);
+        if (edits !is null) {
+            ubyte dimension = graph.layout.dimension;
+            foreach (ref record; edits.records.slice()) {
+                Vec3!int at = Vec3!int(cast(int)(record.cell % dimension), cast(int)(record.cell / dimension % dimension), cast(int)(record.cell / (dimension * dimension)));
+                if (record.tag == PLANTED_RECORD && isWithin(range, at)) {
+                    found.append(Planted(chunk, record.cell, frame.cell(graph.layout, slot.corner, at).distanceTo(ZERO_VECTOR) / block));
+                }
+            }
+        }
+    }
+}
+
+bool isWithin(CellRange range, Vec3!int at) {
+    return at.x >= range.low.x && at.x <= range.high.x && at.y >= range.low.y && at.y <= range.high.y && at.z >= range.low.z && at.z <= range.high.z;
+}
+
+void quicken(ref Game game, Time dt) {
+    if (exhaledFrom(game, 0) > 0) {
+        Array!Planted found;
+        PlantedGatherer gatherer = PlantedGatherer(&found, game.blockLength().value);
+        visitCells(game.world.graph, game.characterState.position, Length(exhaledReach() * gatherer.block), gatherer);
+        foreach (planted; found.slice()) {
+            BlockRecord* record = game.world.graph.edits.recordAt(planted.chunk, planted.cell);
+            float pressure = airAt(game, blockPosition(game, planted.chunk, planted.cell)).pressure;
+            float pace = growthPaceAt(game, planted.chunk, planted.cell);
+            record.placed = record.placed - Time(pressure * exhaledFrom(game, planted.blocksAway) * dt.value / pace);
+        }
+        found.release();
+    }
 }
 
 Dose breathedIn(Air air, Molecule molecule, Ratio amount) {
@@ -677,7 +763,7 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
 }
 
 bool needsReagent(ref const Game game, ref const SynthesisRule rule) {
-    return rule.reagent.kind != ItemKind.nothing && airAround(game).catalysis < 1;
+    return rule.reagent.kind != ItemKind.nothing && catalysisAround(game) < 1;
 }
 
 void refundSynthesis(ref Game game, ref const Crafting crafting) {
@@ -903,7 +989,7 @@ bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material
 }
 
 float growthPaceAt(ref const Game game, ChunkId chunk, uint cell) {
-    return airAt(game, blockPosition(game, chunk, cell)).pressure;
+    return paceAt(game, blockPosition(game, chunk, cell));
 }
 
 Heft heftAt(ref Game game, ChunkId chunk, uint cell) {
@@ -964,8 +1050,12 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
     }
 }
 
+ulong placeHashOf(ChunkId chunk, uint cell) {
+    return chunk.node.spice() ^ (cast(ulong) chunk.corner << CELL_HASH_SHIFT) ^ cell;
+}
+
 Lineage wildGenesAt(ref Game game, ChunkId chunk, uint cell, Material species) {
-    ulong place = chunk.node.spice() ^ (cast(ulong) chunk.corner << CELL_HASH_SHIFT) ^ cell;
+    ulong place = placeHashOf(chunk, cell);
     Position at = blockPosition(game, chunk, cell);
     Maybe!ulong plant = grownPlantAt(game.world.graph.view, game.world.graph.slotOf(at.node).value, (at.local * Point!float.origin()).v);
     if (plant.exists) {
@@ -1016,15 +1106,150 @@ Position blockPosition(ref const Game game, ChunkId chunk, uint cell) {
 }
 
 Ratio mutationOddsAt(ref const Game game, Position at) {
+    float odds = placeMutationAt(game, at).value;
+    if (game.inventory.countOf(mutagenItem) > 0) {
+        odds += MUTAGEN_BREEDING_MUTATION;
+    }
+    return Ratio(odds);
+}
+
+Ratio placeMutationAt(ref const Game game, Position at) {
     uint slot = game.world.graph.slotOf(at.node).value;
     float odds = BASE_BREEDING_MUTATION + RADIATION_BREEDING_MUTATION * airAt(game, at).radiation;
     if (game.world.graph.nodeAt(slot).hasState) {
         odds += ASH_BREEDING_MUTATION * airOf(game.world.graph.stateAt(slot).climate.climate()).fractions[ASH_GAS].value;
     }
-    if (game.inventory.countOf(mutagenItem) > 0) {
-        odds += MUTAGEN_BREEDING_MUTATION;
-    }
     return Ratio(odds);
+}
+
+struct Dying {
+    ChunkId chunk;
+    uint cell;
+    Lineage genes;
+    Heft bred;
+    Time died;
+    Material species;
+}
+
+bool isLoadedChunk(ref const Game game, ChunkId chunk) {
+    MaybeIndex!uint slot = game.world.graph.slotOf(chunk.node);
+    return slot.exists && game.world.graph.chunks.at(ChunkSlot(slot.value, chunk.corner)).state == ChunkState.populated;
+}
+
+void spreadLife(ref Game game, Time dt) {
+    Pharma* own = &pharma(game);
+    own.spreadOwed = own.spreadOwed + dt;
+    if (own.spreadOwed >= SPREAD_EVERY) {
+        own.spreadOwed = Time(0);
+        Array!Dying dying;
+        foreach (ref const chunk, ref edits; game.world.graph.edits.chunks) {
+            if (isLoadedChunk(game, chunk)) {
+                foreach (ref record; edits.records.slice()) {
+                    if (record.tag == PLANTED_RECORD) {
+                        float pace = growthPaceAt(game, chunk, record.cell);
+                        if ((game.time - record.placed) * pace >= GROWN_SECONDS * LIFE_GROWINGS) {
+                            Maybe!Material species = game.materialAt(chunk, record.cell);
+                            if (species.exists && isPlant(species.value)) {
+                                dying.append(Dying(chunk, record.cell, record.lineage, record.bred, record.placed + GROWN_SECONDS * LIFE_GROWINGS / pace, species.value));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        foreach (ref ended; dying.slice()) {
+            game.world.graph.edits.dropRecord(ended.chunk, ended.cell);
+            game.world.setVoxel(ended.chunk, coordsOfBlock(game, BlockSpot(ended.chunk, ended.cell)), Material.none);
+            sow(game, ended);
+        }
+        dying.release();
+    }
+}
+
+Maybe!Direction supportOf(ref const Game game, Placement at) {
+    foreach (direction; DIRECTIONS) {
+        Maybe!Held beside = game.heldBeside(at, direction);
+        if (beside.exists && plainSolid.has(beside.value.material)) {
+            return Maybe!Direction.of(direction);
+        }
+    }
+    return Maybe!Direction.init;
+}
+
+Direction opposite(Direction direction) {
+    size_t index = 0;
+    while (DIRECTIONS[index].axis != direction.axis || DIRECTIONS[index].sign == direction.sign) {
+        index += 1;
+    }
+    return DIRECTIONS[index];
+}
+
+bool isEmptyAt(Maybe!Held held) {
+    return held.exists && held.value.material == Material.none;
+}
+
+bool isGroundAt(Maybe!Held held, Material species) {
+    return held.exists && isGroundForPlant(species, held.value.material);
+}
+
+void addSeedbed(ref const Game game, ref Array!Placement beds, Placement at, Direction down, Material species) {
+    if (isGroundAt(game.heldBeside(at, down), species)) {
+        beds.append(at);
+    }
+}
+
+void gatherSeedbeds(ref const Game game, Placement from, Direction down, Material species, ref Array!Placement beds) {
+    addSeedbed(game, beds, from, down, species);
+    foreach (side; DIRECTIONS) {
+        if (side.axis != down.axis) {
+            Maybe!Held beside = game.heldBeside(from, side);
+            if (isEmptyAt(beside)) {
+                Maybe!Held below = game.heldBeside(beside.value.at, down);
+                if (isGroundAt(below, species)) {
+                    beds.append(beside.value.at);
+                } else if (isEmptyAt(below)) {
+                    addSeedbed(game, beds, below.value.at, down, species);
+                }
+            } else if (isGroundAt(beside, species)) {
+                Maybe!Held above = game.heldBeside(beside.value.at, opposite(down));
+                if (isEmptyAt(above)) {
+                    beds.append(above.value.at);
+                }
+            }
+        }
+    }
+}
+
+void sow(ref Game game, ref const Dying ended) {
+    Placement from = Placement(ended.chunk, coordsOfBlock(game, BlockSpot(ended.chunk, ended.cell)));
+    Maybe!Direction down = supportOf(game, from);
+    if (down.exists) {
+        Array!Placement beds;
+        gatherSeedbeds(game, from, down.value, ended.species, beds);
+        SplitMix draws = SplitMix(ended.genes.seeds[0] ^ cast(ulong)(ended.died.value * MILLISECONDS_PER_SECOND) ^ SOWING_SALT);
+        uint slot = game.world.graph.slotOf(ended.chunk.node).value;
+        float fit = expressionIn(ended.species, game.world.graph.stateAt(slot).climate.climate());
+        uint seeds = 1;
+        if (unitOf(draws.next()) < fit) {
+            seeds += 1;
+        }
+        Position at = blockPosition(game, ended.chunk, ended.cell);
+        float odds = placeMutationAt(game, at).value;
+        ubyte dimension = game.world.graph.layout.dimension;
+        while (seeds > 0 && beds.length > 0) {
+            size_t pick = cast(size_t)(draws.next() % beds.length);
+            Placement bed = beds.ptr[pick];
+            beds.ptr[pick] = beds.ptr[beds.length - 1];
+            beds.length -= 1;
+            Lineage child = crossed(ended.genes, ended.genes, draws.next(), odds);
+            uint cell = cast(uint) cellIndex(dimension, bed.coords.x, bed.coords.y, bed.coords.z);
+            if (game.world.setVoxel(bed.chunk, bed.coords, ended.species)) {
+                game.world.graph.edits.keepRecord(bed.chunk, BlockRecord(child, ended.died, cell, PLANTED_RECORD, ended.bred));
+            }
+            seeds -= 1;
+        }
+        beds.release();
+    }
 }
 
 Ratio[GAS_COUNT] gatheredBy(ref const Game game, ref const BlockRecord record, uint slot) {

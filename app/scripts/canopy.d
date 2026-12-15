@@ -42,8 +42,6 @@ enum int HIGHEST_CELL = 48;
 enum int LIFT_CELLS = 24;
 enum int ISLAND_DEPTH = 12;
 
-enum float BACK_FROM_ISLAND = 2f;
-enum float ABOVE_ISLAND = 0.8f;
 enum double OVERVIEW_PITCH = 30;
 enum double LOAD_SECONDS = 8;
 
@@ -55,25 +53,29 @@ void loadAround(ref Script view) {
 void overview(ref Script view) {
     view.structure("canopy");
     walk.spawn(view);
-    view.mode(MovementMode.noclip);
-    view.press(BACK_FROM_ISLAND / walk.NOCLIP_SPEED, Key.back);
-    view.press(ABOVE_ISLAND / walk.NOCLIP_SPEED, Key.up);
-    view.look(degrees(0), degrees(OVERVIEW_PITCH));
-    loadAround(view);
-    view.step();
+    Maybe!Position farTop = farIslandTop(view, walk.ensureStart(view));
+    view.check(farTop.exists, "no island stands at a vertex beside the one the canopy starts on");
+    if (!view.isFailed) {
+        view.look(climb.waypointTo(view, farTop.value).yaw, degrees(OVERVIEW_PITCH));
+        view.step();
+    }
 }
 
-enum float HIGH_OVER = 1.5f;
-enum double STRAIGHT_DOWN = 89;
+enum float HIGH_OVER = 0.5f;
+enum double ABOVE_PITCH = 65;
 
 void fromAbove(ref Script view) {
     view.structure("canopy");
     walk.spawn(view);
-    view.mode(MovementMode.noclip);
-    view.press(HIGH_OVER / walk.NOCLIP_SPEED, Key.up);
-    view.look(degrees(0), degrees(STRAIGHT_DOWN));
-    loadAround(view);
-    view.step();
+    Maybe!Position farTop = farIslandTop(view, walk.ensureStart(view));
+    view.check(farTop.exists, "no island stands at a vertex beside the one the canopy starts on");
+    if (!view.isFailed) {
+        view.mode(MovementMode.noclip);
+        view.press(HIGH_OVER / walk.NOCLIP_SPEED, Key.up);
+        view.look(climb.waypointTo(view, farTop.value).yaw, degrees(ABOVE_PITCH));
+        loadAround(view);
+        view.step();
+    }
 }
 
 enum size_t SAMPLED_VERTICES = 60;

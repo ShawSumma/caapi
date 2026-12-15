@@ -15,8 +15,8 @@ import client.camera : CAMERA_FORWARD, Camera, Quaternion;
 import client.streaming : Pacing;
 import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
-import client.world : LocalWorld, Placement;
-import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, perpendicularTo, regionReach, shifted;
+import client.world : Adapting, LocalWorld, Placement;
+import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
@@ -77,13 +77,10 @@ import plugins.game.finding : SightVisit;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeMade, noticeOpened, noticePlaced, noticeUsed;
 import plugins.game.landing : grantEarned, noticeStanding;
-import plugins.game.surveying : MarkSurvey, Progress, Survey, stepSurvey, surveyMark;
 
 enum uint MOST_BODY_SECTIONS = 64;
 enum double SIGHTING_REBASE = 1e6;
 enum double MOST_DIRECTION_REACH = 30;
-enum float SUN_ELEVATION_COSINE = 0.82f;
-enum float SUN_ELEVATION_SINE = 0.57f;
 enum size_t MOST_THROWN = 8;
 enum uint TRAIL_POINTS = 48;
 enum Time TRAIL_EVERY_SECONDS = Time(0.05f);
@@ -861,7 +858,6 @@ struct Label {
 struct Mark {
     Position at;
     Label name;
-    MarkSurvey survey;
 }
 
 enum NameOwner : ubyte {
@@ -949,7 +945,6 @@ struct Game {
     uint lastJob;
     uint lastQueued;
     Array!Mark marks;
-    Survey survey;
     Array!SightVisit visits;
     Maybe!Position home;
     MaybeIndex!uint led;
@@ -1105,7 +1100,6 @@ struct Game {
         updateView();
         resetCompass();
         keepHome(characterState.position);
-        world.settleFogColor();
     }
 
     void resetCompass() {
@@ -1193,6 +1187,8 @@ struct Game {
         updateView();
         cameraAltitude = altitude + camera.eyeOffset;
         cameraVelocity = Readiness.pending;
+        world.settleFogColor();
+        world.adapting = Adapting.placed;
     }
 
     Length ensureAltitude() {
@@ -1277,6 +1273,7 @@ struct Game {
         float tanhReach = world.tanhReach;
         float renderRadius = world.renderRadius;
         uint epoch = world.epoch;
+        Maybe!float adapted = world.adaptedLight;
         bringBack(this);
         characterState.shift = GravityShift.init;
         thrown.clear();
@@ -1295,7 +1292,6 @@ struct Game {
         pipes.clear();
         forgetPlacings(this);
         marks.clear();
-        survey.progress = Progress.init;
         visits.clear();
         home = Maybe!Position.init;
         led = MaybeIndex!uint.init;
@@ -1311,6 +1307,7 @@ struct Game {
         world.graph.bindView();
         world.renderRadius = renderRadius;
         world.epoch = epoch + 1;
+        world.adaptedLight = adapted;
     }
 
     void startOver() {
@@ -1325,7 +1322,6 @@ struct Game {
         notes.clear();
         chat.clear();
         reached.clear();
-        survey.footnotes.clear();
         foreach (ref extension; extensions.slice()) {
             extension.startOver(this);
         }
@@ -1344,7 +1340,6 @@ struct Game {
         crafts.release();
         jobs.release();
         marks.release();
-        survey.footnotes.release();
         visits.release();
         spins.release();
         cardStates.release();
@@ -2663,7 +2658,6 @@ struct Game {
             marks.append(Mark(here));
             Note made = {kind: NoteKind.marked, amount: marks.length};
             post(made);
-            surveyMark(this);
         } else {
             Note made = {kind: NoteKind.marksFull, amount: MOST_MARKS};
             post(made);
@@ -2740,7 +2734,6 @@ struct Game {
 
     void updateView() {
         world.cameraPosition = camera.orientedPosition();
-        world.sunward = camera.orientation.inverted().rotate(sunInBody());
         world.cameraUp = camera.orientation.inverted().rotate(characterState.up);
         world.view = viewOf(perception, time, reveal.revealed, comfort);
         world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
@@ -2969,12 +2962,6 @@ struct Game {
         perceive(cast(uint)((last + 1) % presets.length));
     }
 
-    Vec3!float sunInBody() const {
-        Vec3!float up = characterState.up;
-        Vec3!float side = perpendicularTo(up).rejectAlong(up);
-        return up.scaled(SUN_ELEVATION_COSINE).plus(side.scaled(SUN_ELEVATION_SINE / side.magnitude));
-    }
-
     void step(FrameInput given, Time dt) {
         world.joinAhead();
         FrameInput input = given;
@@ -3019,7 +3006,6 @@ struct Game {
         stepNeedle(this, dt);
         markExplored();
         noticeStanding(this);
-        stepSurvey(this);
         condition(dt);
         altitude = ensureAltitude();
         compass = Quaternion.fromVectors(camera.viewUp, characterState.up).rotate(compass);

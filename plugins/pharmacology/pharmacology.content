@@ -352,6 +352,7 @@ table signal-drive [signal: also: gain: drives ->] {
 
 table receptor-drive [first -> second -> gain: drives ->] {
     ab-widens [receptor-a receptor-b 0.8 engine:field-of-view]
+    ab-sees-dark [receptor-a receptor-b 1 engine:night-sight]
     ac-smooths-shapes [receptor-a receptor-c -1 engine:shape-gain]
     ac-widens-shapes [receptor-a receptor-c 2 engine:shape-width]
     bc-presses [receptor-b receptor-c 0.85 engine:flatten]
@@ -403,12 +404,13 @@ table receptor-drive [first -> second -> gain: drives ->] {
     ei-scatters-marks [receptor-e receptor-i 2 engine:sought-hue-spread]
     ei-hurries-marks [receptor-e receptor-i 2 engine:sought-hue-rate]
     ei-rims-marks [receptor-e receptor-i 2 engine:mark-rim]
-    fi-deepens-shadows [receptor-f receptor-i 2 engine:sun-shading]
     fi-deepens-corners [receptor-f receptor-i 2 engine:corner-shading]
     de-dims [receptor-d receptor-e -1 engine:ore-sight-grey]
     hi-sparks [receptor-h receptor-i 0.3 engine:star-count]
     ii-sparks [receptor-i receptor-i 1.5 engine:star-size]
 }
+
+catalyst-drive ad-quickens-life { first -> receptor-a, second -> receptor-d, gain: 4, half: 0.1, reach: 8 }
 
 goal first-press {
     title: "make a press"
@@ -425,7 +427,7 @@ goal first-lab {
 guide-page guide-plants {
     title: "living things"
     topic: "Plants"
-    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. Plants that grow well where you are, are listed in the surroundings tab of the inventory.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
+    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. Left as long again, it dies and sows the ground beside it, twice where the climate suits it, so a planting spreads. Wild plants live as long and die back too, and new ones come up on the ground beside the living, so a patch drifts but stays as thick; in quick air, as on an Ochre, it turns over in minutes, and a body breathing out catalysis quickens it around itself. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. Plants that grow well where you are, are listed in the surroundings tab of the inventory.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
 }
 
 guide-page guide-breeding {

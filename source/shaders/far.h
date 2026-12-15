@@ -1,6 +1,5 @@
-const float ZENITH_DEEPEN = 0.4;
-const vec4 CENTER = vec4(0.0, 0.0, 0.0, 1.0);
 const float LEAST_RISING = 1e-6;
+const float SLOPE_STEP = 1.0 / 16.0;
 const uint WARP_COMPONENTS = 3u;
 const uint AXIS_Y_MIX = 0x4B2E6A19u;
 const uint AXIS_Z_MIX = 0x2D9C5F83u;
@@ -61,10 +60,28 @@ bool is_far_shown(float radius, float hit_apart) {
     return 1.0 - fog_kept(apart) > UNSEEN_SHARE || apart > hit_apart - far_relief;
 }
 
+vec3 air_through_haze(vec4 point, vec4 direction) {
+    vec3 made = vec3(0.0);
+    float first = AIR_NO_ENTRY;
+    for (uint index = 0u; index < air_count; index++) {
+        vec4 normal = air_normals[index];
+        float over = minkowski(normal, point);
+        float share = air_share(index, point, over);
+        if (share > 0.0) {
+            float rising = minkowski(normal, direction);
+            float clearing = air_glows[index].w;
+            float path = air_path(over, rising, air_bounds[index].x, air_bounds[index].y);
+            float entry = air_entry(over, rising, air_bounds[index].x, air_bounds[index].y);
+            made += share * air_glows[index].rgb * clearing * (1.0 - exp(-path / clearing)) * fog_kept(entry);
+            first = min(first, entry);
+        }
+    }
+    return made + (1.0 - fog_kept(first)) * air_haze.rgb;
+}
+
 vec3 sky_toward(vec2 slope) {
     vec3 toward = normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0));
-    float lift = max(dot(toward, vec3(up_x, up_y, up_z)), 0.0);
-    return fog_color.rgb * (1.0 - ZENITH_DEEPEN * lift);
+    return seen_color(air_through_haze(eye, motion_inverse(camera_inverse) * vec4(toward, 0.0)));
 }
 
 uint lattice_hash(ivec3 cell, uint salt) {
@@ -249,7 +266,7 @@ float relief_at(vec3 toward, float footprint) {
     return made;
 }
 
-vec4 relief_normal(vec3 toward, vec4 inward, float footprint) {
+float relief_cosine(vec3 toward, float footprint) {
     vec3 helper = vec3(1.0, 0.0, 0.0);
     if (abs(toward.x) > 0.5) {
         helper = vec3(0.0, 1.0, 0.0);
@@ -261,7 +278,30 @@ vec4 relief_normal(vec3 toward, vec4 inward, float footprint) {
     float along = (relief_at(normalize(toward + nudge * second), footprint) - relief_at(normalize(toward - nudge * second), footprint)) / (2.0 * nudge);
     float spread = sqrt(far_cosh_radius * far_cosh_radius - 1.0);
     vec2 tilt = vec2(across, along) / spread;
-    return (inward + vec4(first * tilt.x + second * tilt.y, 0.0)) / sqrt(1.0 + dot(tilt, tilt));
+    return 1.0 / sqrt(1.0 + dot(tilt, tilt));
+}
+
+vec3 far_air(float cosine) {
+    float tilt = acos(clamp(cosine, -1.0, 1.0)) / PI * float(AIR_FACING_SAMPLES - 1u);
+    uint below = min(uint(tilt), AIR_FACING_SAMPLES - 2u);
+    uint first = AIR_SURFACE_LEVEL * AIR_FACING_SAMPLES + below;
+    return mix(air_facing[first].rgb, air_facing[first + 1u].rgb, tilt - float(below)) * air_white.rgb;
+}
+
+float level_cosine(float normal, float view, float relief, float elevation) {
+    float size = sqrt(max(normal * normal + view * view + 2.0 * normal * view * elevation, 0.0));
+    return (normal * relief + view * elevation) / max(size, LEAST_RISING);
+}
+
+vec3 class_light(vec4 facing, float relief, float elevation) {
+    return facing.z * far_air(level_cosine(facing.x, facing.y, relief, elevation)) + vec3(air_floor);
+}
+
+vec3 facing_spread(vec4 facing, float relief, float elevation) {
+    float flat_mean = facing.x + facing.y * elevation;
+    float mean = facing.x * relief + facing.y * elevation;
+    vec3 slope = (far_air(min(mean + SLOPE_STEP, 1.0)) - far_air(max(mean - SLOPE_STEP, -1.0))) / (min(mean + SLOPE_STEP, 1.0) - max(mean - SLOPE_STEP, -1.0));
+    return facing.z * facing.z * slope * slope * max(facing.w - flat_mean * flat_mean, 0.0);
 }
 
 float seen_hedge(float covered, float cosine) {
@@ -313,15 +353,6 @@ float stone_share(vec3 toward, float footprint) {
         level -= 1u;
     }
     return 0.0;
-}
-
-float facing_of(vec4 point, vec4 direction) {
-    return facing_sun_scaled(point, vec4(direction.xyz, -direction.w), 1.0);
-}
-
-float facing_variance(vec4 moments, float normal, float across, float aside, float mean) {
-    float squared = moments.x * normal * normal + moments.y * across * across + moments.z * aside * aside + 2.0 * moments.w * normal * across;
-    return max(squared - mean * mean, 0.0);
 }
 
 float grain_at(vec3 toward, float footprint) {
@@ -422,48 +453,27 @@ vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
     float seen = 0.0;
     vec3 lit = vec3(0.0);
     if (far_cosh_radius > 0.0 && discriminant >= 0.0 && rising > 0.0 && grown > 1.0 && is_far_shown(farthest, apart)) {
-        mat4 to_world = motion_inverse(far_from_world);
-        vec4 inward = relief_normal(direction, (CENTER - hit.w * hit) / sqrt(max(hit.w * hit.w - 1.0, LEAST_RISING)), footprint);
-        vec4 toward_eye = (start - cosh(apart) * hit) / max(sinh(apart), LEAST_RISING);
+        float relief = relief_cosine(direction, footprint);
         float sinh_radius = sqrt(far_cosh_radius * far_cosh_radius - 1.0);
         float elevation = clamp((far_cosh_radius * cosh(apart) - start.w) / max(sinh_radius * sinh(apart), LEAST_RISING), 0.0, 1.0);
         float place = elevation * float(FACING_STEPS - 1u);
         uint below = min(uint(place), FACING_STEPS - 2u);
         float between = place - float(below);
-        vec4 occluded = pow(mix(vec4(OCCLUSION_DARKEST), vec4(1.0), vec4(0.0, 1.0, 2.0, 3.0) / float(OCCLUSION_LEVELS)), vec4(corner_power));
-        vec4 lit_at = to_world * hit;
-        float floor_kept = dot(occluded, mix(far_facing_shares[below], far_facing_shares[below + 1u], between));
-        vec4 floor_faced = to_world * (dot(occluded, mix(far_facing_normals[below], far_facing_normals[below + 1u], between)) * inward + dot(occluded, mix(far_facing_views[below], far_facing_views[below + 1u], between)) * toward_eye);
-        float floor_shade = floor_kept * shade_of(0.0) + 0.5 * (1.0 - sun_away) * facing_sun_scaled(lit_at, vec4(floor_faced.xyz, -floor_faced.w), 1.0);
-        float hedge_kept = dot(occluded, mix(far_hedge_shares[below], far_hedge_shares[below + 1u], between));
-        vec4 hedge_faced = to_world * (dot(occluded, mix(far_hedge_normals[below], far_hedge_normals[below + 1u], between)) * inward + dot(occluded, mix(far_hedge_views[below], far_hedge_views[below + 1u], between)) * toward_eye);
-        float hedge_shade = hedge_kept * shade_of(0.0) + 0.5 * (1.0 - sun_away) * facing_sun_scaled(lit_at, vec4(hedge_faced.xyz, -hedge_faced.w), 1.0);
-        vec4 across = toward_eye - elevation * inward;
-        across = across / sqrt(max(minkowski(across, across), LEAST_RISING));
-        vec4 aside = cross4(hit, inward, across);
-        aside = aside / sqrt(max(minkowski(aside, aside), LEAST_RISING));
-        float sun_normal = facing_of(lit_at, to_world * inward);
-        float sun_across = facing_of(lit_at, to_world * across);
-        float sun_aside = facing_of(lit_at, to_world * aside);
-        float sun_eye = facing_of(lit_at, to_world * toward_eye);
-        float floor_facing = dot(vec4(1.0), mix(far_facing_normals[below], far_facing_normals[below + 1u], between)) * sun_normal + dot(vec4(1.0), mix(far_facing_views[below], far_facing_views[below + 1u], between)) * sun_eye;
-        float hedge_facing = dot(vec4(1.0), mix(far_hedge_normals[below], far_hedge_normals[below + 1u], between)) * sun_normal + dot(vec4(1.0), mix(far_hedge_views[below], far_hedge_views[below + 1u], between)) * sun_eye;
-        float floor_facing_spread = facing_variance(mix(far_floor_moments[below], far_floor_moments[below + 1u], between), sun_normal, sun_across, sun_aside, floor_facing);
-        float hedge_facing_spread = facing_variance(mix(far_hedge_moments[below], far_hedge_moments[below + 1u], between), sun_normal, sun_across, sun_aside, hedge_facing);
+        vec4 floor_facing = mix(far_floor_facings[below], far_floor_facings[below + 1u], between);
+        vec4 hedge_facing = mix(far_hedge_facings[below], far_hedge_facings[below + 1u], between);
+        vec3 floor_light = class_light(floor_facing, relief, elevation);
+        vec3 hedge_light = class_light(hedge_facing, relief, elevation);
+        vec3 floor_facing_spread = facing_spread(floor_facing, relief, elevation);
+        vec3 hedge_facing_spread = facing_spread(hedge_facing, relief, elevation);
         float covered = hedge_share(direction, footprint);
         float shown = seen_hedge(covered, elevation);
         vec3 hedge_spread;
         vec3 hedge_base = hedge_color(direction, footprint, hedge_spread);
-        vec3 hedge = hedge_base * hedge_shade;
-        vec3 ground = far_floor_color.rgb * floor_shade;
-        float shade_range = 0.5 * (1.0 - sun_away);
+        vec3 hedge = hedge_base * hedge_light;
+        vec3 ground = far_floor_color.rgb * floor_light;
         vec3 apart_classes = hedge - ground;
-        float floor_squared = dot(occluded * occluded, mix(far_facing_shares[below], far_facing_shares[below + 1u], between));
-        float hedge_squared = dot(occluded * occluded, mix(far_hedge_shares[below], far_hedge_shares[below + 1u], between));
-        float floor_shading = max(floor_squared - floor_kept * floor_kept, 0.0) / max(floor_kept * floor_kept, LEAST_RISING);
-        float hedge_shading = max(hedge_squared - hedge_kept * hedge_kept, 0.0) / max(hedge_kept * hedge_kept, LEAST_RISING);
-        vec3 variance = (1.0 - shown) * (pow(far_floor_spread.rgb * floor_shade, vec3(2.0)) + ground * ground * floor_shading) + shown * (pow(hedge_spread * hedge_shade, vec3(2.0)) + hedge * hedge * hedge_shading) + shown * (1.0 - shown) * apart_classes * apart_classes + shade_range * shade_range * ((1.0 - shown) * far_floor_color.rgb * far_floor_color.rgb * floor_facing_spread + shown * hedge_base * hedge_base * hedge_facing_spread);
-        vec3 surface = mix(mix(ground, hedge, shown), far_stone_color.rgb * hedge_shade, stone_share(direction, footprint)) + sqrt(variance) * grain_at(direction, footprint);
+        vec3 variance = (1.0 - shown) * pow(far_floor_spread.rgb * floor_light, vec3(2.0)) + shown * pow(hedge_spread * hedge_light, vec3(2.0)) + shown * (1.0 - shown) * apart_classes * apart_classes + (1.0 - shown) * far_floor_color.rgb * far_floor_color.rgb * floor_facing_spread + shown * hedge_base * hedge_base * hedge_facing_spread;
+        vec3 surface = mix(mix(ground, hedge, shown), far_stone_color.rgb * hedge_light, stone_share(direction, footprint)) + sqrt(variance) * grain_at(direction, footprint);
         lit = seen_color(max(surface, vec3(0.0)));
         seen = fog_kept(apart);
     }

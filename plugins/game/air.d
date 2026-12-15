@@ -3,7 +3,7 @@ module plugins.game.air;
 import core.stdc.math : cosf, expf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : PI, higherOf;
+import base.numbers : PI, clamped, higherOf;
 import base.stdio : printed;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR;
@@ -151,6 +151,81 @@ Maybe!AirLayer layerOver(ubyte dress, float edges) {
         }
     }
     return found;
+}
+
+Maybe!AirLayer layerAbove(ubyte dress, float from) {
+    Maybe!AirLayer found;
+    foreach (ref layer; airLayers.slice()) {
+        if (layer.dress == dress && layer.from > from && (!found.exists || layer.from < found.value.from)) {
+            found = Maybe!AirLayer.of(layer);
+        }
+    }
+    return found;
+}
+
+Maybe!AirLayer layerBelow(ubyte dress, float from) {
+    Maybe!AirLayer found;
+    foreach (ref layer; airLayers.slice()) {
+        if (layer.dress == dress && layer.from < from && (!found.exists || layer.from > found.value.from)) {
+            found = Maybe!AirLayer.of(layer);
+        }
+    }
+    return found;
+}
+
+float middleOf(ubyte dress, AirLayer layer) {
+    Maybe!AirLayer next = layerAbove(dress, layer.from);
+    if (!(layer.from > -float.infinity) && next.exists) {
+        return next.value.from;
+    } else if (!(layer.from > -float.infinity)) {
+        return -float.infinity;
+    } else if (next.exists) {
+        return (layer.from + next.value.from) / 2;
+    } else {
+        return layer.from;
+    }
+}
+
+float paceOf(Air air) {
+    return air.pressure * (1 + air.catalysis);
+}
+
+float paceOver(ubyte dress, float edges) {
+    Maybe!AirLayer here = layerOver(dress, edges);
+    if (!here.exists) {
+        return paceOf(PLAIN_AIR);
+    } else {
+        float middle = middleOf(dress, here.value);
+        Maybe!AirLayer other = layerAbove(dress, here.value.from);
+        if (edges < middle) {
+            other = layerBelow(dress, here.value.from);
+        }
+        if (!other.exists || !(middle > -float.infinity) || !(middleOf(dress, other.value) > -float.infinity) || middle == middleOf(dress, other.value)) {
+            return paceOf(here.value.air);
+        } else {
+            float share = clamped((edges - middle) / (middleOf(dress, other.value) - middle), 0.0f, 1.0f);
+            return paceOf(here.value.air) + (paceOf(other.value.air) - paceOf(here.value.air)) * share;
+        }
+    }
+}
+
+float paceAt(ref const Game game, Position at) {
+    uint slot = game.world.graph.slotOf(at.node).value;
+    Point!float point = at.local * Point!float.origin();
+    if (!game.world.graph.isGravityKnown(slot)) {
+        return paceOf(PLAIN_AIR);
+    } else {
+        NearGround nearest = game.world.graph.nearestGround(slot, point);
+        MaybeIndex!ubyte dress = game.world.graph.horospheres.dressOf(nearest.horosphere);
+        float edges = nearest.altitude / edgeLength(game.world.graph.layout).value;
+        if (!dress.exists) {
+            return paceOf(PLAIN_AIR);
+        } else if (game.world.graph.zoneAt(slot, point).zone.exists) {
+            return paceOf(enclosedOver(dress.value, edges));
+        } else {
+            return paceOver(dress.value, edges);
+        }
+    }
 }
 
 Air airOver(ubyte dress, float edges) {

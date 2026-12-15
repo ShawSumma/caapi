@@ -18,6 +18,9 @@ import plugins.api.content : ContentRef, Holder;
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
 enum float PLAIN_FOG_SHARPNESS = 1;
+enum float LIGHT_FLOOR = 0.0225f;
+enum float DAYLIGHT_LEVEL = 0.1f;
+enum float PLAIN_MOST_GAIN = DAYLIGHT_LEVEL / LIGHT_FLOOR;
 enum float PLAIN_WARP_FREQUENCY = 6;
 enum float PLAIN_WARP_RATE_UP = 1.3f;
 enum float PLAIN_WARP_RATE_ACROSS = 0.9f;
@@ -37,7 +40,6 @@ enum float PLAIN_SPECTRUM_BAND = 2;
 enum float PLAIN_SPECTRUM_BANDS_WIDE = 1;
 enum float PLAIN_GRAIN_FREQUENCY = 1;
 enum float PLAIN_GRAIN_OCTAVES = 2;
-enum float PLAIN_SUN_AWAY = 0.5f;
 enum float PLAIN_SOUGHT_SPREAD = 4;
 enum float PLAIN_SOUGHT_RATE = 0.3f;
 enum float PLAIN_MARK_RIM = 0.2f;
@@ -46,7 +48,7 @@ enum uint SHAPE_OCTAVES = 3;
 enum uint GRAIN_OCTAVES = 4;
 
 immutable float[SHAPE_OCTAVES] SHAPE_FREQUENCIES = [0.5f, 0.25f, 0.125f];
-immutable float[GRAIN_OCTAVES] GRAIN_FREQUENCIES = [8, 4, 1, 0.25f];
+immutable float[GRAIN_OCTAVES] GRAIN_FREQUENCIES = [8, 4, 2, 1];
 immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["red", "green", "blue", "fourth", "fifth"];
 
 enum Channel : ubyte {
@@ -96,7 +98,6 @@ enum Channel : ubyte {
     grainWidth,
     grainGain,
     grainShift,
-    sunShading,
     cornerShading,
     oreSight,
     oreSightGrey,
@@ -105,6 +106,7 @@ enum Channel : ubyte {
     soughtHueSpread,
     soughtHueRate,
     markRim,
+    nightSight,
 }
 
 static assert(Channel.thirdEyeFifth - Channel.firstEyeRed + 1 == SEEN_CHANNELS * COLOR_CHANNELS);
@@ -217,7 +219,6 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.grainWidth: Dial(DialGroup.grain, "width", -1.75f, 5, 0.25f, Reading.octaves),
     Channel.grainGain: Dial(DialGroup.grain, "gain", -1, 4, 0.5f, Reading.gain),
     Channel.grainShift: Dial(DialGroup.grain, "shift", -3, 3, 0.5f, Reading.octaveShift),
-    Channel.sunShading: Dial(DialGroup.shading, "sun and shadow", -1, 3, 0.25f, Reading.strength),
     Channel.cornerShading: Dial(DialGroup.shading, "dark corners", -1, 3, 0.25f, Reading.strength),
     Channel.oreSight: Dial(DialGroup.oreSight, "strength", 0, 1, 0.1f),
     Channel.oreSightGrey: Dial(DialGroup.oreSight, "grey left", -1, 3, 0.25f),
@@ -226,6 +227,7 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "hue change", -1, 3, 0.25f, Reading.huesPerUnit),
     Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "hue turning", -1, 3, 0.25f, Reading.huesPerSecond),
     Channel.markRim: Dial(DialGroup.soughtMarks, "width of outlines", -0.75f, 3, 0.25f, Reading.strength),
+    Channel.nightSight: Dial(DialGroup.view, "night sight", -2, 2, 0.2f),
 ];
 
 float plainOf(Channel channel) {
@@ -441,7 +443,6 @@ struct GrainBands {
 }
 
 struct Shading {
-    float sunAway = PLAIN_SUN_AWAY;
     float cornerPower = 1;
 }
 
@@ -455,6 +456,7 @@ struct ViewEffects {
     Ratio fieldTangentScale = Ratio(1);
     Ratio fogShare = Ratio(1);
     float fogSharpness = PLAIN_FOG_SHARPNESS;
+    float mostGain = PLAIN_MOST_GAIN;
     Length eyeBack;
     Warp warp;
     Time warpSeconds;
@@ -721,6 +723,7 @@ ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revea
     made.fieldTangentScale = Ratio(expf(perception.dialOf(Channel.fieldOfView)));
     made.fogShare = Ratio(lowerOf(1.0f, expf(-perception.dialOf(Channel.fog))));
     made.fogSharpness = PLAIN_FOG_SHARPNESS * expf(perception.dialOf(Channel.fogSharpness));
+    made.mostGain = PLAIN_MOST_GAIN * expf(perception.dialOf(Channel.nightSight));
     made.eyeBack = EYE_BACK_PER_LEVEL * perception.dialOf(Channel.eyeOffset);
     made.warp = perception.warpOf(comfort);
     made.warpSeconds = time;
@@ -737,7 +740,7 @@ ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revea
     made.patchDistance = perception.tunedOf(Channel.patchDistance);
     made.spectrum = perception.spectrumFilterOf();
     made.grain = GrainBands.of(perception.grainFilterOf());
-    made.shading = Shading(powf(PLAIN_SUN_AWAY, 1 + perception.dialOf(Channel.sunShading)), 1 + perception.dialOf(Channel.cornerShading));
+    made.shading = Shading(1 + perception.dialOf(Channel.cornerShading));
     made.sought = SoughtHues(PLAIN_SOUGHT_SPREAD * (1 + perception.dialOf(Channel.soughtHueSpread)), PLAIN_SOUGHT_RATE * (1 + perception.dialOf(Channel.soughtHueRate)), PLAIN_MARK_RIM * (1 + perception.dialOf(Channel.markRim)));
     return made;
 }

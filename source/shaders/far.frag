@@ -3,6 +3,7 @@
 #include "target.h"
 #include "scene.h"
 #include "face.h"
+#include "air.h"
 #include "far.h"
 
 STAGE_LINK(0) in vec2 screen;

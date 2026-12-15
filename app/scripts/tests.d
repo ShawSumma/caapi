@@ -1,6 +1,6 @@
 module app.scripts.tests;
 
-import client.meshing : Lighting;
+import common.neighbors : Lacking, Neighbourhood;
 import common.node : Level;
 import core.math : sqrt;
 import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cos, cosf, coshf, exp, fabs, fabsf, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
@@ -16,6 +16,7 @@ import canopy = app.scripts.canopy;
 import staircases = app.scripts.staircases;
 import systems = app.scripts.systems;
 import truths = app.scripts.truths;
+import wilds = app.scripts.wilds;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage, titleOf;
 import common.traversal : NearbyScratch;
 import common.worldgen.blueprint : Painted;
@@ -93,12 +94,13 @@ import common.character.features : CellRange, LocalFrame, visitCells;
 import common.content.content : hooks;
 import common.graph : Graph, NodeId, ROOT_NODE;
 import common.material : MaterialSet, has, isSeeThrough, lettered, letterings, materialCount, nameHashOf;
-import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.color : COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum;
 import common.perception : Lens, lenses;
 import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, DialGroup, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, REVEAL_ON_LEVEL, SHAPE_OCTAVES, Sense, SenseKind, ViewEffects, effectiveFor, levelOf, presets, senseNamed;
 import client.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
-import client.meshing : Mesher, Quad;
+import client.meshing : CellGeometry, Mesher, Quad;
+import client.airlight : AirTables, LitAirs;
 import common.neighbors : needsMesh;
 import plugins.game.game : DialTurn;
 import common.position : Position;
@@ -133,11 +135,19 @@ import common.material : glowing, isOccluding;
 import common.neighbors : isInside;
 import geometry.cube : Direction;
 import lorentz = geometry.lorentz;
-import core.stdc.stdlib : free, malloc;
+import core.stdc.stdlib : abs, free, malloc;
 import plugins.game.game : BeaconSighting;
 import base.units : Angle;
 import base.vector3 : magnitude;
 import plugins.pharmacology.breeding : crossed;
+import plugins.pharmacology.drives : catalystDrives;
+import client.airlight : airUniformsOf, litAirsIn, luminanceOf;
+import plugins.game.air : airOver, paceAt, paceOf, paceOver;
+import plugins.pharmacology.player : DOSE_SIZE, LIFE_GROWINGS, PLANTED_RECORD, Planted, PlantedGatherer, blockPosition, exhaledFrom, growthPaceAt;
+import plugins.pharmacology.drives : exhaledReach;
+import plugins.pharmacology.pocket : Binding, HalfPocket, Pocket, PocketKind, bindingOf;
+import plugins.pharmacology.genome : GeneKind, Receptor, halfOf;
+import plugins.pharmacology.organism : KEY_CHOICES, keyChoice, keyFor;
 import common.worldgen.climate : Climate;
 import common.worldgen.horospheres : ensureUndersideAt;
 import plugins.game.landing : PLACES, isReached, placeCount;
@@ -181,10 +191,57 @@ import common.worldgen.store : TileKey;
 import common.worldgen.horospheres : ensureNeighbors, ensureReliefAt;
 import common.worldgen.structure : frameOf;
 import plugins.api.api : Site;
-import app.scripts.views : hollowChest, hollowTerraceClimb;
+import app.scripts.views : CAVES_DEEP_STOP, backedOut, cavesRim, hollowChest, hollowTerraceClimb, rising, shipFootView, slope, trees;
 
 immutable NamedScript[] TESTS = [
     NamedScript("api", &api),
+    NamedScript("light/continuous", &lightContinuous),
+    NamedScript("mesh/grain", &meshGrain),
+    NamedScript("light/corners", &lightCorners),
+    NamedScript("light/eye-spawn", &lightEyeSpawn),
+    NamedScript("light/eye-tree", &lightEyeTree),
+    NamedScript("light/eye-valley", &lightEyeValley),
+    NamedScript("light/eye-city", &lightEyeCity),
+    NamedScript("light/eye-cave", &lightEyeCave),
+    NamedScript("light/eye-under", &lightEyeUnder),
+    NamedScript("light/eye-cave-bottom", &lightEyeCaveBottom),
+    NamedScript("light/eye-hollow", &lightEyeHollow),
+    NamedScript("light/eye-curve", &lightEyeCurve),
+    NamedScript("light/haze-under", &lightHazeUnder),
+    NamedScript("light/sky-cave-bottom", &lightSky!(caveBottom, Enclosure.enclosed)),
+    NamedScript("light/sky-adit", &lightSky!(aditMiddle, Enclosure.enclosed)),
+    NamedScript("light/sky-under-cave", &lightSky!(caveUnder, Enclosure.enclosed)),
+    NamedScript("light/sky-city-room", &lightSky!(cityRoom, Enclosure.enclosed)),
+    NamedScript("light/sky-ship-cabin", &lightSky!(shipCabin, Enclosure.enclosed)),
+    NamedScript("light/sky-backrooms", &lightSky!(backroomsRoom, Enclosure.enclosed)),
+    NamedScript("light/sky-valley", &lightSky!(valleyFloorPlace, Enclosure.open)),
+    NamedScript("light/sky-spawn", &lightSky!(spawnGround, Enclosure.open)),
+    NamedScript("light/sky-oak", &lightSky!(underOak, Enclosure.open)),
+    NamedScript("light/sky-oak-east", &lightSky!(walkedFromSpawn!(90, 2), Enclosure.open)),
+    NamedScript("light/sky-oak-south", &lightSky!(walkedFromSpawn!(180, 2), Enclosure.open)),
+    NamedScript("light/sky-oak-west", &lightSky!(walkedFromSpawn!(270, 2), Enclosure.open)),
+    NamedScript("light/sky-open-grass", &lightSky!(openGrass, Enclosure.open)),
+    NamedScript("light/sky-city-street", &lightSky!(cityStreet, Enclosure.open)),
+    NamedScript("light/sky-tower-foot", &lightSky!(landed!(backedOut!("tower", 0.3f, -25)), Enclosure.open)),
+    NamedScript("light/sky-library-roof", &lightSky!(landed!(rising!("library", 0, 1.0f, 60)), Enclosure.open)),
+    NamedScript("light/sky-slope", &lightSky!(landed!(slope), Enclosure.open)),
+    NamedScript("light/sky-trees", &lightSky!(landed!(trees), Enclosure.open)),
+    NamedScript("light/sky-ship-foot", &lightSky!(landed!(shipFootView), Enclosure.open)),
+    NamedScript("light/sky-canopy-bridge", &lightSky!(landed!(canopy.bridgeView), Enclosure.open)),
+    NamedScript("light/sky-caves-rim", &lightSky!(landed!(cavesRim), Enclosure.open)),
+    NamedScript("light/caves-rim", &lightCavesRim),
+    NamedScript("light/shade-wall", &lightShade!(builtSpot!(Shape.wall))),
+    NamedScript("light/shade-notch", &lightShade!(builtSpot!(Shape.notch))),
+    NamedScript("light/shade-crease", &lightShade!(builtSpot!(Shape.crease))),
+    NamedScript("light/shade-lamp", &lightShade!(builtSpot!(Shape.lamp))),
+    NamedScript("light/shade-city-room", &lightShade!(feetSpot!(cityRoom))),
+    NamedScript("light/shade-city-street", &lightShade!(feetSpot!(cityStreet))),
+    NamedScript("light/shade-oak", &lightShade!(feetSpot!(underOak))),
+    NamedScript("light/shade-valley", &lightShade!(feetSpot!(valleyFloorPlace))),
+    NamedScript("light/rays-spawn", &lightRays!(spawnGround)),
+    NamedScript("light/rays-oak-west", &lightRays!(walkedFromSpawn!(270, 2))),
+    NamedScript("light/rays-valley", &lightRays!(valleyFloorPlace)),
+    NamedScript("light/rays-city-street", &lightRays!(cityStreet)),
     NamedScript("demo/growth", &demoGrowth),
     NamedScript("demo/holonomy", &demoHolonomy),
     NamedScript("moon/ground", &moonGround),
@@ -259,6 +316,24 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/wild-ember", &biologyWildEmber),
     NamedScript("gene/breed-splice", &geneBreedSplice),
     NamedScript("gene/grow", &geneGrow),
+    NamedScript("gene/quickened", &geneQuickened),
+    NamedScript("gene/spread", &geneSpread),
+    NamedScript("gene/seedbed", &geneSeedbed),
+    NamedScript("plant/wild-patch", &wilds.patch),
+    NamedScript("plant/wild-reload", &wilds.reload),
+    NamedScript("plant/wild-edits", &wilds.edits),
+    NamedScript("plant/wild-ochre", &wilds.ochrePace),
+    NamedScript("plant/wild-quickened", &wilds.quickened),
+    NamedScript("light/open-sky", &lightOpenSky),
+    NamedScript("plant/pace-smooth", &plantPaceSmooth),
+    NamedScript("light/daylight", &lightDaylight),
+    NamedScript("light/own-air-terraces", &lightOwnAir!(settledIn!"terraces", "the terraces")),
+    NamedScript("light/own-air-garden", &lightOwnAir!(settledIn!"garden", "the garden")),
+    NamedScript("light/own-air-trellis", &lightOwnAir!(settledIn!"trellis", "the trellis")),
+    NamedScript("light/own-air-ochre", &lightOwnAir!(onOchre, "Ochre")),
+    NamedScript("light/own-air-monu", &lightOwnAir!(onMonu, "Monu")),
+    NamedScript("light/own-air-toxic", &lightOwnAir!(onToxicMoon, "the toxic moon")),
+    NamedScript("light/tree-deck", &lightTreeDeck),
     NamedScript("gene/harvest", &geneHarvest),
     NamedScript("gene/kept", &geneKept),
     NamedScript("gene/ripening", &geneRipening),
@@ -542,6 +617,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("tilt/flip", &tilt.flip),
     NamedScript("tilt/ground", &tilt.ground),
     NamedScript("tilt/lodestone", &tilt.lodestone),
+    NamedScript("tilt/repeller", &tilt.repeller),
     NamedScript("tilt/saved", &tilt.saved),
     NamedScript("tilt/plumb", &tilt.plumb),
     NamedScript("escher/descend", &escher.descend),
@@ -588,6 +664,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("moons/blooms", &moons.blooms),
     NamedScript("moons/ladder", &moons.ladder),
     NamedScript("moons/three-moons", &moons.threeMoons),
+    NamedScript("moons/three-moon-journey", &moons.threeMoonJourney),
+    NamedScript("light/valley", &lightValley),
 ];
 
 enum Speed OUTRUN_SPEED = Speed(3.0f);
@@ -1392,6 +1470,7 @@ void biologyEveryEffect(ref Script world) {
 enum uint WILD_FLOWERS = 27;
 enum double FLOWER_WATCH = 30;
 enum double FLOWER_TICK = 0.5;
+enum Time WILD_TIMESTEP = Time(0.1f);
 
 float mostAfterEating(ref Script world, Lineage genes, Material species, string family, Route route, uint count) {
     organism(world.game).dose(Dose(productOf(species, genes), PLANT_DOSE * count, route));
@@ -1411,6 +1490,7 @@ struct Eaten {
 }
 
 Eaten eatWild(ref Script world, string plant, string family, Route route, uint count) {
+    world.setTimestep(WILD_TIMESTEP);
     Graph* graph = &world.game.world.graph;
     Position here = world.game.characterState.position;
     Material species = materialNamed(plant);
@@ -3643,7 +3723,32 @@ void loadAlong(uint links)(ref Script world) {
     world.look(climb.waypointTo(world, walk.columnPosition(world, ahead, SHIP_PROBE_X, SHIP_PROBE_Y, 0)).yaw, degrees(0));
 }
 
-immutable NamedScript[5] LOAD_PLACES = [
+void loadUnderSpawn(ref Script world) {
+    Maybe!Position window = walk.ensureUnderGround(world, walk.Beneath.open);
+    world.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    if (window.exists) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(window.value, Length(0));
+    }
+}
+
+enum size_t ADIT_HALVES = 2;
+
+void loadAdit(size_t halves)(ref Script world) {
+    world.structure("mouth adit");
+    world.enterRoute();
+    world.wait(walk.SETTLE_SECONDS);
+    size_t stops = world.game.world.graph.structures.blueprint.route.length;
+    if (halves > 0) {
+        climb.follow(world, Maybe!size_t.of((stops - 1) * halves / ADIT_HALVES));
+    }
+}
+
+immutable NamedScript[9] LOAD_PLACES = [
+    NamedScript("under-spawn", &loadUnderSpawn),
+    NamedScript("adit-mouth", &loadAdit!0),
+    NamedScript("adit-inside", &loadAdit!1),
+    NamedScript("adit-end", &loadAdit!ADIT_HALVES),
     NamedScript("climbing", &loadClimbing),
     NamedScript("trunk-ground", &loadTrunkGround),
     NamedScript("links-2", &loadAlong!LOAD_NEAR_LINKS),
@@ -7599,6 +7704,7 @@ void liveDrift(ref Script world) {
 }
 
 enum uint BENCH_SLOT = 7;
+enum Time RIPENING_TIMESTEP = Time(0.1f);
 enum Heft GROUND_BRED = Heft(10);
 enum Heft MONU_BRED = Heft(20);
 enum Heft NEAR_MONU_BRED = Heft(19);
@@ -7613,7 +7719,7 @@ uint grownYield(ref Script world, Item crop, Heft bred) {
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock(), "could not plant on the Monu");
-    world.wait(GROWN_SECONDS.value / airAround(world.game).pressure + 1);
+    world.wait(GROWN_SECONDS.value / paceAt(world.game, world.game.characterState.position) + 1, RIPENING_TIMESTEP);
     world.check(world.breakBlock(), "could not harvest on the Monu");
     uint gathered = world.game.inventory.countOf(crop);
     world.look(degrees(0), degrees(-AHEAD_DEGREES));
@@ -7726,6 +7832,2100 @@ void geneGrow(ref Script world) {
     world.check(world.game.pharma.sight == Sight.living && world.game.pharma.living.growth == Ripeness.growing && world.game.pharma.living.product == productOf(materialNamed("base:flower"), genes), "aiming at the planted flower does not read it as a growing plant with its genes");
     world.wait(GROWN_SECONDS.value + 1);
     world.claim(Topic.plants, "A planted plant reads as growing at first, and as ripe once its growing time has passed.", world.game.pharma.living.growth == Ripeness.ripe, Measure.of("growing time (seconds)", GROWN_SECONDS.value));
+}
+
+enum double QUICKENING_REDOSE = 15;
+enum uint QUICKENING_PASSES = 6;
+enum float QUICKENING_AFFINITY_WEIGHT = 0.1f;
+
+Molecule quickeningMolecule(ref const Organism body, size_t receptor) {
+    Array!HalfPocket halves;
+    foreach (ref gene; body.genome.slice()) {
+        if (gene.kind == GeneKind.receptorHalf) {
+            halves.append(halfOf(gene));
+        }
+    }
+    const(Receptor)* turned = &body.receptors.ptr[receptor];
+    HalfPocket[2] targets = [halves.ptr[turned.firstHalf], halves.ptr[turned.secondHalf]];
+    halves.release();
+    Molecule key = keyFor(turned.pocket, PocketKind.brake, targets[]);
+    float best = turningOf(turned.pocket, key);
+    foreach (pass; 0 .. QUICKENING_PASSES) {
+        foreach (cell; 0 .. GRID_CELLS) {
+            foreach (choice; 0 .. KEY_CHOICES) {
+                Molecule tried = key.withFragment(cell, keyChoice(choice));
+                float turning = turningOf(turned.pocket, tried);
+                if (turning > best) {
+                    best = turning;
+                    key = tried;
+                }
+            }
+        }
+    }
+    return key;
+}
+
+float turningOf(ref const Pocket pocket, Molecule molecule) {
+    Binding binding = bindingOf(pocket, molecule);
+    float efficacy = 0;
+    foreach (transducer; binding.efficacy) {
+        efficacy += transducer.value;
+    }
+    return efficacy - QUICKENING_AFFINITY_WEIGHT * binding.affinity.value;
+}
+
+void geneQuickened(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Organism* body = &organism(world.game);
+    size_t receptor = 0;
+    while (receptor < body.receptors.length && !catalystDrives.ptr[0].isOn(body.receptors.ptr[receptor])) {
+        receptor += 1;
+    }
+    world.check(catalystDrives.length > 0 && receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
+    if (!world.isFailed) {
+        Molecule quickening = quickeningMolecule(*body, receptor);
+        Lineage genes = Lineage([31, 32, 33, 34]);
+        world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 1, genes, GROUND_BRED);
+        world.material(1);
+        world.look(degrees(0), degrees(AHEAD_DEGREES));
+        world.check(world.placeBlock(), "planting did not use the flower");
+        world.step();
+        Array!Planted found;
+        PlantedGatherer gatherer = PlantedGatherer(&found, world.game.blockLength().value);
+        visitCells(world.game.world.graph, world.game.characterState.position, Length(exhaledReach() * gatherer.block), gatherer);
+        world.check(found.length == 1, "%zu planted plants lie within the reach of the body's breath, not the one flower", found.length);
+        if (!world.isFailed) {
+            Planted planted = found.ptr[0];
+            float pressure = airAt(world.game, blockPosition(world.game, planted.chunk, planted.cell)).pressure;
+            float pace = growthPaceAt(world.game, planted.chunk, planted.cell);
+            Quickened felt;
+            double waited = 0;
+            double sinceDose = QUICKENING_REDOSE;
+            float breathed = 0;
+            float response = 0;
+            while (!world.isFailed && world.game.pharma.living.growth == Ripeness.growing && waited < GROWN_SECONDS.value) {
+                if (sinceDose >= QUICKENING_REDOSE) {
+                    organism(world.game).dose(Dose(quickening, DOSE_SIZE, Route.injected));
+                    sinceDose = 0;
+                }
+                double left = world.game.pharma.living.left.value;
+                float before = exhaledFrom(world.game, planted.blocksAway);
+                world.wait(1);
+                waited += 1;
+                sinceDose += 1;
+                float after = exhaledFrom(world.game, planted.blocksAway);
+                if (before > 0 && world.game.pharma.living.growth == Ripeness.growing) {
+                    double grown = left - world.game.pharma.living.left.value;
+                    felt.seconds += 1;
+                    felt.grown += grown;
+                    felt.predicted += 1 + pressure * (before + after) / 2 / pace;
+                    felt.fastest = higherOf(felt.fastest, grown);
+                }
+                breathed = higherOf(breathed, exhaledFrom(world.game, 0));
+                response = higherOf(response, organism(world.game).activity.ptr[receptor].value);
+            }
+            double ratio = felt.grown / felt.predicted;
+            world.link(Topic.body, Topic.plants, "A body whose a-d receptor is turned breathes out catalysis, and a plant planted beside it grows several times as fast while the drug is felt, as fast as the catalysis breathed out at it predicts, and back at the plain air's pace once it wears off: it ripens sooner than the plain air would let it.", world.game.pharma.living.growth == Ripeness.ripe && waited < GROWN_SECONDS.value && felt.seconds > 0 && fabs(ratio - 1) < QUICKENED_AGREES && felt.fastest > SEVERAL_TIMES, Measure.of("blocks from the body", planted.blocksAway), Measure.of("seconds the drug was felt", felt.seconds), Measure.of("growth per second while felt, against the plain air's", felt.grown / felt.seconds), Measure.of("predicted from the catalysis breathed out", felt.predicted / felt.seconds), Measure.of("fastest second", felt.fastest), Measure.of("seconds to ripen beside the dosed body", waited), Measure.of("seconds in the plain air alone", GROWN_SECONDS.value), Measure.of("most catalysis breathed out", breathed), Measure.of("most response of the receptor", response));
+        }
+        found.release();
+    }
+}
+
+enum float QUICKENED_AGREES = 0.05f;
+enum double SEVERAL_TIMES = 3;
+
+struct Quickened {
+    double seconds = 0;
+    double grown = 0;
+    double predicted = 0;
+    double fastest = 0;
+}
+
+enum float PACE_HEIGHT_STEP = 0.01f;
+enum float PACE_LOWEST = -3;
+enum float PACE_HIGHEST = 3;
+enum float PACE_LEAST_STEP_SHARE = 0.05f;
+
+void plantPaceSmooth(ref Script world) {
+    ubyte monu = dressNamed("ship:monu-ground").value;
+    float largestStep = 0;
+    float largestJump = 0;
+    uint unreal = 0;
+    float before = paceOver(monu, PACE_LOWEST);
+    float steppedBefore = paceOf(airOver(monu, PACE_LOWEST));
+    for (float edges = PACE_LOWEST + PACE_HEIGHT_STEP; edges < PACE_HIGHEST; edges += PACE_HEIGHT_STEP) {
+        float pace = paceOver(monu, edges);
+        float stepped = paceOf(airOver(monu, edges));
+        if (!(pace > 0) || isNan(pace) || pace == float.infinity) {
+            unreal += 1;
+        }
+        largestStep = higherOf(largestStep, fabsf(pace - before));
+        largestJump = higherOf(largestJump, fabsf(stepped - steppedBefore));
+        before = pace;
+        steppedBefore = stepped;
+    }
+    world.claim(Topic.plants, "On Monu the pace of growth changes smoothly with height: between neighbouring heights a hundredth of an edge apart it moves by a small share of the step one air layer takes from the next.", unreal == 0 && largestJump > 0 && largestStep < PACE_LEAST_STEP_SHARE * largestJump, Measure.of("heights with no real pace", unreal), Measure.of("largest change between neighbouring heights", largestStep), Measure.of("largest step between the layers' own air", largestJump));
+}
+
+void lightOpenSky(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.step();
+    claimDaylit(world, "A body standing on open flat ground is in daylight: the probes around its eye see the sky above and the lit ground below, and its eye sees with no gain whichever way it looks.");
+}
+
+enum float DAYLIGHT_TOLERANCE = 0.1f;
+
+void lightDaylight(ref Script world) {
+    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
+    world.defaultWorld();
+    world.wait(SPAWN_SETTLE_SECONDS);
+    Position at = world.game.world.cameraPosition;
+    Vec4!float eye = (at.local * Point!float.origin()).v;
+    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    float daylight = skyAt(lit, airs, eye.as!double(), 0);
+    world.claim(Topic.world, "Under the open sky of Worlds' wild ground, a face turned up receives the light at which a surface shows its own colour, so the eye needs no gain by day.", fabsf(daylight - 1) < DAYLIGHT_TOLERANCE, Measure.of("light on a face turned up, against a surface's own colour", daylight));
+}
+
+enum float OWN_AIR_TOLERANCE = 0.08f;
+
+void settledIn(string name)(ref Script world) {
+    world.structure(name);
+    world.wait(SPAWN_SETTLE_SECONDS);
+}
+
+void onOchre(ref Script world) {
+    import app.scripts.views : moonView;
+    moonView!0(world);
+}
+
+void onMonu(ref Script world) {
+    import app.scripts.views : moonView;
+    moonView!2(world);
+}
+
+void onToxicMoon(ref Script world) {
+    import app.scripts.views : toxicView;
+    toxicView(world);
+}
+
+void lightOwnAir(alias place, string where)(ref Script world) {
+    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
+    place(world);
+    if (!world.isFailed) {
+        Position at = world.game.world.cameraPosition;
+        Vec4!float eye = (at.local * Point!float.origin()).v;
+        LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+        AirTables tables;
+        AirUniforms airs = airUniformsOf(tables, lit);
+        float daylight = skyAt(lit, airs, eye.as!double(), 0);
+        EyeReading reading = eyeReadingOf(world);
+        world.claim(Topic.world, "Under the open sky of " ~ where ~ ", the glowing air its ground puts up gives a face turned up the light at which a surface shows its own colour.", fabsf(daylight - 1) < OWN_AIR_TOLERANCE,Measure.of("light on a face turned up, against a surface's own colour", daylight), Measure.of("light the eye reads from its probes", reading.light), Measure.of("eye's gain", reading.gain), Measure.of("glowing airs lighting the eye", lit.count));
+    }
+}
+
+struct EyeReading {
+    float open = 0;
+    float light = 0;
+    float gain = 0;
+    float colourful = 0;
+}
+
+EyeReading eyeReadingOf(ref Script world) {
+    import client.airlight : AirUniforms, colourfulAt, eyeGain, lightAtEye, upShare;
+    Position at = world.game.world.cameraPosition;
+    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
+    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    Mesher mesher;
+    mesher.setup(world.game.world.graph.layout.dimension);
+    Maybe!float open = upShare(world.game.world, at, mesher);
+    mesher.release();
+    EyeReading made;
+    if (open.exists) {
+        Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
+        made.open = open.value;
+        made.light = lightAtEye(lit, airs, eye, made.open);
+        made.gain = eyeGain(made.light, world.game.world.view.mostGain);
+        made.colourful = colourfulAt(made.gain, world.game.world.view.mostGain);
+    }
+    return made;
+}
+
+struct EyeSweep {
+    EyeReading least;
+    EyeReading most;
+}
+
+enum uint SWEEP_PITCHES = 5;
+enum uint SWEEP_TURNS = 8;
+enum double SWEEP_PITCH_STEP = 45;
+enum double SWEEP_TURN_STEP = 45;
+enum double SWEEP_UP = -180;
+
+EyeSweep eyeSweepOf(ref Script world) {
+    EyeSweep made;
+    made.least.light = float.infinity;
+    world.look(degrees(0), degrees(SWEEP_UP));
+    foreach (pitch; 0 .. SWEEP_PITCHES) {
+        foreach (turn; 0 .. SWEEP_TURNS) {
+            world.step();
+            EyeReading here = eyeReadingOf(world);
+            if (here.light < made.least.light) {
+                made.least = here;
+            }
+            if (here.light > made.most.light) {
+                made.most = here;
+            }
+            world.look(degrees(SWEEP_TURN_STEP), degrees(0));
+        }
+        world.look(degrees(0), degrees(SWEEP_PITCH_STEP));
+    }
+    return made;
+}
+
+void claimDaylit(ref Script world, string law) {
+    import common.perception : DAYLIGHT_LEVEL;
+    EyeSweep eye = eyeSweepOf(world);
+    world.claim(Topic.world, law, eye.least.gain == 1, Measure.of("views looked", SWEEP_PITCHES * SWEEP_TURNS), Measure.of("least light at the eye", eye.least.light), Measure.of("sky share around the eye there", eye.least.open), Measure.of("most light at the eye", eye.most.light), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("eye's gain in the darkest view", eye.least.gain));
+}
+
+enum float EYE_OPENED_SHARE = 0.02f;
+
+void claimDark(ref Script world, string law) {
+    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
+    EyeSweep eye = eyeSweepOf(world);
+    float most = world.game.world.view.mostGain;
+    world.claim(Topic.world, law, eye.most.gain >= (1 - EYE_OPENED_SHARE) * most, Measure.of("views looked", SWEEP_PITCHES * SWEEP_TURNS), Measure.of("light floor", LIGHT_FLOOR), Measure.of("eye's most gain", most), Measure.of("most light at the eye", eye.most.light), Measure.of("sky share around the eye there", eye.most.open), Measure.of("least light at the eye", eye.least.light), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("eye's gain in the brightest view", eye.most.gain), Measure.of("in the darkest", eye.least.gain), Measure.of("colour kept in the brightest view", eye.most.colourful), Measure.of("in the darkest", eye.least.colourful));
+}
+
+void lightEyeSpawn(ref Script world) {
+    world.defaultWorld();
+    world.wait(SPAWN_SETTLE_SECONDS);
+    claimDaylit(world, "Standing where Worlds starts, under a great tree's crown at the edge of open grass, the eye is in daylight whichever way it looks: it sees with no gain, so every face shows its own colour times its light.");
+}
+
+enum string CROWN_LEAVES = "base:oak-leaves";
+enum uint CROWN_RINGS = 4;
+enum float UNDER_CROWN = 0.13f;
+
+void lightEyeTree(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!Position leaves = walk.ensureNearest(world, world.game.characterState.position, materialNamed(CROWN_LEAVES), CROWN_RINGS);
+    world.check(leaves.exists, "no oak leaves lie within %u hops of spawn", CROWN_RINGS);
+    if (!world.isFailed) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(leaves.value, Length(-UNDER_CROWN));
+        world.mode(MovementMode.walk);
+        world.wait(walk.LANDING_SECONDS);
+        claimDaylit(world, "Under the crown of the oak nearest Worlds' start, a body let down from just under its leaves stands in daylight: its eye sees with no gain whichever way it looks.");
+    }
+}
+
+void lightEyeValley(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!(walk.Valley) valley = walk.ensureValley(world);
+    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    if (!world.isFailed) {
+        walk.standInValley(world, valley.value);
+        claimDaylit(world, "On the deepest valley floor among the grounds around Worlds' start, the eye is in daylight: it sees with no gain whichever way it looks.");
+    }
+}
+
+void lightEyeCity(ref Script world) {
+    world.structure("city");
+    walk.spawn(world);
+    claimDaylit(world, "In the city's street where it starts, between its tall buildings, the eye is in daylight: it sees with no gain whichever way it looks.");
+}
+
+void lightEyeCave(ref Script world) {
+    import app.scripts.views : underCave;
+    underCave!(UNDER_CAVE_DEPTH)(world);
+    if (!world.isFailed) {
+        claimDark(world, "In a cave two and a half units under Worlds' start, on its grass floor, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
+    }
+}
+
+enum float UNDER_CAVE_DEPTH = 2.5f;
+enum float UNDER_GROUND_DEPTH = 3.5f;
+
+void lightEyeUnder(ref Script world) {
+    world.defaultWorld();
+    world.mode(MovementMode.noclip);
+    world.press(UNDER_GROUND_DEPTH / walk.NOCLIP_SPEED, Key.down);
+    claimDark(world, "Three and a half units under Worlds' start, under the ground, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
+}
+
+void lightEyeCaveBottom(ref Script world) {
+    caveBottom(world);
+    if (!world.isFailed) {
+        claimDark(world, "At the bottom of the caves structure's route, deep in the cave, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
+    }
+}
+
+void lightEyeHollow(ref Script world) {
+    world.structure("hollow");
+    claimDark(world, "At the centre of the hollow, whose look names no glowing air, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
+}
+
+void lightHazeUnder(ref Script world) {
+    import client.airlight : AirUniforms, LUMA, shadeHaze, upShare;
+    import common.color : srgbToLinear;
+    import common.look : Color, Look;
+    import common.perception : LIGHT_FLOOR;
+    world.defaultWorld();
+    world.mode(MovementMode.noclip);
+    world.press(UNDER_GROUND_DEPTH / walk.NOCLIP_SPEED, Key.down);
+    world.game.world.settleFogColor();
+    Position at = world.game.world.cameraPosition;
+    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
+    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    Mesher mesher;
+    mesher.setup(world.game.world.graph.layout.dimension);
+    Maybe!float open = upShare(world.game.world, at, mesher);
+    mesher.release();
+    world.check(open.exists, "the eye's chunk under the ground is neither generated nor predicted empty");
+    if (open.exists) {
+        shadeHaze(airs, open.value, world.game.world.fogColor);
+        const(Look)* look = world.game.world.lookAtCamera();
+        float[3] medium = [srgbToLinear(look.fog.red), srgbToLinear(look.fog.green), srgbToLinear(look.fog.blue)];
+        uint off = 0;
+        foreach (part; 0 .. 3) {
+            if (airs.haze[part] != LIGHT_FLOOR * medium[part]) {
+                off += 1;
+            }
+        }
+        float luminance = LUMA[0] * airs.haze[0] + LUMA[1] * airs.haze[1] + LUMA[2] * airs.haze[2];
+        world.claim(Topic.world, "Under the ground, where no glowing air reaches the eye, the medium is lit by the light floor alone: its own light, which distant things fade into, is the light floor times the colour the place's look gives its air.", open.value == 0 && off == 0 && luminance > 0, Measure.of("sky share around the eye", open.value), Measure.of("light floor", LIGHT_FLOOR), Measure.of("look's air colour, linear red", medium[0]), Measure.of("green", medium[1]), Measure.of("blue", medium[2]), Measure.of("medium's light, luminance", luminance), Measure.of("channels off the floor times the colour", off));
+    }
+}
+
+enum uint EYE_CURVE_STEPS = 4000;
+enum float EYE_CURVE_BRIGHTEST = 4;
+enum float EYE_CURVE_ROUNDING = 1e-6f;
+
+void lightEyeCurve(ref Script world) {
+    import client.airlight : eyeGain;
+    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
+    import core.stdc.math : expf, logf;
+    world.defaultWorld();
+    float most = world.game.world.view.mostGain;
+    float low = logf(LIGHT_FLOOR);
+    float span = (logf(EYE_CURVE_BRIGHTEST) - low) / EYE_CURVE_STEPS;
+    uint daylitOff = 0;
+    uint shadeOff = 0;
+    uint dimmer = 0;
+    float shownBefore = eyeGain(LIGHT_FLOOR, most) * LIGHT_FLOOR;
+    foreach (step; 1 .. EYE_CURVE_STEPS + 1) {
+        float light = expf(low + step * span);
+        float gain = eyeGain(light, most);
+        float shown = gain * light;
+        if (light >= DAYLIGHT_LEVEL && gain != 1) {
+            daylitOff += 1;
+        }
+        if (light < DAYLIGHT_LEVEL && gain != DAYLIGHT_LEVEL / light) {
+            shadeOff += 1;
+        }
+        if (shown < shownBefore * (1 - EYE_CURVE_ROUNDING)) {
+            dimmer += 1;
+        }
+        shownBefore = shown;
+    }
+    float atFloor = eyeGain(LIGHT_FLOOR, most);
+    float atDaylight = eyeGain(DAYLIGHT_LEVEL, most);
+    world.claim(Topic.world, "The eye's gain is exactly one at and above the daylight level and the daylight level over the light below it, down to the light floor, the darkest the world gets, where it is the eye's most gain: below the daylight level a surface shows as it would in the deepest daylight shade, and a surface never shows brighter in less light.", daylitOff == 0 && shadeOff == 0 && dimmer == 0 && fabsf(atFloor - most) <= EYE_CURVE_ROUNDING * most && atDaylight == 1, Measure.of("lights sampled from the floor up", EYE_CURVE_STEPS), Measure.of("light floor", LIGHT_FLOOR), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("most gain", most), Measure.of("gain at the light floor", atFloor), Measure.of("gain at the daylight level", atDaylight), Measure.of("a floor-lit surface's light times the gain", atFloor * LIGHT_FLOOR), Measure.of("lights at or over the daylight level with a gain other than one", daylitOff), Measure.of("lights under the daylight level with a gain other than the daylight level over the light", shadeOff), Measure.of("steps where more light showed a surface dimmer", dimmer));
+}
+
+enum float SKY_RAY_STEP = 0.5f;
+enum float SKY_RAY_LIFT = 0.02f;
+enum float SKY_RATIO_AGREES = 0.05f;
+enum float SKY_PROBE_GENERATED = 3.2f;
+
+struct SkySeen {
+    float probe = 0;
+    float table = 0;
+    float open = 0;
+    float seen = 0;
+    float truth = 0;
+
+    float game() const {
+        return probe * table;
+    }
+
+    float perTrue() const {
+        return probe / truth;
+    }
+}
+
+struct FaceTruth {
+    float open = 0;
+    float seen = 0;
+    float light = 0;
+}
+
+FaceTruth faceTruthAt(ref Script world, NodeId node, Vec4!double point, Vec4!double normal) {
+    import client.airlight : LUMA, orthogonalTo, radianceAlong, shareAt;
+    import client.meshing : albedoOf;
+    LitAirs lit = litAirsIn(world.game.world, Position(node, Moved!float.identity()), Moved!double.identity());
+    Vec4!double across = orthogonalTo(point, normal, Vec4!double.init);
+    Vec4!double beside = orthogonalTo(point, normal, across);
+    MaterialSet mask = occludingSet();
+    double open = 0;
+    double seen = 0;
+    double albedos = 0;
+    uint escaped = 0;
+    uint struck = 0;
+    uint buried = 0;
+    foreach (ring; 0 .. TRUE_SKY_SIDE) {
+        foreach (turn; 0 .. TRUE_SKY_SIDE) {
+            double spread = sqrt((ring + 0.5) / TRUE_SKY_SIDE);
+            double angle = 2 * PI * (turn + 0.5) / TRUE_SKY_SIDE;
+            Vec4!double heading = normal * sqrt(1 - spread * spread) + across * (spread * cos(angle)) + beside * (spread * sin(angle));
+            double light = 0;
+            foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
+                double[3] radiance = radianceAlong(glowing, point, heading);
+                light += shareAt(lit, index, point) * (LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2]);
+            }
+            open += light;
+            Moved!double frame = frameAlong(point, heading);
+            CastEnd end;
+            Maybe!BlockSpot start = spotAt(world.game, positionAlong(world, node, frame, RAY_LEAD));
+            if (start.exists && !isSeeThrough(spotMaterial(world, start.value))) {
+                end.struck = Maybe!Material.of(spotMaterial(world, start.value));
+            } else {
+                end = castReference(world, node, frame, mask, Generating.done, RAY_REACH);
+            }
+            if (end.struck.exists) {
+                struck += 1;
+                albedos += albedoOf(end.struck.value);
+            } else if (isBuriedEnd(world, positionAlong(world, node, frame, RAY_REACH))) {
+                buried += 1;
+            } else {
+                seen += light;
+                escaped += 1;
+            }
+        }
+    }
+    double rays = TRUE_SKY_SIDE * TRUE_SKY_SIDE;
+    if (struck > 0) {
+        albedos += buried * albedos / struck;
+    }
+    FaceTruth made;
+    made.open = cast(float)(open / rays);
+    made.seen = cast(float)(seen / rays);
+    made.light = cast(float)(seen / open + albedos / rays * escaped / rays);
+    return made;
+}
+
+Material spotMaterial(ref Script world, BlockSpot spot) {
+    Graph* graph = &world.game.world.graph;
+    return graph.chunks.at(ChunkSlot(graph.slotOf(spot.chunk.node).value, spot.chunk.corner)).voxels.at(spot.cell);
+}
+
+struct FeetCorner {
+    ChunkSlot chunk;
+    NodeId node;
+    Vec3!int at;
+    size_t axis;
+    int sign;
+}
+
+Position feetOf(ref Script world) {
+    Vec3!float up = world.game.characterState.up;
+    return world.game.world.graph.ensureNormalized(Position(world.game.characterState.position.node, (world.game.characterState.position.local * Moved!float.shift(up.scaled(SKY_RAY_LIFT - walk.STANDING_ALTITUDE))).orthonormalized()));
+}
+
+Maybe!FeetCorner feetCornerOf(ref Script world, Position feet) {
+    Graph* graph = &world.game.world.graph;
+    Vec3!float up = world.game.characterState.up;
+    world.game.generateWithin(feet, Length(SKY_PROBE_GENERATED));
+    Position below = (*graph).ensureNormalized(Position(feet.node, (feet.local * Moved!float.shift(up.scaled(-2 * SKY_RAY_LIFT))).orthonormalized()));
+    Maybe!BlockSpot air = spotAt(world.game, feet);
+    Maybe!BlockSpot ground = spotAt(world.game, below);
+    Maybe!FeetCorner made;
+    if (air.exists && ground.exists && !isOccluding(spotMaterial(world, air.value))) {
+        int dimension = graph.layout.dimension;
+        Vec3!int open = Vec3!int(air.value.cell % dimension, air.value.cell / dimension % dimension, air.value.cell / (dimension * dimension));
+        Vec3!int solid = Vec3!int(ground.value.cell % dimension, ground.value.cell / dimension % dimension, ground.value.cell / (dimension * dimension));
+        size_t axis = 0;
+        int sign = 0;
+        foreach (each; 0 .. 3) {
+            if (air.value.chunk == ground.value.chunk && open[each] != solid[each]) {
+                axis = each;
+                sign = open[each] - solid[each];
+            } else if (air.value.chunk != ground.value.chunk && open[each] == 0) {
+                axis = each;
+                sign = 1;
+            } else if (air.value.chunk != ground.value.chunk && open[each] == dimension - 1) {
+                axis = each;
+                sign = -1;
+            }
+        }
+        Vec3!int corner = open;
+        if (sign < 0) {
+            corner[axis] += 1;
+        }
+        made = Maybe!FeetCorner.of(FeetCorner(ChunkSlot(graph.slotOf(air.value.chunk.node).value, air.value.chunk.corner), air.value.chunk.node, corner, axis, sign));
+    }
+    return made;
+}
+
+SkySeen skySeenAt(ref Script world) {
+    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
+    import geometry.honeycomb : cornerToNode;
+    Graph* graph = &world.game.world.graph;
+    Position feet = feetOf(world);
+    Vec4!float point = (feet.local * Point!float.origin()).v;
+    LitAirs lit = litAirsIn(world.game.world, feet, Moved!double.identity());
+    SkySeen made;
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    made.table = skyAt(lit, airs, point.as!double(), 0);
+    Maybe!FeetCorner found = feetCornerOf(world, feet);
+    if (found.exists) {
+        int dimension = graph.layout.dimension;
+        size_t axis = found.value.axis;
+        int sign = found.value.sign;
+        Vec3!int corner = found.value.at;
+        ChunkSlot chunk = found.value.chunk;
+        Mesher mesher;
+        mesher.setup(graph.layout.dimension);
+        mesher.mesh(*graph, chunk, Level.fine);
+        Moved!double toNode = cornerToNode(chunk.corner).as!double();
+        foreach (stepC; -1 .. 2) {
+            foreach (stepB; -1 .. 2) {
+                Vec3!int at = corner;
+                at[(axis + 1) % 3] = clamped(corner[(axis + 1) % 3] + stepB, 0, dimension);
+                at[(axis + 2) % 3] = clamped(corner[(axis + 2) % 3] + stepC, 0, dimension);
+                made.probe += mesher.skyAt(*graph, chunk, at, axis, sign) / FEET_CORNERS;
+                Vec4!double place = toNode * mesher.geometry.point(Vec3!double(at.x, at.y, at.z));
+                Vec4!double normal = toNode * (mesher.geometry.plane(axis, at[axis]) * sign);
+                FaceTruth truth = faceTruthAt(world, found.value.node, place, normal);
+                made.open += truth.open / FEET_CORNERS;
+                made.seen += truth.seen / FEET_CORNERS;
+                made.truth += truth.light / FEET_CORNERS;
+            }
+        }
+        mesher.release();
+    }
+    return made;
+}
+
+enum uint FEET_CORNERS = 9;
+
+void lightValley(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    SkySeen plain = skySeenAt(world);
+    Maybe!(walk.Valley) valley = walk.ensureValley(world);
+    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    if (!world.isFailed) {
+        walk.standInValley(world, valley.value);
+        SkySeen low = skySeenAt(world);
+        float apart = low.perTrue() / plain.perTrue() - 1;
+        world.claim(Topic.world, "A valley floor is lit by the sky it sees as open ground is: the light on a face turned up, for each unit of the glowing air's light that reaches it, is the same within a twentieth on a valley floor among slopes and on the ground at Worlds' start among its trees, the light reaching it counted by 256 rays traced three units through the generated blocks from each of the nine face corners around the feet.", fabsf(apart) < SKY_RATIO_AGREES, Measure.of("valley floor under the plane", -valley.value.relief), Measure.of("slopes around it rise by", valley.value.depth), Measure.of("share of the air's light reaching the valley floor unblocked", low.seen / low.open), Measure.of("sky share the game stores there", low.probe), Measure.of("true", low.truth), Measure.of("sky's light on a face turned up there, unblocked", low.table), Measure.of("light on its face, against a surface's own colour", low.game()), Measure.of("share on open ground", plain.seen / plain.open), Measure.of("sky share the game stores there", plain.probe), Measure.of("true", plain.truth), Measure.of("light on its face", plain.game()), Measure.of("valley's light per light reaching it against open ground's, less one", apart));
+    }
+}
+
+void lightCavesRim(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    float open = world.game.world.airRadius();
+    landed!(cavesRim)(world);
+    if (!world.isFailed) {
+        float rim = world.game.world.airRadius();
+        world.enterRoute(CAVES_DEEP_STOP);
+        float cave = world.game.world.airRadius();
+        world.claim(Topic.world, "Under the open sky at the rim of the caves world's sinkhole the air is as clear as on the open ground at Worlds' start, so the ground there shows its own colour; down the route in the caves under it the dark closes in.", rim == open && cave < open, Measure.of("air's reach on the ground at Worlds' start", open), Measure.of("at the sinkhole's rim", rim), Measure.of("in the caves, at the route's stop", cast(uint) CAVES_DEEP_STOP), Measure.of("air's reach there", cave));
+    }
+}
+
+enum uint TRUE_SKY_SIDE = 16;
+enum float TRUE_SKY_REACH = 3;
+enum float EYE_LIGHT_AGREES = 0.05f;
+enum float OPEN_LIGHT_AGREES = 0.08f;
+
+struct SkyEnd {
+    Maybe!Material struck;
+    Position end;
+}
+
+SkyEnd skyEndFrom(ref Script world, Position from, Vec3!float toward) {
+    import common.material : seeThrough, without;
+    import common.raycast.graph : rayCast;
+    import geometry.ray : Ray;
+    Graph* graph = &world.game.world.graph;
+    Ray ray = Ray(Point!float.origin(), Vec4!float([toward.x, toward.y, toward.z, 0]).toNormal());
+    SkyEnd made = SkyEnd(Maybe!Material.init, from);
+    float travelled = 0;
+    while (!made.struck.exists && travelled < TRUE_SKY_REACH) {
+        world.game.generateWithin(made.end, Length(SKY_RAY_STEP));
+        Maybe!GraphCastHit hit = (*graph).rayCast(made.end, ray, tanhf(SKY_RAY_STEP), world.game.world.view.visible.without(seeThrough));
+        if (hit.exists) {
+            made.struck = Maybe!Material.of(world.game.world.materialAtHit(hit.value));
+        } else {
+            made.end = (*graph).ensureNormalized(Position(made.end.node, (made.end.local * Moved!float.shift(toward.scaled(SKY_RAY_STEP))).orthonormalized()));
+            travelled += SKY_RAY_STEP;
+        }
+    }
+    return made;
+}
+
+bool isBuriedEnd(ref Script world, Position end) {
+    import common.worldgen.horospheres : GroundSurfaces, Grounds, ensureClimateHere, ensureGrounds;
+    Graph* graph = &world.game.world.graph;
+    uint slot = graph.slotOf(end.node).value;
+    Point!float point = end.local * Point!float.origin();
+    Grounds grounds = graph.view.ensureGrounds(slot);
+    GroundSurfaces surfaces = GroundSurfaces.of(grounds);
+    return surfaces.isUnder(surfaces.governingAt(point.v.as!double()), graph.view.ensureClimateHere(slot, point));
+}
+
+struct SkyTruth {
+    float sky = 0;
+    float seen = 0;
+    float bounce = 0;
+    float open = 0;
+    float floor = 0;
+    uint escaped;
+    uint struck;
+    uint buried;
+    uint[ubyte.max + 1] hits;
+
+    Material mostStruck() const {
+        uint most = 0;
+        foreach (id; 1 .. hits.length) {
+            if (hits[id] > hits[most]) {
+                most = cast(uint) id;
+            }
+        }
+        return Material(cast(ubyte) most);
+    }
+
+    float light() const {
+        return seen + bounce + floor;
+    }
+}
+
+SkyTruth skyTruthAt(ref Script world) {
+    import client.airlight : AirUniforms, LUMA, radianceAlong, shareAt, skyAt, upAt;
+    import client.meshing : albedoOf;
+    Position at = world.game.world.cameraPosition;
+    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
+    Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
+    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    SkyTruth made;
+    made.floor = airs.lightFloor;
+    if (lit.count > 0) {
+        made.sky = skyAt(lit, airs, eye, 0);
+        Vec4!double inLocal = at.local.as!double().inverse() * upAt(lit.airs[0].normal, eye);
+        Vec3!float up = Vec3!float(cast(float) inLocal.c[0], cast(float) inLocal.c[1], cast(float) inLocal.c[2]);
+        up = up.scaled(1 / up.magnitude);
+        Vec3!float across = perpendicularTo(up).rejectAlong(up);
+        across = across.scaled(1 / across.magnitude);
+        Vec3!float beside = up.cross(across);
+        double seen = 0;
+        double albedos = 0;
+        foreach (ring; 0 .. TRUE_SKY_SIDE) {
+            foreach (turn; 0 .. TRUE_SKY_SIDE) {
+                float spread = sqrtf((ring + 0.5f) / TRUE_SKY_SIDE);
+                float angle = cast(float)(2 * PI * (turn + 0.5f) / TRUE_SKY_SIDE);
+                Vec3!float toward = across.scaled(spread * cosf(angle)).plus(beside.scaled(spread * sinf(angle))).plus(up.scaled(sqrtf(1 - spread * spread)));
+                SkyEnd ended = skyEndFrom(world, at, toward);
+                if (ended.struck.exists) {
+                    made.struck += 1;
+                    made.hits[ended.struck.value.id] += 1;
+                    albedos += albedoOf(ended.struck.value);
+                } else if (isBuriedEnd(world, ended.end)) {
+                    made.buried += 1;
+                } else {
+                    Vec4!double heading = (at.local * Vec4!float([toward.x, toward.y, toward.z, 0])).as!double();
+                    foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
+                        double[3] radiance = radianceAlong(glowing, eye, heading);
+                        seen += shareAt(lit, index, eye) * (LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2]);
+                    }
+                    made.escaped += 1;
+                }
+            }
+        }
+        double rays = TRUE_SKY_SIDE * TRUE_SKY_SIDE;
+        made.seen = cast(float)(seen / rays);
+        made.open = cast(float)(made.escaped / rays);
+        if (made.struck > 0) {
+            albedos += made.buried * albedos / made.struck;
+        }
+        made.bounce = cast(float)(albedos / rays * made.open * made.sky);
+    }
+    return made;
+}
+
+enum Enclosure : ubyte {
+    open,
+    enclosed,
+}
+
+void lightSky(alias place, Enclosure enclosure)(ref Script world) {
+    place(world);
+    if (!world.isFailed) {
+        EyeReading eye = eyeReadingOf(world);
+        SkyTruth truth = skyTruthAt(world);
+        SkySeen feet = skySeenAt(world);
+        float off = eye.light - truth.light();
+        float stored = feet.probe - feet.truth;
+        string law = "In a cave, a tunnel or a closed room the sky gather finds the light that reaches the eye and the ground under the feet: its 64 cosine-stratified rays, traced through the generated blocks to the near reach of one chunk's width, judged past that by the ground where they leave it and three units out, and weighted by the glowing air's radiance along each, with the bounce off the blocks they strike, give the light at the eye and the mean sky share the game stores on the nine face corners under the feet that 256 rays find, to within 0.05.";
+        bool held = fabsf(off) < EYE_LIGHT_AGREES && fabsf(stored) < EYE_LIGHT_AGREES;
+        final switch (enclosure) {
+            case Enclosure.enclosed:
+                break;
+            case Enclosure.open:
+                law = "Under the open sky the sky gather finds the light that reaches the eye and the ground under the feet: its 64 cosine-stratified rays, traced through the generated blocks to the near reach of one chunk's width, judged past that by the ground where they leave it and three units out, and weighted by the glowing air's radiance along each, with the bounce off the blocks they strike, give the light at the eye and the mean sky share the game stores on the nine face corners under the feet that 256 rays find, to within 0.08 either way.";
+                held = fabsf(off) < OPEN_LIGHT_AGREES && fabsf(stored) < OPEN_LIGHT_AGREES;
+                break;
+        }
+        world.claim(Topic.world, law, held, Measure.of("light the game's eye gathers", eye.light), Measure.of("mean sky share the game stores on the face corners under the feet", feet.probe), Measure.of("true there", feet.truth), Measure.of("stored less true", stored), Measure.of("gathered sky light against the unblocked sky's", eye.open), Measure.of("eye's gain", eye.gain), Measure.of("true open share", truth.open), Measure.of("sky's light on a face turned up there, unblocked", truth.sky), Measure.of("light arriving from the open sky", truth.seen), Measure.of("bounce", truth.bounce), Measure.of("floor", truth.floor), Measure.of("true light", truth.light()), Measure.of("gathered less true", off), Measure.of("rays escaped", truth.escaped), Measure.of("struck", truth.struck), Measure.of("most of them on", walk.nameOf(Maybe!Material.of(truth.mostStruck()))), Measure.of("ending under a ground", truth.buried));
+    }
+}
+
+enum int SHADE_REACH = 3;
+enum uint MOST_CREASED_CORNERS = 24;
+enum uint MOST_OPEN_CORNERS = 8;
+enum double DARKEST_SHADE = 0.05;
+enum uint SHADE_LEVELS = 3;
+enum int SHADE_HALF = 3;
+enum int SHADE_CLEARED = 4;
+enum string SHADE_BLOCK = "base:andesite";
+enum string SHADE_LAMP = "base:light-panel";
+enum int SHADE_LAMP_AWAY = 2;
+enum int SHADE_LAMP_UP = 1;
+
+struct ShadeSpot {
+    ChunkSlot chunk;
+    Vec3!int middle;
+}
+
+struct ShadeCorner {
+    Vec3!int at;
+    Vec3!int voxel;
+    Vec3!int base;
+    size_t axis;
+    int sign;
+    uint level;
+}
+
+struct ShadeTallies {
+    ShadeTally sky;
+    ShadeTally lamp;
+}
+
+struct ShadeTally {
+    uint creased;
+    uint open;
+    double truth = 0;
+    double gathered = 0;
+    double shaded = 0;
+    double gatherOff = 0;
+    double shadedOff = 0;
+    double gatherBias = 0;
+    double shadedBias = 0;
+    double worstGather = 0;
+    double worstShaded = 0;
+    double openOff = 0;
+    double openBias = 0;
+
+    void addOpen(double truthHere, double gatheredHere) {
+        open += 1;
+        openOff += fabs(gatheredHere - truthHere);
+        openBias += gatheredHere - truthHere;
+    }
+
+    float openMean() const {
+        return cast(float)(openBias / higherOf(open, 1u));
+    }
+
+    bool isCountedOnce() const {
+        return creased > 0 && open > 0 && fabs(meanOf(gatherBias) - openMean()) < fabs(meanOf(shadedBias) - openMean());
+    }
+
+    void add(double truthHere, double gatheredHere, double shadedHere) {
+        creased += 1;
+        truth += truthHere;
+        gathered += gatheredHere;
+        shaded += shadedHere;
+        gatherOff += fabs(gatheredHere - truthHere);
+        shadedOff += fabs(shadedHere - truthHere);
+        gatherBias += gatheredHere - truthHere;
+        shadedBias += shadedHere - truthHere;
+        worstGather = higherOf(worstGather, fabs(gatheredHere - truthHere));
+        worstShaded = higherOf(worstShaded, fabs(shadedHere - truthHere));
+    }
+
+    float meanOf(double sum) const {
+        return cast(float)(sum / higherOf(creased, 1u));
+    }
+}
+
+enum Shape : ubyte {
+    wall,
+    notch,
+    crease,
+    lamp,
+}
+
+uint shadeLevelOf(bool edgeB, bool edgeC, bool diagonal) {
+    if (edgeB && edgeC) {
+        return 0;
+    } else {
+        uint level = SHADE_LEVELS;
+        foreach (occupied; [edgeB, edgeC, diagonal]) {
+            if (occupied) {
+                level -= 1;
+            }
+        }
+        return level;
+    }
+}
+
+bool isInChunk(int dimension, Vec3!int cell) {
+    return cell.x >= 0 && cell.y >= 0 && cell.z >= 0 && cell.x < dimension && cell.y < dimension && cell.z < dimension;
+}
+
+bool isOccludingIn(const(Chunk)* held, int dimension, Vec3!int cell) {
+    return isOccluding(held.voxels.at(cellIndex(cast(ubyte) dimension, cell.x, cell.y, cell.z)));
+}
+
+Maybe!uint shadeLevelAt(const(Chunk)* held, int dimension, Vec3!int base, size_t axis, uint corner) {
+    Vec3!int edgeB = base;
+    edgeB[(axis + 1) % 3] += cast(int)(corner & 1) * 2 - 1;
+    Vec3!int edgeC = base;
+    edgeC[(axis + 2) % 3] += cast(int)(corner >> 1) * 2 - 1;
+    Vec3!int diagonal = edgeB;
+    diagonal[(axis + 2) % 3] = edgeC[(axis + 2) % 3];
+    if (isInChunk(dimension, base) && isInChunk(dimension, edgeB) && isInChunk(dimension, edgeC) && isInChunk(dimension, diagonal)) {
+        return Maybe!uint.of(shadeLevelOf(isOccludingIn(held, dimension, edgeB), isOccludingIn(held, dimension, edgeC), isOccludingIn(held, dimension, diagonal)));
+    } else {
+        return Maybe!uint.init;
+    }
+}
+
+bool isNearShade(Vec3!int at, Vec3!int middle) {
+    return abs(at.x - middle.x) <= SHADE_REACH && abs(at.y - middle.y) <= SHADE_REACH && abs(at.z - middle.z) <= SHADE_REACH;
+}
+
+bool isListedShade(const(ShadeCorner)[] found, Vec3!int at, size_t axis, int sign) {
+    bool listed = false;
+    foreach (ref held; found) {
+        listed = listed || (held.at == at && held.axis == axis && held.sign == sign);
+    }
+    return listed;
+}
+
+void collectShadeCorners(ref Script world, ref Mesher mesher, ShadeSpot spot, ref Array!ShadeCorner found) {
+    import client.meshing : Meshed, columnOf, signOf;
+    import common.node : Chunk;
+    Graph* graph = &world.game.world.graph;
+    int dimension = graph.layout.dimension;
+    const(Chunk)* held = graph.chunks.at(spot.chunk);
+    Meshed made = mesher.mesh(*graph, spot.chunk, Level.fine);
+    uint creased = 0;
+    uint open = 0;
+    foreach (ref quad; made.quads) {
+        size_t axis = quad.axis();
+        int sign = signOf(quad);
+        Vec3!int voxel = quad.voxel();
+        Vec3!int base = voxel;
+        if (sign < 0) {
+            base[axis] -= 1;
+        }
+        foreach (corner; 0 .. 4) {
+            Vec3!int at = columnOf(voxel, axis, corner);
+            Maybe!uint level = shadeLevelAt(held, dimension, base, axis, corner);
+            if (level.exists && isNearShade(at, spot.middle) && !isListedShade(found.slice(), at, axis, sign)) {
+                if (level.value < SHADE_LEVELS && creased < MOST_CREASED_CORNERS) {
+                    found.append(ShadeCorner(at, voxel, base, axis, sign, level.value));
+                    creased += 1;
+                } else if (level.value == SHADE_LEVELS && open < MOST_OPEN_CORNERS) {
+                    found.append(ShadeCorner(at, voxel, base, axis, sign, level.value));
+                    open += 1;
+                }
+            }
+        }
+    }
+}
+
+double cornerLampAt(ref const Graph graph, ref Mesher mesher, ChunkSlot chunk, ref const ShadeCorner corner) {
+    import client.meshing : COLOR_PARTS, SAME_CENTER_COSH, lampLuminanceOf, tangentToward;
+    Vec4!double at = mesher.geometry.point(Vec3!double(corner.at.x, corner.at.y, corner.at.z));
+    Vec4!double normal = mesher.geometry.plane(corner.axis, corner.at[corner.axis]) * corner.sign;
+    double cutoff = mesher.geometry.cutoffCosh();
+    double[COLOR_PARTS] sum = 0;
+    foreach (ref emitter; mesher.emitters.slice()) {
+        double coshApart = -at.minkowski(emitter.at);
+        if (coshApart < cutoff && coshApart > SAME_CENTER_COSH) {
+            double received = normal.minkowski(tangentToward(at, emitter.at));
+            double sent = emitter.normal.minkowski(tangentToward(emitter.at, at));
+            if (received > 0 && sent > 0 && mesher.isLitThrough(graph, chunk, mesher.geometry, at, corner.base, emitter.at)) {
+                double sinhSquared = coshApart * coshApart - 1;
+                foreach (part; 0 .. COLOR_PARTS) {
+                    sum[part] += emitter.power[part] * received * sent / (sinhSquared * sinhSquared);
+                }
+            }
+        }
+    }
+    return lampLuminanceOf(sum);
+}
+
+ShadeTallies shadeTallyOf(ref Script world, ShadeSpot spot) {
+    import geometry.honeycomb : cornerToNode;
+    import client.meshing : lampLuminanceOf;
+    Graph* graph = &world.game.world.graph;
+    Mesher mesher;
+    mesher.setup(graph.layout.dimension);
+    Array!ShadeCorner found;
+    collectShadeCorners(world, mesher, spot, found);
+    Moved!double toNode = cornerToNode(spot.chunk.corner).as!double();
+    NodeId node = graph.idAt(spot.chunk.slot);
+    ShadeTallies made;
+    foreach (ref corner; found.slice()) {
+        double share = DARKEST_SHADE + (1 - DARKEST_SHADE) * corner.level / SHADE_LEVELS;
+        double gathered = mesher.gatheredSkyAt(*graph, spot.chunk, corner.at, corner.axis, corner.sign);
+        Vec4!double place = toNode * mesher.geometry.point(Vec3!double(corner.at.x, corner.at.y, corner.at.z));
+        Vec4!double normal = toNode * (mesher.geometry.plane(corner.axis, corner.at[corner.axis]) * corner.sign);
+        double truth = faceTruthAt(world, node, place, normal).light;
+        if (corner.level < SHADE_LEVELS) {
+            made.sky.add(truth, gathered, gathered * share);
+        } else {
+            made.sky.addOpen(truth, gathered);
+        }
+        if (mesher.emitters.length > 0) {
+            double face = lampLuminanceOf(mesher.irradianceOn(*graph, spot.chunk, corner.voxel, corner.axis, corner.sign, mesher.geometry.cutoffCosh()));
+            double atCorner = cornerLampAt(*graph, mesher, spot.chunk, corner);
+            if (corner.level < SHADE_LEVELS) {
+                made.lamp.add(atCorner, face, face * share);
+            } else {
+                made.lamp.addOpen(atCorner, face);
+            }
+        }
+    }
+    found.release();
+    mesher.release();
+    return made;
+}
+
+Maybe!ShadeSpot feetSpot(alias place)(ref Script world) {
+    place(world);
+    Maybe!ShadeSpot made;
+    if (!world.isFailed) {
+        Maybe!FeetCorner feet = feetCornerOf(world, feetOf(world));
+        world.check(feet.exists, "the feet stand on no face");
+        if (feet.exists) {
+            made = Maybe!ShadeSpot.of(ShadeSpot(feet.value.chunk, feet.value.at));
+        }
+    }
+    return made;
+}
+
+bool isShapeCell(Shape shape, int b, int c, int k, int middle) {
+    final switch (shape) {
+        case Shape.wall:
+        case Shape.lamp:
+            return c == middle + 1 && abs(b - middle) <= SHADE_HALF && k < SHADE_HALF;
+        case Shape.notch:
+            return k == 0 && abs(b - middle) <= SHADE_HALF && abs(c - middle) <= SHADE_HALF && !(b == middle && c == middle);
+        case Shape.crease:
+            return abs(b - middle) <= SHADE_HALF && abs(c - middle) <= SHADE_HALF && k < abs(c - middle);
+    }
+}
+
+Maybe!ShadeSpot builtSpot(Shape shape)(ref Script world) {
+    import common.neighbors : neighborAxisMap;
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.look(degrees(0), degrees(90));
+    world.step();
+    Maybe!ShadeSpot made;
+    Maybe!GraphCastHit hit = world.game.world.castCenterRay();
+    world.check(hit.exists, "the ground under the body is not in reach");
+    if (!world.isFailed) {
+        Maybe!Placement above = world.game.world.placementBeside(hit.value);
+        world.check(above.exists, "no cell lies over the ground under the body");
+        if (!world.isFailed) {
+            Graph* graph = &world.game.world.graph;
+            int dimension = graph.layout.dimension;
+            size_t up = hit.value.faceAxis;
+            int sign = hit.value.faceSign;
+            if (above.value.chunk != hit.value.chunk) {
+                up = neighborAxisMap(hit.value.chunk.corner, Direction(hit.value.faceAxis, hit.value.faceSign)).to[hit.value.faceAxis];
+                sign = -sign;
+            }
+            Vec3!int air = above.value.coords.as!int();
+            int top = air[up] + sign * SHADE_CLEARED;
+            world.check(top >= 0 && top < dimension, "the chunk over the ground has no room for the shape");
+            if (!world.isFailed) {
+                size_t b = (up + 1) % 3;
+                size_t c = (up + 2) % 3;
+                int middle = dimension / 2;
+                Material block = materialNamed(SHADE_BLOCK);
+                foreach (k; 0 .. SHADE_CLEARED + 1) {
+                    foreach (alongC; middle - SHADE_CLEARED .. middle + SHADE_CLEARED + 1) {
+                        foreach (alongB; middle - SHADE_CLEARED .. middle + SHADE_CLEARED + 1) {
+                            Vec3!int cell;
+                            cell[up] = air[up] + sign * k;
+                            cell[b] = alongB;
+                            cell[c] = alongC;
+                            Material laid = Material.none;
+                            if (isShapeCell(shape, alongB, alongC, k, middle)) {
+                                laid = block;
+                            } else if (shape == Shape.lamp && alongB == middle && alongC == middle - SHADE_LAMP_AWAY && k == SHADE_LAMP_UP) {
+                                laid = materialNamed(SHADE_LAMP);
+                            }
+                            world.game.world.setVoxel(above.value.chunk, Cell(cast(ubyte) cell.x, cast(ubyte) cell.y, cast(ubyte) cell.z), laid);
+                        }
+                    }
+                }
+                Vec3!int point;
+                point[up] = air[up];
+                if (sign < 0) {
+                    point[up] += 1;
+                }
+                point[b] = middle;
+                point[c] = middle;
+                if (shape == Shape.wall || shape == Shape.lamp) {
+                    point[c] = middle + 1;
+                }
+                made = Maybe!ShadeSpot.of(ShadeSpot(ChunkSlot(graph.slotOf(above.value.chunk.node).value, above.value.chunk.corner), point));
+            }
+        }
+    }
+    return made;
+}
+
+void lightShade(alias spotted)(ref Script world) {
+    Maybe!ShadeSpot spot = spotted(world);
+    if (!world.isFailed && spot.exists) {
+        world.game.generateWithin(world.game.world.cameraPosition, Length(SKY_PROBE_GENERATED));
+        ShadeTallies tallies = shadeTallyOf(world, spot.value);
+        ShadeTally tally = tallies.sky;
+        world.claim(Topic.world, "At a crease, where a face meets another block along an inside edge or corner, the sky gather started at the corner already finds the shade the blocks around it cast: over the face corners within three cells of the place that touch an occluding cell, the gather's mean error against the light 256 rays traced three units find there, taken from its mean error on the open corners around them (what cover past its near reach adds to both), is smaller than that of the gather darkened again by the cells touching the corner (corner occlusion, three levels down to 0.05), so the corner's shade is counted once.", tally.isCountedOnce(), Measure.of("creased corners", tally.creased), Measure.of("true light, mean", tally.meanOf(tally.truth)), Measure.of("gathered, mean", tally.meanOf(tally.gathered)), Measure.of("gathered times corner occlusion, mean", tally.meanOf(tally.shaded)), Measure.of("gathered less true, mean of the size", tally.meanOf(tally.gatherOff)), Measure.of("gathered less true, mean", tally.meanOf(tally.gatherBias)), Measure.of("gathered less true, largest", cast(float) tally.worstGather), Measure.of("occluded less true, mean of the size", tally.meanOf(tally.shadedOff)), Measure.of("occluded less true, mean", tally.meanOf(tally.shadedBias)), Measure.of("occluded less true, largest", cast(float) tally.worstShaded), Measure.of("open corners compared", tally.open), Measure.of("gathered less true there, mean of the size", cast(float)(tally.openOff / higherOf(tally.open, 1u))), Measure.of("gathered less true there, mean", tally.openMean()));
+        ShadeTally lamp = tallies.lamp;
+        if (lamp.creased > 0 && lamp.gathered > 0) {
+            world.claim(Topic.world, "A lamp's light on a face is kept once for the face, at its centre, with the lamp's own occlusion rays, and needs no corner term: at the face corners within three cells of a lamp-lit inside corner that touch an occluding cell, the light the face keeps lies nearer the light the same transport finds at the corner itself than that light darkened by the cells touching the corner does.", lamp.gatherOff < lamp.shadedOff, Measure.of("creased corners", lamp.creased), Measure.of("lamp light at the corner, mean luminance", lamp.meanOf(lamp.truth)), Measure.of("kept on the face, mean", lamp.meanOf(lamp.gathered)), Measure.of("kept times corner occlusion, mean", lamp.meanOf(lamp.shaded)), Measure.of("kept less corner, mean of the size", lamp.meanOf(lamp.gatherOff)), Measure.of("occluded less corner, mean of the size", lamp.meanOf(lamp.shadedOff)), Measure.of("open corners", lamp.open), Measure.of("kept less corner there, mean of the size", cast(float)(lamp.openOff / higherOf(lamp.open, 1u))));
+        }
+    }
+}
+
+enum double RAY_LEAD = 1e-3;
+enum double RAY_REACH = 3;
+enum double RAY_SEGMENT = 0.5;
+enum double RAY_SAMPLE = 0.02;
+enum double RAY_DISTANCE_AGREES = 1e-3;
+enum double RAY_NEAR_CENTRE = 0.05;
+enum double RAY_GRAZE = 1e-3;
+enum double RAY_FACE_SLANT = 0.6;
+enum size_t RAY_NOTE_CAPACITY = 1024;
+enum uint RAY_NOTES = 4;
+
+struct CastEnd {
+    Maybe!Material struck;
+    double distance = 0;
+}
+
+struct RayTally {
+    uint compared;
+    uint struck;
+    uint started;
+    uint beyond;
+    uint nodeFaces;
+    uint nearCentre;
+    uint fromCentre;
+    uint grazing;
+    uint differing;
+    uint tied;
+    uint lacked;
+    double largestApart = 0;
+    char[RAY_NOTE_CAPACITY] note = 0;
+    size_t noted;
+}
+
+MaterialSet occludingSet() {
+    import common.material : including;
+    MaterialSet made;
+    foreach (id; 1 .. materialCount()) {
+        if (!isSeeThrough(Material(cast(ubyte) id))) {
+            made = made.including(Material(cast(ubyte) id));
+        }
+    }
+    return made;
+}
+
+Moved!double frameAlong(Vec4!double point, Vec4!double heading) {
+    import client.airlight : orthogonalTo;
+    Vec4!double side = orthogonalTo(point, heading, Vec4!double.init);
+    Vec4!double other = orthogonalTo(point, heading, side);
+    Moved!double made;
+    made.m.c[0] = heading.c;
+    made.m.c[1] = side.c;
+    made.m.c[2] = other.c;
+    made.m.c[3] = point.c;
+    return made;
+}
+
+Position positionAlong(ref Script world, NodeId node, Moved!double frame, double along) {
+    return world.game.world.graph.ensureNormalized(Position(node, (frame * Moved!double.shift(Vec3!double(along, 0, 0))).as!float().orthonormalized()));
+}
+
+enum Generating : ubyte {
+    along,
+    done,
+}
+
+CastEnd castReference(ref Script world, NodeId node, Moved!double frame, MaterialSet mask, Generating generating, double reach) {
+    import common.raycast.graph : rayCast;
+    import geometry.ray : Ray;
+    import core.stdc.math : atanh, tanh;
+    CastEnd made;
+    double along = RAY_LEAD;
+    while (!made.struck.exists && along < reach) {
+        Position at = positionAlong(world, node, frame, along);
+        if (generating == Generating.along) {
+            world.game.generateWithin(at, Length(RAY_SEGMENT));
+        }
+        double span = lowerOf(RAY_SEGMENT, reach - along);
+        Maybe!GraphCastHit hit = world.game.world.graph.rayCast(at, Ray(Point!float.origin(), lorentz.Normal!float(Vec4!float([1, 0, 0, 0]))), cast(float) tanh(span), mask);
+        if (hit.exists) {
+            made.struck = Maybe!Material.of(world.game.world.materialAtHit(hit.value));
+            made.distance = along + atanh(hit.value.tanhDistance);
+        }
+        along += span;
+    }
+    return made;
+}
+
+struct PathSeen {
+    uint nodeFaces;
+    bool beyond;
+    double closest = double.infinity;
+}
+
+PathSeen pathSeenAlong(ref Script world, NodeId node, Moved!double frame, double limit, const(ChunkSlot)[] around) {
+    import core.stdc.math : acosh;
+    import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
+    Graph* graph = &world.game.world.graph;
+    PathSeen made;
+    NodeId last = node;
+    double along = RAY_LEAD;
+    while (along < limit) {
+        Position at = positionAlong(world, node, frame, along);
+        if (at.node != last) {
+            made.nodeFaces += 1;
+            last = at.node;
+        }
+        made.closest = lowerOf(made.closest, cast(double) acosh(higherOf(at.local.m.c[3][3], 1.0f)));
+        ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
+        ChunkSlot chunk = ChunkSlot(graph.slotOf(at.node).value, inChunk.corner);
+        bool listed = false;
+        foreach (held; around) {
+            listed = listed || held == chunk;
+        }
+        made.beyond = made.beyond || !listed;
+        along += RAY_SAMPLE;
+    }
+    return made;
+}
+
+enum RayKind : ubyte {
+    gathered,
+    grazing,
+}
+
+enum double RAY_NUDGE = 1e-9;
+
+struct WalkedEnd {
+    Material struck;
+    double distance = 0;
+    Neighbourhood read;
+}
+
+WalkedEnd walkedFrom(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading) {
+    import core.stdc.math : acosh;
+    import client.meshing : SkyEnd;
+    mesher.awaited.clear();
+    mesher.lacking = Lacking(&mesher.awaited, Neighbourhood.whole);
+    SkyEnd end = mesher.skyEndOf(world.game.world.graph, chunk, point, heading);
+    Vec4!double near = point * mesher.coshStart + heading * mesher.sinhStart;
+    Vec4!double far = near * mesher.coshSkyReach + (heading * mesher.coshStart + point * mesher.sinhStart) * mesher.sinhSkyReach;
+    Vec4!double reached = near + (far - near) * end.along;
+    WalkedEnd made = WalkedEnd(end.struck, acosh(higherOf(-point.minkowski(reached) / sqrt(-reached.minkowski(reached)), 1.0)), mesher.lacking.read);
+    return made;
+}
+
+bool isTied(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading, CastEnd reference) {
+    bool tied = false;
+    foreach (axis; 0 .. 3) {
+        foreach (sign; [-1.0, 1.0]) {
+            Vec4!double nudge;
+            nudge.c[axis] = sign * RAY_NUDGE;
+            Vec4!double turned = heading + nudge + point * nudge.minkowski(point);
+            turned = turned * (1 / sqrt(turned.minkowski(turned)));
+            WalkedEnd walked = walkedFrom(world, mesher, chunk, point, turned);
+            if (!reference.struck.exists) {
+                tied = tied || walked.struck == Material.none;
+            } else {
+                tied = tied || (walked.struck == reference.struck.value && fabs(walked.distance - reference.distance) < RAY_DISTANCE_AGREES);
+            }
+        }
+    }
+    return tied;
+}
+
+void compareRay(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading, RayKind kind, bool fromCentre, const(ChunkSlot)[] around, MaterialSet mask, ref RayTally tally) {
+    import geometry.honeycomb : cornerToNode;
+    import client.meshing : nearReach;
+    Graph* graph = &world.game.world.graph;
+    Moved!double toNode = cornerToNode(chunk.corner).as!double();
+    NodeId node = graph.idAt(chunk.slot);
+    Moved!double frame = frameAlong(toNode * point, toNode * heading);
+    CastEnd reference = castReference(world, node, frame, mask, Generating.along, nearReach(mesher.geometry));
+    WalkedEnd walked = walkedFrom(world, mesher, chunk, point, heading);
+    if (walked.struck != Material.none && walked.distance < RAY_LEAD) {
+        tally.started += 1;
+    } else {
+        double limit = nearReach(mesher.geometry);
+        if (reference.struck.exists && walked.struck != Material.none) {
+            limit = higherOf(reference.distance, walked.distance);
+        }
+        PathSeen seen = pathSeenAlong(world, node, frame, limit, around);
+        tally.compared += 1;
+        if (seen.beyond) {
+            tally.beyond += 1;
+        }
+        if (seen.nodeFaces > 0) {
+            tally.nodeFaces += 1;
+        }
+        if (seen.closest < RAY_NEAR_CENTRE) {
+            tally.nearCentre += 1;
+        }
+        if (fromCentre) {
+            tally.fromCentre += 1;
+        }
+        if (kind == RayKind.grazing) {
+            tally.grazing += 1;
+        }
+        bool agrees = false;
+        if (walked.read == Neighbourhood.partial) {
+            tally.lacked += 1;
+        } else if (!reference.struck.exists && walked.struck == Material.none) {
+            agrees = true;
+        } else if (reference.struck.exists && reference.struck.value == walked.struck) {
+            tally.struck += 1;
+            tally.largestApart = higherOf(tally.largestApart, fabs(reference.distance - walked.distance));
+            agrees = fabs(reference.distance - walked.distance) < RAY_DISTANCE_AGREES;
+        }
+        if (!agrees && walked.read == Neighbourhood.whole && isTied(world, mesher, chunk, point, heading, reference)) {
+            tally.tied += 1;
+        } else if (!agrees && walked.read == Neighbourhood.whole) {
+            tally.differing += 1;
+            if (tally.differing <= RAY_NOTES) {
+                Material cast_ = Material.none;
+                if (reference.struck.exists) {
+                    cast_ = reference.struck.value;
+                }
+                tally.noted += printed(tally.note[tally.noted .. $], "[cast %s at %.5f, walk %s at %.5f, node faces %u, beyond %d, kind %d, corner %d] ", walk.nameOf(Maybe!Material.of(cast_)).ptr, reference.distance, walk.nameOf(Maybe!Material.of(walked.struck)).ptr, walked.distance, seen.nodeFaces, cast(int) seen.beyond, cast(int) kind, cast(int) chunk.corner).length;
+            }
+        }
+    }
+}
+
+Vec4!double unitOf(Vec4!double v) {
+    return v * (1 / sqrt(v.minkowski(v)));
+}
+
+void compareCorner(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec3!int at, bool fromCentre, MaterialSet mask, ref RayTally tally) {
+    import client.meshing : gridAxesAt, touchChunksTracing;
+    Graph* graph = &world.game.world.graph;
+    Vec3!double grid = Vec3!double(at.x, at.y, at.z);
+    Vec4!double point = mesher.geometry.point(grid);
+    Vec4!double[3] axes = gridAxesAt(mesher.geometry, grid, graph.layout.dimension);
+    Array!ChunkSlot around;
+    touchChunksTracing(*graph, chunk, around);
+    foreach (axis; 0 .. 3) {
+        size_t next = (axis + 1) % 3;
+        size_t last = (axis + 2) % 3;
+        Vec4!double across = unitOf(axes[next] + axes[last]);
+        Vec4!double beside = unitOf(axes[next] - axes[last]);
+        foreach (sign; [-1.0, 1.0]) {
+            Vec4!double normal = mesher.geometry.plane(axis, grid[axis]) * sign;
+            foreach (ref ray; mesher.skyRays) {
+                compareRay(world, mesher, chunk, point, normal * ray.along + across * ray.across + beside * ray.beside, RayKind.gathered, fromCentre, around.slice(), mask, tally);
+            }
+        }
+        Vec4!double edge = unitOf(axes[axis] + axes[next] * RAY_GRAZE + axes[last] * (2 * RAY_GRAZE));
+        Vec4!double face = unitOf(axes[axis] + axes[next] * RAY_FACE_SLANT + axes[last] * RAY_GRAZE);
+        foreach (heading; [edge, face]) {
+            compareRay(world, mesher, chunk, point, heading, RayKind.grazing, fromCentre, around.slice(), mask, tally);
+        }
+    }
+    around.release();
+}
+
+void lightRays(alias place)(ref Script world) {
+    import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
+    place(world);
+    if (!world.isFailed) {
+        Graph* graph = &world.game.world.graph;
+        ubyte dimension = graph.layout.dimension;
+        Position at = world.game.world.cameraPosition;
+        world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
+        ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
+        ChunkSlot chunk = ChunkSlot(graph.slotOf(at.node).value, inChunk.corner);
+        Vec3!int low;
+        foreach (axis; 0 .. 3) {
+            low[axis] = cast(int) clamped(floor(graph.layout.cubeToGrid(inChunk.coords[axis])), 0.0, dimension - 1.0);
+        }
+        Mesher mesher;
+        mesher.setup(dimension);
+        mesher.skyUp(*graph, chunk, mesher.geometry.point(Vec3!double(low.x, low.y, low.z)));
+        MaterialSet mask = occludingSet();
+        RayTally tally;
+        foreach (corner; 0 .. 8) {
+            Vec3!int point = low;
+            foreach (axis; 0 .. 3) {
+                point[axis] += (corner >> axis) & 1;
+            }
+            compareCorner(world, mesher, chunk, point, false, mask, tally);
+        }
+        compareCorner(world, mesher, chunk, Vec3!int(dimension, dimension, dimension), true, mask, tally);
+        compareCorner(world, mesher, chunk, Vec3!int(0, dimension / 2, dimension / 2), false, mask, tally);
+        mesher.release();
+        world.claim(Topic.world, "A ray of the sky gather, started a millionth of a unit out from a face corner, carried chunk to chunk through the graph's neighbour maps and mirrored across every face it crosses, strikes what the engine's own ray cast strikes: from the eight corners of the eye's cell, the centre of the eye's node and a point on a node face, every ray the gather casts about each of the six facings there, and rays grazing cell edges and faces, traced to the gather's near reach of one chunk's width, meet the same material at the same distance to within a thousandth, or both meet nothing, and no ray leaves the chunks sharing a vertex with its start.", tally.differing == 0 && tally.tied == 0 && tally.lacked == 0 && tally.beyond == 0 && tally.compared > 0, Measure.of("differing only through an edge or corner the ray threads, settled by a turn of 1e-9", tally.tied), Measure.of("rays compared", tally.compared), Measure.of("struck the same material", tally.struck), Measure.of("left out, starting in a block", tally.started), Measure.of("left the chunks sharing a vertex with their start", tally.beyond), Measure.of("crossed a node face", tally.nodeFaces), Measure.of("passed within 0.05 of a node's centre", tally.nearCentre), Measure.of("started at a node's centre", tally.fromCentre), Measure.of("grazing cell edges or faces", tally.grazing), Measure.of("largest distance between the two", cast(float) tally.largestApart), Measure.of("walk lacked a chunk", tally.lacked), Measure.of("differing", tally.differing), Measure.of("first difference", tally.note[0 .. tally.noted]));
+    }
+}
+
+void caveBottom(ref Script world) {
+    import app.scripts.films : MOUTH_INSIDE_STOP;
+    world.structure("caves");
+    world.enterRoute(MOUTH_INSIDE_STOP);
+    world.wait(walk.SETTLE_SECONDS);
+}
+
+void aditMiddle(ref Script world) {
+    world.structure("mouth adit");
+    world.enterRoute();
+    world.enterRoute(world.game.world.graph.structures.blueprint.route.length / 2);
+    world.wait(walk.SETTLE_SECONDS);
+}
+
+void caveUnder(ref Script world) {
+    import app.scripts.views : underCave;
+    underCave!(UNDER_CAVE_DEPTH)(world);
+}
+
+enum string ROOM_FLOOR = "base:wood-planks";
+enum uint ROOM_RINGS = 4;
+enum float ROOM_LIFT = 0.06f;
+
+void cityRoom(ref Script world) {
+    world.structure("city");
+    walk.spawn(world);
+    Maybe!Position floor = walk.ensureNearest(world, world.game.characterState.position, materialNamed(ROOM_FLOOR), ROOM_RINGS);
+    world.check(floor.exists, "no %s lies within %u hops of the city's start", ROOM_FLOOR.ptr, ROOM_RINGS);
+    if (!world.isFailed) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(floor.value, Length(ROOM_LIFT));
+        world.mode(MovementMode.walk);
+        world.wait(walk.LANDING_SECONDS);
+    }
+}
+
+void shipCabin(ref Script world) {
+    import app.scripts.views : shipCabinView;
+    shipCabinView(world);
+}
+
+void backroomsRoom(ref Script world) {
+    import app.scripts.views : looking;
+    looking!("backrooms", 0, 0)(world);
+}
+
+void valleyFloorPlace(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!(walk.Valley) valley = walk.ensureValley(world);
+    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    if (!world.isFailed) {
+        walk.standInValley(world, valley.value);
+    }
+}
+
+void spawnGround(ref Script world) {
+    world.defaultWorld();
+    world.wait(SPAWN_SETTLE_SECONDS);
+}
+
+void underOak(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!Position leaves = walk.ensureNearest(world, world.game.characterState.position, materialNamed(CROWN_LEAVES), CROWN_RINGS);
+    world.check(leaves.exists, "no oak leaves lie within %u hops of spawn", CROWN_RINGS);
+    if (!world.isFailed) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(leaves.value, Length(-UNDER_CROWN));
+        world.mode(MovementMode.walk);
+        world.wait(walk.LANDING_SECONDS);
+    }
+}
+
+void landed(alias view)(ref Script world) {
+    view(world);
+    if (!world.isFailed) {
+        world.mode(MovementMode.walk);
+        world.wait(walk.LANDING_SECONDS);
+    }
+}
+
+void walkedFromSpawn(double yaw, double seconds)(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    world.look(degrees(yaw), degrees(0));
+    world.press(seconds, Key.forward);
+    world.wait(walk.SETTLE_SECONDS);
+}
+
+void openGrass(ref Script world) {
+    import app.scripts.films : PATCH_BEYOND_BLOCKS, PATCH_TURN, patchFrom;
+    world.defaultWorld();
+    walk.spawn(world);
+    Maybe!Position patch = patchFrom(world, PATCH_BEYOND_BLOCKS, 0, PATCH_TURN);
+    world.check(patch.exists, "no grass open to the sky lies in sight around spawn");
+    if (!world.isFailed) {
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(patch.value, Length(ROOM_LIFT));
+        world.mode(MovementMode.walk);
+        world.wait(walk.LANDING_SECONDS);
+    }
+}
+
+void cityStreet(ref Script world) {
+    world.structure("city");
+    walk.spawn(world);
+}
+
+enum float BORDER_REACH = 3;
+enum float BORDER_LIFT = 1;
+enum float BORDER_DROP = 2;
+enum uint BORDER_HEADINGS = 8;
+enum uint LEAST_BORDERS = 5;
+enum double LEVEL_FACE_COSINE = 0.57735;
+enum double ADJACENT_CELLS = 1.5;
+
+struct GroundFace {
+    ChunkSlot chunk;
+    Cell cell;
+    Vec4!double point;
+    Vec4!double facing;
+    uint heading;
+}
+
+struct FaceSteps {
+    double largest = 0;
+    double sum = 0;
+    uint count;
+
+    void add(double step) {
+        largest = higherOf(largest, step);
+        sum += step;
+        count += 1;
+    }
+
+    double mean() const {
+        return sum / higherOf(count, 1u);
+    }
+}
+
+Maybe!GroundFace groundFaceBelow(ref Script world, Position above, Vec4!float down, uint heading) {
+    import common.material : seeThrough, without;
+    import common.raycast.graph : rayCast;
+    import geometry.ray : Ray;
+    Graph* graph = &world.game.world.graph;
+    world.game.generateWithin(above, Length(BORDER_DROP));
+    Ray ray = Ray(Point!float.origin(), down.toNormal());
+    Maybe!GraphCastHit hit = (*graph).rayCast(above, ray, tanhf(BORDER_DROP), world.game.world.view.visible.without(seeThrough));
+    Maybe!GroundFace made;
+    if (hit.exists) {
+        Corner corner = hit.value.chunk.corner;
+        uint axis = hit.value.faceAxis;
+        float[3] cube;
+        foreach (each; 0 .. 3) {
+            cube[each] = graph.layout.gridToCube(hit.value.voxelCoords[each] + 0.5f);
+        }
+        uint slot = graph.slotOf(hit.value.chunk.node).value;
+        Vec4!double from = (graph.ownView.nodeToNode(graph.slotOf(above.node).value, slot) * (above.local * Point!float.origin())).v.as!double();
+        Vec4!double point;
+        foreach (side; 0 .. 2) {
+            cube[axis] = graph.layout.gridToCube(hit.value.voxelCoords[axis] + side);
+            Vec4!double placed = (cubeToNode(corner) * Vec4!float([cube[0], cube[1], cube[2], 1])).as!double();
+            placed = placed * (1 / sqrt(-placed.minkowski(placed)));
+            if (side == 0 || placed.minkowski(from) > point.minkowski(from)) {
+                point = placed;
+            }
+        }
+        Vec4!double[3] along;
+        foreach (each; 0 .. 3) {
+            Vec4!float unit;
+            unit.c[each] = 1;
+            Vec4!double toward = (cubeToNode(corner) * unit).as!double();
+            along[each] = toward + point * toward.minkowski(point);
+        }
+        Vec4!double first = along[(axis + 1) % 3];
+        Vec4!double second = along[(axis + 2) % 3];
+        second = second - first * (second.minkowski(first) / first.minkowski(first));
+        Vec4!double facing = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
+        facing = facing * (1 / sqrt(facing.minkowski(facing)));
+        if (facing.minkowski(from) < 0) {
+            facing = facing * -1.0;
+        }
+        made = Maybe!GroundFace.of(GroundFace(ChunkSlot(slot, corner), hit.value.voxelCoords, point, facing, heading));
+    }
+    return made;
+}
+
+double skyOnFace(ref const LitAirs lit, ref const AirTables tables, Vec4!double point, Vec4!double facing) {
+    import client.airlight : LUMA, irradianceAt;
+    double[3] light = irradianceAt(lit, tables, point, facing);
+    return LUMA[0] * light[0] + LUMA[1] * light[1] + LUMA[2] * light[2];
+}
+
+void lightContinuous(ref Script world) {
+    import client.airlight : AirUniforms, addGroundAirs, sortGrounds, upAt;
+    import client.structures : cellLengthOf;
+    import common.worldgen.horospheres : ensureGrounds;
+    world.defaultWorld();
+    walk.spawn(world);
+    world.step();
+    Graph* graph = &world.game.world.graph;
+    Position start = world.game.world.cameraPosition;
+    uint startSlot = graph.slotOf(start.node).value;
+    LitAirs lit = litAirsIn(world.game.world, Position(start.node, Moved!float.identity()), Moved!double.identity());
+    Vec4!double normal = lit.airs[0].normal;
+    Vec4!double eye = (start.local * Point!float.origin()).v.as!double();
+    Vec4!double foot = eye - normal * normal.minkowski(eye);
+    foot = foot * (1 / sqrt(-foot.minkowski(foot)));
+    Vec4!double across = Vec4!double([1, 0, 0, 0]);
+    across = across + foot * across.minkowski(foot) - normal * across.minkowski(normal);
+    across = across * (1 / sqrt(across.minkowski(across)));
+    Vec4!double beside = Vec4!double([0, 0, 1, 0]);
+    beside = beside + foot * beside.minkowski(foot) - normal * beside.minkowski(normal) - across * beside.minkowski(across);
+    beside = beside * (1 / sqrt(beside.minkowski(beside)));
+    double cell = cellLengthOf(graph.layout);
+    Array!GroundFace faces;
+    foreach (heading; 0 .. BORDER_HEADINGS) {
+        double angle = 2 * PI * heading / BORDER_HEADINGS;
+        Vec4!double toward = across * cos(angle) + beside * sin(angle);
+        double travelled = 0;
+        while (travelled < BORDER_REACH) {
+            Vec4!double below = foot * cosh(travelled) + toward * sinh(travelled);
+            Vec4!double lifted = below * cosh(BORDER_LIFT) + normal * sinh(BORDER_LIFT);
+            Vec4!double down = (normal + lifted * normal.minkowski(lifted)) * -1.0;
+            Position above = (*graph).ensureNormalized(Position(start.node, Moved!float.shiftTo(Point!float(lifted.as!float()))));
+            Moved!double toAbove = graph.ownView.nodeToNode(startSlot, graph.slotOf(above.node).value).as!double();
+            Vec4!float downHere = (above.local.as!double().inverse() * (toAbove * down)).as!float();
+            Maybe!GroundFace found = groundFaceBelow(world, above, downHere, heading);
+            if (found.exists) {
+                Moved!double toStart = graph.ownView.nodeToNode(found.value.chunk.slot, startSlot).as!double();
+                addGroundAirs(world.game.world.graph, world.game.world.graph.view.ensureGrounds(found.value.chunk.slot), toStart, lit);
+                found.value.point = toStart * found.value.point;
+                found.value.facing = toStart * found.value.facing;
+                faces.append(found.value);
+            }
+            travelled += cell / 2;
+        }
+    }
+    sortGrounds(lit);
+    AirTables tables;
+    AirUniforms airs = airUniformsOf(tables, lit);
+    FaceSteps nodes;
+    FaceSteps chunks;
+    FaceSteps inside;
+    uint found = cast(uint) faces.length;
+    uint level = 0;
+    foreach (index; 1 .. faces.length) {
+        GroundFace* before = &faces.ptr[index - 1];
+        GroundFace* after = &faces.ptr[index];
+        bool isLevel = before.facing.minkowski(upAt(lit.airs[0].normal, before.point)) > LEVEL_FACE_COSINE && after.facing.minkowski(upAt(lit.airs[0].normal, after.point)) > LEVEL_FACE_COSINE;
+        bool isMoved = before.chunk != after.chunk || before.cell != after.cell;
+        if (isLevel) {
+            level += 1;
+        }
+        if (before.heading == after.heading && isLevel && isMoved && acosh(-before.point.minkowski(after.point)) < ADJACENT_CELLS * cell) {
+            double step = fabs(skyOnFace(lit, tables, after.point, after.facing) - skyOnFace(lit, tables, before.point, before.facing));
+            if (before.chunk.slot != after.chunk.slot) {
+                nodes.add(step);
+            } else if (before.chunk.corner != after.chunk.corner) {
+                chunks.add(step);
+            } else {
+                inside.add(step);
+            }
+        }
+    }
+    faces.release();
+    world.claim(Topic.world, "The glowing air's light on the ground is a property of where a face is: on open ground around Worlds' start, up-facing faces a cell apart on either side of a node border, or of a chunk border, receive light that differs by no more than it does between neighbouring faces inside one chunk.", nodes.count >= LEAST_BORDERS && chunks.count >= LEAST_BORDERS && inside.count > 0 && !(nodes.largest > inside.largest) && !(chunks.largest > inside.largest), Measure.of("glowing airs gathered", lit.count), Measure.of("ground faces found", found), Measure.of("level pairs", level),Measure.of("node borders crossed", nodes.count), Measure.of("largest difference across a node border", nodes.largest), Measure.of("mean across a node border", nodes.mean()), Measure.of("chunk borders crossed", chunks.count), Measure.of("largest difference across a chunk border", chunks.largest), Measure.of("mean across a chunk border", chunks.mean()), Measure.of("neighbours inside a chunk", inside.count), Measure.of("largest difference inside a chunk", inside.largest), Measure.of("mean inside a chunk", inside.mean()));
+}
+
+enum float CORNER_REACH = 1.4f;
+enum float TREE_APPROACH = 0.6f;
+enum float CORNER_GENERATED = 3.2f;
+enum double CORNER_QUANTUM_CELLS = 16;
+enum double CORNER_APART_CELLS = 64;
+enum double SAME_FACING = 1 - 1e-4;
+enum uint CORNER_SKY_STEPS = 1;
+enum double REGIONS_OFF_SHARE = 0.01;
+enum uint LEVEL_PAIRS = 3;
+enum uint MEETING_KINDS = 3;
+
+enum Meeting : ubyte {
+    chunkBorder,
+    chunkCorner,
+    nodeBorder,
+}
+
+struct CornerKey {
+    int x;
+    int y;
+    int z;
+
+    size_t toHash() const {
+        return cast(size_t)(cast(uint) x * 73856093u ^ cast(uint) y * 19349663u ^ cast(uint) z * 83492791u);
+    }
+}
+
+struct CornerLight {
+    Vec4!double point;
+    Vec4!double facing;
+    ChunkSlot chunk;
+    Level level;
+    uint sky;
+    MaybeIndex!uint next;
+}
+
+struct CornerTally {
+    FaceSteps sky;
+}
+
+struct RegionLight {
+    import client.meshing : CORNERS_PER_FACE, FaceCorner, SKY_BITS, SKY_MOST, SKY_REGIONS, faceCornerOf, isShared, reflectedLuminanceOf;
+
+    double[SKY_REGIONS] sky = 0;
+    double[SKY_REGIONS] lamp = 0;
+    uint[SKY_REGIONS] corners;
+    uint[SKY_REGIONS] unshared;
+
+    static RegionLight of(const(Quad)[] quads, ubyte dimension) {
+        RegionLight made;
+        foreach (ref quad; quads) {
+            double lamp = reflectedLuminanceOf(quad.light);
+            foreach (corner; 0 .. CORNERS_PER_FACE) {
+                FaceCorner at = faceCornerOf(quad.posAxis, corner);
+                made.sky[at.region] += (quad.sky >> (SKY_BITS * corner)) & SKY_MOST;
+                made.lamp[at.region] += lamp;
+                made.corners[at.region] += 1;
+                if (!isShared(dimension, at.at, quad.axis())) {
+                    made.unshared[at.region] += 1;
+                }
+            }
+        }
+        return made;
+    }
+
+    double skyAt(size_t region) const {
+        return sky[region] / corners[region];
+    }
+
+    double lampAt(size_t region) const {
+        return lamp[region] / corners[region];
+    }
+}
+
+struct SharedCorners {
+    Array!CornerLight corners;
+    HashMap!(CornerKey, uint) heads;
+    CornerTally[MEETING_KINDS * LEVEL_PAIRS] tallies;
+    FaceSteps regions;
+    uint regionsOff;
+    const(Graph)* graph;
+    double quantum;
+    double apart;
+
+    void addRegions(ref const RegionLight fine, ref const RegionLight coarse) {
+        import client.meshing : SKY_REGIONS;
+        foreach (region; 0 .. SKY_REGIONS) {
+            if (fine.corners[region] > 0 && coarse.corners[region] > 0 && coarse.unshared[region] > 0) {
+                double apart = fabs(fine.skyAt(region) - coarse.skyAt(region));
+                regions.add(apart);
+                if (apart > CORNER_SKY_STEPS) {
+                    regionsOff += 1;
+                }
+            }
+        }
+    }
+
+    CornerKey keyOf(Vec4!double point) const {
+        return CornerKey(cast(int) floor(point.c[0] / quantum), cast(int) floor(point.c[1] / quantum), cast(int) floor(point.c[2] / quantum));
+    }
+
+    void add(CornerLight corner) {
+        CornerKey key = keyOf(corner.point);
+        foreach (dz; -1 .. 2) {
+            foreach (dy; -1 .. 2) {
+                foreach (dx; -1 .. 2) {
+                    const(uint)* head = heads.find(CornerKey(key.x + dx, key.y + dy, key.z + dz));
+                    if (head !is null) {
+                        MaybeIndex!uint at = MaybeIndex!uint.of(*head);
+                        while (at.exists) {
+                            compare(corners.ptr[at.value], corner);
+                            at = corners.ptr[at.value].next;
+                        }
+                    }
+                }
+            }
+        }
+        const(uint)* own = heads.find(key);
+        if (own !is null) {
+            corner.next = MaybeIndex!uint.of(*own);
+        }
+        heads.insert(key, cast(uint) corners.length);
+        corners.append(corner);
+    }
+
+    void compare(ref const CornerLight a, ref const CornerLight b) {
+        Vec4!double offset = a.point - b.point;
+        if (a.chunk != b.chunk && a.facing.minkowski(b.facing) > SAME_FACING && sqrt(offset.c[0] * offset.c[0] + offset.c[1] * offset.c[1] + offset.c[2] * offset.c[2] + offset.c[3] * offset.c[3]) < apart) {
+            uint pair = 0;
+            if (a.level == Level.coarse) {
+                pair += 1;
+            }
+            if (b.level == Level.coarse) {
+                pair += 1;
+            }
+            Meeting meeting = Meeting.nodeBorder;
+            if (a.chunk.slot == b.chunk.slot && isChunkNeighbor(*graph, a.chunk, b.chunk)) {
+                meeting = Meeting.chunkBorder;
+            } else if (a.chunk.slot == b.chunk.slot) {
+                meeting = Meeting.chunkCorner;
+            }
+            CornerTally* tally = &tallies[meeting * LEVEL_PAIRS + pair];
+            tally.sky.add(fabs(cast(double) a.sky - cast(double) b.sky));
+        }
+    }
+
+    void clear() {
+        corners.clear();
+        heads.clear();
+    }
+
+    void release() {
+        corners.release();
+        heads.release();
+    }
+}
+
+bool isChunkNeighbor(ref const Graph graph, ChunkSlot chunk, ChunkSlot other) {
+    import common.neighbors : chunkNeighborSlot;
+    foreach (direction; DIRECTIONS) {
+        Maybe!ChunkSlot beside = graph.chunkNeighborSlot(chunk, direction);
+        if (beside.exists && beside.value == other) {
+            return true;
+        }
+    }
+    return false;
+}
+
+RegionLight addChunkCorners(ref Graph graph, ref SharedCorners found, ref Mesher mesher, ChunkSlot chunk, Level level, Moved!double toBase) {
+    import client.meshing : COARSE_BIT, SKY_BITS, SKY_MOST;
+    import common.node : COARSE_SCALE;
+    import geometry.lorentz : Mat4;
+    Mat4!float shape = cubeToNode(chunk.corner);
+    const(Quad)[] quads = mesher.mesh(graph, chunk, level).quads;
+    foreach (ref quad; quads) {
+        size_t axis = quad.axis();
+        int scale = 1;
+        if ((quad.posAxis >> AXIS_SHIFT & COARSE_BIT) != 0) {
+            scale = COARSE_SCALE;
+        }
+        double sign = -1;
+        if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) != 0) {
+            sign = 1;
+        }
+        foreach (corner; 0 .. 4) {
+            Vec3!int at = quad.voxel();
+            at[(axis + 1) % 3] += cast(int)(corner & 1) * scale;
+            at[(axis + 2) % 3] += cast(int)(corner >> 1) * scale;
+            Vec4!double point = (shape * Vec4!float([graph.layout.gridToCube(at.x), graph.layout.gridToCube(at.y), graph.layout.gridToCube(at.z), 1])).as!double();
+            point = point * (1 / sqrt(-point.minkowski(point)));
+            Vec4!double[3] along;
+            foreach (each; 0 .. 3) {
+                Vec4!float unit;
+                unit.c[each] = 1;
+                Vec4!double toward = (shape * unit).as!double();
+                along[each] = toward + point * toward.minkowski(point);
+            }
+            Vec4!double first = along[(axis + 1) % 3];
+            Vec4!double second = along[(axis + 2) % 3];
+            second = second - first * (second.minkowski(first) / first.minkowski(first));
+            Vec4!double facing = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
+            facing = facing * (sign / sqrt(facing.minkowski(facing)));
+            uint sky = (quad.sky >> (SKY_BITS * corner)) & SKY_MOST;
+            found.add(CornerLight(toBase * point, toBase * facing, chunk, level, sky, MaybeIndex!uint.init));
+        }
+    }
+    return RegionLight.of(quads, graph.layout.dimension);
+}
+
+uint gatherSharedCorners(ref Script world, ref SharedCorners found, float reach) {
+    Graph* graph = &world.game.world.graph;
+    Position start = world.game.world.cameraPosition;
+    world.game.generateWithin(start, Length(CORNER_GENERATED));
+    uint baseSlot = graph.slotOf(start.node).value;
+    Vec4!double eye = (start.local * Point!float.origin()).v.as!double();
+    Mesher mesher;
+    mesher.setup(graph.layout.dimension);
+    found.clear();
+    uint chunks = 0;
+    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
+        ChunkSlot chunk = ChunkSlot.fromIndex(index);
+        if (graph.chunks.has(chunk.slot) && graph.chunks.at(chunk).state == ChunkState.populated && !graph.chunks.at(chunk).voxels.isOpaqueFill()) {
+            Moved!double toBase = graph.ownView.nodeToNode(chunk.slot, baseSlot).as!double();
+            float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
+            Vec4!double center = toBase * (cubeToNode(chunk.corner) * Vec4!float([middle, middle, middle, 1])).as!double();
+            center = center * (1 / sqrt(-center.minkowski(center)));
+            if (acosh(higherOf(-center.minkowski(eye), 1.0)) < reach) {
+                RegionLight fine = addChunkCorners(*graph, found, mesher, chunk, Level.fine, toBase);
+                RegionLight coarse = addChunkCorners(*graph, found, mesher, chunk, Level.coarse, toBase);
+                found.addRegions(fine, coarse);
+                chunks += 1;
+            }
+        }
+    }
+    mesher.release();
+    return chunks;
+}
+
+void lightCorners(ref Script world) {
+    import app.scripts.views : valleyFloor;
+    import client.structures : cellLengthOf;
+    SharedCorners found;
+    valleyFloor(world);
+    if (!world.isFailed) {
+        double cell = cellLengthOf(world.game.world.graph.layout);
+        found.graph = &world.game.world.graph;
+        found.quantum = cell / CORNER_QUANTUM_CELLS;
+        found.apart = cell / CORNER_APART_CELLS;
+        uint chunks = gatherSharedCorners(world, found, CORNER_REACH);
+        walk.spawn(world);
+        world.step();
+        chunks += gatherSharedCorners(world, found, CORNER_REACH);
+        world.mode(MovementMode.noclip);
+        world.press(TREE_APPROACH / walk.NOCLIP_SPEED, Key.forward);
+        world.step();
+        chunks += gatherSharedCorners(world, found, CORNER_REACH);
+        bool agrees = !world.isFailed;
+        foreach (meeting; 0 .. MEETING_KINDS) {
+            if (found.tallies[meeting * LEVEL_PAIRS].sky.count == 0) {
+                agrees = false;
+            }
+        }
+        foreach (index, ref tally; found.tallies) {
+            if (index % LEVEL_PAIRS != 1 && tally.sky.largest > CORNER_SKY_STEPS) {
+                agrees = false;
+            }
+        }
+        if (found.regions.count == 0 || found.regionsOff > REGIONS_OFF_SHARE * found.regions.count) {
+            agrees = false;
+        }
+        const(CornerTally)[] within = found.tallies[Meeting.chunkBorder * LEVEL_PAIRS .. (Meeting.chunkBorder + 1) * LEVEL_PAIRS];
+        const(CornerTally)[] corners = found.tallies[Meeting.chunkCorner * LEVEL_PAIRS .. (Meeting.chunkCorner + 1) * LEVEL_PAIRS];
+        const(CornerTally)[] nodes = found.tallies[Meeting.nodeBorder * LEVEL_PAIRS .. (Meeting.nodeBorder + 1) * LEVEL_PAIRS];
+        world.claim(Topic.world, "Corner light is a property of the point, and a coarse mesh shows its fine surface's light: where two chunks' faces meet with one orientation, at Worlds' start, by the great tree and in a valley, both store one sky share within its 8-bit step when both are fine or both coarse; a coarse mesh's mean sky share per 6-block region and facing is its fine mesh's within that step in all but a hundredth of regions with unshared corners.", agrees, Measure.of("chunks meshed", chunks), Measure.of("regions compared, fine against coarse", found.regions.count), Measure.of("regions differing by more than a step", found.regionsOff), Measure.of("largest difference of a region's mean sky share in steps", found.regions.largest), Measure.of("mean", found.regions.mean()),
+            Measure.of("chunk border fine/fine corners", within[0].sky.count), Measure.of("largest sky difference in steps", within[0].sky.largest), Measure.of("mean", within[0].sky.mean()), Measure.of("fine/coarse corners", within[1].sky.count), Measure.of("largest", within[1].sky.largest), Measure.of("mean", within[1].sky.mean()), Measure.of("coarse/coarse corners", within[2].sky.count), Measure.of("largest", within[2].sky.largest), Measure.of("mean", within[2].sky.mean()),
+            Measure.of("corner-to-corner fine/fine corners", corners[0].sky.count), Measure.of("largest", corners[0].sky.largest), Measure.of("mean", corners[0].sky.mean()), Measure.of("fine/coarse corners", corners[1].sky.count), Measure.of("largest", corners[1].sky.largest), Measure.of("mean", corners[1].sky.mean()), Measure.of("coarse/coarse corners", corners[2].sky.count), Measure.of("largest", corners[2].sky.largest), Measure.of("mean", corners[2].sky.mean()),
+            Measure.of("node border fine/fine corners", nodes[0].sky.count), Measure.of("largest", nodes[0].sky.largest), Measure.of("mean", nodes[0].sky.mean()), Measure.of("fine/coarse corners", nodes[1].sky.count), Measure.of("largest", nodes[1].sky.largest), Measure.of("mean", nodes[1].sky.mean()), Measure.of("coarse/coarse corners", nodes[2].sky.count), Measure.of("largest", nodes[2].sky.largest), Measure.of("mean", nodes[2].sky.mean()));
+    }
+    found.release();
+}
+
+enum float DECK_LIT_MOST = 0.1f;
+enum float DECK_DISC_AGREES = 0.25f;
+enum uint OPEN_SKY_RINGS = 4096;
+enum uint OPEN_SKY_TURNS = 16;
+
+double openSkyAbout(ref const LitAirs lit, Vec4!double eye, double turned) {
+    import client.airlight : LUMA, orthogonalTo, radianceAlong, shareAt, upAt;
+    double light = 0;
+    foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
+        double share = shareAt(lit, index, eye);
+        if (share > 0) {
+            Vec4!double facing = upAt(glowing.normal, eye) * turned;
+            Vec4!double across = orthogonalTo(eye, facing, Vec4!double.init);
+            Vec4!double beside = orthogonalTo(eye, facing, across);
+            double sum = 0;
+            foreach (ring; 0 .. OPEN_SKY_RINGS) {
+                foreach (turn; 0 .. OPEN_SKY_TURNS) {
+                    double spread = sqrt((ring + 0.5) / OPEN_SKY_RINGS);
+                    double angle = 2 * PI * (turn + 0.5) / OPEN_SKY_TURNS;
+                    Vec4!double heading = across * (spread * cos(angle)) + beside * (spread * sin(angle)) + facing * sqrt(1 - spread * spread);
+                    double[3] radiance = radianceAlong(glowing, eye, heading);
+                    sum += LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2];
+                }
+            }
+            light += share * sum / (OPEN_SKY_RINGS * OPEN_SKY_TURNS);
+        }
+    }
+    return light;
+}
+
+void lightTreeDeck(ref Script world) {
+    import client.airlight : AirTables, AirUniforms, FACING_SAMPLES, LitAirs, isGroundAir, shareAt, skyAt;
+    import core.stdc.math : asinh;
+    canopy.ladderView(world);
+    if (!world.isFailed) {
+        Position at = world.game.world.cameraPosition;
+        Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
+        LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
+        world.check(lit.count > 0 && lit.airs[0].ground == ROOT, "Worlds' own glowing air does not light the deck's node");
+        if (!world.isFailed) {
+            AirTables tables;
+            AirUniforms airs = airUniformsOf(tables, lit);
+            float up = skyAt(lit, airs, eye, 0);
+            float down = skyAt(lit, airs, eye, FACING_SAMPLES - 1);
+            double predictedUp = openSkyAbout(lit, eye, 1);
+            double predictedDown = openSkyAbout(lit, eye, -1);
+            LitAirs worlds;
+            worlds.eye = lit.eye;
+            worlds.airs[0] = lit.airs[0];
+            worlds.count = 1;
+            AirTables worldsTables;
+            AirUniforms worldsAirs = airUniformsOf(worldsTables, worlds);
+            float worldsUp = skyAt(worlds, worldsAirs, eye, 0);
+            float worldsDown = skyAt(worlds, worldsAirs, eye, FACING_SAMPLES - 1);
+            double worldsPredictedUp = openSkyAbout(worlds, eye, 1);
+            double worldsPredictedDown = openSkyAbout(worlds, eye, -1);
+            float overWorlds = cast(float) asinh(lit.airs[0].normal.minkowski(eye));
+            float worldsTop = cast(float) asinh(lit.airs[0].top);
+            Maybe!size_t governing;
+            foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
+                if (isGroundAir(glowing) && shareAt(lit, index, eye) > 0) {
+                    governing = Maybe!size_t.of(index);
+                }
+            }
+            const(char)[] ground = world.game.world.graph.structures.blueprint.look.name;
+            float overGround = overWorlds;
+            float bottom = cast(float) asinh(lit.airs[0].bottom);
+            float top = worldsTop;
+            if (governing.exists) {
+                const(Horospheres)* horospheres = &world.game.world.graph.horospheres;
+                ground = horospheres.kinds.ptr[horospheres.horosphere(lit.airs[governing.value].ground).kind].look.name;
+                overGround = cast(float) asinh(lit.airs[governing.value].normal.minkowski(eye));
+                bottom = cast(float) asinh(lit.airs[governing.value].bottom);
+                top = cast(float) asinh(lit.airs[governing.value].top);
+            }
+            bool agrees = fabs(up - predictedUp) < OWN_AIR_TOLERANCE && fabs(down - predictedDown) < OWN_AIR_TOLERANCE;
+            bool aboveWorlds = overWorlds > worldsTop && !(worldsUp > 0) && !(worldsPredictedUp > 0) && worldsDown < DECK_LIT_MOST && worldsPredictedDown > 0 && fabs(worldsDown / worldsPredictedDown - 1) < DECK_DISC_AGREES;
+            world.claim(Topic.world, "A great tree's deck is lit by the glowing airs that govern it: the light on a face turned up and on one turned down equals, within 0.08, the light of those airs' radiance along open rays about each face; the deck stands above Worlds' own band, which alone gives a face turned up nothing and one turned down a little from the small disc below, within a quarter of the light its radiance predicts.",agrees && aboveWorlds, Measure.of("air governing the deck", ground), Measure.of("deck over that ground's plane", overGround), Measure.of("its band from", bottom), Measure.of("to", top), Measure.of("light on a face turned up", up), Measure.of("predicted from the airs' radiance", cast(float) predictedUp), Measure.of("on a face turned down", down), Measure.of("predicted", cast(float) predictedDown), Measure.of("deck over Worlds' plane", overWorlds), Measure.of("top of Worlds' band", worldsTop), Measure.of("Worlds' band alone, on a face turned up", worldsUp), Measure.of("predicted", cast(float) worldsPredictedUp), Measure.of("on a face turned down", worldsDown), Measure.of("predicted", cast(float) worldsPredictedDown));
+        }
+    }
+}
+
+enum string BARREN_GROUND = "base:granite";
+
+uint barrenAround(ref Script world, Placement plant) {
+    uint turned = 0;
+    Maybe!Direction down;
+    foreach (direction; DIRECTIONS) {
+        Maybe!Held beside = world.game.heldBeside(plant, direction);
+        if (!down.exists && beside.exists && beside.value.material != Material.none) {
+            down = Maybe!Direction.of(direction);
+        }
+    }
+    if (down.exists) {
+        Maybe!Held under = world.game.heldBeside(plant, down.value);
+        if (world.game.world.setVoxel(under.value.at.chunk, under.value.at.coords, materialNamed(BARREN_GROUND))) {
+            turned += 1;
+        }
+        foreach (side; DIRECTIONS) {
+            Maybe!Held beside = world.game.heldBeside(plant, side);
+            if (side.axis != down.value.axis && beside.exists) {
+                Maybe!Held below = world.game.heldBeside(beside.value.at, down.value);
+                if (below.exists && world.game.world.setVoxel(below.value.at.chunk, below.value.at.coords, materialNamed(BARREN_GROUND))) {
+                    turned += 1;
+                }
+            }
+        }
+    }
+    return turned;
+}
+
+void geneSeedbed(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 1, Lineage([35, 36, 37, 38]), GROUND_BRED);
+    world.material(1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    Maybe!Placement spot = world.game.world.placementTarget();
+    world.check(spot.exists && world.placeBlock(), "planting did not use the flower");
+    if (!world.isFailed) {
+        uint turned = barrenAround(world, spot.value);
+        world.wait(GROWN_SECONDS.value * LIFE_GROWINGS + SPREAD_MARGIN);
+        ubyte dimension = world.game.world.graph.layout.dimension;
+        Maybe!Material there = world.game.materialAt(spot.value.chunk, cast(uint) cellIndex(dimension, spot.value.coords.x, spot.value.coords.y, spot.value.coords.z));
+        bool died = there.exists && there.value == Material.none;
+        world.claim(Topic.plants, "A plant sows only the ground it grows on: a flower whose own ground and the ground beside it are granite dies at the end of its life and leaves no seedling.", turned == 5 && died && plantedCount(world) == 0, Measure.of("ground blocks turned to granite", turned), Measure.of("planted plants left after its life", plantedCount(world)));
+    }
+}
+
+enum uint SPREAD_LIVES = 3;
+enum double SPREAD_MARGIN = 5;
+
+uint plantedCount(ref Script world) {
+    uint count = 0;
+    foreach (ref const chunk, ref edits; world.game.world.graph.edits.chunks) {
+        foreach (ref record; edits.records.slice()) {
+            if (record.tag == PLANTED_RECORD) {
+                count += 1;
+            }
+        }
+    }
+    return count;
+}
+
+void geneSpread(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Lineage genes = Lineage([31, 32, 33, 34]);
+    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 1, genes, GROUND_BRED);
+    world.material(1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    Maybe!Placement spot = world.game.world.placementTarget();
+    world.check(spot.exists && world.placeBlock(), "planting did not use the flower");
+    if (!world.isFailed) {
+        double life = GROWN_SECONDS.value * LIFE_GROWINGS;
+        world.wait(life - SPREAD_MARGIN);
+        ubyte dimension = world.game.world.graph.layout.dimension;
+        Maybe!Material there = world.game.materialAt(spot.value.chunk, cast(uint) cellIndex(dimension, spot.value.coords.x, spot.value.coords.y, spot.value.coords.z));
+        bool standing = there.exists && there.value == materialNamed("base:flower");
+        world.wait(2 * SPREAD_MARGIN);
+        uint afterOne = plantedCount(world);
+        world.wait(life * (SPREAD_LIVES - 1));
+        uint afterMany = plantedCount(world);
+        world.claim(Topic.plants, "A planted plant lives two growing times, then dies and sows the ground beside it, so a planting spreads across the ground it stands on.", standing && afterOne >= 1 && afterMany > afterOne, Measure.of("seconds of a life in plain air", life), Measure.of("planted plants after one life", afterOne), Measure.of("after three lives", afterMany));
+    }
 }
 
 void geneWild(ref Script world) {
@@ -8635,7 +10835,7 @@ uint filtersMoved(ref const ViewEffects view) {
 
 enum float NARROW_GRAIN_OCTAVES = 1;
 enum float GRAIN_MIDDLE = 1;
-enum uint GRAIN_MIDDLE_OCTAVE = 2;
+enum uint GRAIN_MIDDLE_OCTAVE = 3;
 
 void perceptionBands(ref Script world) {
     OctaveFilter muting = OctaveFilter(GRAIN_MIDDLE, NARROW_GRAIN_OCTAVES, 0, 1);
@@ -8746,7 +10946,7 @@ void addSeamChunk(ref Script world, ref Seams seams, ref Mesher mesher, ref Deta
     const(Graph)* graph = &world.game.world.graph;
     ChunkSlot chunk = ChunkSlot(node.slot, corner);
     if ((*graph).needsMesh(chunk)) {
-        const(Quad)[] quads = mesher.mesh(*graph, chunk, Lighting.lit, Level.fine).quads;
+        const(Quad)[] quads = mesher.mesh(*graph, chunk, Level.fine).quads;
         sampler.begin(*graph, chunk);
         float block = cast(float)(edgeLength(graph.layout).value / edgeCells(graph.layout.dimension));
         foreach (ref quad; quads) {
@@ -9799,7 +11999,7 @@ LightTally lightAround(ref Script world, Maybe!Placement lamp) {
         ChunkSlot chunk = ChunkSlot.fromIndex(index);
         if (graph.isLive(chunk.slot) && (*graph).needsMesh(chunk)) {
             uint litHere = 0;
-            foreach (ref quad; mesher.mesh(*graph, chunk, Lighting.lit, Level.fine).quads) {
+            foreach (ref quad; mesher.mesh(*graph, chunk, Level.fine).quads) {
                 Vec3!int open = quad.voxel();
                 if (((quad.posAxis >> AXIS_SHIFT) & REVERSED_BIT) == 0) {
                     open[quad.axis()] -= 1;
@@ -9844,7 +12044,7 @@ Array!LitFace facesLit(ref Script world, ChunkSlot slot) {
     Graph* graph = &world.game.world.graph;
     Mesher mesher;
     mesher.setup(graph.layout.dimension);
-    foreach (ref quad; mesher.mesh(*graph, slot, Lighting.lit, Level.fine).quads) {
+    foreach (ref quad; mesher.mesh(*graph, slot, Level.fine).quads) {
         if (!glowing.has(quad.material())) {
             made.append(LitFace(quad.posAxis, quad.light));
         }
@@ -9867,7 +12067,8 @@ Maybe!Placement secondLampSpot(ref Script world, Placement first, ChunkSlot slot
     foreach (direction; DIRECTIONS) {
         Vec3!int cell = first.coords.as!int();
         cell[direction.axis] += SECOND_LAMP_APART * direction.sign;
-        if (isInside(graph.layout.dimension, cell) && (*graph).materialNear(slot, cell) == Material.none) {
+        Lacking lacking;
+        if (isInside(graph.layout.dimension, cell) && (*graph).materialNear(slot, cell, lacking) == Material.none) {
             return Maybe!Placement.of(Placement(first.chunk, Cell(cast(ubyte) cell.x, cast(ubyte) cell.y, cast(ubyte) cell.z)));
         }
     }
@@ -9953,13 +12154,13 @@ FaceJoins joinsOn(ref Script world, Placement at) {
     Graph* graph = &world.game.world.graph;
     Mesher mesher;
     mesher.setup(graph.layout.dimension);
-    foreach (ref quad; mesher.mesh(*graph, ChunkSlot(graph.slotOf(at.chunk.node).value, at.chunk.corner), Lighting.lit, Level.fine).quads) {
+    foreach (ref quad; mesher.mesh(*graph, ChunkSlot(graph.slotOf(at.chunk.node).value, at.chunk.corner), Level.fine).quads) {
         Vec3!int solid = quad.voxel();
         if (((quad.posAxis >> AXIS_SHIFT) & REVERSED_BIT) != 0) {
             solid[quad.axis()] -= 1;
         }
         if (solid == at.coords.as!int()) {
-            uint joined = joinsOfColumn(((quad.occlusionMaterial >> WINDOW_SHIFT) & (WINDOWS_PER_SIDE * WINDOWS_PER_SIDE - 1)) % WINDOWS_PER_SIDE);
+            uint joined = joinsOfColumn(((quad.materialWindow >> WINDOW_SHIFT) & (WINDOWS_PER_SIDE * WINDOWS_PER_SIDE - 1)) % WINDOWS_PER_SIDE);
             uint count = 0;
             foreach (side; 0 .. MARK_SIDES) {
                 if ((joined & (1u << side)) != 0) {
@@ -12924,6 +15125,112 @@ void structureWindow(ref Script world) {
         float fell = start - world.altitude().value;
         world.claim(Topic.structures, "Near spawn the default world's crust is thin in places: a body let go three and a half edges under the ground there is in the open and falls.", solid == 0 && fell >= VOID_LEAST_FALL, Measure.of("let go this far below the ground", -start), Measure.of("rock ends there this many edges down", rock), Measure.of("solid cells where it was let go", solid), Measure.of("fell in a second", fell));
     }
+}
+
+enum double GRAIN_WINDOW_SHADE = 0.002;
+enum double GRAIN_WINDOW_SHARE = 0.01;
+immutable string[4] GRAIN_CLASSES = ["base:grass", "base:andesite", "base:wood-planks", "base:oak-leaves"];
+
+struct FaceSpread {
+    double between = 0;
+    double within = 0;
+    bool isPlain = true;
+}
+
+FaceSpread faceSpreadOf(const(ubyte)[] layer, const(ubyte)[] grain, Material material) {
+    import client.texels : CHANNEL_MOST, COLOR_CHANNELS, OCTAVES, TEXEL_BYTES, TEXTURE_CLEAR, WINDOW_TEXELS, grainOf, windowTexel;
+    import common.color : srgbToLinear;
+    import common.material : ByteColor, grains, materialColors;
+    FaceSpread made;
+    float amplitude = clamped(grains.ptr[material.id], 0.0f, 1.0f);
+    ByteColor flat = materialColors.ptr[material.id];
+    ubyte[COLOR_CHANNELS] flatChannels = [flat.red, flat.green, flat.blue];
+    double[WINDOWS_PER_SIDE * WINDOWS_PER_SIDE] means = 0;
+    double overall = 0;
+    double withinSquares = 0;
+    uint windows = 0;
+    foreach (window; 0 .. WINDOWS_PER_SIDE * WINDOWS_PER_SIDE) {
+        double sum = 0;
+        double squares = 0;
+        uint opaque = 0;
+        foreach (texel; 0 .. WINDOW_TEXELS) {
+            size_t at = windowTexel(window, texel) * TEXEL_BYTES;
+            if (layer[at + COLOR_CHANNELS] != TEXTURE_CLEAR) {
+                float shade = 1;
+                foreach (index, octave; OCTAVES) {
+                    shade += amplitude * octave.weight * grainOf(grain[at + index]);
+                }
+                double bright = 0;
+                foreach (channel; 0 .. COLOR_CHANNELS) {
+                    bright += srgbToLinear(clamped(layer[at + channel] / CHANNEL_MOST * shade, 0.0f, 1.0f));
+                    if (layer[at + channel] != flatChannels[channel]) {
+                        made.isPlain = false;
+                    }
+                }
+                sum += bright;
+                squares += bright * bright;
+                opaque += 1;
+            }
+        }
+        if (opaque > 0 && sum > 0) {
+            double mean = sum / opaque;
+            means[window] = mean;
+            overall += mean;
+            withinSquares += higherOf(squares / opaque - mean * mean, 0.0) / (mean * mean);
+            windows += 1;
+        }
+    }
+    if (windows > 0) {
+        overall /= windows;
+        made.within = sqrt(withinSquares / windows);
+        foreach (mean; means) {
+            if (mean > 0) {
+                made.between = higherOf(made.between, fabs(mean / overall - 1));
+            }
+        }
+    }
+    return made;
+}
+
+void meshGrain(ref Script world) {
+    import client.texels : OCTAVES, TEXEL_BYTES, TEXTURE_SIZE, WINDOW_TEXELS, fillGrain, fillLayer, grainOf, windowTexel;
+    size_t bytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
+    ubyte[] grain = (cast(ubyte*) malloc(bytes))[0 .. bytes];
+    ubyte[] layer = (cast(ubyte*) malloc(bytes))[0 .. bytes];
+    fillGrain(grain);
+    double shadeOff = 0;
+    foreach (window; 0 .. WINDOWS_PER_SIDE * WINDOWS_PER_SIDE) {
+        double sum = 0;
+        foreach (texel; 0 .. WINDOW_TEXELS) {
+            foreach (index, octave; OCTAVES) {
+                sum += octave.weight * grainOf(grain[windowTexel(window, texel) * TEXEL_BYTES + index]);
+            }
+        }
+        shadeOff = higherOf(shadeOff, fabs(sum / WINDOW_TEXELS));
+    }
+    Stencil stencil;
+    double worstPlain = 0;
+    uint plain = 0;
+    FaceSpread[GRAIN_CLASSES.length] classes;
+    foreach (id; 1 .. materialCount()) {
+        Material material = Material(cast(ubyte) id);
+        fillLayer(stencil, material, layer);
+        FaceSpread spread = faceSpreadOf(layer, grain, material);
+        if (spread.isPlain) {
+            worstPlain = higherOf(worstPlain, spread.between);
+            plain += 1;
+        }
+        foreach (index, name; GRAIN_CLASSES) {
+            if (materialNamed(name) == material) {
+                classes[index] = spread;
+            }
+        }
+    }
+    stencil.release();
+    free(layer.ptr);
+    free(grain.ptr);
+    world.claim(Topic.perception, "Texture grain is finer than a block and adds nothing to a face's mean: over every window of the grain a face can show, the grain's mean shade is 1 to within 0.002 of its amplitude.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("windows", WINDOWS_PER_SIDE * WINDOWS_PER_SIDE), Measure.of("largest mean grain in a window", cast(float) shadeOff));
+    world.claim(Topic.perception, "A face of a material without marks shows the material's mean colour whichever window it draws: no window's mean linear brightness, grain included, lies more than 1% from the mean over all windows, so no block of a material is lighter or darker than its neighbours.", plain > 0 && worstPlain <= GRAIN_WINDOW_SHARE, Measure.of("materials without marks", plain), Measure.of("largest departure of a window's mean", cast(float) worstPlain), Measure.of("grass: departure", cast(float) classes[0].between), Measure.of("grass: spread within a face", cast(float) classes[0].within), Measure.of("andesite: departure", cast(float) classes[1].between), Measure.of("andesite: spread within a face", cast(float) classes[1].within), Measure.of("planks: departure", cast(float) classes[2].between), Measure.of("planks: spread within a face", cast(float) classes[2].within), Measure.of("leaves: departure", cast(float) classes[3].between), Measure.of("leaves: spread within a face", cast(float) classes[3].within));
 }
 
 void meshRestored(ref Script world) {

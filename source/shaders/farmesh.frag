@@ -9,7 +9,7 @@
 const float SHOWN_ALPHA = 0.5;
 
 STAGE_LINK(0) in vec4 far_color;
-STAGE_LINK(1) in float far_shade;
+STAGE_LINK(1) in vec3 far_light;
 STAGE_LINK(2) in vec4 far_point;
 
 layout(location = 0) out vec4 color;
@@ -25,6 +25,6 @@ void main() {
         discard;
     }
     write_depth();
-    color = vec4(seen_color(far_color.rgb * far_shade), 1.0);
     glow = 0.0;
+    color = vec4(seen_color(far_color.rgb * far_light), glow);
 }

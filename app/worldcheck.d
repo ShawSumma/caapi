@@ -1,6 +1,5 @@
 module app.worldcheck;
 
-import client.meshing : Lighting;
 import client.tasks : GenKind;
 import common.traversal : PAINT_BATCH;
 import common.node : Level;
@@ -31,7 +30,8 @@ import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.arrivals : populateChunk, resolveMaterials;
 import client.detail : DetailSampler;
-import client.meshing : Meshed, Mesher, Quad;
+import client.meshing : Meshed, Mesher, Quad, SKY_MOST, SKY_REGIONS;
+import app.scripts.tests : RegionLight;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, probeBottom, tileCounts;
 import client.world : FULL_RADIUS;
@@ -50,6 +50,10 @@ import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, addSurfaceShares,
 import common.worldgen.farmap : CellBatch, CellInput, CellShape, FarMap, FarMoments, Filling, GenerationVariances, MOST_CELL_DEPTH, MOST_TABLED_GENERATIONS, NO_PARENT, Refined, apartOf, cellInputOf, cellMoments, cellMomentsJob, momentsByDepth;
 import base.parallel : ParallelJob, TaskSource, WorkerPool, processorCount;
 import common.worldgen.farmap : NOT_DRAWN, coveringCells;
+import common.worldgen.farmap : FAR_RING_STEP, FarMesh, FarSide, FarVertex, GroundFrame, NEAREST_CELL, groundFrameOf, meshAzimuth, startFarMesh;
+import common.worldgen.climate : UNDERSIDE_SWING, reliefBound, swellBound;
+import common.worldgen.horospheres : LEAST_ROOF;
+import core.stdc.math : atanh, tanh;
 import common.worldgen.plane : Plane;
 import common.worldgen.horospheres : ensureGroundNode;
 import common.worldgen.structure : isBeyond;
@@ -72,6 +76,9 @@ import app.script : materialNamed;
 import app.check : Reach, checkReach, checkUses, terrainMaterials;
 import plugins.game.game : highestMiningTier;
 
+import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
+
+enum double LEVEL_WEBER = 0.02;
 enum uint DRIVE_NEARBY_VERSION = 1;
 enum uint DRIVE_IDLE_ITERATIONS = 200;
 enum double DRIVE_BUDGET_MILLISECONDS = 5.0;
@@ -1659,7 +1666,7 @@ ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
             for (double reach = SAMPLED_STEP; reach <= SAMPLED_FARTHEST; reach += SAMPLED_STEP) {
                 Position at = graph.walkedFrom(atFoot, toward, reach);
                 uint ground = graph.view.ensureGroundNode(graph.slotOf(at.node).value, ROOT);
-                const(uint)* index = map.indexOf.find(SlotKey(ground));
+                const(uint)* index = map.indexOf.find(graph.idAt(ground));
                 sampled += 1;
                 grounds.insert(SlotKey(ground), Present.init);
                 if (index is null || covering.ptr[*index] == NOT_DRAWN) {
@@ -1692,6 +1699,14 @@ ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
         cells.release();
         fprintf(output, "check-far-sampling: %u distinct ground nodes and %u distinct drawn cells reached; %u points in cells drawn as one known node (exact)\n", distinctGrounds, distinctCells, exact);
         fprintf(output, "check-far-sampling: %u points on geodesics along the base ground from the anchor (%u azimuths, every %.1f out to %.0f); %u fall in no drawn cell; in unexpanded cells (%u points), the ground node's relief against its covering cell's predicted relief: mean z %+.3f (%.2f standard errors), mean z squared %.3f%s\n", sampled, SAMPLED_AZIMUTHS, SAMPLED_STEP, SAMPLED_FARTHEST, outside, scores.count, scores.mean(), scores.mean() / scores.meanError(), square, textFor(centred, "", " FAILS"));
+        foreach (index; 0 .. MESHED_EYES) {
+            double away = MESHED_STEP * ((index + 1) / 2);
+            double side = 1 - 2.0 * (index % 2);
+            Position eye = graph.walkedFrom(atFoot, Vec4!double([side * first.x, side * first.y, side * first.z, 0]), away);
+            if (!meshedWithinBounds(output, graph, map, covering.slice(), moments.slice(), eye, away)) {
+                matching = false;
+            }
+        }
         covering.release();
         moments.release();
         refined.release();
@@ -1701,6 +1716,76 @@ ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
     printProblem(output, problem);
     graph.release();
     return exitStatus(!problem.isPresent && matching);
+}
+
+enum uint MESHED_EYES = 7;
+enum double MESHED_STEP = 4;
+enum double MESHED_ROUNDINGS = 4;
+
+bool meshedWithinBounds(FILE* output, ref Graph graph, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, Position eye, double away) {
+    GroundFrame frame = groundFrameOf(graph, eye);
+    Vec3!double upward = crossOf(frame.first, frame.second);
+    Motion!double fromFoot = frame.atFoot.inverse().as!double();
+    Crust crust = graph.view.horospheres.crustOf(ROOT);
+    double relief = reliefBound();
+    double swing = UNDERSIDE_SWING * swellBound();
+    double thickest = crust.thick;
+    double thinnest = crust.thick;
+    if (crust.thin.exists) {
+        thickest = higherOf(thickest, cast(double) crust.thin.value);
+        thinnest = lowerOf(thinnest, cast(double) crust.thin.value);
+    }
+    double deepest = higherOf(thickest + swing, LEAST_ROOF + relief);
+    double shallowest = higherOf(thinnest - swing, LEAST_ROOF - relief);
+    uint shown = 0;
+    uint hidden = 0;
+    uint outside = 0;
+    double highest = -double.infinity;
+    double lowest = double.infinity;
+    foreach (side; 0 .. FarSide.max + 1) {
+        FarMesh mesh = startFarMesh(frame, NEAREST_CELL);
+        foreach (azimuth; 0 .. mesh.azimuths) {
+            meshAzimuth(graph, map, covering, moments, cast(FarSide) side, frame, NEAREST_CELL, mesh, azimuth);
+        }
+        foreach (ring; 0 .. mesh.rings) {
+            double reach = NEAREST_CELL + ring * FAR_RING_STEP;
+            foreach (azimuth; 0 .. mesh.azimuths) {
+                const(FarVertex)* vertex = &mesh.vertices.ptr[cast(size_t) ring * mesh.azimuths + azimuth];
+                if (vertex.color[3] < 1) {
+                    hidden += 1;
+                } else {
+                    Vec4!double at = fromFoot * Vec4!double([vertex.point[0], vertex.point[1], vertex.point[2], vertex.point[3]]);
+                    double vertical = at.c[0] * upward.x + at.c[1] * upward.y + at.c[2] * upward.z;
+                    double across = sqrt(higherOf(at.c[0] * at.c[0] + at.c[1] * at.c[1] + at.c[2] * at.c[2] - vertical * vertical, 0.0));
+                    double rise = vertical / across * sinh(reach);
+                    double slack = MESHED_ROUNDINGS * float.epsilon * cosh(reach);
+                    double height = atanh(rise);
+                    bool within = false;
+                    final switch (cast(FarSide) side) {
+                        case FarSide.top:
+                            within = rise >= tanh(-relief) - slack && rise <= tanh(relief) + slack;
+                            break;
+                        case FarSide.underside:
+                            within = rise >= tanh(-deepest) - slack && rise <= tanh(-shallowest) + slack;
+                            break;
+                    }
+                    if (!within) {
+                        outside += 1;
+                    }
+                    if (height > highest) {
+                        highest = height;
+                    }
+                    if (height < lowest) {
+                        lowest = height;
+                    }
+                    shown += 1;
+                }
+            }
+        }
+        mesh.release();
+    }
+    fprintf(output, "check-far-sampling: far mesh from an eye %.0f along the ground from the anchor's foot: %u vertices shown (%u hidden), %u outside the generator's bounds as seen from the eye's foot to float precision (relief within %.3f, underside depth %.3f to %.3f); heights %.3f to %.3f%s\n", away, shown, hidden, outside, relief, shallowest, deepest, lowest, highest, textFor(outside == 0, "", " FAILS"));
+    return outside == 0;
 }
 
 enum uint GROUND_CENSUS_STEPS = 120;
@@ -2698,21 +2783,82 @@ ExitStatus benchMesh(FILE* output, float radius, ubyte dimension, Worldgen world
 void benchMeshing(FILE* output, ref Graph graph, float radius, ubyte dimension) {
     Mesher mesher;
     mesher.setup(dimension);
+    uint meshed = benchLevel(output, graph, mesher, radius, dimension, Level.fine);
+    benchLevel(output, graph, mesher, radius, dimension, Level.coarse);
+    benchDetail(output, graph, mesher, meshed);
+    compareLevels(output, graph, mesher);
+    mesher.release();
+}
+
+struct LevelTally {
+    uint regions;
+    uint skyOver;
+    double skyShift = 0;
+    uint litRegions;
+    uint lampOver;
+    double lampShift = 0;
+
+    void add(ref const RegionLight fine, ref const RegionLight coarse) {
+        foreach (region; 0 .. SKY_REGIONS) {
+            if (fine.corners[region] > 0 && coarse.corners[region] > 0) {
+                double fineLight = fine.skyAt(region) / SKY_MOST * DAYLIGHT_LEVEL + LIGHT_FLOOR;
+                double coarseLight = coarse.skyAt(region) / SKY_MOST * DAYLIGHT_LEVEL + LIGHT_FLOOR;
+                double most = higherOf(fineLight, coarseLight);
+                double shift = fabs(fineLight - coarseLight) / most;
+                regions += 1;
+                skyShift += shift;
+                if (shift > LEVEL_WEBER) {
+                    skyOver += 1;
+                }
+                if (fine.lampAt(region) > 0 || coarse.lampAt(region) > 0) {
+                    double brightest = higherOf(fineLight + fine.lampAt(region), coarseLight + coarse.lampAt(region));
+                    double lampShifted = fabs(fine.lampAt(region) - coarse.lampAt(region)) / brightest;
+                    litRegions += 1;
+                    lampShift += lampShifted;
+                    if (lampShifted > LEVEL_WEBER) {
+                        lampOver += 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void compareLevels(FILE* output, ref Graph graph, ref Mesher mesher) {
+    LevelTally tally;
+    uint chunks = 0;
+    mesher.beginPass();
+    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
+        ChunkSlot chunk = ChunkSlot.fromIndex(index);
+        if (graph.needsMesh(chunk)) {
+            RegionLight fine = RegionLight.of(mesher.mesh(graph, chunk, Level.fine).quads, graph.layout.dimension);
+            RegionLight coarse = RegionLight.of(mesher.mesh(graph, chunk, Level.coarse).quads, graph.layout.dimension);
+            tally.add(fine, coarse);
+            chunks += 1;
+        }
+    }
+    fprintf(output, "bench-mesh levels: chunks=%u regions=%u sky differing over 2%%=%u (%.2f%%) mean shift %.4f; lamp-lit regions=%u lamp differing over 2%%=%u (%.2f%%) mean shift %.4f\n", chunks, tally.regions, tally.skyOver, 100.0 * tally.skyOver / higherOf(tally.regions, 1u), tally.skyShift / higherOf(tally.regions, 1u), tally.litRegions, tally.lampOver, 100.0 * tally.lampOver / higherOf(tally.litRegions, 1u), tally.lampShift / higherOf(tally.litRegions, 1u));
+}
+
+uint benchLevel(FILE* output, ref Graph graph, ref Mesher mesher, float radius, ubyte dimension, Level level) {
     uint meshed = 0;
     uint glowing = 0;
     size_t faces = 0;
     size_t mostFaces = 0;
     double totalMs = 0;
     double slowestMs = 0;
+    ulong checksum = 0;
+    mesher.beginPass();
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         if (graph.needsMesh(ChunkSlot.fromIndex(index))) {
             double start = nowMilliseconds();
-            Meshed made = mesher.mesh(graph, ChunkSlot.fromIndex(index), Lighting.lit, Level.fine);
+            Meshed made = mesher.mesh(graph, ChunkSlot.fromIndex(index), level);
             size_t count = made.quads.length;
             double elapsed = nowMilliseconds() - start;
             if (made.glow == Glow.shown) {
                 glowing += 1;
             }
+            checksum += murmurHash3((cast(const(ubyte)*) made.quads.ptr)[0 .. count * Quad.sizeof]).first;
             totalMs += elapsed;
             slowestMs = higherOf(elapsed, slowestMs);
             mostFaces = higherOf(count, mostFaces);
@@ -2720,9 +2866,8 @@ void benchMeshing(FILE* output, ref Graph graph, float radius, ubyte dimension) 
             meshed += 1;
         }
     }
-    fprintf(output, "bench-mesh dim=%u radius=%.2f meshed=%u glowing=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms\n", cast(uint) dimension, cast(double) radius, meshed, glowing, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs);
-    benchDetail(output, graph, mesher, meshed);
-    mesher.release();
+    const(char)[] name = ENUM_NAMES!Level[level];
+    fprintf(output, "bench-mesh %.*s dim=%u radius=%.2f meshed=%u glowing=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms checksum=%016llx\n", cast(int) name.length, name.ptr, cast(uint) dimension, cast(double) radius, meshed, glowing, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs, checksum);    return meshed;
 }
 
 void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) {
@@ -2734,7 +2879,7 @@ void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) 
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         ChunkSlot chunk = ChunkSlot.fromIndex(index);
         if (graph.needsMesh(chunk)) {
-            const(Quad)[] quads = mesher.mesh(graph, chunk, Lighting.lit, Level.fine).quads;
+            const(Quad)[] quads = mesher.mesh(graph, chunk, Level.fine).quads;
             double start = nowMilliseconds();
             sampler.begin(graph, chunk);
             foreach (ref quad; quads) {

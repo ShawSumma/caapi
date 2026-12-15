@@ -82,6 +82,14 @@ kind receptor-drive {
     drives: one -> channel | hidden-family
 }
 
+kind catalyst-drive {
+    first: one -> receptor-half
+    second: one -> receptor-half
+    gain: number 0.. "catalysis the body breathes into the air at its own place, at full response"
+    half: number 0.. "felt response at which the catalysis is half of its most: it saturates, staying near full while the drug is well felt and falling away as it wears off"
+    reach: number 0.. "blocks over which what it breathes out thins to nothing"
+}
+
 kind vital-site {
     cells: pocket-cells
 }

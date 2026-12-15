@@ -2,7 +2,7 @@ module plugins.lattice.plugin;
 
 import plugins.api.api : Api, HorosphereForm, KindId, Registry, Site, SitePart, Spot, entryOf, tagNamed;
 import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
-import plugins.lattice.lattice : LOOK, Root, branch, colossus, drift, edge, hang, resolveLattice, stars, tuning;
+import plugins.lattice.lattice : LOOK, Root, branch, colossus, drift, edge, hang, hangLamps, resolveLattice, starLamps, stars, tuning;
 import plugins.turtle.turtle : Lie, Turtle, upright;
 
 enum uint LATTICE_TAG = tagNamed("lattice:lattice");
@@ -34,4 +34,6 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.addVoid(registry, "lattice:branch", &voidOf!branch);
     registry.addVoid(registry, "lattice:stars", &voidOf!stars);
     registry.addVoid(registry, "lattice:colossus", &voidOf!colossus);
+    registry.addVoidLamps(registry, "lattice:hang", &voidOf!hangLamps);
+    registry.addVoidLamps(registry, "lattice:stars", &voidOf!starLamps);
 }

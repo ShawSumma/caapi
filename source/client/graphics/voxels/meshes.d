@@ -57,6 +57,7 @@ struct ChunkMeshes {
     GpuBuffer drawables;
     GpuBuffer transforms;
     GpuBuffer commands;
+    GpuBuffer clearCommands;
     Array!VkBufferCopy uploads;
     Array!BufferCopy growthCopies;
     Array!GpuBuffer retired;
@@ -118,8 +119,10 @@ struct ChunkMeshes {
         memcpy(drawables.mapped, drawableRecords.ptr, drawableRecords.length * DrawableRecord.sizeof);
         retired.append(transforms);
         retired.append(commands);
+        retired.append(clearCommands);
         transforms = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * DrawTransform.sizeof, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         commands = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * VkDrawIndirectCommand.sizeof, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+        clearCommands = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * VkDrawIndirectCommand.sizeof, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
         drawableCapacity = capacity;
     }
 
@@ -245,6 +248,7 @@ struct ChunkMeshes {
         drawables.destroy(device);
         transforms.destroy(device);
         commands.destroy(device);
+        clearCommands.destroy(device);
         retired.release();
         uploads.release();
         growthCopies.release();

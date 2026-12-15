@@ -29,6 +29,10 @@ layout(set = 0, binding = 5) writeonly restrict buffer Commands {
     DrawCommand commands[];
 };
 
+layout(set = 0, binding = 6) writeonly restrict buffer ClearCommands {
+    DrawCommand clear_commands[];
+};
+
 layout(push_constant) uniform PushConstants {
     uint drawable_count;
 };
@@ -51,6 +55,7 @@ void main() {
     if (index < drawable_count) {
         Drawable drawable = drawables[index];
         DrawCommand command = DrawCommand(0, 0, 0, index);
+        DrawCommand clear_command = DrawCommand(0, 0, 0, index);
         if (drawable.node != NOT_LISTED && drawable.face_count > 0) {
             mat4 node = nodes[drawable.node];
             CubeFrame frame = cube_frames[drawable.corner];
@@ -63,8 +68,12 @@ void main() {
             transforms[index].reversed = vec4(reversed, float(drawable.detail_start), float(drawable.face_offset), 0.0);
             if (is_in_frustum(camera_inverse * (node * frame.center))) {
                 command = DrawCommand(drawable.face_count * VERTICES_PER_FACE, 1, drawable.face_offset * VERTICES_PER_FACE, index);
+                if (drawable.blended != 0u) {
+                    clear_command = command;
+                }
             }
         }
         commands[index] = command;
+        clear_commands[index] = clear_command;
     }
 }

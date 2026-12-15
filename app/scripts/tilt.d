@@ -109,9 +109,14 @@ void plumb(ref Script world) {
     world.claim(Topic.gravity, "Using a plumb on a block points the body's down at that block.", shift.kind == Shift.toward, Measure.of("kind of shift", cast(int) shift.kind));
 }
 
-void lodestone(ref Script world) {
+struct Held {
+    GravityShift shift;
+    float pointing = 0;
+}
+
+Held steppedOnto(ref Script world, string plate) {
     standOnPlane(world);
-    world.check(setUnderFoot(world, "tilt:lodestone"), "found no block under the body to make a lodestone");
+    world.check(setUnderFoot(world, plate), "found no block under the body to make a %s", plate.ptr);
     stepOffAndOn(world, STEP_SECONDS);
     GravityShift shift = world.game.characterState.shift;
     Position here = world.game.characterState.position;
@@ -120,6 +125,15 @@ void lodestone(ref Script world) {
     aside = aside.scaled(1 / aside.magnitude);
     Position away = world.game.world.graph.movedBy(here, aside.scaled(LODESTONE_AWAY_BLOCKS * world.game.blockLength().value));
     Gravity there = world.game.world.graph.shifted(world.game.world.graph.ensureGravityAt(away), shift, away);
-    float pointing = there.up.dot(aside);
-    world.claim(Topic.gravity, "A lodestone a body has stepped onto keeps pulling it toward itself from wherever it goes: four blocks to one side, down points back at the stone.", shift.kind == Shift.toward && pointing > 0, Measure.of("up along the way out", pointing));
+    return Held(shift, there.up.dot(aside));
+}
+
+void lodestone(ref Script world) {
+    Held held = steppedOnto(world, "tilt:lodestone");
+    world.claim(Topic.gravity, "A lodestone a body has stepped onto keeps pulling it toward itself from wherever it goes: four blocks to one side, down points back at the stone.", held.shift.kind == Shift.toward && held.pointing > 0, Measure.of("up along the way out", held.pointing));
+}
+
+void repeller(ref Script world) {
+    Held held = steppedOnto(world, "tilt:repeller");
+    world.claim(Topic.gravity, "A repeller a body has stepped onto keeps pushing it away from itself from wherever it goes: four blocks to one side, down points away from the stone.", held.shift.kind == Shift.away && held.pointing < 0, Measure.of("up along the way out", held.pointing));
 }

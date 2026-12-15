@@ -2,7 +2,7 @@ module plugins.caves.plugin;
 
 import plugins.api.api : Api, Choices, HorosphereForm, KindId, KindTag, Parameter, Registry, Risen, Site, SitePart, Span, dataOf, entryOf, tagNamed;
 import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
-import plugins.caves.caves : Entrance, Entry, LOOK, NAME, Root, WellShape, enter, entryNear, flightStops, materials, mouthNear, resolveCaves, route, tile, tuning, underlie;
+import plugins.caves.caves : Entrance, Entry, LOOK, NAME, OPEN_UNDER, Root, WellShape, darken, enter, entryNear, flightStops, materials, mouthNear, resolveCaves, route, tile, underlie;
 import plugins.turtle.turtle : Found, Turtle, boxOf, ownerAround;
 
 immutable string[4] MOUTH_KINDS = ["stair", "pit", "gully", "adit"];
@@ -24,7 +24,7 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.rooted(api, kind);
     api.look(api, kind, LOOK);
     api.worldLook(api, LOOK);
-    api.fog(api, tuning.fog);
+    darken(api, KindTag.init, OPEN_UNDER);
     Root root;
     Entry entry = entryNear(Turtle(api, site), root.blocked);
     if (entry.found == Found.none) {
@@ -44,7 +44,7 @@ void mouthRig(const(Api)* api, Site site, const(void)* data) {
     api.rooted(api, ground);
     api.look(api, ground, LOOK);
     api.worldLook(api, LOOK);
-    api.fog(api, tuning.fog);
+    darken(api, KindTag.init, OPEN_UNDER);
     Root root;
     root.spawnKind = kind;
     Entry entry = mouthNear(Turtle(api, site), root, kind);

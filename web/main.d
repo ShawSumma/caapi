@@ -303,7 +303,7 @@ struct Session {
         hud.config = config;
         hud.build(game, controls, renderer.width, renderer.height);
         if (flow.isInWorld()) {
-            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas, config.renderScale.value);
+            renderer.render(game.world, hud.vertices.slice(), hud.markers.slice(), hud.atlas, config.renderScale.value, game.character.walkSpeed);
         } else {
             renderer.renderHudOnly(hud.vertices.slice(), hud.atlas);
         }

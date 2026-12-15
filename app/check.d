@@ -20,8 +20,9 @@ import plugins.game.storage : isContainer;
 import plugins.pharmacology.assay : reagentTests;
 import plugins.pharmacology.breeding : isLiving;
 import plugins.pharmacology.drives : drives;
+import plugins.pharmacology.grounds : Mark, keyedInsights, markingGrounds;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock;
-import plugins.pharmacology.synthesis : doseRoutes, syntheses;
+import plugins.pharmacology.synthesis : SynthesisRule, actsOnCompounds, doseRoutes, syntheses;
 import plugins.tilt.tilt : plumbItem;
 
 enum uint LEAST_BLOCK_USES = 2;
@@ -123,10 +124,26 @@ struct Reach {
         return opened;
     }
 
+    bool canWork(ref const SynthesisRule rule) const {
+        return hasStation(rule.station) && (rule.reagent.kind == ItemKind.nothing || items.has(rule.reagent.id));
+    }
+
+    bool canFinish() const {
+        size_t index = 0;
+        while (index < syntheses().length && !(actsOnCompounds(syntheses()[index]) && canWork(syntheses()[index]))) {
+            index += 1;
+        }
+        return index < syntheses().length;
+    }
+
+    bool canKey(uint insight) const {
+        return isKeyed(insight) && isMarkGiven(Mark.grown) && isMarkGiven(Mark.oxidised) && canFinish();
+    }
+
     uint notice() {
         uint opened = 0;
         foreach (index, ref rule; insights()) {
-            if (!known.has(cast(uint) index) && ((rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || (rule.trigger == Trigger.confirmed && isDriven(rule.family)) || rule.trigger == Trigger.landed)) {
+            if (!known.has(cast(uint) index) && (canKey(cast(uint) index) || (rule.trigger == Trigger.broke && hasAny(rule.noticed)) || (rule.trigger == Trigger.worked && worked.has(rule.station.id)) || (rule.trigger == Trigger.read && isPlaced(rule.noticed)) || (rule.trigger == Trigger.revealed && isDriven(rule.family)) || (rule.trigger == Trigger.confirmed && isDriven(rule.family)) || rule.trigger == Trigger.landed)) {
                 known.set(cast(uint) index);
                 opened += 1;
             }
@@ -162,6 +179,22 @@ struct Reach {
         recipes.release();
         worked.release();
     }
+}
+
+bool isKeyed(uint insight) {
+    size_t index = 0;
+    while (index < keyedInsights.length && keyedInsights.ptr[index].id != insight) {
+        index += 1;
+    }
+    return index < keyedInsights.length;
+}
+
+bool isMarkGiven(Mark mark) {
+    size_t index = 0;
+    while (index < markingGrounds.length && !markingGrounds.ptr[index].gives.has(mark)) {
+        index += 1;
+    }
+    return index < markingGrounds.length;
 }
 
 bool isDriven(uint family) {
@@ -258,7 +291,7 @@ uint checkReach(ref Reach reach, FILE* report) {
         }
     }
     foreach (ref rule; syntheses()) {
-        if (!reach.hasStation(rule.station) || (rule.reagent.kind != ItemKind.nothing && !reach.items.has(rule.reagent.id))) {
+        if (!reach.canWork(rule)) {
             reportName(report, "synthesis %.*s cannot be worked\n", rule.name);
             problems += 1;
         }

@@ -1,9 +1,10 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : cosh, expf, sinh, sinhf, tanf;
+import core.stdc.math : cosh, expf, powf, sinh, sinhf, tanf;
+import base.numbers : clamped;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : GARDEN_KINDS, Garden, HEDGE_CELLS, MOST_SHELL_REGIONS, PYRAMID_SIDE, SPONGE_SIDE, TERRACE_SIDE, NOISE_VARIANCE, WorldShell;
-import client.farfield : FACING_MOMENTS, FACING_STEPS, OCCLUSION_KINDS, ShellColors;
+import client.farfield : FACING_STEPS, FacingStep, ShellColors;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, lowerOf;
 import base.units : Angle, Time;
@@ -14,13 +15,14 @@ import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage, lampReach;
 import client.structures : cellLengthOf;
-import client.graphics.voxels.textures : OCTAVES;
-import client.world : LocalWorld;
+import client.texels : OCTAVES;
+import client.world : Adapting, LocalWorld;
+import client.airlight : AIR_LEVELS, AirShape, AirSide, SHAPE_CODE, AirUniforms, FACING_SAMPLES, SURFACE_LEVEL, colourfulAt, eyeGain;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.look : Color;
 import common.material : MaterialSet, clear, hazy, hidden, joined, lettered, within, without;
 import common.node : ChunkLayout;
-import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
+import common.perception : DAYLIGHT_LEVEL, GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
@@ -28,6 +30,8 @@ import geometry.lorentz : Mat4, Motion, Normal, Point, Vec4;
 import plugins.api.api : Material;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
+enum Time BRIGHTENING_TIME = Time(0.25f);
+enum Time DARKENING_TIME = Time(1.0f);
 enum float NEAR_PLANE = 1.0e-4f;
 
 struct LinearColor {
@@ -43,7 +47,6 @@ struct CommonUniforms {
     float[MATRIX_FLOATS] cameraInverse;
     Normal!float[FRUSTUM_PLANE_COUNT] frustumPlanes;
     LinearColor fogColor;
-    Vec4!float sun;
     Point!float eye;
     float[4] shapeBands;
     float[4] patchBands;
@@ -68,7 +71,6 @@ struct CommonUniforms {
     float textureSharpenScale;
     float flattenShare;
     Vec3!float up;
-    float sunAway;
     float cornerPower;
     float soughtHueSpread;
     float soughtHueRate;
@@ -80,15 +82,21 @@ struct CommonUniforms {
     align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
     align(4 * float.sizeof) FarUniforms far;
+    align(4 * float.sizeof) AirUniforms airs;
 }
+
+static assert(CommonUniforms.airs.offsetof % (4 * float.sizeof) == 0);
+enum uint SHADER_AIR_FACING_SAMPLES = 8;
+enum uint SHADER_AIR_LEVELS = 12;
+enum uint SHADER_AIR_TABLE = 384;
+enum uint SHADER_AIR_SURFACE_LEVEL = 2;
+static assert(FACING_SAMPLES == SHADER_AIR_FACING_SAMPLES && AIR_LEVELS == SHADER_AIR_LEVELS && AirUniforms.facing.length == SHADER_AIR_TABLE && SURFACE_LEVEL == SHADER_AIR_SURFACE_LEVEL && AirSide.above == 1 && SHAPE_CODE * AirShape.shell == 2);
 
 static assert(CommonUniforms.far.offsetof % (4 * float.sizeof) == 0);
 enum uint SHADER_SHELL_REGIONS = 16;
 static assert(MOST_SHELL_REGIONS == SHADER_SHELL_REGIONS);
 enum uint SHADER_FACING_STEPS = 8;
 static assert(FACING_STEPS == SHADER_FACING_STEPS);
-static assert(OCCLUSION_KINDS == VECTOR_FLOATS);
-static assert(FACING_MOMENTS == VECTOR_FLOATS);
 enum uint SHADER_GARDEN_KINDS = 9;
 static assert(GARDEN_KINDS == SHADER_GARDEN_KINDS);
 
@@ -97,14 +105,8 @@ struct FarUniforms {
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] directions = 0;
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] colors = 0;
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] spreads = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] facingShares = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] facingNormals = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] facingViews = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] hedgeShares = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] hedgeNormals = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] hedgeViews = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] floorMoments = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] hedgeMoments = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] floorFacings = 0;
+    float[VECTOR_FLOATS][FACING_STEPS] hedgeFacings = 0;
     float coshRadius = 0;
     float warp = 0;
     float warpFrequency = 0;
@@ -139,6 +141,10 @@ static assert(HEDGE_CELLS == SHADER_HEDGE_CELLS && SPONGE_SIDE == 2 * SHADER_SPO
 
 static assert(FarUniforms.wallAspect.offsetof == FarUniforms.renderScale.offsetof + float.sizeof);
 static assert(FarUniforms.floorColor.offsetof % (4 * float.sizeof) == 0);
+
+float[VECTOR_FLOATS] facingVector(ref const FacingStep step) {
+    return [cast(float) step.alongNormal, cast(float) step.alongView, cast(float) step.open, cast(float) step.normalSquare];
+}
 
 FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors, uint pixelsTall, float renderScale) {
     FarUniforms made;
@@ -177,20 +183,9 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
             made.spreads[index][1] = colors.spreads[index].green;
             made.spreads[index][2] = colors.spreads[index].blue;
         }
-        foreach (step, ref along; colors.facing) {
-            foreach (level; 0 .. VECTOR_FLOATS) {
-                made.facingShares[step][level] = cast(float) along.share[level];
-                made.facingNormals[step][level] = cast(float) along.alongNormal[level];
-                made.facingViews[step][level] = cast(float) along.alongView[level];            }
-        }
-        foreach (step, ref along; colors.hedgeFacing) {
-            foreach (level; 0 .. VECTOR_FLOATS) {
-                made.hedgeShares[step][level] = cast(float) along.share[level];
-                made.hedgeNormals[step][level] = cast(float) along.alongNormal[level];
-                made.hedgeViews[step][level] = cast(float) along.alongView[level];
-                made.hedgeMoments[step][level] = cast(float) along.moments[level];
-                made.floorMoments[step][level] = cast(float) colors.facing[step].moments[level];
-            }
+        foreach (step; 0 .. FACING_STEPS) {
+            made.floorFacings[step] = facingVector(colors.facing[step]);
+            made.hedgeFacings[step] = facingVector(colors.hedgeFacing[step]);
         }
         made.coshRadius = cast(float) cosh(shell.radius);
         made.warp = cast(float) shell.warp;
@@ -380,6 +375,8 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
 
 struct PostSettings {
     float afterimage = 0;
+    float gain = 1;
+    float colourful = 1;
 }
 
 struct DetailUniforms {
@@ -415,14 +412,12 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
     float[MATRIX_FLOATS] cameraInverse = flatten(camera.inverse().m);
     float[MATRIX_FLOATS] projection = frustum.projection(NEAR_PLANE);
-    Vec3!float sunward = world.sunward;
     return CommonUniforms(
         columnsOf(ColorMatrix.of(world.view.eye, world.view.spectrum)),
         projection,
         cameraInverse,
         frustum.planes(),
         fogLinear,
-        camera * Vec4!float([sunward.x, sunward.y, sunward.z, 1]),
         camera * Point!float.origin(),
         detail.shapes,
         detail.patches,
@@ -447,7 +442,6 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.sharpening.scale,
         world.view.flatten,
         world.cameraUp,
-        world.view.shading.sunAway,
         world.view.shading.cornerPower,
         world.view.sought.perUnit,
         world.view.sought.perSecond,
@@ -491,7 +485,26 @@ PostSettings postSettings(ref const LocalWorld world, Time frame) {
     if (world.view.afterimageTime.value > 0) {
         settings.afterimage = expf(-frame.value / world.view.afterimageTime.value);
     }
+    if (world.adaptedLight.exists && world.view.mostGain > 1) {
+        settings.gain = eyeGain(world.adaptedLight.value, world.view.mostGain);
+        settings.colourful = colourfulAt(settings.gain, world.view.mostGain);
+    }
     return settings;
+}
+
+void adaptEye(ref LocalWorld world, float arriving, Time frame) {
+    float target = lowerOf(arriving, DAYLIGHT_LEVEL);
+    if (!world.adaptedLight.exists || world.adapting == Adapting.placed) {
+        world.adaptedLight = Maybe!float.of(target);
+        world.adapting = Adapting.following;
+    } else {
+        Time settling = DARKENING_TIME;
+        if (target > world.adaptedLight.value) {
+            settling = BRIGHTENING_TIME;
+        }
+        float kept = expf(-frame.value / settling.value);
+        world.adaptedLight = Maybe!float.of(target * powf(world.adaptedLight.value / target, kept));
+    }
 }
 
 Maybe!HighlightTarget findHighlightTarget(ref const LocalWorld world) {

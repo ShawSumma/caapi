@@ -464,6 +464,10 @@ struct Turtle {
         api.replace(api, site, material, area, rhythm);
     }
 
+    void emit(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
+        api.emit(api, site, material, area, rhythm);
+    }
+
     void zone(Box area, Down down, Weight weight) const {
         api.zone(api, site, area, down, weight);
     }

@@ -7,14 +7,22 @@ import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import common.graph : NodeId;
 import common.material : isSeeThrough;
-import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeScale;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cubeScale;
 import plugins.api.api : MOST_MATERIALS, Material;
+
+enum ubyte GROUND_PART = CORNER_COUNT + FACE_COUNT;
+enum ubyte RELIEF_PART = GROUND_PART + 1;
+enum uint AWAITED_PARTS = RELIEF_PART + FACE_COUNT;
 
 enum float DENSITY_EXPONENT = -4.0f / 3.0f;
 enum uint FLAG_SHIFT = 56;
 enum uint POINTER_BITS = 48;
 enum ulong VOXEL_MASK = (1UL << POINTER_BITS) - 1;
 enum ulong REMESH_BIT = 1UL << POINTER_BITS;
+enum ulong LAYERED_BIT = 1UL << (POINTER_BITS + 1);
+enum uint DRAWN_SHIFT = POINTER_BITS + 2;
+enum ulong COARSE_DRAWN_BIT = 1UL << (POINTER_BITS + 4);
+enum ulong FINE_WAITING_BIT = 1UL << (POINTER_BITS + 5);
 enum uint STATE_SHIFT = FLAG_SHIFT;
 enum uint PREDICTED_SHIFT = FLAG_SHIFT + 2;
 enum ulong FIELD_MASK = 3;
@@ -38,6 +46,19 @@ struct ChunkSlot {
 
     static ChunkSlot fromIndex(size_t index) {
         return ChunkSlot(cast(uint)(index / CORNER_COUNT), cast(Corner)(index % CORNER_COUNT));
+    }
+
+    size_t toHash() const {
+        return cast(size_t) slot * CORNER_COUNT + corner;
+    }
+}
+
+struct Awaited {
+    uint slot;
+    ubyte part;
+
+    size_t toHash() const {
+        return cast(size_t) slot * AWAITED_PARTS + part;
     }
 }
 
@@ -199,6 +220,13 @@ enum Materials : ubyte {
     deferred,
 }
 
+enum Drawn : ubyte {
+    none,
+    partial,
+    whole,
+    lost,
+}
+
 struct Chunk {
     ulong word;
 
@@ -281,6 +309,18 @@ struct Chunk {
         word &= ~QUEUED_BIT;
     }
 
+    bool isFineWaiting() const {
+        return (word & FINE_WAITING_BIT) != 0;
+    }
+
+    void markFineWaiting() {
+        word |= FINE_WAITING_BIT;
+    }
+
+    void unmarkFineWaiting() {
+        word &= ~FINE_WAITING_BIT;
+    }
+
     bool claimQueued() {
         ulong seen = atomicLoad(*cast(shared(ulong)*) &word);
         while ((seen & QUEUED_BIT) == 0) {
@@ -291,6 +331,30 @@ struct Chunk {
             seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
         return false;
+    }
+
+    Drawn drawn() const {
+        return cast(Drawn)((word >> DRAWN_SHIFT) & FIELD_MASK);
+    }
+
+    Level drawnLevel() const {
+        if ((word & COARSE_DRAWN_BIT) != 0) {
+            return Level.coarse;
+        } else {
+            return Level.fine;
+        }
+    }
+
+    void drawnLevel(Level value) {
+        if (value == Level.coarse) {
+            word |= COARSE_DRAWN_BIT;
+        } else {
+            word &= ~COARSE_DRAWN_BIT;
+        }
+    }
+
+    void drawn(Drawn value) {
+        word = (word & ~(FIELD_MASK << DRAWN_SHIFT)) | (cast(ulong) value << DRAWN_SHIFT);
     }
 
     bool isGlowing() const {
@@ -307,6 +371,18 @@ struct Chunk {
 
     bool isEdited() const {
         return (word & EDITED_BIT) != 0;
+    }
+
+    bool isLayered() const {
+        return (word & LAYERED_BIT) != 0;
+    }
+
+    void markLayered() {
+        word |= LAYERED_BIT;
+    }
+
+    void unmarkLayered() {
+        word &= ~LAYERED_BIT;
     }
 
     void markEdited() {

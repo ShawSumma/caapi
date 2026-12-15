@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_73";
+enum string ENTRY = "caapi_plugin_74";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -361,6 +361,10 @@ struct Api {
     void function(const(Api)* api, KindId ground, KindId dropped, uint edges) dropUnder;
     double function(const(Api)* api, Pen pen) penClearance;
     void function(const(Api)* api, const(Shell)* shell) shell;
+    void function(const(Api)* api, Site site, Material material, Box box, Rhythm rhythm) emit;
+    bool function(const(Api)* api, uint world, Site edge, double near, double far, double abyss) emitVoid;
+    void function(const(Api)* api, Tile tile, const(void)* data, size_t size) lampEdges;
+    void function(const(Api)* api, KindId kind, Tile tile, const(void)* data, size_t size) lampKind;
 }
 
 struct ShellRegion {
@@ -426,6 +430,7 @@ struct Registry {
     void function(const(Registry)* registry, const(char)* name, VoidEdge edge) addVoid;
     void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) addParametric;
     void function(const(Registry)* registry, const(char)* name, Structure structure) addRefused;
+    void function(const(Registry)* registry, const(char)* name, VoidEdge lamps) addVoidLamps;
 }
 
 alias Entry = void function(const(Registry)* registry);

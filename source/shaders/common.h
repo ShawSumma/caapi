@@ -16,7 +16,6 @@ BOUND(0, 0) uniform Common {
     mat4 camera_inverse;
     vec4 frustum_planes[5];
     vec4 fog_color;
-    vec4 sun;
     vec4 eye;
     vec4 shape_bands;
     vec4 patch_bands;
@@ -43,7 +42,6 @@ BOUND(0, 0) uniform Common {
     float up_x;
     float up_y;
     float up_z;
-    float sun_away;
     float corner_power;
     float sought_hue_spread;
     float sought_hue_rate;
@@ -64,14 +62,8 @@ BOUND(0, 0) uniform Common {
     vec4 far_directions[16];
     vec4 far_colors[16];
     vec4 far_spreads[16];
-    vec4 far_facing_shares[8];
-    vec4 far_facing_normals[8];
-    vec4 far_facing_views[8];
-    vec4 far_hedge_shares[8];
-    vec4 far_hedge_normals[8];
-    vec4 far_hedge_views[8];
-    vec4 far_floor_moments[8];
-    vec4 far_hedge_moments[8];
+    vec4 far_floor_facings[8];
+    vec4 far_hedge_facings[8];
     float far_cosh_radius;
     float far_warp;
     float far_warp_frequency;
@@ -92,6 +84,14 @@ BOUND(0, 0) uniform Common {
     vec4 far_floor_spread;
     vec4 far_stone_color;
     float far_loaded;
+    vec4 air_normals[4];
+    vec4 air_glows[4];
+    vec4 air_bounds[4];
+    vec4 air_facing[384];
+    vec4 air_white;
+    vec4 air_haze;
+    uint air_count;
+    float air_floor;
 };
 
 vec3 seen_color(vec3 linear) {

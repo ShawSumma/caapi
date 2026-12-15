@@ -12,7 +12,7 @@ const keyNameOf = (code) => {
         return KEY_NAMES[code];
     }
 };
-const PROGRAM_UNIFORMS = [["face_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials", "clear_pass"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "afterimage"]];
+const PROGRAM_UNIFORMS = [["face_texture", "exposed_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials", "clear_pass"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "glow_input"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "glare_core", "glare_tail", "afterimage", "gain", "colourful"], ["far_lamp_texture", "lamp_model", "lamp_reach", "lamp_window", "lamp_side", "lamp_least_angle"], ["glare_input", "glare_stage", "glare_cell"]];
 const PROGRAM_VOXELS = 0;
 const PROGRAM_HIGHLIGHT = 1;
 const PROGRAM_MARKER = 2;
@@ -21,11 +21,24 @@ const PROGRAM_CROSSHAIR = 4;
 const PROGRAM_HUD = 5;
 const PROGRAM_PRESENT = 6;
 const PROGRAM_POST = 7;
+const PROGRAM_FAR_LAMP = 8;
+const PROGRAM_GLARE = 9;
+const GLARE_ROWS = 540;
+const GLARE_GATHER = 0;
+const GLARE_CORE_ACROSS = 1;
+const GLARE_CORE_DOWN = 2;
+const GLARE_TAIL_ACROSS = 3;
+const GLARE_TAIL_DOWN = 4;
+const GLARE_INPUTS = [null, GLARE_GATHER, GLARE_CORE_ACROSS, GLARE_GATHER, GLARE_TAIL_ACROSS];
+const TEXELS_PER_LAMP = 2;
+const VERTICES_PER_LAMP = 6;
+const LAMP_PUSH_REACH_WORD = 16;
 const HISTORY_COUNT = 2;
 const DEFAULT_RENDER_RADIUS = 5;
 const MOST_RENDER_RADIUS = 6;
 const FACE_TEXTURE_WIDTH = 4096;
-const WORDS_PER_FACE = 4;
+const WORDS_PER_FACE = 5;
+const EXPOSED_WORD = 4;
 const DETAIL_TEXELS_PER_FACE = 6;
 const WORDS_PER_TEXEL = 4;
 const COMMON_BINDING = 0;
@@ -39,6 +52,11 @@ const UNIT_SHOWN = 6;
 const UNIT_PREVIOUS = 7;
 const UNIT_DETAILS = 8;
 const UNIT_GRAIN = 9;
+const UNIT_LAMPS = 10;
+const UNIT_EXPOSED = 11;
+const UNIT_GLARE_INPUT = 12;
+const UNIT_GLARE_CORE = 13;
+const UNIT_GLARE_TAIL = 14;
 const CHUNK_RECORD_WORDS = 20;
 const VERTICES_PER_FACE = 6;
 const MATRIX_WORDS = 16;
@@ -60,6 +78,9 @@ const CIOVEC_WORDS = 2;
 const WASI_ERRNO_SUCCESS = 0;
 const WASI_ERRNO_BADF = 8;
 const NANOSECONDS_PER_MILLISECOND = 1e6;
+const POST_AFTERIMAGE_WORD = 0;
+const POST_GAIN_WORD = 1;
+const POST_COLOURFUL_WORD = 2;
 
 const gameOn = (canvas, gl, showStatus, showFailure) => {
     let memory = null;
@@ -138,14 +159,22 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     let commonBytes = 0;
 
     let faceTexture = null;
+    let exposedTexture = null;
     let faceRows = 0;
     let detailTexture = null;
     let detailRows = 0;
+    let lampTexture = null;
+    let lampRows = 0;
     const copyFramebuffer = gl.createFramebuffer();
     const geometryFramebuffer = gl.createFramebuffer();
     const overlayFramebuffer = gl.createFramebuffer();
     const postFramebuffers = [gl.createFramebuffer(), gl.createFramebuffer()];
     const shownFramebuffer = gl.createFramebuffer();
+    const glareFramebuffers = GLARE_INPUTS.map(() => gl.createFramebuffer());
+    let glareTextures = [];
+    let glareCell = 1;
+    let glareWidth = 0;
+    let glareHeight = 0;
     let sceneTexture = null;
     let shownTexture = null;
     let historyTextures = [];
@@ -178,14 +207,14 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return grown;
     };
 
-    const uploadTexels = (offset, count, source, format, wordsPerTexel) => {
+    const uploadTexels = (offset, count, source, format, wordsPerTexel, type, view) => {
         let at = offset;
         let from = source;
         let left = count;
         while (left > 0) {
             const column = at % FACE_TEXTURE_WIDTH;
             const run = Math.min(left, FACE_TEXTURE_WIDTH - column);
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, column, Math.floor(at / FACE_TEXTURE_WIDTH), run, 1, format, gl.UNSIGNED_INT, words, from);
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, column, Math.floor(at / FACE_TEXTURE_WIDTH), run, 1, format, type, view, from);
             at += run;
             from += run * wordsPerTexel;
             left -= run;
@@ -222,11 +251,11 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         sceneWidth = Math.max(1, Math.round(width * sceneScale));
         sceneHeight = Math.max(1, Math.round(height * sceneScale));
         gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGE);
-        sceneTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [geometryFramebuffer, overlayFramebuffer], sceneWidth, sceneHeight, gl.LINEAR);
+        sceneTexture = makeTarget(gl.RGBA16F, gl.COLOR_ATTACHMENT0, [geometryFramebuffer, overlayFramebuffer], sceneWidth, sceneHeight, gl.LINEAR);
         gl.activeTexture(gl.TEXTURE0 + UNIT_SHOWN);
         shownTexture = makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT0, [shownFramebuffer, ...postFramebuffers], width, height, gl.NEAREST);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PREVIOUS);
-        historyTextures = postFramebuffers.map((framebuffer) => makeTarget(gl.SRGB8_ALPHA8, gl.COLOR_ATTACHMENT1, [framebuffer], width, height, gl.NEAREST));
+        historyTextures = postFramebuffers.map((framebuffer) => makeTarget(gl.RGBA16F, gl.COLOR_ATTACHMENT1, [framebuffer], width, height, gl.NEAREST));
         for (const framebuffer of postFramebuffers) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
@@ -236,6 +265,17 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
         historyAt = 0;
         historyKept = false;
+        glareCell = Math.max(1, Math.floor(sceneHeight / GLARE_ROWS));
+        glareWidth = Math.ceil(sceneWidth / glareCell);
+        glareHeight = Math.ceil(sceneHeight / glareCell);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_GLARE_INPUT);
+        glareTextures = glareFramebuffers.map((framebuffer) => makeTarget(gl.RGBA16F, gl.COLOR_ATTACHMENT0, [framebuffer], glareWidth, glareHeight, gl.LINEAR));
+        for (const framebuffer of glareFramebuffers) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                showFailure("a glare framebuffer is incomplete");
+            }
+        }
         gl.activeTexture(gl.TEXTURE0 + UNIT_GLOW);
         makeTarget(gl.R8, gl.COLOR_ATTACHMENT1, [geometryFramebuffer], sceneWidth, sceneHeight, gl.NEAREST);
         gl.activeTexture(gl.TEXTURE0 + UNIT_DEPTH);
@@ -272,6 +312,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         const voxels = programs[PROGRAM_VOXELS];
         gl.useProgram(voxels.made);
         gl.uniform1i(voxels.uniforms.face_texture, UNIT_FACES);
+        gl.uniform1i(voxels.uniforms.exposed_texture, UNIT_EXPOSED);
         gl.uniform1i(voxels.uniforms.textures, UNIT_TEXTURES);
         gl.uniform1i(voxels.uniforms.detail_texture, UNIT_DETAILS);
         gl.uniform1i(voxels.uniforms.grain_noise, UNIT_GRAIN);
@@ -286,6 +327,11 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.useProgram(post.made);
         gl.uniform1i(post.uniforms.scene, UNIT_IMAGE);
         gl.uniform1i(post.uniforms.previous, UNIT_PREVIOUS);
+        gl.uniform1i(post.uniforms.glare_core, UNIT_GLARE_CORE);
+        gl.uniform1i(post.uniforms.glare_tail, UNIT_GLARE_TAIL);
+        const glare = programs[PROGRAM_GLARE];
+        gl.useProgram(glare.made);
+        gl.uniform1i(glare.uniforms.glare_input, UNIT_GLARE_INPUT);
         const hud = programs[PROGRAM_HUD];
         gl.useProgram(hud.made);
         gl.uniform1i(hud.uniforms.glyph_atlas, UNIT_ATLAS);
@@ -293,6 +339,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         makeTextureArray(UNIT_GRAIN, gl.RGBA8, grain, size, mips, 1, gl.REPEAT);
         faceRows = rowsFor(faceCapacity);
         faceTexture = makeIntegerTexture(UNIT_FACES, gl.RGBA32UI, faceRows);
+        exposedTexture = makeIntegerTexture(UNIT_EXPOSED, gl.R32UI, faceRows);
         detailRows = 1;
         detailTexture = makeIntegerTexture(UNIT_DETAILS, gl.RGBA32UI, detailRows);
         makeTargets(canvas.width, canvas.height);
@@ -301,14 +348,26 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     const web_gl_grow_faces = (capacity) => {
         const rows = rowsFor(capacity);
         faceTexture = grownTexture(UNIT_FACES, gl.RGBA32UI, faceTexture, faceRows, rows);
+        exposedTexture = grownTexture(UNIT_EXPOSED, gl.R32UI, exposedTexture, faceRows, rows);
         faceRows = rows;
     };
 
     const web_gl_upload_faces = (offset, count, faces) => {
         refreshViews();
+        const first = faces >>> 2;
+        const main = new Uint32Array(count * WORDS_PER_TEXEL);
+        const exposed = new Uint32Array(count);
+        for (let face = 0; face < count; face += 1) {
+            const from = first + face * WORDS_PER_FACE;
+            main.set(words.subarray(from, from + WORDS_PER_TEXEL), face * WORDS_PER_TEXEL);
+            exposed[face] = words[from + EXPOSED_WORD];
+        }
         gl.activeTexture(gl.TEXTURE0 + UNIT_FACES);
         gl.bindTexture(gl.TEXTURE_2D, faceTexture);
-        uploadTexels(offset, count, faces >>> 2, gl.RGBA_INTEGER, WORDS_PER_FACE);
+        uploadTexels(offset, count, 0, gl.RGBA_INTEGER, WORDS_PER_TEXEL, gl.UNSIGNED_INT, main);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_EXPOSED);
+        gl.bindTexture(gl.TEXTURE_2D, exposedTexture);
+        uploadTexels(offset, count, 0, gl.RED_INTEGER, 1, gl.UNSIGNED_INT, exposed);
     };
 
     const web_gl_resize_details = (capacity) => {
@@ -321,7 +380,40 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         refreshViews();
         gl.activeTexture(gl.TEXTURE0 + UNIT_DETAILS);
         gl.bindTexture(gl.TEXTURE_2D, detailTexture);
-        uploadTexels(offset * DETAIL_TEXELS_PER_FACE, count * DETAIL_TEXELS_PER_FACE, details >>> 2, gl.RGBA_INTEGER, WORDS_PER_TEXEL);
+        uploadTexels(offset * DETAIL_TEXELS_PER_FACE, count * DETAIL_TEXELS_PER_FACE, details >>> 2, gl.RGBA_INTEGER, WORDS_PER_TEXEL, gl.UNSIGNED_INT, words);
+    };
+
+    const web_gl_far_lamps = (lamps, from, count) => {
+        refreshViews();
+        const rows = rowsFor(count * TEXELS_PER_LAMP);
+        let first = from;
+        if (rows > lampRows) {
+            if (lampTexture !== null) {
+                gl.deleteTexture(lampTexture);
+            }
+            lampRows = Math.max(rows, 2 * lampRows);
+            lampTexture = makeIntegerTexture(UNIT_LAMPS, gl.RGBA32F, lampRows);
+            first = 0;
+        }
+        gl.activeTexture(gl.TEXTURE0 + UNIT_LAMPS);
+        gl.bindTexture(gl.TEXTURE_2D, lampTexture);
+        uploadTexels(first * TEXELS_PER_LAMP, (count - first) * TEXELS_PER_LAMP, (lamps >>> 2) + first * TEXELS_PER_LAMP * WORDS_PER_TEXEL, gl.RGBA, WORDS_PER_TEXEL, gl.FLOAT, floats);
+    };
+
+    const web_gl_far_lamp_draw = (count, push) => {
+        refreshViews();
+        const lamp = programs[PROGRAM_FAR_LAMP];
+        const at = push >>> 2;
+        gl.useProgram(lamp.made);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_LAMPS);
+        gl.bindTexture(gl.TEXTURE_2D, lampTexture);
+        gl.uniform1i(lamp.uniforms.far_lamp_texture, UNIT_LAMPS);
+        gl.uniformMatrix4fv(lamp.uniforms.lamp_model, false, floats, at, MATRIX_WORDS);
+        gl.uniform1f(lamp.uniforms.lamp_reach, floats[at + LAMP_PUSH_REACH_WORD]);
+        gl.uniform1f(lamp.uniforms.lamp_window, floats[at + LAMP_PUSH_REACH_WORD + 1]);
+        gl.uniform1f(lamp.uniforms.lamp_side, floats[at + LAMP_PUSH_REACH_WORD + 2]);
+        gl.uniform1f(lamp.uniforms.lamp_least_angle, floats[at + LAMP_PUSH_REACH_WORD + 3]);
+        gl.drawArrays(gl.TRIANGLES, 0, count * VERTICES_PER_LAMP);
     };
 
     const web_gl_begin = (uniforms, count, red, green, blue) => {
@@ -355,6 +447,8 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.useProgram(voxels.made);
         gl.activeTexture(gl.TEXTURE0 + UNIT_FACES);
         gl.bindTexture(gl.TEXTURE_2D, faceTexture);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_EXPOSED);
+        gl.bindTexture(gl.TEXTURE_2D, exposedTexture);
         gl.uniform1ui(uniforms.dimension, dimension);
         gl.uniform1f(uniforms.cell_ratio, cellRatio);
         gl.uniform1uiv(uniforms.glowing_materials, words, glowing >>> 2, MATERIAL_WORDS);
@@ -434,8 +528,32 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
     };
 
-    const compose = (afterimage) => {
+    const drawGlare = () => {
+        const glare = programs[PROGRAM_GLARE];
+        gl.useProgram(glare.made);
+        gl.viewport(0, 0, glareWidth, glareHeight);
+        gl.uniform1i(glare.uniforms.glare_cell, glareCell);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_GLARE_INPUT);
+        GLARE_INPUTS.forEach((input, stage) => {
+            if (input === null) {
+                gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
+            } else {
+                gl.bindTexture(gl.TEXTURE_2D, glareTextures[input]);
+            }
+            gl.bindFramebuffer(gl.FRAMEBUFFER, glareFramebuffers[stage]);
+            gl.uniform1i(glare.uniforms.glare_stage, stage);
+            gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_VERTICES);
+        });
+        gl.bindTexture(gl.TEXTURE_2D, null);
+    };
+
+    const compose = (settings) => {
+        const at = settings >>> 2;
         gl.viewport(0, 0, targetWidth, targetHeight);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_GLARE_CORE);
+        gl.bindTexture(gl.TEXTURE_2D, glareTextures[GLARE_CORE_DOWN]);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_GLARE_TAIL);
+        gl.bindTexture(gl.TEXTURE_2D, glareTextures[GLARE_TAIL_DOWN]);
         gl.activeTexture(gl.TEXTURE0 + UNIT_IMAGE);
         gl.bindTexture(gl.TEXTURE_2D, sceneTexture);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PREVIOUS);
@@ -447,15 +565,17 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.useProgram(post.made);
         let kept = 0;
         if (historyKept) {
-            kept = afterimage;
+            kept = floats[at + POST_AFTERIMAGE_WORD];
         }
         gl.uniform1f(post.uniforms.afterimage, kept);
+        gl.uniform1f(post.uniforms.gain, floats[at + POST_GAIN_WORD]);
+        gl.uniform1f(post.uniforms.colourful, floats[at + POST_COLOURFUL_WORD]);
         gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_VERTICES);
         historyAt = (historyAt + 1) % HISTORY_COUNT;
         historyKept = true;
     };
 
-    const web_gl_finish = (widthOverHeight, hud, hudCount, afterimage) => {
+    const web_gl_finish = (widthOverHeight, hud, hudCount, settings) => {
         refreshViews();
         gl.bindFramebuffer(gl.FRAMEBUFFER, overlayFramebuffer);
         gl.disable(gl.DEPTH_TEST);
@@ -468,7 +588,8 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.drawArrays(gl.TRIANGLES, 0, FULLSCREEN_VERTICES);
         gl.disable(gl.BLEND);
         gl.colorMask(true, true, true, true);
-        compose(afterimage);
+        drawGlare();
+        compose(settings);
         gl.bindFramebuffer(gl.FRAMEBUFFER, shownFramebuffer);
         gl.enable(gl.BLEND);
         gl.colorMask(true, true, true, false);
@@ -652,7 +773,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return WASI_ERRNO_SUCCESS;
     };
 
-    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
+    const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale, web_gl_far_lamps, web_gl_far_lamp_draw}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
     const game = {gl, imports, makeTargets, exports: null};
     game.name = (text) => {
         refreshViews();
@@ -677,6 +798,9 @@ const createGame = (canvas, showStatus, showFailure, contextOptions) => {
         return null;
     } else {
         canvas.addEventListener("webglcontextlost", () => showFailure("the browser lost the WebGL context caapi draws with; reload the page to go on"));
+        if (gl.getExtension("EXT_color_buffer_float") === null) {
+            showFailure("this browser cannot draw into float images (EXT_color_buffer_float), which caapi keeps the scene's linear light and the afterimage's last frame in");
+        }
         return gameOn(canvas, gl, showStatus, showFailure);
     }
 };

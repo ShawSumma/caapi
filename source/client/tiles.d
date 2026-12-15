@@ -4,12 +4,14 @@ import core.stdc.math : asin, asinh;
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
 import base.clock : Allowance, Deadline, nowMilliseconds;
-import base.hashmap : HashMap;
+import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
+import client.structures : ONLY_LAMPS_EMIT, apiEmitVoid;
+import common.position : Position;
 import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_FOG, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES,ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, apiLimbBuilt, apiPenStop, siteSpotOf, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiVoid, isLeastAround, apiPen, apiPenClearance, apiPenForward, apiPenHeight, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiSown, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
 import client.sowing : SowCall, probeSown;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
@@ -18,8 +20,9 @@ import common.view : Foresight, GraphView;
 import common.worldgen.blueprint : Blueprint, Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintOwner, PaintResult,Rhythm, RouteStop, Routing, SiteLine, canonicalBox, canonicalRhythm, edgeOf, probeLineAhead;
 import common.worldgen.horospheres : columnDistanceOf, edgeOf, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, RiseMeasure, TileReach, ensureBalanceAlong, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensureHorospheresAt, ensureMeasure, ensureMeasured, ensurePlaneIn, ensureSegmentSite, ensureSegmentsNear, madeReal, probeBelowBottom, probeBuried, probePaintedBy, probeReachedBy, storeMeasure;
 import common.worldgen.plane : PlaneMeasure;
-import common.worldgen.store : AheadPass, NodeMark, TileKey, edgeBit, holdsTouch;
+import common.worldgen.store : AheadPass, AheadStart, NodeMark, TileKey, edgeBit, holdsTouch;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
+import common.worldgen.structure : columnPoint;
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, frameOf, seedTouch, sideAxis, siteOf, sitePlacement, turnSite, walkTouch;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point;
@@ -590,7 +593,7 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
             EdgeOwners owners;
             foreach (site; view.edgeSitesOf(slot)) {
                 TileKey key = view.edgeKey(site);
-                if (!view.graph.structures.at(site.node).isBlankEdge(key.feature)) {
+                if (GraphView.isVirtual(site.node) || !view.graph.structures.at(site.node).isBlankEdge(key.feature)) {
                     const(OwnerGrounds)* owner = owners.ensure(view, calls, site.node);
                     if (!isOverCeiling(calls, site, *owner)) {
                         onTile(key, site, ROOT, 0, TileSpan.edge);
@@ -749,6 +752,17 @@ struct SiteMemo {
     }
 }
 
+enum TileMode : ubyte {
+    painting,
+    emitting,
+}
+
+struct LampCell {
+    NodeId node;
+    Point!float at;
+    Material material;
+}
+
 struct TileHost {
     TilePainter painter;
     PlanOutputs plan;
@@ -757,6 +771,10 @@ struct TileHost {
     SiteMemo bottoms;
     GraphView* view;
     const(TileCalls)* calls;
+    const(TileCalls)* running;
+    TileMode mode;
+    Array!LampCell lamps;
+    Array!TileTask visited;
     Api api;
     SplitMix random;
     HorosphereId horosphere;
@@ -825,19 +843,19 @@ struct TileHost {
         }
         final switch (task.span) {
             case TileSpan.ground:
-                const(TileCall)* call = callFor(graph, *calls, task.horosphere);
+                const(TileCall)* call = callFor(graph, *running, task.horosphere);
                 Risen risen = risenOf(graph, task.horosphere, task.segment);
                 if (call.tile !is null) {
                     call.tile(&api, siteOf(site), &risen, call.data.ptr);
                     takeRefusal();
                 }
                 runFoot(site, risen);
-                if (task.horosphere == ROOT && calls.vertex.tile !is null) {
+                if (task.horosphere == ROOT && running.vertex.tile !is null) {
                     runVertices(site, risen);
                 }
                 break;
             case TileSpan.edge:
-                foreach (ref call; calls.edges.slice()) {
+                foreach (ref call; running.edges.slice()) {
                     horosphere = task.horosphere;
                     Risen risen = risenOf(graph, task.horosphere, task.segment);
                     call.tile(&api, siteOf(site), &risen, call.data.ptr);
@@ -876,9 +894,9 @@ struct TileHost {
     }
 
     void runFoot(SiteFrame face, ref const Risen risen) {
-        MaybeIndex!uint foot = calls.footCallOf(risen.tag);
+        MaybeIndex!uint foot = running.footCallOf(risen.tag);
         if (risen.hasRisen && foot.exists && isFootOwner(*view, face, frameOf(risen.foot))) {
-            const(TileCall)* call = &calls.feet.ptr[foot.value].call;
+            const(TileCall)* call = &running.feet.ptr[foot.value].call;
             if (footprintCensus == Census.counting) {
                 painter.corners.clear();
                 painter.corners.append((*view).ensureSiteHash(frameOf(risen.foot), SitePart.vertex));
@@ -898,7 +916,7 @@ struct TileHost {
                     painter.corners.append((*view).ensureSiteHash(corner, SitePart.vertex));
                     painter.lineSlack = CORNER_LINE_LEVELS;
                 }
-                calls.vertex.tile(&api, siteOf(corner), &risen, calls.vertex.data.ptr);
+                running.vertex.tile(&api, siteOf(corner), &risen, running.vertex.data.ptr);
                 takeRefusal();
             }
             corner = (*view).turnSite(forwarded(corner, 1), Turn.right);
@@ -917,10 +935,74 @@ struct TileHost {
         }
     }
 
+    void emit(Site site, Material material, Box area, ApiRhythm rhythm) {
+        const(char)* wrong = boxRefusal(area, rhythm, column());
+        if (wrong !is null) {
+            refuse(wrong);
+        } else {
+            final switch (mode) {
+                case TileMode.painting:
+                    refuse(ONLY_LAMPS_EMIT);
+                    break;
+                case TileMode.emitting:
+                    emitCells(frameOf(site), material, area, engineRhythm(rhythm));
+                    break;
+            }
+        }
+    }
+
+    void emitCells(SiteFrame site, Material material, Box area, Rhythm rhythm) {
+        Motion!float placement = sitePlacement(site, view.layout);
+        NodeId node = view.idAt(site.node);
+        foreach (z; area.low.z .. area.high.z + 1) {
+            if (rhythm.includes(z)) {
+                foreach (y; area.low.y .. area.high.y + 1) {
+                    foreach (x; area.low.x .. area.high.x + 1) {
+                        Point!float at = placement * columnPoint(view.layout, ColumnSpot(x + 0.5f, y + 0.5f, z + 0.5f));
+                        Position found = (*view).ensureNormalized(Position(node, Motion!float.shiftTo(at)));
+                        lamps.append(LampCell(found.node, found.local * Point!float.origin(), material));
+                    }
+                }
+            }
+        }
+    }
+
+    TaskEnd emitAt(ref const Graph graph, GraphView* threadView, uint slot, ref HashMap!(TileKey, Present) done) {
+        view = threadView;
+        visited.clear();
+        void onTile(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
+            if (done.find(key) is null) {
+                visited.append(TileTask(key, site.node, 0, 0, MaybeIndex!uint.init, over, site, segment, span, TilePass.first));
+            }
+        }
+        visitTilesAt!onTile(*view, *running, slot);
+        TaskEnd end = TaskEnd.painted;
+        if (view.isBlocked) {
+            view.forget();
+            end = TaskEnd.blocked;
+        }
+        size_t index = 0;
+        while (end == TaskEnd.painted && index < visited.length) {
+            const(TileTask)* task = &visited.ptr[index];
+            if (done.find(task.key) is null) {
+                painter.clear();
+                run(graph, threadView, *task, null, 0);
+                end = painter.outputs.ptr[0].end;
+                if (end == TaskEnd.painted) {
+                    done.insert(task.key, Present.init);
+                }
+            }
+            index += 1;
+        }
+        return end;
+    }
+
     void paint(Site site, Material material, Box area, ApiRhythm rhythm, Cover cover) {
         const(char)* wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
+        } else if (mode == TileMode.emitting) {
+            refuse("a lamp tile emits its lamps and paints nothing");
         } else {
             PaintResult result = painter.paint(*view, frameOf(site), cellBoxOf(area), engineRhythm(rhythm), material, cover);
             if (result == PaintResult.endless) {
@@ -1069,6 +1151,8 @@ struct TileHost {
     void release() {
         painter.release();
         plan.release();
+        lamps.release();
+        visited.release();
         crusts.known.release();
         reliefs.known.release();
         bottoms.known.release();
@@ -1156,7 +1240,19 @@ Api tileApi(TileHost* host) {
     api.probeSown = &apiSown!tileHost;
     api.penClearance = &apiPenClearance!tileHost;
     api.shell = &tileShell;
+    api.emit = &tileEmit;
+    api.emitVoid = &apiEmitVoid;
+    api.lampEdges = &tileTileEdges;
+    api.lampKind = &tileLampKind;
     return api;
+}
+
+void tileEmit(const(Api)* api, Site site, Material material, Box area, ApiRhythm rhythm) {
+    tileHost(api).emit(site, material, area, rhythm);
+}
+
+void tileLampKind(const(Api)* api, KindId kind, Tile tile, const(void)* data, size_t size) {
+    tileHost(api).refuse(ONLY_WORLD_GIVES_KINDS);
 }
 
 void tileShell(const(Api)* api, const(Shell)* shell) {
@@ -1378,6 +1474,7 @@ struct TileWork {
     Array!uint lineFills;
     Array!uint brushOrder;
     Array!uint covered;
+    Array!uint coveredNeeds;
     Array!uint planning;
     Array!uint blocked;
     HashMap!(TileKey, uint) taskOf;
@@ -1387,8 +1484,7 @@ struct TileWork {
     TileJob paintContext;
     ParallelJob paintJob;
     AheadStage ahead;
-    double aheadStart = 0;
-    size_t aheadTasks;
+    Maybe!double aheadAllowance;
     double msPerTask = INITIAL_MS_PER_TASK;
     double tasksPerCandidate = INITIAL_TASKS_PER_CANDIDATE;
     uint preparedTiles;
@@ -1407,6 +1503,7 @@ struct TileWork {
             *host = TileHost.init;
             host.api = tileApi(host);
             host.calls = calls;
+            host.running = calls;
             hosts.append(host);
         }
     }
@@ -1423,17 +1520,18 @@ struct TileWork {
         return cast(size_t) higherOf(PLAN_MARGIN * room / higherOf(tasksPerCandidate, LEAST_TASKS_PER_CANDIDATE), LEAST_PLANNED);
     }
 
-    void planTasks(ref Graph target, const(uint)[] candidates, Executor executor, size_t budget) {
+    void planTasks(ref Graph target, const(uint)[] candidates, Executor executor, size_t budget, Deadline deadline) {
         ensureHosts(executor.workers);
         covered.clear();
+        coveredNeeds.clear();
         planning.clear();
         size_t next = 0;
         uint round = 0;
-        while (!hasFailed && (planning.length > 0 || next < candidates.length) && round < PLAN_ROUNDS && tasks.length < budget) {
+        while (!hasFailed && (planning.length > 0 || next < candidates.length) && round < PLAN_ROUNDS && tasks.length < budget && !deadline.hasPassed(nowMilliseconds())) {
             size_t taken = lowerOf(candidatesFor(budget - tasks.length), candidates.length - next);
             planning.appendAll(candidates[next .. next + taken]);
             next += taken;
-            size_t made = planCandidates(target, executor);
+            size_t made = planCandidates(target, executor, deadline);
             takePlans(target, budget);
             planning.clear();
             if (made > 0) {
@@ -1452,40 +1550,60 @@ struct TileWork {
 
     void paintAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
         assert(ahead == AheadStage.idle);
+        Deadline deadline = paintDeadline(nowMilliseconds(), allowance);
         double start = nowMilliseconds();
-        planTasks(target, candidates, executor, taskBudget(allowance));
-        size_t painted = tasks.length;
-        runTasks(target, executor);
-        markCovered(target);
+        planTasks(target, candidates, executor, taskBudget(allowance), deadline);
+        size_t painted = runTasks(target, executor, deadline);
+        markCovered(target, painted);
         learnPace(start, painted);
     }
 
-    void startAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
+    AheadStart startAhead(ref Graph target, const(uint)[] candidates, Executor executor, Allowance allowance) {
         assert(ahead == AheadStage.idle);
-        aheadStart = nowMilliseconds();
-        planTasks(target, candidates, executor, taskBudget(allowance));
-        aheadTasks = tasks.length;
+        Deadline deadline = paintDeadline(nowMilliseconds(), allowance);
+        planTasks(target, candidates, executor, taskBudget(allowance), deadline);
         if (tasks.length > 0 && !hasFailed) {
-            beginTasks(target, executor);
+            aheadAllowance = Maybe!double.init;
+            if (!allowance.tasks.exists) {
+                aheadAllowance = Maybe!double.of(allowance.milliseconds);
+            }
+            beginTasks(target, executor, deadline);
             executor.start(&paintJob);
             ahead = AheadStage.painting;
+            return AheadStart.painting;
         } else {
             clearTasks();
-            markCovered(target);
+            markCovered(target, 0);
+            return AheadStart.none;
         }
     }
 
     AheadPass finishAhead(ref Graph target, Executor executor) {
         if (ahead == AheadStage.painting) {
             ahead = AheadStage.idle;
-            executor.join(&paintJob);
-            endTasks(target);
+            if (!aheadAllowance.exists) {
+                executor.join(&paintJob);
+            } else if (executor.workers > 1) {
+                executor.joinClaimed(&paintJob);
+            } else {
+                paintJob.deadline = Deadline.at(nowMilliseconds() + aheadAllowance.value);
+                executor.join(&paintJob);
+            }
+            size_t painted = paintJob.count;
+            endTasks(target, painted);
             clearTasks();
-            markCovered(target);
-            learnPace(aheadStart, aheadTasks);
+            markCovered(target, painted);
             return AheadPass.finished;
         } else {
             return AheadPass.none;
+        }
+    }
+
+    Deadline paintDeadline(double start, Allowance allowance) const {
+        if (allowance.tasks.exists) {
+            return Deadline.init;
+        } else {
+            return Deadline.at(start + allowance.milliseconds);
         }
     }
 
@@ -1493,7 +1611,7 @@ struct TileWork {
         size_t before = tasks.length;
         blocked.clear();
         size_t index = 0;
-        while (index < planning.length && tasks.length < budget) {
+        while (index < planJob.count && tasks.length < budget) {
             const(TileHost)* host = hosts.ptr[outputOf.ptr[index].host];
             PlanResult result = host.plan.results.ptr[outputOf.ptr[index].output];
             if (result.end == PlanEnd.blocked) {
@@ -1502,10 +1620,15 @@ struct TileWork {
             } else if (result.end == PlanEnd.buried) {
                 target.nodeAt(planning.ptr[index]).content = NodeContent.deep;
             } else {
+                uint needs = 0;
                 foreach (tile; host.plan.tiles.ptr[result.tileStart .. result.tileStart + result.tileCount]) {
-                    addTask(target, tile.key, tile.start, host.plan.paths.ptr[tile.pathStart .. tile.pathStart + tile.pathLength], tile.horosphere, tile.site, tile.segment, tile.span);
+                    MaybeIndex!uint task = addTask(target, tile.key, tile.start, host.plan.paths.ptr[tile.pathStart .. tile.pathStart + tile.pathLength], tile.horosphere, tile.site, tile.segment, tile.span);
+                    if (task.exists) {
+                        needs = higherOf(needs, task.value + 1);
+                    }
                 }
                 covered.append(planning.ptr[index]);
+                coveredNeeds.append(needs);
             }
             index += 1;
         }
@@ -1514,27 +1637,29 @@ struct TileWork {
         }
     }
 
-    void markCovered(ref Graph target) {
+    void markCovered(ref Graph target, size_t painted) {
         if (!hasFailed) {
-            foreach (slot; covered.slice()) {
-                target.structures.at(slot).marks.set(NodeMark.covered);
+            foreach (index, slot; covered.slice()) {
+                if (coveredNeeds.ptr[index] <= painted) {
+                    target.structures.at(slot).marks.set(NodeMark.covered);
+                }
             }
         }
     }
 
-    size_t planCandidates(ref Graph target, Executor executor) {
-        preparePlanning(target, executor);
+    size_t planCandidates(ref Graph target, Executor executor, Deadline deadline) {
+        preparePlanning(target, executor, deadline);
         executor.run(&planJob);
         return collectPlanning(target);
     }
 
-    void preparePlanning(ref Graph target, Executor executor) {
+    void preparePlanning(ref Graph target, Executor executor, Deadline deadline) {
         foreach (host; hosts.slice()) {
             host.plan.clear();
         }
         target.threadViews.begin(target, executor.workers, Foresight.provisional);
         planContext = TileJob(&target, hosts.ptr, null, null, planning.ptr);
-        planJob = ParallelJob(&planCandidateTask, &planContext, Deadline.init, planning.length);
+        planJob = ParallelJob(&planCandidateTask, &planContext, deadline, planning.length);
     }
 
     size_t collectPlanning(ref Graph target) {
@@ -1576,25 +1701,30 @@ struct TileWork {
         taskOf.clear();
     }
 
-    void addTask(ref Graph target, TileKey key, uint start, const(Face)[] path, HorosphereId horosphere, SiteFrame site, int segment, TileSpan span) {
-        if (taskOf.find(key) is null) {
-            const(uint)* known = target.structures.tiledFaces.find(key);
-            if (known is null || target.structures.blueprint.tiles.ptr[*known].isDropped) {
-                MaybeIndex!uint record;
-                TilePass pass = TilePass.first;
-                if (known !is null) {
-                    record = MaybeIndex!uint.of(*known);
-                    target.structures.blueprint.tiles.ptr[record.value].horosphere = horosphere;
-                    pass = TilePass.restoring;
-                }
-                if (horosphere != ROOT) {
-                    target.horospheres.horospheres.ptr[horosphere.index].tiles += 1;
-                    target.ensureMeasured(horosphere);
-                }
-                taskOf.insert(key, cast(uint) tasks.length);
-                tasks.append(TileTask(key, start, cast(uint) paths.length, cast(uint) path.length, record, horosphere, site, segment, span, pass));
-                paths.appendAll(path);
+    MaybeIndex!uint addTask(ref Graph target, TileKey key, uint start, const(Face)[] path, HorosphereId horosphere, SiteFrame site, int segment, TileSpan span) {
+        const(uint)* queued = taskOf.find(key);
+        const(uint)* known = target.structures.tiledFaces.find(key);
+        if (queued !is null) {
+            return MaybeIndex!uint.of(*queued);
+        } else if (known is null || target.structures.blueprint.tiles.ptr[*known].isDropped) {
+            MaybeIndex!uint record;
+            TilePass pass = TilePass.first;
+            if (known !is null) {
+                record = MaybeIndex!uint.of(*known);
+                target.structures.blueprint.tiles.ptr[record.value].horosphere = horosphere;
+                pass = TilePass.restoring;
             }
+            if (horosphere != ROOT) {
+                target.horospheres.horospheres.ptr[horosphere.index].tiles += 1;
+                target.ensureMeasured(horosphere);
+            }
+            uint index = cast(uint) tasks.length;
+            taskOf.insert(key, index);
+            tasks.append(TileTask(key, start, cast(uint) paths.length, cast(uint) path.length, record, horosphere, site, segment, span, pass));
+            paths.appendAll(path);
+            return MaybeIndex!uint.of(index);
+        } else {
+            return MaybeIndex!uint.init;
         }
     }
 
@@ -1621,27 +1751,30 @@ struct TileWork {
         }
     }
 
-    void runTasks(ref Graph target, Executor executor) {
+    size_t runTasks(ref Graph target, Executor executor, Deadline deadline) {
         assert(ahead == AheadStage.idle);
+        size_t painted = 0;
         if (tasks.length > 0 && !hasFailed) {
-            beginTasks(target, executor);
+            beginTasks(target, executor, deadline);
             executor.run(&paintJob);
-            endTasks(target);
+            painted = paintJob.count;
+            endTasks(target, painted);
         }
         clearTasks();
+        return painted;
     }
 
-    void beginTasks(ref Graph target, Executor executor) {
+    void beginTasks(ref Graph target, Executor executor, Deadline deadline) {
         ensureHosts(executor.workers);
         foreach (host; hosts.slice()) {
             host.painter.clear();
         }
         target.threadViews.begin(target, executor.workers, Foresight.provisional);
         paintContext = TileJob(&target, hosts.ptr, tasks.ptr, paths.ptr, null);
-        paintJob = ParallelJob(&runTileTask, &paintContext, Deadline.init, tasks.length);
+        paintJob = ParallelJob(&runTileTask, &paintContext, deadline, tasks.length);
     }
 
-    void endTasks(ref Graph target) {
+    void endTasks(ref Graph target, size_t painted) {
         target.threadViews.finish(target);
         foreach (host; hosts.slice()) {
             footprintTotal.brushes += host.painter.brushesCounted;
@@ -1649,14 +1782,19 @@ struct TileWork {
             host.painter.brushesCounted = 0;
             host.painter.strays = 0;
         }
-        outputOf.resize(tasks.length);
+        outputOf.resize(painted);
         foreach (hostIndex, host; hosts.slice()) {
             foreach (outputIndex, output; host.painter.outputs.slice()) {
                 outputOf.ptr[output.task] = TaskOutput(cast(uint) hostIndex, cast(uint) outputIndex);
             }
         }
+        foreach (ref task; tasks.slice()[painted .. $]) {
+            if (task.horosphere != ROOT) {
+                target.horospheres.horospheres.ptr[task.horosphere.index].tiles -= 1;
+            }
+        }
         size_t index = 0;
-        while (index < tasks.length && !hasFailed) {
+        while (index < painted && !hasFailed) {
             TileHost* host = hosts.ptr[outputOf.ptr[index].host];
             TileOutput output = host.painter.outputs.ptr[outputOf.ptr[index].output];
             if (output.end == TaskEnd.blocked) {
@@ -1791,6 +1929,7 @@ struct TileWork {
         lineFills.release();
         brushOrder.release();
         covered.release();
+        coveredNeeds.release();
         planning.release();
         blocked.release();
         taskOf.release();

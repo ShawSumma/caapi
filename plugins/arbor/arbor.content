@@ -1,4 +1,4 @@
-look look { color: #b8d6bd, tint: fog }
+look look { color: #b8d6bd, tint: fog, air -> base:sky-air }
 
 arbor-materials materials {
     step -> base:spruce-wood

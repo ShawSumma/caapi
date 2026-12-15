@@ -38,7 +38,6 @@ import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FE
 import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, describe, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, craftWait, rewardTitle, stackName, stationName, strainColor, toolName;
 import plugins.game.icons : TRASH_DRAWING;
 import plugins.game.input : Controls, keyLabel;
-import plugins.game.surveying : footnoteOf;
 
 enum float LEAST_CELL_LINES = 1.4f;
 immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "landmarks", SightKind.ground: "kinds of ground", SightKind.sought: "things to find"];
@@ -1441,13 +1440,7 @@ void buildAchievements(ref Hud hud, ref const Game game, ref Panel panel) {
     }
     foreach (index, ref rule; insights()) {
         if (game.noticed.has(cast(uint) index)) {
-            char[LINE_CAPACITY] numbered;
-            MaybeIndex!uint footnote = footnoteOf(game, cast(uint) index);
-            if (footnote.exists) {
-                hud.row(panel, printed(numbered[], "%u. %.*s", footnote.value + 1, cast(int) rule.title.length, rule.title.ptr), CYAN);
-            } else {
-                hud.row(panel, rule.title, CYAN);
-            }
+            hud.row(panel, rule.title, CYAN);
             hud.row(panel, rule.notice, WHITE);
         }
     }

@@ -25,6 +25,15 @@ kind look {
     color: color light
     tint: "sky" | "fog" = "sky"
     reach: number 0..? "how far the air lets one see, in units of the curvature radius"
+    air: optional -> upper-air "the air this ground puts up high, which gives light"
+}
+
+kind upper-air {
+    color: color light
+    from: number 0.. "how far above the ground's plane it begins, in units of the curvature radius"
+    depth: number 0.. "how thick it is, in units of the curvature radius"
+    brightness: number 0.. "the light it gives for each unit of it looked through"
+    clearing: number 0.. "how much of it light crosses before a share 1/e is left, in units of the curvature radius"
 }
 `;
 enum string USER_OWNER = "user settings";

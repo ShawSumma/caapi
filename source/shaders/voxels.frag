@@ -11,7 +11,7 @@ const float CLEAR_ALPHA = 0.5;
 const float GRAIN_ALPHA_SPAN = 127.0;
 const float BYTE_MOST = 255.0;
 const int LAST_MIP = 8;
-const float GRAIN_LAYER_SHIFT = 37.0 / 256.0;
+const float GRAIN_LAYER_SHIFT = 7.0 / 16.0;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
@@ -25,7 +25,7 @@ const uint EXPOSED_BITS = 8u;
 const uint EXPOSED_MASK = 0xFFu;
 
 STAGE_LINK(0) in vec3 texcoords;
-STAGE_LINK(1) in float brightness;
+STAGE_LINK(1) in vec3 light;
 STAGE_LINK(2) flat in float glowing;
 STAGE_LINK(3) flat in vec4 sight_seed;
 STAGE_LINK(4) in vec2 face_uv;
@@ -112,7 +112,7 @@ void main() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 leaving = surface * mix(vec3(brightness) + lamp_reflected, vec3(1.0), glowing);
+    vec3 leaving = surface * mix(light + lamp_reflected, vec3(1.0), glowing);
     vec3 lit = seen_color(leaving);
     if (lens_count > 0u) {
         uint material = uint(texcoords.z) + FIRST_SOLID_MATERIAL;

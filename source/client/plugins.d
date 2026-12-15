@@ -62,6 +62,7 @@ struct Listed {
 struct NamedVoid {
     uint tag;
     VoidEdge edge;
+    VoidEdge lamps;
 }
 
 struct Linked {
@@ -251,7 +252,7 @@ struct Worlds {
     }
 
     void enterLinked(const(Linked)[] linked) {
-        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
+        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps);
         foreach (ref plugin; linked) {
             enter(plugin.name);
             plugin.entry(&registry);
@@ -362,7 +363,7 @@ struct Worlds {
             if (plugin is null) {
                 fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path, ENTRY.ptr);
             } else {
-                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused);
+                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps);
                 enter(keptName(file));
                 plugin(&registry);
             }
@@ -402,13 +403,13 @@ struct Worlds {
         }
     }
 
-    VoidEdge findVoid(uint tag) const {
+    const(NamedVoid)* findVoid(uint tag) const return {
         size_t index = 0;
         while (index < voidCount && voids[index].tag != tag) {
             index += 1;
         }
         if (index < voidCount) {
-            return voids[index].edge;
+            return &voids[index];
         } else {
             return null;
         }
@@ -527,9 +528,23 @@ void addVoid(const(Registry)* registry, const(char)* name, VoidEdge edge) {
         fprintf(stderr, "too many void worlds, '%s' is left out (at most %zu)\n", name, MAX_VOIDS);
     } else {
         worlds.voidNames[worlds.voidCount] = cast(string) name[0 .. strlen(name)];
-        worlds.voids[worlds.voidCount] = NamedVoid(tagNamed(name[0 .. strlen(name)]), edge);
+        worlds.voids[worlds.voidCount] = NamedVoid(tagNamed(name[0 .. strlen(name)]), edge, null);
         worlds.voidOwners[worlds.voidCount] = worlds.current();
         worlds.voidCount += 1;
+    }
+}
+
+void addVoidLamps(const(Registry)* registry, const(char)* name, VoidEdge lamps) {
+    Worlds* worlds = cast(Worlds*) registry.host;
+    uint tag = tagNamed(name[0 .. strlen(name)]);
+    size_t index = 0;
+    while (index < worlds.voidCount && !(worlds.voids[index].tag == tag && worlds.voidOwners[index] == worlds.current())) {
+        index += 1;
+    }
+    if (index == worlds.voidCount) {
+        fprintf(stderr, "the lamps of '%s' are left out: the same plugin adds the void world first\n", name);
+    } else {
+        worlds.voids[index].lamps = lamps;
     }
 }
 

@@ -819,16 +819,6 @@ guide-page game:guide-traces {
     text: "What others built carries tags a tag reader tells, each block its own year, and so does some ground that only looks as if it had always lain there.|A spool found already set down in a bunker is wound: break it to carry it. Some play only at the weight they were wound at, and a copy of a copy of a copy only jumps.|A rangefinder, held and used, gives the distance to what you look at by the rule for flat ground, and reads about one for everything far. A stacking console whose exposures are aligned on the right reference marks a place on your map once it holds twenty-seven."
 }
 
-upgrade game:geometry-sense {
-    title: "geometry-sense"
-    enough: 4
-}
-
-guide-page game:guide-surveying {
-    title: "surveying"
-    text: "Your marks are survey marks. Each remembers how far you had paced when you set it, and the straight line from one to another can be sighted. Set a mark at each corner of a figure as you walk it and come back to the first: the legs, the turns at the corners and whether it closed are measured from the marks themselves, to within a block or a body's width, whichever is more. Four equal legs and four right turns close only on flat ground.|Rope a circle: mark its middle, pace straight out, mark the rim, keep that far from the middle all the way round and come back to the rim mark. What you paced round is compared with what flat ground and curved space each give for the rope you paced out.|What a measurement shows goes in the journal as a numbered footnote. Enough of them teach your eye to see a floor's paced distance beside the sighted one in the map's list of marks."
-}
-
 guide-page game:guide-air {
     title: "air"
     topic: "Air"

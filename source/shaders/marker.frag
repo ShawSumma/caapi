@@ -13,7 +13,7 @@ const uint LOOK_LENSED = 4u;
 STAGE_LINK(0) in vec3 shade;
 STAGE_LINK(1) flat in uint look;
 STAGE_LINK(2) in vec3 local;
-STAGE_LINK(3) in float brightness;
+STAGE_LINK(3) in vec3 brightness;
 STAGE_LINK(4) flat in uint material;
 STAGE_LINK(5) in vec4 world_point;
 layout(location = 0) out vec4 color;

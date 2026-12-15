@@ -1,4 +1,4 @@
-look city { color: #bdc9db, tint: fog }
-look backrooms { color: #c7b873, tint: fog }
+look city { color: #bdc9db, tint: fog, air -> base:sky-air }
+look backrooms { color: #c7b873, tint: fog, air -> base:sky-air }
 
 horospheres-tree tree { bark -> base:oak-wood, leaves -> base:oak-leaves }

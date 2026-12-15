@@ -13,6 +13,7 @@ import client.streaming : Pacing;
 import client.structures : StructureProblem, growthProblem;
 import common.character.controller : Footing, MovementMode;
 import common.perception : presetNamed, presets;
+import common.position : Position;
 import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
 import plugins.api.api : Material;
 import plugins.api.flags : Flags;
@@ -153,6 +154,7 @@ struct Script {
     uint steps;
     char[FAILURE_CAPACITY] failure = 0;
     Maybe!UiAction hovered;
+    Maybe!Position aimed;
     Flags!Key held;
     HookState hookState;
 

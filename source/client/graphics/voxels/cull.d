@@ -6,7 +6,7 @@ import client.graphics.voxels.meshes : ChunkMeshes;
 
 enum string CULL_COMP_SPV = import("cull.comp.spv");
 enum uint CULL_WORKGROUP = 64;
-enum uint CULL_STORAGE_BINDINGS = 5;
+enum uint CULL_STORAGE_BINDINGS = 6;
 enum uint COMMON_BINDING = 0;
 
 struct CullPipeline {
@@ -61,6 +61,7 @@ struct CullPipeline {
             VkDescriptorBufferInfo(meshes.drawables.buffer, 0, WHOLE_SIZE),
             VkDescriptorBufferInfo(meshes.transforms.buffer, 0, WHOLE_SIZE),
             VkDescriptorBufferInfo(meshes.commands.buffer, 0, WHOLE_SIZE),
+            VkDescriptorBufferInfo(meshes.clearCommands.buffer, 0, WHOLE_SIZE),
         ];
         VkWriteDescriptorSet[CULL_STORAGE_BINDINGS] writes;
         foreach (i; 0 .. CULL_STORAGE_BINDINGS) {

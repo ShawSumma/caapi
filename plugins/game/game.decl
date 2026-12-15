@@ -119,13 +119,8 @@ kind goal {
     opened: text?
     cloned: flag "met when a recording becomes a clone"
     used: optional -> material "met when a block of it is used"
-    surveyed: text = "" "the finding of surveying that meets it"
     tagged: flag "met when the tag reader reads a block"
     topic: text = "First steps" "the system of the wiki it is a quest in"
-}
-
-extend insight {
-    surveyed: text = "" "the finding of surveying that notices it"
 }
 
 extend upgrade {

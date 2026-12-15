@@ -7,7 +7,7 @@ import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.slab : Slab;
 import common.graph : ALL_FACES, Graph, NodeId, ParentEntry, ParentList, childId, childParentFaces, farthestFaceBeyond;
-import common.node : ChunkLayout;
+import common.node : Awaited, ChunkLayout, GROUND_PART;
 import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
@@ -401,6 +401,7 @@ struct GraphView {
     void storeHorospheres(uint node, const(HorosphereRef)[] found) {
         if (owner !is null) {
             owner.horospheres.storeHorospheres(node, found);
+            owner.wakeWaiters(Awaited(node, GROUND_PART));
         } else {
             refsOfNodes.insert(SlotKey(node), RefRange(cast(uint) refs.length, cast(uint) found.length));
             refs.appendAll(found);
@@ -526,6 +527,7 @@ void applyStates(ref Graph target, ref const GraphView view) {
         if (!target.nodeAt(slot).hasState) {
             *target.states.at(slot) = *view.statesOfSlots.find(SlotKey(slot));
             target.nodeAt(slot).state = Readiness.ready;
+            target.wakeWaiters(Awaited(slot, GROUND_PART));
         }
     }
 }

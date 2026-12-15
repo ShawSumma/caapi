@@ -1,6 +1,12 @@
-look terraces { color: #dbcce6, tint: fog }
-look garden { color: #292b3d, tint: fog }
-look trellis { color: #9ed6db, tint: fog }
+look terraces { color: #dbcce6, tint: fog, air -> terraces-air }
+look garden { color: #292b3d, tint: fog, air -> garden-air }
+look trellis { color: #9ed6db, tint: fog, air -> trellis-air }
+
+table upper-air [color: from: depth: brightness: clearing:] {
+    terraces-air [#dbcce6 8 2 1 4]
+    garden-air [#292b3d 8 2 25.1 4]
+    trellis-air [#9ed6db 8 2 1.05 4]
+}
 
 table connector-pair [lower: upper: straight: spiral:] {
     wild-terraces [horospheres:wild skies:terraces 60 40]

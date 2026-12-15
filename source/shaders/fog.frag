@@ -4,6 +4,7 @@
 #include "scene.h"
 #include "face.h"
 #include "dither.h"
+#include "air.h"
 #include "far.h"
 
 STAGE_LINK(0) in vec2 screen;
@@ -26,14 +27,17 @@ void main() {
     float radius = voxel_radius(LOAD_INPUT(depth_input).x, slope);
     vec4 behind = FAR_BEHIND(slope, radius);
     float kept = 0.0;
+    vec3 through = behind.rgb;
     if (radius < 1.0) {
         float apart = atanh(radius);
         kept = fog_kept(apart);
+        through = seen_color(air_haze.rgb);
         if (behind.a > 0.0 && apart > behind.a - far_relief) {
             if (smoothstep(far_sub_pixel, far_sub_pixel + HALVING_DISTANCE, apart) > dither_threshold(uvec2(gl_FragCoord.xy))) {
                 kept = 0.0;
+                through = behind.rgb;
             }
         }
     }
-    fog = vec4(behind.rgb, kept);
+    fog = vec4(through, kept);
 }

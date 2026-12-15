@@ -13,7 +13,7 @@ import plugins.game.screens : Cheat, Sheet, addMachineScreen, cheats, extraSheet
 import plugins.pharmacology.assay : buildTests;
 import plugins.pharmacology.breeding : buildHabits;
 import plugins.pharmacology.drips : buildDrips;
-import plugins.pharmacology.drives : buildDrives, buildHarmDrives, buildReceptorDrives;
+import plugins.pharmacology.drives : buildCatalystDrives, buildDrives, buildHarmDrives, buildReceptorDrives;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
 import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, DISPLAY, MICROSCOPE_SHEET, buildBench, buildBody, buildCatalog, buildChemistry, buildCollector, buildMicroscope;
@@ -31,6 +31,7 @@ void resolve(const(Content)* content) {
     buildDrives(*graph);
     buildReceptorDrives(*graph);
     buildHarmDrives(*graph);
+    buildCatalystDrives(*graph);
     buildSyntheses(*graph);
     buildRoutes(*graph);
     buildMachines(*graph);

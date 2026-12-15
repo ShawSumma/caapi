@@ -10,7 +10,7 @@ import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled;
 import common.character.chart : Matrix3, gridJacobian, inverted;
 import common.graph : Graph;
 import common.material : MaterialSet, has;
-import common.neighbors : chunkNeighborSlot, indexIn, isInside, materialNear;
+import common.neighbors : Lacking, chunkNeighborSlot, indexIn, isInside, materialNear;
 import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
 import common.position : Position;
 import common.traversal : NodeVisit, VisitQueue;
@@ -505,7 +505,8 @@ struct ChunkCellsNear {
         if (isInside(dimension, at)) {
             return solid.has(chunk.voxels.at(indexIn(dimension, at)));
         } else {
-            return solid.has((*graph).materialNear(slot, at));
+            Lacking lacking;
+            return solid.has((*graph).materialNear(slot, at, lacking));
         }
     }
 

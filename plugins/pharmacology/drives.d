@@ -1,7 +1,9 @@
 module plugins.pharmacology.drives;
 
+import core.stdc.math : fabsf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
 import base.units : Ratio;
 import common.content.graph : ContentGraph, targetOf;
 import common.perception : Perception, Sense, leveled, levelOf, reportUnread, senseNamed;
@@ -14,6 +16,7 @@ enum float FELT_THRESHOLD = 0.2f;
 enum string DRIVE_KIND = "signal-drive";
 enum string RECEPTOR_DRIVE_KIND = "receptor-drive";
 enum string HARM_DRIVE_KIND = "harm-drive";
+enum string CATALYST_DRIVE_KIND = "catalyst-drive";
 
 immutable string[SIGNAL_COUNT] SIGNAL_NAMES = ["mist", "sway", "lift"];
 
@@ -103,6 +106,60 @@ Perception lingering(Perception base, const(Receptor)[] receptors, const(Ratio)[
         }
     }
     return made;
+}
+
+struct CatalystDrive {
+    uint first;
+    uint second;
+    float gain;
+    float half;
+    float reach;
+
+    bool isOn(ref const Receptor receptor) const {
+        return (receptor.firstHalf == first && receptor.secondHalf == second) || (receptor.firstHalf == second && receptor.secondHalf == first);
+    }
+}
+
+__gshared Array!CatalystDrive catalystDrives;
+
+void buildCatalystDrives(ref ContentGraph graph) {
+    catalystDrives.clear();
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, CATALYST_DRIVE_KIND)) {
+            ContentRef at = ContentRef(node, Holder.node);
+            catalystDrives.append(CatalystDrive(halfIndexOf(targetOf(graph, node, "first").value), halfIndexOf(targetOf(graph, node, "second").value), graph.number(at, "gain"), graph.number(at, "half"), graph.number(at, "reach")));
+        }
+    }
+}
+
+float saturated(float shown, float half) {
+    if (shown == 0) {
+        return 0;
+    } else {
+        return (1 + half) * shown / (fabsf(shown) + half);
+    }
+}
+
+float exhaledAt(const(Receptor)[] receptors, const(Ratio)[] activity, float blocksAway) {
+    float catalysis = 0;
+    foreach (ref drive; catalystDrives.slice()) {
+        if (blocksAway < drive.reach) {
+            foreach (index, ref receptor; receptors) {
+                if (drive.isOn(receptor)) {
+                    catalysis += saturated(shownResponse(activity[index].value), drive.half) * drive.gain * (1 - blocksAway / drive.reach);
+                }
+            }
+        }
+    }
+    return higherOf(catalysis, 0.0f);
+}
+
+float exhaledReach() {
+    float reach = 0;
+    foreach (ref drive; catalystDrives.slice()) {
+        reach = higherOf(reach, drive.reach);
+    }
+    return reach;
 }
 
 struct HarmDrive {

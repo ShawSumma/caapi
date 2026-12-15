@@ -28,7 +28,6 @@ import plugins.game.screens : addMachineScreen, buildSpoolEditor;
 import plugins.game.spinning : SPINS, buildSpinControl, buildSpinning, spinScreen;
 import plugins.game.stacking : STACKS, buildStack, buildStacking, stackScreen;
 import plugins.game.storage : CHESTS, buildChest, buildStorage, chestScreen;
-import plugins.game.surveying : SURVEY, buildSurvey;
 import plugins.game.switching : SWITCHING, buildCard, buildSwitching, cardScreen;
 import plugins.game.tags : TAGS, buildTags;
 import plugins.game.found : buildFound;
@@ -55,7 +54,6 @@ void resolve(const(Content)* content) {
     buildIcons(*graph);
     buildGuide(*graph);
     buildEarnings(*graph);
-    buildSurvey(*graph);
     buildRanging(*graph);
     buildTags(*graph);
     buildFound(*graph);
@@ -88,7 +86,6 @@ void plugin(const(Registry)* registry) {
     sections.append(SETTINGS);
     sections.append(PIPES);
     sections.append(CRAFTABLE);
-    sections.append(SURVEY);
     spinScreen = addMachineScreen(&buildSpinControl);
     sections.append(SPINS);
     sections.append(COMPASS);

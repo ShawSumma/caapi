@@ -1,13 +1,12 @@
 module app.main;
 
-import client.meshing : Lighting;
 import core.atomic : atomicLoad, atomicStore;
 import core.bitop : bsf;
 import core.stdc.math : asinf, coshf, floorf, sinhf, tanf;
 import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fflush, fopen, fprintf, fread, fscanf, fseek, ftell, fwrite, printf, remove, snprintf, stderr;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
-import base.clock : FrameClock, MILLISECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
+import base.clock : Deadline, FrameClock, MILLISECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
 import base.crash : reportCrashes, reportHangAfter;
 import base.flags : Bits, Readiness;
 import base.hashmap : HashMap, HashSlot;
@@ -15,35 +14,58 @@ import base.heap : WorkHeap;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf, lowerOf;
-import base.parallel : ConcurrentQueue, QueueCell;
+import base.parallel : ConcurrentQueue, ParallelJob, QueueCell;
 import base.slab : RunPool, SLAB_SIZE, Slab;
 import base.units : Angle, Speed, Time;
 import app.linked : LINKED;
 import app.farcheck : GroundRays, groundRays;
 import bindings.platform : VkExtent2D;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, parseOptions, sliceOf, usageOf;
+import client.farlamps : CONE_COUNT, CUBE_MEAN_SHADOW, CellKey, FarLamp, FarLamps, LampAgreement, agreementWithin, cellKeyOf, lampSeen;
+import base.numbers : clamped;
+import client.farfield : FarColor;
+import client.graphics.uniforms : PostSettings, postSettings;
+import common.chunks : Wake, WaitLink, Waits;
+import client.graphics.voxels.drawlist : ChunkMark, DETAIL_MARGIN, FaceSky, Kept, Lack, MeshHistory, MeshKind, MeshTally, ARRIVAL_KINDS, GROUND_CAME, NODE_MADE, Pairing, RenderChunk, SkyChange, SkyFaces, SkyMeasure, fillSkyFaces, fineReachOf;
+import common.color : linearToSrgb, srgbToLinear;
+import client.texels : CHANNEL_MOST;
+import client.world : FOG_VISIBILITY_THRESHOLD;
+import core.stdc.math : pow;
+import common.material : has, materialNames, seeThrough;
+import common.position : Position;
+import common.worldgen.structure : nodeToNode;
+import app.scripts.views : eyeOf, seenFromEye;
+import core.stdc.math : asinh, cos, sin, sinh, sinhf, sqrt, sqrtf, tanh;
+import client.camera : CAMERA_FORWARD;
+import base.vector3 : Vec3, scaled;
+import base.numbers : PI;
 import client.frames : RenderTimes;
 import client.graphics.core : SurfaceSource;
-import client.graphics.renderer : CaptureMark, FrameTimes, Renderer;
+import client.graphics.renderer : CaptureMark, FrameTimes, GpuTimes, RenderPace, Renderer;
+import client.farlamps : isInBlocks;
 import client.graphics.uniforms : HALF_VERTICAL_FOV;
+import client.farview : farEyeOf;
 import client.graphics.voxels.meshes : ChunkMeshes;
-import client.meshing : Mesher;
+import client.meshing : CORNERS_PER_FACE, MeshCost, Mesher, PassTally, REGION_SPACING, Quad, SKY_BITS, SKY_MOST, SKY_REGIONS, cellsDigestOf, lightDigestOf, regionFacing, signOf, tangentToward, touchChunksTracing;
+import common.node : Awaited, Chunk, Drawn, GROUND_PART, Glow, Level, RELIEF_PART;
+import common.neighbors : Neighbourhood, hasGlowAround, touchChunksSurrounding;
 import client.plugins : gatherWorlds, registry, worldCount, worldNameAt;
 import client.png : writePng;
 import client.sampler : Sampler;
-import client.streaming : Pacing, Streamer;
+import client.streaming : AwaitedTally, DriveTimes, Pacing, Rest, Streamer;
 import client.structures : StructureHost, StructureProblem, TileCounts, WorldStep, growthProblem, tileCounts;
 import client.system : handleStopSignals, makeDirectory, pauseFor, visitFiles;
 import client.tasks : TaskQueues;
 import client.tiles : PlanOutputs, TileHost, TilePainter, TileWork;
-import client.world : LocalWorld, NearbyStage, NearbyStats, RENDER_RADIUS, StepPhases, fogVisibility;
+import client.world : LocalWorld, NearbyStage, NearbyStats, RENDER_RADIUS, StepPhases, StepTimes, fogVisibility;
 import common.character.controller : MovementMode;
 import common.eviction : isResident;
 import common.worldgen.store : holdsTouch;
 import common.worldgen.blueprint : EdgeRecord;
-import common.graph : Graph, Node, NodeContent, childParentFaces;
+import common.graph : Exposure, Graph, Node, NodeContent, childParentFaces;
 import common.neighbors : chunkNeighborSlot, needsMesh;
-import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
+import common.node : Chunk, ChunkId, ChunkLayout, ChunkSlot, ChunkState, cellCount;
+import common.perception : LIGHT_FLOOR;
 import common.settings : CHUNK_DIMENSION;
 import common.traversal : Collected, NearbyNode, NearbyScratch;
 import common.view : GraphView;
@@ -54,8 +76,11 @@ import common.worldgen.horospheres : HorosphereKind, HorosphereStage, Horosphere
 import common.worldgen.store : NodeStructure, StructureStore;
 import common.worldgen.structure : nodeToNode;
 import geometry.cube : DIRECTIONS;
-import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, mirror;
-import geometry.lorentz : Motion, Point;
+import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, isBeyond, mirror, nodeToCorner, normal;
+import geometry.lorentz : Mat4, Motion, Normal, Point;
+import geometry.ray : Ray;
+import common.raycast.chunk : castThroughChunk;
+import common.material : plainSolid;
 import plugins.api.api : ENTRY, HorosphereForm, Material;
 import plugins.api.flags : Flags;
 import plugins.crafting.crafting : IdSet;
@@ -74,8 +99,8 @@ import plugins.game.restart : pickOf, restartGame;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import app.script : NamedScript, Script, StepHook, named;
 import app.scripts.drives : DRIVES;
-import app.scripts.films : FILMS, NamedFilm;
-import app.scripts.tests : LOAD_PLACES;
+import app.scripts.films : FILMS, NamedFilm, faceWays, onFace;
+import app.scripts.tests : LOAD_PLACES, skyOnFace;
 import app.scripts.views : VIEWS;
 import app.farcheck : FarMatch, Frame, HedgeSight, Struck, hedgeSight, LEAST_SEAM_PIXELS, Seam, Shimmer, ZONE_FAR, ZONE_VOXELS, addFlicker, addShimmer, eyeInNodeOf, eyeToAnchorOf, farMatch, farSeam, frameOf, unzonedOf, zonesOf;
 import common.graph : NodeId;
@@ -84,7 +109,9 @@ import core.stdc.string : memcpy;
 enum uint SHIMMER_FRAMES = 8;
 enum float SHIMMER_TURN = 0.002f;
 enum float SHIMMER_SECONDS = 1.0f / 60;
-import core.stdc.math : acosh;
+import core.stdc.math : acosh, fabs, log;
+import client.airlight : AirUniforms, LUMA, LitAirs, airUniformsOf, lightAtEye, skyAt, upShare;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import geometry.lorentz : Vec4;
 import client.graphics.voxels.drawlist : lampReach;
 import client.structures : cellLengthOf;
@@ -103,13 +130,18 @@ enum double REPLAY_FRAME_SECONDS = 1.0 / 30;
 enum size_t PATH_CAPACITY = 4096;
 enum double BENCH_FRAME_SECONDS = 1.0 / 60.0;
 enum uint BENCH_MOVE_FRAMES = 300;
+enum uint BENCH_PLAY_FRAMES = 300;
 enum uint BENCH_FLIGHT_LEGS = 6;
 enum uint BENCH_SETTLE_FRAMES = 3600;
 enum uint BENCH_PROGRESS_FRAMES = 600;
+enum uint SETTLE_SNAPSHOT_FRAMES = 300;
 immutable float[2] CENSUS_RADII = [2.0f, 4.0f];
 enum uint CENSUS_INTERVAL = 10;
 enum uint STALE_MESHES_SHOWN = 8;
+enum uint FACE_CHANGES_SHOWN = 6;
+enum uint READS_SHOWN = 16;
 enum double FRAME_DEADLINE_MS = 1000.0 / 60.0;
+enum double LOAD_SLOW_MS = 100.0;
 enum uint SLOW_FRAMES_SHOWN = 6;
 enum uint BENCH_TIME_LIMIT_SECONDS = 300;
 enum size_t BYTES_PER_MEGABYTE = 1024 * 1024;
@@ -144,6 +176,7 @@ enum Option : ubyte {
     profile,
     from,
     brief,
+    checks,
     flightSpeed,
     legs,
     width,
@@ -171,6 +204,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.profile: OptionSpec("--profile", "", "sample the threads during the benchmark"),
     Option.from: OptionSpec("--from", "<place>", "start the benchmark at one of these places instead of where the world starts: " ~ PLACE_NAMES),
     Option.brief: OptionSpec("--brief", "", "print only the lines of the benchmark that two runs are compared by"),
+    Option.checks: OptionSpec("--checks", "", "print only the benchmark's settle times, frames over the deadline, flight light changes and mesh checks"),
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
     Option.legs: OptionSpec("--legs", "<count>", "how many legs of five seconds the benchmark flies (default 6), each reported with its frame times, memory and loaded nodes"),
     Option.width: OptionSpec("--width", "<pixels>", "the benchmark's or screenshot's image width (default 640)"),
@@ -200,6 +234,8 @@ version (Windows) {
     import core.sys.windows.winbase : GetCurrentProcess;
     import client.win32 : NativeWindow = Win32Window;
 
+    enum string NULL_DEVICE = "NUL";
+
     PROCESS_MEMORY_COUNTERS memoryCounters() {
         PROCESS_MEMORY_COUNTERS counters;
         GetProcessMemoryInfo(GetCurrentProcess(), &counters, PROCESS_MEMORY_COUNTERS.sizeof);
@@ -219,6 +255,8 @@ version (Windows) {
     }
 } else version (OSX) {
     import client.cocoa : NativeWindow = CocoaWindow;
+
+    enum string NULL_DEVICE = "/dev/null";
 
     enum int MACH_TASK_BASIC_INFO = 20;
 
@@ -269,6 +307,8 @@ version (Windows) {
 } else {
     import core.sys.posix.sys.resource : RUSAGE_SELF, getrusage, rusage;
     import base.pages : pageSize;
+
+    enum string NULL_DEVICE = "/dev/null";
     import bindings.platform : Atom, BUTTON_PRESS_EVENTS, BUTTON_RELEASE_EVENTS, Button1, Button3, Button4, Button5, ButtonPress, ButtonRelease, ClientMessage, CurrentTime, Cursor, Display, FOCUS_EVENTS, False, FocusOut, GenericEvent, GrabModeAsync, GrabSuccess, KEY_PRESS_EVENTS, KEY_RELEASE_EVENTS, KeyPress, KeyRelease, KeySym, MotionNotify, POINTER_MOTION_EVENTS, Pixmap, STRUCTURE_EVENTS, Success, True, UnmapNotify, Window, XBlackPixel, XCloseDisplay, XColor, XCreateBitmapFromData, XCreatePixmapCursor, XCreateSimpleWindow, XDefaultScreen, XDestroyWindow, XDisplayHeight, XDisplayWidth, XEvent, XFlush, XFreeCursor, XFreeEventData, XFreePixmap, XGenericEventCookie, XGetEventData, XGrabPointer, XIAllMasterDevices, XIDeviceInfo, XIEventMask, XIFreeDeviceInfo, XIModeAbsolute, XIQueryDevice, XIQueryVersion, XIRawEvent, XISelectEvents, XIValuatorClass, XIValuatorClassInfo, XI_DeviceChanged, XI_RawMotion, XInternAtom, XKeysymToString, XLookupKeysym, XLookupString, XMapWindow, XNextEvent, XOpenDisplay, XPending, XQueryExtension, XRootWindow, XSelectInput, XSetWMProtocols, XStoreName, XUngrabPointer, XWarpPointer, XkbSetDetectableAutoRepeat, mallinfo2;
 
     enum string WINDOW_REQUIREMENT = "cannot open a window: needs an X display with XInput 2.1";
@@ -373,6 +413,7 @@ enum Profiling : ubyte {
 enum Detail : ubyte {
     full,
     brief,
+    checks,
 }
 
 enum Saved : ubyte {
@@ -500,6 +541,9 @@ struct Arguments {
                 break;
             case Option.brief:
                 detail = Detail.brief;
+                break;
+            case Option.checks:
+                detail = Detail.checks;
                 break;
             case Option.flightSpeed:
                 parsePositive(flightSpeed, option, cursor.next());
@@ -1448,10 +1492,9 @@ struct Session {
         while (isRunning) {
             double waitStart = nowSeconds();
             renderer.waitForDisplay();
-            renderer.beginFrame();
             double now = nowSeconds();
             if (renderer.core.isPresentWaitable()) {
-                game.world.paceBy((now - waitStart) * MILLISECONDS_PER_SECOND);
+                game.world.paceBy((now - waitStart) * MILLISECONDS_PER_SECOND + renderer.frameTimes.fenceWaitMs);
             }
             game.world.joinAhead();
             Time dt = Time(cast(float) clock.tick(now, MOST_STEP_SECONDS));
@@ -1484,9 +1527,11 @@ struct Session {
                 } else if (game.screen == Screen.none) {
                     flow.openMenu(game, MenuStage.opening);
                 }
+                double stepEnd = nowSeconds();
+                renderer.beginFrame();
                 double renderStart = nowSeconds();
                 if (isDriven) {
-                    drive.record(now, dt.value, (renderStart - stepStart) * MILLISECONDS_PER_SECOND, driven, game.world.cameraPosition, game.world.graph);
+                    drive.record(now, dt.value, (stepEnd - stepStart) * MILLISECONDS_PER_SECOND, driven, game.world.cameraPosition, game.world.graph);
                     renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage());
                 }
                 hud.buildMarkers(game);
@@ -1496,7 +1541,7 @@ struct Session {
                 renderer.markers = hud.markers.slice();
                 renderer.atlas = &hud.atlas;
                 if (isInWorld()) {
-                    renderer.render(game.world);
+                    renderer.render(game.world, game.character.walkSpeed, dt);
                 } else {
                     renderer.renderHudOnly();
                 }
@@ -1646,7 +1691,7 @@ ExitStatus captureScreenshot(Arguments arguments, FILE* report, ref Renderer ren
         fprintf(report, "screenshot: not taken, the view failed\n");
         return ExitStatus.failed;
     } else {
-        return renderSettled(arguments, report, renderer, game, script.hovered);
+        return renderSettled(arguments, report, renderer, game, script.hovered, script.aimed);
     }
 }
 
@@ -1662,16 +1707,25 @@ void makeParentDirectories(const(char)* path) {
     }
 }
 
-ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game, Maybe!UiAction hovered) {
+ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game, Maybe!UiAction hovered, Maybe!Position aimed) {
     uint width = cast(uint) arguments.benchWidth;
     uint height = cast(uint) arguments.benchHeight;
     SettledFrame frame = SettledFrame.of(renderer, game, report, width, height);
     frame.hovered = hovered;
-    ExitStatus settled = frame.render();
+    ExitStatus settled = frame.render(Time(0));
     makeParentDirectories(arguments.screenshotPath);
     ExitStatus written = exitStatus(writePng(arguments.screenshotPath, width, height, renderer.capture()));
+    if (aimed.exists) {
+        reportAimed(report, renderer, game.world, aimed.value, width, height);
+    }
     fprintf(report, "screenshot: %s after %u frames (%u chunks meshed, %u faces, %u of them with surface detail)\n", textFor(written == ExitStatus.ok, "written", "failed"), frame.frames, renderer.meshes.meshedChunks, renderer.meshes.allocator.used(), renderer.meshes.detailAllocator.used());
     fprintf(report, "screenshot: the medium at the camera: air reach %.2f, view radius %.2f, load radius %.2f, deep radius %.2f\n", game.world.airRadius(), game.world.viewRadius(), game.world.loadRadius(), game.world.deepRadius());
+    PostSettings seeing = postSettings(game.world, Time(0));
+    double adapted = -1;
+    if (game.world.adaptedLight.exists) {
+        adapted = game.world.adaptedLight.value;
+    }
+    fprintf(report, "screenshot: the eye's gain %.3f, colour kept %.3f, light the eye adapted to %.4f; mean luminance %.4f\n", cast(double) seeing.gain, cast(double) seeing.colourful, adapted, meanLuminanceOf(renderer.capture(), width, height));
     GroundRays rays = groundRays(game.world, width, height);
     fprintf(report, "screenshot: rays meeting one of the camera node's %u ground planes: %u of %u pixels, nearest at %.2f, farthest at %.2f\n", rays.grounds, rays.hit, rays.pixels, rays.nearest, rays.farthest);
     bool matching = true;
@@ -1737,7 +1791,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
             NodeId node = game.world.cameraPosition.node;
             Motion!double eyeBefore = eyeInNodeOf(game.world);
             game.step(FrameInput(Angle(SHIMMER_TURN), Angle(0), Flags!Key.init), Time(SHIMMER_SECONDS));
-            frame.render();
+            frame.render(Time(SHIMMER_SECONDS));
             const(ubyte)[] after = renderer.capture()[0 .. pixels * 4];
             Motion!double eyeNow = eyeInNodeOf(game.world);
             if (game.world.cameraPosition.node == node) {
@@ -1763,6 +1817,179 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
     return exitStatus(written == ExitStatus.ok && settled == ExitStatus.ok && matching);
 }
 
+enum int AIMED_WINDOW = 3;
+enum double AIMED_RING = 10;
+enum uint AIMED_RING_POINTS = 16;
+
+int brightestAt(const(ubyte)[] pixels, uint width, uint height, int column, int row) {
+    int made = 0;
+    if (column >= 0 && row >= 0 && column < width && row < height) {
+        foreach (channel; 0 .. 3) {
+            made = higherOf(made, cast(int) pixels[(cast(size_t) row * width + column) * 4 + channel]);
+        }
+    }
+    return made;
+}
+
+struct Blocker {
+    double at = 0;
+    Maybe!Material material;
+}
+
+Blocker blockerBefore(ref LocalWorld world, Position aimed) {
+    MaybeIndex!uint lampSlot = world.graph.slotOf(aimed.node);
+    Point!float lamp = aimed.local * Point!float.origin();
+    Point!float eye = world.graph.ownView.nodeToNode(world.graph.slotOf(world.cameraPosition.node).value, lampSlot.value) * eyeOf(world) * Point!float.origin();
+    float coshApart = eye.coshDistance(lamp);
+    double apart = acosh(coshApart);
+    Vec4!float tangent = (lamp.v - eye.v * coshApart) * (1 / sqrtf(coshApart * coshApart - 1));
+    double step = cellLengthOf(world.graph.layout) / 4;
+    Blocker made;
+    double travelled = step;
+    while (!made.material.exists && travelled < apart) {
+        Point!float at = (eye.v * coshf(cast(float) travelled) + tangent * sinhf(cast(float) travelled)).toPoint();
+        Position placed = world.graph.ensureNormalized(Position(aimed.node, Motion!float.shiftTo(at)));
+        Maybe!CellKey key = cellKeyOf(world.graph, placed.node, placed.local * Point!float.origin());
+        if (key.exists) {
+            const(Chunk)* chunk = world.graph.chunks.at(ChunkSlot(world.graph.slotOf(placed.node).value, key.value.chunk.corner));
+            if (chunk.state == ChunkState.populated) {
+                Material held = chunk.voxels.at(key.value.cell);
+                if (held != Material.none && !seeThrough.has(held)) {
+                    made = Blocker(travelled, Maybe!Material.of(held));
+                }
+            }
+        }
+        travelled += step;
+    }
+    return made;
+}
+
+void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, const(ubyte)[] pixels, Frame shape, uint width, uint height, float gain) {
+    const(FarLamps)* far = &renderer.farLamps;
+    Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
+    Motion!float toEye = camera.inverse() * far.toNearby;
+    uint shown = 0;
+    uint drawnTwice = 0;
+    uint missing = 0;
+    uint pastDrawn = 0;
+    uint insideUndrawn = 0;
+    MaybeIndex!uint brightest;
+    double brightestSeen = 0;
+    float cell = cast(float) cellLengthOf(world.graph.layout);
+    double pixelAngle = 2 * shape.halfTall / height;
+    foreach (node; far.nodes.slice()) {
+        foreach (lamp; node.lampStart .. node.lampStart + node.lampCount) {
+            bool isBlock = isInBlocks(world.graph, renderer.meshes, node.id, far.corners.ptr[lamp]);
+            Vec4!float seen = (toEye * far.lamps.ptr[lamp].point).v;
+            double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
+            if (apart >= world.loadRadius() && isBlock) {
+                pastDrawn += 1;
+            } else if (apart < world.loadRadius() && !isBlock) {
+                insideUndrawn += 1;
+            }
+            if (far.lamps.ptr[lamp].shown != 0) {
+                shown += 1;
+                if (isBlock) {
+                    drawnTwice += 1;
+                }
+                double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
+                double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
+                if (seen.c[2] < 0 && column > AIMED_RING && row > AIMED_RING && column < width - AIMED_RING && row < height - AIMED_RING && (column - width / 2.0) * (column - width / 2.0) + (row - height / 2.0) * (row - height / 2.0) > AIMED_RING * AIMED_RING) {
+                    FarColor color = far.lamps.ptr[lamp].color;
+                    double seenHere = lampSeen(apart, world.seenDensity(), world.view.fogSharpness, gain, higherOf(color.red, higherOf(color.green, color.blue)), CUBE_MEAN_SHADOW * cell * cell, pixelAngle) * clamped((far.reach - apart) / far.window, 0.0, 1.0);
+                    if (seenHere > brightestSeen) {
+                        Point!float inCameraNode = (world.cachedNodes[world.cameraNearbyIndex().value].transform.inverse() * far.toNearby) * far.lamps.ptr[lamp].point;
+                        Position at = world.graph.ensureNormalized(Position(world.cameraPosition.node, Motion!float.shiftTo(inCameraNode)));
+                        if (!blockerBefore(world, at).material.exists) {
+                            brightestSeen = seenHere;
+                            brightest = MaybeIndex!uint.of(lamp);
+                        }
+                    }
+                }
+            } else if (!isBlock) {
+                missing += 1;
+            }
+        }
+    }
+    fprintf(report, "far lamps: %zu held, %u shown as points, %u of them also drawn as blocks, %u hidden with no block drawn; by distance to the load radius %u past it lie in drawn or known chunks, %u inside it in neither\n", far.lamps.length, shown, drawnTwice, missing, pastDrawn, insideUndrawn);
+    if (brightest.exists) {
+        FarLamp lamp = far.lamps.ptr[brightest.value];
+        Vec4!float seen = (toEye * lamp.point).v;
+        double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
+        double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
+        double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
+        int peak = 0;
+        foreach (down; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+            foreach (across; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+                peak = higherOf(peak, brightestAt(pixels, width, height, cast(int) column + across, cast(int) row + down));
+            }
+        }
+        double weight = clamped((far.reach - apart) / far.window, 0.0, 1.0);
+        fprintf(report, "far lamps: the shown point with no generated cell before it predicted brightest at %.3f, column %.1f row %.1f, peak %d/255 (linear %.5f), predicted %.5f (weight %.3f, reach %.3f)\n", apart, column, row, peak, srgbToLinear(peak / 255.0), brightestSeen, weight, far.reach);
+    }
+}
+
+void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Position aimed, uint width, uint height) {
+    Blocker blocker = blockerBefore(world, aimed);
+    if (blocker.material.exists) {
+        fprintf(report, "aimed: the first opaque cell along the line from the eye is %s at %.3f\n", materialNames.ptr[blocker.material.value.id].ptr, blocker.at);
+    }
+    Vec4!float seen = seenFromEye(world, aimed);
+    double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
+    Frame shape = frameOf(world, width, height);
+    double column = (seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * width;
+    double row = (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * height;
+    const(ubyte)[] pixels = renderer.capture();
+    int peak = 0;
+    foreach (down; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+        foreach (across; -AIMED_WINDOW .. AIMED_WINDOW + 1) {
+            peak = higherOf(peak, brightestAt(pixels, width, height, cast(int) column + across, cast(int) row + down));
+        }
+    }
+    double ring = 0;
+    foreach (point; 0 .. AIMED_RING_POINTS) {
+        double angle = 2 * PI * point / AIMED_RING_POINTS;
+        ring += brightestAt(pixels, width, height, cast(int)(column + AIMED_RING * cos(angle)), cast(int)(row + AIMED_RING * sin(angle)));
+    }
+    ring /= AIMED_RING_POINTS;
+    float cell = cast(float) cellLengthOf(world.graph.layout);
+    double pixelAngle = 2 * shape.halfTall / height;
+    double area = CUBE_MEAN_SHADOW * cell * cell;
+    double covered = lowerOf(1.0, area / (sinh(apart) * sinh(apart) * pixelAngle * pixelAngle));
+    double kept = lampSeen(apart, world.seenDensity(), world.view.fogSharpness, 1, 1, area, pixelAngle) / covered;
+    float gain = postSettings(world, Time(0)).gain;
+    Maybe!CellKey key = cellKeyOf(world.graph, aimed.node, aimed.local * Point!float.origin());
+    MaybeIndex!uint slot = world.graph.slotOf(aimed.node);
+    if (!key.exists || !slot.exists) {
+        fprintf(report, "aimed: at %.3f, column %.1f row %.1f, peak %d, ring %.1f; its cell is not in a loaded node\n", apart, column, row, peak, ring);
+    } else {
+        ChunkSlot chunkSlot = ChunkSlot(slot.value, key.value.chunk.corner);
+        const(Chunk)* chunk = world.graph.chunks.at(chunkSlot);
+        double radiance = 0;
+        const(char)[] held = "unpopulated";
+        if (chunk.state == ChunkState.populated) {
+            Material material = chunk.voxels.at(key.value.cell);
+            held = materialNames.ptr[material.id];
+            FarColor color = renderer.farLamps.surfaces.colors.ptr[material.id];
+            radiance = higherOf(color.red, higherOf(color.green, color.blue));
+        }
+        const(char)* drawn = "not drawn";
+        foreach (index; 0 .. renderer.meshes.renderBlockCount * CORNER_COUNT) {
+            const(RenderChunk)* entry = renderer.meshes.chunks.at(index);
+            if (entry.marks.has(ChunkMark.drawable) && entry.slot == chunkSlot.slot && index % CORNER_COUNT == chunkSlot.corner) {
+                drawn = textFor(entry.marks.has(ChunkMark.coarse), "coarse", "fine");
+                if (entry.marks.has(ChunkMark.nodeMissing)) {
+                    drawn = "meshed, its node not listed nearby";
+                }
+            }
+        }
+        float fineReach = fineReachOf(cell, height, HALF_VERTICAL_FOV.value);
+        double predicted = gain * radiance * kept * covered;
+        fprintf(report, "aimed: %.*s at %.3f, column %.1f row %.1f; peak %d/255 (linear %.5f), ring %.1f/255; predicted %.5f linear (gain %.3f, kept %.6f, covered %.3f, radiance %.3f); chunk %s, mesh %s, glowing chunk %s, fine zone %s (reach %.2f), load radius %.2f\n", cast(int) held.length, held.ptr, apart, column, row, peak, srgbToLinear(peak / 255.0), ring, predicted, gain, kept, covered, radiance, textFor(chunk.state == ChunkState.populated, "populated", "not populated"), drawn, textFor(chunk.isGlowing(), "yes", "no"), textFor(renderer.meshes.batch.fine.holds(chunkSlot), "in", "out"), fineReach, world.loadRadius());
+    }
+    reportFarLamps(report, renderer, world, pixels, shape, width, height, gain);
+}
+
 struct SettledFrame {
     Hud hud;
     Renderer* renderer;
@@ -1772,6 +1999,8 @@ struct SettledFrame {
     uint width;
     uint height;
     uint frames;
+    double settleMs = 0;
+    double drawMs = 0;
 
     static SettledFrame of(ref Renderer renderer, ref Game game, FILE* report, uint width, uint height) {
         SettledFrame frame;
@@ -1783,8 +2012,10 @@ struct SettledFrame {
         return frame;
     }
 
-    ExitStatus render() {
+    ExitStatus render(Time elapsed) {
+        double start = nowSeconds();
         ExitStatus settled = settleWorld(*game, report);
+        double built = nowSeconds();
         hud.buildMarkers(*game);
         Controls shown = Controls.make();
         hud.build(*game, shown, width, height);
@@ -1801,8 +2032,11 @@ struct SettledFrame {
                 fprintf(report, "screenshot: the view hovers over a control that is not on the screen\n");
             }
         }
-        frames = drawSettled(*renderer, *game, hud);
-        return settled;
+        double drawn = nowSeconds();
+        ExitStatus whole = drawSettled(report, *renderer, *game, hud, elapsed, frames);
+        settleMs = (built - start) * MILLISECONDS_PER_SECOND;
+        drawMs = (nowSeconds() - drawn) * MILLISECONDS_PER_SECOND;
+        return exitStatus(settled == ExitStatus.ok && whole == ExitStatus.ok);
     }
 
     void release() {
@@ -1811,10 +2045,11 @@ struct SettledFrame {
 }
 
 ExitStatus settleWorld(ref Game game, FILE* report) {
-    while (!game.world.isWorldgenSettled()) {
+    do {
         game.world.update(Pacing.unbudgeted);
         game.world.streamer.settle(game.world.graph);
-    }
+    } while (!game.world.isWorldgenSettled());
+    game.world.settleArrival();
     StructureProblem grown = growthProblem(game.world.graph);
     if (grown.isPresent) {
         fprintf(report, "%s\n", grown.text.ptr);
@@ -1822,21 +2057,52 @@ ExitStatus settleWorld(ref Game game, FILE* report) {
     return exitStatus(!grown.isPresent);
 }
 
-uint drawSettled(ref Renderer renderer, ref Game game, ref Hud hud) {
+enum uint SETTLE_STALL_RENDERS = 600;
+
+struct SettleMark {
+    uint backlog;
+    uint meshed;
+    size_t lampNodes;
+    uint quiet;
+    bool farShown;
+}
+
+SettleMark settleMarkOf(ref Renderer renderer) {
+    return SettleMark(renderer.meshBacklog(), renderer.meshes.meshedChunks, renderer.farLamps.nodes.length, renderer.farLamps.quiet, renderer.farView.isShown());
+}
+
+ExitStatus drawSettled(FILE* report, ref Renderer renderer, ref Game game, ref Hud hud, Time elapsed, ref uint frames) {
     renderer.hudVertices = hud.vertices.slice();
     renderer.markers = hud.markers.slice();
     renderer.atlas = &hud.atlas;
+    renderer.pace = RenderPace.whole;
     renderer.beginFrame();
-    renderer.render(game.world);
-    uint frames = 1;
-    while (renderer.meshBacklog() > 0) {
+    renderer.render(game.world, game.character.walkSpeed, elapsed);
+    frames = 1;
+    uint stalled = 0;
+    SettleMark mark = settleMarkOf(renderer);
+    while (stalled < SETTLE_STALL_RENDERS && (renderer.meshBacklog() > 0 || !renderer.farLamps.isSettled() || !renderer.farView.isShown())) {
         game.world.joinAhead();
         renderer.beginFrame();
-        renderer.render(game.world);
+        renderer.render(game.world, game.character.walkSpeed, Time(0));
         frames += 1;
+        SettleMark now = settleMarkOf(renderer);
+        if (now == mark) {
+            stalled += 1;
+        } else {
+            stalled = 0;
+            mark = now;
+        }
     }
     game.world.joinAhead();
-    return frames;
+    if (stalled >= SETTLE_STALL_RENDERS) {
+        fprintf(report, "settle: no progress in %u renders, stopped after %u; still waiting on %u meshes queued, far lamps %s (%u of %u cones quiet, %zu nodes, %u cones cut at the view's cap), far view %s\n", SETTLE_STALL_RENDERS, frames, renderer.meshBacklog(), textFor(renderer.farLamps.isSettled(), "settled", "unsettled"), renderer.farLamps.quiet, CONE_COUNT, renderer.farLamps.nodes.length, renderer.farLamps.cut, textFor(renderer.farView.isShown(), "shown", "not shown"));
+    }
+    if (renderer.farLamps.frame.exists) {
+        LampAgreement agreement = agreementWithin(renderer.farLamps, game.world, renderer.farLamps.inner);
+        printf("far lamps: load radius %.3f, reach %.3f, walked to %.3f, window %.3f, %zu nodes, %zu lamp cells, %u cones cut at the view's cap, after %u frames; inside the load radius %u lie in generated cells, %u of them glowing\n", cast(double) renderer.farLamps.inner, cast(double) renderer.farLamps.reach, cast(double) renderer.farLamps.walkReach(), cast(double) renderer.farLamps.window, renderer.farLamps.nodes.length, renderer.farLamps.lamps.length, renderer.farLamps.cut, frames, agreement.checked, agreement.glowing);
+    }
+    return exitStatus(stalled < SETTLE_STALL_RENDERS);
 }
 
 ExitStatus renderReplay(Arguments arguments) {
@@ -1882,7 +2148,10 @@ ExitStatus replayFrames(Arguments arguments, FILE* report, ref Renderer renderer
             }
             replay.hud.buildMarkers(game);
             replay.hud.build(game, replay.controls, replay.width, replay.height);
-            drawSettled(renderer, game, replay.hud);
+            uint frames = 0;
+            if (drawSettled(report, renderer, game, replay.hud, Time(cast(float) REPLAY_FRAME_SECONDS), frames) != ExitStatus.ok) {
+                failures += 1;
+            }
             char[PATH_CAPACITY] path;
             snprintf(path.ptr, path.length, "%s/frame%05u.png", arguments.filmPath, written);
             if (!writePng(path.ptr, header.width, header.height, renderer.capture())) {
@@ -1909,22 +2178,419 @@ struct FilmRoll {
     const(char)* directory;
     uint written;
     uint failures;
+    double light = 0;
+    float gain = 0;
+    double largestStep = 0;
+    double largestGainStep = 0;
+    Maybe!ChunkSlot eyeChunk;
+    double faceBefore = 0;
+    double faceAfter = 0;
+    uint faceStage;
+    double faceArriving = 0;
+    double largestArrivingStep = 0;
+    double largestBeforeStep = 0;
+    double largestAfterStep = 0;
+    uint bordersWritten;
+    Array!ubyte previous;
+    Maybe!FaceSample sample;
+    double faceLeast = double.infinity;
+    double faceMost = 0;
+    double acrossLeast = double.infinity;
+    double acrossMost = -double.infinity;
+    double arrivingSteps = 0;
+    double lastLight = -1;
+    uint arrivingCount;
+    float leastGain = float.infinity;
+    float mostGain = 0;
+    double patchLeast = double.infinity;
+    double patchMost = 0;
+    uint patchFrames;
+    uint patchMissed;
+    double lastEnd = 0;
+    double eyeLight = -1;
+    double largestEyeLightStep = 0;
+    uint eyeLightStepFrame;
+    double eyeLightStepFrom = 0;
+    uint unsettled;
+}
+
+enum uint FACE_LIGHT_EVERY = 60;
+
+struct FaceSample {
+    Vec4!double point;
+    Vec4!double facing;
+    Vec4!double near;
+    Vec4!double across;
+    double border = 0;
+    NodeId node;
+    Maybe!NodeId acrossNode;
+}
+
+enum double FACE_BORDER_REACH = 1.5;
+enum uint FACE_BORDER_STEPS = 600;
+
+FaceSample faceSampleOf(ref LocalWorld world, Position face, Vec4!double eye) {
+    import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
+    import geometry.honeycomb : cubeToNode;
+    import core.stdc.math : cosh;
+    Vec4!double point = (face.local * Point!float.origin()).v.as!double();
+    ChunkPoint inChunk = chunkPointOf(face.local * Point!float.origin());
+    uint axis = 0;
+    float nearest = float.infinity;
+    foreach (each; 0 .. 3) {
+        float grid = world.graph.layout.cubeToGrid(inChunk.coords[each]);
+        float off = fabs(grid - floorf(grid + 0.5f));
+        if (off < nearest) {
+            nearest = off;
+            axis = each;
+        }
+    }
+    Vec4!double[3] along;
+    foreach (each; 0 .. 3) {
+        Vec4!float unit;
+        unit.c[each] = 1;
+        Vec4!double toward = (cubeToNode(inChunk.corner) * unit).as!double();
+        along[each] = toward + point * toward.minkowski(point);
+    }
+    Vec4!double first = along[(axis + 1) % 3];
+    Vec4!double second = along[(axis + 2) % 3];
+    second = second - first * (second.minkowski(first) / first.minkowski(first));
+    Vec4!double facing = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
+    facing = facing * (1 / sqrt(facing.minkowski(facing)));
+    uint slot = world.graph.slotOf(face.node).value;
+    MaybeIndex!uint at = world.nearby[world.published].indexOf(slot);
+    Vec4!double eyeHere = world.nearby[world.published].nodes.ptr[at.value].transform.as!double().inverse() * eye;
+    if (facing.minkowski(eyeHere) < 0) {
+        facing = facing * -1.0;
+    }
+    FaceSample made = FaceSample(point, facing, point, point, double.infinity, face.node);
+    Vec4!double[4] ways = [first * (1 / sqrt(first.minkowski(first))), first * (-1 / sqrt(first.minkowski(first))), second * (1 / sqrt(second.minkowski(second))), second * (-1 / sqrt(second.minkowski(second)))];
+    double cell = cellLengthOf(world.graph.layout);
+    foreach (way; ways) {
+        uint stepped = 1;
+        bool crossed = false;
+        while (!crossed && stepped <= FACE_BORDER_STEPS) {
+            double apart = FACE_BORDER_REACH * stepped / FACE_BORDER_STEPS;
+            Vec4!double moved = point * cosh(apart) + way * sinh(apart);
+            Position placed = world.graph.ensureNormalized(Position(face.node, Motion!float.shiftTo(Point!float(moved.as!float()))));
+            if (placed.node != face.node) {
+                crossed = true;
+                if (apart < made.border) {
+                    made.border = apart;
+                    made.near = point * cosh(apart - cell / 2) + way * sinh(apart - cell / 2);
+                    made.across = point * cosh(apart + cell / 2) + way * sinh(apart + cell / 2);
+                    made.acrossNode = Maybe!NodeId.of(placed.node);
+                }
+            }
+            stepped += 1;
+        }
+    }
+    return made;
+}
+
+void printFaceLight(ref FilmRoll roll, Position face, ref const LitAirs lit, Vec4!double eye) {
+    LocalWorld* world = &roll.frame.game.world;
+    MaybeIndex!uint slot = world.graph.slotOf(face.node);
+    MaybeIndex!uint at;
+    if (slot.exists) {
+        at = world.nearby[world.published].indexOf(slot.value);
+    }
+    if (at.exists) {
+        printListedFaceLight(roll, face, lit, eye, at.value);
+    }
+}
+
+void printListedFaceLight(ref FilmRoll roll, Position face, ref const LitAirs lit, Vec4!double eye, uint at) {
+    LocalWorld* world = &roll.frame.game.world;
+    if (!roll.sample.exists) {
+        roll.sample = Maybe!FaceSample.of(faceSampleOf(*world, face, eye));
+    }
+    FaceSample sample = roll.sample.value;
+    Motion!double toNearby = world.nearby[world.published].nodes.ptr[at].transform.as!double();
+    double light = skyOnFace(lit, roll.frame.renderer.airTables, toNearby * sample.point, toNearby * sample.facing);
+    double near = skyOnFace(lit, roll.frame.renderer.airTables, toNearby * sample.near, toNearby * sample.facing);
+    double across = skyOnFace(lit, roll.frame.renderer.airTables, toNearby * sample.across, toNearby * sample.facing);
+    roll.faceLeast = lowerOf(roll.faceLeast, light);
+    roll.faceMost = higherOf(roll.faceMost, light);
+    roll.acrossLeast = lowerOf(roll.acrossLeast, across - near);
+    roll.acrossMost = higherOf(roll.acrossMost, across - near);
+    if (roll.written % FACE_LIGHT_EVERY == 0 || light != roll.lastLight) {
+        fprintf(roll.frame.report, "face light: frame %u computed %.9f; on its plane half a cell either side of the node border %.4f away %.9f and %.9f; %u airs, %u turned away\n", roll.written, light, sample.border, near, across, lit.count, lit.turnedAway);
+    }
+    roll.lastLight = light;
+}
+
+double meanLuminanceOf(const(ubyte)[] pixels, uint width, uint height) {
+    size_t count = cast(size_t) width * height;
+    double sum = 0;
+    foreach (pixel; 0 .. count) {
+        foreach (channel; 0 .. 3) {
+            sum += LUMA[channel] * srgbToLinear(pixels[pixel * 4 + channel] / 255.0);
+        }
+    }
+    return sum / count;
+}
+
+enum int FACE_WINDOW = 1;
+enum double FACE_SHOWN_STEP = 0.01;
+enum uint FACE_BORDERS_WRITTEN = 3;
+enum double FACE_FRAME_STEP = 0.03;
+enum double GRADE_CONTRAST = 0.15;
+enum double VIGNETTE_STRENGTH = 0.22;
+enum double VIGNETTE_FROM = 0.4;
+enum double VIGNETTE_TO = 0.85;
+enum double PATCH_CELLS = 1.4;
+enum uint UNGRADE_HALVINGS = 32;
+
+double ungraded(double shown) {
+    double low = 0;
+    double high = 1;
+    foreach (_; 0 .. UNGRADE_HALVINGS) {
+        double middle = (low + high) / 2;
+        if ((1 - GRADE_CONTRAST) * middle + GRADE_CONTRAST * middle * middle * (3 - 2 * middle) < shown) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return (low + high) / 2;
+}
+
+bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels, float gain) {
+    LocalWorld* world = &roll.frame.game.world;
+    Vec4!float seen = seenFromEye(*world, face);
+    Frame shape = frameOf(*world, FILM_WIDTH, FILM_HEIGHT);
+    int column = cast(int)((seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * FILM_WIDTH);
+    int row = cast(int)((1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * FILM_HEIGHT);
+    double shown = 0;
+    uint count = 0;
+    foreach (down; -FACE_WINDOW .. FACE_WINDOW + 1) {
+        foreach (across; -FACE_WINDOW .. FACE_WINDOW + 1) {
+            int x = column + across;
+            int y = row + down;
+            if (x >= 0 && y >= 0 && x < FILM_WIDTH && y < FILM_HEIGHT) {
+                foreach (channel; 0 .. 3) {
+                    shown += LUMA[channel] * ungraded(srgbToLinear(pixels[(cast(size_t) y * FILM_WIDTH + x) * 4 + channel] / 255.0));
+                }
+                count += 1;
+            }
+        }
+    }
+    shown /= higherOf(count, 1u);
+    Position eye = world.cameraPosition;
+    ChunkPoint inChunk = chunkPointOf(eye.local * Point!float.origin());
+    LitAirs lit = roll.frame.renderer.meshes.airsAround;
+    AirUniforms airs = airUniformsOf(roll.frame.renderer.airTables, lit);
+    Vec4!double eyePoint = filmEyeOf(*world);
+    Maybe!float open = eyeShareOf(*world, *roll.frame.renderer);
+    double arriving = -1;
+    double opened = -1;
+    if (open.exists) {
+        opened = open.value;
+        arriving = lightAtEye(lit, airs, eyePoint, open.value);
+    }
+    ChunkSlot chunk = ChunkSlot(world.graph.slotOf(eye.node).value, inChunk.corner);
+    double before = shown / gain;
+    double sky = skyAt(lit, airs, eyePoint, 0);
+    double beforeStep = 0;
+    double afterStep = 0;
+    bool isCrossing = roll.eyeChunk.exists && roll.eyeChunk.value != chunk;
+    if (roll.eyeChunk.exists) {
+        beforeStep = fabs(log(before / roll.faceBefore));
+        afterStep = fabs(log(shown / roll.faceAfter));
+    }
+    if (roll.eyeChunk.exists && arriving > 0 && roll.faceArriving > 0) {
+        double arrivingStep = fabs(log(arriving / roll.faceArriving));
+        if (arrivingStep > FACE_SHOWN_STEP) {
+            fprintf(roll.frame.report, "eye: frame %u light the eye adapts toward %.5f from %.5f (log step %.4f), eye open %.4f, eye node %u chunk %u\n", roll.written, arriving, roll.faceArriving, arrivingStep, opened, chunk.slot, cast(uint) chunk.corner);
+        }
+        roll.largestArrivingStep = higherOf(roll.largestArrivingStep, arrivingStep);
+        roll.arrivingSteps += arrivingStep;
+        roll.arrivingCount += 1;
+    }
+    roll.faceArriving = arriving;
+    roll.largestBeforeStep = higherOf(roll.largestBeforeStep, beforeStep);
+    roll.largestAfterStep = higherOf(roll.largestAfterStep, afterStep);
+    uint stage = roll.frame.renderer.meshes.detailFill.stage;
+    if (!roll.eyeChunk.exists || isCrossing || beforeStep > FACE_SHOWN_STEP || stage != roll.faceStage) {
+        Blocker blocker = blockerBefore(*world, face);
+        const(char)[] hidden = "nothing";
+        if (blocker.material.exists) {
+            hidden = materialNames.ptr[blocker.material.value.id];
+        }
+        fprintf(roll.frame.report, "face: frame %u eye node %u chunk %u cell %.2f %.2f %.2f%s, detail stage %u, pixel %d %d, after gain %.5f (log step %.4f), before gain %.5f (log step %.4f), gain %.4f, sky at eye %.5f from %u airs, eye open %.4f, arriving %.5f, first opaque cell before the face %.*s at %.3f\n", roll.written, chunk.slot, cast(uint) chunk.corner, world.graph.layout.cubeToGrid(inChunk.coords[0]), world.graph.layout.cubeToGrid(inChunk.coords[1]), world.graph.layout.cubeToGrid(inChunk.coords[2]), textFor(isCrossing, " (crossed)", ""), stage, column, row, shown, afterStep, before, beforeStep, cast(double) gain, sky, lit.count, opened, arriving, cast(int) hidden.length, hidden.ptr, blocker.at);
+    }
+    printFaceLight(roll, face, lit, eyePoint);
+    roll.eyeChunk = Maybe!ChunkSlot.of(chunk);
+    roll.faceBefore = before;
+    roll.faceAfter = shown;
+    roll.faceStage = stage;
+    return isCrossing || beforeStep > FACE_FRAME_STEP;
+}
+
+Vec4!double filmEyeOf(ref const LocalWorld world) {
+    return ((world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value))) * Point!float.origin()).v.as!double();
+}
+
+Maybe!float eyeShareOf(ref LocalWorld world, ref Renderer renderer) {
+    return upShare(world, world.cameraPosition, renderer.eyeMesher);
+}
+
+double vignetteAt(int x, int y) {
+    double across = (x + 0.5 - 0.5 * FILM_WIDTH) / FILM_HEIGHT;
+    double down = (y + 0.5 - 0.5 * FILM_HEIGHT) / FILM_HEIGHT;
+    double share = clamped((sqrt(across * across + down * down) - VIGNETTE_FROM) / (VIGNETTE_TO - VIGNETTE_FROM), 0.0, 1.0);
+    return 1 - VIGNETTE_STRENGTH * share * share * (3 - 2 * share);
+}
+
+Maybe!double patchOf(ref const LocalWorld world, Position face, const(ubyte)[] pixels) {
+    Vec4!double[2] ways = faceWays(world.graph, face);
+    double reach = PATCH_CELLS * cellLengthOf(world.graph.layout);
+    Frame shape = frameOf(world, FILM_WIDTH, FILM_HEIGHT);
+    double[2][4] corners;
+    bool ahead = true;
+    foreach (corner; 0 .. 4) {
+        double u = reach;
+        double v = reach;
+        if (corner == 1 || corner == 2) {
+            u = -reach;
+        }
+        if (corner >= 2) {
+            v = -reach;
+        }
+        Vec4!float seen = seenFromEye(world, onFace(face, ways, u, v));
+        ahead = ahead && seen.c[2] < 0;
+        corners[corner] = [(seen.c[0] / -seen.c[2] / shape.halfWide + 1) / 2 * FILM_WIDTH, (1 - seen.c[1] / -seen.c[2] / shape.halfTall) / 2 * FILM_HEIGHT];
+    }
+    double[2] low = corners[0];
+    double[2] high = corners[0];
+    foreach (corner; corners) {
+        foreach (axis; 0 .. 2) {
+            low[axis] = lowerOf(low[axis], corner[axis]);
+            high[axis] = higherOf(high[axis], corner[axis]);
+        }
+    }
+    Maybe!double made;
+    if (ahead && low[0] >= 0 && low[1] >= 0 && high[0] < FILM_WIDTH && high[1] < FILM_HEIGHT) {
+        double sum = 0;
+        uint count = 0;
+        foreach (y; cast(int) low[1] .. cast(int) high[1] + 1) {
+            foreach (x; cast(int) low[0] .. cast(int) high[0] + 1) {
+                if (isInsideQuad(corners, x + 0.5, y + 0.5)) {
+                    foreach (channel; 0 .. 3) {
+                        sum += LUMA[channel] * ungraded(srgbToLinear(pixels[(cast(size_t) y * FILM_WIDTH + x) * 4 + channel] / 255.0) / vignetteAt(x, y));
+                    }
+                    count += 1;
+                }
+            }
+        }
+        if (count > 0) {
+            made = Maybe!double.of(sum / count);
+        }
+    }
+    return made;
+}
+
+bool isInsideQuad(ref const double[2][4] corners, double x, double y) {
+    uint positive = 0;
+    uint negative = 0;
+    foreach (corner; 0 .. 4) {
+        const(double[2]) from = corners[corner];
+        const(double[2]) to = corners[(corner + 1) % 4];
+        double side = (to[0] - from[0]) * (y - from[1]) - (to[1] - from[1]) * (x - from[0]);
+        if (side > 0) {
+            positive += 1;
+        } else if (side < 0) {
+            negative += 1;
+        }
+    }
+    return positive == 0 || negative == 0;
 }
 
 void filmFrame(ref Script script, void* context) {
     FilmRoll* roll = cast(FilmRoll*) context;
-    ExitStatus settled = roll.frame.render();
+    double start = nowSeconds();
+    double stepMs = 0;
+    if (roll.lastEnd > 0) {
+        stepMs = (start - roll.lastEnd) * MILLISECONDS_PER_SECOND;
+    }
+    ExitStatus settled = roll.frame.render(script.timestep);
+    double rendered = nowSeconds();
     if (settled != ExitStatus.ok) {
         roll.failures += 1;
+        roll.unsettled += 1;
     }
+    const(ubyte)[] pixels = roll.frame.renderer.capture();
+    double captured = nowSeconds();
+    double light = meanLuminanceOf(pixels, FILM_WIDTH, FILM_HEIGHT);
+    double measured = nowSeconds();
+    LocalWorld* world = &roll.frame.game.world;
+    PostSettings settings = postSettings(*world, Time(0));
+    float gain = settings.gain;
+    double step = 0;
+    double gainStep = 0;
+    if (roll.written > 0) {
+        step = fabs(light - roll.light);
+        gainStep = fabs(log(gain / roll.gain));
+    }
+    roll.largestStep = higherOf(roll.largestStep, step);
+    roll.largestGainStep = higherOf(roll.largestGainStep, gainStep);
+    roll.light = light;
+    roll.gain = gain;
+    roll.leastGain = lowerOf(roll.leastGain, gain);
+    roll.mostGain = higherOf(roll.mostGain, gain);
+    double adapted = -1;
+    if (world.adaptedLight.exists) {
+        adapted = world.adaptedLight.value;
+    }
+    double arriving = -1;
+    Maybe!float open = eyeShareOf(*world, *roll.frame.renderer);
+    if (open.exists) {
+        LitAirs lit = roll.frame.renderer.meshes.airsAround;
+        AirUniforms airs = airUniformsOf(roll.frame.renderer.airTables, lit);
+        arriving = lightAtEye(lit, airs, filmEyeOf(*world), open.value);
+        if (roll.eyeLight > 0 && fabs(log(arriving / roll.eyeLight)) > roll.largestEyeLightStep) {
+            roll.largestEyeLightStep = fabs(log(arriving / roll.eyeLight));
+            roll.eyeLightStepFrame = roll.written;
+            roll.eyeLightStepFrom = roll.eyeLight;
+        }
+        roll.eyeLight = arriving;
+    }
+    fprintf(roll.frame.report, "film: frame %u mean luminance %.4f (change from the frame before %.4f), eye's gain %.3f (log change %.4f), colour kept %.3f, light at the eye %.4f, eye adapted to light %.4f; step %.2fms, settle %.2fms, %u renders %.2fms, gpu %.2fms, capture %.2fms, luminance %.2fms, eye %.2fms", roll.written, light, step, cast(double) gain, gainStep, cast(double) settings.colourful, arriving, adapted, stepMs, roll.frame.settleMs, roll.frame.frames, roll.frame.drawMs, roll.frame.renderer.frameTimes.gpu.frameMs, (captured - rendered) * MILLISECONDS_PER_SECOND, (measured - captured) * MILLISECONDS_PER_SECOND, (nowSeconds() - measured) * MILLISECONDS_PER_SECOND);
+    if (script.aimed.exists) {
+        Maybe!double patch = patchOf(*world, script.aimed.value, pixels);
+        if (patch.exists) {
+            roll.patchLeast = lowerOf(roll.patchLeast, patch.value);
+            roll.patchMost = higherOf(roll.patchMost, patch.value);
+            roll.patchFrames += 1;
+            fprintf(roll.frame.report, ", aimed patch %.4f\n", patch.value);
+        } else {
+            roll.patchMissed += 1;
+            fprintf(roll.frame.report, ", aimed patch out of the picture\n");
+        }
+        if (printFace(*roll, script.aimed.value, pixels, gain) && roll.bordersWritten < FACE_BORDERS_WRITTEN) {
+            writeFilmFrame(*roll, roll.previous.slice(), roll.written - 1);
+            writeFilmFrame(*roll, pixels, roll.written);
+            roll.bordersWritten += 1;
+        }
+        roll.previous.resize(pixels.length);
+        memcpy(roll.previous.ptr, pixels.ptr, pixels.length);
+    } else {
+        fprintf(roll.frame.report, "\n");
+        writeFilmFrame(*roll, pixels, roll.written);
+    }
+    roll.written += 1;
+    roll.lastEnd = nowSeconds();
+}
+
+void writeFilmFrame(ref FilmRoll roll, const(ubyte)[] pixels, uint index) {
     char[PATH_CAPACITY] path;
-    snprintf(path.ptr, path.length, "%s/frame%05u.png", roll.directory, roll.written);
-    ExitStatus written = exitStatus(writePng(path.ptr, FILM_WIDTH, FILM_HEIGHT, roll.frame.renderer.capture()));
+    snprintf(path.ptr, path.length, "%s/frame%05u.png", roll.directory, index);
+    ExitStatus written = exitStatus(writePng(path.ptr, FILM_WIDTH, FILM_HEIGHT, pixels));
     if (written != ExitStatus.ok) {
         fprintf(roll.frame.report, "film: could not write %s\n", path.ptr);
         roll.failures += 1;
     }
-    roll.written += 1;
 }
 
 ExitStatus renderFilm(Arguments arguments) {
@@ -1949,7 +2615,16 @@ ExitStatus filmShots(Arguments arguments, FILE* report, ref Renderer renderer, r
         fprintf(report, "%.*s: %zu frames\n", cast(int) shot.name.length, shot.name.ptr, roll.written - before);
         fflush(report);
     }
-    fprintf(report, "film: %u frames in %s\n", roll.written, arguments.filmPath);
+    fprintf(report, "film: %u frames in %s; largest change of mean luminance between frames %.4f, of the eye's gain (log) %.4f; the eye's gain ranged %.4f to %.4f\n", roll.written, arguments.filmPath, roll.largestStep, roll.largestGainStep, cast(double) roll.leastGain, cast(double) roll.mostGain);
+    fprintf(report, "film: largest log step between frames of the light at the eye %.4f, into frame %u from %.4f; %u frames made no settle progress\n", roll.largestEyeLightStep, roll.eyeLightStepFrame, roll.eyeLightStepFrom, roll.unsettled);
+    if (roll.patchFrames > 0 || roll.patchMissed > 0) {
+        fprintf(report, "film: the aimed patch ranged %.4f to %.4f over the %u frames it was in the picture (most over least less one %.4f), out of the picture in %u\n", roll.patchLeast, roll.patchMost, roll.patchFrames, roll.patchMost / roll.patchLeast - 1, roll.patchMissed);
+    }
+    if (roll.eyeChunk.exists) {
+        fprintf(report, "face: largest log step between frames of the aimed face before the gain %.4f, after it %.4f, of the light the eye adapts toward %.4f (mean %.4f)\n", roll.largestBeforeStep, roll.largestAfterStep, roll.largestArrivingStep, roll.arrivingSteps / higherOf(roll.arrivingCount, 1u));
+        fprintf(report, "face light: the aimed face's computed light ranged %.9f to %.9f over the film; across its nearest node border, the point half a cell beyond less the point half a cell before, %.9f to %.9f\n", roll.faceLeast, roll.faceMost, roll.acrossLeast, roll.acrossMost);
+    }
+    roll.previous.release();
     roll.frame.release();
     return exitStatus(roll.failures == 0);
 }
@@ -1959,17 +2634,31 @@ struct RenderBreakdown {
     PhaseTimes chunkUpdate;
     PhaseTimes gpuFrame;
     PhaseTimes gpuCull;
+    PhaseTimes gpuScene;
+    PhaseTimes gpuFarMesh;
+    PhaseTimes gpuFar;
+    PhaseTimes gpuFog;
+    PhaseTimes gpuPost;
 
     void add(FrameTimes times) {
         fenceWait.add(times.fenceWaitMs);
         chunkUpdate.add(times.chunkUpdateMs);
         gpuFrame.add(times.gpu.frameMs);
         gpuCull.add(times.gpu.cullMs);
+        gpuScene.add(times.gpu.sceneMs);
+        gpuFarMesh.add(times.gpu.farMeshMs);
+        gpuFar.add(times.gpu.farMs);
+        gpuFog.add(times.gpu.fogMs);
+        gpuPost.add(times.gpu.postMs);
     }
 
     void print(FILE* report) const {
         fprintf(report, "  fence wait avg=%.2fms worst=%.2fms, chunk update avg=%.2fms worst=%.2fms\n", fenceWait.averageMs(), fenceWait.worstMs, chunkUpdate.averageMs(), chunkUpdate.worstMs);
-        fprintf(report, "  gpu frame avg=%.2fms worst=%.2fms, gpu cull avg=%.3fms worst=%.3fms\n", gpuFrame.averageMs(), gpuFrame.worstMs, gpuCull.averageMs(), gpuCull.worstMs);
+        fprintf(report, "  gpu frame avg=%.2fms worst=%.2fms, gpu cull avg=%.3fms worst=%.3fms, scene %.2f/%.2f (of which far mesh %.2f/%.2f), far field %.2f/%.2f, fog %.2f/%.2f, post %.2f/%.2f\n", gpuFrame.averageMs(), gpuFrame.worstMs, gpuCull.averageMs(), gpuCull.worstMs, gpuScene.averageMs(), gpuScene.worstMs, gpuFarMesh.averageMs(), gpuFarMesh.worstMs, gpuFar.averageMs(), gpuFar.worstMs, gpuFog.averageMs(), gpuFog.worstMs, gpuPost.averageMs(), gpuPost.worstMs);
+    }
+
+    void printGpu(FILE* report) const {
+        fprintf(report, "  gpu frame avg=%.2fms worst=%.2fms, scene %.2f/%.2f, far mesh %.2f/%.2f, fence wait avg=%.2fms worst=%.2fms\n", gpuFrame.averageMs(), gpuFrame.worstMs, gpuScene.averageMs(), gpuScene.worstMs, gpuFarMesh.averageMs(), gpuFarMesh.worstMs, fenceWait.averageMs(), fenceWait.worstMs);
     }
 }
 
@@ -1985,8 +2674,16 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
     Game game = Game.make(arguments.worldgen, config.reach);
     game.world.renderRadius = arguments.renderRadius;
     ExitStatus status = placedStatus(game, arguments);
+    FILE* noise = report;
+    if (arguments.detail == Detail.checks) {
+        noise = fopen(NULL_DEVICE, "w");
+        if (noise is null) {
+            fprintf(stderr, "cannot open %s\n", NULL_DEVICE.ptr);
+            status = ExitStatus.failed;
+        }
+    }
     if (status == ExitStatus.ok && arguments.from !is null) {
-        status = goTo(report, game, *arguments.from);
+        status = goTo(noise, game, *arguments.from);
     }
     Sampler sampler;
     if (status == ExitStatus.ok) {
@@ -1994,24 +2691,45 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
             sampler.start();
         }
         reportHangAfter(BENCH_TIME_LIMIT_SECONDS);
-        measureLoad(report, renderer, game, arguments.detail);
+        renderer.meshes.skyMeasure = SkyMeasure.on;
+        BenchSummary summary;
+        measureLoad(noise, report, renderer, game, arguments.detail, summary);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "load");
+            sampler.start();
+        }
+        Flags!Key forward;
+        forward.set(Key.forward);
+        measurePlay(noise, report, renderer, game, MovementMode.walk, Flags!Key.init, "still", arguments.detail, summary.still);
+        measurePlay(noise, report, renderer, game, MovementMode.walk, forward, "walking", arguments.detail, summary.walking);
+        measurePlay(noise, report, renderer, game, MovementMode.fly, forward, "flying", arguments.detail, summary.flying);
+        if (arguments.profiling == Profiling.on) {
+            sampler.report(report, "play");
             sampler.start();
         }
         fflush(report);
         if (arguments.flightSpeed > 0) {
             game.character.noclipSpeed = Speed(arguments.flightSpeed);
         }
-        measureFlight(report, renderer, game, arguments.detail, cast(uint) arguments.flightLegs);
+        measureFlight(noise, report, renderer, game, arguments.detail, cast(uint) arguments.flightLegs, summary);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "flight");
             sampler.start();
         }
-        measureSettle(report, renderer, game, arguments.detail);
+        measureSettle(noise, report, renderer, game, arguments.detail, summary);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "settle");
+            sampler.start();
         }
+        measurePlay(noise, report, renderer, game, game.mode, Flags!Key.init, "rest", arguments.detail, summary.rest);
+        if (arguments.profiling == Profiling.on) {
+            sampler.report(report, "rest");
+        }
+        summary.fallback = tileCounts(game.world.graph).fallback;
+        summary.print(report);
+    }
+    if (noise !is null && noise != report) {
+        fclose(noise);
     }
     sampler.release();
     if (status == ExitStatus.ok) {
@@ -2047,6 +2765,75 @@ ExitStatus grownStatus(ref const Game game, Arguments arguments) {
     return exitStatus(!problem.isPresent);
 }
 
+immutable float[3] NEAR_RADII = [1, 2, 4];
+
+enum Finish : ubyte {
+    drawn,
+    whole,
+}
+
+struct NearestDone {
+    Maybe!uint[NEAR_RADII.length][Finish.max + 1] at;
+    double milliseconds = 0;
+
+    void note(ref const LocalWorld world, uint frame) {
+        import base.clock : nowMilliseconds;
+        double began = nowMilliseconds();
+        foreach (finish; [Finish.drawn, Finish.whole]) {
+            foreach (index, radius; NEAR_RADII) {
+                if (!at[finish][index].exists && (index == 0 || at[finish][index - 1].exists) && isDrawnWithin(world, radius, finish)) {
+                    at[finish][index] = Maybe!uint.of(frame);
+                }
+            }
+        }
+        milliseconds += nowMilliseconds() - began;
+    }
+
+    void print(FILE* output, uint frames) const {
+        foreach (index, radius; NEAR_RADII) {
+            fprintf(output, "nearest: chunks in range within %.0f of the camera all drawn lit and not queued at frame %u, all whole at frame %u, of %u frames (%u: not by then)\n", cast(double) radius, reachedBy(at[Finish.drawn][index], frames + 1), reachedBy(at[Finish.whole][index], frames + 1), frames, frames + 1);
+        }
+    }
+}
+
+bool isDrawnWithin(ref const LocalWorld world, float radius, Finish finish) {
+    import core.stdc.math : coshf;
+    import common.neighbors : needsMesh;
+    import common.node : Chunk, ChunkSlot, ChunkState;
+    import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeToNode;
+    import geometry.lorentz : Point, Vec4;
+    if (!world.cameraNearbyIndex().exists) {
+        return false;
+    }
+    const(Graph)* graph = &world.graph;
+    Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
+    float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
+    foreach (ref node; world.cachedNodes) {
+        if ((node.transform * Point!float.origin()).coshDistance(camera) < coshf(radius + NODE_RADIUS) && graph.chunks.has(node.slot)) {
+            foreach (corner; 0 .. CORNER_COUNT) {
+                ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) corner);
+                Point!float centre = (node.transform.m * (cubeToNode(cast(Corner) corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
+                if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, cast(Corner) corner)) {
+                    const(Chunk)* held = graph.chunks.at(chunk);
+                    if (held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish))) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool isFinished(const(Chunk)* held, Finish finish) {
+    final switch (finish) {
+        case Finish.drawn:
+            return held.drawn != Drawn.none && !held.isQueued;
+        case Finish.whole:
+            return held.drawn == Drawn.whole;
+    }
+}
+
 uint reachedBy(Maybe!uint seen, uint lastFrame) {
     if (seen.exists) {
         return seen.value;
@@ -2055,7 +2842,7 @@ uint reachedBy(Maybe!uint seen, uint lastFrame) {
     }
 }
 
-void measureLoad(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
+void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, Detail detail, ref BenchSummary summary) {
     PhaseTimes step;
     PhaseTimes render;
     PhaseTimes frame;
@@ -2063,23 +2850,32 @@ void measureLoad(FILE* report, ref Renderer renderer, ref Game game, Detail deta
     uint frames = 0;
     Maybe!uint nearbyFrame;
     Maybe!uint generatedFrame;
+    NearestDone nearest;
     game.world.phases = StepPhases.init;
     PhaseTimes stepCpu;
+    SlowFrames slow = SlowFrames(LOAD_SLOW_MS);
+    SkyTally sky;
+    SkyTally*[1] tallies = [&sky];
+    renderer.meshes.batch.tally = PassTally.init;
     double start = nowSeconds();
     do {
         double frameStart = nowSeconds();
         double cpuStart = threadCpuMilliseconds();
+        NearbyStats before = game.world.nearbyStats;
         game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
         stepCpu.add(threadCpuMilliseconds() - cpuStart);
         double stepped = nowSeconds();
         renderer.beginFrame();
-        renderer.render(game.world);
+        renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
         double rendered = nowSeconds();
+        drainSky(renderer, game.world, tallies[]);
         step.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
         render.add((rendered - stepped) * MILLISECONDS_PER_SECOND);
         frame.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
         breakdown.add(renderer.frameTimes);
+        slow.note(report, frames, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes, detail);
         frames += 1;
+        nearest.note(game.world, frames);
         if (!nearbyFrame.exists && game.world.nearbyStage != NearbyStage.initial) {
             nearbyFrame = Maybe!uint.of(frames);
         }
@@ -2092,16 +2888,25 @@ void measureLoad(FILE* report, ref Renderer renderer, ref Game game, Detail deta
         }
         pauseUntilFrameEnd(game.world, frameStart);
     } while (renderer.meshBacklog() > 0 || !game.world.isWorldgenSettled());
-    double elapsed = nowSeconds() - start;
+    double elapsed = nowSeconds() - start - nearest.milliseconds / MILLISECONDS_PER_SECOND;
     uint dense = 0;
     foreach (index; 0 .. cast(size_t) game.world.graph.chunks.blockCount * CORNER_COUNT) {
         if (!game.world.graph.chunks.records.at(index).voxels.isUniform()) {
             dense += 1;
         }
     }
-    fprintf(report, "bench-load frames=%u wall=%.2fs nodes=%u dense_chunks=%u meshed=%u faces=%u\n", frames, elapsed, game.world.graph.slotCount, dense, renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
+    fprintf(checks, "bench-load frames=%u wall=%.2fs nodes=%u dense_chunks=%u meshed=%u faces=%u\n", frames, elapsed, game.world.graph.slotCount, dense, renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
     fprintf(report, "nearby set complete at frame %u, worldgen settled at frame %u, meshing done at frame %u\n", reachedBy(nearbyFrame, frames), reachedBy(generatedFrame, frames), frames);
-    checkMeshes(report, renderer, game.world.graph);
+    nearest.print(checks, frames);
+    sky.printSlowest(checks, "load");
+    printPassTally(checks, "load", renderer.meshes.batch.tally);
+    summary.loadFrames = frames;
+    summary.loadSeconds = elapsed;
+    summary.load = PhaseSummary.of(slow.count, renderer.meshes.meshedChunks, renderer.meshes.batch.tally);
+    summary.loaded = checkMeshes(checks, renderer, game.world);
+    printWaits(checks, "load", game.world.graph);
+    sky.print(report, "load");
+    sky.release();
     printMemory(report, game.world);
     final switch (detail) {
         case Detail.full:
@@ -2110,50 +2915,572 @@ void measureLoad(FILE* report, ref Renderer renderer, ref Game game, Detail deta
             printWorldStats(report, game.world);
             break;
         case Detail.brief:
+        case Detail.checks:
             printTileCounts(report, game.world);
             break;
     }
-    fprintf(report, "frame avg=%.2fms worst=%.2fms\n", frame.averageMs(), frame.worstMs);
+    fprintf(checks, "frame avg=%.2fms worst=%.2fms, %u over %.0fms\n", frame.averageMs(), frame.worstMs, slow.count, LOAD_SLOW_MS);
+    summary.loadSlow = slow.count;
+    summary.loadWorst = frame.worstMs;
     fprintf(report, "step avg=%.2fms worst=%.2fms, of which main thread cpu avg=%.2fms\n", step.averageMs(), step.worstMs, stepCpu.averageMs());
     fprintf(report, "render avg=%.2fms worst=%.2fms\n", render.averageMs(), render.worstMs);
     breakdown.print(report);
 }
 
-void checkMeshes(FILE* report, ref const Renderer renderer, ref const Graph graph) {
+struct PlayTimes {
+    PhaseTimes frame;
+    PhaseTimes step;
+    PhaseTimes render;
+    PhaseTimes chunkUpdate;
+    PhaseTimes fenceWait;
+    PhaseTimes gpu;
+    PhaseTimes cull;
+    PhaseTimes scene;
+    PhaseTimes farMesh;
+    PhaseTimes far;
+    PhaseTimes fog;
+    PhaseTimes post;
+    PhaseTimes readback;
+
+    void addGpu(GpuTimes times) {
+        readback.add(times.readbackMs);
+        gpu.add(times.frameMs);
+        cull.add(times.cullMs);
+        scene.add(times.sceneMs);
+        farMesh.add(times.farMeshMs);
+        far.add(times.farMs);
+        fog.add(times.fogMs);
+        post.add(times.postMs);
+    }
+}
+
+void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, MovementMode mode, Flags!Key held, string name, Detail detail, ref PhaseSummary summary) {
+    game.mode = mode;
+    FrameInput input;
+    input.held = held;
+    PlayTimes times;
+    PhaseTimes stepCpu;
+    SlowFrames slow;
+    SkyTally sky;
+    SkyTally*[1] tallies = [&sky];
+    double last = nowSeconds();
+    double began = last;
+    uint meshedBefore = renderer.meshes.meshedChunks;
+    ulong requeuedBefore = game.world.graph.chunks.waits.requeued;
+    ulong[Wake.max + 1] wokenBefore = game.world.graph.chunks.waits.requeuedBy;
+    double travelBefore = game.world.streamer.travel;
+    renderer.meshes.meshTally = MeshTally(renderer.meshes.meshedChunks);
+    renderer.meshes.batch.tally = PassTally.init;
+    game.world.phases = StepPhases.init;
+    foreach (frame; 0 .. BENCH_PLAY_FRAMES) {
+        double frameStart = nowSeconds();
+        game.world.paceBy(renderer.frameTimes.fenceWaitMs);
+        Time dt = Time(cast(float) lowerOf(frameStart - last, cast(double) MOST_STEP_SECONDS));
+        last = frameStart;
+        double cpuStart = threadCpuMilliseconds();
+        NearbyStats before = game.world.nearbyStats;
+        game.step(input, dt);
+        stepCpu.add(threadCpuMilliseconds() - cpuStart);
+        double stepped = nowSeconds();
+        renderer.beginFrame();
+        double begun = nowSeconds();
+        renderer.render(game.world, game.character.walkSpeed, dt);
+        double rendered = nowSeconds();
+        drainSky(renderer, game.world, tallies[]);
+        slow.note(report, frame, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes, detail);
+        times.frame.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
+        times.fenceWait.add(renderer.frameTimes.fenceWaitMs);
+        times.step.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
+        times.render.add((rendered - begun) * MILLISECONDS_PER_SECOND);
+        times.chunkUpdate.add(renderer.frameTimes.chunkUpdateMs);
+        times.addGpu(renderer.frameTimes.gpu);
+        sleepUntilFrameEnd(frameStart);
+    }
+    double seconds = nowSeconds() - began;
+    uint applied = renderer.meshes.meshedChunks - meshedBefore;
+    ulong requeued = game.world.graph.chunks.waits.requeued - requeuedBefore;
+    fprintf(checks, "%.*s: %u of %u frames over %.1fms; meshes applied %u (%.0f a second), requeued for what they lacked %llu, queued now %u; travel %.9f to %.9f\n", cast(int) name.length, name.ptr, slow.count, BENCH_PLAY_FRAMES, FRAME_DEADLINE_MS, applied, applied / seconds, requeued, renderer.meshBacklog(), travelBefore, game.world.streamer.travel);
+    printMeshTally(checks, name, renderer.meshes.meshTally, wokenBefore, game.world.graph.chunks.waits.requeuedBy);
+    printPassTally(checks, name, renderer.meshes.batch.tally);
+    summary = PhaseSummary.of(slow.count, applied, renderer.meshes.batch.tally);
+    summary.gpu = times.gpu.averageMs();
+    sky.printSlowest(checks, name);
+    const(StepPhases)* phases = &game.world.phases;
+    fprintf(checks, "%.*s: step phases avg/worst paint ahead %.2f/%.2fms, nearby %.2f/%.2fms, streamer %.2f/%.2fms, evict %.2f/%.2fms\n", cast(int) name.length, name.ptr, phases.paint.averageMs(), phases.paint.worstMs, phases.nearby.averageMs(), phases.nearby.worstMs, phases.streamer.averageMs(), phases.streamer.worstMs, phases.evict.averageMs(), phases.evict.worstMs);
+    fprintf(checks, "%.*s: frame avg=%.2fms worst=%.2fms (%.0f frames a second), fence wait %.2fms, step %.2fms (main thread cpu %.2f) worst %.2fms, render cpu %.2fms (chunk update %.2f) worst %.2fms\n", cast(int) name.length, name.ptr, times.frame.averageMs(), times.frame.worstMs, MILLISECONDS_PER_SECOND / times.frame.averageMs(), times.fenceWait.averageMs(), times.step.averageMs(), stepCpu.averageMs(), times.step.worstMs, times.render.averageMs(), times.chunkUpdate.averageMs(), times.render.worstMs);
+    fprintf(report, "%.*s: gpu frame avg=%.2fms worst=%.2fms: cull %.2f, scene %.2f (of which far mesh %.2f), far field %.2f, fog %.2f, post %.2f, readback %.2f\n", cast(int) name.length, name.ptr, times.gpu.averageMs(), times.gpu.worstMs, times.cull.averageMs(), times.scene.averageMs(), times.farMesh.averageMs(), times.far.averageMs(), times.fog.averageMs(), times.post.averageMs(), times.readback.averageMs());
+    sky.print(report, name);
+    sky.release();
+}
+
+void printMeshTally(FILE* report, const(char)[] name, ref const MeshTally tally, ref const ulong[Wake.max + 1] before, ref const ulong[Wake.max + 1] after) {
+    fprintf(report, "%.*s: meshes by kind: first %u, coarse to fine %u, fine to coarse %u, same level unchanged %u, same level changed %u; rebuilt identical to the drawn mesh and not applied %u; again in this phase %u; coarse for a node outside the list %u; coarse chunks marked by the fine zone %u (%u of them queued to mesh); requeued by a chunk %llu, a node made %llu, ground data %llu, put off %llu\n", cast(int) name.length, name.ptr, tally.by[MeshKind.first], tally.by[MeshKind.toFine], tally.by[MeshKind.toCoarse], tally.by[MeshKind.unchanged], tally.by[MeshKind.changed], tally.dropped, tally.repeats, tally.unlistedCoarse, tally.zoneMarked, tally.zoneQueued, after[Wake.chunk] - before[Wake.chunk], after[Wake.face] - before[Wake.face], after[Wake.ground] - before[Wake.ground], after[Wake.putOff] - before[Wake.putOff]);
+}
+
+enum size_t CHECK_BATCH = 1 << 16;
+
+struct CheckedMesh {
+    uint faces;
+    uint digest;
+    uint lackOffset;
+    uint lackCount;
+    uint worker;
+}
+
+struct CheckWorker {
     Mesher mesher;
-    mesher.setup(graph.layout.dimension);
-    uint checked = 0;
-    uint stale = 0;
-    uint lacking = 0;
+    Array!Awaited lacked;
+}
+
+struct MeshCheck {
+    const(Graph)* graph;
+    const(Renderer)* renderer;
+    Array!ChunkSlot chunks;
+    Array!CheckedMesh results;
+    Array!CheckWorker workers;
+
+    void release() {
+        foreach (ref worker; workers.slice()) {
+            worker.mesher.release();
+            worker.lacked.release();
+        }
+        workers.release();
+        chunks.release();
+        results.release();
+    }
+
+    const(Awaited)[] lackedOf(ref const CheckedMesh made) const {
+        return workers.ptr[made.worker].lacked.slice()[made.lackOffset .. made.lackOffset + made.lackCount];
+    }
+}
+
+void checkJob(void* context, size_t index, uint worker) {
+    MeshCheck* check = cast(MeshCheck*) context;
+    const(Graph)* graph = check.graph;
+    ChunkSlot chunk = check.chunks.ptr[index];
+    CheckWorker* own = &check.workers.ptr[worker];
+    CheckedMesh made = CheckedMesh(0, 0, cast(uint) own.lacked.length, 0, worker);
+    if ((*graph).needsMesh(chunk) || check.renderer.meshes.faceCountOf(graph.chunks.blockOf(chunk.slot), chunk.corner) > 0) {
+        const(Quad)[] fresh = own.mesher.mesh(*graph, chunk, check.renderer.meshes.levelOf(graph.chunks.blockOf(chunk.slot), chunk.corner)).quads;
+        made.lackCount = cast(uint) own.mesher.awaited.length;
+        own.lacked.appendAll(own.mesher.awaited.slice());
+        if ((*graph).needsMesh(chunk)) {
+            made.faces = cast(uint) fresh.length;
+            made.digest = lightDigestOf(fresh);
+        }
+    }
+    check.results.ptr[index] = made;
+}
+
+void meshChecked(ref LocalWorld world, ref MeshCheck check) {
+    foreach (ref worker; check.workers.slice()) {
+        worker.lacked.clear();
+    }
+    check.results.resize(check.chunks.length);
+    ParallelJob job = ParallelJob(&checkJob, &check, Deadline.init, check.chunks.length);
+    world.streamer.executor().run(&job);
+}
+
+struct CheckCounts {
+    uint checked;
+    uint stale;
+    uint lacking;
+    uint relit;
+    uint unknown;
+    uint partial;
+    uint mostMeshings;
+    uint mostLightChanges;
+    uint undrawn;
+    LackTally partials;
+    LackTally uncompared;
+}
+
+MeshChecks checkMeshes(FILE* report, ref const Renderer renderer, ref LocalWorld world) {
+    world.joinAhead();
+    double start = nowSeconds();
+    MeshCheck check = MeshCheck(&world.graph, &renderer);
+    foreach (worker; 0 .. world.streamer.executor().workers()) {
+        check.workers.append(CheckWorker.init);
+        check.workers.ptr[worker].mesher.setup(world.graph.layout.dimension);
+    }
+    Mesher mesher;
+    mesher.setup(world.graph.layout.dimension);
+    CheckCounts counts;
+    foreach (slot; 0 .. world.graph.slotCount) {
+        if (world.graph.isLive(slot) && world.graph.chunks.has(slot)) {
+            foreach (index; 0 .. CORNER_COUNT) {
+                ChunkSlot chunk = ChunkSlot(slot, cast(Corner) index);
+                if (world.graph.chunks.at(chunk).state == ChunkState.populated && !world.graph.isBesideDropped(chunk)) {
+                    check.chunks.append(chunk);
+                }
+            }
+        }
+        if (check.chunks.length >= CHECK_BATCH) {
+            meshChecked(world, check);
+            tallyChecked(report, renderer, world.graph, check, mesher, counts);
+            check.chunks.clear();
+        }
+    }
+    meshChecked(world, check);
+    tallyChecked(report, renderer, world.graph, check, mesher, counts);
+    const(Graph)* graph = &world.graph;
+    fprintf(report, "meshes checked=%u stale=%u, of which %u draw fewer faces than they should, light differs=%u (checked in %.1fs)\n", counts.checked, counts.stale, counts.lacking, counts.relit, nowSeconds() - start);
+    fprintf(report, "meshes drawn partial=%u, beside a chunk dropped or unloaded since meshing=%u, requeued for what they lacked %llu so far, most meshes of one drawn chunk %u; waits %zu in %zu KB\n", counts.partial, counts.unknown, graph.chunks.waits.requeued, counts.mostMeshings, graph.chunks.waits.count, waitBytesOf(graph.chunks.waits) / 1024);
+    fprintf(report, "drawn light changes=%llu so far, most of one drawn chunk %u, changes of level %llu, not drawn while waiting %u\n", renderer.meshes.lightChangeCount, counts.mostLightChanges, renderer.meshes.levelChangeCount, counts.undrawn);
+    counts.partials.print(report, "drawn partial");
+    counts.uncompared.print(report, "uncompared");
+    check.release();
+    mesher.release();
+    return MeshChecks(counts.stale, counts.relit, printUnwoken(report, renderer, world.graph));
+}
+
+void tallyChecked(FILE* report, ref const Renderer renderer, ref const Graph graph, ref const MeshCheck check, ref Mesher mesher, ref CheckCounts counts) {
+    foreach (at, chunk; check.chunks.slice()) {
+        uint slot = chunk.slot;
+        uint index = chunk.corner;
+        CheckedMesh made = check.results.ptr[at];
+        size_t expected = made.faces;
+        const(Awaited)[] lacked = check.lackedOf(made);
+        Neighbourhood read = renderer.meshes.readOf(graph.chunks.blockOf(slot), chunk.corner);
+        if (read == Neighbourhood.partial) {
+            counts.partial += 1;
+        }
+        uint drawn = renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner);
+        counts.mostMeshings = higherOf(counts.mostMeshings, renderer.meshes.meshingsOf(graph.chunks.blockOf(slot), chunk.corner));
+        counts.mostLightChanges = higherOf(counts.mostLightChanges, renderer.meshes.lightChangesOf(graph.chunks.blockOf(slot), chunk.corner));
+        counts.checked += 1;
+        if (read == Neighbourhood.partial) {
+            counts.partials.add(graph, lacked);
+        }
+        if (!graph.isComparable(chunk, read, lacked) || graph.chunks.at(chunk).drawn == Drawn.lost) {
+            counts.uncompared.add(graph, lacked);
+            counts.unknown += 1;
+            if (drawn == 0 && expected > 0) {
+                counts.undrawn += 1;
+            }
+        } else {
+            if (drawn == expected && drawn > 0 && renderer.meshes.digestOf(graph.chunks.blockOf(slot), chunk.corner) != made.digest) {
+                if (counts.relit < STALE_MESHES_SHOWN) {
+                    fprintf(report, "  stale light: slot %u corner %u, %u faces\n", slot, index, drawn);
+                    printChecked(report, renderer, graph, chunk, mesher);
+                }
+                counts.relit += 1;
+            }
+            if (drawn < expected) {
+                if (counts.lacking < STALE_MESHES_SHOWN) {
+                    fprintf(report, "  stale mesh: slot %u corner %u draws %u faces, should draw %zu\n", slot, index, drawn, expected);
+                    printChecked(report, renderer, graph, chunk, mesher);
+                }
+                counts.lacking += 1;
+                counts.stale += 1;
+            } else if (drawn > expected) {
+                if (counts.stale - counts.lacking < STALE_MESHES_SHOWN) {
+                    fprintf(report, "  stale mesh: slot %u corner %u draws %u faces, should draw %zu\n", slot, index, drawn, expected);
+                    printChecked(report, renderer, graph, chunk, mesher);
+                }
+                counts.stale += 1;
+            }
+        }
+    }
+}
+
+void printChecked(FILE* report, ref const Renderer renderer, ref const Graph graph, ChunkSlot chunk, ref Mesher mesher) {
+    const(Quad)[] fresh = mesher.mesh(graph, chunk, renderer.meshes.levelOf(graph.chunks.blockOf(chunk.slot), chunk.corner)).quads;
+    printHistory(report, renderer, graph, chunk, mesher.awaited.slice(), mesher, fresh);
+}
+
+uint printUnwoken(FILE* report, ref const Renderer renderer, ref const Graph graph) {
+    uint unwoken = 0;
+    uint readable = 0;
     foreach (slot; 0 .. graph.slotCount) {
         if (graph.isLive(slot) && graph.chunks.has(slot)) {
             foreach (index; 0 .. CORNER_COUNT) {
                 ChunkSlot chunk = ChunkSlot(slot, cast(Corner) index);
-                if (graph.chunks.at(chunk).state == ChunkState.populated && !graph.isBesideDropped(chunk)) {
-                    size_t expected = 0;
-                    if (graph.needsMesh(chunk)) {
-                        expected = mesher.mesh(graph, chunk, Lighting.lit, renderer.meshes.levelOf(graph.chunks.blockOf(slot), chunk.corner)).quads.length;
+                const(Chunk)* own = graph.chunks.at(chunk);
+                if (own.state == ChunkState.populated && own.drawn == Drawn.partial && !own.isQueued && graph.chunks.waits.lackHeads.find(chunk) is null) {
+                    const(SkyFaces)* held = renderer.meshes.skyFacesOf(graph.chunks.blockOf(slot), chunk.corner);
+                    if (held !is null && isAllReadable(graph, held.awaited.slice())) {
+                        readable += 1;
                     }
-                    uint drawn = renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner);
-                    checked += 1;
-                    if (drawn < expected) {
-                        if (lacking < STALE_MESHES_SHOWN) {
-                            fprintf(report, "  stale mesh: slot %u corner %u draws %u faces, should draw %zu\n", slot, index, drawn, expected);
+                    if (unwoken < STALE_MESHES_SHOWN) {
+                        fprintf(report, "  unwoken: slot %u corner %u, chunk state %u, drawn partial, not queued, no wait held; uniform %s, needs a mesh %s, faces %u\n", slot, index, cast(uint) own.state, textFor(own.voxels.isUniform(), "yes", "no"), textFor(graph.needsMesh(chunk), "yes", "no"), renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner));
+                        if (held !is null) {
+                            foreach (awaited; held.awaited.slice()) {
+                                printAwaited(report, renderer, graph, chunk, "drawn mesh lacked", awaited);
+                            }
                         }
-                        lacking += 1;
-                        stale += 1;
-                    } else if (drawn > expected) {
-                        if (stale - lacking < STALE_MESHES_SHOWN) {
-                            fprintf(report, "  stale mesh: slot %u corner %u draws %u faces, should draw %zu\n", slot, index, drawn, expected);
-                        }
-                        stale += 1;
                     }
+                    unwoken += 1;
                 }
             }
         }
     }
-    fprintf(report, "meshes checked=%u stale=%u, of which %u draw fewer faces than they should\n", checked, stale, lacking);
-    mesher.release();
+    fprintf(report, "drawn partial meshes not queued and waiting on nothing %u, of them every lack readable now %u\n", unwoken, readable);
+    return unwoken;
+}
+
+bool isAllReadable(ref const Graph graph, const(Awaited)[] lacked) {
+    foreach (awaited; lacked) {
+        if (!isReadableNow(graph, awaited)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isReadableNow(ref const Graph graph, Awaited awaited) {
+    if (!graph.isLive(awaited.slot)) {
+        return false;
+    } else if (awaited.part < CORNER_COUNT) {
+        return graph.chunks.at(ChunkSlot(awaited.slot, cast(Corner) awaited.part)).state == ChunkState.populated;
+    } else if (awaited.part < GROUND_PART) {
+        return graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - CORNER_COUNT)).exists;
+    } else if (awaited.part == GROUND_PART) {
+        return graph.nodeAt(awaited.slot).hasState && graph.horospheres.hasHorospheresAt(awaited.slot);
+    } else {
+        return graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - RELIEF_PART)).exists;
+    }
+}
+
+void printWaits(FILE* report, string name, ref const Graph graph) {
+    const(Waits)* waits = &graph.chunks.waits;
+    uint partial = 0;
+    foreach (slot; 0 .. graph.slotCount) {
+        if (graph.isLive(slot) && graph.chunks.has(slot)) {
+            foreach (index; 0 .. CORNER_COUNT) {
+                if (graph.chunks.at(ChunkSlot(slot, cast(Corner) index)).drawn == Drawn.partial) {
+                    partial += 1;
+                }
+            }
+        }
+    }
+    double perPartial = 0;
+    if (partial > 0) {
+        perPartial = cast(double) waits.count / partial;
+    }
+    fprintf(report, "%.*s waits: links %zu, lacks %zu, in %zu KB; drawn partial %u, links per drawn partial %.1f\n", cast(int) name.length, name.ptr, waits.count, waits.heads.current.used, waitBytesOf(*waits) / 1024, partial, perPartial);
+}
+
+size_t waitBytesOf(ref const Waits waits) {
+    size_t links = waits.links.capacity * WaitLink.sizeof + waits.free.capacity * uint.sizeof;
+    size_t heads = (waits.heads.current.capacity + waits.heads.previous.capacity) * (1 + HashSlot!(Awaited, uint).sizeof);
+    size_t lackHeads = (waits.lackHeads.current.capacity + waits.lackHeads.previous.capacity) * (1 + HashSlot!(ChunkSlot, uint).sizeof);
+    return links + heads + lackHeads;
+}
+
+void printHistory(FILE* report, ref const Renderer renderer, ref const Graph graph, ChunkSlot chunk, const(Awaited)[] fresh, ref const Mesher mesher, const(Quad)[] quads) {
+    const(SkyFaces)* held = renderer.meshes.skyFacesOf(graph.chunks.blockOf(chunk.slot), chunk.corner);
+    const(Chunk)* now = graph.chunks.at(chunk);
+    if (held !is null) {
+        MeshHistory past = held.history;
+        fprintf(report, "    meshed at apply %u of %u, %s, read %s, drawn state %u, queued %s; own cells %s since; edited %s now %s, layered %s now %s, glowing %s now %s\n", past.sequence, renderer.meshes.meshedChunks, textFor(past.level == Level.fine, "fine", "coarse"), textFor(past.read == Neighbourhood.whole, "whole", "partial"), cast(uint) now.drawn, textFor(now.isQueued, "yes", "no"), textFor(past.cells == cellsDigestOf(now.voxels, graph.layout.dimension), "unchanged", "changed"), textFor(past.kept.has(Kept.edited), "yes", "no"), textFor(now.isEdited, "yes", "no"), textFor(past.kept.has(Kept.layered), "yes", "no"), textFor(now.isLayered, "yes", "no"), textFor(past.kept.has(Kept.glowing), "yes", "no"), textFor(now.isGlowing, "yes", "no"));
+        fprintf(report, "      last rebuilt at apply %u; re-meshes not applied since %u; lamp light then %u emitters, record reused %u (0 none, 1 partly, 2 wholly); now %u emitters, %u lamp rays, lamps %s, glow around %s\n", past.rebuilt, past.unapplied, past.emitters, cast(uint) past.resumed, cast(uint) mesher.emitters.length, mesher.lampRays, textFor(graph.lamps == Glow.shown, "shown", "none"), textFor(graph.hasGlowAround(chunk), "yes", "no"));
+        foreach (awaited; held.unappliedAwaited.slice()) {
+            printAwaited(report, renderer, graph, chunk, "last re-mesh not applied lacked", awaited);
+        }
+        printFaceChanges(report, held.faces.slice(), quads);
+        printReadsSince(report, renderer, graph, chunk, past.sequence, mesher.visited.list.slice());
+        uint shared_ = 0;
+        foreach (awaited; held.awaited.slice()) {
+            if (isAmong(fresh, awaited)) {
+                shared_ += 1;
+            } else {
+                printAwaited(report, renderer, graph, chunk, "drawn mesh lacked, fresh does not", awaited);
+            }
+        }
+        foreach (awaited; fresh) {
+            if (!isAmong(held.awaited.slice(), awaited)) {
+                printAwaited(report, renderer, graph, chunk, "fresh mesh lacks, drawn did not", awaited);
+            }
+        }
+        fprintf(report, "      lacked by both %u, of which a chunk said to be coming:\n", shared_);
+        foreach (awaited; fresh) {
+            if (awaited.part < CORNER_COUNT && renderer.meshes.batch.isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part)) && isAmong(held.awaited.slice(), awaited)) {
+                printAwaited(report, renderer, graph, chunk, "both", awaited);
+            }
+        }
+    }
+}
+
+void printFaceChanges(FILE* report, const(FaceSky)[] drawn, const(Quad)[] quads) {
+    SkyFaces fresh;
+    fillSkyFaces(fresh, quads, Flags!Lack.init);
+    const(FaceSky)[] made = fresh.faces.slice();
+    uint skyDiffers = 0;
+    uint lampDiffers = 0;
+    uint largestStep = 0;
+    double largestLamp = 0;
+    uint shown = 0;
+    size_t first = 0;
+    size_t second = 0;
+    while (first < drawn.length && second < made.length) {
+        if (drawn[first].place < made[second].place) {
+            first += 1;
+        } else if (drawn[first].place > made[second].place) {
+            second += 1;
+        } else {
+            FaceSky was = drawn[first];
+            FaceSky now = made[second];
+            if (was.sky != now.sky) {
+                skyDiffers += 1;
+            }
+            if (was.light != now.light) {
+                lampDiffers += 1;
+            }
+            uint[CORNERS_PER_FACE] before;
+            uint[CORNERS_PER_FACE] after;
+            foreach (corner; 0 .. CORNERS_PER_FACE) {
+                before[corner] = (was.sky >> (SKY_BITS * corner)) & SKY_MOST;
+                after[corner] = (now.sky >> (SKY_BITS * corner)) & SKY_MOST;
+                if (before[corner] > after[corner]) {
+                    largestStep = higherOf(largestStep, before[corner] - after[corner]);
+                } else {
+                    largestStep = higherOf(largestStep, after[corner] - before[corner]);
+                }
+            }
+            largestLamp = higherOf(largestLamp, fabs(cast(double) now.lamp - was.lamp));
+            if ((was.sky != now.sky || was.light != now.light) && shown < FACE_CHANGES_SHOWN) {
+                Quad quad = Quad(was.place);
+                Vec3!int voxel = quad.voxel();
+                fprintf(report, "        face at %d %d %d axis %zu sign %d: sky corners %u %u %u %u -> %u %u %u %u, lamp %.5f -> %.5f\n", voxel.x, voxel.y, voxel.z, quad.axis(), signOf(quad), before[0], before[1], before[2], before[3], after[0], after[1], after[2], after[3], cast(double) was.lamp, cast(double) now.lamp);
+                shown += 1;
+            }
+            first += 1;
+            second += 1;
+        }
+    }
+    fprintf(report, "      faces drawn %zu, fresh %zu: sky differs on %u (largest corner step %u of %u), lamp light on %u (largest change %.5f)\n", drawn.length, made.length, skyDiffers, largestStep, SKY_MOST, lampDiffers, largestLamp);
+    fresh.faces.release();
+    fresh.awaited.release();
+    fresh.unappliedAwaited.release();
+}
+
+void printReadsSince(FILE* report, ref const Renderer renderer, ref const Graph graph, ChunkSlot chunk, uint sequence, const(ChunkSlot)[] lampVisited) {
+    Array!ChunkSlot reads;
+    graph.touchChunksSurrounding(chunk, reads);
+    touchChunksTracing(graph, chunk, reads);
+    reads.appendAll(lampVisited);
+    uint listed = 0;
+    uint later = 0;
+    foreach (index, read; reads.slice()) {
+        if (!isAmongSlots(reads.slice()[0 .. index], read) && graph.isLive(read.slot) && graph.chunks.has(read.slot)) {
+            listed += 1;
+            const(Chunk)* other = graph.chunks.at(read);
+            const(SkyFaces)* faces = renderer.meshes.skyFacesOf(graph.chunks.blockOf(read.slot), read.corner);
+            if (faces !is null && (faces.history.sequence > sequence || faces.history.rebuilt > sequence)) {
+                later += 1;
+                if (later <= READS_SHOWN) {
+                    MeshHistory past = faces.history;
+                    fprintf(report, "        read slot %u corner %u: meshed at apply %u, rebuilt at %u, state %u, own cells %s since its mesh, layered %s now %s, glowing %s now %s\n", read.slot, cast(uint) read.corner, past.sequence, past.rebuilt, cast(uint) other.state, textFor(past.cells == cellsDigestOf(other.voxels, graph.layout.dimension), "unchanged", "changed"), textFor(past.kept.has(Kept.layered), "yes", "no"), textFor(other.isLayered, "yes", "no"), textFor(past.kept.has(Kept.glowing), "yes", "no"), textFor(other.isGlowing, "yes", "no"));
+                }
+            }
+        }
+    }
+    fprintf(report, "      chunks around and on its lamp rays %u, of them meshed or rebuilt since %u\n", listed, later);
+    reads.release();
+}
+
+bool isAmongSlots(const(ChunkSlot)[] list, ChunkSlot chunk) {
+    foreach (held; list) {
+        if (held == chunk) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isAmong(const(Awaited)[] list, Awaited awaited) {
+    foreach (held; list) {
+        if (held == awaited) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void printAwaited(FILE* report, ref const Renderer renderer, ref const Graph graph, ChunkSlot waiter, string label, Awaited awaited) {
+    MaybeIndex!uint link = graph.chunks.waits.linkOf(awaited, waiter);
+    int registration = -1;
+    if (link.exists) {
+        registration = graph.chunks.waits.links.ptr[link.value].registration;
+    }
+    fprintf(report, "      %.*s slot %u part %u (node %s), still awaited %s (registration %d: -1 none, 0 meshed, 1 carried, 2 deferred): ", cast(int) label.length, label.ptr, awaited.slot, awaited.part, textFor(graph.isLive(awaited.slot), "live", "free"), textFor(graph.chunks.waits.isAwaitingSinceMeshed(awaited, waiter), "yes", "no"), registration);
+    if (!graph.isLive(awaited.slot)) {
+        fprintf(report, "slot free\n");
+    } else if (awaited.part < CORNER_COUNT) {
+        ChunkSlot lacked = ChunkSlot(awaited.slot, cast(Corner) awaited.part);
+        const(Streamer)* streamer = renderer.meshes.batch.streamer;
+        MaybeIndex!uint index = renderer.meshes.batch.nearby.indexOf(awaited.slot);
+        bool building = false;
+        long shown = -1;
+        if (index.exists) {
+            shown = index.value;
+            foreach (held; streamer.waiting.slice()) {
+                if (held == index.value) {
+                    building = true;
+                }
+            }
+        }
+        fprintf(report, "chunk state %u, coming %s, scan pending %s, node content %u, nearby index %lld of %zu, scan cursor %u, waiting on its building %s\n", cast(uint) graph.chunks.at(lacked).state, textFor(renderer.meshes.batch.isComing(lacked), "yes", "no"), textFor(streamer.isScanPending(awaited.slot), "yes", "no"), cast(uint) graph.nodeAt(awaited.slot).content, shown, renderer.meshes.batch.nearby.nodes.length, streamer.scanCursor, textFor(building, "yes", "no"));
+    } else if (awaited.part < GROUND_PART) {
+        fprintf(report, "neighbour across face %u %s\n", awaited.part - CORNER_COUNT, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - CORNER_COUNT)).exists, "made", "missing"));
+    } else if (awaited.part > GROUND_PART) {
+        fprintf(report, "neighbour for relief across face %u %s\n", awaited.part - RELIEF_PART, textFor(graph.neighborSlot(awaited.slot, cast(Face)(awaited.part - RELIEF_PART)).exists, "made", "missing"));
+    } else {
+        fprintf(report, "node state %s, grounds %s\n", textFor(graph.nodeAt(awaited.slot).hasState, "ready", "missing"), textFor(graph.horospheres.hasHorospheresAt(awaited.slot), "stored", "missing"));
+    }
+}
+
+enum LackKind : ubyte {
+    chunk,
+    face,
+    stateless,
+    undiscovered,
+}
+
+struct LackTally {
+    uint[LackKind.max + 1] by;
+    uint groundOnly;
+
+    void add(ref const Graph graph, const(Awaited)[] lacked) {
+        Flags!LackKind kinds;
+        foreach (awaited; lacked) {
+            if (awaited.part < CORNER_COUNT) {
+                kinds.set(LackKind.chunk);
+            } else if (awaited.part != GROUND_PART) {
+                kinds.set(LackKind.face);
+            } else if (!graph.nodeAt(awaited.slot).hasState) {
+                kinds.set(LackKind.stateless);
+            } else {
+                kinds.set(LackKind.undiscovered);
+            }
+        }
+        foreach (kind; 0 .. LackKind.max + 1) {
+            if (kinds.has(cast(LackKind) kind)) {
+                by[kind] += 1;
+            }
+        }
+        if (!kinds.has(LackKind.chunk) && !kinds.has(LackKind.face) && (kinds.has(LackKind.stateless) || kinds.has(LackKind.undiscovered))) {
+            groundOnly += 1;
+        }
+    }
+
+    void print(FILE* report, string name) const {
+        fprintf(report, "  %.*s now lacking chunks %u, node faces %u, node state %u, node grounds %u, ground data alone %u\n", cast(int) name.length, name.ptr, by[LackKind.chunk], by[LackKind.face], by[LackKind.stateless], by[LackKind.undiscovered], groundOnly);
+    }
+}
+
+bool isComparable(ref const Graph graph, ChunkSlot chunk, Neighbourhood drawn, const(Awaited)[] lacked) {
+    if (drawn == Neighbourhood.whole) {
+        return lacked.length == 0;
+    } else {
+        foreach (awaited; lacked) {
+            if (!graph.chunks.waits.isAwaitingSinceMeshed(awaited, chunk)) {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 bool isSettledSolid(const(Chunk)* chunk) {
@@ -2170,41 +3497,211 @@ bool isBesideDropped(ref const Graph graph, ChunkSlot chunk) {
     return false;
 }
 
-void measureFlight(FILE* report, ref Renderer renderer, ref Game game, Detail detail, uint legs) {
+void measureFlight(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, Detail detail, uint legs, ref BenchSummary summary) {
     game.mode = MovementMode.noclip;
     uint late = 0;
+    SkyTally flight;
+    ulong[Wake.max + 1] wokenBefore = game.world.graph.chunks.waits.requeuedBy;
+    renderer.meshes.meshTally = MeshTally(renderer.meshes.meshedChunks);
+    renderer.meshes.batch.tally = PassTally.init;
     foreach (leg; 0 .. legs) {
-        fprintf(report, "flight leg %u from depth %u, %.2f above the ground:\n", leg + 1, game.world.graph.depthOf(game.world.graph.slotOf(game.characterState.position.node).value), cast(double) game.altitude.value);
-        late += measureLeg(report, renderer, game, detail);
+        fprintf(report, "flight leg %u from depth %u, %.2f above the ground, %.2f from the anchor:\n", leg + 1, game.world.graph.depthOf(game.world.graph.slotOf(game.characterState.position.node).value), cast(double) game.altitude.value, acosh(farEyeOf(game.world).c[3]));
+        late += measureLeg(report, renderer, game, detail, flight, summary.within);
+        summary.legs += 1;
+        printWaits(checks, "leg", game.world.graph);
         printMemory(report, game.world);
         printTileCounts(report, game.world);
         printStuckTiles(report, game.world);
         fflush(report);
     }
-    fprintf(report, "flight: %u of %u frames over %.1fms\n", late, legs * BENCH_MOVE_FRAMES, FRAME_DEADLINE_MS);
+    fprintf(checks, "flight: %u of %u frames over %.1fms\n", late, legs * BENCH_MOVE_FRAMES, FRAME_DEADLINE_MS);
+    printMeshTally(checks, "flight", renderer.meshes.meshTally, wokenBefore, game.world.graph.chunks.waits.requeuedBy);
+    printPassTally(checks, "flight", renderer.meshes.batch.tally);
+    summary.flight = PhaseSummary.of(late, 0, renderer.meshes.batch.tally);
+    flight.printSlowest(checks, "flight");
+    flight.print(checks, "flight");
+    flight.release();
 }
 
-void settleFrame(ref Renderer renderer, ref Game game) {
+void settleFrame(ref Renderer renderer, ref Game game, SkyTally*[] tallies) {
     double frameStart = nowSeconds();
     game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
     renderer.beginFrame();
-    renderer.render(game.world);
+    renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
+    drainSky(renderer, game.world, tallies);
     pauseUntilFrameEnd(game.world, frameStart);
 }
 
-void measureSettle(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
-    settleFrame(renderer, game);
+void printUnsettled(FILE* report, ref const Renderer renderer, ref const LocalWorld world, uint frame) {
+    const(Streamer)* streamer = &world.streamer;
+    const(Graph)* graph = &world.graph;
+    uint pendingScans = 0;
+    foreach (ref node; world.cachedNodes) {
+        if (streamer.isScanPending(node.slot)) {
+            pendingScans += 1;
+        }
+    }
+    fprintf(report, "unsettled at frame %u: nearby stage %u building %s, radius cut %.3f, published cut %.3f; chunks in flight %u, buildings in flight %u, queued %zu and urgent %zu, nodes waiting on a building %zu, scan cursor %u of %zu, nodes due a scan %u, awaited scans %zu, camera %s; meshes queued %u, put off for coming chunks %zu\n", frame, cast(uint) world.nearbyStage, textFor(world.nearby[world.published].isBuilding(), "yes", "no"), cast(double) world.radiusCut, cast(double) world.publishedCut, streamer.inFlight, streamer.buildingsInFlight, streamer.buildingSlots.length, streamer.urgentBuildingSlots.length, streamer.waiting.length, streamer.scanCursor, world.cachedNodes.length, pendingScans, streamer.awaited.length, textFor(streamer.rest == Rest.resting, "resting", "moving"), renderer.meshBacklog(), renderer.meshes.batch.held.length);
+    uint shown = 0;
+    foreach (index; streamer.waiting.slice()) {
+        if (shown < STALE_MESHES_SHOWN && index < world.cachedNodes.length) {
+            uint slot = world.cachedNodes[index].slot;
+            fprintf(report, "  waiting node slot %u: building queued %s, urgent %s, building held %s, finished %s, content %u\n", slot, textFor(graph.structures.at(slot).isBuildingQueued, "yes", "no"), textFor(graph.structures.at(slot).isBuildingUrgent, "yes", "no"), textFor(graph.structures.buildingAt(slot) !is null, "yes", "no"), textFor(graph.isFinished(slot), "yes", "no"), cast(uint) graph.nodeAt(slot).content);
+            shown += 1;
+        }
+    }
+    uint[ChunkState.max + 1] states;
+    uint[Drawn.max + 1] drawn;
+    uint unlisted = 0;
+    foreach (chunk; graph.chunks.pending()) {
+        states[graph.chunks.at(chunk).state] += 1;
+        drawn[graph.chunks.at(chunk).drawn] += 1;
+        if (!world.nearby[world.published].indexOf(chunk.slot).exists) {
+            unlisted += 1;
+        }
+    }
+    fprintf(report, "  queued meshes by chunk state:");
+    foreach (kind, name; ENUM_NAMES!ChunkState) {
+        fprintf(report, " %.*s %u", cast(int) name.length, name.ptr, states[kind]);
+    }
+    fprintf(report, "; by drawn:");
+    foreach (kind, name; ENUM_NAMES!Drawn) {
+        fprintf(report, " %.*s %u", cast(int) name.length, name.ptr, drawn[kind]);
+    }
+    fprintf(report, "; outside the list %u\n", unlisted);
+}
+
+void printSettledSet(FILE* report, ref const LocalWorld world, AwaitedTally before, float cutBefore, NearbyStats statsBefore) {
+    fprintf(report, "settle began with radius cut %.3f (published %.3f), rebuilds published %u, narrowed %u, abandoned %u\n", cast(double) cutBefore, cast(double) world.publishedCut, world.nearbyStats.publishes - statsBefore.publishes, world.nearbyStats.narrowings - statsBefore.narrowings, world.nearbyStats.abandons - statsBefore.abandons);
+    const(Graph)* graph = &world.graph;
+    const(NearbyScratch)* set = &world.nearby[world.published];
+    const(Streamer)* streamer = &world.streamer;
+    size_t[NodeContent.max + 1] contents;
+    size_t inRange = 0;
+    size_t outOfRange = 0;
+    size_t missing = 0;
+    size_t deepBuried = 0;
+    size_t deepBlocking = 0;
+    size_t deepBlockingBuried = 0;
+    foreach (ref node; set.nodes.slice()) {
+        contents[graph.nodeAt(node.slot).content] += 1;
+        if (graph.nodeAt(node.slot).content == NodeContent.deep) {
+            bool buried = graph.nodeAt(node.slot).exposure == Exposure.buried;
+            if (buried) {
+                deepBuried += 1;
+            }
+            uint open = 0;
+            foreach (side; 0 .. FACE_COUNT) {
+                MaybeIndex!uint neighbor = graph.neighborSlot(node.slot, cast(Face) side);
+                if (!set.isInner(node) && set.isWithinReach(node, cast(Face) side) && (!neighbor.exists || !set.indexOf(neighbor.value).exists)) {
+                    open += 1;
+                }
+            }
+            if (open > 0) {
+                deepBlocking += 1;
+                if (buried) {
+                    deepBlockingBuried += 1;
+                }
+            }
+        }
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            ChunkState state = graph.chunks.at(ChunkSlot(node.slot, corner)).state;
+            bool within = streamer.isInRange(*graph, node, corner);
+            if (isResident(state) && within) {
+                inRange += 1;
+            } else if (isResident(state)) {
+                outOfRange += 1;
+            } else if (within) {
+                missing += 1;
+            }
+        }
+    }
+    Bits reached;
+    reached.cover(set.nodes.length);
+    Array!uint queue;
+    uint first = world.cameraNearbyIndex().value;
+    queue.append(first);
+    reached.set(first);
+    size_t head = 0;
+    size_t outside = 0;
+    size_t unmade = 0;
+    size_t unresolved = 0;
+    while (head < queue.length) {
+        NearbyNode current = set.nodes.ptr[queue.ptr[head]];
+        head += 1;
+        NodeContent content = graph.nodeAt(current.slot).content;
+        if (!set.isInner(current) && (content == NodeContent.unknown || content == NodeContent.shallow)) {
+            unresolved += 1;
+        }
+        if (set.isInner(current) || content == NodeContent.holding) {
+            foreach (index; 0 .. FACE_COUNT) {
+                Face side = cast(Face) index;
+                if (set.isWithinReach(current, side)) {
+                    MaybeIndex!uint neighbor = graph.neighborSlot(current.slot, side);
+                    MaybeIndex!uint listed;
+                    if (neighbor.exists) {
+                        listed = set.indexOf(neighbor.value);
+                    }
+                    if (!neighbor.exists) {
+                        unmade += 1;
+                    } else if (!listed.exists) {
+                        outside += 1;
+                    } else if (!reached.has(listed.value)) {
+                        reached.set(listed.value);
+                        queue.append(listed.value);
+                    }
+                }
+            }
+        }
+    }
+    fprintf(report, "settled set: nodes %zu, reached afresh from the camera %zu (unresolved %zu, sides in reach to nodes outside the set %zu, unmade %zu); by content", set.nodes.length, queue.length, unresolved, outside, unmade);
+    foreach (kind, name; ENUM_NAMES!NodeContent) {
+        fprintf(report, " %.*s %zu", cast(int) name.length, name.ptr, contents[kind]);
+    }
+    AwaitedTally now = streamer.awaitedTally;
+    fprintf(report, "; deep judged buried %zu, deep with a side in reach to a node outside the set %zu (judged buried %zu)", deepBuried, deepBlocking, deepBlockingBuried);
+    fprintf(report, "; chunks resident in range %zu, resident out of range %zu, not loaded in range %zu; awaited scans asked %llu, nodes scanned %llu, chunks planned %llu (farthest %.2f) of %llu fresh chunks planned\n", inRange, outOfRange, missing, now.asked - before.asked, now.scanned - before.scanned, now.planned - before.planned, cast(double) now.farthest, now.freshPlans - before.freshPlans);
+    queue.release();
+    reached.release();
+}
+
+void measureSettle(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, Detail detail, ref BenchSummary summary) {
+    SkyTally sky;
+    SkyTally*[1] tallies = [&sky];
+    AwaitedTally awaitedBefore = game.world.streamer.awaitedTally;
+    float cutBefore = game.world.radiusCut;
+    NearbyStats statsBefore = game.world.nearbyStats;
+    ulong[Wake.max + 1] wokenBefore = game.world.graph.chunks.waits.requeuedBy;
+    renderer.meshes.meshTally = MeshTally(renderer.meshes.meshedChunks);
+    renderer.meshes.batch.tally = PassTally.init;
+    settleFrame(renderer, game, tallies[]);
     uint frames = 1;
     while (frames < BENCH_SETTLE_FRAMES && (renderer.meshBacklog() > 0 || !game.world.isWorldgenSettled())) {
-        settleFrame(renderer, game);
+        if (frames + SETTLE_SNAPSHOT_FRAMES == BENCH_SETTLE_FRAMES) {
+            printUnsettled(checks, renderer, game.world, frames);
+        }
+        settleFrame(renderer, game, tallies[]);
         frames += 1;
     }
+    if (frames == BENCH_SETTLE_FRAMES) {
+        printUnsettled(checks, renderer, game.world, frames);
+    }
+    printMeshTally(checks, "settle", renderer.meshes.meshTally, wokenBefore, game.world.graph.chunks.waits.requeuedBy);
+    printPassTally(checks, "settle", renderer.meshes.batch.tally);
+    summary.settle = PhaseSummary.of(0, 0, renderer.meshes.batch.tally);
+    summary.settleFrames = frames;
+    sky.printSlowest(checks, "settle");
+    sky.print(report, "settle");
+    sky.release();
     LoadedAround around;
     around.count(game.world);
-    fprintf(report, "stopped after the flight for %u frames (at most %u): %s, nearby %zu nodes reaching %.2f\n", frames, BENCH_SETTLE_FRAMES, textFor(game.world.isWorldgenSettled(), "settled", "still loading"), game.world.cachedNodes.length, cast(double)(game.world.loadRadius() - game.world.radiusCut));
+    fprintf(checks, "stopped after the flight for %u frames (at most %u): %s, nearby %zu nodes reaching %.2f\n", frames, BENCH_SETTLE_FRAMES, textFor(game.world.isWorldgenSettled(), "settled", "still loading"), game.world.cachedNodes.length, cast(double)(game.world.loadRadius() - game.world.radiusCut));
+    printSettledSet(checks, game.world, awaitedBefore, cutBefore, statsBefore);
     around.print(report);
     around.release();
-    checkMeshes(report, renderer, game.world.graph);
+    summary.settled = checkMeshes(checks, renderer, game.world);
+    printWaits(checks, "settle", game.world.graph);
     printMemory(report, game.world);
     if (detail == Detail.full) {
         printMemoryParts(report, game.world, renderer);
@@ -2324,24 +3821,564 @@ struct LoadedAround {
     }
 }
 
+enum uint STEP_BANDS = 5;
+immutable double[STEP_BANDS - 1] STEP_EDGES = [1.5, 4.5, 15.5, 50.5];
+enum uint DISTANCE_BANDS = 6;
+enum double WEBER_FRACTION = 0.02;
+enum double SEEING_ROWS = 1080;
+enum double LEAST_CHUNK_PIXELS = 4;
+enum double INSIDE_SKY = 0.1;
+enum double LEVEL_TILT = 0.5;
+
+enum float OPEN_NUDGE = 0.5f;
+enum float ON_PLANE = 1e-4f;
+enum uint MOST_SIGHT_NODES = 512;
+
+enum FaceClass : ubyte {
+    up,
+    side,
+    under,
+    inside,
+}
+
+enum SkyMark : ubyte {
+    placed,
+    lamps,
+    visible,
+    crossed,
+    lampVisible,
+}
+
+enum LampCause : ubyte {
+    zone,
+    arrived,
+    other,
+}
+
+LampCause lampCauseOf(ref const SkyEvent event) {
+    if (event.marks.has(SkyMark.crossed)) {
+        return LampCause.zone;
+    } else if (event.arrived[0] + event.arrived[1] + event.arrived[2] + event.arrived[4] + event.arrived[5] + event.arrived[6] + event.arrived[NODE_MADE] > 0) {
+        return LampCause.arrived;
+    } else {
+        return LampCause.other;
+    }
+}
+
+struct SkyEvent {
+    double largest = 0;
+    double mean = 0;
+    double distance = 0;
+    double change = 0;
+    double lampChange = 0;
+    double lampSteps = 0;
+    double hidden = 0;
+    ChunkId chunk;
+    FaceClass face;
+    Flags!Lack lacked;
+    Flags!SkyMark marks;
+    uint[ARRIVAL_KINDS] arrived;
+}
+
+enum Cause : ubyte {
+    switched,
+    deepMixed,
+    deepAir,
+    deepRock,
+    chunk,
+    nodeMade,
+    groundData,
+    other,
+}
+
+Cause causeOf(ref const SkyEvent event) {
+    if (event.marks.has(SkyMark.crossed)) {
+        return Cause.switched;
+    } else if (event.arrived[6] > 0) {
+        return Cause.deepMixed;
+    } else if (event.arrived[5] > 0) {
+        return Cause.deepAir;
+    } else if (event.arrived[4] > 0) {
+        return Cause.deepRock;
+    } else if (event.arrived[0] + event.arrived[1] + event.arrived[2] > 0) {
+        return Cause.chunk;
+    } else if (event.arrived[NODE_MADE] > 0) {
+        return Cause.nodeMade;
+    } else if (event.arrived[GROUND_CAME] > 0) {
+        return Cause.groundData;
+    } else {
+        return Cause.other;
+    }
+}
+
+uint stepBand(double step) {
+    uint band = 0;
+    while (band < STEP_EDGES.length && step > STEP_EDGES[band]) {
+        band += 1;
+    }
+    return band;
+}
+
+Vec4!double regionPoint(Mat4!float toNearby, ChunkLayout layout, Vec3!float grid) {
+    Vec4!double made = (toNearby * Vec4!float([layout.gridToCube(grid.x), layout.gridToCube(grid.y), layout.gridToCube(grid.z), 1])).as!double();
+    return made * (1 / sqrt(-made.minkowski(made)));
+}
+
+Vec4!double regionNormal(Mat4!float toNearby, ChunkLayout layout, Vec3!float grid, Vec4!double point, uint facing) {
+    Vec4!double[3] along;
+    foreach (axis; 0 .. 3) {
+        Vec3!float moved = grid;
+        moved[axis] += 0.5f;
+        along[axis] = tangentToward(point, regionPoint(toNearby, layout, moved));
+    }
+    uint axis = facing / 2;
+    Vec4!double first = along[(axis + 1) % 3];
+    Vec4!double second = along[(axis + 2) % 3];
+    second = second - first * (second.minkowski(first) / first.minkowski(first));
+    Vec4!double normal = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
+    normal = normal * (1 / sqrt(normal.minkowski(normal)));
+    if (facing % 2 == 0) {
+        normal = normal * -1.0;
+    }
+    return normal;
+}
+
+FaceClass faceClassOf(double brighter, Vec4!double point, Vec4!double normal, ref const LitAirs lit) {
+    if (brighter < INSIDE_SKY * SKY_MOST) {
+        return FaceClass.inside;
+    } else if (lit.count == 0) {
+        return FaceClass.side;
+    } else {
+        Vec4!double up = lit.airs[0].normal + point * lit.airs[0].normal.minkowski(point);
+        double tilt = normal.minkowski(up) / sqrt(up.minkowski(up));
+        if (tilt > LEVEL_TILT) {
+            return FaceClass.up;
+        } else if (tilt < -LEVEL_TILT) {
+            return FaceClass.under;
+        } else {
+            return FaceClass.side;
+        }
+    }
+}
+
+Maybe!Face leavingFace(Ray ray) {
+    Maybe!Face found;
+    foreach (index; 0 .. FACE_COUNT) {
+        Face face = cast(Face) index;
+        if (!found.exists && (isBeyond(face, ray.start) || (isOnPlane(face.normal, ray.start.v) && face.normal.minkowski(ray.heading.v) > 0))) {
+            found = Maybe!Face.of(face);
+        }
+    }
+    return found;
+}
+
+bool isSeenFrom(ref const LocalWorld world, Vec4!double target) {
+    const(Graph)* graph = &world.graph;
+    const(NearbyScratch)* nearby = &world.nearby[world.published];
+    uint slot = graph.slotOf(world.cameraPosition.node).value;
+    Motion!double fromNearby = nearby.nodes.ptr[world.cameraNearbyIndex().value].transform.as!double().inverse();
+    Vec4!double start = (world.cameraPosition.local * Point!float.origin()).v.as!double();
+    Vec4!double aim = fromNearby * target;
+    aim = aim * (1 / sqrt(-aim.minkowski(aim)));
+    Vec4!double toward = tangentToward(start, aim);
+    Ray ray = Ray(Point!float(start.as!float()), Normal!float((toward * (1 / sqrt(toward.minkowski(toward)))).as!float()));
+    float limit = cast(float) tanh(acosh(higherOf(-start.minkowski(aim), 1.0)));
+    float along = 0;
+    uint visited = 0;
+    Maybe!Face outside = leavingFace(ray);
+    while (outside.exists && visited < MOST_SIGHT_NODES) {
+        MaybeIndex!uint over = graph.neighborSlot(slot, outside.value);
+        if (over.exists) {
+            slot = over.value;
+            ray = ray.movedBy(outside.value.mirror);
+            outside = leavingFace(ray);
+        } else {
+            outside = Maybe!Face.init;
+        }
+        visited += 1;
+    }
+    visited = 0;
+    bool blocked = false;
+    bool ended = false;
+    while (!blocked && !ended && visited < MOST_SIGHT_NODES) {
+        blocked = isBlockedIn(*graph, slot, ray, limit);
+        Maybe!Face exit;
+        float exitAt = limit;
+        foreach (index; 0 .. FACE_COUNT) {
+            Face face = cast(Face) index;
+            Maybe!float crossed = ray.crossing(face.normal);
+            if (face.normal.minkowski(ray.heading.v) > 0 && crossed.exists && crossed.value > along && crossed.value < exitAt) {
+                exitAt = crossed.value;
+                exit = Maybe!Face.of(face);
+            }
+        }
+        foreach (index; 0 .. FACE_COUNT) {
+            Face face = cast(Face) index;
+            MaybeIndex!uint beside = graph.neighborSlot(slot, face);
+            if (!blocked && beside.exists && isOnPlane(face.normal, ray.at(along)) && isOnPlane(face.normal, ray.at(exitAt))) {
+                blocked = isBlockedIn(*graph, beside.value, ray.movedBy(face.mirror), limit);
+            }
+        }
+        MaybeIndex!uint next;
+        if (exit.exists) {
+            next = graph.neighborSlot(slot, exit.value);
+        }
+        if (next.exists) {
+            slot = next.value;
+            ray = ray.movedBy(exit.value.mirror);
+            along = exitAt;
+        } else {
+            ended = true;
+        }
+        visited += 1;
+    }
+    return !blocked;
+}
+
+bool isOnPlane(Normal!float plane, Vec4!float point) {
+    return fabs(plane.minkowski(point)) <= ON_PLANE * point.c[3];
+}
+
+bool isBlockedIn(ref const Graph graph, uint slot, Ray ray, float limit) {
+    bool blocked = false;
+    if (graph.chunks.has(slot)) {
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            const(Chunk)* chunk = graph.chunks.at(ChunkSlot(slot, corner));
+            if (!blocked && chunk.state == ChunkState.populated && castThroughChunk(chunk.voxels, graph.layout, ray.movedBy(corner.nodeToCorner), limit, plainSolid).exists) {
+                blocked = true;
+            }
+        }
+    }
+    return blocked;
+}
+
+SkyEvent skyEventOf(ref const SkyChange change, ref Renderer renderer, ref const LocalWorld world) {
+    SkyEvent made;
+    made.chunk = ChunkId(world.graph.idAt(change.chunk.slot), change.chunk.corner);
+    made.lacked = change.lacked;
+    made.arrived = change.arrived;
+    made.marks.put(SkyMark.lamps, change.lampsBefore != change.lampsAfter);
+    made.marks.put(SkyMark.crossed, change.pairing == Pairing.crossed);
+    made.largest = change.largest;
+    if (change.compared > 0) {
+        made.mean = cast(double) change.steps / change.compared;
+    }
+    const(NearbyScratch)* nearby = &world.nearby[world.published];
+    MaybeIndex!uint index = nearby.indexOf(change.chunk.slot);
+    if (index.exists) {
+        made.marks.set(SkyMark.placed);
+        Motion!float transform = nearby.nodes.ptr[index.value].transform;
+        Point!float eye = world.cameraInNearbyFrame() * Point!float.origin();
+        made.distance = acosh(higherOf(cast(double) eye.coshDistance(transform * change.chunk.corner.cubeCenter), 1.0));
+        double chunkPixels = CHUNK_DIMENSION * cellLengthOf(world.graph.layout) * SEEING_ROWS / (2 * tanf(HALF_VERTICAL_FOV.value) * sinh(made.distance));
+        if (chunkPixels >= LEAST_CHUNK_PIXELS) {
+            double gain = postSettings(world, Time(0)).gain;
+            Mat4!float toNearby = transform.m * cubeToNode(change.chunk.corner);
+            Vec4!double camera = eye.v.as!double();
+            const(LitAirs)* lit = &renderer.meshes.airsAround;
+            foreach (region; 0 .. SKY_REGIONS) {
+                if (change.corners[region] > 0 && change.cornersAfter[region] > 0) {
+                    double before = cast(double) change.before[region] / change.corners[region];
+                    double after = cast(double) change.after[region] / change.cornersAfter[region];
+                    double lampBefore = change.lampBefore[region] / change.corners[region];
+                    double lampAfter = change.lampAfter[region] / change.cornersAfter[region];
+                    if (before != after || lampBefore != lampAfter) {
+                        uint facing = regionFacing(region);
+                        Vec3!float grid;
+                        foreach (axis; 0 .. 3) {
+                            grid[axis] = cast(float) change.places[region][axis] / change.corners[region];
+                        }
+                        grid[facing / 2] += OPEN_NUDGE * (cast(float)(facing % 2) * 2 - 1);
+                        Vec4!double point = regionPoint(toNearby, world.graph.layout, grid);
+                        Vec4!double normal = regionNormal(toNearby, world.graph.layout, grid, point, facing);
+                        if (normal.minkowski(camera) > 0) {
+                            double sky = skyOnFace(*lit, renderer.airTables, point, normal);
+                            double lightBefore = before / SKY_MOST * sky + LIGHT_FLOOR;
+                            double lightAfter = after / SKY_MOST * sky + LIGHT_FLOOR;
+                            double shift = fabs(lightAfter - lightBefore) / higherOf(lightAfter, lightBefore);
+                            double lampShift = fabs(lampAfter - lampBefore) / higherOf(lightAfter + lampAfter, lightBefore + lampBefore);
+                            if (lampShift > WEBER_FRACTION && lampShift > made.lampChange && isSeenFrom(world, point)) {
+                                made.lampChange = lampShift;
+                                made.marks.set(SkyMark.lampVisible);
+                                double kept = gain * pow(FOG_VISIBILITY_THRESHOLD, pow(made.distance * world.seenDensity(), world.view.fogSharpness));
+                                made.lampSteps = CHANNEL_MOST * fabs(linearToSrgb(cast(float) lowerOf(kept * (lightAfter + lampAfter), 1.0)) - linearToSrgb(cast(float) lowerOf(kept * (lightBefore + lampBefore), 1.0)));
+                            }
+                            if (shift > WEBER_FRACTION && shift > made.change) {
+                                if (isSeenFrom(world, point)) {
+                                    made.change = shift;
+                                    made.marks.set(SkyMark.visible);
+                                    made.face = faceClassOf(higherOf(before, after), point, normal, *lit);
+                                } else {
+                                    made.hidden = higherOf(made.hidden, shift);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return made;
+}
+
+struct SkyTally {
+    ulong events;
+    ulong unplaced;
+    ulong hiddenChanges;
+    ulong lampChanges;
+    ulong[STEP_BANDS] byLargest;
+    ulong[STEP_BANDS] byMean;
+    ulong[DISTANCE_BANDS] byDistance;
+    ulong visible;
+    ulong crossedVisible;
+    ulong[DISTANCE_BANDS] visibleByDistance;
+    ulong[FaceClass.max + 1] visibleBy;
+    ulong[Lack.max + 1] visibleLacked;
+    ulong visibleWhole;
+    ulong[ARRIVAL_KINDS] visibleArrived;
+    ulong[Cause.max + 1] byCause;
+    ulong[Cause.max + 1] lampsByCause;
+    double[Cause.max + 1] shiftByCause = 0;
+    double visibleShift = 0;
+    double largestShift = 0;
+    HashMap!(ChunkId, uint) seen;
+    uint seenChunks;
+    uint mostSeen;
+    ulong lampVisible;
+    ulong[LampCause.max + 1] lampByCause;
+    double[LampCause.max + 1] lampShiftByCause = 0;
+    double[LampCause.max + 1] lampStepsByCause = 0;
+    double[LampCause.max + 1] mostLampSteps = 0;
+    double[LampCause.max + 1] lampDistance = 0;
+    ulong[LampCause.max + 1] lampStepped;
+    double largestLampShift = 0;
+    HashMap!(ChunkId, uint) lampSeen;
+    uint lampChunks;
+    uint mostLampSeen;
+    MeshCost slowest;
+
+    void printSlowest(FILE* report, const(char)[] name) const {
+        fprintf(report, "%.*s: slowest mesh %.2fms, %u emitters, %u faces, %s\n", cast(int) name.length, name.ptr, slowest.milliseconds, slowest.emitters, slowest.faces, textFor(slowest.level == Level.fine, "fine", "coarse"));
+    }
+
+    void noteLamp(ref const SkyEvent event) {
+        if (event.marks.has(SkyMark.placed) && event.marks.has(SkyMark.lampVisible)) {
+            lampVisible += 1;
+            LampCause cause = lampCauseOf(event);
+            lampByCause[cause] += 1;
+            lampShiftByCause[cause] += event.lampChange;
+            largestLampShift = higherOf(largestLampShift, event.lampChange);
+            lampStepsByCause[cause] += event.lampSteps;
+            mostLampSteps[cause] = higherOf(mostLampSteps[cause], event.lampSteps);
+            if (event.lampSteps >= 1) {
+                lampStepped[cause] += 1;
+            }
+            lampDistance[cause] += event.distance;
+            uint count = 1;
+            uint* held = lampSeen.find(event.chunk);
+            if (held !is null) {
+                count = *held + 1;
+            } else {
+                lampChunks += 1;
+            }
+            lampSeen.insert(event.chunk, count);
+            mostLampSeen = higherOf(mostLampSeen, count);
+        }
+    }
+
+    void note(ref const SkyEvent event) {
+        noteLamp(event);
+        events += 1;
+        byLargest[stepBand(event.largest)] += 1;
+        byMean[stepBand(event.mean)] += 1;
+        if (event.marks.has(SkyMark.lamps)) {
+            lampChanges += 1;
+        }
+        if (!event.marks.has(SkyMark.visible) && event.hidden > 0) {
+            hiddenChanges += 1;
+        }
+        if (!event.marks.has(SkyMark.placed)) {
+            unplaced += 1;
+        } else {
+            uint band = lowerOf(cast(uint) event.distance, DISTANCE_BANDS - 1);
+            byDistance[band] += 1;
+            if (event.marks.has(SkyMark.visible)) {
+                visible += 1;
+                if (event.marks.has(SkyMark.crossed)) {
+                    crossedVisible += 1;
+                }
+                visibleByDistance[band] += 1;
+                visibleBy[event.face] += 1;
+                visibleShift += event.change;
+                largestShift = higherOf(largestShift, event.change);
+                if (event.lacked.bits == 0) {
+                    visibleWhole += 1;
+                }
+                foreach (kind; 0 .. ARRIVAL_KINDS) {
+                    visibleArrived[kind] += event.arrived[kind];
+                }
+                Cause cause = causeOf(event);
+                byCause[cause] += 1;
+                shiftByCause[cause] += event.change;
+                if (event.marks.has(SkyMark.lamps)) {
+                    lampsByCause[cause] += 1;
+                }
+                foreach (lack; 0 .. Lack.max + 1) {
+                    if (event.lacked.has(cast(Lack) lack)) {
+                        visibleLacked[lack] += 1;
+                    }
+                }
+                uint count = 1;
+                uint* held = seen.find(event.chunk);
+                if (held !is null) {
+                    count = *held + 1;
+                } else {
+                    seenChunks += 1;
+                }
+                seen.insert(event.chunk, count);
+                mostSeen = higherOf(mostSeen, count);
+            }
+        }
+    }
+
+    void print(FILE* report, const(char)[] name) const {
+        fprintf(report, "%.*s light changes %llu (%llu with lamp light changed, %llu outside the nearby set); by largest step of a face corner's sky share kept in both meshes (of 255):", cast(int) name.length, name.ptr, events, lampChanges, unplaced);
+        printSteps(report, byLargest);
+        fprintf(report, "; by mean corner step:");
+        printSteps(report, byMean);
+        fprintf(report, "; by distance:");
+        printDistances(report, byDistance);
+        fprintf(report, "\n%.*s visible light changes %llu (same level and lighting %llu, across a change of level or lighting %llu) in %u chunks, most for one chunk %u, final light shift mean %.3f largest %.3f; by distance:", cast(int) name.length, name.ptr, visible, visible - crossedVisible, crossedVisible, seenChunks, mostSeen, visibleShift / higherOf(visible, 1UL), largestShift);
+        printDistances(report, visibleByDistance);
+        fprintf(report, "; faces up %llu, side %llu, under %llu, inside %llu; the mesh before lacked buried %llu, unmade %llu, dropped %llu, fresh %llu, ground data %llu, nothing %llu\n", visibleBy[FaceClass.up], visibleBy[FaceClass.side], visibleBy[FaceClass.under], visibleBy[FaceClass.inside], visibleLacked[Lack.buried], visibleLacked[Lack.unmade], visibleLacked[Lack.dropped], visibleLacked[Lack.fresh], visibleLacked[Lack.ground], visibleWhole);
+        fprintf(report, "%.*s hidden from the eye by blocks %llu; chunks the visible changes' meshes lacked that came since: rock %llu, air %llu, mixed %llu, not yet %llu; of those in deep nodes rock %llu, air %llu, mixed %llu, not yet %llu\n", cast(int) name.length, name.ptr, hiddenChanges, visibleArrived[0], visibleArrived[1], visibleArrived[2], visibleArrived[3], visibleArrived[4], visibleArrived[5], visibleArrived[6], visibleArrived[7]);
+        fprintf(report, "%.*s visible by what arrived since the earlier mesh (first that applies; count, mean shift, with lamp light changed too):", cast(int) name.length, name.ptr);
+        foreach (cause, causeName; ENUM_NAMES!Cause) {
+            fprintf(report, " %.*s %llu %.3f %llu;", cast(int) causeName.length, causeName.ptr, byCause[cause], shiftByCause[cause] / higherOf(byCause[cause], 1UL), lampsByCause[cause]);
+        }
+        fprintf(report, " nodes made %llu, ground data came %llu\n", visibleArrived[NODE_MADE], visibleArrived[GROUND_CAME]);
+        fprintf(report, "%.*s visible lamp light changes %llu in %u chunks, most for one chunk %u, largest shift %.3f; by cause (count, mean shift, mean distance, final pixel's 8-bit step at most one face albedo: mean, largest, how many 1 or more):", cast(int) name.length, name.ptr, lampVisible, lampChunks, mostLampSeen, largestLampShift);
+        foreach (cause, causeName; ENUM_NAMES!LampCause) {
+            ulong count = higherOf(lampByCause[cause], 1UL);
+            fprintf(report, " %.*s %llu %.3f %.2f %.2f %.2f %llu;", cast(int) causeName.length, causeName.ptr, lampByCause[cause], lampShiftByCause[cause] / count, lampDistance[cause] / count, lampStepsByCause[cause] / count, mostLampSteps[cause], lampStepped[cause]);
+        }
+        fprintf(report, "\n");
+    }
+
+    void release() {
+        seen.release();
+        lampSeen.release();
+    }
+}
+
+void printSteps(FILE* report, ref const ulong[STEP_BANDS] counts) {
+    fprintf(report, " 0-1 %llu, 2-4 %llu, 5-15 %llu, 16-50 %llu, over 50 %llu", counts[0], counts[1], counts[2], counts[3], counts[4]);
+}
+
+void printDistances(FILE* report, ref const ulong[DISTANCE_BANDS] counts) {
+    foreach (band, count; counts) {
+        if (band + 1 < DISTANCE_BANDS) {
+            fprintf(report, " %zu-%zu %llu,", band, band + 1, count);
+        } else {
+            fprintf(report, " over %zu %llu", band, count);
+        }
+    }
+}
+
+void drainSky(ref Renderer renderer, ref const LocalWorld world, SkyTally*[] tallies) {
+    foreach (ref change; renderer.meshes.skyChanges.slice()) {
+        SkyEvent event = skyEventOf(change, renderer, world);
+        foreach (tally; tallies) {
+            tally.note(event);
+        }
+    }
+    renderer.meshes.skyChanges.clear();
+    foreach (tally; tallies) {
+        if (renderer.meshes.batch.slowest.milliseconds > tally.slowest.milliseconds) {
+            tally.slowest = renderer.meshes.batch.slowest;
+        }
+    }
+    renderer.meshes.batch.slowest = MeshCost.init;
+}
+
+struct MeshChecks {
+    uint stale;
+    uint relit;
+    uint unwoken;
+}
+
+struct PhaseSummary {
+    uint late;
+    uint applied;
+    double perFrame = 0;
+    double joinAverage = 0;
+    double joinWorst = 0;
+    double gpu = 0;
+    double tailWorst = 0;
+    double applyAverage = 0;
+    double applyWorst = 0;
+
+    static PhaseSummary of(uint late, uint applied, ref const PassTally tally) {
+        return PhaseSummary(late, applied, tally.appliedBacklogged / cast(double) higherOf(tally.backlogged, 1u), tally.join.averageMs(), tally.join.worstMs, 0, tally.tail.worstMs, tally.applying.averageMs(), tally.applying.worstMs);
+    }
+}
+
+struct BenchSummary {
+    uint loadFrames;
+    double loadSeconds = 0;
+    uint loadSlow;
+    double loadWorst = 0;
+    MeshChecks loaded;
+    MeshChecks settled;
+    PhaseSummary load;
+    PhaseSummary still;
+    PhaseSummary walking;
+    PhaseSummary flying;
+    PhaseSummary flight;
+    PhaseSummary settle;
+    PhaseSummary rest;
+    uint settleFrames;
+    double within = 0;
+    uint legs;
+    uint fallback;
+
+    void print(FILE* report) const {
+        fprintf(report, "summary: load %u frames %.2fs worst %.1fms, %u over %.0fms, %.1f a frame, join %.2f/%.2fms; after load stale=%u light differs=%u unwoken %u; late of 300 still %u walking %u flying %u, applied a frame %.1f %.1f %.1f, join avg/worst %.3f/%.2f %.3f/%.2f %.3f/%.2f, gpu still %.2fms; flight late %u, %.1f a frame, join %.3f/%.2fms, meshing past the stop worst %.2fms, settle and apply %.3f/%.2fms, loaded within 4 avg %.0f; settle %u frames, %.1f a frame, join %.3f/%.2fms, stale=%u light differs=%u unwoken %u; rest late %u applied %u; tiles painted when needed %u\n", loadFrames, loadSeconds, loadWorst, loadSlow, LOAD_SLOW_MS, load.perFrame, load.joinAverage, load.joinWorst, loaded.stale, loaded.relit, loaded.unwoken, still.late, walking.late, flying.late, still.perFrame, walking.perFrame, flying.perFrame, still.joinAverage, still.joinWorst, walking.joinAverage, walking.joinWorst, flying.joinAverage, flying.joinWorst, still.gpu, flight.late, flight.perFrame, flight.joinAverage, flight.joinWorst, flight.tailWorst, flight.applyAverage, flight.applyWorst, within / higherOf(legs, 1u), settleFrames, settle.perFrame, settle.joinAverage, settle.joinWorst, settled.stale, settled.relit, settled.unwoken, rest.late, rest.applied, fallback);
+    }
+}
+
+void printPassTally(FILE* report, const(char)[] name, ref const PassTally tally) {
+    double backlogged = higherOf(tally.backlogged, 1u);
+    double frames = higherOf(tally.frames, 1u);
+    fprintf(report, "%.*s: meshing: %u of %u frames with a backlog, meshes applied a frame there %.1f; mesh calls %llu, worker time meshing %.1fms a frame, pass open %.2fms a frame; join avg=%.3fms worst=%.3fms over %u joins, meshing past the stop avg=%.3fms worst=%.3fms; paint ahead open across %u frames\n", cast(int) name.length, name.ptr, tally.backlogged, tally.frames, tally.appliedBacklogged / backlogged, tally.calls, tally.workerMilliseconds / frames, tally.openMilliseconds / frames, tally.join.averageMs(), tally.join.worstMs, tally.join.count, tally.tail.averageMs(), tally.tail.worstMs, tally.paintOpen);
+}
+
 struct SlowFrames {
+    double threshold = FRAME_DEADLINE_MS;
     uint count;
     uint shown;
 
     void note(FILE* report, uint frame, double stepMs, double renderMs, ref const LocalWorld world, NearbyStats before, FrameTimes times, Detail detail) {
-        if (stepMs + renderMs > FRAME_DEADLINE_MS) {
+        if (stepMs + renderMs > threshold) {
             count += 1;
             if (detail == Detail.full && shown < SLOW_FRAMES_SHOWN) {
                 const(StepPhases)* phases = &world.phases;
                 double phased = phases.paint.lastMs + phases.nearby.lastMs + phases.streamer.lastMs + phases.evict.lastMs;
-                fprintf(report, "  slow frame %u: %.1fms, step %.1f (paint ahead %.1f, nearby %.1f, streamer %.1f, evict %.1f, the rest %.1f), render %.1f (chunk update %.1f)%s%s%s\n", frame, stepMs + renderMs, stepMs, phases.paint.lastMs, phases.nearby.lastMs, phases.streamer.lastMs, phases.evict.lastMs, stepMs - phased, renderMs, times.chunkUpdateMs, textFor(world.nearbyStats.rebases != before.rebases, " rebased", ""), textFor(world.nearbyStats.publishes != before.publishes, " published", ""), textFor(world.nearbyStats.grown != before.grown, " started a rebuild", ""));
+                fprintf(report, "  slow frame %u: %.1fms, step %.1f (paint ahead %.1f, nearby %.1f, streamer %.1f, evict %.1f, the rest %.1f), render %.1f (fence wait %.1f, chunk update %.1f of which far view %.1f, gpu %.1f)%s%s%s\n", frame, stepMs + renderMs, stepMs, phases.paint.lastMs, phases.nearby.lastMs, phases.streamer.lastMs, phases.evict.lastMs, stepMs - phased, renderMs, times.fenceWaitMs, times.chunkUpdateMs, times.farViewMs, times.gpu.frameMs, textFor(world.nearbyStats.rebases != before.rebases, " rebased", ""), textFor(world.nearbyStats.publishes != before.publishes, " published", ""), textFor(world.nearbyStats.grown != before.grown, " started a rebuild", ""));
+                const(StepTimes)* parts = &world.times;
+                fprintf(report, "    step: join ahead %.1f, paint ahead %.1f, nearby start %.1f, keep %.1f, advance %.1f, follow %.1f\n", parts.join, parts.paint, parts.start, parts.keep, parts.advance, parts.follow);
+                const(DriveTimes)* drive = &world.streamer.times;
+                fprintf(report, "    streamer: integrate %.1f, around %.1f, near %.1f (exposures %.1f), windows %.1f (facts %.1f, cover %.1f, paint %.1f), plan %.1f, submit %.1f\n", drive.integrate, drive.around, drive.near, drive.exposures, drive.windows, drive.facts, drive.cover, drive.paint, drive.plan, drive.submit);
                 shown += 1;
             }
         }
     }
 }
 
-uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detail) {
+uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detail, ref SkyTally flight, ref double within) {
+    SkyTally sky;
+    SkyTally*[2] tallies = [&sky, &flight];
     PhaseTimes moving;
     PhaseTimes movingStep;
     PhaseTimes movingRender;
@@ -2362,8 +4399,9 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detai
         stepCpu.add(threadCpuMilliseconds() - cpuStart);
         double stepped = nowSeconds();
         renderer.beginFrame();
-        renderer.render(game.world);
+        renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
         double rendered = nowSeconds();
+        drainSky(renderer, game.world, tallies[]);
         moving.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
         movingStep.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
         movingRender.add((rendered - stepped) * MILLISECONDS_PER_SECOND);
@@ -2379,9 +4417,14 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detai
         sleepUntilFrameEnd(frameStart);
     }
     fprintf(report, "moving noclip: frame avg=%.2fms worst=%.2fms, %u of %u frames with loading pending, %u over %.1fms\n", moving.averageMs(), moving.worstMs, backloggedFrames, BENCH_MOVE_FRAMES, slow.count, FRAME_DEADLINE_MS);
+    breakdown.printGpu(report);
+    around.print(report);
+    within += cast(double) around.total[CENSUS_RADII.length - 1] / higherOf(around.samples, 1u);
+    fprintf(report, "  drawn chunks %u\n", renderer.meshes.drawableCount);
+    sky.print(report, "leg");
+    sky.release();
     if (detail == Detail.full) {
         fprintf(report, "moving step avg=%.2fms worst=%.2fms (main thread cpu avg=%.2fms), render avg=%.2fms worst=%.2fms\n", movingStep.averageMs(), movingStep.worstMs, stepCpu.averageMs(), movingRender.averageMs(), movingRender.worstMs);
-        around.print(report);
         printRebuilds(report, start, game.world.nearbyStats);
         breakdown.print(report);
         fprintf(report, "  drawable chunks %u, %zu of them waiting for their node\n", renderer.meshes.drawableCount, renderer.meshes.unlisted.length);

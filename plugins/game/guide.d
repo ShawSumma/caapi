@@ -19,7 +19,6 @@ import plugins.game.mining : breakSeconds, unbreakable;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 import plugins.game.screens : Mark, actOn, heading, markOf, progressRow, titled;
 import plugins.game.signals : restingForm;
-import plugins.game.surveying : Finding, findingAt;
 
 enum string GUIDE_PAGE_KIND = "guide-page";
 enum string GOAL_KIND = "goal";
@@ -50,7 +49,6 @@ struct Goal {
     uint brokenCount;
     Cloning cloning;
     Material used;
-    Maybe!Finding surveyed;
     Maybe!Deed deed;
     Where where;
 }
@@ -112,7 +110,6 @@ void buildGoal(ref ContentGraph graph, uint node) {
     if (used.exists) {
         goal.used = itemOfNode(used.value).value.block;
     }
-    goal.surveyed = findingAt(graph, node);
     if (graph.number(at, "tagged") != 0) {
         goal.deed = Maybe!Deed.of(Deed.tagged);
     }
@@ -202,14 +199,6 @@ bool isMetHere(ref const Game game, ref const Goal goal) {
 void noticeUsed(ref Game game, Material material) {
     foreach (index, ref goal; guide.goals.slice()) {
         if (goal.used != Material.none && goal.used == material && isMetHere(game, goal)) {
-            reach(game, cast(uint) index);
-        }
-    }
-}
-
-void noticeSurveyed(ref Game game, Finding finding) {
-    foreach (index, ref goal; guide.goals.slice()) {
-        if (goal.surveyed.exists && goal.surveyed.value == finding && isMetHere(game, goal)) {
             reach(game, cast(uint) index);
         }
     }

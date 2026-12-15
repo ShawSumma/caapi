@@ -7,8 +7,8 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.splitmix : SplitMix;
 import base.hashmap : FIBONACCI_MULTIPLIER;
-import client.meshing : CornerCell, OCCLUSION_LEVELS, cornerOcclusion;
-import plugins.api.flags : Flags;
+import client.meshing : SKY_FACINGS, SKY_RAYS, SKY_RINGS, SkyRay, SkyTally, albedoOf, facingOf, fillSkyRays, isQuickRay;
+import common.settings : CHUNK_DIMENSION;
 import client.stencil : Stencil;
 import client.texels : CHANNEL_MOST, COLOR_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillLayer;
 import common.color : srgbToLinear;
@@ -94,17 +94,158 @@ FarColor regionColor(ref const WorldShell shell, ref const SurfaceColors surface
 enum uint FACING_STEPS = 8;
 enum uint FACING_FRAMES = 256;
 enum ulong FACING_SALT = 0x4641_4345_5453;
-
-enum uint FACING_MOMENTS = 4;
+enum double GATHER_REACH_CELLS = CHUNK_DIMENSION;
 
 struct FacingStep {
-    double[OCCLUSION_KINDS] share = 0;
-    double[OCCLUSION_KINDS] alongNormal = 0;
-    double[OCCLUSION_KINDS] alongView = 0;
-    double[FACING_MOMENTS] moments = 0;
+    double alongNormal = 0;
+    double alongView = 0;
+    double open = 0;
+    double normalSquare = 0;
 }
 
-enum uint OCCLUSION_KINDS = OCCLUSION_LEVELS + 1;
+struct FacingSums {
+    double[3] sums = 0;
+    double opens = 0;
+    double square = 0;
+    double weights = 0;
+
+    FacingStep finished(double cosine) const {
+        double sine = sqrt(1 - cosine * cosine);
+        FacingStep made;
+        if (sine > 0) {
+            made.alongView = sums[0] / weights / sine;
+        }
+        made.alongNormal = sums[2] / weights - made.alongView * cosine;
+        made.open = opens / weights;
+        made.normalSquare = square / weights;
+        return made;
+    }
+}
+
+struct FacingTables {
+    FacingStep[FACING_STEPS] floor;
+    FacingStep[FACING_STEPS] hedge;
+}
+
+struct Albedos {
+    double floor = 0;
+    double hedge = 0;
+
+    double of(Solid kind) const {
+        if (kind == Solid.floor) {
+            return floor;
+        } else {
+            return hedge;
+        }
+    }
+}
+
+struct CornerGathers {
+    Array!(Maybe!float) values;
+    SkyRay[SKY_RAYS] rays;
+    int low;
+    int side;
+
+    void begin(int reach) {
+        fillSkyRays(SKY_RINGS, rays[]);
+        low = -reach - 1;
+        side = 2 * reach + 3;
+        values.resize(cast(size_t) side * side * side * SKY_FACINGS);
+    }
+
+    void clear() {
+        foreach (ref value; values.slice()) {
+            value = Maybe!float.init;
+        }
+    }
+
+    double at(ref const Frame frame, ref const Albedos albedos, int[3] point, uint axis, int sign) {
+        size_t index = 0;
+        foreach_reverse (each; 0 .. 3) {
+            index = index * side + (point[each] - low);
+        }
+        index = index * SKY_FACINGS + facingOf(axis, sign);
+        if (!values.ptr[index].exists) {
+            values.ptr[index] = Maybe!float.of(cast(float) gatherAt(frame, albedos, rays[], point, axis, sign));
+        }
+        return values.ptr[index].value;
+    }
+
+    void release() {
+        values.release();
+    }
+}
+
+double gatherAt(ref const Frame frame, ref const Albedos albedos, const(SkyRay)[] rays, int[3] point, uint axis, int sign) {
+    SkyTally tally;
+    foreach (index, ref ray; rays) {
+        if (isQuickRay(index)) {
+            castGather(frame, albedos, point, axis, sign, ray, tally);
+        }
+    }
+    if (tally.escaped > 0 && tally.escaped < tally.rays) {
+        foreach (index, ref ray; rays) {
+            if (!isQuickRay(index)) {
+                castGather(frame, albedos, point, axis, sign, ray, tally);
+            }
+        }
+    }
+    return tally.light();
+}
+
+void castGather(ref const Frame frame, ref const Albedos albedos, int[3] point, uint axis, int sign, ref const SkyRay ray, ref SkyTally tally) {
+    double diagonal = sqrt(0.5);
+    double[3] direction;
+    direction[axis] = sign * ray.along;
+    direction[(axis + 1) % 3] = (ray.across + ray.beside) * diagonal;
+    direction[(axis + 2) % 3] = (ray.across - ray.beside) * diagonal;
+    tally.sky += 1;
+    tally.rays += 1;
+    Solid struck = struckAlong(frame, point, direction);
+    if (struck == Solid.air) {
+        tally.seen += 1;
+        tally.escaped += 1;
+    } else {
+        tally.reflected += albedos.of(struck);
+        tally.struck += 1;
+    }
+}
+
+Solid struckAlong(ref const Frame frame, int[3] from, double[3] direction) {
+    int[3] cell;
+    int[3] signs;
+    double[3] next;
+    double[3] apart;
+    foreach (axis; 0 .. 3) {
+        if (direction[axis] > 0) {
+            signs[axis] = 1;
+            cell[axis] = from[axis];
+        } else {
+            signs[axis] = -1;
+            cell[axis] = from[axis] - 1;
+        }
+        apart[axis] = 1 / fabs(direction[axis]);
+        next[axis] = apart[axis];
+    }
+    Solid struck = frame.solidAt(cell[0], cell[1], cell[2]);
+    double along = 0;
+    while (struck == Solid.air && along < GATHER_REACH_CELLS) {
+        uint nearest = 0;
+        foreach (axis; 1 .. 3) {
+            if (next[axis] < next[nearest]) {
+                nearest = axis;
+            }
+        }
+        along = next[nearest];
+        if (along < GATHER_REACH_CELLS) {
+            cell[nearest] += signs[nearest];
+            next[nearest] += apart[nearest];
+            struck = frame.solidAt(cell[0], cell[1], cell[2]);
+        }
+    }
+    return struck;
+}
+
 enum int FACING_REACH = 6;
 enum uint FACE_CORNERS = 4;
 
@@ -162,20 +303,6 @@ struct Frame {
     }
 }
 
-uint cornerLevel(ref const Frame frame, int[3] outside, uint first, int firstSign, uint second, int secondSign) {
-    Flags!CornerCell occupied;
-    int[3] edgeB = outside;
-    edgeB[first] += firstSign;
-    int[3] edgeC = outside;
-    edgeC[second] += secondSign;
-    int[3] diagonal = edgeB;
-    diagonal[second] += secondSign;
-    occupied.put(CornerCell.edgeB, frame.isSolidAt(edgeB));
-    occupied.put(CornerCell.edgeC, frame.isSolidAt(edgeC));
-    occupied.put(CornerCell.diagonal, frame.isSolidAt(diagonal));
-    return cornerOcclusion(occupied);
-}
-
 double[3] isotropicUnit(ref SplitMix draw) {
     double[3] made;
     double length = 2;
@@ -215,18 +342,23 @@ Frame randomFrame(ref SplitMix draw, ref const double[3] normal) {
     return made;
 }
 
-FacingStep facingAt(double cosine, Walls walls, Solid kind) {
+double stepCosine(uint step) {
+    return cast(double) step / (FACING_STEPS - 1);
+}
+
+FacingTables facingTables(Walls walls, Albedos albedos) {
     double[3] normal = [0, 0, 1];
-    double sine = sqrt(1 - cosine * cosine);
-    double[3] view = [sine, 0, cosine];
+    double[3][FACING_STEPS] views;
+    foreach (step; 0 .. FACING_STEPS) {
+        double cosine = stepCosine(step);
+        views[step] = [sqrt(1 - cosine * cosine), 0, cosine];
+    }
     SplitMix draw = SplitMix(FACING_SALT);
-    double[OCCLUSION_KINDS] shares = 0;
-    double[3][OCCLUSION_KINDS] sums;
-    foreach (ref sum; sums) {
-        sum = 0;
-    }    double weights = 0;
-    double[FACING_MOMENTS] moments = 0;
+    FacingSums[FACING_STEPS] floors;
+    FacingSums[FACING_STEPS] hedges;
     int reach = FACING_REACH + cast(int) ceil(walls.height);
+    CornerGathers gathers;
+    gathers.begin(reach);
     foreach (sample; 0 .. FACING_FRAMES) {
         Frame frame = randomFrame(draw, normal);
         frame.walls = walls;
@@ -234,6 +366,7 @@ FacingStep facingAt(double cosine, Walls walls, Solid kind) {
             frame.phase = [draw.unit() * walls.pitch, draw.unit() * walls.pitch];
             frame.seed = draw.next();
         }
+        gathers.clear();
         foreach (x; -reach .. reach + 1) {
             foreach (y; -reach .. reach + 1) {
                 foreach (z; -reach .. reach + 1) {
@@ -244,32 +377,18 @@ FacingStep facingAt(double cosine, Walls walls, Solid kind) {
                         double off = center[axis] - depth * frame.inward[axis];
                         across += off * off;
                     }
-                    if (frame.solidAt(x, y, z) == kind && across < FACING_REACH * FACING_REACH) {
+                    Solid kind = frame.solidAt(x, y, z);
+                    if (kind != Solid.air && across < FACING_REACH * FACING_REACH) {
+                        FacingSums[] sums = floors[];
+                        if (kind == Solid.hedge) {
+                            sums = hedges[];
+                        }
                         foreach (axis; 0 .. 3) {
                             foreach (sign; [-1, 1]) {
                                 int[3] outside = [x, y, z];
                                 outside[axis] += sign;
                                 if (!frame.isSolidAt(outside)) {
-                                    double[3] outward;
-                                    foreach (world; 0 .. 3) {
-                                        outward[world] = sign * frame.axes[axis][world];
-                                    }
-                                    double seen = dotOf(outward, view);
-                                    if (seen > 0) {
-                                        moments[0] += seen * outward[2] * outward[2];
-                                        moments[1] += seen * outward[0] * outward[0];
-                                        moments[2] += seen * outward[1] * outward[1];
-                                        moments[3] += seen * outward[2] * outward[0];
-                                        uint first = (axis + 1) % 3;
-                                        uint second = (axis + 2) % 3;
-                                        foreach (corner; 0 .. FACE_CORNERS) {
-                                            uint level = cornerLevel(frame, outside, first, 2 * cast(int)(corner & 1) - 1, second, 2 * cast(int)(corner >> 1) - 1);
-                                            shares[level] += seen / FACE_CORNERS;
-                                            foreach (world; 0 .. 3) {
-                                                sums[level][world] += seen / FACE_CORNERS * outward[world];
-                                            }                                        }
-                                        weights += seen;
-                                    }
+                                    addFace(sums, views, frame, gathers, albedos, [x, y, z], axis, sign);
                                 }
                             }
                         }
@@ -278,17 +397,51 @@ FacingStep facingAt(double cosine, Walls walls, Solid kind) {
             }
         }
     }
-    FacingStep made;
-    foreach (level; 0 .. OCCLUSION_KINDS) {
-        made.share[level] = shares[level] / weights;
-        double alongView = 0;
-        if (sine > 0) {
-            alongView = sums[level][0] / weights / sine;
+    gathers.release();
+    FacingTables made;
+    foreach (step; 0 .. FACING_STEPS) {
+        made.floor[step] = floors[step].finished(stepCosine(step));
+        made.hedge[step] = hedges[step].finished(stepCosine(step));
+    }
+    return made;
+}
+
+void addFace(FacingSums[] sums, ref const double[3][FACING_STEPS] views, ref const Frame frame, ref CornerGathers gathers, ref const Albedos albedos, int[3] cell, uint axis, int sign) {
+    double[3] outward;
+    foreach (world; 0 .. 3) {
+        outward[world] = sign * frame.axes[axis][world];
+    }
+    uint first = (axis + 1) % 3;
+    uint second = (axis + 2) % 3;
+    double open = 0;
+    foreach (corner; 0 .. FACE_CORNERS) {
+        int[3] point = cell;
+        if (sign > 0) {
+            point[axis] += 1;
         }
-        made.alongView[level] = alongView;
-        made.alongNormal[level] = sums[level][2] / weights - alongView * cosine;    }
-    foreach (index; 0 .. FACING_MOMENTS) {
-        made.moments[index] = moments[index] / weights;
+        point[first] += corner & 1;
+        point[second] += corner >> 1;
+        open += gathers.at(frame, albedos, point, axis, sign) / FACE_CORNERS;
+    }
+    foreach (step; 0 .. FACING_STEPS) {
+        double seen = dotOf(outward, views[step]);
+        if (seen > 0) {
+            FacingSums* into = &sums[step];
+            into.square += seen * outward[2] * outward[2];
+            into.opens += seen * open;
+            foreach (world; 0 .. 3) {
+                into.sums[world] += seen * outward[world];
+            }
+            into.weights += seen;
+        }
+    }
+}
+
+Albedos albedosOf(ref const WorldShell shell) {
+    Albedos made;
+    made.floor = albedoOf(shell.floorMaterial);
+    foreach (ref region; shell.regions.slice()) {
+        made.hedge += (region.share * albedoOf(region.first) + (1 - region.share) * albedoOf(region.second)) / shell.regions.length;
     }
     return made;
 }
@@ -308,10 +461,9 @@ struct ShellColors {
         if (!epoch.exists || epoch.value != worldEpoch || regions != shell.regions.length) {
             double side = 1u << shell.mazeLevels;
             Walls walls = Walls(HEDGE_CELLS / shell.wallShare(), HEDGE_CELLS, shell.meanWallHeight(), 1 - (side * side - 1) / (2 * side * (side - 1)));
-            foreach (step; 0 .. FACING_STEPS) {
-                facing[step] = facingAt(cast(double) step / (FACING_STEPS - 1), walls, Solid.floor);
-                hedgeFacing[step] = facingAt(cast(double) step / (FACING_STEPS - 1), walls, Solid.hedge);
-            }
+            FacingTables tables = facingTables(walls, albedosOf(shell));
+            facing = tables.floor;
+            hedgeFacing = tables.hedge;
             SurfaceColors surfaces = SurfaceColors.make();
             floor = surfaces.colors.ptr[shell.floorMaterial.id];
             stone = surfaces.colors.ptr[shell.stone.id];

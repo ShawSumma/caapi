@@ -9,19 +9,19 @@ import base.maybe : Maybe, MaybeIndex;
 import base.murmur : Hash128, murmurHash3;
 import base.parallel : Executor;
 import base.slab : FreeIndices, Slab;
-import common.chunks : ChunkStore;
+import common.chunks : ChunkStore, Registration, Wake, wakeOf;
 import common.edits : EditStore;
 import common.neighbors : needsMesh;
-import common.node : ChunkLayout, ChunkSlot, Glow;
+import common.node : Awaited, ChunkLayout, ChunkSlot, ChunkState, Drawn, GROUND_PART, Glow, RELIEF_PART;
 import common.position : Position;
 import common.view : GraphView, SlotKey, ThreadViews, VIRTUAL;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : NodeState, Worldgen;
 import common.worldgen.horospheres : Fill, Horospheres;
-import common.worldgen.store : AheadPass, NodeMark, StructureStore, unpin;
+import common.worldgen.store : AheadPass, AheadStart, NodeMark, StructureStore, unpin;
 import common.worldgen.structure : PAINT_REACH, ensureAnchorSlot, finalizeStructure;
-import geometry.honeycomb : BEYOND_TOLERANCE, FACE_COUNT, Face, adjacentFaces, faceBit, mirror, normal;
+import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, Corner, FACE_COUNT, Face, adjacentFaces, faceBit, faces, mirror, normal;
 import geometry.lorentz : Point;
 
 enum size_t NODE_ID_BYTES = 16;
@@ -99,6 +99,15 @@ struct ParentList {
 struct Finishing {
     uint slot;
     uint parent;
+}
+
+bool isOnFace(Corner corner, Face face) {
+    foreach (each; corner.faces) {
+        if (each == face) {
+            return true;
+        }
+    }
+    return false;
 }
 
 ushort childParentFaces(ushort parentFaces, Face face) {
@@ -202,7 +211,6 @@ struct Graph {
     uint depthOf(uint slot) const {
         return nodeAt(slot).depth;
     }
-
     MaybeIndex!uint neighborSlot(uint slot, Face face) const {
         return nodeAt(slot).neighbors[face];
     }
@@ -318,7 +326,65 @@ struct Graph {
             nodeAt(link.slot).liveChildren += 1;
             nodeAt(child).neighbors[link.side] = MaybeIndex!uint.of(link.slot);
         }
+        foreach (link; list.links[0 .. list.count]) {
+            wakeMade(Awaited(link.slot, cast(ubyte)(CORNER_COUNT + link.side)), child, link.side, list.count);
+            wakeMade(Awaited(link.slot, cast(ubyte)(RELIEF_PART + link.side)), child, link.side, list.count);
+        }
         return child;
+    }
+
+    void wakeMade(Awaited face, uint child, Face side, uint parentCount) {
+        ulong before = chunks.waits.requeued;
+        chunks.waits.take(face, chunks.waits.woken);
+        foreach (woken; chunks.waits.woken.slice()) {
+            if (woken.registration == Registration.meshed && face.part < RELIEF_PART && parentCount == 1) {
+                foreach (index; 0 .. CORNER_COUNT) {
+                    if (isOnFace(cast(Corner) index, side)) {
+                        chunks.waits.await(Awaited(child, cast(ubyte) index), woken.waiter, Registration.meshed);
+                    }
+                }
+            } else {
+                requeueWaiter(woken.waiter);
+            }
+        }
+        chunks.waits.woken.clear();
+        chunks.waits.requeuedBy[Wake.face] += chunks.waits.requeued - before;
+    }
+
+    void wakeWaiters(Awaited awaited) {
+        ulong before = chunks.waits.requeued;
+        chunks.waits.take(awaited, chunks.waits.woken);
+        foreach (woken; chunks.waits.woken.slice()) {
+            requeueWaiter(woken.waiter);
+        }
+        chunks.waits.woken.clear();
+        chunks.waits.requeuedBy[wakeOf(awaited)] += chunks.waits.requeued - before;
+    }
+
+    void wakePutOff(Awaited awaited) {
+        ulong before = chunks.waits.requeued;
+        chunks.waits.take(awaited, chunks.waits.woken);
+        foreach (woken; chunks.waits.woken.slice()) {
+            if (woken.registration == Registration.deferred) {
+                requeueWaiter(woken.waiter);
+            } else {
+                chunks.waits.await(awaited, woken.waiter, woken.registration);
+            }
+        }
+        chunks.waits.woken.clear();
+        chunks.waits.requeuedBy[Wake.putOff] += chunks.waits.requeued - before;
+    }
+
+    void requeueWaiter(ChunkSlot waiter) {
+        if (isLive(waiter.slot)) {
+            ChunkState state = chunks.at(waiter).state;
+            if (state == ChunkState.dropped || state == ChunkState.generating) {
+                chunks.existing(waiter).markRemesh();
+            } else if (!chunks.at(waiter).isQueued && (this.needsMesh(waiter) || chunks.at(waiter).drawn == Drawn.partial)) {
+                chunks.queue(waiter);
+                chunks.waits.requeued += 1;
+            }
+        }
     }
 
     void reference(uint slot) {
@@ -365,6 +431,7 @@ struct Graph {
         if (!nodeAt(slot).hasState) {
             *states.at(slot) = NodeState.fromParents(view, slot);
             nodeAt(slot).state = Readiness.ready;
+            wakeWaiters(Awaited(slot, GROUND_PART));
         }
         return states.at(slot);
     }
@@ -466,9 +533,11 @@ struct Graph {
         }
     }
 
-    void startAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
+    AheadStart startAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
         if (structures.grower.startAhead !is null && candidates.length > 0) {
-            structures.grower.startAhead(structures.grower.context, this, candidates, executor, allowance);
+            return structures.grower.startAhead(structures.grower.context, this, candidates, executor, allowance);
+        } else {
+            return AheadStart.none;
         }
     }
 

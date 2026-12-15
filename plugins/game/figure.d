@@ -5,8 +5,31 @@ import base.numbers : PI, RADIANS_PER_DEGREE, clamped;
 import base.splitmix : SplitMix;
 import base.units : Angle, Length, Speed, Time;
 import base.vector3 : Vec3;
-import client.meshing : CORNERS_PER_FACE, CornerCell, OCCLUSION_BITS, cornerOcclusion;
+import client.meshing : CORNERS_PER_FACE;
 import plugins.api.flags : Flags;
+
+enum uint OCCLUSION_LEVELS = 3;
+enum uint OCCLUSION_BITS = 2;
+
+enum CornerCell : ubyte {
+    edgeB,
+    edgeC,
+    diagonal,
+}
+
+uint cornerOcclusion(Flags!CornerCell occupied) {
+    if (occupied.has(CornerCell.edgeB) && occupied.has(CornerCell.edgeC)) {
+        return 0;
+    } else {
+        uint level = OCCLUSION_LEVELS;
+        foreach (cell; [CornerCell.edgeB, CornerCell.edgeC, CornerCell.diagonal]) {
+            if (occupied.has(cell)) {
+                level -= 1;
+            }
+        }
+        return level;
+    }
+}
 
 enum int FIGURE_TALL = 16;
 enum Vec3!int FIGURE_LOW = Vec3!int(-4, 0, -8);

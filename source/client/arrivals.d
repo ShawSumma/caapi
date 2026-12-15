@@ -5,11 +5,12 @@ import base.array : Array;
 import base.clock : Deadline;
 import base.maybe : Maybe;
 import base.parallel : Executor, ParallelJob;
+import client.meshing : touchChunksTracing;
 import client.tasks : GenKind, GenResult;
 import common.graph : Graph;
-import common.neighbors : chunkNeighborSlot, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
+import common.neighbors : awaitedChunk, chunkNeighborSlot, glowOf, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
 import common.edits : ChunkEdits, applyEdits;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Level, Materials;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Glow, Level, Materials;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
 import geometry.cube : DIRECTIONS;
 
@@ -19,8 +20,10 @@ struct IntegrationOutput {
     Array!ChunkSlot changed;
     Array!ChunkSlot exposed;
     Array!ChunkSlot editedDeferred;
+    Array!ChunkSlot relaid;
 
     void clear() {
+        relaid.clear();
         restored.clear();
         holders.clear();
         changed.clear();
@@ -29,6 +32,7 @@ struct IntegrationOutput {
     }
 
     void release() {
+        relaid.release();
         restored.release();
         holders.release();
         changed.release();
@@ -70,6 +74,9 @@ struct Integrator {
             graph.chunks.changed.appendAll(outputs[worker].changed.slice());
         }
         foreach (worker; 0 .. participants) {
+            foreach (relaid; outputs[worker].relaid.slice()) {
+                graph.touchChunksTracing(relaid, outputs[worker].holders);
+            }
             foreach (holder; outputs[worker].holders.slice()) {
                 graph.markChanged(holder);
             }
@@ -82,6 +89,12 @@ struct Integrator {
                 }
             }
             outputs[worker].clear();
+        }
+        foreach (arrival; arrivals.slice()) {
+            if (graph.chunks.at(arrival.chunk).isGlowing) {
+                graph.lamps = Glow.shown;
+            }
+            graph.wakeWaiters(awaitedChunk(arrival.chunk));
         }
         arrivals.clear();
     }
@@ -110,6 +123,10 @@ void storeArrival(void* context, size_t item, uint worker) {
     Chunk* chunk = job.graph.chunks.existing(arrival.chunk);
     chunk.voxels = arrival.generated.voxels;
     chunk.materials = arrival.generated.materials;
+    if (chunk.isLayered) {
+        job.outputs[worker].relaid.append(arrival.chunk);
+    }
+    chunk.unmarkLayered();
     const(ChunkEdits)* edits = (*job.graph).editsAt(arrival.chunk);
     if (edits !is null) {
         applyEdits(*edits, chunk, job.graph.layout.dimension);
@@ -117,6 +134,7 @@ void storeArrival(void* context, size_t item, uint worker) {
             job.outputs[worker].editedDeferred.append(arrival.chunk);
         }
     }
+    chunk.glow = glowOf(chunk.voxels, job.graph.layout.dimension);
     chunk.state = ChunkState.populated;
 }
 
@@ -156,7 +174,7 @@ void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
             } else {
                 ChunkState state = other.loadState();
                 if (state == ChunkState.populated) {
-                    if (arrival.kind != GenKind.restoring || other.voxels.isUniform()) {
+                    if ((other.voxels.isUniform() && other.drawn != Drawn.partial && other.drawn != Drawn.whole) || (arrival.kind == GenKind.fresh && other.drawn == Drawn.none)) {
                         queueMesh(graph, neighbor.value, output);
                     }
                     if (other.hasDeferredMaterials && graph.isBorderingVoid(neighbor.value)) {
@@ -206,6 +224,7 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
     target.releaseVoxels();
     target.voxels = generated.voxels;
     target.materials = Materials.resolved;
+    target.unmarkLayered();
     const(ChunkEdits)* edits = graph.editsAt(chunk);
     if (edits !is null) {
         applyEdits(*edits, target, graph.layout.dimension);
@@ -217,4 +236,5 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
             graph.markChanged(neighbor.value);
         }
     }
+    graph.wakeWaiters(awaitedChunk(chunk));
 }

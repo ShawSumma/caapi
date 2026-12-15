@@ -1,62 +1,20 @@
 module client.graphics.voxels.textures;
 
-import core.stdc.math : floorf;
 import core.stdc.stdlib : free, malloc;
-import base.numbers : clamped, higherOf;
-import base.splitmix : SplitMix;
+import base.numbers : higherOf;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.stencil : Stencil;
-import client.texels : CHANNEL_MOST, COLOR_CHANNELS, TEXEL_BYTES, TEXELS_PER_WINDOW, TEXTURE_CLEAR, TEXTURE_OPAQUE, TEXTURE_SIZE, fillLayer;
+import client.texels : COLOR_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer;
 import common.material : materialCount;
-import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
 import plugins.api.api : Material;
 
 static assert(MARK_JOINS == WINDOWS_PER_SIDE);
 enum uint TEXTURE_MIPS = 9;
 enum uint CORNERS_PER_TEXEL = 4;
-enum ulong OCTAVE_SALT = 0x9E3779B97F4A7C15;
-
-struct Octave {
-    uint cell;
-    float weight;
-}
-
-immutable Octave[GRAIN_OCTAVES] OCTAVES = [
-    Octave(1, 0.2f),
-    Octave(2, 0.25f),
-    Octave(8, 0.3f),
-    Octave(32, 0.25f),
-];
-
-static foreach (index; 0 .. GRAIN_OCTAVES) {
-    static assert(2 * OCTAVES[index].cell * GRAIN_FREQUENCIES[index] == TEXELS_PER_WINDOW);
-}
-static assert(GRAIN_OCTAVES == TEXEL_BYTES);
 
 uint textureLayers() {
     return materialCount() - 1;
-}
-
-float latticeAt(ulong salt, uint u, uint v) {
-    return 2 * SplitMix(salt ^ (cast(ulong) u << 20) ^ v).roll() - 1;
-}
-
-float smoothed(float share) {
-    return share * share * (3 - 2 * share);
-}
-
-float octaveAt(ulong salt, uint cell, uint u, uint v) {
-    uint side = TEXTURE_SIZE / cell;
-    uint lowU = u / cell;
-    uint lowV = v / cell;
-    uint highU = (lowU + 1) % side;
-    uint highV = (lowV + 1) % side;
-    float acrossU = smoothed((u % cell) / cast(float) cell);
-    float acrossV = smoothed((v % cell) / cast(float) cell);
-    float near = latticeAt(salt, lowU, lowV) * (1 - acrossU) + latticeAt(salt, highU, lowV) * acrossU;
-    float far = latticeAt(salt, lowU, highV) * (1 - acrossU) + latticeAt(salt, highU, highV) * acrossU;
-    return near * (1 - acrossV) + far * acrossV;
 }
 
 size_t grainMipBytes(uint mip) {
@@ -75,14 +33,7 @@ size_t grainMipOffset(uint mip) {
 ubyte[] makeGrainPixels() {
     size_t bytes = grainMipOffset(TEXTURE_MIPS);
     ubyte[] pixels = (cast(ubyte*) malloc(bytes))[0 .. bytes];
-    foreach (v; 0 .. TEXTURE_SIZE) {
-        foreach (u; 0 .. TEXTURE_SIZE) {
-            foreach (index, octave; OCTAVES) {
-                float value = octaveAt(OCTAVE_SALT * (index + 1), octave.cell, u, v);
-                pixels[(v * TEXTURE_SIZE + u) * TEXEL_BYTES + index] = shaded(TEXTURE_OPAQUE, (value + 1) / 2);
-            }
-        }
-    }
+    fillGrain(pixels[0 .. grainMipBytes(0)]);
     foreach (mip; 1 .. TEXTURE_MIPS) {
         uint side = TEXTURE_SIZE >> (mip - 1);
         const(ubyte)[] from = pixels[grainMipOffset(mip - 1) .. grainMipOffset(mip)];
@@ -117,10 +68,6 @@ size_t mipOffset(uint mip) {
 
 size_t textureBytes() {
     return mipOffset(TEXTURE_MIPS);
-}
-
-ubyte shaded(ubyte channel, float shade) {
-    return cast(ubyte) clamped(floorf(channel * shade + 0.5f), 0.0f, CHANNEL_MOST);
 }
 
 void fillFirstMip(ubyte[] pixels) {

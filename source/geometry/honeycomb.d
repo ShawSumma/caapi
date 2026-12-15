@@ -250,6 +250,11 @@ Face[3] faces(Corner corner) {
     return HONEYCOMB.cornerFaces[corner];
 }
 
+bool isOnFace(Corner corner, Face face) {
+    Face[3] held = HONEYCOMB.cornerFaces[corner];
+    return held[0] == face || held[1] == face || held[2] == face;
+}
+
 Corner[3] across(Corner corner) {
     return HONEYCOMB.across[corner];
 }

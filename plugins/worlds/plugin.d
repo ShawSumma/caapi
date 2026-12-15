@@ -631,6 +631,7 @@ void sink(const(Api)* api, ref const caves.Root root) {
     api.thinCrust(api, KindTag.init, tuning.rootThinCrust);
     api.abyss(api, KindTag.init, tuning.rootAbyss);
     api.tileEdges(api, &underground, &root, caves.Root.sizeof);
+    api.lampEdges(api, &undergroundLamps, &root, caves.Root.sizeof);
     api.edgeCeiling(api, caves.SURFACE_BAND);
     api.ports(api, caves.tuning.portOdds);
     caves.darken(api, KindTag.init, caves.OPEN_UNDER);
@@ -697,7 +698,12 @@ double abyssUnder(ref const Risen risen) {
     }
 }
 
-void voids(Turtle start, Lie lie, double abyss) {
+enum Pass : ubyte {
+    paint,
+    lamps,
+}
+
+void voids(Turtle start, Lie lie, double abyss, Pass pass) {
     double edge = start.edgeCells();
     double low = lowerOf(lie.near, lie.far);
     double below = -low / edge - start.probeCrust();
@@ -707,9 +713,39 @@ void voids(Turtle start, Lie lie, double abyss) {
     while (index + 1 < layers.length && !(below < layers[index].until + shift)) {
         index += 1;
     }
-    paintVoid(start, lie, abyss, regionalWorld(start, layers[index]));
-    paintVoid(start, lie, abyss, layers[index].over);
-    paintVoid(start, lie, abyss, voidLayers.everywhere);
+    voidOf(start, lie, abyss, regionalWorld(start, layers[index]), pass);
+    final switch (pass) {
+        case Pass.paint:
+            voidOf(start, lie, abyss, layers[index].over, pass);
+            break;
+        case Pass.lamps:
+            if (!isTakenByEverywhere(start, lie, abyss)) {
+                voidOf(start, lie, abyss, layers[index].over, pass);
+            }
+            break;
+    }
+    voidOf(start, lie, abyss, voidLayers.everywhere, pass);
+}
+
+bool isTakenByEverywhere(Turtle start, Lie lie, double abyss) {
+    return voidLayers.everywhere.tag == lattice.COLOSSUS_TAG && lattice.isColossusAt(start, lie, abyss);
+}
+
+void voidOf(Turtle start, Lie lie, double abyss, Named world, Pass pass) {
+    final switch (pass) {
+        case Pass.paint:
+            paintVoid(start, lie, abyss, world);
+            break;
+        case Pass.lamps:
+            emitVoid(start, lie, abyss, world);
+            break;
+    }
+}
+
+void emitVoid(Turtle start, Lie lie, double abyss, Named world) {
+    if (world.tag != NO_VOID && !start.api.emitVoid(start.api, world.tag, start.site, lie.near, lie.far, abyss)) {
+        start.fail("a void layer names a void world that no plugin registered");
+    }
 }
 
 Named regionalWorld(Turtle start, ref const VoidLayer layer) {
@@ -762,12 +798,22 @@ bool isUnderWell(Turtle end, double height) {
 
 void underground(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     Turtle start = Turtle(api, site);
-    if (risen.tag != KindTag.of(escher.ESCHER_TAG) && !(isDropGround(*risen) && (isInDropColumn(start, *risen) || isInDropColumn(start.forward(1), *risen)))) {
-        undergroundOf(api, site, risen, data);
+    if (isUndergroundOf(start, *risen)) {
+        undergroundOf(api, site, risen, data, Pass.paint);
     }
     if (isDropGround(*risen) && isInDropColumn(start, *risen) && isInDropColumn(start.forward(1), *risen)) {
         start.paint(Material.none, boxOf(DROP_HOLE, DROP_HOLE, Span(0, start.edgeCells() - 1)));
     }
+}
+
+void undergroundLamps(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    if (isUndergroundOf(Turtle(api, site), *risen)) {
+        undergroundOf(api, site, risen, data, Pass.lamps);
+    }
+}
+
+bool isUndergroundOf(Turtle start, ref const Risen risen) {
+    return risen.tag != KindTag.of(escher.ESCHER_TAG) && !(isDropGround(risen) && (isInDropColumn(start, risen) || isInDropColumn(start.forward(1), risen)));
 }
 
 bool isDropGround(ref const Risen risen) {
@@ -793,21 +839,40 @@ bool isInDropColumn(Turtle at, ref const Risen risen) {
     return level <= ESCHER_DROP;
 }
 
-void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)* data, Pass pass) {
     Turtle start = Turtle(api, site);
     Lie lie = lieOf(start);
     if (risen.tag != KindTag.of(LIBRARY_TAG)) {
-        voids(start, lie, abyssUnder(*risen));
-        caves.tile(api, site, risen, data);
-        findsBelow(start, lie);
+        voids(start, lie, abyssUnder(*risen), pass);
+        final switch (pass) {
+            case Pass.paint:
+                caves.tile(api, site, risen, data);
+                findsBelow(start, lie);
+                break;
+            case Pass.lamps:
+                break;
+        }
     } else if (!isUnderWell(start, lie.near) && !isUnderWell(start.forward(1).pitchUp().pitchUp(), lie.far)) {
-        lattice.bookVoid(start, lie, tuning.shelfLayer, abyssUnder(*risen));
+        final switch (pass) {
+            case Pass.paint:
+                lattice.bookVoid(start, lie, tuning.shelfLayer, abyssUnder(*risen));
+                break;
+            case Pass.lamps:
+                lattice.bookLamps(start, lie, tuning.shelfLayer, abyssUnder(*risen));
+                break;
+        }
     }
     if (!risen.hasRisen) {
-        const(caves.Root)* root = &dataOf!(caves.Root)(data);
-        shelterAlong(start, lie, *root);
-        trailAlong(start, lie, *root);
-        standingAt(start, lie, *root);
+        final switch (pass) {
+            case Pass.paint:
+                const(caves.Root)* root = &dataOf!(caves.Root)(data);
+                shelterAlong(start, lie, *root);
+                trailAlong(start, lie, *root);
+                standingAt(start, lie, *root);
+                break;
+            case Pass.lamps:
+                break;
+        }
     }
 }
 
@@ -819,6 +884,7 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.rooted(api, kinds.wild);
     api.risingKinds(api, tuning.riseOdds);
     KindId maze = api.hanging(api, tuning.mazeOdds, WILD_TAG, tuning.mazeEdges, lattice.MAZE_TAG, &lattice.maze, null, 0);
+    api.lampKind(api, maze, &lattice.mazeLamps, null, 0);
     api.look(api, maze, lattice.LOOK);
     api.worldLook(api, WILD_LOOK);
     Turtle tree = at.right().forward(TREE_EDGES);

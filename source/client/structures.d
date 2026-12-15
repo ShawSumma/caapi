@@ -6,7 +6,7 @@ import core.stdc.math : asin, asinh, atan2, cos, cosh, fabsf, sin, sinh, sqrt;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, strlen;
 import base.array : Array;
-import base.clock : Allowance;
+import base.clock : Allowance, Deadline;
 import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf;
@@ -14,7 +14,7 @@ import base.parallel : Executor;
 import base.splitmix : SplitMix, unitOf;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
-import client.plugins : registry, worldCount;
+import client.plugins : NamedVoid, registry, worldCount;
 import client.sowing : SowCall, hasRolledVertex, probeSown, probeSownBy, visitRolledVertices;
 import client.tiles : FootCall, PortCall, TileCall,TileCalls, TileSpan, TileWork, isTiledBy, visitTilesAt;
 import common.graph : Graph, NodeId;
@@ -27,21 +27,23 @@ import common.worldgen.generation : StructureWorld, Worldgen;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, Grounds, ensureGrounds, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.plane : Plane;
-import common.worldgen.store : AheadPass, Grower, NodeMark, TileKey;
+import common.worldgen.store : AheadPass, AheadStart, Grower, NodeMark, TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : ClaimKey, ColumnSpot, PLACE_SLACK, RootedCorner, SiteFrame, anchorBits, calmAt, edgeCells, edgeLength, ensureClaimKey, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, isBeyond, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, spreadCalm, turnSite;
 import geometry.honeycomb : Corner, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.api.api : Shell, ShellRegion;
 import common.worldgen.shell : MOST_SHELL_REGIONS, WorldShell, mazeLevelsOf, warpOctaves;
-import plugins.api.api : Api, Box, Choices, ColumnCell, Down, Extent, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Sight, SightKind, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, VoidEdge, Weight;
+import plugins.api.api : Api, Box, Choices, ColumnCell, Down, Extent, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Repeat, RisingKind, Sight, SightKind, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 
 enum size_t MESSAGE_CAPACITY = 1024;
 enum string UNBOUNDED_PAINT = "paints bounded heights: give the box a z range";
 enum string ONLY_WORLD_SHELLS = "only the world's own structure declares a shell around it";
+enum string ONLY_LAMPS_EMIT = "only a lamp tile emits, when the engine asks where the lamps are";
 enum string BOUNDED_ZONE = "a zone covers bounded heights: give its box a z range";
 enum string UNKNOWN_LOOK = "names a look that no mod defines";
+enum string PLAIN_LOOK = "base:sky";
 enum string BAD_PEN_DRAW = "a pen draws a length of at least zero with radii above zero";
 enum string ONLY_WORLD_TILES_GROUND = "only the world's own structure tiles the ground, and only once";
 enum string ONLY_WORLD_TILES_EDGES = "only the world's own structure tiles the edges, and only once";
@@ -419,6 +421,7 @@ struct StructureHost {
     uint waiting;
     uint grownByThis;
     TileCalls calls;
+    TileCalls lamps;
     TileWork tiles;
     Executor executor;
     SplitMix random;
@@ -626,7 +629,7 @@ struct StructureHost {
                 visitTilesAt!onTile(graph.view, calls, slot);
             }
             tiles.preparedTiles += cast(uint) tiles.tasks.length;
-            tiles.runTasks(graph, executor);
+            tiles.runTasks(graph, executor, Deadline.init);
             if (tiles.hasFailed) {
                 fail(tiles.failure.ptr);
             } else {
@@ -648,7 +651,7 @@ struct StructureHost {
 
     void runTiles(ref Graph graph) {
         tiles.fallbackTiles += cast(uint) tiles.tasks.length;
-        tiles.runTasks(graph, executor);
+        tiles.runTasks(graph, executor, Deadline.init);
         if (tiles.hasFailed) {
             fail(tiles.failure.ptr);
         }
@@ -665,15 +668,17 @@ struct StructureHost {
         }
     }
 
-    void startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, Allowance allowance) {
+    AheadStart startAhead(ref Graph graph, const(uint)[] candidates, Executor chosen, Allowance allowance) {
         executor = chosen;
         builder.graph = &graph;
+        AheadStart started = AheadStart.none;
         if (!problem.isPresent && hasCover()) {
-            tiles.startAhead(graph, candidates, executor, allowance);
+            started = tiles.startAhead(graph, candidates, executor, allowance);
             if (tiles.hasFailed) {
                 fail(tiles.failure.ptr);
             }
         }
+        return started;
     }
 
     AheadPass finishAhead(ref Graph graph, Executor chosen) {
@@ -959,6 +964,26 @@ struct StructureHost {
         }
     }
 
+    void lampEdges(Tile tile, const(void)* data, size_t size) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_TILES_EDGES);
+        } else {
+            lamps.edges.append(TileCall(tile, copied(data, size)));
+        }
+    }
+
+    void lampKind(KindId kind, Tile tile, const(void)* data, size_t size) {
+        if (builder.isGrowing) {
+            refuse(ONLY_WORLD_GIVES_KINDS);
+        } else if (!isKnownKind(kind)) {
+            refuse(UNKNOWN_KIND);
+        } else if (lamps.kinds.ptr[kind.value].tile !is null) {
+            refuse("a kind of ground has one lamp tile");
+        } else {
+            lamps.kinds.ptr[kind.value] = TileCall(tile, copied(data, size));
+        }
+    }
+
     void edgeCeiling(double cells) {
         if (builder.isGrowing) {
             refuse(ONLY_WORLD_TILES_EDGES);
@@ -966,6 +991,7 @@ struct StructureHost {
             refuse("the edge tile's ceiling is at least zero cells over a ground");
         } else {
             calls.edgeCeiling = Maybe!float.of(cast(float)(cells * cellLength()));
+            lamps.edgeCeiling = calls.edgeCeiling;
         }
     }
 
@@ -1070,6 +1096,7 @@ struct StructureHost {
         } else {
             horospheres.kinds.append(HorosphereKind(odds, form, tag));
             calls.kinds.append(TileCall(tile, copied(data, size)));
+            lamps.kinds.append(TileCall.init);
             return KindId.of(cast(uint) horospheres.kinds.length - 1);
         }
     }
@@ -1382,6 +1409,7 @@ struct StructureHost {
         }
         seeded.release();
         calls.release();
+        lamps.release();
         tiles.release();
         builder.release();
     }
@@ -1471,11 +1499,27 @@ Api mainApi(StructureHost* host) {
     api.dropUnder = &mainDropUnder;
     api.penClearance = &apiPenClearance!mainHost;
     api.shell = &mainShell;
+    api.emit = &mainEmit;
+    api.emitVoid = &apiEmitVoid;
+    api.lampEdges = &mainLampEdges;
+    api.lampKind = &mainLampKind;
     return api;
 }
 
 void mainShell(const(Api)* api, const(Shell)* shell) {
     mainHost(api).shell(shell);
+}
+
+void mainEmit(const(Api)* api, Site site, Material material, Box area, ApiRhythm rhythm) {
+    mainHost(api).refuse(ONLY_LAMPS_EMIT);
+}
+
+void mainLampEdges(const(Api)* api, Tile tile, const(void)* data, size_t size) {
+    mainHost(api).lampEdges(tile, data, size);
+}
+
+void mainLampKind(const(Api)* api, KindId kind, Tile tile, const(void)* data, size_t size) {
+    mainHost(api).lampKind(kind, tile, data, size);
 }
 
 void mainDropUnder(const(Api)* api, KindId ground, KindId dropped, uint edges) {
@@ -1602,11 +1646,23 @@ bool apiOwns(alias hostOf)(const(Api)* api, Site site, SitePart part) {
 }
 
 bool apiVoid(const(Api)* api, uint world, Site edge, double near, double far, double abyss) {
-    VoidEdge found = registry().findVoid(world);
+    const(NamedVoid)* found = registry().findVoid(world);
     if (found is null) {
         return false;
     } else {
-        found(api, edge, near, far, abyss);
+        found.edge(api, edge, near, far, abyss);
+        return true;
+    }
+}
+
+bool apiEmitVoid(const(Api)* api, uint world, Site edge, double near, double far, double abyss) {
+    const(NamedVoid)* found = registry().findVoid(world);
+    if (found is null) {
+        return false;
+    } else if (found.lamps is null) {
+        return true;
+    } else {
+        found.lamps(api, edge, near, far, abyss);
         return true;
     }
 }
@@ -1872,6 +1928,24 @@ bool mainLandmark(const(Api)* api, uint index, Site site) {
 }
 
 StructureProblem placeWorldStructure(ref Graph graph) {
+    StructureProblem problem = placeDeclaredStructure(graph);
+    Maybe!Look sky = lookNamed(PLAIN_LOOK);
+    if (!problem.isPresent && !sky.exists) {
+        problem = StructureProblem.fromMessage(PLAIN_LOOK, UNKNOWN_LOOK);
+    } else if (!problem.isPresent) {
+        if (graph.structures.blueprint.look.name.length == 0) {
+            graph.structures.blueprint.look = sky.value;
+        }
+        foreach (ref kind; graph.horospheres.kinds.slice()) {
+            if (kind.look.name.length == 0) {
+                kind.look = sky.value;
+            }
+        }
+    }
+    return problem;
+}
+
+StructureProblem placeDeclaredStructure(ref Graph graph) {
     if (!graph.worldgen.hasStructure()) {
         return StructureProblem.init;
     } else {
@@ -1907,8 +1981,8 @@ void paintStructuresAhead(void* context, ref Graph graph, const(uint)[] candidat
     (cast(StructureHost*) context).paintAhead(graph, candidates, executor, allowance);
 }
 
-void startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) {
-    (cast(StructureHost*) context).startAhead(graph, candidates, executor, allowance);
+AheadStart startStructuresAhead(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) {
+    return (cast(StructureHost*) context).startAhead(graph, candidates, executor, allowance);
 }
 
 AheadPass finishStructuresAhead(void* context, ref Graph graph, Executor executor) {
@@ -1942,6 +2016,11 @@ TileCounts tileCounts(ref const Graph graph) {
 const(TileCalls)* tileCallsOf(ref const Graph graph) {
     assert(graph.structures.grower.context !is null);
     return &(cast(const(StructureHost)*) graph.structures.grower.context).calls;
+}
+
+const(TileCalls)* lampCallsOf(ref const Graph graph) {
+    assert(graph.structures.grower.context !is null);
+    return &(cast(const(StructureHost)*) graph.structures.grower.context).lamps;
 }
 
 void collectWaitingGrowth(ref Graph graph, ref Array!NodeId into) {

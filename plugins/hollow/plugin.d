@@ -10,6 +10,7 @@ enum uint HOLLOW_TAG = tagNamed("hollow:hollow");
 enum size_t MOST_HEDGES = 16;
 enum uint REGION_COUNT = 12;
 immutable Spot SPAWN = Spot(6, 6, 0);
+enum string LOOK = "hollow:dark";
 
 struct Hedge {
     Material leaves;
@@ -31,7 +32,6 @@ __gshared Materials materials;
 struct Tuning {
     double radius;
     double thickness;
-    double fog;
     double[REGION_COUNT] shares;
     double warp;
     double warpFrequency;
@@ -64,7 +64,7 @@ ShellRegion regionAt(uint index) {
 void world(const(Api)* api, Site site, const(void)* data) {
     KindId kind = api.horosphere(api, 0, HorosphereForm.bare, HOLLOW_TAG, null, null, 0);
     api.rooted(api, kind);
-    api.fog(api, tuning.fog);
+    api.worldLook(api, LOOK);
     ShellRegion[REGION_COUNT] regions;
     foreach (index; 0 .. REGION_COUNT) {
         regions[index] = regionAt(index);

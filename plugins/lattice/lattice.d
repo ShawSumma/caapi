@@ -4,7 +4,7 @@ import core.stdc.math : fabs, sqrt;
 import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Site, SitePart, Span, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Along, Axis, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, along, boxAcross, boxOf, cornersOf, downOf, flightAt, floorMod, higherOf, lowerOf, mixed, near, riseOf, roll, strongestAround, treadAround, upOf, upright, verticalOf, wound;
+import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, along, boxAcross, boxOf, cornersOf, downOf, flightAt, floorMod, higherOf, lowerOf, mixed, near, riseOf, roll, strongestAround, treadAround, upOf, upright, verticalOf, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
@@ -61,6 +61,7 @@ enum ulong ASTEROID_SIZE_SALT = 0x4153535A;
 enum ulong ASTEROID_ROCK_SALT = 0x4153524B;
 immutable ulong[2] BOOK_SALTS = [0x424F4F4B, 0x424F4F32];
 enum uint MAZE_TAG = tagNamed("lattice:maze");
+enum uint COLOSSUS_TAG = tagNamed("lattice:colossus");
 enum ulong WALK_SALT = 0x57414C4B;
 enum ulong SPOKE_SALT = 0x53504F4B;
 immutable ulong[6] MAZE_STAR_SALTS = [0x4D535431, 0x4D535432, 0x4D535433, 0x4D535434, 0x4D535435, 0x4D535436];
@@ -176,6 +177,12 @@ struct End {
     int sign;
 }
 
+struct Lamp {
+    Found found;
+    Box box;
+    Rhythm rhythm;
+}
+
 bool isStair(ulong edge, ref const Weave weave) {
     return roll(edge, STAIR_SALT) < weave.stairOdds;
 }
@@ -281,12 +288,16 @@ Decor decorOf(ulong vertex) {
     }
 }
 
+Box lanternBox(int sign) {
+    return boxOf(Span(-2, 1), Span(-2, 1), near(sign, 3, 4));
+}
+
 void decorate(ref const End end) {
     Turtle frame = end.frame;
     int sign = end.sign;
     final switch (decorOf(end.vertex)) {
         case Decor.lantern:
-            frame.paint(materials.lantern, boxOf(Span(-2, 1), Span(-2, 1), near(sign, 3, 4)));
+            frame.paint(materials.lantern, lanternBox(sign));
             break;
         case Decor.tree:
             frame.fill(materials.leaves, boxOf(Span(-4, 3), Span(-4, 3), near(sign, 5, 8)));
@@ -411,28 +422,49 @@ void beam(Turtle start, ref const Root root, ref const Weave weave) {
     }
 }
 
+struct Ends {
+    End[2] ends;
+    Strut strut;
+    Footing[2] footings;
+}
+
+Ends endsOf(Turtle start, ref const Root root, ref const Weave weave) {
+    End[2] ends = [endAt(start, 1), endAt(start.forward(1), -1)];
+    Strut strut = strutOf(start, weave, ends[0].vertical, start.edgeCells());
+    Footing[2] footings = [footingOf(ends[0], root, weave), footingOf(ends[1], root, weave)];
+    return Ends(ends, strut, footings);
+}
+
+Span strutSpanOf(ref const Ends at, int length) {
+    Span span = at.strut.length;
+    if (at.ends[0].vertical != Axis.z) {
+        if (at.footings[0] == Footing.stairwell) {
+            span.low = higherOf(span.low, WELL);
+        }
+        if (at.footings[1] == Footing.stairwell) {
+            span.high = lowerOf(span.high, length - 1 - WELL);
+        }
+    }
+    return span;
+}
+
+bool isDecorated(ref const Ends at, size_t index) {
+    return at.footings[index] == Footing.platform && at.ends[index].vertical == Axis.z && at.strut.stair == Found.none && probeUpward(at.ends[index]);
+}
+
 void lay(Turtle start, ref const Root root, ref const Weave weave) {
     int length = start.edgeCells();
     Span cross = Span(-weave.beam, weave.beam - 1);
-    End[2] ends = [endAt(start, 1), endAt(start.forward(1), -1)];
-    Strut strut = strutOf(start, weave, ends[0].vertical, length);
-    Footing[2] footings = [footingOf(ends[0], root, weave), footingOf(ends[1], root, weave)];
+    Ends at = endsOf(start, root, weave);
+    End[2] ends = at.ends;
+    Strut strut = at.strut;
+    Footing[2] footings = at.footings;
     foreach (index, end; ends) {
-        if (footings[index] == Footing.platform && end.vertical == Axis.z && strut.stair == Found.none) {
-            bool upward = probeUpward(end);
-            if (upward) {
-                decorate(end);
-            }
+        if (isDecorated(at, index)) {
+            decorate(end);
         }
     }
-    if (ends[0].vertical != Axis.z) {
-        if (footings[0] == Footing.stairwell) {
-            strut.length.low = higherOf(strut.length.low, WELL);
-        }
-        if (footings[1] == Footing.stairwell) {
-            strut.length.high = lowerOf(strut.length.high, length - 1 - WELL);
-        }
-    }
+    strut.length = strutSpanOf(at, length);
     start.fill(strut.material, boxOf(cross, cross, strut.length));
     if (strut.doubled == Found.some) {
         Span beside = Span(weave.beam + DOUBLE_GAP, 2 * weave.beam + DOUBLE_GAP - 1);
@@ -464,16 +496,66 @@ bool probeOpen(Turtle end, double height) {
     }
 }
 
-void hang(Turtle start, Lie lie, double abyss) {
+bool isHung(Turtle start, Lie lie, double abyss) {
     double bottom = -abyss * start.edgeCells();
     bool open = probeOpen(start, lie.near);
     if (!open) {
         open = probeOpen(start.forward(1), lie.far);
     }
-    if (open && (lie.near > bottom || lie.far > bottom)) {
+    return open && (lie.near > bottom || lie.far > bottom);
+}
+
+void hang(Turtle start, Lie lie, double abyss) {
+    if (isHung(start, lie, abyss)) {
         Root root;
         beam(start, root, *weaveAt(start));
     }
+}
+
+bool hasLantern(Turtle start) {
+    return decorOf(start.probeHash(SitePart.vertex)) == Decor.lantern || decorOf(start.forward(1).probeHash(SitePart.vertex)) == Decor.lantern;
+}
+
+void hangLamps(Turtle start, Lie lie, double abyss) {
+    if (hasLantern(start) && isHung(start, lie, abyss)) {
+        Root root;
+        const(Weave)* weave = weaveAt(start);
+        if (isKept(start, *weave)) {
+            Ends at = endsOf(start, root, *weave);
+            int length = start.edgeCells();
+            Span strut = strutSpanOf(at, length);
+            Span cross = Span(-weave.beam, weave.beam - 1);
+            foreach (index, end; at.ends) {
+                if (decorOf(end.vertex) == Decor.lantern && isDecorated(at, index)) {
+                    Span along = strut;
+                    if (index == 1) {
+                        along = Span(strut.low - length, strut.high - length);
+                    }
+                    emitOutside(end.frame, materials.lantern, lanternBox(end.sign), cross, along);
+                }
+            }
+        }
+    }
+}
+
+void emitSpans(Turtle frame, Material material, Span x, Span y, Span z) {
+    if (x.low <= x.high && y.low <= y.high && z.low <= z.high) {
+        frame.emit(material, boxOf(x, y, z));
+    }
+}
+
+void emitOutside(Turtle frame, Material material, Box box, Span cross, Span along) {
+    Span x = Span(box.low.x, box.high.x);
+    Span y = Span(box.low.y, box.high.y);
+    Span z = Span(box.low.z, box.high.z);
+    Span inside = Span(higherOf(z.low, along.low), lowerOf(z.high, along.high));
+    Span across = Span(higherOf(x.low, cross.low), lowerOf(x.high, cross.high));
+    emitSpans(frame, material, x, y, Span(z.low, lowerOf(z.high, along.low - 1)));
+    emitSpans(frame, material, x, y, Span(higherOf(z.low, along.high + 1), z.high));
+    emitSpans(frame, material, Span(x.low, lowerOf(x.high, cross.low - 1)), y, inside);
+    emitSpans(frame, material, Span(higherOf(x.low, cross.high + 1), x.high), y, inside);
+    emitSpans(frame, material, across, Span(y.low, lowerOf(y.high, cross.low - 1)), inside);
+    emitSpans(frame, material, across, Span(higherOf(y.low, cross.high + 1), y.high), inside);
 }
 
 bool isIsland(ulong vertex) {
@@ -587,17 +669,19 @@ bool isColossal(ulong line) {
     return mixed(line, COLOSSUS_SALT) % cast(ulong) tuning.colossusOneIn == 0;
 }
 
+bool isColossusAt(Turtle start, Lie lie, double abyss) {
+    return isColossal(start.probeHash(SitePart.line)) && probeOpenEdge(start, lie, abyss);
+}
+
 void colossus(Turtle start, Lie lie, double abyss) {
-    ulong line = start.probeHash(SitePart.line);
-    if (isColossal(line)) {
+    if (isColossusAt(start, lie, abyss)) {
+        ulong line = start.probeHash(SitePart.line);
         int length = start.edgeCells();
-        if (probeOpenEdge(start, lie, abyss)) {
-            Span whole = start.column();
-            start.fill(materials.colossus, boxOf(whole, whole, Span(0, length - 1)));
-            if (mixed(line, HOLLOW_SALT) % HOLLOW_ONE_IN == 0) {
-                Span hollow = Span(-HOLLOW_HALF, HOLLOW_HALF - 1);
-                start.paint(Material.none, boxOf(hollow, hollow, Span(0, length - 1)));
-            }
+        Span whole = start.column();
+        start.fill(materials.colossus, boxOf(whole, whole, Span(0, length - 1)));
+        if (mixed(line, HOLLOW_SALT) % HOLLOW_ONE_IN == 0) {
+            Span hollow = Span(-HOLLOW_HALF, HOLLOW_HALF - 1);
+            start.paint(Material.none, boxOf(hollow, hollow, Span(0, length - 1)));
         }
     }
 }
@@ -611,7 +695,7 @@ bool probeOpenEdge(Turtle start, Lie lie, double abyss) {
     }
 }
 
-void stars(Turtle start, Lie lie, double abyss) {
+Lamp starOf(Turtle start, Lie lie, double abyss) {
     ulong edge = start.probeHash(SitePart.edge);
     if (roll(edge, STAR_SALT) < tuning.starOdds && probeOpenEdge(start, lie, abyss)) {
         Span column = start.column();
@@ -623,7 +707,23 @@ void stars(Turtle start, Lie lie, double abyss) {
         if (roll(edge, TWIN_SALT) < tuning.twinOdds) {
             twin = 1;
         }
-        start.fill(materials.star, boxOf(Span(x, x), Span(y, y), Span(z, z + twin)));
+        return Lamp(Found.some, boxOf(Span(x, x), Span(y, y), Span(z, z + twin)), EVERY_HEIGHT);
+    } else {
+        return Lamp.init;
+    }
+}
+
+void stars(Turtle start, Lie lie, double abyss) {
+    Lamp star = starOf(start, lie, abyss);
+    if (star.found == Found.some) {
+        start.fill(materials.star, star.box, star.rhythm);
+    }
+}
+
+void starLamps(Turtle start, Lie lie, double abyss) {
+    Lamp star = starOf(start, lie, abyss);
+    if (star.found == Found.some) {
+        start.emit(materials.star, star.box, star.rhythm);
     }
 }
 
@@ -671,14 +771,42 @@ void rafters(Turtle quarter, Along along) {
     }
 }
 
-void mazeStar(Turtle quarter, ulong hash, ulong salt) {
+Lamp mazeStarOf(Turtle quarter, ulong hash, ulong salt) {
     if (roll(hash, salt) < tuning.mazeStarOdds) {
         ulong width = quarter.column().high + 1;
         int x = cast(int)(mixed(hash, salt ^ STAR_ACROSS_SALT) % width);
         int y = cast(int)(mixed(hash, salt ^ STAR_SIDE_SALT) % width);
         int every = MAZE_STAR_SPACINGS[mixed(hash, salt ^ STAR_SPACING_SALT) % MAZE_STAR_SPACINGS.length];
         int from = cast(int)(mixed(hash, salt ^ STAR_HEIGHT_SALT) % cast(ulong) every);
-        quarter.fill(materials.star, boxOf(Span(x, x), Span(y, y), Span(-MAZE_STAR_FARTHEST, -MAZE_STAR_NEAREST)), Rhythm(every, from, 1));
+        return Lamp(Found.some, boxOf(Span(x, x), Span(y, y), Span(-MAZE_STAR_FARTHEST, -MAZE_STAR_NEAREST)), Rhythm(every, from, 1));
+    } else {
+        return Lamp.init;
+    }
+}
+
+ulong starSpotOf(Turtle corner, ulong faceHash) {
+    return corner.probeHash(SitePart.vertex) ^ faceHash;
+}
+
+void mazeStar(Turtle quarter, ulong hash, ulong salt) {
+    Lamp star = mazeStarOf(quarter, hash, salt);
+    if (star.found == Found.some) {
+        quarter.fill(materials.star, star.box, star.rhythm);
+    }
+}
+
+void mazeLamps(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    Turtle face = Turtle(api, site);
+    ulong faceHash = face.probeHash(SitePart.face);
+    foreach (corner; cornersOf(face)) {
+        Turtle quarter = upright(corner);
+        ulong spot = starSpotOf(corner, faceHash);
+        foreach (salt; MAZE_STAR_SALTS) {
+            Lamp star = mazeStarOf(quarter, spot, salt);
+            if (star.found == Found.some) {
+                quarter.emit(materials.star, star.box, star.rhythm);
+            }
+        }
     }
 }
 
@@ -727,7 +855,7 @@ void maze(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
         if (probeSupport(corner)) {
             quarter.fill(materials.rafter, boxOf(Span(0, 0), Span(0, 0), Span(0, mazeAbove(quarter) - 1)));
         }
-        ulong spot = corner.probeHash(SitePart.vertex) ^ faceHash;
+        ulong spot = starSpotOf(corner, faceHash);
         foreach (salt; MAZE_STAR_SALTS) {
             mazeStar(quarter, spot, salt);
         }
@@ -775,22 +903,54 @@ void shelf(Turtle start, ulong edge) {
     }
     start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(0, 0)));
     start.fill(materials.shelf, boxAcross(up, wide, near(down, 0, SHELF_DEPTH), Span(length - 1, length - 1)));
+    Lamp lamp = shelfLampOf(start, edge, up, down);
+    if (lamp.found == Found.some) {
+        start.fill(materials.lantern, lamp.box, lamp.rhythm);
+    }
+}
+
+Lamp shelfLampOf(Turtle start, ulong edge, Axis up, int down) {
     if (roll(edge, LAMP_SALT) < tuning.lampOdds) {
-        int middle = length / 2;
-        start.fill(materials.lantern, boxAcross(up, Span(-1, 0), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), Span(middle, middle)));
+        int middle = start.edgeCells() / 2;
+        return Lamp(Found.some, boxAcross(up, Span(-1, 0), near(down, SHELF_DEPTH + 1, SHELF_DEPTH + 1), Span(middle, middle)), EVERY_HEIGHT);
+    } else {
+        return Lamp.init;
+    }
+}
+
+enum Shelving : ubyte {
+    none,
+    bookcase,
+    shelf,
+}
+
+Shelving shelvingOf(Turtle start, Lie lie, double abyss, ulong edge) {
+    double bottom = -abyss * start.edgeCells();
+    if (roll(edge, SHELF_SALT) < tuning.shelfKeep && (lie.near > bottom || lie.far > bottom)) {
+        bool open = probeOpen(start, lie.near) || probeOpen(start.forward(1), lie.far);
+        if (open && verticalOf(start) == Axis.z) {
+            return Shelving.bookcase;
+        } else if (open) {
+            return Shelving.shelf;
+        } else {
+            return Shelving.none;
+        }
+    } else {
+        return Shelving.none;
     }
 }
 
 void shelves(Turtle start, Lie lie, double abyss) {
     ulong edge = start.probeHash(SitePart.edge);
-    double bottom = -abyss * start.edgeCells();
-    if (roll(edge, SHELF_SALT) < tuning.shelfKeep && (lie.near > bottom || lie.far > bottom)) {
-        bool open = probeOpen(start, lie.near) || probeOpen(start.forward(1), lie.far);
-        if (open && verticalOf(start) == Axis.z) {
+    final switch (shelvingOf(start, lie, abyss, edge)) {
+        case Shelving.none:
+            break;
+        case Shelving.bookcase:
             bookcase(start, edge);
-        } else if (open) {
+            break;
+        case Shelving.shelf:
             shelf(start, edge);
-        }
+            break;
     }
 }
 
@@ -835,14 +995,28 @@ void asteroids(Turtle start, Lie lie, Band band) {
     asteroidAt(start.forward(1).pitchUp().pitchUp(), lie.far, band);
 }
 
-void bookVoid(Turtle start, Lie lie, double shelfLayer, double abyss) {
+bool isShelfLayer(Turtle start, Lie lie, double shelfLayer) {
     double below = -lowerOf(lie.near, lie.far) / start.edgeCells() - start.probeCrust();
     double shift = roll(start.probeHash(SitePart.edge), SHELF_LAYER_SALT) - 0.5;
-    if (below < shelfLayer + shift) {
+    return below < shelfLayer + shift;
+}
+
+void bookVoid(Turtle start, Lie lie, double shelfLayer, double abyss) {
+    if (isShelfLayer(start, lie, shelfLayer)) {
         shelves(start, lie, abyss);
     }
     asteroids(start, lie, Band(shelfLayer, abyss));
     stars(start, lie, abyss);
+}
+
+void bookLamps(Turtle start, Lie lie, double shelfLayer, double abyss) {
+    ulong edge = start.probeHash(SitePart.edge);
+    if (roll(edge, LAMP_SALT) < tuning.lampOdds && isShelfLayer(start, lie, shelfLayer) && shelvingOf(start, lie, abyss, edge) == Shelving.shelf) {
+        Axis up = upOf(start);
+        Lamp lamp = shelfLampOf(start, edge, up, downOf(start, up));
+        start.emit(materials.lantern, lamp.box, lamp.rhythm);
+    }
+    starLamps(start, lie, abyss);
 }
 
 void deepen(const(Api)* api, KindTag ground) {

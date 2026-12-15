@@ -24,6 +24,11 @@ enum AheadPass : ubyte {
     finished,
 }
 
+enum AheadStart : ubyte {
+    none,
+    painting,
+}
+
 struct Grower {
     void function(void* context, ref Graph graph, int through) grow;
     void function(void* context, ref Graph graph, uint slot) sprout;
@@ -31,7 +36,7 @@ struct Grower {
     void function(void* context, ref Graph graph, uint slot) cover;
     void function(void* context, ref Graph graph, const(uint)[] slots) coverAll;
     void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
-    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
+    AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
     AheadPass function(void* context, ref Graph graph, Executor executor) finishAhead;
     void function(void* context) release;
     void* context;

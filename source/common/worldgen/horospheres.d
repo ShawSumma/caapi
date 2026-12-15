@@ -13,6 +13,8 @@ import base.splitmix : SplitMix, unitOf;
 import base.vector3 : Vec3, cross, dot, magnitude, minus, negated, plus, scaled;
 import common.graph : Graph, NodeId, ParentEntry, ParentList, ROOT_NODE;
 import common.look : Look;
+import common.neighbors : Lacking;
+import common.node : Awaited, GROUND_PART;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
 import common.view : Foresight, GraphView, SlotCorner, SlotKey, WantedHorosphere;
@@ -1008,6 +1010,7 @@ void applyDiscoveries(ref Graph target, ref const GraphView view) {
     foreach (slot; view.storedSlots.slice()) {
         if (!target.horospheres.hasHorospheresAt(slot) && !hasProvisional(view.horospheresAt(slot))) {
             target.horospheres.storeHorospheres(slot, view.horospheresAt(slot));
+            target.wakeWaiters(Awaited(slot, GROUND_PART));
         }
     }
     foreach (key; view.risingKeys.slice()) {
@@ -2428,23 +2431,88 @@ ClimateHere ensureClimateHere(ref GraphView view, uint slot, Point!float point) 
 
 ClimateHere loadedClimateHere(ref const Graph graph, uint slot, Point!float point) {
     ChunkPoint at = chunkPointOf(point);
-    Face[3] sides = at.corner.faces;
+    Lacking unrecorded;
+    Climate here = graph.loadedCubeClimate(slot, at.corner, unrecorded).at(at.coords);
+    return ClimateHere(here, graph.horospheres.reliefShareAmong(graph.horospheres.horospheresAt(slot), point, here.relief, edgeLength(graph.layout).value));
+}
+
+CubeClimate loadedCubeClimate(ref const Graph graph, uint slot, Corner corner, ref Lacking lacking) {
+    Face[3] sides = corner.faces;
     NodeClimate own = graph.stateAt(slot).climate;
     NodeClimate[8] around;
     foreach (crossed; 0 .. 8) {
         MaybeIndex!uint node = MaybeIndex!uint.of(slot);
         foreach (axis; 0 .. 3) {
             if (node.exists && (crossed & (1u << axis)) != 0) {
-                node = graph.neighborSlot(node.value, sides[axis]);
+                MaybeIndex!uint next = graph.neighborSlot(node.value, sides[axis]);
+                if (!next.exists) {
+                    lacking.note(Awaited(node.value, cast(ubyte)(CORNER_COUNT + sides[axis])));
+                }
+                node = next;
             }
         }
         around[crossed] = own;
         if (node.exists && graph.nodeAt(node.value).hasState) {
             around[crossed] = graph.stateAt(node.value).climate;
+        } else if (node.exists) {
+            lacking.note(Awaited(node.value, GROUND_PART));
         }
     }
-    Climate here = CubeClimate.fromAround(around).at(at.coords);
-    return ClimateHere(here, graph.horospheres.reliefShareAmong(graph.horospheres.horospheresAt(slot), point, here.relief, edgeLength(graph.layout).value));
+    return CubeClimate.fromAround(around);
+}
+
+struct Governing {
+    uint ground;
+    double sinhAltitude = 0;
+}
+
+struct GroundSurfaces {
+    Grounds grounds;
+    PlaneMeasure[MOST_GROUNDS] planes;
+
+    static GroundSurfaces of(ref const Grounds grounds) {
+        GroundSurfaces made;
+        made.grounds = grounds;
+        foreach (index; 0 .. grounds.count) {
+            made.planes[index] = grounds.items[index].surface.measure();
+        }
+        return made;
+    }
+
+    GroundSurfaces movedBy(Motion!double motion) const {
+        GroundSurfaces made = this;
+        foreach (index; 0 .. grounds.count) {
+            made.planes[index].normal = motion * planes[index].normal;
+        }
+        return made;
+    }
+
+    Governing governingAt(Vec4!double point) const {
+        Governing made = Governing(0, planes[0].sinhDistanceAt(point));
+        foreach (index; 1 .. grounds.count) {
+            double sinhAltitude = planes[index].sinhDistanceAt(point);
+            if (sinhAltitude < made.sinhAltitude) {
+                made = Governing(index, sinhAltitude);
+            }
+        }
+        return made;
+    }
+
+    double sinhSurfaceOf(uint index, ClimateHere here) const {
+        const(Ground)* ground = &grounds.items[index];
+        final switch (ground.fill) {
+            case Fill.none:
+                return -double.infinity;
+            case Fill.flat:
+                return 0;
+            case Fill.terrain:
+                return sinh(here.over(ground.dress).relief);
+        }
+    }
+
+    bool isUnder(Governing governing, ClimateHere here) const {
+        return governing.sinhAltitude < sinhSurfaceOf(governing.ground, here);
+    }
 }
 
 Position ensureCellOnLine(ref GraphView view, SiteFrame line, int cell) {

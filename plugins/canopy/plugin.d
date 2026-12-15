@@ -4,7 +4,7 @@ import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Registry, Site, S
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.connector.connector : Connection, Routing, Style, footTile, resolveConnector, spreadFor;
 import plugins.horospheres.horospheres : WILD_TAG;
-import plugins.canopy.canopy : RISER_EDGES, ARRIVAL, CANOPY_TAG, LOOK, REACH_ABOVE, REACH_BELOW, Root, face, resolveCanopy, tuning;
+import plugins.canopy.canopy : RISER_EDGES, ARRIVAL, CANOPY_TAG, LOOK, REACH_ABOVE, REACH_BELOW, Root, face, resolveCanopy;
 import plugins.turtle.turtle : Turtle, upright;
 
 enum double CRUST_EDGES = 1;
@@ -19,7 +19,6 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.crust(api, KindTag.init, CRUST_EDGES);
     api.abyss(api, KindTag.init, ABYSS_EDGES);
     api.worldLook(api, LOOK);
-    api.fog(api, tuning.fog);
     upright(at).entrance(ARRIVAL.x, ARRIVAL.y, ARRIVAL.z);
 }
 

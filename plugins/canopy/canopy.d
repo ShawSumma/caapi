@@ -68,7 +68,6 @@ struct Tuning {
     double perchOdds;
     double riserShare;
     double bridgeOdds;
-    double fog;
 }
 
 __gshared Materials materials;

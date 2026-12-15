@@ -215,6 +215,15 @@ table tree-rule [relief: warmth: wetness: one-in: draw: picks ->] {
 }
 
 look sky {
+    air -> sky-air
+}
+
+upper-air sky-air {
+    color: #9cc4f4
+    from: 8
+    depth: 2
+    brightness: 1.2
+    clearing: 4
 }
 
 perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }

@@ -7,6 +7,7 @@
 #include "clip.h"
 #include "warp.h"
 #include "scene.h"
+#include "air.h"
 #include "detail.h"
 
 const uint VERTICES_PER_FACE = 6u;
@@ -20,7 +21,7 @@ const float AXIS_SEED = 0.37;
 const float FADE_STARTS = 0.75;
 
 STAGE_LINK(0) out vec3 texcoords;
-STAGE_LINK(1) out float brightness;
+STAGE_LINK(1) out vec3 light;
 STAGE_LINK(2) flat out float glowing;
 STAGE_LINK(3) flat out vec4 sight_seed;
 STAGE_LINK(4) out vec2 face_uv;
@@ -36,11 +37,13 @@ STAGE_LINK(10) flat out uint exposed;
     const uint FACE_COLUMN_MASK = 4095u;
 
     uniform usampler2D face_texture;
+    uniform usampler2D exposed_texture;
     uniform DrawTransform current_draw;
 
     Face load_face(uint index) {
-        uvec4 words = texelFetch(face_texture, ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT), 0);
-        return Face(words.x, words.y, words.z, words.w);
+        ivec2 at = ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT);
+        uvec4 words = texelFetch(face_texture, at, 0);
+        return Face(words.x, words.y, words.z, words.w, texelFetch(exposed_texture, at, 0).x);
     }
 
     DrawTransform load_draw() {
@@ -194,19 +197,13 @@ void main() {
     }
     vec4 point = draw.transform * placed;
     world_point = point;
-    float occlusion = mix(pow(face_occlusion(face, corner), corner_power), 1.0, smoothness);
-    float shade = shade_facing(point, cross4(point, column_of(draw.transform, (axis + 1u) % 3u), column_of(draw.transform, (axis + 2u) % 3u)));
+    vec3 sky = air_irradiance(point, cross4(point, column_of(draw.transform, (axis + 1u) % 3u), column_of(draw.transform, (axis + 2u) % 3u)));
     if (smoothness > 0.0) {
-        shade = mix(shade, shade_facing(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
+        sky = mix(sky, air_irradiance(point, plane_square_to(point, draw.transform * shaped_normal)), smoothness);
     }
-    brightness = occlusion * shade;
-    if (is_coarse_face(face)) {
-        exposed = face.light;
-        lamp_reflected = vec3(0.0);
-    } else {
-        exposed = 0u;
-        lamp_reflected = face_reflected(face);
-    }
+    light = face_sky(face, corner) * sky + vec3(air_floor);
+    exposed = face.exposed;
+    lamp_reflected = face_reflected(face);
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     clearing = float(clear_pass);
     uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);

@@ -8,7 +8,7 @@ import base.vector3 : Vec3;
 import common.color : SEEN_CHANNELS, srgbToLinear;
 import common.graph : Graph;
 import common.material : ByteColor, isOccluding, materialColors, materialCount;
-import common.neighbors : acrossBorder, chunkNeighborSlot, indexIn, isAssumedOccupied, isCellOccupied, isInside, neighborAxisMap;
+import common.neighbors : Lacking, acrossBorder, chunkNeighborSlot, indexIn, isAssumedOccupied, isCellOccupied, isInside, neighborAxisMap;
 import common.node : Chunk, ChunkSlot, ChunkState;
 import common.perception : SHAPE_FREQUENCIES, SHAPE_OCTAVES;
 import common.settings : CHUNK_DIMENSION;
@@ -384,7 +384,8 @@ struct DetailSampler {
         if (isInside(CHUNK_DIMENSION, cell)) {
             return isOccluding(graph.chunks.at(held).voxels.at(indexIn(CHUNK_DIMENSION, cell)));
         } else {
-            return (*graph).isCellOccupied(held, cell);
+            Lacking lacking;
+            return (*graph).isCellOccupied(held, cell, lacking);
         }
     }
 }

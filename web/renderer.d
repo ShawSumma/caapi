@@ -1,15 +1,22 @@
 module web.renderer;
 
+import core.stdc.math : lround, tanf;
 import core.stdc.stdlib : free;
+import base.numbers : higherOf;
+import base.units : Speed;
+import client.farlamps : FarLamp, FarLampPush, FarLamps, isInBlocks;
+import client.graphics.uniforms : HALF_VERTICAL_FOV;
+import common.graph : NodeId;
+import geometry.honeycomb : Corner;
 import base.array : Array, grownCapacity;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
 import base.maybe : Maybe;
-import base.parallel : ParallelJob;
+import base.parallel : Help;
 import base.vector3 : Vec3;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
 import base.units : Time;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, PostSettings, commonUniforms, findHighlightTarget, perceivedFog, postSettings, unseenMaterials;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, PostSettings, adaptEye, commonUniforms, findHighlightTarget, perceivedFog, postSettings, unseenMaterials;
 import common.material : MaterialSet, glowing, seeThrough;
 import client.detail : FaceDetail;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
@@ -17,13 +24,14 @@ import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeText
 import client.texels : TEXTURE_SIZE;
 import client.farfield : ShellColors;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
-import client.meshing : Quad, meshJob;
+import client.meshing : Mesher, Quad;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
+import client.airlight : AirTables, LitAirs, airUniformsOf, lightAtEye, shadeHaze, upShare;
 import common.node : ChunkLayout;
 import common.traversal : NearbyScratch;
 import geometry.honeycomb : CORNER_COUNT;
-import geometry.lorentz : Vec4;
+import geometry.lorentz : Motion, Vec4;
 import plugins.api.api : Material;
 
 enum uint POINT_FLOATS = 4;
@@ -42,7 +50,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[14] SHADER_HEADERS = [
+immutable ShaderHeader[15] SHADER_HEADERS = [
+    ShaderHeader("air.h", import("air.h")),
     ShaderHeader("far.h", import("far.h")),
     ShaderHeader("dither.h", import("dither.h")),
     ShaderHeader("pick.h", import("pick.h")),
@@ -101,6 +110,8 @@ enum Program : uint {
     hud,
     present,
     post,
+    farLamp,
+    glare,
 }
 
 struct ProgramSource {
@@ -117,6 +128,8 @@ immutable ProgramSource[Program.max + 1] PROGRAM_SOURCES = [
     Program.hud: ProgramSource(webShader(import("hud.vert")), webShader(import("hud.frag"))),
     Program.present: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("present.frag"))),
     Program.post: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("post.frag"))),
+    Program.farLamp: ProgramSource(webShader(import("farlamp.vert")), webShader(import("farlamp.frag"))),
+    Program.glare: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("glare.frag"))),
 ];
 
 struct VisibleChunk {
@@ -138,10 +151,12 @@ extern (C) nothrow @nogc {
     void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed, uint clearPass);
     void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
     void web_gl_marker(const(Marker)* marker, uint count);
-    void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, float afterimage);
+    void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, const(PostSettings)* settings);
     void web_gl_hud_only(const(HudVertex)* hud, uint hudVertices);
     void web_gl_atlas(const(ubyte)* pixels, uint width, uint height);
     void web_gl_scale(float scale);
+    void web_gl_far_lamps(const(FarLamp)* lamps, uint from, uint count);
+    void web_gl_far_lamp_draw(uint count, const(FarLampPush)* push);
 }
 
 Vec4!float transformed(ref const float[MATRIX_FLOATS] matrix, Vec4!float point) {
@@ -195,6 +210,10 @@ struct WebMeshes {
     }
 
     void makeDrawableRoom() {
+    }
+
+    void applyBatch(ref const NearbyScratch nearby) {
+        applyRecords(nearby);
     }
 
     void uploadFaces(const(Quad)[] meshed, uint offset) {
@@ -259,11 +278,17 @@ struct WebRenderer {
     Maybe!uint uploadedAtlas;
     uint backlog;
     Maybe!double previousFrame;
+    Mesher eyeMesher;
+    AirTables airTables;
+    float hazeOpen = 0;
+    FarLamps farLamps;
 
     void setup(ubyte chunkDimension, uint pixelsWide, uint pixelsHigh) {
         width = pixelsWide;
         height = pixelsHigh;
         meshes.setup(chunkDimension);
+        farLamps = FarLamps.make();
+        eyeMesher.setup(chunkDimension);
         foreach (index, source; PROGRAM_SOURCES) {
             web_gl_program(cast(uint) index, source.vertex.ptr, cast(uint) source.vertex.length, source.fragment.ptr, cast(uint) source.fragment.length);
         }
@@ -299,18 +324,18 @@ struct WebRenderer {
 
     void meshChanged(ref LocalWorld world) {
         if (world.graph.chunks.hasChanges()) {
-            meshes.batch.prepare(world.graph, world.streamer.pool.participants(), meshes.dimension);
-            ParallelJob job = ParallelJob(&meshJob, &meshes.batch, Deadline.at(nowMilliseconds() + MESH_BUDGET_MILLISECONDS), world.graph.chunks.pending().length);
-            world.streamer.runParallel(&job);
-            foreach (_; 0 .. job.count) {
-                world.graph.chunks.takeChanged();
+            meshes.batch.begin(world, world.streamer.pool.participants(), meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(MESH_BUDGET_MILLISECONDS)), Help.given);
+            world.streamer.runParallel(&meshes.batch.job);
+            meshes.batch.settle(world.graph, world.streamer, world.listVersion);
+            meshes.applyJoined(world.nearby[world.published]);
+            foreach (worker; meshes.batch.workers.slice()) {
+                foreach (record; worker.records.slice()) {
+                    farLamps.hideIfDrawn(world.graph.idAt(record.slot.slot), record.slot.corner, (NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+                }
             }
-            meshes.applyRecords(world.nearby[world.published]);
-            meshes.batch.settleGlow(world.graph);
-            meshes.batch.requeueWaiting(world.graph);
-            meshes.detailFill.filled(job.count);
         }
         backlog = cast(uint) world.graph.chunks.pending().length;
+        world.settleMeshing(backlog);
     }
 
     void uploadAtlas(ref const GlyphAtlas atlas) {
@@ -325,20 +350,45 @@ struct WebRenderer {
         web_gl_hud_only(hudVertices.ptr, cast(uint) hudVertices.length);
     }
 
-    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas, float renderScale) {
+    void render(ref LocalWorld world, const(HudVertex)[] hudVertices, const(Marker)[] markers, ref const GlyphAtlas atlas, float renderScale, Speed walkSpeed) {
         uploadAtlas(atlas);
         float scale = sceneScaleFor(renderScale, width, height);
         web_gl_scale(scale);
         fogLinear = perceivedFog(world);
         world.lenses.refresh(world.graph.edits);
+        size_t unloadedCount = world.unloaded.length;
         updateChunks(world);
-        shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
+        float halfTangent = tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value;
+        farLamps.advance(world, halfTangent, height, walkSpeed);
+        if (unloadedCount > 0 || world.listVersion != farLamps.shownVersion) {
+            farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+        }
+        farLamps.settleShown((NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+        if (farLamps.changedFrom < farLamps.lamps.length) {
+            web_gl_far_lamps(farLamps.lamps.ptr, cast(uint) farLamps.changedFrom, cast(uint) farLamps.lamps.length);
+        }
+        farLamps.changedFrom = farLamps.lamps.length;
+        uint sceneTall = higherOf(cast(uint) lround(height * scale), 1u);
+        FarLampPush lampPush = farLamps.pushFor(halfTangent, sceneTall);
+        if (world.graph.structures.blueprint.shell.exists) {
+            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
+        }
         CommonUniforms uniforms = commonUniforms(world, fogLinear, width, height, scale, meshes.detailFill.stage, shellColors);
+        LitAirs lit = meshes.settleAirs(world);
+        uniforms.airs = airUniformsOf(airTables, lit);
+        Maybe!float open = upShare(world, world.cameraPosition, eyeMesher);
+        if (open.exists) {
+            hazeOpen = open.value;
+        }
+        shadeHaze(uniforms.airs, hazeOpen, world.fogColor);
         meshes.collectVisible(uniforms, visible, blended);
         web_gl_begin(&uniforms, CommonUniforms.sizeof, fogLinear.red, fogLinear.green, fogLinear.blue);
         MaterialSet unseen = unseenMaterials(world, uniforms);
         ChunkLayout layout = world.graph.layout;
         web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, 0);
+        if (farLamps.lamps.length > 0) {
+            web_gl_far_lamp_draw(cast(uint) farLamps.lamps.length, &lampPush);
+        }
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {
             web_gl_highlight(target.value.model.ptr, &target.value.low, &target.value.high);
@@ -353,7 +403,11 @@ struct WebRenderer {
             frame = Time(cast(float)((now - previousFrame.value) / MILLISECONDS_PER_SECOND));
         }
         previousFrame = Maybe!double.of(now);
+        if (open.exists) {
+            world.adaptEye(lightAtEye(lit, uniforms.airs, uniforms.eye.v.as!double(), hazeOpen), frame);
+        }
         PostSettings settings = postSettings(world, frame);
-        web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length, settings.afterimage);
+        web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length, &settings);
+        farLamps.rideAhead(world);
     }
 }

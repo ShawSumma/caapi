@@ -1,5 +1,6 @@
 module app.headless;
 
+import core.stdc.math : sqrt;
 import core.stdc.stdio : FILE, fflush, fprintf, printf, stderr;
 import base.array : Array;
 import base.clock : nowSeconds;
@@ -10,12 +11,17 @@ import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
 import app.linked : LINKED;
+import app.farlamps : checkFarLamps;
 import app.meals : Breadth, FEW_EFFECTS, MealTally;
 import app.stress : benchEdits;
 import app.worldcheck : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby, checkCoarseClimate, checkCoarseFootprints, checkCoarseRelief, checkCoarseSurface, checkCoarseUnderside, checkFarMap, checkFarRefinement, checkFarSampling, checkContent, checkFarMix, checkForget, writeFarImage, checkShell, checkVirtualChunks, checkOrder, checkRepaint, dumpStructure, dumpWorld, printCaveCensus, printGroundCensus, printHeightCensus, printMaterialCensus, printSlices, printSurfaceCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
 import client.plugins : gatherWorlds, registry;
+import client.png : PngImage, RGB_BYTES, readPng;
+import client.airlight : LUMA;
+import core.stdc.stdlib : abs;
 import client.structures : StructureProblem;
+import common.color : srgbToLinear;
 import common.content.content : content;
 import common.content.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import common.graph : Graph, ROOT_NODE;
@@ -56,6 +62,9 @@ enum Time TABLE_ROW_SECONDS = Time(2);
 enum uint CENSUS_DEPTH = 40;
 enum size_t CENSUS_WIDTH = 2000;
 enum uint CENSUS_MEALS = 100;
+enum float BYTE_MOST = 255;
+enum ubyte CLIPPED_BYTE = 250;
+enum ubyte CRUSHED_BYTE = 5;
 enum string USAGE = "usage: caapi-headless [options] <command> [name prefix ...]\noptions:\n" ~ usageOf(OPTIONS[]) ~ "commands:\n" ~ usageOf(COMMANDS[]);
 
 enum Option : ubyte {
@@ -63,6 +72,7 @@ enum Option : ubyte {
     output,
     radius,
     iterations,
+    samples,
     height,
     brief,
     help,
@@ -74,6 +84,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.output: OUTPUT_OPTION,
     Option.radius: OptionSpec("--radius", "<units>", "how far a census, dump or benchmark reaches"),
     Option.iterations: OptionSpec("--iterations", "<count>", "how many times bench-nearby runs"),
+    Option.samples: OptionSpec("--samples", "<count>", "how many nodes past the load radius check-far-lamps samples (at most 4096)"),
     Option.height: OptionSpec("--height", "<cells>", "the height slice prints"),
     Option.brief: OptionSpec("--brief", "", "tests, views and films print only the scripts that failed, which those were, the slowest and the tally"),
     Option.help: HELP_OPTION,
@@ -97,6 +108,7 @@ enum Command : ubyte {
     slice,
     checkRepaint,
     checkVirtualChunks,
+    checkFarLamps,
     checkShell,
     checkFarMix,
     checkCoarseClimate,
@@ -123,6 +135,8 @@ enum Command : ubyte {
     contentData,
     contentCheck,
     captureSample,
+    compareImages,
+    imageRegion,
 }
 
 immutable OptionSpec[Command.max + 1] COMMANDS = [
@@ -152,7 +166,9 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.checkFarRefinement: OptionSpec("check-far-refinement", "", "build the far map's structure and count the cells drawn when each cell is expanded while its unresolved relief would show at a 4K pixel, against nodes and pixels"),
     Command.checkFarSampling: OptionSpec("check-far-sampling", "", "walk geodesics along the base ground from the anchor, find the drawn far cell covering each point through its ground node, and check the cell's predicted relief against the node's"),
     Command.farImage: OptionSpec("far-image", "", "write to --out a PNG of the world's shell as the far field draws it, from the centre looking up"),
-    Command.checkVirtualChunks: OptionSpec("check-virtual-chunks", "", "check that chunks generated on a thread view's virtual nodes equal the same chunks generated on real nodes, where no building is involved"),    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
+    Command.checkVirtualChunks: OptionSpec("check-virtual-chunks", "", "check that chunks generated on a thread view's virtual nodes equal the same chunks generated on real nodes, where no building is involved"),
+    Command.checkFarLamps: OptionSpec("check-far-lamps", "", "check the lamps the world's lamp tiles emit against the glowing cells generated in nodes under the start vertex, then emit at --samples nodes drawn by volume between the load radius under spawn and --radius, one at a time, and print the cost per node"),
+    Command.checkForget: OptionSpec("check-forget", "", "check evicted structure state regenerates identically"),
     Command.checkOrder: OptionSpec("check-order", "", "check that the same places come out the same whatever order they are visited in, with and without workers and unloading"),
     Command.benchGen: OptionSpec("bench-gen", "", "benchmark generating the world around its root"),
     Command.benchMesh: OptionSpec("bench-mesh", "", "benchmark meshing"),
@@ -167,6 +183,8 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.contentData: OptionSpec("content-data", "", "print the content of the named mods, or of every mod, in the data format"),
     Command.contentCheck: OptionSpec("content-check", "", "place every world, then check every item can be reached and has uses"),
     Command.captureSample: OptionSpec("capture-sample", "", "play the session the capture/replay test plays, through the window's capture writer, and write its capture to --out, for caapi --replay to render"),
+    Command.compareImages: OptionSpec("compare-images", "", "compare two PNG files of one size pixel by pixel: the mean absolute difference of a channel and of a pixel's three channels, the largest, and how many pixels differ"),
+    Command.imageRegion: OptionSpec("image-region", "", "print the mean linear (sRGB decoded) red, green, blue, their mean and luminance over the rectangle x0 y0 x1 y1 (inclusive) of a PNG, and the shares of its pixels with a channel at 250 or more, with every channel at 250 or more and with every channel at 5 or less, and the standard deviation over its pixels of their linear luminance and of their mean byte, and the root mean square of each pixel's mean byte less the mean of its four neighbours (dot noise, apart from smooth gradients), given as: file x0 y0 x1 y1"),
 ];
 
 enum RunKind : ubyte {
@@ -182,6 +200,7 @@ struct HeadlessArguments {
     Worldgen worldgen;
     Maybe!float radius;
     Maybe!float iterations;
+    Maybe!float samples;
     Maybe!float height;
     Maybe!Command command;
     RunKind kind;
@@ -207,6 +226,9 @@ struct HeadlessArguments {
                 break;
             case Option.iterations:
                 iterations = number(option, cursor.next());
+                break;
+            case Option.samples:
+                samples = number(option, cursor.next());
                 break;
             case Option.height:
                 height = number(option, cursor.next());
@@ -255,7 +277,7 @@ struct HeadlessArguments {
     }
 
     bool takesPrefixes() const {
-        return command.value == Command.tests || command.value == Command.views || command.value == Command.films || takesSelectors() || command.value == Command.contentData;
+        return command.value == Command.tests || command.value == Command.views || command.value == Command.films || takesSelectors() || command.value == Command.contentData || command.value == Command.compareImages || command.value == Command.imageRegion;
     }
 
     bool takesSelectors() const {
@@ -463,7 +485,8 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
             break;
         case Command.checkRepaint:
             status = checkRepaint(output, CHUNK_DIMENSION, arguments.worldgen);
-            break;        case Command.checkShell:
+            break;
+        case Command.checkShell:
             status = checkShell(output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarMix:
@@ -498,6 +521,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
             break;
         case Command.checkVirtualChunks:
             status = checkVirtualChunks(output, CHUNK_DIMENSION, arguments.worldgen);
+            break;
+        case Command.checkFarLamps:
+            status = checkFarLamps(output, arguments.worldgen, arguments.radius, arguments.samples);
             break;
         case Command.checkForget:
             status = checkForget(output, CHUNK_DIMENSION, arguments.worldgen);
@@ -541,7 +567,134 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const
         case Command.captureSample:
             status = writeCaptureSample(output, arguments.worldgen);
             break;
+        case Command.compareImages:
+            status = compareImages(arguments, output);
+            break;
+        case Command.imageRegion:
+            status = printImageRegion(arguments, output);
+            break;
     }
+    return status;
+}
+
+ExitStatus compareImages(ref const HeadlessArguments arguments, FILE* output) {
+    ExitStatus status = ExitStatus.failed;
+    if (arguments.prefixes.length != 2) {
+        fprintf(output, "compare-images: needs two PNG files\n");
+    } else {
+        PngImage first = readPng(arguments.prefixes.ptr[0]);
+        PngImage second = readPng(arguments.prefixes.ptr[1]);
+        if (!first.isRead() || !second.isRead()) {
+            fprintf(output, "compare-images: cannot read both files\n");
+        } else if (first.width != second.width || first.height != second.height) {
+            fprintf(output, "compare-images: the sizes differ, %ux%u against %ux%u\n", first.width, first.height, second.width, second.height);
+        } else {
+            const(ubyte)[] near = first.pixels();
+            const(ubyte)[] far = second.pixels();
+            ulong total = 0;
+            int largest = 0;
+            size_t differing = 0;
+            size_t pixels = cast(size_t) first.width * first.height;
+            foreach (pixel; 0 .. pixels) {
+                int pixelApart = 0;
+                foreach (channel; pixel * RGB_BYTES .. (pixel + 1) * RGB_BYTES) {
+                    int apart = abs(near[channel] - far[channel]);
+                    pixelApart += apart;
+                    largest = higherOf(largest, apart);
+                }
+                total += pixelApart;
+                if (pixelApart > 0) {
+                    differing += 1;
+                }
+            }
+            fprintf(output, "compare-images: %ux%u, mean absolute difference %.5f of 255 per channel, %.5f per pixel over its three channels, largest %d, %zu of %zu pixels differ\n", first.width, first.height, cast(double) total / (pixels * RGB_BYTES), cast(double) total / pixels, largest, differing, pixels);
+            status = ExitStatus.ok;
+        }
+        first.release();
+        second.release();
+    }
+    return status;
+}
+
+double levelAt(const(ubyte)[] pixels, uint width, uint x, uint y) {
+    size_t at = (cast(size_t) y * width + x) * RGB_BYTES;
+    return (pixels[at] + pixels[at + 1] + pixels[at + 2]) / cast(double) RGB_BYTES;
+}
+
+ExitStatus printImageRegion(ref const HeadlessArguments arguments, FILE* output) {
+    ExitStatus status = ExitStatus.failed;
+    if (arguments.prefixes.length != 5) {
+        fprintf(output, "image-region: needs a PNG file and x0 y0 x1 y1\n");
+        return status;
+    }
+    Maybe!float[4] bounds;
+    foreach (index; 0 .. 4) {
+        bounds[index] = numberIn(arguments.prefixes.ptr[index + 1]);
+    }
+    PngImage image = readPng(arguments.prefixes.ptr[0]);
+    if (!image.isRead()) {
+        fprintf(output, "image-region: cannot read the file\n");
+    } else if (!bounds[0].exists || !bounds[1].exists || !bounds[2].exists || !bounds[3].exists) {
+        fprintf(output, "image-region: the rectangle needs four numbers\n");
+    } else if (bounds[0].value < 0 || bounds[1].value < 0 || bounds[2].value >= image.width || bounds[3].value >= image.height || bounds[2].value < bounds[0].value || bounds[3].value < bounds[1].value) {
+        fprintf(output, "image-region: the rectangle does not lie in the %ux%u picture\n", image.width, image.height);
+    } else {
+        const(ubyte)[] pixels = image.pixels();
+        double[RGB_BYTES] sums = 0;
+        size_t count = 0;
+        size_t clipped = 0;
+        size_t white = 0;
+        size_t crushed = 0;
+        double lightSquares = 0;
+        double byteSum = 0;
+        double byteSquares = 0;
+        double roughSquares = 0;
+        size_t roughCount = 0;
+        foreach (y; cast(uint) bounds[1].value .. cast(uint) bounds[3].value + 1) {
+            foreach (x; cast(uint) bounds[0].value .. cast(uint) bounds[2].value + 1) {
+                size_t at = (cast(size_t) y * image.width + x) * RGB_BYTES;
+                ubyte brightest = 0;
+                ubyte darkest = ubyte.max;
+                double light = 0;
+                double level = 0;
+                foreach (channel; 0 .. RGB_BYTES) {
+                    double linear = srgbToLinear(pixels[at + channel] / BYTE_MOST);
+                    sums[channel] += linear;
+                    light += LUMA[channel] * linear;
+                    level += pixels[at + channel] / cast(double) RGB_BYTES;
+                    brightest = higherOf(brightest, pixels[at + channel]);
+                    darkest = lowerOf(darkest, pixels[at + channel]);
+                }
+                lightSquares += light * light;
+                byteSum += level;
+                byteSquares += level * level;
+                if (x > 0 && y > 0 && x + 1 < image.width && y + 1 < image.height) {
+                    double around = (levelAt(pixels, image.width, x - 1, y) + levelAt(pixels, image.width, x + 1, y) + levelAt(pixels, image.width, x, y - 1) + levelAt(pixels, image.width, x, y + 1)) / 4;
+                    roughSquares += (level - around) * (level - around);
+                    roughCount += 1;
+                }
+                if (brightest >= CLIPPED_BYTE) {
+                    clipped += 1;
+                }
+                if (darkest >= CLIPPED_BYTE) {
+                    white += 1;
+                }
+                if (brightest <= CRUSHED_BYTE) {
+                    crushed += 1;
+                }
+                count += 1;
+            }
+        }
+        double mean = (sums[0] + sums[1] + sums[2]) / (count * RGB_BYTES);
+        double luminance = (LUMA[0] * sums[0] + LUMA[1] * sums[1] + LUMA[2] * sums[2]) / count;
+        double byteMean = byteSum / count;
+        double lightSpread = sqrt(higherOf(lightSquares / count - luminance * luminance, 0.0));
+        double byteSpread = sqrt(higherOf(byteSquares / count - byteMean * byteMean, 0.0));
+        double roughness = sqrt(roughSquares / higherOf(roughCount, cast(size_t) 1));
+        fprintf(output, "image-region: %zu pixels, linear red %.5f green %.5f blue %.5f mean %.5f luminance %.5f; a channel at %u or more %.2f%%, every channel at %u or more %.2f%%, every channel at %u or less %.2f%%; standard deviation of the pixels' linear luminance %.5f, of their mean byte %.3f around %.2f; root mean square of each mean byte less the mean of its four neighbours %.3f\n", count, sums[0] / count, sums[1] / count, sums[2] / count, mean, luminance, CLIPPED_BYTE, 100.0 * clipped / count, CLIPPED_BYTE, 100.0 * white / count, CRUSHED_BYTE, 100.0 * crushed / count, lightSpread, byteSpread, byteMean, roughness);
+        status = ExitStatus.ok;
+    }
+    image.release();
     return status;
 }
 

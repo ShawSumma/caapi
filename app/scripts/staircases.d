@@ -1,6 +1,6 @@
 module app.scripts.staircases;
 
-import core.stdc.math : atanh, cosh, fabs, log, tanh;
+import core.stdc.math : fabs;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import base.maybe : Maybe;

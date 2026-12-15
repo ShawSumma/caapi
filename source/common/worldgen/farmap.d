@@ -1,7 +1,8 @@
 module common.worldgen.farmap;
 
 import base.array : Array;
-import base.hashmap : HashMap, Present;
+import base.clock : Deadline, nowMilliseconds;
+import base.hashmap : HashMap;
 import common.graph : Graph;
 import common.view : GraphView, SlotKey;
 import common.worldgen.climate : ClimateSpread, ReliefMoments, addInnovationWeights, addSurfaceShares, climateSpread, innovationVariance, reliefMoments, reliefMomentsExact;
@@ -13,7 +14,7 @@ import base.vector3 : Vec3;
 import common.position : Position;
 import common.worldgen.plane : Plane;
 import geometry.lorentz : Motion;
-import core.stdc.string : memcmp, memcpy;
+import core.stdc.string : memcpy;
 import common.graph : NodeId;
 import base.numbers : higherOf, lowerOf;
 import common.worldgen.generation : anchorMotionOf;
@@ -115,8 +116,7 @@ FarNode farNodeAt(ref GraphView view, uint slot, uint generations) {
     double calm = spread.mean.calm;
     made.own.relief = calm * relief.mean;
     made.own.reliefSquare = calm * calm * relief.square;
-    Crust crust = view.ensureGrounds(slot).items[0].crust;
-    UndersideSpread under = undersideSpread(spread, crust, view.idAt(slot).spice());
+    UndersideSpread under = undersideSpread(spread, view.horospheres.crustOf(ROOT), view.idAt(slot).spice());
     made.own.underside = under.depth;
     made.own.undersideSquare = under.depthSquare;
     made.own.nodes = 1;
@@ -225,7 +225,7 @@ struct CellInput {
 CellInput cellInputOf(ref GraphView view, uint root, const(double)[] atDepth) {
     CellInput made;
     made.known = view.ensureState(root).climate;
-    made.crust = view.ensureGrounds(root).items[0].crust;
+    made.crust = view.horospheres.crustOf(ROOT);
     made.spice = view.idAt(root).spice();
     memcpy(made.atDepth.ptr, atDepth.ptr, lowerOf(atDepth.length, MOST_CELL_DEPTH) * double.sizeof);
     return made;
@@ -316,6 +316,74 @@ struct Refined {
     }
 }
 
+struct Refining {
+    Array!uint childStart;
+    Array!uint children;
+    Array!uint pending;
+    Vec4!double eye;
+    double pixelAngle = 0;
+    double step = 0;
+    Refined made;
+
+    static Refining of(ref const FarMap map, Vec4!double eye, double pixelAngle) {
+        Refining refining;
+        refining.eye = eye;
+        refining.pixelAngle = pixelAngle;
+        refining.childStart.resize(map.nodes.length + 1);
+        foreach (index; 1 .. map.nodes.length) {
+            refining.childStart.ptr[map.nodes.ptr[index].parent + 1] += 1;
+        }
+        foreach (index; 0 .. map.nodes.length) {
+            refining.childStart.ptr[index + 1] += refining.childStart.ptr[index];
+        }
+        refining.children.resize(map.nodes.length);
+        Array!uint filled;
+        filled.resize(map.nodes.length);
+        foreach (index; 1 .. map.nodes.length) {
+            uint parent = map.nodes.ptr[index].parent;
+            refining.children.ptr[refining.childStart.ptr[parent] + filled.ptr[parent]] = cast(uint) index;
+            filled.ptr[parent] += 1;
+        }
+        filled.release();
+        refining.step = map.meanRingStep();
+        refining.pending.append(0);
+        return refining;
+    }
+
+    bool isDone() const {
+        return pending.length == 0;
+    }
+
+    void advance(ref const FarMap map, ref GraphView view, ref const GenerationVariances table, Deadline deadline) {
+        while (pending.length > 0 && !deadline.hasPassed(nowMilliseconds())) {
+            uint index = pending.ptr[pending.length - 1];
+            pending.length -= 1;
+            uint span = map.lastRing() - map.nodes.ptr[index].ring;
+            double nearest = higherOf(apartOf(eye, map.nodes.ptr[index].at) - span * step, NEAREST_CELL);
+            double hidden = sqrt(higherOf(reliefVarianceFromRoot(view, table, map.nodes.ptr[index].slot, 2.0 * span), 0.0));
+            bool flattened = view.ensureState(map.nodes.ptr[index].slot).climate.calm < 1;
+            if (span > 0 && (flattened || hidden / sinh(nearest) > pixelAngle / 2)) {
+                made.expanded += 1;
+                made.cells += 1;
+                made.drawn.append(DrawnCell(index, 0));
+                foreach (child; children.ptr[childStart.ptr[index] .. childStart.ptr[index + 1]]) {
+                    pending.append(child);
+                }
+            } else {
+                made.cells += 1;
+                made.covered += cast(uint)(span + 1);
+                made.drawn.append(DrawnCell(index, span));
+            }
+        }
+    }
+
+    void release() {
+        childStart.release();
+        children.release();
+        pending.release();
+    }
+}
+
 double apartOf(Vec4!double first, Vec4!double second) {
     return acosh(higherOf(-first.minkowski(second), 1.0));
 }
@@ -342,56 +410,77 @@ FarNode farNodeFilled(ref GraphView view, uint slot, uint generations, Filling f
 
 struct FarMap {
     Array!FarNode nodes;
-    HashMap!(SlotKey, uint) indexOf;
+    HashMap!(NodeId, uint) indexOf;
+    HashMap!(SlotKey, uint) placed;
+    size_t grown;
+    uint rings;
+    uint generations;
+    Filling filling;
 
-    void build(ref Graph graph, uint rings, uint generations, Filling filling = Filling.moments) {
+    void build(ref Graph graph, uint ringCount, uint generationCount, Filling chosen = Filling.moments) {
+        begin(graph, ringCount, generationCount, chosen);
+        grow(graph, Deadline.init);
+        settle();
+    }
+
+    void begin(ref Graph graph, uint ringCount, uint generationCount, Filling chosen) {
         nodes.clear();
-        HashMap!(SlotKey, Present) seen;
+        indexOf.clear();
+        placed.clear();
+        grown = 0;
+        rings = ringCount;
+        generations = generationCount;
+        filling = chosen;
         uint start = graph.view.ensureGroundNode(graph.anchorSlot, ROOT);
         nodes.append(farNodeFilled(graph.view, start, generations, filling));
-        seen.insert(SlotKey(start), Present.init);
-        size_t ringStart = 0;
-        HashMap!(SlotKey, uint) placed;
         placed.insert(SlotKey(start), 0);
-        Array!(uint[GROUND_RING]) arounds;
-        arounds.append(graph.view.ensureGroundRing(start, Face.first));
-        foreach (ring; 0 .. rings) {
-            size_t ringEnd = nodes.length;
-            foreach (index; ringStart .. ringEnd) {
-                foreach (beside; arounds.ptr[index]) {
-                    if (seen.find(SlotKey(beside)) is null) {
-                        seen.insert(SlotKey(beside), Present.init);
-                        FarNode made = farNodeFilled(graph.view, beside, generations, filling);
-                        made.parent = cast(uint) index;
-                        made.ring = ring + 1;
-                        placed.insert(SlotKey(beside), cast(uint) nodes.length);
-                        nodes.append(made);
-                    }
-                }
-            }
-            foreach (index; ringEnd .. nodes.length) {
-                arounds.append(graph.view.ensureGroundRing(nodes.ptr[index].slot, Face.first));
-                if (!graph.view.isBeyond(nodes.ptr[index].slot, nodes.ptr[nodes.ptr[index].parent].slot)) {
-                    foreach (beside; arounds.ptr[index]) {
-                        const(uint)* at = placed.find(SlotKey(beside));
-                        if (at !is null && nodes.ptr[*at].ring == ring && graph.view.isBeyond(nodes.ptr[index].slot, beside)) {
-                            nodes.ptr[index].parent = *at;
-                        }
-                    }
-                }
-            }
-            ringStart = ringEnd;
+    }
+
+    bool isGrown() const {
+        return grown == nodes.length;
+    }
+
+    void grow(ref Graph graph, Deadline deadline) {
+        while (grown < nodes.length && !deadline.hasPassed(nowMilliseconds())) {
+            growFrom(graph, cast(uint) grown);
+            grown += 1;
         }
-        indexOf.release();
-        indexOf = placed;
-        seen.release();
-        arounds.release();
+    }
+
+    void growFrom(ref Graph graph, uint index) {
+        uint slot = nodes.ptr[index].slot;
+        uint ring = nodes.ptr[index].ring;
+        uint[GROUND_RING] around = graph.view.ensureGroundRing(slot, Face.first);
+        if (index > 0 && !graph.view.isBeyond(slot, nodes.ptr[nodes.ptr[index].parent].slot)) {
+            foreach (beside; around) {
+                const(uint)* at = placed.find(SlotKey(beside));
+                if (at !is null && nodes.ptr[*at].ring + 1 == ring && graph.view.isBeyond(slot, beside)) {
+                    nodes.ptr[index].parent = *at;
+                }
+            }
+        }
+        if (ring < rings) {
+            foreach (beside; around) {
+                if (placed.find(SlotKey(beside)) is null) {
+                    FarNode made = farNodeFilled(graph.view, beside, generations, filling);
+                    made.parent = index;
+                    made.ring = ring + 1;
+                    placed.insert(SlotKey(beside), cast(uint) nodes.length);
+                    nodes.append(made);
+                }
+            }
+        }
+    }
+
+    void settle() {
         foreach (index; 0 .. nodes.length) {
             nodes.ptr[index].cell = nodes.ptr[index].own;
+            indexOf.insert(nodes.ptr[index].id, cast(uint) index);
         }
         foreach_reverse (index; 1 .. nodes.length) {
             nodes.ptr[nodes.ptr[index].parent].cell.add(nodes.ptr[index].cell);
         }
+        placed.release();
     }
 
     uint lastRing() const {
@@ -407,53 +496,10 @@ struct FarMap {
     }
 
     Refined refine(ref GraphView view, ref const GenerationVariances table, Vec4!double eye, double pixelAngle) const {
-        Array!uint childStart;
-        Array!uint children;
-        childStart.resize(nodes.length + 1);
-        childStart.slice()[] = 0;
-        foreach (index; 1 .. nodes.length) {
-            childStart.ptr[nodes.ptr[index].parent + 1] += 1;
-        }
-        foreach (index; 0 .. nodes.length) {
-            childStart.ptr[index + 1] += childStart.ptr[index];
-        }
-        children.resize(nodes.length);
-        Array!uint filled;
-        filled.resize(nodes.length);
-        filled.slice()[] = 0;
-        foreach (index; 1 .. nodes.length) {
-            uint parent = nodes.ptr[index].parent;
-            children.ptr[childStart.ptr[parent] + filled.ptr[parent]] = cast(uint) index;
-            filled.ptr[parent] += 1;
-        }
-        filled.release();
-        double step = meanRingStep();
-        Refined made;
-        Array!uint pending;
-        pending.append(0);
-        while (pending.length > 0) {
-            uint index = pending.ptr[pending.length - 1];
-            pending.length -= 1;
-            uint span = lastRing() - nodes.ptr[index].ring;
-            double nearest = higherOf(apartOf(eye, nodes.ptr[index].at) - span * step, NEAREST_CELL);
-            double hidden = sqrt(higherOf(reliefVarianceFromRoot(view, table, nodes.ptr[index].slot, 2.0 * span), 0.0));
-            bool flattened = view.ensureState(nodes.ptr[index].slot).climate.calm < 1;
-            if (span > 0 && (flattened || hidden / sinh(nearest) > pixelAngle / 2)) {
-                made.expanded += 1;
-                made.cells += 1;
-                made.drawn.append(DrawnCell(index, 0));
-                foreach (child; children.ptr[childStart.ptr[index] .. childStart.ptr[index + 1]]) {
-                    pending.append(child);
-                }
-            } else {
-                made.cells += 1;
-                made.covered += cast(uint)(span + 1);
-                made.drawn.append(DrawnCell(index, span));
-            }
-        }
-        pending.release();
-        childStart.release();
-        children.release();
+        Refining refining = Refining.of(this, eye, pixelAngle);
+        refining.advance(this, view, table, Deadline.init);
+        Refined made = refining.made;
+        refining.release();
         return made;
     }
 
@@ -472,6 +518,7 @@ struct FarMap {
     void release() {
         nodes.release();
         indexOf.release();
+        placed.release();
     }
 }
 
@@ -494,6 +541,7 @@ struct FarVertex {
 
 struct FarMesh {
     Array!FarVertex vertices;
+    NodeId node;
     uint rings;
     uint azimuths;
 
@@ -503,6 +551,7 @@ struct FarMesh {
 }
 
 struct GroundFrame {
+    NodeId node;
     Vec4!double normal;
     Vec4!double foot;
     Motion!float atFoot;
@@ -539,10 +588,6 @@ struct GroundFrame {
     }
 }
 
-bool isSameNode(NodeId first, NodeId second) {
-    return memcmp(&first, &second, NodeId.sizeof) == 0;
-}
-
 Vec3!double unitOf(Vec3!double v) {
     double length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     return Vec3!double(v.x / length, v.y / length, v.z / length);
@@ -552,54 +597,62 @@ Vec3!double crossOf(Vec3!double a, Vec3!double b) {
     return Vec3!double(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
 
-FarMesh buildFarMesh(ref Graph graph, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, FarSide side, Vec4!double eye, double nearest) {
+FarMesh startFarMesh(ref const GroundFrame frame, double nearest) {
     FarMesh made;
+    made.node = frame.node;
     made.azimuths = FAR_AZIMUTHS;
     made.rings = cast(uint)((FAR_FARTHEST - nearest) / FAR_RING_STEP) + 1;
     made.vertices.resize(cast(size_t) made.rings * made.azimuths);
-    GroundFrame frame = GroundFrame.of(graph.view.ensureGrounds(graph.anchorSlot).items[0].surface, eye);
-    foreach (azimuth; 0 .. made.azimuths) {
-        Vec3!double direction = frame.toward(2 * PI * azimuth / made.azimuths);
-        Position at = Position(graph.idAt(graph.anchorSlot), frame.atFoot);
-        double walked = 0;
-        double height = 0;
-        float[4] shown = 0;
-        foreach (ring; 0 .. made.rings) {
-            double reach = nearest + ring * FAR_RING_STEP;
-            float stride = cast(float)(reach - walked);
-            at = graph.ensureNormalized(Position(at.node, (at.local * Motion!float.shift(Vec3!float(cast(float) direction.x * stride, cast(float) direction.y * stride, cast(float) direction.z * stride))).orthonormalized()));
-            walked = reach;
-            Vec4!double onPlane = frame.pointAt(direction, reach);
-            FarVertex vertex;
-            uint ground = graph.view.ensureGroundNode(graph.slotOf(at.node).value, ROOT);
-            const(uint)* index = map.indexOf.find(SlotKey(ground));
-            if (index !is null && isSameNode(map.nodes.ptr[*index].id, graph.idAt(ground)) && covering[*index] != NOT_DRAWN) {
-                FarMoments cell = moments[covering[*index]];
-                double[COLOR_PARTS] color;
-                final switch (side) {
-                    case FarSide.top:
-                        height = cell.meanRelief();
-                        color = cell.surface;
-                        break;
-                    case FarSide.underside:
-                        height = -cell.meanUnderside();
-                        color = cell.roof;
-                        break;
-                }
-                foreach (part; 0 .. COLOR_PARTS) {
-                    shown[part] = cast(float)(color[part] / cell.nodes);
-                }
-                shown[3] = 1;
-            }
-            vertex.color = shown;
-            foreach (part; 0 .. 4) {
-                vertex.point[part] = cast(float)(onPlane.c[part] * cosh(height) + frame.normal.c[part] * sinh(height));
-                vertex.normal[part] = cast(float) frame.normal.c[part];
-            }
-            made.vertices.ptr[cast(size_t) ring * made.azimuths + azimuth] = vertex;
-        }
-    }
     return made;
+}
+
+GroundFrame groundFrameOf(ref Graph graph, Position eye) {
+    uint slot = graph.slotOf(eye.node).value;
+    GroundFrame made = GroundFrame.of(graph.view.ensureGrounds(slot).items[0].surface, eye.local.as!double() * Vec4!double.origin());
+    made.node = eye.node;
+    return made;
+}
+
+void meshAzimuth(ref Graph graph, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, FarSide side, ref const GroundFrame frame, double nearest, ref FarMesh made, uint azimuth) {
+    Vec3!double direction = frame.toward(2 * PI * azimuth / made.azimuths);
+    Position at = Position(frame.node, frame.atFoot);
+    double walked = 0;
+    double height = 0;
+    float[4] shown = 0;
+    foreach (ring; 0 .. made.rings) {
+        double reach = nearest + ring * FAR_RING_STEP;
+        float stride = cast(float)(reach - walked);
+        at = graph.ensureNormalized(Position(at.node, (at.local * Motion!float.shift(Vec3!float(cast(float) direction.x * stride, cast(float) direction.y * stride, cast(float) direction.z * stride))).orthonormalized()));
+        walked = reach;
+        Vec4!double onPlane = frame.pointAt(direction, reach);
+        FarVertex vertex;
+        uint ground = graph.view.ensureGroundNode(graph.slotOf(at.node).value, ROOT);
+        const(uint)* index = map.indexOf.find(graph.idAt(ground));
+        if (index !is null && covering[*index] != NOT_DRAWN) {
+            FarMoments cell = moments[covering[*index]];
+            double[COLOR_PARTS] color;
+            final switch (side) {
+                case FarSide.top:
+                    height = cell.meanRelief();
+                    color = cell.surface;
+                    break;
+                case FarSide.underside:
+                    height = -cell.meanUnderside();
+                    color = cell.roof;
+                    break;
+            }
+            foreach (part; 0 .. COLOR_PARTS) {
+                shown[part] = cast(float)(color[part] / cell.nodes);
+            }
+            shown[3] = 1;
+        }
+        vertex.color = shown;
+        foreach (part; 0 .. 4) {
+            vertex.point[part] = cast(float)(onPlane.c[part] * cosh(height) + frame.normal.c[part] * sinh(height));
+            vertex.normal[part] = cast(float) frame.normal.c[part];
+        }
+        made.vertices.ptr[cast(size_t) ring * made.azimuths + azimuth] = vertex;
+    }
 }
 
 Array!uint coveringCells(ref const FarMap map, ref const Refined refined) {

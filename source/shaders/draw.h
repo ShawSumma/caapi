@@ -12,6 +12,7 @@ struct Drawable {
     uint face_offset;
     uint face_count;
     uint detail_start;
+    uint blended;
 };
 
 struct DrawTransform {

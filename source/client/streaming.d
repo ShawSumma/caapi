@@ -16,6 +16,7 @@ import client.tasks : BuildingRequest, BuildingResult, GenKind, GenRequest, GenR
 import common.character.features : RequiredChunks, visitCells;
 import common.eviction : KEEP_RADIUS, Unloaded;
 import common.graph : Exposure, Graph, NodeContent;
+import common.neighbors : awaitedChunk;
 import common.node : Chunk, ChunkSlot, ChunkState, Materials, Occupancy, Voxels;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS, ensureDepthAt;
@@ -30,6 +31,7 @@ import plugins.api.api : Material;
 
 enum size_t LOOKAHEAD_PER_CANDIDATE = 8;
 enum size_t PAINTED_PER_BATCH = 256;
+enum size_t COVERED_PER_BATCH = 32;
 version (WebAssembly) {
     enum Maybe!uint MOST_SCANNED_PER_FRAME = Maybe!uint.init;
     enum size_t SCAN_WINDOW = 256;
@@ -69,6 +71,11 @@ enum Pacing : ubyte {
     counted,
 }
 
+enum Rest : ubyte {
+    moving,
+    resting,
+}
+
 enum Rescan : ubyte {
     onceTraveled,
     never,
@@ -95,6 +102,15 @@ Maybe!float marginPast(Maybe!float coshNearest, float reach) {
     } else {
         return Maybe!float.init;
     }
+}
+
+bool isSamePoint(Point!float a, Point!float b) {
+    foreach (index; 0 .. a.v.c.length) {
+        if (a.v.c[index] != b.v.c[index]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 Maybe!float nearerOf(Maybe!float a, Maybe!float b) {
@@ -150,10 +166,31 @@ struct ScanRange {
     }
 }
 
+struct DriveTimes {
+    double integrate = 0;
+    double around = 0;
+    double exposures = 0;
+    double near = 0;
+    double facts = 0;
+    double cover = 0;
+    double paint = 0;
+    double windows = 0;
+    double plan = 0;
+    double submit = 0;
+}
+
 struct PlannedChunk {
     ChunkSlot chunk;
     float key;
     GenKind kind;
+}
+
+struct AwaitedTally {
+    ulong asked;
+    ulong scanned;
+    ulong planned;
+    ulong freshPlans;
+    float farthest = 0;
 }
 
 struct PendingBuilding {
@@ -339,6 +376,8 @@ struct Streamer {
     Array!ScanFacts facts;
     Array!NextScan rescanAt;
     Array!uint waiting;
+    Array!uint awaited;
+    Array!uint awaitedIndices;
     Array!uint unpainted;
     Array!uint nearCamera;
     Array!Exposure exposures;
@@ -348,9 +387,12 @@ struct Streamer {
     WorkerPool* pool;
     NearBands* bands;
     ScanRange lastRange;
+    DriveTimes times;
+    AwaitedTally awaitedTally;
     double travel = 0;
     double nearTravel = 0;
     double keyedTravel = 0;
+    Rest rest;
     size_t nearHead;
     size_t nearUrgent;
     uint workerCount;
@@ -454,10 +496,13 @@ struct Streamer {
 
     void drive(ref Graph graph, ref const NearbyScratch set, Position focus, Motion!float cameraLocal, float distance, float deepDistance, float shellDistance, uint nearbyVersion, Pacing pacing, Deadline deadline) {
         const(NearbyNode)[] nearby = set.nodes.slice();
+        times = DriveTimes.init;
         if (rescanAt.length < graph.slotCount) {
             rescanAt.resize(graph.slotCount);
         }
+        double started = nowMilliseconds();
         integrate(graph, deadline);
+        times.integrate = nowMilliseconds() - started;
         foreach (chunk; graph.chunks.restores.slice()) {
             planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.restoring));
         }
@@ -471,11 +516,17 @@ struct Streamer {
             range.shellNearest = cast(float) shell.innermost();
             range.shellFarthest = cast(float) shell.outermost();
         }
+        if (scanVersion == nearbyVersion && isSamePoint(range.camera, lastRange.camera)) {
+            rest = Rest.resting;
+        } else {
+            rest = Rest.moving;
+        }
         lastRange = range;
         if (scanVersion != nearbyVersion) {
             scanVersion = nearbyVersion;
             scanCursor = 0;
             waiting.clear();
+            awaited.clear();
             findNearCamera(nearby, range.camera);
             rekeyWork(graph, set, range);
         } else if (travel - nearTravel >= NEAR_REFRESH_TRAVEL) {
@@ -484,30 +535,44 @@ struct Streamer {
         if (travel - keyedTravel >= NEAR_REFRESH_TRAVEL) {
             rekeyWork(graph, set, range);
         }
+        double arounded = nowMilliseconds();
         requestAround(graph, focus);
+        times.around = nowMilliseconds() - arounded;
         version (WebAssembly) {
-            size_t plans = scanAndPlan(graph, nearby, range, pacing, deadline);
+            size_t plans = scanAndPlan(graph, set, range, pacing, deadline);
             double now = nowMilliseconds();
             while (plans > 0 && !deadline.hasPassed(now)) {
-                plans = scanAndPlan(graph, nearby, range, pacing, deadline);
+                plans = scanAndPlan(graph, set, range, pacing, deadline);
                 now = nowMilliseconds();
             }
         } else {
-            scanAndPlan(graph, nearby, range, pacing, deadline);
+            scanAndPlan(graph, set, range, pacing, deadline);
         }
     }
 
-    size_t scanAndPlan(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Pacing pacing, Deadline deadline) {
+    size_t scanAndPlan(ref Graph graph, ref const NearbyScratch set, ScanRange range, Pacing pacing, Deadline deadline) {
+        const(NearbyNode)[] nearby = set.nodes.slice();
         Maybe!uint budget = requestBudget(pacing);
+        double started = nowMilliseconds();
         rescanBuilt(graph, nearby, range, budget);
         ScanProgress progress = scanNearCamera(graph, nearby, range, budget, deadline);
+        double nearDone = nowMilliseconds();
+        times.near += nearDone - started;
         if (progress == ScanProgress.through) {
             scanCursor = cast(uint) scan(graph, nearby, range, budget, deadline);
+            if (scanCursor >= nearby.length && rest == Rest.resting) {
+                scanAwaited(graph, set, range, budget, deadline);
+            }
         }
+        double scanned = nowMilliseconds();
+        times.windows += scanned - nearDone;
         size_t plans = planned.length;
         planParams(graph);
+        double planDone = nowMilliseconds();
+        times.plan += planDone - scanned;
         integrator.run(graph, executor());
         submitRequests(graph);
+        times.submit += nowMilliseconds() - planDone;
         return plans;
     }
 
@@ -546,6 +611,11 @@ struct Streamer {
         } else {
             return Maybe!uint.of(0);
         }
+    }
+
+    bool isInRange(ref const Graph graph, NearbyNode node, Corner corner) const {
+        float reach = lastRange.rangeAt(graph.nodeAt(node.slot).content, node.transform * Point!float.origin());
+        return !(lastRange.camera.coshDistance(node.transform * corner.cubeCenter) > coshf(reach));
     }
 
     bool isScanPending(uint slot) const {
@@ -600,6 +670,7 @@ struct Streamer {
             size_t first = index;
             size_t end = lowerOf(first + SCAN_WINDOW, nearby.length);
             if (hasPendingAmong(nearby[first .. end])) {
+                double gathering = nowMilliseconds();
                 facts.resize(end - first);
                 ScanJob context = ScanJob(&graph, &this, nearby.ptr + first, facts.ptr, range);
                 ParallelJob job = ParallelJob(&gatherScanFacts, &context, Deadline.init,end - first);
@@ -607,16 +678,21 @@ struct Streamer {
                 pool.run(&job);
                 graph.threadViews.finish(graph);
                 keepExposures(graph, nearby[first .. end]);
+                times.facts += nowMilliseconds() - gathering;
             }
             size_t coveredTo = index;
             while (index < end) {
                 if (isScanPending(nearby[index].slot)) {
                     scanned += 1;
                     if (index >= coveredTo) {
-                        coveredTo = lowerOf(index + PAINTED_PER_BATCH, end);
+                        double covering = nowMilliseconds();
+                        coveredTo = lowerOf(index + COVERED_PER_BATCH, end);
                         coverAncestorsIn(graph, nearby[first .. end], index - first, coveredTo - first);
+                        times.cover += nowMilliseconds() - covering;
                     }
+                    double painting = nowMilliseconds();
                     paintFrom(graph, nearby[first .. end], index - first, deadline);
+                    times.paint += nowMilliseconds() - painting;
                     ScanEnd stopped = scanAt(graph, nearby, index, facts.ptr[index - first], range, budget, Urgency.normal);
                     if (stopped == ScanEnd.interrupted) {
                         return index;
@@ -702,6 +778,64 @@ struct Streamer {
         return outcome.end;
     }
 
+    void awaitScan(uint slot) {
+        awaited.append(slot);
+        awaitedTally.asked += 1;
+    }
+
+    void scanAwaited(ref Graph graph, ref const NearbyScratch set, ScanRange range, Maybe!uint budget, Deadline deadline) {
+        const(NearbyNode)[] nearby = set.nodes.slice();
+        awaitedIndices.clear();
+        foreach (slot; awaited.slice()) {
+            MaybeIndex!uint index = set.indexOf(slot);
+            if (index.exists && isScanPending(slot)) {
+                awaitedIndices.append(index.value);
+            }
+        }
+        awaited.clear();
+        if (awaitedIndices.length > 0) {
+            judgeAndScanAwaited(graph, nearby, range, budget, deadline);
+        }
+    }
+
+    void judgeAndScanAwaited(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Deadline deadline) {
+        double start = nowMilliseconds();
+        exposures.resize(awaitedIndices.length);
+        ExposureJob context = ExposureJob(&graph, &this, nearby.ptr, awaitedIndices.ptr, exposures.ptr, range);
+        graph.threadViews.begin(graph, pool.participants(), Foresight.blocking);
+        ParallelJob job = ParallelJob(&judgeExposure, &context, Deadline.init, awaitedIndices.length);
+        pool.run(&job);
+        graph.threadViews.finish(graph);
+        times.exposures += nowMilliseconds() - start;
+        size_t item = 0;
+        while (item < awaitedIndices.length) {
+            uint index = awaitedIndices.ptr[item];
+            uint slot = nearby[index].slot;
+            if (isScanPending(slot) && !graph.structures.at(slot).isBuildingQueued) {
+                if (exposures.ptr[item] != Exposure.unjudged) {
+                    graph.nodeAt(slot).exposure = exposures.ptr[item];
+                }
+                ScanFacts found = scanFacts(graph, nearby[index], range);
+                found.exposure = exposures.ptr[item];
+                size_t before = planned.length;
+                ScanEnd scanned = scanAt(graph, nearby, index, found, range, budget, Urgency.normal);
+                awaitedTally.scanned += 1;
+                awaitedTally.planned += planned.length - before;
+                foreach (ref each; planned.slice()[before .. $]) {
+                    awaitedTally.farthest = higherOf(awaitedTally.farthest, acoshf(higherOf(each.key, 1.0f)));
+                }
+                double now = nowMilliseconds();
+                if (scanned == ScanEnd.interrupted || deadline.hasPassed(now)) {
+                    foreach (left; awaitedIndices.slice()[item .. $]) {
+                        awaited.append(nearby[left].slot);
+                    }
+                    return;
+                }
+            }
+            item += 1;
+        }
+    }
+
     void findNearCamera(const(NearbyNode)[] nearby, Point!float camera) {
         NearJob context = NearJob(nearby.ptr, bands, camera);
         foreach (band; 0 .. NEAR_BANDS) {
@@ -745,6 +879,7 @@ struct Streamer {
                 }
             }
         }
+        times.exposures += nowMilliseconds() - start;
         while (nearHead < nearCamera.length) {
             uint index = nearCamera.ptr[nearHead];
             if (isScanPending(nearby[index].slot)) {
@@ -800,15 +935,27 @@ struct Streamer {
                 }
             }
         }
+        if (outcome.end == ScanEnd.finished) {
+            foreach (index; 0 .. CORNER_COUNT) {
+                ChunkSlot chunk = ChunkSlot(slot, cast(Corner) index);
+                if (graph.chunks.at(chunk).state == ChunkState.fresh) {
+                    graph.wakePutOff(awaitedChunk(chunk));
+                }
+            }
+        }
         return outcome;
     }
 
     void plan(ref Graph graph, ChunkSlot slot, GenKind kind, float key) {
         graph.chunks.writable(slot).state = ChunkState.generating;
         planned.append(PlannedChunk(slot, key, kind));
+        if (kind == GenKind.fresh) {
+            awaitedTally.freshPlans += 1;
+        }
     }
 
     void fillAir(ref Graph graph, ChunkSlot slot) {
+        awaitedTally.freshPlans += 1;
         Chunk* chunk = graph.chunks.writable(slot);
         chunk.state = ChunkState.generating;
         chunk.predicted = Occupancy.empty;
@@ -886,6 +1033,7 @@ struct Streamer {
                 return Maybe!float.of(product);
             } else if (product > coshf(reachOf(request.chunk.slot, index))) {
                 graph.chunks.existing(request.chunk).state = ChunkState.fresh;
+                graph.wakePutOff(awaitedChunk(request.chunk));
                 inFlight -= 1;
                 rescanAt.ptr[request.chunk.slot] = RESCAN_NOW;
                 return Maybe!float.init;
@@ -1001,6 +1149,8 @@ struct Streamer {
         around.release();
         rescanAt.release();
         waiting.release();
+        awaited.release();
+        awaitedIndices.release();
         unpainted.release();
     }
 }

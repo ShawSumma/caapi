@@ -1,6 +1,8 @@
 module app.scripts.views;
 
-import core.stdc.math : acosh, asinhf, ceil, cos, cosh, coshf, fabs, sin, sinh, sinhf, sqrt;
+import core.stdc.math : acosh, asinhf, atan2f, ceil, cos, cosh, coshf, fabs, sin, sinh, sinhf, sqrt, sqrtf;
+import client.camera : CAMERA_FORWARD;
+import client.world : LocalWorld;
 import common.worldgen.generation : anchorMotionOf;
 import base.splitmix : SplitMix;
 import common.worldgen.shell : Garden, GardenSpot, HEDGE_CELLS, LEAST_GARDEN_LEVEL, MazeSpot, PI, TERRACE_SIDE, WorldShell;
@@ -23,7 +25,7 @@ import truths = app.scripts.truths;
 import app.scripts.claims : Measure, Topic, claim;
 import common.worldgen.horospheres : Blend, HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGroundNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
 import common.worldgen.lineage : Heft, Lineage;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, nodeToNode, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cubeToNode;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 import plugins.api.api : HorosphereForm, KindTag, Material, Turn, tagNamed;
@@ -45,6 +47,7 @@ import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
 import canopy = app.scripts.canopy;
 import escher = app.scripts.escher;
+import wilds = app.scripts.wilds;
 import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 import app.scripts.tests : SHIP_LIGHT, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, liftedOver, nearestAtHeight, ochreTowerStair;
@@ -191,6 +194,29 @@ void minimapFixtures(ref Script view) {
 
 enum float FIXTURES_BACK = 1.5f;
 
+immutable string[3] DAYLIGHT_ROW = ["base:marble", "base:sunlight", "base:grey-brick"];
+enum double DAYLIGHT_ROW_TURN = 22;
+enum double DAYLIGHT_ROW_PITCH = 50;
+enum float DAYLIGHT_ROW_BACK = 0.15f;
+
+void lampDaylight(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.look(degrees(-DAYLIGHT_ROW_TURN), degrees(DAYLIGHT_ROW_PITCH));
+    foreach (block; DAYLIGHT_ROW) {
+        view.game.inventory.slots[0] = Stack(named(block), 1);
+        view.material(1);
+        view.step();
+        view.placeBlock();
+        view.step();
+        view.look(degrees(DAYLIGHT_ROW_TURN), degrees(0));
+    }
+    view.look(degrees(-2 * DAYLIGHT_ROW_TURN), degrees(-DAYLIGHT_ROW_PITCH / 2));
+    view.mode(MovementMode.noclip);
+    noclip(view, DAYLIGHT_ROW_BACK, Key.back);
+    view.step();
+}
+
 void newWorldDefault(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
@@ -261,7 +287,18 @@ void moonWild(uint kind, float rise, double pitch)(ref Script view) {
     view.game.world.settleFogColor();
 }
 
+enum double OAK_SHADE_PITCH = 20;
+enum double OAK_SHADE_YAW = 180;
+
+void oakShade(ref Script view) {
+    import app.scripts.tests : underOak;
+    underOak(view);
+    view.look(degrees(OAK_SHADE_YAW), degrees(OAK_SHADE_PITCH));
+    view.step();
+}
+
 immutable NamedScript[] VIEWS = [
+    NamedScript("oakshade", &oakShade),
     NamedScript("lens", &lensPanel!"ship:rising-lens"),
     NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
     NamedScript("ochreroofs", &ochreRoofs),
@@ -270,10 +307,12 @@ immutable NamedScript[] VIEWS = [
     NamedScript("newworldplaces", &newWorldPlaces),
     NamedScript("wiresandpipes", &wiresAndPipes),
     NamedScript("minimapfixtures", &minimapFixtures),
+    NamedScript("lampday", &lampDaylight),
     NamedScript("toxic", &toxicView),
     NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
     NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 180, 25)),
     NamedScript("valley",&rootFoot!(Relieved.deep, 1.6f, 1.6f, 180, 50)),
+    NamedScript("valleyfloor", &valleyFloor),
     NamedScript("arbor", &looking!("arbor", 0, -40)),
     NamedScript("escher", &looking!("escher", 0, 0)),
     NamedScript("hollow", &hollowView),
@@ -315,10 +354,13 @@ immutable NamedScript[] VIEWS = [
     NamedScript("arborclimb", &alongRoute!("arbor", 30, -30)),
     NamedScript("arboraside", &besideAxis!("arbor", 4.0f, 0.9f, 30)),
     NamedScript("arch", &arch),
+    NamedScript("farflight", &farFlight),
     NamedScript("ochre", &moonView!0),
     NamedScript("monu", &moonView!2),
     NamedScript("ochrewild", &moonWild!(0, 0.6f, 25)),
     NamedScript("monuwild", &moonWild!(2, 3, 35)),
+    NamedScript("wildpatch", &wilds.patchView!(0)),
+    NamedScript("wildpatchlater", &wilds.patchView!(wilds.HALF_LIFE_SECONDS)),
     NamedScript("stacking", &stackingView),
     NamedScript("airboard", &airBoardView),
     NamedScript("mast", &mastView),
@@ -565,11 +607,23 @@ immutable NamedScript[] VIEWS = [
     NamedScript("backroomsstairwell", &signAtPort!("backrooms", "base:sunlight", 90, 0.2f, -10)),
     NamedScript("void", &voidBelow),
     NamedScript("under25", &underCave!(2.5f)),
+    NamedScript("lampdark", &lampDark),
     NamedScript("under35", &underSpawn!(3.5f)),
     NamedScript("under45", &underSpawn!(4.5f)),
     NamedScript("under90", &underSpawn!(9.0f, 0.6f)),
-    NamedScript("underwindow", &underWindow),
+    NamedScript("underwindow", &underWindow!(WINDOW_RISE, WINDOW_PITCH)),
+    NamedScript("underside", &underWindow!(0, UNDERSIDE_PITCH)),
     NamedScript("underup", &underUp),
+    NamedScript("lampback00", &lampBack!(0.0f)),
+    NamedScript("lampback05", &lampBack!(0.5f)),
+    NamedScript("lampback10", &lampBack!(1.0f)),
+    NamedScript("lampback15", &lampBack!(1.5f)),
+    NamedScript("lampback20", &lampBack!(2.0f)),
+    NamedScript("lampback25", &lampBack!(2.5f)),
+    NamedScript("lampback28", &lampBack!(2.8f)),
+    NamedScript("lampback29", &lampBack!(2.9f)),
+    NamedScript("lampback30", &lampBack!(3.0f)),
+    NamedScript("lampback31", &lampBack!(3.1f)),
     NamedScript("aloft", &aloft),
     NamedScript("island", &islandFound),
     NamedScript("stars", &starField),
@@ -611,8 +665,6 @@ immutable NamedScript[] VIEWS = [
     NamedScript("cityshapescraggy", &cityShaped!("base:craggy-shapes")),
     NamedScript("cityplain", &cityShaped!("plain")),
     NamedScript("cityshading", &cityDialed!(Channel.cornerShading, 12)),
-    NamedScript("cityflatlight", &cityDialed!(Channel.sunShading, -4)),
-    NamedScript("cityharshlight", &cityDialed!(Channel.sunShading, 12)),
 ];
 
 enum float FLIGHT_VIEW_BACK = 1.6f;
@@ -1709,29 +1761,9 @@ struct FootVertex {
     float relief = 0;
 }
 
-Array!uint groundsAroundSpawn(ref Script view) {
-    Graph* graph = &view.game.world.graph;
-    Array!uint grounds;
-    grounds.append(graph.view.ensureGroundNode(graph.anchorSlot, ROOT));
-    size_t head = 0;
-    while (head < grounds.length) {
-        foreach (beside; graph.view.ensureGroundRing(grounds.ptr[head], Face.first)) {
-            size_t seen = 0;
-            while (seen < grounds.length && grounds.ptr[seen] != beside) {
-                seen += 1;
-            }
-            if (seen == grounds.length && grounds.length < SPAWN_GROUNDS) {
-                grounds.append(beside);
-            }
-        }
-        head += 1;
-    }
-    return grounds;
-}
-
 Maybe!FootVertex steepestFoot(ref Script view, Relieved wanted) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = groundsAroundSpawn(view);
+    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
     Maybe!FootVertex best;
     foreach (ground; grounds.slice()) {
         foreach (index; 0 .. CORNER_COUNT) {
@@ -1782,6 +1814,20 @@ void aloft(ref Script view) {
     view.mode(MovementMode.noclip);
     noclip(view, ALOFT_RISE, Key.up);
     view.look(degrees(0), degrees(ALOFT_PITCH));
+    view.step();
+}
+
+enum double VALLEY_PITCH = -8;
+
+void valleyFloor(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    Maybe!(walk.Valley) valley = walk.ensureValley(view);
+    view.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
+    if (valley.exists) {
+        walk.standInValley(view, valley.value);
+        view.look(climb.waypointTo(view, walk.ensureVertex(view.game.world.graph, valley.value.slope)).yaw, degrees(VALLEY_PITCH));
+    }
     view.step();
 }
 
@@ -2588,6 +2634,21 @@ void underCave(float depth)(ref Script view) {
     view.wait(SETTLE_SECONDS);
 }
 
+enum string DARK_LAMP_BLOCK = "base:light-panel";
+enum double DARK_LAMP_PITCH = 40;
+
+void lampDark(ref Script view) {
+    underCave!(2.5f)(view);
+    view.look(degrees(0), degrees(DARK_LAMP_PITCH));
+    view.game.inventory.slots[0] = Stack(named(DARK_LAMP_BLOCK), 1);
+    view.material(1);
+    view.step();
+    view.placeBlock();
+    view.step();
+    view.look(degrees(0), degrees(-DARK_LAMP_PITCH / 2));
+    view.step();
+}
+
 void underSpawn(float depth, float back = 0)(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
@@ -2863,7 +2924,7 @@ enum double TERRACES_PITCH = 35;
 
 Maybe!SiteFrame risingOnGrounds(ref Script view, KindTag wanted) {
     Graph* graph = &view.game.world.graph;
-    Array!uint grounds = groundsAroundSpawn(view);
+    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
     Maybe!SiteFrame found;
     size_t index = 0;
     while (!found.exists && index < grounds.length) {
@@ -2966,18 +3027,87 @@ void poleStair(ref Script view) {
     view.step();
 }
 
+enum float FAR_FLIGHT_AHEAD = 9.6f;
+enum double FAR_FLIGHT_PITCH = 5;
+
+void farFlight(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.mode(MovementMode.noclip);
+    view.look(degrees(0), degrees(0));
+    noclip(view, FAR_FLIGHT_AHEAD, Key.forward);
+    view.look(degrees(0), degrees(FAR_FLIGHT_PITCH));
+    view.step();
+    view.game.world.settleFogColor();
+}
+
 enum float WINDOW_RISE = 0.6f;
 enum double WINDOW_PITCH = -70;
+enum double UNDERSIDE_PITCH = -15;
 
-void underWindow(ref Script view) {
+void underWindow(float rise, double pitch)(ref Script view) {
     view.defaultWorld();
     Maybe!Position window = walk.ensureUnderGround(view, walk.Beneath.open);
     view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
     if (window.exists) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(window.value, Length(0));
-        noclip(view, WINDOW_RISE, Key.up);
-        view.look(degrees(0), degrees(WINDOW_PITCH));
+        noclip(view, rise, Key.up);
+        view.look(degrees(0), degrees(pitch));
+    }
+    view.step();
+    view.game.world.settleFogColor();
+}
+
+enum string LAMP_BLOCK = "base:light-panel";
+enum uint LAMP_RINGS = 4;
+enum float LAMP_NEAR = 0.3f;
+enum uint AIM_TRIES = 6;
+enum double AIM_ASIDE = 8;
+
+Motion!float eyeOf(ref const LocalWorld world) {
+    return world.cameraPosition.local * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
+}
+
+Vec4!float seenFromEye(ref const LocalWorld world, Position at) {
+    const(Graph)* graph = &world.graph;
+    Point!float there = graph.ownView.nodeToNode(graph.slotOf(at.node).value, graph.slotOf(world.cameraPosition.node).value) * at.local * Point!float.origin();
+    return (eyeOf(world).inverse() * there).v;
+}
+
+Position alongFrom(ref Graph graph, Position lamp, Position toward, float apart) {
+    Point!float at = lamp.local * Point!float.origin();
+    Point!float other = graph.ownView.nodeToNode(graph.slotOf(toward.node).value, graph.slotOf(lamp.node).value) * toward.local * Point!float.origin();
+    float coshApart = at.coshDistance(other);
+    Vec4!float tangent = (other.v - at.v * coshApart) * (1 / sqrtf(coshApart * coshApart - 1));
+    Point!float placed = (at.v * coshf(apart) + tangent * sinhf(apart)).toPoint();
+    return graph.ensureNormalized(Position(lamp.node, Motion!float.shiftTo(placed)));
+}
+
+void aimAt(ref Script view, Position at) {
+    foreach (_; 0 .. AIM_TRIES) {
+        view.step();
+        Vec4!float seen = seenFromEye(view.game.world, at);
+        float yaw = atan2f(seen.c[0], -seen.c[2]);
+        float pitch = atan2f(seen.c[1], sqrtf(seen.c[0] * seen.c[0] + seen.c[2] * seen.c[2]));
+        view.look(Angle(yaw), Angle(-pitch));
+    }
+}
+
+void lampBack(float back)(ref Script view) {
+    view.defaultWorld();
+    Maybe!Position window = walk.ensureUnderGround(view, walk.Beneath.open);
+    view.check(window.exists, "no node %d and a half edges under a ground vertex near spawn is in the open void", walk.BENEATH_EDGES);
+    if (window.exists) {
+        Maybe!Position lamp = walk.ensureNearest(view, window.value, materialNamed(LAMP_BLOCK), LAMP_RINGS);
+        view.check(lamp.exists, "no %s lies within %u hops of the open void under spawn", LAMP_BLOCK.ptr, LAMP_RINGS);
+        if (lamp.exists) {
+            view.mode(MovementMode.noclip);
+            view.game.placeAt(alongFrom(view.game.world.graph, lamp.value, window.value, LAMP_NEAR + back), Length(0));
+            aimAt(view, lamp.value);
+            view.look(degrees(AIM_ASIDE), degrees(0));
+            view.aimed = lamp;
+        }
     }
     view.step();
     view.game.world.settleFogColor();
