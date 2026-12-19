@@ -63,7 +63,10 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec2 shown = vec2(textureSize(previous, 0));
     vec2 at = gl_FragCoord.xy / shown;
-    vec3 seen = mix(texture(scene, at).rgb, texelFetch(previous, pixel, 0).rgb, afterimage);
+    vec3 seen = texture(scene, at).rgb;
+    if (afterimage > 0.0) {
+        seen = mix(seen, texelFetch(previous, pixel, 0).rgb, afterimage);
+    }
     kept = vec4(seen, 1.0);
     color = vec4(graded(shouldered(gain * (seen + glare_at(at))), gl_FragCoord.xy, shown), 1.0);
 }

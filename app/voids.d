@@ -37,7 +37,7 @@ import plugins.game.game : ChunkSupply, Game, Key;
 import plugins.game.restart : placeStructure;
 import plugins.turtle.turtle : Found, MOST_WELL_EDGES, PORT, TRUNK_EDGES, WELL_EDGES, WELL_HIGHEST, WELL_LOWEST;
 import app.script : FAILURE_CAPACITY, Script, degrees, materialNamed;
-import app.scripts.tests : turnBetween;
+import app.scripts.structure_caves : turnBetween;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, passage;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;

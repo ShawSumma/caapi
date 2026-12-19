@@ -1,10 +1,11 @@
 module plugins.worlds.finds;
 
 import core.stdc.math : floor, sqrt;
+import caves = plugins.caves.caves;
 import plugins.api.api : Material, RoomTag, SitePart, Span, Spot, tagNamed;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll;
+import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll, upright;
 
 enum ulong FIND_SALT = 0x4649_4E44;
 enum ulong DEPTH_SALT = 0x4445_5054;
@@ -213,13 +214,26 @@ Housed rolledUnder(Turtle at) {
     }
 }
 
-bool isRoomed(Turtle at, Level placed) {
-    return placed.found == Found.some && isHousedAt(at, placed.top - ROOM_HEIGHT, placed.top);
+bool isCaveVertex(Turtle vertex, ref caves.Bed bed) {
+    caves.Vertex at = caves.vertexAt(vertex, vertex.openPen());
+    return caves.isOpenVertex(at, bed);
 }
 
-Housed housedUnder(Turtle at) {
+bool isCaveFree(Turtle at, int level, ref caves.Bed bed) {
+    if (bed.mouth == caves.Mouth.none) {
+        return true;
+    } else {
+        return !isCaveVertex(upright(at).forward(-level - 1), bed);
+    }
+}
+
+bool isRoomed(Turtle at, Level placed, ref caves.Bed bed) {
+    return placed.found == Found.some && isHousedAt(at, placed.top - ROOM_HEIGHT, placed.top) && isCaveFree(at, placed.level, bed);
+}
+
+Housed housedUnder(Turtle at, ref caves.Bed bed) {
     Housed rolled = rolledUnder(at);
-    if (rolled.find != Find.none && isRoomed(at, rolled.placed)) {
+    if (rolled.find != Find.none && isRoomed(at, rolled.placed, bed)) {
         return rolled;
     } else {
         return Housed(Find.none, rolled.placed);
@@ -240,13 +254,13 @@ bool isInGeode(Spot at, int top) {
     }
 }
 
-RoomTag findRoomOf(Turtle ground, Turtle edge, int depth) {
+RoomTag findRoomOf(Turtle ground, Turtle edge, int depth, ref caves.Bed bed) {
     int cells = ground.edgeCells();
     Spot at = edge.pitchUp().probeSpot();
     Housed housed = rolledUnder(ground);
     Ruin under = ruinUnder(ground);
     Find find = Find.none;
-    if (housed.placed.level == depth && isRoomed(ground, housed.placed)) {
+    if (housed.placed.level == depth && isRoomed(ground, housed.placed, bed)) {
         find = housed.find;
     }
     int top = housed.placed.top + depth * cells;
@@ -265,9 +279,9 @@ RoomTag findRoomOf(Turtle ground, Turtle edge, int depth) {
     }
 }
 
-void finds(Turtle at, Turtle edge, int depth) {
+void finds(Turtle at, Turtle edge, int depth, ref caves.Bed bed) {
     Housed housed = rolledUnder(at);
-    if (housed.find != Find.none && housed.placed.level == depth && isRoomed(at, housed.placed)) {
+    if (housed.find != Find.none && housed.placed.level == depth && isRoomed(at, housed.placed, bed)) {
         int top = housed.placed.top + depth * at.edgeCells();
         int bottom = top - ROOM_HEIGHT;
         Turtle up = edge.pitchUp();

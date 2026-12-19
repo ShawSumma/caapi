@@ -35,7 +35,7 @@ import app.scripts.claims : Measure, Topic, Way, claim, link, passage;
 import claims = app.scripts.claims;
 import app.scripts.tests : MENU_HEIGHT, MENU_WIDTH, largestDifference;
 import app.scripts.staircases : Climbing, bodyHook;
-import app.scripts.views : faceToward;
+import app.scripts.caves : faceToward;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk;
 

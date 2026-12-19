@@ -5,6 +5,7 @@
 #include "scene.h"
 
 const float LAND_NONE = 1e30;
+const float LAND_ABSENT = -1024.0;
 #define LAND_FARTHEST (0.5 * asinh(sqrt(3.4028234e38)))
 const uint LAND_PLANES = 4u;
 const uint LAND_MAP_STEPS = 64u;
@@ -79,6 +80,13 @@ float land_floor(uint plane) {
     return min(land_map_ranges[plane].y, 0.0);
 }
 
+float land_present(vec4 texel) {
+    if (texel.w > LAND_ABSENT) {
+        return 1.0;
+    }
+    return 0.0;
+}
+
 vec4 land_map_at(uint slot, vec4 at) {
     float apart = acosh(max(at.w / sqrt(1.0 + at.z * at.z), 1.0));
     float ring = min(apart / land_map_step, float(land_map_rings - 1u));
@@ -88,9 +96,19 @@ vec4 land_map_at(uint slot, vec4 at) {
     uint first = min(uint(around), land_map_azimuths - 1u);
     uint second = (first + 1u) % land_map_azimuths;
     float aside = clamp(around - float(first), 0.0, 1.0);
-    vec4 near = mix(LAND_TEXEL(slot, first, inner), LAND_TEXEL(slot, second, inner), aside);
-    vec4 far = mix(LAND_TEXEL(slot, first, inner + 1u), LAND_TEXEL(slot, second, inner + 1u), aside);
-    return mix(near, far, outward);
+    vec4 texels[4] = vec4[4](LAND_TEXEL(slot, first, inner), LAND_TEXEL(slot, second, inner), LAND_TEXEL(slot, first, inner + 1u), LAND_TEXEL(slot, second, inner + 1u));
+    float weights[4] = float[4]((1.0 - aside) * (1.0 - outward), aside * (1.0 - outward), (1.0 - aside) * outward, aside * outward);
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int index = 0; index < 4; index++) {
+        float weight = weights[index] * land_present(texels[index]);
+        sum += weight * texels[index];
+        total += weight;
+    }
+    if (!(total > 0.0)) {
+        return vec4(0.0, 0.0, 0.0, LAND_ABSENT);
+    }
+    return sum / total;
 }
 
 float land_map_gap(uint slot, vec4 at) {
@@ -106,10 +124,10 @@ float land_map_time(uint slot, vec4 range, vec4 start, vec4 toward) {
     if (start.z * cosh(from) + toward.z * sinh(from) > sinh(range.x)) {
         entered = land_crossing(start.z, toward.z, sinh(range.x), from);
     }
-    if (!(entered < LAND_NONE)) {
+    if (!(entered < LAND_FARTHEST)) {
         return LAND_NONE;
     }
-    float until = min(land_crossing(start.z, toward.z, sinh(range.y), entered), entered + LAND_MAP_SPAN * float(land_map_rings) * land_map_step);
+    float until = min(min(land_crossing(start.z, toward.z, sinh(range.y), entered), entered + LAND_MAP_SPAN * float(land_map_rings) * land_map_step), LAND_FARTHEST);
     float step = (until - entered) / float(LAND_MAP_STEPS);
     float above = entered;
     float below = LAND_NONE;

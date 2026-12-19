@@ -757,7 +757,9 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
         Below below = belowOf(start, lie);
         RoomTag found;
         if (below.found == Found.some) {
-            found = findRoomOf(below.ground, below.corner, below.depth);
+            caves.Memo memo;
+            caves.Bed bed = caves.Bed.ofGround(&dataOf!(caves.Root)(data), *risen, &memo);
+            found = findRoomOf(below.ground, below.corner, below.depth, bed);
         }
         if (!found.exists && !risen.hasRisen) {
             found = homesteadRoom(start, lie, dataOf!(caves.Root)(data));
@@ -862,10 +864,12 @@ Below belowPost(Turtle post, double height, double edge) {
     }
 }
 
-void findsBelow(Turtle start, Lie lie) {
+void findsBelow(Turtle start, Lie lie, ref const caves.Root root, ref const Risen risen) {
     Below below = belowOf(start, lie);
     if (below.found == Found.some) {
-        finds(below.ground, below.corner, below.depth);
+        caves.Memo memo;
+        caves.Bed bed = caves.Bed.ofGround(&root, risen, &memo);
+        finds(below.ground, below.corner, below.depth, bed);
         ruins(below.ground, below.corner, below.depth);
     }
 }
@@ -963,7 +967,7 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
             case Pass.paint:
                 caves.tile(api, site, risen, data);
                 mouthMark(start, lie);
-                findsBelow(start, lie);
+                findsBelow(start, lie, dataOf!(caves.Root)(data), *risen);
                 break;
             case Pass.lamps:
                 break;

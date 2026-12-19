@@ -405,7 +405,7 @@ enum double SEAM_PAN_DEGREES = 10;
 enum double SEAM_PAN_SECONDS = 1;
 
 void hollowSeam(ref Script shot) {
-    import app.scripts.views : hollowEdgeView;
+    import app.scripts.hollow : hollowEdgeView;
     hollowEdgeView!(0, 0, -25)(shot);
     shot.setTimestep(FILM_STEP);
     shot.roll();

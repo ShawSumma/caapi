@@ -18,6 +18,7 @@ import client.structures : cellLengthOf;
 import client.texels : OCTAVES;
 import client.world : Adapting, LocalWorld, eyeGain, seenEye;
 import client.farlands : LandUniforms, MOST_LAND_PLANES;
+import common.worldgen.farmap : LAND_ABSENT;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, Eye, SEEN_CHANNELS, srgbToLinear;
 import base.units : Length;
 import base.vector3 : ZERO_VECTOR;
@@ -83,6 +84,8 @@ struct CommonUniforms {
 static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
 enum uint SHADER_LAND_PLANES = 4;
 static assert(MOST_LAND_PLANES == SHADER_LAND_PLANES);
+enum float SHADER_LAND_ABSENT = -1024;
+static assert(LAND_ABSENT == SHADER_LAND_ABSENT);
 
 struct WaterUniforms {
     float[4][MOST_CLEAR_MATERIALS] absorptions = 0;

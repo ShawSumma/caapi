@@ -44,7 +44,7 @@ configuration "application" {
 	targetName "caapi"
 	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/main.d"
-	excludedSourceFiles "app/headless.d" "app/worldcheck.d" "app/farlamps.d" "app/lightmodel.d"
+	excludedSourceFiles "app/headless.d" "app/worldcheck.d" "app/farlamps.d" "app/lightmodel.d" "app/worldbench.d" "app/checkorder.d" "app/checkstructure.d" "app/checkcontent.d" "app/checkchunks.d" "app/checkground.d" "app/checkcoarse.d" "app/checkfar.d" "app/checkmix.d" "app/checkshell.d" "app/checkheight.d"
 	stringImportPaths "source/shaders/spv"
 	libs "vulkan" "X11" ":libXi.so.6" platform="linux"
 	lflags "--export-dynamic" platform="linux"
@@ -78,7 +78,7 @@ configuration "headless" {
 	targetName "caapi-headless"
 	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/headless.d"
-	excludedSourceFiles "app/main.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
+	excludedSourceFiles "app/main.d" "app/session.d" "app/shots.d" "app/film.d" "app/bench.d" "app/bench_check.d" "app/bench_report.d" "app/memory.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
 	lflags "--export-dynamic" platform="linux"
 }
 

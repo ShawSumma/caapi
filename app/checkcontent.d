@@ -1,0 +1,179 @@
+module app.checkcontent;
+
+import core.stdc.math : floor;
+import core.stdc.stdio : FILE, fprintf;
+import app.check : Reach, checkReach, checkUses, terrainMaterials;
+import app.worldcheck : STRUCTURE_DUMP_RADIUS, growWaiting, printProblem;
+import base.array : Array;
+import client.arguments : ExitStatus, exitStatus;
+import client.plugins : registry;
+import client.sights : Arrival, Probed, probeSight, sightAt, sightCount;
+import client.structures : StructureProblem, growthProblem, placeWorldStructure, probeBottom;
+import common.content.content : content;
+import common.graph : Graph;
+import common.material : MaterialSet, including, joined;
+import common.node : Voxels;
+import common.position : Position;
+import common.traversal : NearbyNode, NearbyScratch;
+import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
+import common.worldgen.horospheres : Horosphere, HorosphereStage, ROOT;
+import common.worldgen.palette : GroundDress, palette;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
+import geometry.honeycomb : CORNER_COUNT, Corner;
+import geometry.lorentz : Motion, Point;
+import plugins.api.api : Material, SightKind, Turn;
+import plugins.game.game : highestMiningTier;
+
+enum uint CHECKED_GROWTH_ROUNDS = 120;
+enum size_t MOST_BOTTOM_SITES = 160;
+enum float FOOT_SAMPLE_RADIUS = 2.5f;
+
+MaterialSet materialsIn(const Voxels voxels, ubyte dimension) {
+    MaterialSet found;
+    if (voxels.isUniform()) {
+        found = found.including(voxels.fill);
+    } else {
+        foreach (material; voxels.cells(dimension)) {
+            found = found.including(material);
+        }
+    }
+    return found;
+}
+
+MaterialSet onBottomRock(ref Graph graph) {
+    MaterialSet found;
+    int cells = edgeCells(graph.layout.dimension);
+    SiteFrame[MOST_BOTTOM_SITES] sites;
+    sites[0] = rootSite(graph.anchorSlot);
+    size_t count = 1;
+    size_t next = 0;
+    while (next < count) {
+        SiteFrame site = graph.view.moveToLevel(sites[next], 0);
+        next += 1;
+        double bottom = graph.view.probeBottom(siteOf(site), ROOT);
+        if (bottom < double.infinity) {
+            int whole = cast(int) floor(bottom);
+            SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
+            Point!float point = sitePlacement(lower, graph.layout) * columnPoint(graph.layout, ColumnSpot(0, 0, cast(float)((bottom - whole) * cells)));
+            Position at = graph.ensureNormalized(Position(graph.idAt(lower.node), Motion!float.shiftTo(point)));
+            uint slot = graph.slotOf(at.node).value;
+            foreach (corner; 0 .. CORNER_COUNT) {
+                GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+                found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+                generated.voxels.release();
+            }
+        }
+        if (count + 3 <= MOST_BOTTOM_SITES) {
+            SiteFrame ahead = forwarded(site, 1);
+            sites[count] = ahead;
+            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
+            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
+            count += 3;
+        }
+    }
+    return found;
+}
+
+MaterialSet inNodeOf(ref Graph graph, Position at) {
+    MaterialSet found;
+    uint slot = graph.slotOf(at.node).value;
+    foreach (corner; 0 .. CORNER_COUNT) {
+        GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+        found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+        generated.voxels.release();
+    }
+    return found;
+}
+
+MaterialSet atSoughtSights(ref Graph graph) {
+    MaterialSet found;
+    foreach (index; 0 .. sightCount(graph)) {
+        if (sightAt(graph, index).kind == SightKind.sought) {
+            Probed probed = probeSight(graph, index, Arrival.beside);
+            if (probed.found.exists) {
+                found = found.joined(inNodeOf(graph, probed.found.value.stand)).joined(inNodeOf(graph, probed.found.value.toward));
+            }
+        }
+    }
+    return found;
+}
+
+MaterialSet atDressedFeet(ref Graph graph) {
+    MaterialSet found;
+    size_t made = graph.horospheres.horospheres.length;
+    foreach (index; 0 .. made) {
+        const(Horosphere)* ground = &graph.horospheres.horospheres.ptr[index];
+        if (ground.stage != HorosphereStage.free && graph.horospheres.kinds.ptr[ground.kind].dress.exists) {
+            NearbyScratch scratch;
+            NearbyNode[] around = scratch.collectAll(graph, Position(graph.idAt(ground.footNode), Motion!float.identity()), FOOT_SAMPLE_RADIUS);
+            foreach (node; around) {
+                foreach (corner; 0 .. CORNER_COUNT) {
+                    GeneratedVoxels generated = ChunkParams.make(graph.view, node.slot, cast(Corner) corner).generateVoxels();
+                    found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+                    generated.voxels.release();
+                }
+            }
+            scratch.release();
+        }
+    }
+    return found;
+}
+
+MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
+    MaterialSet placed;
+    Graph graph = Graph.make(dimension, Worldgen.fromStructure(StructureWorld.fromName(name)));
+    StructureProblem problem = graph.placeWorldStructure();
+    if (problem.isPresent) {
+        fprintf(output, "%.*s: ", cast(int) name.length, name.ptr);
+        printProblem(output, problem);
+    } else {
+        NearbyScratch scratch;
+        NearbyNode[] nearby = scratch.collectAll(graph, Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), STRUCTURE_DUMP_RADIUS);
+        foreach (node; nearby) {
+            graph.ensureStructureAt(node.slot);
+        }
+        graph.growWaiting(CHECKED_GROWTH_ROUNDS);
+        problem = growthProblem(graph);
+        printProblem(output, problem);
+        foreach (material; graph.structures.blueprint.materials.slice()) {
+            placed = placed.including(material);
+        }
+        Array!Material shellMaterials = graph.structures.blueprint.shell.materials();
+        foreach (material; shellMaterials.slice()) {
+            placed = placed.including(material);
+        }
+        shellMaterials.release();
+        placed = placed.joined(onBottomRock(graph));
+        placed = placed.joined(atDressedFeet(graph));
+        placed = placed.joined(atSoughtSights(graph));
+        foreach (ref kind; graph.horospheres.kinds.slice()) {
+            if (kind.dress.exists) {
+                const(GroundDress)* dress = &palette.dresses.ptr[kind.dress.value];
+                placed = placed.including(dress.cover).including(dress.soil).including(dress.sea);
+            }
+        }
+        scratch.release();
+    }
+    graph.release();
+    return placed;
+}
+
+ExitStatus checkContent(FILE* output, ubyte dimension) {
+    MaterialSet found = terrainMaterials();
+    foreach (name; registry().allNames()) {
+        found = found.joined(placedBy(name, dimension, output));
+    }
+    foreach (name; registry().allDebugNames()) {
+        found = found.joined(placedBy(name, dimension, output));
+    }
+    Reach reach = Reach.make(found);
+    reach.settle();
+    uint problems = cast(uint) content().problems.length + checkReach(reach, output) + checkUses(output);
+    if (reach.tier != highestMiningTier()) {
+        fprintf(output, "the reachable tools mine tier %u of the %u some block needs\n", reach.tier, highestMiningTier());
+        problems += 1;
+    }
+    reach.release();
+    fprintf(output, "content-check: %u problems\n", problems);
+    return exitStatus(problems == 0);
+}

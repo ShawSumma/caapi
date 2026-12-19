@@ -204,10 +204,18 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
     }
 }
 
+struct Sought {
+    Find find;
+    caves.Root root;
+}
+
 bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    Find wanted = dataOf!Find(data);
+    const(Sought)* sought = &dataOf!Sought(data);
+    Find wanted = sought.find;
     Turtle vertex = Turtle(api, site);
-    Housed housed = housedUnder(vertex);
+    caves.Memo memo;
+    caves.Bed bed = caves.Bed.ofSurface(&sought.root, &memo);
+    Housed housed = housedUnder(vertex, bed);
     if (housed.find != wanted) {
         return false;
     } else {
@@ -281,7 +289,8 @@ void declareSought(const(Api)* api, ref const caves.Root root) {
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
     immutable string[3] titles = ["a buried bunker", "a buried lab", "a crystal geode"];
     foreach (index, kind; kinds) {
-        seek(api, titles[index], &probeFind, kind);
+        Sought sought = Sought(kind, root);
+        seek(api, titles[index], &probeFind, sought);
     }
     double from = 0;
     foreach (ref layer; voidLayers.layers.items[0 .. voidLayers.layers.count]) {
