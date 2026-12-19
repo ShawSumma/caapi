@@ -244,7 +244,7 @@ struct NearestDone {
 
     void print(FILE* output, uint frames) const {
         foreach (index, radius; NEAR_RADII) {
-            fprintf(output, "nearest: chunks in range within %.0f of the camera all drawn lit and not queued at frame %u, all whole at frame %u, of %u frames (%u: not by then)\n", cast(double) radius, reachedBy(at[Finish.drawn][index], frames + 1), reachedBy(at[Finish.whole][index], frames + 1), frames, frames + 1);
+            fprintf(output, "nearest: chunks in range within %.0f of the camera all drawn and not queued at frame %u, all whole at frame %u, of %u frames (%u: not by then)\n", cast(double) radius, reachedBy(at[Finish.drawn][index], frames + 1), reachedBy(at[Finish.whole][index], frames + 1), frames, frames + 1);
         }
     }
 }

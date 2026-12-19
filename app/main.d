@@ -50,7 +50,6 @@ enum Option : ubyte {
     film,
     drive,
     benchLoad,
-    benchGather,
     profile,
     from,
     brief,
@@ -80,11 +79,10 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.film: OptionSpec("--film", "<directory>", "render every step of the named film (app/scripts/films.d) offscreen to numbered PNGs"),
     Option.drive: OptionSpec("--drive", "<name>", "play a drive (app/scripts/drives.d) in the window"),
     Option.benchLoad: OptionSpec("--bench-load", "", "load and flight benchmark"),
-    Option.benchGather: OptionSpec("--bench-gather", "", "sky light gather on the GPU against the CPU's, over the chunks nearest spawn: differences and times"),
     Option.profile: OptionSpec("--profile", "", "sample the threads during the benchmark"),
     Option.from: OptionSpec("--from", "<place>", "start the benchmark at one of these places instead of where the world starts: " ~ PLACE_NAMES),
     Option.brief: OptionSpec("--brief", "", "print only the lines of the benchmark that two runs are compared by"),
-    Option.checks: OptionSpec("--checks", "", "print only the benchmark's settle times, frames over the deadline, flight light changes and mesh checks"),
+    Option.checks: OptionSpec("--checks", "", "print only the benchmark's settle times, frames over the deadline and mesh checks"),
     Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
     Option.legs: OptionSpec("--legs", "<count>", "how many legs of five seconds the benchmark flies (default 6), each reported with its frame times, memory and loaded nodes"),
     Option.width: OptionSpec("--width", "<pixels>", "the benchmark's or screenshot's image width (default 640)"),
@@ -103,7 +101,6 @@ enum RunKind : ubyte {
     help,
     showVersion,
     benchLoad,
-    benchGather,
 }
 
 enum Profiling : ubyte {
@@ -198,9 +195,6 @@ struct Arguments {
                 break;
             case Option.benchLoad:
                 kind = RunKind.benchLoad;
-                break;
-            case Option.benchGather:
-                kind = RunKind.benchGather;
                 break;
             case Option.profile:
                 profiling = Profiling.on;
@@ -315,7 +309,7 @@ struct Arguments {
     }
 
     bool isTool() const {
-        return screenshotPath !is null || filmPath !is null || drive !is null || kind == RunKind.benchLoad || kind == RunKind.benchGather;
+        return screenshotPath !is null || filmPath !is null || drive !is null || kind == RunKind.benchLoad;
     }
 
     StartupError usageError() const {

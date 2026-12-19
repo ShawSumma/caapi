@@ -40,9 +40,7 @@ struct LateParts {
     double render = 0;
     double fence = 0;
     double update = 0;
-    double light = 0;
     double gpu = 0;
-    double gpuLight = 0;
 
     void add(ref const LateParts other) {
         frames += other.frames;
@@ -56,14 +54,12 @@ struct LateParts {
         render += other.render;
         fence += other.fence;
         update += other.update;
-        light += other.light;
         gpu += other.gpu;
-        gpuLight += other.gpuLight;
     }
 
     void print(FILE* report, const(char)[] name) const {
         double count = higherOf(frames, 1u);
-        fprintf(report, "%.*s: the %u frames over %.1fms, mean of each: frame %.2fms = step %.2f (join ahead %.2f, paint ahead %.2f, nearby %.2f, streamer %.2f, evict %.2f) + render %.2f (fence wait %.2f, chunk update with the mesh apply %.2f, light preparation %.2f); gpu frame %.2f of which light pass %.2f\n", cast(int) name.length, name.ptr, frames, FRAME_DEADLINE_MS, frame / count, step / count, join / count, paint / count, nearby / count, streamer / count, evict / count, render / count, fence / count, update / count, light / count, gpu / count, gpuLight / count);
+        fprintf(report, "%.*s: the %u frames over %.1fms, mean of each: frame %.2fms = step %.2f (join ahead %.2f, paint ahead %.2f, nearby %.2f, streamer %.2f, evict %.2f) + render %.2f (fence wait %.2f, chunk update with the mesh apply %.2f); gpu frame %.2f\n", cast(int) name.length, name.ptr, frames, FRAME_DEADLINE_MS, frame / count, step / count, join / count, paint / count, nearby / count, streamer / count, evict / count, render / count, fence / count, update / count, gpu / count);
     }
 }
 
