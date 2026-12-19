@@ -18,15 +18,15 @@ import plugins.crafting.inventory : MOST_STRAINS, SLOT_COUNT, Stack;
 import plugins.crafting.items : ItemKind;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.game : Act, Game, NameOwner, UiAction, UiKind;
-import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, Effect, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, effectLabel, effectsOf, faded, geneStrip, itemName, letterColor, markColor, materialName, rgba, stackName;
+import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, EFFECT_COLUMNS, Effect, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, effectLabel, effectsOf, faded, geneStrip, itemName, letterColor, markColor, materialName, rgba, stackName;
 import plugins.game.input : Controls, keyLabel;
-import plugins.game.screens : CRAFT_COLUMNS, WINDOW_COLUMNS, barRow, buildQueue, buildRecipes, buttonRow, centered, frame, heading, recipeTooltip;
+import plugins.game.screens : CRAFT_COLUMNS, FOLDED_SIGN, UNFOLDED_SIGN, WINDOW_COLUMNS, barRow, buildQueue, buildRecipes, buttonRow, centered, frame, heading, recipeTooltip;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
 import plugins.pharmacology.assay : SCREENING_TEXTS, hasBit, reagentTests, screeningOf;
 import plugins.pharmacology.breeding : expressionIn, isPlant, productOf;
 import plugins.pharmacology.drips : dripNear, loadDrip;
 import plugins.pharmacology.genome : GeneKind, MOST_GENES, Receptor, enzymeOf;
-import plugins.pharmacology.kinetics : clearanceOf;
+import plugins.pharmacology.kinetics : Species, clearanceOf;
 import plugins.pharmacology.metabolism : Operation;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber, digitOf;
 import plugins.pharmacology.drives : SIGNAL_NAMES;
@@ -34,7 +34,7 @@ import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
 import plugins.pharmacology.pocket : Pocket, PocketCell, PocketKind, bindingOf;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
-import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, Ripeness, ShapeFilter, Sight, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, blockPosition, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, testCompound, toggleCatalogConjugation;
+import plugins.pharmacology.player : CHOSEN_PLANTS, HISTORY_SAMPLES, COLLECTION_RATE, Compound, DOSE_SIZE, FoundCompound, LivingReading, MOST_COLLECTED_SECONDS, PLANT_DOSE, Pharma, ReceptorsShown, Ripeness, ShapeFilter, Sight, toggleReceptors, gatherCompounds, isFoundBy, searchedText, startSearch, takeFound, toggleShape, breatheMachine, choose, chooseCompound, chosen, chosenCompound, compounds, crossChosen, cycleCatalogCell, eatingShare, extractionAt, hasAssay, blockPosition, isBreedable, isChosenBreedable, isKnownProduct, isPressable, mixtureText, moleculeName, mutationOddsAt, organism, pharma, pressLiving, runOfPick, slotOfPick, spliceChosen, strainPick, synthesize, takeDose, testCompound, toggleCatalogConjugation;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, SynthesisRule, actsOnCompounds, doseRoutes, syntheses, synthesisBy, synthesized;
 import plugins.pharmacology.tape : Run, isRewritten, ran;
 
@@ -51,17 +51,25 @@ enum Ratio LASTING_SHOWN = Ratio(0.02f);
 enum uint BENCH_FIXED_ROWS = 4;
 enum uint BUTTON_COUNT = 3;
 enum uint TWO_COLUMNS = 60;
-enum string BODY_SHEET = "body";
-enum string CHEMISTRY_SHEET = "chemistry";
+enum string BODY_TITLE = "your body";
+enum string BODY_NAME = "body";
+enum uint BODY_COLUMNS = 116;
 enum uint CATALOG_ROWS = 5;
 enum float CATALOG_CELL_ROWS = 1.2f;
-enum string MICROSCOPE_SHEET = "microscope";
 enum uint LEAST_SHADE = 60;
 enum uint SHADE_SPAN = 190;
 enum uint WALL_SHADE = rgba(70, 72, 84, 255);
-enum uint TRACE_ROWS = 5;
-enum uint RECEPTOR_LABEL = 3;
-enum float RECEPTOR_CELL_DIVISOR = 3;
+enum uint TRACE_ROWS = 4;
+enum uint NAME_COLUMNS = 7;
+enum uint ROW_BAR_COLUMNS = 10;
+enum uint LEAST_TEXT_COLUMNS = 12;
+enum float BAR_DOSES = 2;
+enum float TURN_SHARE = 0.3f;
+enum Ratio HELD_SHOWN = Ratio(0.01f);
+enum uint PLANTS_SHOWN = 3;
+enum uint LEAST_FEELING_BAR = 6;
+enum string WIDEST_HELD = "9.9 in the stomach, halves in 999s";
+enum string WIDEST_RECEPTOR = "100% held, worn to 100%, offset 100%";
 immutable uint[SIGNAL_COUNT] SIGNAL_COLORS = [rgba(170, 200, 255, 255), rgba(255, 140, 200, 255), rgba(255, 210, 100, 255)];
 
 UiAction acting(Act act, uint index) {
@@ -316,22 +324,6 @@ void compoundPlot(ref Hud hud, ref const Game game, ref Panel panel) {
     }
 }
 
-void buildChemistry(ref Hud hud, ref const Game game, Box content) {
-    if (content.w >= hud.columns(TWO_COLUMNS)) {
-        Box first = firstHalf(hud, content);
-        Box second = secondHalf(hud, content);
-        Panel left = hud.scrollPanel(first, Column.first);
-        Panel right = hud.scrollPanel(second, Column.second);
-        chemistryColumns(hud, game, left, right);
-        hud.closeScroll(left, first, Column.first);
-        hud.closeScroll(right, second, Column.second);
-    } else {
-        Panel panel = hud.scrollPanel(content, Column.first);
-        chemistryColumns(hud, game, panel, panel);
-        hud.closeScroll(panel, content, Column.first);
-    }
-}
-
 Box firstHalf(ref const Hud hud, Box content) {
     return Box(content.x, content.y, (content.w - hud.padding()) / 2, content.h);
 }
@@ -387,27 +379,26 @@ void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
     found.release();
 }
 
-void chemistryColumns(ref Hud hud, ref const Game game, ref Panel left, ref Panel right) {
+void carriedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
-    compoundList(hud, game, left);
-    if (game.rules == Rules.creative) {
-        compoundSearch(hud, game, left);
-    }
-    compoundDetail(hud, game, right);
-    compoundPlot(hud, game, right);
+    compoundList(hud, game, panel);
     const(Compound)* compound = chosenOf(game);
-    if (compound !is null) {
-        heading(hud, right, "take a dose");
+    if (compound is null && game.compounds.length > 0) {
+        hud.row(panel, "click one to dose it or test it", DIM);
+    } else if (compound !is null) {
+        compoundDetail(hud, game, panel);
+        compoundPlot(hud, game, panel);
+        heading(hud, panel, "take a dose");
         MaybeIndex!uint pressing = synthesisBy(Reaction.press);
         if (compound.doses < 1 && pressing.exists) {
-            hud.row(right, printed(buffer[], "no doses: a press makes one from %.0f extract", cast(double) syntheses()[pressing.value].extract), DIM);
+            hud.row(panel, printed(buffer[], "no doses: a press makes one from %.0f extract", cast(double) syntheses()[pressing.value].extract), DIM);
         }
         foreach (index, ref route; doseRoutes()) {
             Maybe!UiAction take;
             if (compound.doses >= 1 && (route.device.kind == ItemKind.nothing || game.inventory.countOf(route.device) > 0)) {
                 take = Maybe!UiAction.of(acting(&actTakeDose, cast(uint) index));
             }
-            buttonRow(hud, right, route.title, take);
+            buttonRow(hud, panel, route.title, take);
         }
         MaybeIndex!uint drip = dripNear(game);
         if (drip.exists) {
@@ -415,9 +406,12 @@ void chemistryColumns(ref Hud hud, ref const Game game, ref Panel left, ref Pane
             if (compound.doses >= 1) {
                 load = Maybe!UiAction.of(acting(&actLoadDrip, 0));
             }
-            buttonRow(hud, right, printed(buffer[], "load the drip beside you (it holds %.1f)", cast(double) pharma(game).drips.ptr[drip.value].doses), load);
+            buttonRow(hud, panel, printed(buffer[], "load the drip beside you (it holds %.1f)", cast(double) pharma(game).drips.ptr[drip.value].doses), load);
         }
-        reagentRows(hud, game, right, *compound);
+        reagentRows(hud, game, panel, *compound);
+    }
+    if (game.rules == Rules.creative) {
+        compoundSearch(hud, game, panel);
     }
 }
 
@@ -566,6 +560,9 @@ void synthesisButton(ref Hud hud, ref const Game game, ref Panel panel, ref cons
         const(char)[] reagent = itemName(rule.reagent, reagentStorage[]);
         uint held = game.inventory.countOf(rule.reagent);
         shown = printed(buffer[], "%.*s -> %.*s, %u/1 %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr, lowerOf(held, 1u), cast(int) reagent.length, reagent.ptr);
+        if (hud.textWidth(shown) > panel.width - 2 * hud.padding()) {
+            shown = printed(buffer[], "%.*s -> %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr);
+        }
     }
     buttonRow(hud, panel, shown, action);
 }
@@ -576,73 +573,240 @@ void buildBody(ref Hud hud, ref const Game game, Box content) {
         Box second = secondHalf(hud, content);
         Panel left = hud.scrollPanel(first, Column.first);
         Panel right = hud.scrollPanel(second, Column.second);
-        bodyFeelings(hud, game, left);
-        bodyReceptors(hud, game, right);
+        nowRows(hud, game, left);
+        afterRows(hud, game, left);
+        carriedRows(hud, game, right);
         hud.closeScroll(left, first, Column.first);
         hud.closeScroll(right, second, Column.second);
     } else {
         Panel panel = hud.scrollPanel(content, Column.first);
-        bodyFeelings(hud, game, panel);
-        bodyReceptors(hud, game, panel);
+        nowRows(hud, game, panel);
+        carriedRows(hud, game, panel);
+        afterRows(hud, game, panel);
         hud.closeScroll(panel, content, Column.first);
     }
 }
 
-void bodyFeelings(ref Hud hud, ref const Game game, ref Panel panel) {
+void nowRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    feelingRows(hud, game, panel);
+    heldRows(hud, game, panel);
+    receptorRows(hud, game, panel);
+}
+
+void afterRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    signalRows(hud, &pharma(game), panel);
+    genomeRows(hud, game, panel);
+}
+
+void feelingRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     heading(hud, panel, "how you feel");
     Effect[MOST_SENSES] effects;
     uint count = effectsOf(game, effects[]);
-    if (count == 0) {
-        hud.row(panel, "normal", WHITE);
-    }
-    foreach (ref effect; effects[0 .. count]) {
-        barRow(hud, panel, effectLabel(effect, buffer[]), effect.share, CYAN, "");
-    }
     const(Organism)* body = &game.organism;
+    if (count == 0 && !(body.harm.value > HARM_SHOWN.value)) {
+        hud.row(panel, "as usual", WHITE);
+    }
+    float pad = hud.padding();
+    float label = hud.columns(EFFECT_COLUMNS + 1);
+    float half = floorf((panel.width - 2 * pad) / 2);
+    uint across = 1;
+    float cell = panel.width;
+    if (half >= label + hud.columns(LEAST_FEELING_BAR)) {
+        across = 2;
+        cell = half;
+    }
+    uint first = 0;
+    while (first < count) {
+        if (panel.takes(1)) {
+            foreach (index; first .. lowerOf(first + across, count)) {
+                float x = panel.x + (index - first) * (cell + 2 * pad);
+                hud.clippedText(x, panel.y, label, effectLabel(effects[index], buffer[]), WHITE);
+                hud.fillBar(x + label, panel.y, cell - label, effects[index].share, CYAN);
+            }
+            panel.advance();
+        }
+        first += across;
+    }
     if (body.harm.value > HARM_SHOWN.value) {
         barRow(hud, panel, "harm", body.harm.value, GOLD, "heals with time");
     }
-    heading(hud, panel, "in your body");
     if (body.hydrated > Time(0)) {
-        barRow(hud, panel, "watered", body.hydrated.value / MOST_HYDRATION.value, CYAN, printed(buffer[], "%.0fs", cast(double) body.hydrated.value));
+        barRow(hud, panel, "watered", body.hydrated.value / MOST_HYDRATION.value, CYAN, printed(buffer[], "%.0fs more", cast(double) body.hydrated.value));
+    }
+}
+
+float glyphCellOf(ref const Hud hud) {
+    return hud.atlas.lineHeight / GRID_SIDE;
+}
+
+struct RowParts {
+    float glyph;
+    float bar;
+    float barWide;
+    float text;
+}
+
+RowParts rowPartsOf(ref const Hud hud, ref const Panel panel) {
+    float pad = hud.padding();
+    float glyph = panel.x + hud.columns(NAME_COLUMNS);
+    float bar = glyph + glyphWidth(hud, glyphCellOf(hud)) + pad;
+    float wide = higherOf(lowerOf(hud.columns(ROW_BAR_COLUMNS), panel.x + panel.width - bar - hud.columns(LEAST_TEXT_COLUMNS)), 0.0f);
+    return RowParts(glyph, bar, wide, bar + wide + pad);
+}
+
+void rowText(ref Hud hud, ref const Panel panel, ref const RowParts parts, string widest, const(char)[] full, const(char)[] brief) {
+    float room = panel.x + panel.width - parts.text;
+    if (hud.textWidth(widest) <= room) {
+        hud.clippedText(parts.text, panel.y, room, full, DIM);
+    } else {
+        hud.clippedText(parts.text, panel.y, room, brief, DIM);
+    }
+}
+
+void heldRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    const(Organism)* body = &game.organism;
+    if (panel.takes(1)) {
+        string title = "in you";
+        hud.put(panel, 0, title, GOLD);
+        if (body.body.count > 0 || pharma(game).receptorsShown == ReceptorsShown.all) {
+            float legend = panel.x + hud.textWidth(title) + 2 * hud.padding();
+            foreach (property, name; ENUM_NAMES!Property) {
+                hud.clippedText(legend, panel.y, panel.x + panel.width - legend, name, fragmentColor(Fragment.of(cast(ubyte)(1 << property))));
+                legend += hud.textWidth(name) + hud.padding();
+            }
+        }
+        panel.advance();
     }
     if (body.body.count == 0) {
         hud.row(panel, "nothing; eat, breathe or take a dose", WHITE);
     }
     foreach (held; 0 .. body.body.count) {
-        char[NAME_CAPACITY] storage;
-        const(char)[] name = moleculeName(body.body.species[held].molecule, storage[]);
-        float total = body.body.species[held].gut.value + body.body.species[held].lung.value + body.body.species[held].blood.value;
-        float half = LN_TWO / clearanceOf(body.body.species[held].molecule).value;
-        string where = "blood";
-        if (body.body.species[held].gut.value > body.body.species[held].blood.value) {
-            where = "stomach";
-        } else if (body.body.species[held].lung.value > body.body.species[held].blood.value) {
-            where = "lungs";
-        }
-        barRow(hud, panel, name, total / 2, GOLD, printed(buffer[], "%.*s %.0fs", cast(int) where.length, where.ptr, cast(double) half));
+        heldRow(hud, panel, body, cast(uint) held);
     }
 }
 
-void bodyReceptors(ref Hud hud, ref const Game game, ref Panel panel) {
+string whereOf(ref const Species species) {
+    if (species.gut.value > species.blood.value) {
+        return "stomach";
+    } else if (species.lung.value > species.blood.value) {
+        return "lungs";
+    } else {
+        return "blood";
+    }
+}
+
+void heldRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint held) {
+    if (panel.takes(1)) {
+        char[NAME_CAPACITY] storage;
+        char[LINE_CAPACITY] buffer;
+        char[LINE_CAPACITY] briefBuffer;
+        RowParts parts = rowPartsOf(hud, panel);
+        const(Species)* species = &body.body.species[held];
+        Molecule molecule = species.molecule;
+        float total = species.gut.value + species.lung.value + species.blood.value;
+        float half = LN_TWO / clearanceOf(molecule).value;
+        string where = whereOf(*species);
+        hud.clippedText(panel.x, panel.y, parts.glyph - panel.x, moleculeName(molecule, storage[]), WHITE);
+        moleculeGlyph(hud, parts.glyph, panel.y, glyphCellOf(hud), molecule);
+        hud.fillBar(parts.bar, panel.y, parts.barWide, total / BAR_DOSES, speciesColor(molecule));
+        const(char)[] full = printed(buffer[], "%.1f in the %.*s, halves in %.0fs", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
+        const(char)[] brief = printed(briefBuffer[], "%.1f %.*s %.0fs", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
+        rowText(hud, panel, parts, WIDEST_HELD, full, brief);
+        panel.advance();
+    }
+}
+
+bool isWorking(const(Organism)* body, size_t index) {
+    return body.occupancy.ptr[index].value > HELD_SHOWN.value || body.reserve.ptr[index].value < TOLERANT_SHOWN.value || body.lasting.ptr[index].value > LASTING_SHOWN.value;
+}
+
+void receptorRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     const(Organism)* body = &game.organism;
-    heading(hud, panel, "receptors held");
-    foreach (index, occupied; body.occupancy.slice()) {
-        char[2] name;
-        receptorName(body.receptors.ptr[index], name[]);
-        float left = body.reserve.ptr[index].value;
-        const(char)[] shown = printed(buffer[], "%.0f%%", cast(double) occupied.value * 100);
-        if (body.lasting.ptr[index].value > LASTING_SHOWN.value) {
-            shown = printed(buffer[], "%.0f%%, worn to %.0f%%, lasting offset %.0f%%", cast(double) occupied.value * 100, cast(double) left * 100, cast(double) body.lasting.ptr[index].value * 100);
-        } else if (left < TOLERANT_SHOWN.value) {
-            shown = printed(buffer[], "%.0f%%, worn to %.0f%%", cast(double) occupied.value * 100, cast(double) left * 100);
+    ReceptorsShown shown = pharma(game).receptorsShown;
+    uint resting = 0;
+    foreach (index; 0 .. body.receptors.length) {
+        if (!(shown == ReceptorsShown.all || isWorking(body, index))) {
+            resting += 1;
         }
-        barRow(hud, panel, name[], occupied.value, CYAN, shown);
     }
+    if (resting < body.receptors.length) {
+        heading(hud, panel, "receptors: the bar is what holds each, gold how far it is turned, white the cells it rewrites");
+    } else {
+        heading(hud, panel, "receptors");
+    }
+    foreach (index; 0 .. body.receptors.length) {
+        if (shown == ReceptorsShown.all || isWorking(body, index)) {
+            receptorRow(hud, panel, body, cast(uint) index);
+        }
+    }
+    final switch (shown) {
+        case ReceptorsShown.working:
+            if (resting == body.receptors.length) {
+                buttonRow(hud, panel, printed(buffer[], "%.*s all %u at rest", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+            } else if (resting > 0) {
+                buttonRow(hud, panel, printed(buffer[], "%.*s %u more at rest", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+            }
+            break;
+        case ReceptorsShown.all:
+            buttonRow(hud, panel, printed(buffer[], "%.*s only those at work", cast(int) UNFOLDED_SIGN.length, UNFOLDED_SIGN.ptr), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+            break;
+    }
+}
+
+void receptorRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint index) {
+    if (panel.takes(1)) {
+        char[LINE_CAPACITY] buffer;
+        char[2] named;
+        float cell = glyphCellOf(hud);
+        float line = hud.atlas.lineHeight;
+        RowParts parts = rowPartsOf(hud, panel);
+        const(Receptor)* receptor = &body.receptors.ptr[index];
+        hud.clippedText(panel.x, panel.y, parts.glyph - panel.x, receptorName(*receptor, named[]), WHITE);
+        pocketGlyph(hud, parts.glyph, panel.y, cell, receptor.pocket);
+        MaybeIndex!uint main = mainHeld(body, index);
+        if (main.exists) {
+            Molecule molecule = body.body.species[main.value].molecule;
+            Run run = ran(receptor.pocket, molecule.rotated(bindingOf(receptor.pocket, molecule).pose));
+            foreach (spot; 0 .. GRID_CELLS) {
+                if (run.isRewritten(cast(uint) spot)) {
+                    hud.outline(glyphCell(hud, parts.glyph, panel.y, cell, cast(uint) spot), hud.scale, WHITE);
+                }
+            }
+        }
+        float strip = higherOf(floorf(line * TURN_SHARE), hud.scale);
+        hud.rect(parts.bar, panel.y, parts.barWide, line, faded(WHITE, BAR_BACK_SHARE));
+        float filled = 0;
+        foreach (held; 0 .. body.body.count) {
+            float share = body.bound.ptr[index][held].value;
+            hud.rect(parts.bar + filled, panel.y, parts.barWide * share, line - strip, speciesColor(body.body.species[held].molecule));
+            filled += parts.barWide * share;
+        }
+        hud.rect(parts.bar, panel.y + line - strip, parts.barWide * clamped(fabsf(body.activity.ptr[index].value), 0.0f, 1.0f), strip, GOLD);
+        char[LINE_CAPACITY] briefBuffer;
+        float held = body.occupancy.ptr[index].value * 100;
+        float left = body.reserve.ptr[index].value * 100;
+        float lasting = body.lasting.ptr[index].value * 100;
+        const(char)[] full = printed(buffer[], "%.0f%% held", cast(double) held);
+        const(char)[] brief = full;
+        if (body.lasting.ptr[index].value > LASTING_SHOWN.value) {
+            full = printed(buffer[], "%.0f%% held, worn to %.0f%%, offset %.0f%%", cast(double) held, cast(double) left, cast(double) lasting);
+            brief = printed(briefBuffer[], "%.0f%%, worn %.0f%%, +%.0f%%", cast(double) held, cast(double) left, cast(double) lasting);
+        } else if (body.reserve.ptr[index].value < TOLERANT_SHOWN.value) {
+            full = printed(buffer[], "%.0f%% held, worn to %.0f%%", cast(double) held, cast(double) left);
+            brief = printed(briefBuffer[], "%.0f%%, worn %.0f%%", cast(double) held, cast(double) left);
+        }
+        rowText(hud, panel, parts, WIDEST_RECEPTOR, full, brief);
+        panel.advance();
+    }
+}
+
+void genomeRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
+    const(Organism)* body = &game.organism;
     heading(hud, panel, "genome");
-    size_t length = printed(buffer[], "receptors").length;
+    size_t length = printed(buffer[], "receptor halves").length;
     char half = FIRST_HALF_NAME;
     foreach (ref gene; body.genome.slice()) {
         if (gene.kind == GeneKind.receptorHalf) {
@@ -664,21 +828,50 @@ void bodyReceptors(ref Hud hud, ref const Game game, ref Panel panel) {
 void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) {
     char[LINE_CAPACITY] buffer;
     Climate climate = game.world.graph.stateAt(slot).climate.climate();
-    heading(hud, panel, "the air");
     AirMix air = airOf(climate);
+    size_t length = printed(buffer[], "air:").length;
     foreach (gas; 0 .. GAS_COUNT) {
-        barRow(hud, panel, GAS_NAMES[gas], air.fractions[gas].value, CYAN, printed(buffer[], "%.0f%%", cast(double) air.fractions[gas].value * 100));
+        string separator = ",";
+        if (gas == 0) {
+            separator = "";
+        }
+        length += printed(buffer[length .. $], "%.*s %.*s %.0f%%", cast(int) separator.length, separator.ptr, cast(int) GAS_NAMES[gas].length, GAS_NAMES[gas].ptr, cast(double) air.fractions[gas].value * 100).length;
     }
-    heading(hud, panel, "plants that grow well here");
+    hud.row(panel, buffer[0 .. length], WHITE);
+    Material[PLANTS_SHOWN] best;
+    float[PLANTS_SHOWN] fits = 0;
+    uint count = 0;
     foreach (id; 1 .. materialCount()) {
         Material plant = Material(cast(ubyte) id);
         if (isPlant(plant)) {
-            char[NAME_CAPACITY] storage;
             float fit = expressionIn(plant, climate);
-            barRow(hud, panel, materialName(plant, storage[]), fit, GOLD, printed(buffer[], "%.0f%%", cast(double) fit * 100));
+            uint at = lowerOf(count, PLANTS_SHOWN - 1);
+            if (count < PLANTS_SHOWN || fit > fits[at]) {
+                count = lowerOf(count + 1, PLANTS_SHOWN);
+                while (at > 0 && fits[at - 1] < fit) {
+                    fits[at] = fits[at - 1];
+                    best[at] = best[at - 1];
+                    at -= 1;
+                }
+                fits[at] = fit;
+                best[at] = plant;
+            }
         }
     }
-    hud.row(panel, printed(buffer[], "crossing seeds here mutates %.0f%%", cast(double) mutationOddsAt(game, game.characterState.position).value * 100), WHITE);
+    length = printed(buffer[], "grows best:").length;
+    foreach (index; 0 .. count) {
+        char[NAME_CAPACITY] storage;
+        const(char)[] name = materialName(best[index], storage[]);
+        string separator = ",";
+        if (index == 0) {
+            separator = "";
+        }
+        length += printed(buffer[length .. $], "%.*s %.*s", cast(int) separator.length, separator.ptr, cast(int) name.length, name.ptr).length;
+    }
+    if (count > 0) {
+        hud.row(panel, buffer[0 .. length], WHITE);
+    }
+    hud.row(panel, printed(buffer[], "seeds crossed here mutate %.0f%%", cast(double) mutationOddsAt(game, game.characterState.position).value * 100), DIM);
 }
 
 char markOf(ref const Game game, uint slot) {
@@ -954,101 +1147,28 @@ ScreenPoint tracePoint(Box trace, uint sample, Ratio level) {
     return ScreenPoint(trace.x + trace.w * share, trace.y + trace.h * (0.5f - height / 2));
 }
 
-float signalTrace(ref Hud hud, const(Pharma)* own, float x, float y, float w) {
-    char[LINE_CAPACITY] buffer;
-    float row = hud.rowHeight();
-    string title = "signals, last minute";
-    hud.clippedText(x, y, w, title, GOLD);
-    float legend = x + hud.textWidth(title) + hud.padding();
-    foreach (signal; 0 .. SIGNAL_COUNT) {
-        hud.text(legend, y, printed(buffer[], "%.*s", cast(int) SIGNAL_NAMES[signal].length, SIGNAL_NAMES[signal].ptr), SIGNAL_COLORS[signal]);
-        legend += hud.columns(cast(uint) SIGNAL_NAMES[signal].length + 1);
-    }
-    Box trace = Box(x, y + row, w, TRACE_ROWS * row);
-    hud.rect(trace.x, trace.y, trace.w, trace.h, faded(WHITE, BAR_BACK_SHARE / 2));
-    hud.rect(trace.x, trace.y + trace.h / 2, trace.w, hud.scale, faded(WHITE, BAR_BACK_SHARE));
-    foreach (signal; 0 .. SIGNAL_COUNT) {
-        foreach (sample; 1 .. own.historyCount) {
-            hud.line(tracePoint(trace, sample - 1, own.history[sample - 1][signal]), tracePoint(trace, sample, own.history[sample][signal]), hud.scale, SIGNAL_COLORS[signal]);
+void signalRows(ref Hud hud, const(Pharma)* own, ref Panel panel) {
+    if (panel.takes(1)) {
+        string title = "signals, the last minute";
+        hud.put(panel, 0, title, GOLD);
+        float legend = panel.x + hud.textWidth(title) + 2 * hud.padding();
+        foreach (signal; 0 .. SIGNAL_COUNT) {
+            hud.clippedText(legend, panel.y, panel.x + panel.width - legend, SIGNAL_NAMES[signal], SIGNAL_COLORS[signal]);
+            legend += hud.columns(cast(uint) SIGNAL_NAMES[signal].length + 1);
         }
+        panel.advance();
     }
-    return trace.y + trace.h + hud.padding();
-}
-
-float bloodRows(ref Hud hud, const(Organism)* body, Box area) {
-    char[NAME_CAPACITY] storage;
-    float row = hud.rowHeight();
-    float pad = hud.padding();
-    float cell = hud.atlas.lineHeight / 2;
-    float glyph = glyphWidth(hud, cell);
-    float y = area.y;
-    string title = "in the blood:";
-    hud.clippedText(area.x, y, area.w, title, GOLD);
-    float legend = area.x + hud.textWidth(title) + pad;
-    foreach (property, name; ENUM_NAMES!Property) {
-        hud.text(legend, y, name, fragmentColor(Fragment.of(cast(ubyte)(1 << property))));
-        legend += hud.textWidth(name) + pad;
-    }
-    y += row;
-    if (body.body.count == 0) {
-        hud.clippedText(area.x, y, area.w, "nothing; eat, breathe or take a dose", DIM);
-        y += row;
-    }
-    foreach (held; 0 .. body.body.count) {
-        if (y + GRID_SIDE * cell < area.y + area.h) {
-            Molecule molecule = body.body.species[held].molecule;
-            hud.rect(area.x, y, cell, GRID_SIDE * cell, speciesColor(molecule));
-            moleculeGlyph(hud, area.x + cell + pad, y, cell, molecule);
-            const(char)[] name = moleculeName(molecule, storage[]);
-            float label = area.x + cell + 2 * pad + glyph;
-            hud.text(label, y, name, WHITE);
-            hud.fillBar(label, y + row, area.w - (label - area.x), body.body.species[held].blood.value, speciesColor(molecule));
-            y += higherOf(GRID_SIDE * cell, 2 * row) + pad;
+    if (panel.takes(TRACE_ROWS)) {
+        Box trace = Box(panel.x, panel.y, panel.width, TRACE_ROWS * panel.row - hud.padding());
+        hud.rect(trace.x, trace.y, trace.w, trace.h, faded(WHITE, BAR_BACK_SHARE / 2));
+        hud.rect(trace.x, trace.y + trace.h / 2, trace.w, hud.scale, faded(WHITE, BAR_BACK_SHARE));
+        foreach (signal; 0 .. SIGNAL_COUNT) {
+            foreach (sample; 1 .. own.historyCount) {
+                hud.line(tracePoint(trace, sample - 1, own.history[sample - 1][signal]), tracePoint(trace, sample, own.history[sample][signal]), hud.scale, SIGNAL_COLORS[signal]);
+            }
         }
-    }
-    return y;
-}
-
-void receptorGrid(ref Hud hud, const(Organism)* body, Box area) {
-    float row = hud.rowHeight();
-    float pad = hud.padding();
-    float cell = hud.atlas.lineHeight / RECEPTOR_CELL_DIVISOR;
-    float glyph = glyphWidth(hud, cell);
-    hud.clippedText(area.x, area.y, area.w, "receptors; white: rewritten", GOLD);
-    float top = area.y + row;
-    float tileWidth = hud.columns(RECEPTOR_LABEL) + glyph + pad;
-    float tileHeight = (GRID_SIDE + 1) * cell + pad;
-    uint across = higherOf(cast(uint) floorf(area.w / tileWidth), 1u);
-    foreach (index, ref receptor; body.receptors.slice()) {
-        float x = area.x + (index % across) * tileWidth;
-        float y = top + (index / across) * tileHeight;
-        if (y + tileHeight <= area.y + area.h) {
-            char[2] named;
-            receptorName(receptor, named[]);
-            hud.text(x, y, named[], WHITE);
-            float left = x + hud.columns(RECEPTOR_LABEL);
-            pocketGlyph(hud, left, y, cell, receptor.pocket);
-            float barTop = y + GRID_SIDE * cell;
-            hud.rect(left, barTop, glyph, cell - hud.scale, faded(WHITE, BAR_BACK_SHARE / 2));
-            float filled = 0;
-            foreach (held; 0 .. body.body.count) {
-                float share = body.bound.ptr[index][held].value;
-                hud.rect(left + filled, barTop, glyph * share, cell / 2, speciesColor(body.body.species[held].molecule));
-                filled += glyph * share;
-            }
-            float turned = clamped(fabsf(body.activity.ptr[index].value), 0.0f, 1.0f);
-            hud.rect(left, barTop + cell / 2, glyph * turned, cell / 2 - hud.scale, GOLD);
-            MaybeIndex!uint main = mainHeld(body, cast(uint) index);
-            if (main.exists) {
-                Molecule molecule = body.body.species[main.value].molecule;
-                Run run = ran(receptor.pocket, molecule.rotated(bindingOf(receptor.pocket, molecule).pose));
-                foreach (spot; 0 .. GRID_CELLS) {
-                    if (run.isRewritten(cast(uint) spot)) {
-                        Box rewritten = glyphCell(hud, left, y, cell, cast(uint) spot);
-                        hud.outline(rewritten, hud.scale, WHITE);
-                    }
-                }
-            }
+        foreach (_; 0 .. TRACE_ROWS) {
+            panel.advance();
         }
     }
 }
@@ -1065,21 +1185,4 @@ MaybeIndex!uint mainHeld(const(Organism)* body, uint receptor) {
     return main;
 }
 
-void buildMicroscope(ref Hud hud, ref const Game game, Box content) {
-    const(Pharma)* own = &pharma(game);
-    const(Organism)* body = &own.organism;
-    float bottom = content.y + content.h;
-    if (content.w >= hud.columns(TWO_COLUMNS)) {
-        Box first = firstHalf(hud, content);
-        Box second = secondHalf(hud, content);
-        float y = signalTrace(hud, own, first.x, first.y, first.w);
-        bloodRows(hud, body, Box(first.x, y, first.w, bottom - y));
-        receptorGrid(hud, body, second);
-    } else {
-        float y = signalTrace(hud, own, content.x, content.y, content.w);
-        y = bloodRows(hud, body, Box(content.x, y, content.w, bottom - y));
-        receptorGrid(hud, body, Box(content.x, y, content.w, bottom - y));
-    }
-}
-
-immutable Display DISPLAY =Display(&busy, &target, &stackMake, &station, &surroundings);
+immutable Display DISPLAY = Display(&busy, &target, &stackMake, &station, &surroundings);

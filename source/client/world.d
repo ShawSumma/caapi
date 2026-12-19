@@ -1,6 +1,6 @@
 module client.world;
 
-import core.stdc.math : coshf, expf, logf, powf, tanhf;
+import core.stdc.math : coshf, logf, sinh, tanhf;
 import base.array : Array;
 import base.clock : Allowance, COUNTED_PAINT_TASKS, Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
@@ -10,20 +10,20 @@ import base.vector3 : Vec3;
 import client.arrivals : resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
 import client.lenses : PlacedLenses;
-import client.meshing : touchChunksTracing;
 import client.streaming : Pacing, Streamer, isSamePoint;
+import common.color : Eye, contracted;
 import common.eviction : Evictor, Unloaded;
-import common.graph : Graph, MeshReach;
-import common.look : Color, Look, Tint;
-import common.neighbors : chunkNeighborId, hasGlowAround, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
+import common.graph : Graph, MeshReach, Overlap, Quiet;
+import common.look : Look;
+import common.neighbors : chunkNeighborId, needsMesh, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
-import common.material : MaterialSet, glowing, has, including, isOccluding, isSeeThrough, joined, without;
-import common.perception : PLAIN_FOG_SHARPNESS, ViewEffects, lensMaterials;
+import common.material : MaterialSet, glowing, has, including, joined, without;
+import common.perception : ViewEffects, lensMaterials;
 import perception = common.perception;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit, rayCast;
-import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS;
-import common.worldgen.blueprint : Under;
+import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS, fittedTo;
+import common.worldgen.blueprint : Below, Under;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : lookAt, underAt;
 import common.worldgen.store : AheadPass, AheadStart;
@@ -42,17 +42,17 @@ enum float REBASE_DISTANCE = NODE_RADIUS + 1.0f;
 enum float REDERIVE_RADIUS = 6.0f;
 enum double TELEPORT_TRAVEL = 1.0e3;
 enum float RENDER_RADIUS = 8.0f;
-enum float FOG_VISIBILITY_THRESHOLD = 1e-3f;
-enum float FOG_LOAD_THRESHOLD = 1.0f / 8;
-enum float FOG_FAINT_THRESHOLD = 1.0f / 256;
-enum float LOAD_FALLOFF = 4;
+enum float OPEN_LOAD_SHARE = 0.74072f;
+enum float DEEP_LOAD_SHARE = 0.78254f;
 enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
+enum float LEAD_FRAMES = 30.0f;
+enum float MOST_LEAD = CAMERA_REACH;
 enum double STEP_BUDGET_MILLISECONDS = 8.0;
 enum double LEAST_STEP_BUDGET = 4.0;
-enum double LOADING_STEP_BUDGET = 30.0;
-enum double ARRIVED_MESH_BUDGET = 2 * LOADING_STEP_BUDGET;
-enum double MOST_SETTLED_STEP_BUDGET = 8.0;
+enum double MOST_STEP_BUDGET = 8.0;
+enum double LOADING_MOST_STEP_BUDGET = 10.0;
+enum double DISPLAY_FRAME_MILLISECONDS = 1000.0 / 60;
 enum double IDLE_TARGET_MILLISECONDS = 3.0;
 enum double BUDGET_GAIN = 0.25;
 enum double BUDGET_LOSS = 1.0;
@@ -69,8 +69,7 @@ version (WebAssembly) {
     enum size_t LOADING_CANDIDATES = 512;
 }
 enum double RECOVERY_BUDGET_MILLISECONDS = 8.0;
-enum float FOG_COLOR_RATE = 1.5f;
-enum Color SKY_SRGB = Color(0.55f, 0.7f, 0.94f);
+enum Overlap PAINT_OVERLAP = Overlap.joined;
 
 struct Placement {
     ChunkId chunk;
@@ -80,6 +79,7 @@ struct Placement {
 enum NearbyStage : ubyte {
     initial,
     published,
+    rederiving,
     rebuilding,
 }
 
@@ -146,8 +146,6 @@ struct LocalWorld {
     Point!float pendingPoint;
     Point!float trackedCamera;
     Vec3!float cameraUp = Vec3!float(0, 1, 0);
-    Color fogColor = SKY_SRGB;
-    float airDensity = 0;
     Maybe!float adaptedLight;
     Adapting adapting;
     ViewEffects view;
@@ -186,6 +184,8 @@ struct LocalWorld {
     double meshFloor = 0;
     double meshJoined = 0;
     double meshStopped = 0;
+    double frameBegan = 0;
+    double frameWork = 0;
 
     static LocalWorld make(ubyte dimension, Worldgen worldgen, float tanhReach) {
         LocalWorld world;
@@ -200,6 +200,7 @@ struct LocalWorld {
 
     void release() {
         joinAhead();
+        graph.settleAhead(streamer.executor());
         streamer.release();
         nearby[0].release();
         nearby[1].release();
@@ -222,89 +223,60 @@ struct LocalWorld {
         return graph.lookAt(cameraPosition);
     }
 
-    Color wantedFogColor() const {
-        const(Look)* look = lookAtCamera();
-        const(Look)* world = &graph.structures.blueprint.look;
-        if (look.tint == Tint.fog) {
-            return look.fog;
-        } else if (world.tint == Tint.fog) {
-            return world.fog;
-        } else {
-            return SKY_SRGB;
-        }
-    }
-
-    void settleFogColor() {
-        fogColor = wantedFogColor();
-        airDensity = densityOf(airRadius());
-    }
-
-    void approachFogColor(float seconds) {
-        Color wanted = wantedFogColor();
-        float kept = expf(-FOG_COLOR_RATE * seconds);
-        fogColor.red = wanted.red + (fogColor.red - wanted.red) * kept;
-        fogColor.green = wanted.green + (fogColor.green - wanted.green) * kept;
-        fogColor.blue = wanted.blue + (fogColor.blue - wanted.blue) * kept;
-        float density = densityOf(airRadius());
-        airDensity = density + (airDensity - density) * kept;
-    }
-
-    float seenDensity() const {
-        float share = view.fogShare.value;
-        return airDensity / share + (1 / share - 1) / renderRadius;
-    }
-
-    float viewRadius() const {
-        return lowerOf(renderRadius, airRadius());
-    }
-
-    float airRadius() const {
+    Maybe!float placeLoadRadius() const {
         const(Under)* under = graph.underAt(cameraPosition);
-        Maybe!float fog = graph.structures.blueprint.fog;
         if (under !is null) {
-            return under.fog;
-        } else if (graph.lookAt(cameraPosition).reach.exists) {
-            return graph.lookAt(cameraPosition).reach.value;
-        } else if (fog.exists) {
-            return fog.value;
+            return Maybe!float.of(under.loadRadius);
         } else {
-            return float.infinity;
+            return graph.structures.blueprint.loadRadius;
         }
+    }
+
+    float openLoadRadius() const {
+        return renderRadius * OPEN_LOAD_SHARE;
     }
 
     float loadRadius() const {
-        return lowerOf(fogDistance(viewRadius(), FOG_FAINT_THRESHOLD), loadReach(renderRadius));
+        Maybe!float place = placeLoadRadius();
+        if (place.exists) {
+            return lowerOf(place.value, openLoadRadius());
+        } else {
+            return openLoadRadius();
+        }
     }
 
     float deepRadius() const {
-        const(Under)[] unders = graph.structures.blueprint.unders.slice();
-        float widest = 0;
-        foreach (ref under; unders) {
-            widest = higherOf(widest, loadReach(lowerOf(renderRadius, under.fog)));
+        Maybe!float widest;
+        foreach (ref under; graph.structures.blueprint.unders.slice()) {
+            if (under.below == Below.ground) {
+                float reach = lowerOf(under.loadRadius, openLoadRadius()) * DEEP_LOAD_SHARE;
+                if (!widest.exists || reach > widest.value) {
+                    widest = Maybe!float.of(reach);
+                }
+            }
         }
         if (graph.underAt(cameraPosition) !is null) {
             return loadRadius();
-        } else if (unders.length == 0) {
+        } else if (!widest.exists) {
             return lowerOf(loadRadius(), FULL_RADIUS);
         } else {
-            return lowerOf(loadRadius(), widest);
+            return lowerOf(loadRadius(), widest.value);
         }
     }
 
     void paceBy(double idleMilliseconds) {
-        double spare = idleMilliseconds - IDLE_TARGET_MILLISECONDS;
-        if (arrival == Arrival.settled) {
-            stepBudget = clamped(stepBudget + gainOn(spare) * spare, LEAST_STEP_BUDGET, MOST_SETTLED_STEP_BUDGET);
+        if (arrival == Arrival.loading) {
+            double spare = DISPLAY_FRAME_MILLISECONDS - IDLE_TARGET_MILLISECONDS - frameWork;
+            stepBudget = clamped(stepBudget + gainOn(spare) * spare, LEAST_STEP_BUDGET, LOADING_MOST_STEP_BUDGET);
         } else {
-            stepBudget = LOADING_STEP_BUDGET;
+            double spare = idleMilliseconds - IDLE_TARGET_MILLISECONDS;
+            stepBudget = clamped(stepBudget + gainOn(spare) * spare, LEAST_STEP_BUDGET, MOST_STEP_BUDGET);
         }
     }
 
     double meshMilliseconds(double settled) const {
-        if (meshing == Arrival.loading && arrival == Arrival.settled) {
-            return ARRIVED_MESH_BUDGET;
-        } else if (meshing == Arrival.loading) {
-            return LOADING_STEP_BUDGET;
+        if (meshing == Arrival.loading) {
+            return higherOf(settled, stepBudget);
         } else {
             return settled;
         }
@@ -317,7 +289,7 @@ struct LocalWorld {
     }
 
     double gainOn(double spare) const {
-        if (spare < 0 && arrival == Arrival.settled) {
+        if (spare < 0) {
             return BUDGET_LOSS;
         } else {
             return BUDGET_GAIN;
@@ -408,14 +380,19 @@ struct LocalWorld {
     }
 
     void update(Pacing chosen) {
+        frameBegan = nowMilliseconds();
         pacing = chosen;
         times = StepTimes.init;
+        graph.overlap = overlapOf(chosen);
         joinAhead();
         double start = nowMilliseconds();
         times.join = aheadMilliseconds;
         double end = start + stepBudget - phases.evict.lastMs - aheadMilliseconds;
+        if (graph.overlap == Overlap.pipelined) {
+            graph.finishAhead(streamer.executor());
+        }
         if (ahead == Ahead.idle) {
-            paintAhead();
+            paintAhead(stepDeadline(end));
         }
         double painted = nowMilliseconds();
         times.paint = painted - start;
@@ -457,6 +434,14 @@ struct LocalWorld {
         }
     }
 
+    Overlap overlapOf(Pacing chosen) const {
+        if (PAINT_OVERLAP == Overlap.pipelined && chosen == Pacing.budgeted && streamer.pool.workerCount > 0) {
+            return Overlap.pipelined;
+        } else {
+            return Overlap.joined;
+        }
+    }
+
     size_t paintCandidates() const {
         if (nearbyStage == NearbyStage.initial) {
             return LOADING_CANDIDATES;
@@ -489,23 +474,37 @@ struct LocalWorld {
         }
     }
 
-    void paintAhead() {
+    void paintAhead(Deadline deadline) {
         if (graph.structures.grower.paintAhead !is null) {
             candidates.clear();
             streamer.collectUnstructured(graph, cachedNodes, candidates, paintCandidates());
-            graph.paintAhead(candidates.slice(), streamer.executor(), paintAllowance());
+            graph.paintAhead(candidates.slice(), streamer.executor(), paintAllowance().fittedTo(deadline, nowMilliseconds()));
+        }
+    }
+
+    Deadline stepDeadline(double end) const {
+        if (pacing == Pacing.budgeted) {
+            return Deadline.at(end);
+        } else {
+            return Deadline.init;
         }
     }
 
     void evict() {
-        size_t first = unloaded.length;
-        NearbyScratch* next = &nearby[1 - published];
-        const(NearbyScratch)* building = null;
-        if (next.isBuilding()) {
-            building = next;
+        if (!graph.isAheadSettled() && evictor.isBehind(graph)) {
+            graph.quiet = Quiet.wanted;
         }
-        evictor.sweep(graph, nearby[published], building, cameraInNearbyFrame() * Point!float.origin(), unloaded, nowMilliseconds());
-        streamer.forget(unloaded.slice()[first .. $]);
+        if (graph.isAheadSettled()) {
+            graph.quiet = Quiet.flowing;
+            size_t first = unloaded.length;
+            NearbyScratch* next = &nearby[1 - published];
+            const(NearbyScratch)* building = null;
+            if (next.isBuilding()) {
+                building = next;
+            }
+            evictor.sweep(graph, nearby[published], building, cameraInNearbyFrame() * Point!float.origin(), unloaded, nowMilliseconds());
+            streamer.forget(unloaded.slice()[first .. $]);
+        }
     }
 
     void keepCameraCollected() {
@@ -521,10 +520,13 @@ struct LocalWorld {
 
     void trackTravel() {
         Point!float camera = cameraInNearbyFrame() * Point!float.origin();
+        streamer.ahead = Maybe!(Point!float).init;
         if (trackedVersion != nearbyVersion) {
             streamer.travel += NEARBY_PADDING;
         } else if (!isSamePoint(camera, trackedCamera)) {
-            streamer.travel += trackedCamera.distance(camera);
+            float stepped = trackedCamera.distance(camera);
+            streamer.travel += stepped;
+            streamer.ahead = Maybe!(Point!float).of(leadFrom(trackedCamera, camera, lowerOf(stepped * LEAD_FRAMES, MOST_LEAD)));
         }
         trackedCamera = camera;
         trackedVersion = nearbyVersion;
@@ -585,8 +587,15 @@ struct LocalWorld {
                 rebuildTravel = streamer.travel;
                 nearbyStats.narrowings += 1;
             } else if (nearbyStage == NearbyStage.published && (publishedPoint.coshDistance(camera) > coshf(NEARBY_REBUILD_DISTANCE) || publishedCut > 0 || radiusCut > 0)) {
+                current.beginRederive(graph.slotOf(cameraPosition.node).value, camera, FULL_RADIUS + NODE_RADIUS);
+                nearbyStage = NearbyStage.rederiving;
+            }
+            if (nearbyStage == NearbyStage.rederiving) {
                 double starting = nowMilliseconds();
-                startNext(camera);
+                current.continueRederive(graph, deadline, streamer.executor());
+                if (!current.isRederiving()) {
+                    startNext(camera);
+                }
                 times.start = nowMilliseconds() - starting;
             }
             if (nearbyStage == NearbyStage.rebuilding) {
@@ -634,7 +643,6 @@ struct LocalWorld {
     void startNext(Point!float camera) {
         NearbyScratch* current = &nearby[published];
         NearbyScratch* next = &nearby[1 - published];
-        current.rederive(graph, graph.slotOf(cameraPosition.node).value, camera, FULL_RADIUS + NODE_RADIUS, streamer.executor());
         next.beginFrom(*current, graph, camera, rebuildDistance(), FULL_RADIUS);
         pendingPoint = camera;
         pendingCut = radiusCut;
@@ -660,6 +668,7 @@ struct LocalWorld {
 
     void publish(Point!float point) {
         published = 1 - published;
+        evictor.depart(graph, nearby[published].departed.slice());
         nearbyStage = NearbyStage.published;
         publishedCut = pendingCut;
         cachedNodes = nearby[published].nodes.slice();
@@ -691,7 +700,7 @@ struct LocalWorld {
     }
 
     bool isWorldgenSettled() const {
-        return nearbyStage != NearbyStage.initial && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.scanCursor >= cachedNodes.length;
+        return nearbyStage != NearbyStage.initial && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.scanCursor >= cachedNodes.length && graph.isAheadSettled();
     }
 
     Maybe!GraphCastHit castCenterRay() const {
@@ -805,17 +814,18 @@ struct LocalWorld {
         ubyte dimension = graph.layout.dimension;
         Chunk* chunk = graph.chunks.existing(slot);
         Material[] cells = chunk.denseVoxels(dimension);
-        Material before = cells[cellIndex(dimension, coords.x, coords.y, coords.z)];
         cells[cellIndex(dimension, coords.x, coords.y, coords.z)] = material;
-        graph.markChanged(slot);
+        if (glowing.has(material)) {
+            chunk.glow = Glow.shown;
+        }
+        if (!chunk.isQueued && graph.needsMesh(slot)) {
+            graph.chunks.queueFirst(slot);
+        }
         Array!ChunkSlot holders;
-        if (graph.meshReach == MeshReach.surroundings || (graph.lamps == Glow.shown && isLampLightChanged(before, material) && (chunk.isGlowing || graph.hasGlowAround(slot)))) {
+        if (graph.meshReach == MeshReach.surroundings) {
             graph.touchChunksSurrounding(slot, holders);
         } else {
             graph.touchChunksReading(slot, coords.as!int(), holders);
-        }
-        if (isLightChanged(before, material)) {
-            graph.touchChunksTracing(slot, holders);
         }
         foreach (holder; holders.slice()) {
             graph.markChanged(holder);
@@ -825,32 +835,32 @@ struct LocalWorld {
     }
 }
 
-bool isLampLightChanged(Material before, Material after) {
-    return glowing.has(before) || glowing.has(after) || isSeeThrough(before) != isSeeThrough(after) || isOccluding(before) != isOccluding(after);
+float eyeGain(float light, float mostGain) {
+    return clamped(perception.DAYLIGHT_LEVEL / light, 1.0f, mostGain);
 }
 
-bool isLightChanged(Material before, Material after) {
-    return isOccluding(before) || isOccluding(after) || glowing.has(before) || glowing.has(after);
+float contractionOf(ref const LocalWorld world) {
+    if (world.adaptedLight.exists) {
+        return perception.contractionAt(world.adaptedLight.value, world.view.colorlessLight);
+    } else {
+        return 0;
+    }
 }
 
-float loadScale(float viewRadius) {
-    return viewRadius / powf(logf(1.0f / FOG_VISIBILITY_THRESHOLD), 1.0f / LOAD_FALLOFF);
+Eye seenEye(ref const LocalWorld world) {
+    return contracted(world.view.eye, perception.darkLook(), contractionOf(world));
 }
 
-float fogDistance(float viewRadius, float left) {
-    return loadScale(viewRadius) * powf(logf(1.0f / left), 1.0f / LOAD_FALLOFF);
-}
-
-float loadReach(float viewRadius) {
-    return fogDistance(viewRadius, FOG_LOAD_THRESHOLD);
-}
-
-float densityOf(float reach) {
-    return 1.0f / reach;
-}
-
-float fogVisibility(float distance, float density) {
-    return powf(FOG_VISIBILITY_THRESHOLD, distance * density);
+Point!float leadFrom(Point!float from, Point!float to, float lead) {
+    Point!double behind = from.as!double();
+    Point!double here = to.as!double();
+    double apart = here.distance(behind);
+    if (!(apart > 0)) {
+        return to;
+    } else {
+        double scale = 1 / sinh(apart);
+        return (here.v * (sinh(apart + lead) * scale) - behind.v * (sinh(cast(double) lead) * scale)).toPoint().as!float();
+    }
 }
 
 bool isFarFromOrigin(Motion!float camera) {

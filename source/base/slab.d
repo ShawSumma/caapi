@@ -1,8 +1,9 @@
 module base.slab;
 
 import core.bitop : bsf, bsr;
-import base.array : Array;
+import base.array : Array, Readers;
 import base.flags : WORD_MASK, WORD_SHIFT;
+import base.limbo : limbo;
 import base.numbers : lowerOf;
 import base.pages : giveBack, mapPages, pageSize, unmapPages;
 
@@ -25,6 +26,10 @@ struct Slab(T) {
     size_t notedCursor;
     size_t reserved;
     DiscardPass pass;
+
+    void admitReaders() {
+        blocks.admitReaders();
+    }
 
     inout(T)* at(size_t index) inout {
         return blocks.ptr[index >> SLAB_SHIFT] + (index & SLAB_MASK);
@@ -148,13 +153,22 @@ struct Slab(T) {
 
     void unmapBlock(T* block) {
         if (block !is null) {
-            unmapPages(block, SLAB_SIZE * T.sizeof);
+            final switch (blocks.readers) {
+                case Readers.owner:
+                    unmapPages(block, SLAB_SIZE * T.sizeof);
+                    break;
+                case Readers.concurrent:
+                    limbo.retireMapped(block, SLAB_SIZE * T.sizeof);
+                    break;
+            }
         }
     }
 
     void release() {
         foreach (block; blocks.slice()) {
-            unmapBlock(block);
+            if (block !is null) {
+                unmapPages(block, SLAB_SIZE * T.sizeof);
+            }
         }
         blocks.release();
         noted.release();
@@ -172,7 +186,21 @@ struct Run {
 struct RunPool(T) {
     Slab!T items;
     Array!uint[RUN_CLASSES] free;
+    Array!Run held;
     uint end;
+    Readers readers;
+
+    void admitReaders() {
+        items.admitReaders();
+        readers = Readers.concurrent;
+    }
+
+    void settle() {
+        foreach (run; held.slice()) {
+            free[runClass(run.length)].append(run.start);
+        }
+        held.clear();
+    }
 
     inout(T)[] slice(Run run) inout {
         if (run.length == 0) {
@@ -204,7 +232,14 @@ struct RunPool(T) {
 
     void release(Run run) {
         if (run.length > 0) {
-            free[runClass(run.length)].append(run.start);
+            final switch (readers) {
+                case Readers.owner:
+                    free[runClass(run.length)].append(run.start);
+                    break;
+                case Readers.concurrent:
+                    held.append(run);
+                    break;
+            }
         }
     }
 
@@ -224,6 +259,7 @@ struct RunPool(T) {
         foreach (ref list; free) {
             list.release();
         }
+        held.release();
         end = 0;
     }
 }

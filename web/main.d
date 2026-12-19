@@ -97,6 +97,27 @@ enum SessionMark : ubyte {
     titleStale,
 }
 
+enum FrameReport : uint {
+    backlog,
+    stepping,
+    updating,
+    painting,
+    nearby,
+    streaming,
+    evicting,
+    integrating,
+    around,
+    near,
+    facts,
+    covering,
+    scanPainting,
+    windows,
+    planning,
+    submitting,
+    tasks,
+    exposures,
+}
+
 extern (C) nothrow @nogc {
     void web_status(const(char)* text);
     void web_fail(const(char)* text);
@@ -212,6 +233,7 @@ struct Session {
     WorldFlow flow;
     Flags!SessionMark marks;
     MouseCapture mouse;
+    double[FrameReport.max + 1] report = 0;
 
     bool isCaptured() const {
         return mouse == MouseCapture.captured;
@@ -295,7 +317,9 @@ struct Session {
             game.world.paceBy(frameStart - lastFrameEnd.value);
         }
         if (flow.isInWorld()) {
+            double stepStart = nowMilliseconds();
             game.step(frameInputOf(config, controls.held, mouseDx, mouseDy, dt), dt);
+            report[FrameReport.stepping] = nowMilliseconds() - stepStart;
         }
         mouseDx = 0;
         mouseDy = 0;
@@ -313,7 +337,10 @@ struct Session {
             deadline = least;
         }
         if (flow.isInWorld()) {
+            double tasksStart = nowMilliseconds();
             game.world.streamer.runTasksUntil(deadline);
+            report[FrameReport.tasks] = nowMilliseconds() - tasksStart;
+            game.world.frameWork = nowMilliseconds() - game.world.frameBegan;
             flow.watchGrowth(game);
         } else if (game.screen == Screen.none) {
             flow.openMenu(game, MenuStage.opening);
@@ -384,6 +411,7 @@ struct Session {
 
     void buttonUp(uint released) {
         char[BUTTON_NAME_CAPACITY] buttonText;
+        hud.letGo();
         controls.keyUp(game, buttonName(released, buttonText[]));
     }
 
@@ -511,7 +539,29 @@ extern (C) void web_capture(uint state) {
 }
 
 extern (C) void web_blur() {
+    session.hud.letGo();
     session.controls.letGoAll(session.game);
+}
+
+extern (C) const(double)* web_frame_report() {
+    double[] report = session.report[];
+    report[FrameReport.backlog] = session.renderer.backlog;
+    report[FrameReport.updating] = session.renderer.updateMilliseconds;
+    report[FrameReport.painting] = session.game.world.phases.paint.lastMs;
+    report[FrameReport.nearby] = session.game.world.phases.nearby.lastMs;
+    report[FrameReport.streaming] = session.game.world.phases.streamer.lastMs;
+    report[FrameReport.evicting] = session.game.world.phases.evict.lastMs;
+    report[FrameReport.integrating] = session.game.world.streamer.times.integrate;
+    report[FrameReport.around] = session.game.world.streamer.times.around;
+    report[FrameReport.near] = session.game.world.streamer.times.near;
+    report[FrameReport.facts] = session.game.world.streamer.times.facts;
+    report[FrameReport.covering] = session.game.world.streamer.times.cover;
+    report[FrameReport.scanPainting] = session.game.world.streamer.times.paint;
+    report[FrameReport.windows] = session.game.world.streamer.times.windows;
+    report[FrameReport.planning] = session.game.world.streamer.times.plan;
+    report[FrameReport.submitting] = session.game.world.streamer.times.submit;
+    report[FrameReport.exposures] = session.game.world.streamer.times.exposures;
+    return session.report.ptr;
 }
 
 extern (C) void web_save() {

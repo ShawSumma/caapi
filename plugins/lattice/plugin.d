@@ -2,7 +2,7 @@ module plugins.lattice.plugin;
 
 import plugins.api.api : Api, HorosphereForm, KindId, Registry, Site, SitePart, Spot, entryOf, tagNamed;
 import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
-import plugins.lattice.lattice : LOOK, Root, branch, colossus, drift, edge, hang, hangLamps, resolveLattice, starLamps, stars, tuning;
+import plugins.lattice.lattice : LOOK, Root, edge, regional, regionalLamps, resolveLattice, tuning;
 import plugins.turtle.turtle : Lie, Turtle, upright;
 
 enum uint LATTICE_TAG = tagNamed("lattice:lattice");
@@ -14,7 +14,7 @@ void world(const(Api)* api, Site at, const(void)* data) {
     KindId kind = api.horosphere(api, 0, HorosphereForm.bare, LATTICE_TAG, null, null, 0);
     api.rooted(api, kind);
     api.invertGravity(api);
-    api.fog(api, tuning.fog);
+    api.loadRadius(api, tuning.loadRadius);
     api.worldLook(api, LOOK);
     api.tileEdges(api, &edge, &lattice, Root.sizeof);
     upright(root).entrance(SPAWN.x, SPAWN.y, SPAWN.z);
@@ -29,11 +29,6 @@ immutable Manifest MANIFEST = Manifest("lattice", FIRST_VERSION, ON_BASE[], null
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "lattice", "Lattice", &world);
-    registry.addVoid(registry, "lattice:hang", &voidOf!hang);
-    registry.addVoid(registry, "lattice:drift", &voidOf!drift);
-    registry.addVoid(registry, "lattice:branch", &voidOf!branch);
-    registry.addVoid(registry, "lattice:stars", &voidOf!stars);
-    registry.addVoid(registry, "lattice:colossus", &voidOf!colossus);
-    registry.addVoidLamps(registry, "lattice:hang", &voidOf!hangLamps);
-    registry.addVoidLamps(registry, "lattice:stars", &voidOf!starLamps);
+    registry.addVoid(registry, "lattice:regions", &voidOf!regional);
+    registry.addVoidLamps(registry, "lattice:regions", &voidOf!regionalLamps);
 }

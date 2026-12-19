@@ -1,11 +1,11 @@
 module plugins.connector.connector;
 
-import core.stdc.math : atan2, cos, exp, floor, sin, sqrt;
-import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Site, SitePart, Span, dataOf;
+import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, sin, sinh, sqrt, tanh;
+import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Section, Site, SitePart, Span, dataOf;
 import plugins.api.binding : List, Named, bound;
 import plugins.api.content : Content;
 import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
-import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, Offset, PI, QUARTER_TURN, Rows, TURN_TREADS, Turtle, boxOf, cornersOf, discRows, floorMod, higherOf, lowerOf, mixed, ringRows, wedgeRows;
+import plugins.turtle.turtle : Doorstep, Drawing, FULL_TURN, GOLDEN_ANGLE, HALF_TURN, Offset, PI, QUARTER_TURN, Rows, TREAD_DEPTH, TURN_TREADS, Turtle, boxOf, cellFrom, clamped, cornersOf, discRows, floorMod, higherOf, layDoorstep, lowerOf, mixed, ringRows, risenSpan, surfaceCell, TIME_COLUMN, TIME_ROW, wedgeRows;
 
 enum int STORY = 4;
 enum int HALF_WIDTH = 4;
@@ -16,23 +16,36 @@ enum int TUNNEL_GAP = 5;
 enum int SPIRAL_HALF = 9;
 enum int DOOR_TOP = 3;
 enum int APRON = 2;
-enum double FLIGHT_SLOPE = 33;
 enum double FLIGHT_STEP = 2;
-enum double CREST_SHARE = 0.3;
-enum uint CREST_STEPS = 6;
-enum double FLIGHT_SPREAD = 0.95;
-enum uint MOST_FLIGHT_EDGES = 3;
-enum uint MOST_FLIGHT_STEPS = 96;
-enum double BLEND_EDGES = 0.14;
-enum double FLIGHT_OUTER = 5.5;
-enum double FLIGHT_INNER = 4;
+enum double FLIGHT_SPREAD = 2.5;
 enum double FLOOR_DOWN = 3;
 enum double FLOOR_RADIUS = 1;
-enum double FLOOR_LEVEL = FLOOR_DOWN - FLOOR_RADIUS;
 immutable double[6] FLOOR_LANES = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5];
+enum double FLOOR_LEVEL = FLOOR_DOWN - FLOOR_RADIUS;
+enum double INSIDE_HALF = 3.5;
+enum double HEADROOM = 6;
+enum double WALL_OUT = INSIDE_HALF + FLOOR_RADIUS;
+enum double CEILING_UP = HEADROOM - FLOOR_LEVEL + FLOOR_RADIUS;
+enum double BOX_OVERLAP = FLOOR_RADIUS;
+enum double EDGE_LANE = INSIDE_HALF - FLOOR_RADIUS;
+enum double LAMP_UP = HEADROOM - FLOOR_LEVEL;
+enum double LAMP_RADIUS = 0.75;
+enum double CUT_HEADROOM = 1;
+enum double OUTSIDE_RUN = 2 * TREAD_DEPTH;
+enum double LANDING_GAP = 1.5;
+enum double LANDING_LOOK = BEND + DOOR_RUN;
 enum double DOOR_RUN = 8;
-enum double STAND_LIFT = 1.8;
-enum double DOOR_STAND_IN = 2;
+enum double LONGEST_LANDING = 16;
+enum double STEP_REACH = 32;
+enum double BEND = 8;
+enum double RAMP_RUN = 2;
+enum double DOOR_APART = 1;
+enum double BLOCK_SLACK = 1;
+enum double FILL_EVERY = 1;
+enum uint MOST_PIECES = 128;
+enum uint MOST_STEPS = cast(uint)(STEP_REACH / TREAD_DEPTH);
+enum uint MOST_FLIGHT_EDGES = 3;
+enum uint LAMP_PIECES = 4;
 enum int PAD_DEPTH = 8;
 enum Span PAD_WIDTH = Span(-8, 7);
 enum float DOOR_STAND = 1.5f;
@@ -62,7 +75,6 @@ enum double FURROW_DEPTH = 1;
 enum int FURROW_EVERY = 9;
 enum int FURROW_SPAN = 6;
 immutable uint[5] FURROWS = [1, 6, 11, 15, 20];
-enum int APPROACH = 6;
 enum int BOUGH_FIRST = 12;
 enum int BOUGH_EVERY = 6;
 enum double BOUGH_OUT = 4.5;
@@ -92,6 +104,9 @@ enum double ROOT_RADIUS = 1.9;
 enum double ROOT_TAPER = 0.4;
 enum double ROOT_WANDER = 30;
 enum Span KNOT = Span(-1, 0);
+enum size_t YAW_COLUMN = 0;
+enum size_t PITCH_COLUMN = TIME_ROW + 1;
+enum size_t AHEAD_COLUMN = 2 * (TIME_ROW + 1);
 
 enum Style : ubyte {
     tower,
@@ -114,16 +129,9 @@ enum End : ubyte {
     upper,
 }
 
-enum Relief : ubyte {
-    flat,
-    rough,
-}
-
 struct Ends {
     Dress lower;
     Dress upper;
-    Relief lowerRelief;
-    Relief upperRelief;
 }
 
 struct Half {
@@ -168,7 +176,6 @@ struct Ground {
     int level;
     Bridge bridge;
     Dress dress;
-    Relief relief;
     int above;
     int leaving;
 }
@@ -377,17 +384,10 @@ void post(Turtle tower, Palette palette, int x, int y, Layout layout) {
 }
 
 enum Pass : ubyte {
-    walls,
+    shell,
     bore,
     floors,
-}
-
-Drawing crestOf(Turtle tower, Layout layout) {
-    return tower.openPen().forward((layout.base + layout.top) / 2.0).turn(QUARTER_TURN, 0).forward(CREST_SHARE * layout.top).turn(-QUARTER_TURN, 0);
-}
-
-double balanceShift(Layout layout) {
-    return 2.0 * (layout.base + layout.flip + 1) - (layout.base + layout.top);
+    lamps,
 }
 
 double footSpread() {
@@ -402,178 +402,595 @@ double spreadFor(ref const Connection how) {
     }
 }
 
-double liftSign(Drawing pen) {
-    if (pen.turn(1, 0).rise() > pen.rise()) {
-        return 1;
-    } else {
-        return -1;
-    }
-}
-
 Drawing besideAxis(Drawing axis, double sign, double away) {
     return axis.turn(-sign * QUARTER_TURN, 0).forward(away).turn(sign * QUARTER_TURN, 0);
 }
 
-void flightPiece(Drawing axis, double sign, Pass pass, Palette palette, Material floor, double length) {
+enum Marking : ubyte {
+    drawn,
+    probed,
+}
+
+enum Knowing : ubyte {
+    known,
+    unknown,
+}
+
+Section around(double radius) {
+    return Section(-radius, radius, -radius, radius);
+}
+
+struct Marker {
+    Marking marking;
+    Knowing knowing;
+
+    void built(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbBuilt(material, cells, fromRadius, toRadius);
+                break;
+            case Marking.probed:
+                note(pen, cells, around(higherOf(fromRadius, toRadius)));
+                break;
+        }
+    }
+
+    void filled(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbFilled(material, cells, fromRadius, toRadius);
+                break;
+            case Marking.probed:
+                note(pen, cells, around(higherOf(fromRadius, toRadius)));
+                break;
+        }
+    }
+
+    void boxed(Drawing pen, Material material, double cells, Section section) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbBoxed(material, cells, section);
+                break;
+            case Marking.probed:
+                note(pen, cells, section);
+                break;
+        }
+    }
+
+    void note(Drawing pen, double cells, Section section) {
+        if (knowing == Knowing.known && !pen.isKnown(cells, section)) {
+            knowing = Knowing.unknown;
+        }
+    }
+}
+
+void lanes(Drawing axis, double sign, Material floor, double length, ref Marker marker) {
+    Drawing under = besideAxis(axis, sign, FLOOR_DOWN);
+    foreach (lane; FLOOR_LANES) {
+        marker.built(under.turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN), floor, length, FLOOR_RADIUS, FLOOR_RADIUS);
+    }
+}
+
+Drawing tiltedAside(Drawing axis, double tilt, double away) {
+    return axis.turn(-QUARTER_TURN, 0).turn(0, tilt).forward(away).turn(0, -tilt).turn(QUARTER_TURN, 0);
+}
+
+Drawing laneAt(Drawing centre, double aside, double down) {
+    return tiltedAside(besideAxis(centre, 1, down), QUARTER_TURN, aside);
+}
+
+Drawing towardOf(Drawing from, Drawing to) {
+    double across = lorentzOf(from, YAW_COLUMN, to, TIME_COLUMN);
+    double up = lorentzOf(from, PITCH_COLUMN, to, TIME_COLUMN);
+    double ahead = lorentzOf(from, AHEAD_COLUMN, to, TIME_COLUMN);
+    return from.turn(degreesOf(atan2(across, ahead)), degreesOf(atan2(up, sqrt(across * across + ahead * ahead))));
+}
+
+double cellsBetween(Drawing from, Drawing to, double cell) {
+    return acosh(higherOf(1.0, -lorentzOf(from, TIME_COLUMN, to, TIME_COLUMN))) / cell;
+}
+
+void segmentTo(Drawing from, Drawing to, Material material, double radius, double cell, ref Marker marker) {
+    marker.built(towardOf(from, to), material, cellsBetween(from, to, cell), radius, radius);
+}
+
+void laneBetween(Drawing from, Drawing to, double aside, double down, Material material, double radius, double cell, ref Marker marker) {
+    segmentTo(laneAt(from, aside, down), laneAt(to, aside, down), material, radius, cell, marker);
+}
+
+Section sectionOf(double asideLow, double asideHigh, double downLow, double downHigh) {
+    return Section(-downHigh, -downLow, asideLow, asideHigh);
+}
+
+struct Overlap {
+    double back = 0;
+    double ahead = 0;
+}
+
+enum Overlap BOTH_ENDS = Overlap(BOX_OVERLAP, BOX_OVERLAP);
+
+void boxBetween(Drawing from, Drawing to, Material material, Section section, double cell, Overlap overlap, ref Marker marker) {
+    marker.boxed(towardOf(from, to).forward(-overlap.back), material, cellsBetween(from, to, cell) + overlap.back + overlap.ahead, section);
+}
+
+double floorOverlapAt(Drawing before, Drawing joint, Drawing after) {
+    if (lorentzOf(towardOf(before, joint), YAW_COLUMN, after, TIME_COLUMN) < 0) {
+        return BOX_OVERLAP;
+    } else {
+        return 0;
+    }
+}
+
+void floorBetween(Drawing from, Drawing to, Material floor, Material edge, double cell, Overlap overlap, ref Marker marker) {
+    boxBetween(from, to, floor, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+    boxBetween(from, to, edge, sectionOf(-INSIDE_HALF, -EDGE_LANE, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+    boxBetween(from, to, edge, sectionOf(EDGE_LANE, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+}
+
+void shellBetween(Drawing from, Drawing to, Material wall, double cell, ref Marker marker) {
+    boxBetween(from, to, wall, sectionOf(-WALL_OUT - FLOOR_RADIUS, WALL_OUT + FLOOR_RADIUS, -CEILING_UP - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, BOTH_ENDS, marker);
+}
+
+double outerReach() {
+    return sqrt(WALL_OUT * WALL_OUT + CEILING_UP * CEILING_UP) + FLOOR_RADIUS;
+}
+
+void boreBetween(Drawing from, Drawing to, double cell, ref Marker marker) {
+    boxBetween(from, to, Material.none, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_LEVEL - HEADROOM, FLOOR_LEVEL), cell, BOTH_ENDS, marker);
+}
+
+int risingOf(End end) {
+    final switch (end) {
+        case End.lower:
+            return 1;
+        case End.upper:
+            return -1;
+    }
+}
+
+Span upward(int level, End end, int from, int to) {
+    return risenSpan(level, risingOf(end), from, to);
+}
+
+void fitDoor(Turtle door, int half, int level, End end, int plane, Material landing) {
+    door.paint(Material.none, boxOf(Span(-half, -half), DOOR, upward(level, end, 1, DOOR_TOP)));
+    layDoorstep(door, Doorstep(half, APRON_WIDTH, level, risingOf(end), plane, DOOR_TOP, APRON), landing);
+}
+
+void footing(Turtle tower, Material material, int half, int level, End end) {
+    tower.fill(material, square(half, upward(level, end, -(half + APRON), -1)));
+}
+
+Layout layoutOf(Turtle site, ref const Risen risen, int upper, int lower) {
+    int length = risen.edges * site.edgeCells();
+    Drawing foot = towerOf(site, risen).openPen();
+    int base = cellFrom(0, 1, surfaceCell(foot.relief())) + lower;
+    int top = cellFrom(length, -1, surfaceCell(foot.forward(length).relief())) - upper - base;
+    return Layout(base, top, length - risen.balance - base - 1);
+}
+
+double lorentzOf(Drawing a, size_t first, Drawing b, size_t second) {
+    double product = -a.pen.frame[first + TIME_ROW] * b.pen.frame[second + TIME_ROW];
+    foreach (row; 0 .. TIME_ROW) {
+        product += a.pen.frame[first + row] * b.pen.frame[second + row];
+    }
+    return product;
+}
+
+double heightOver(Drawing ground, Drawing at, double cell) {
+    return asinh(lorentzOf(ground, AHEAD_COLUMN, at, TIME_COLUMN)) / cell;
+}
+
+double axisDistance(Drawing foot, Drawing at) {
+    double along = lorentzOf(foot, TIME_COLUMN, at, TIME_COLUMN);
+    double aside = lorentzOf(foot, AHEAD_COLUMN, at, TIME_COLUMN);
+    return acosh(sqrt(higherOf(1.0, along * along - aside * aside)));
+}
+
+double eased(double share) {
+    double kept = clamped(share, 0.0, 1.0);
+    return kept * kept * (3 - 2 * kept);
+}
+
+double degreesOf(double radians) {
+    return radians * HALF_TURN / PI;
+}
+
+double levellingSlope(double slope, uint piece) {
+    return slope * (1 - eased((piece + 0.5) * FLIGHT_STEP / BEND));
+}
+
+double levelDrop(double slope) {
+    double drop = 0;
+    foreach (piece; 0 .. LEVELLING_PIECES) {
+        drop += FLIGHT_STEP * sin(levellingSlope(slope, piece));
+    }
+    return drop;
+}
+
+enum Lay : ubyte {
+    flight,
+    landing,
+}
+
+enum Phase : ubyte {
+    easing,
+    landed,
+    blocked,
+}
+
+struct Piece {
+    Drawing at;
+    Lay lay;
+}
+
+struct Station {
+    double height = 0;
+    double away = 0;
+    double slope = 0;
+}
+
+Station onward(Station from, double slope, double run) {
+    double fall = sin(slope) * run;
+    return Station(from.height - fall, from.away + cos(slope) * run / cosh(from.height - fall / 2), slope);
+}
+
+double steepest() {
+    return atan(1 / RAMP_RUN);
+}
+
+Station crestOver(double half) {
+    double across = RAMP_RUN / tanh(half);
+    double height = asinh(sqrt(1 + across * across) * sinh(half));
+    return Station(height, asinh(across / cosh(height)), steepest());
+}
+
+enum Footing : ubyte {
+    near,
+    far,
+}
+
+struct Steps {
+    uint count;
+    double fall = 1;
+    Footing footing;
+}
+
+double floorOverLand(Drawing axis) {
+    return besideAxis(axis, 1, FLOOR_LEVEL).overLand();
+}
+
+Steps stepsFrom(Drawing end) {
+    double off = lowerOf(floorOverLand(end), floorOverLand(end.forward(OUTSIDE_RUN)));
+    if (!(fabs(off) <= MOST_STEPS)) {
+        return Steps(0, 1, Footing.far);
+    } else if (!(fabs(off) > 1)) {
+        return Steps.init;
+    } else if (off > 0) {
+        return Steps(cast(uint) floor(off + 0.5), 1);
+    } else {
+        return Steps(cast(uint) floor(-off + 0.5), -1);
+    }
+}
+
+bool isSteppedOff(Drawing end, Steps steps) {
+    Drawing last = besideAxis(end, 1, steps.count * steps.fall);
+    uint beyond = 1;
+    while (beyond <= OUTSIDE_RUN / TREAD_DEPTH && fabs(floorOverLand(last.forward((steps.count + beyond) * TREAD_DEPTH))) <= beyond) {
+        beyond += 1;
+    }
+    return beyond > OUTSIDE_RUN / TREAD_DEPTH;
+}
+
+void fillUnder(Drawing axis, Material material, double length, double most, ref Marker marker) {
+    Drawing under = besideAxis(axis, 1, FLOOR_DOWN);
+    double along = FILL_EVERY / 2;
+    while (along < length) {
+        foreach (lane; FLOOR_LANES) {
+            Drawing top = under.forward(along).turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN);
+            double gap = top.clearance();
+            if (gap < most) {
+                marker.filled(top.turn(-QUARTER_TURN, 0), material, gap + FLOOR_RADIUS, FLOOR_RADIUS, FLOOR_RADIUS);
+            }
+        }
+        along += FILL_EVERY;
+    }
+}
+
+void cutOver(Drawing tread, ref Marker marker) {
+    Drawing middle = tread.forward(TREAD_DEPTH / 2.0);
+    double over = middle.overLand();
+    if (over < CUT_HEADROOM) {
+        marker.built(middle.turn(QUARTER_TURN, 0), Material.none, CUT_HEADROOM - over, INSIDE_HALF, INSIDE_HALF);
+    }
+}
+
+void drawSteps(ref const Sweep sweep, Palette palette, Pass pass, double most, ref Marker marker) {
+    Drawing end = sweep.end();
+    Steps steps = sweep.steps;
+    foreach (step; 0 .. steps.count + 1) {
+        Drawing tread = besideAxis(end.forward(step * TREAD_DEPTH), 1, step * steps.fall);
+        final switch (pass) {
+            case Pass.bore:
+                marker.built(tread, Material.none, TREAD_DEPTH, FLOOR_LEVEL, FLOOR_LEVEL);
+                cutOver(tread, marker);
+                break;
+            case Pass.shell:
+                fillUnder(tread, palette.wall, TREAD_DEPTH, most, marker);
+                break;
+            case Pass.floors:
+                lanes(tread, 1, materials.landing, TREAD_DEPTH, marker);
+                break;
+            case Pass.lamps:
+                break;
+        }
+    }
+}
+
+enum Stepping : ubyte {
+    open,
+    blocked,
+}
+
+enum Recording : ubyte {
+    kept,
+    probed,
+}
+
+enum uint LEVELLING_PIECES = cast(uint)(BEND / FLIGHT_STEP);
+enum uint LANDING_PIECES = cast(uint)(DOOR_RUN / FLIGHT_STEP);
+enum uint MOST_LANDING_PIECES = cast(uint)(LONGEST_LANDING / FLIGHT_STEP);
+
+struct Grounding {
+    Drawing foot;
+    Drawing other;
+    double outward = 0;
+    double cell = 0;
+    double edge = 0;
+    double reach = 0;
+
+    Drawing pointAt(double height, double away) const {
+        return foot.turn(outward, 0).forward(away / cell).turn(-outward, 0).forward(height / cell);
+    }
+
+    Drawing floorAt(Station station) const {
+        Drawing level = pointAt(station.height, station.away);
+        if (outward > 0) {
+            return level.turn(QUARTER_TURN + degreesOf(station.slope), 0).roll(HALF_TURN);
+        } else {
+            return level.turn(-QUARTER_TURN - degreesOf(station.slope), 0);
+        }
+    }
+
+    Drawing centreAt(Station station) const {
+        return besideAxis(floorAt(station), -1, FLOOR_LEVEL);
+    }
+
+    bool isWithinReach(Drawing at) const {
+        return axisDistance(foot, at) + (outerReach() + FLIGHT_STEP) * cell <= reach;
+    }
+
+    bool isBlockedAt(Drawing at) const {
+        return at.clearance() < lowerOf(heightOver(foot, at, cell), heightOver(other, at, cell)) - higherOf(0.0, at.relief()) - BLOCK_SLACK;
+    }
+
+    bool isNearerOwn(Drawing at) const {
+        return heightOver(other, at, cell) - heightOver(foot, at, cell) >= DOOR_APART * edge;
+    }
+}
+
+struct Landing {
+    Station door;
+    Stepping stepping;
+}
+
+struct Sweep {
+    Piece[MOST_PIECES] pieces;
+    uint count;
+    Phase ended;
+    Steps steps;
+    Grounding ground;
+
+    void add(Station station, Lay lay) {
+        pieces[count] = Piece(ground.centreAt(station), lay);
+        count += 1;
+    }
+
+    Stepping steppingTo(Station station) const {
+        Drawing at = ground.centreAt(station);
+        if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < 0) {
+            return Stepping.blocked;
+        } else {
+            return Stepping.open;
+        }
+    }
+
+    Stepping levellingTo(Station station) const {
+        Drawing at = ground.centreAt(station);
+        double most = MOST_STEPS;
+        if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < -most) {
+            return Stepping.blocked;
+        } else {
+            return Stepping.open;
+        }
+    }
+
+    bool isNearLand(Station station) const {
+        return floorOverLand(ground.centreAt(station)) <= levelDrop(station.slope) + LANDING_LOOK;
+    }
+
+    Landing landFrom(Station from, Recording recording) {
+        Station going = from;
+        Stepping stepping = Stepping.open;
+        uint piece = 0;
+        while (piece < LEVELLING_PIECES && stepping == Stepping.open) {
+            if (recording == Recording.kept) {
+                add(going, Lay.flight);
+            }
+            going = onward(going, levellingSlope(from.slope, piece), FLIGHT_STEP * ground.cell);
+            stepping = levellingTo(going);
+            piece += 1;
+        }
+        piece = 0;
+        while (stepping == Stepping.open && (piece < LANDING_PIECES || (piece < MOST_LANDING_PIECES && !isDoorAt(ground.centreAt(going))))) {
+            if (recording == Recording.kept) {
+                add(going, Lay.landing);
+            }
+            going = onward(going, 0, FLIGHT_STEP * ground.cell);
+            stepping = levellingTo(going);
+            piece += 1;
+        }
+        if (recording == Recording.kept) {
+            add(going, Lay.landing);
+        }
+        return Landing(going, stepping);
+    }
+
+    bool isLandingFrom(Station station, double gap) {
+        Landing probe = landFrom(station, Recording.probed);
+        Drawing door = ground.centreAt(probe.door);
+        return probe.stepping == Stepping.open && floorOverLand(door) <= gap && ground.isNearerOwn(door) && isDoorAt(door);
+    }
+
+    bool isDoorAt(Drawing door) const {
+        Steps leaving = stepsFrom(door);
+        return leaving.footing == Footing.near && ground.isWithinReach(door.forward((leaving.count + 1) * TREAD_DEPTH)) && isSteppedOff(door, leaving);
+    }
+
+    void sweepFrom(Grounding chosen, Station crest) {
+        ground = chosen;
+        Station going = crest;
+        ended = Phase.easing;
+        if (steppingTo(going) == Stepping.blocked) {
+            ended = Phase.blocked;
+        }
+        while (ended == Phase.easing) {
+            if (count + LEVELLING_PIECES + MOST_LANDING_PIECES + 1 >= MOST_PIECES) {
+                ended = Phase.blocked;
+            } else if (isNearLand(going) && isLandingFrom(going, LANDING_GAP)) {
+                landFrom(going, Recording.kept);
+                ended = Phase.landed;
+            } else {
+                Station next = onward(going, going.slope, FLIGHT_STEP * ground.cell);
+                if (steppingTo(next) == Stepping.open) {
+                    add(going, Lay.flight);
+                    going = next;
+                } else if (isLandingFrom(going, MOST_STEPS)) {
+                    landFrom(going, Recording.kept);
+                    ended = Phase.landed;
+                } else {
+                    ended = Phase.blocked;
+                }
+            }
+        }
+        if (ended == Phase.landed) {
+            steps = stepsFrom(end());
+        }
+    }
+
+    Drawing end() const {
+        return pieces[count - 1].at;
+    }
+
+    bool isLanded() const {
+        return ended == Phase.landed && steps.footing == Footing.near;
+    }
+}
+
+struct Sweeps {
+    Sweep lower;
+    Sweep upper;
+
+    bool isLanded() const {
+        return lower.isLanded() && upper.isLanded();
+    }
+}
+
+double cellOf(Turtle tower) {
+    return tower.edgeLength() / tower.edgeCells();
+}
+
+void sweepsOf(Turtle tower, int plane, ref Sweeps sweeps) {
+    double cell = cellOf(tower);
+    double reach = footSpread() * plane * cell;
+    Drawing lower = tower.openPen();
+    Drawing upper = tower.openPen().forward(plane).turn(HALF_TURN, 0);
+    Station crest = crestOver(plane * cell / 2);
+    sweeps.lower.sweepFrom(Grounding(lower, upper, QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
+    sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
+}
+
+void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, double most, ref Marker marker) {
+    Piece piece = sweep.pieces[index];
+    Drawing next = sweep.pieces[index + 1].at;
+    double cell = sweep.ground.cell;
     final switch (pass) {
-        case Pass.walls:
-            axis.limbBuilt(palette.wall, length, FLIGHT_OUTER, FLIGHT_OUTER);
-            break;
         case Pass.bore:
-            axis.limbBuilt(Material.none, length + FLIGHT_OUTER - FLIGHT_INNER, FLIGHT_INNER, FLIGHT_INNER);
+            boreBetween(piece.at, next, cell, marker);
+            break;
+        case Pass.shell:
+            shellBetween(piece.at, next, palette.wall, cell, marker);
+            if (piece.lay == Lay.landing) {
+                fillUnder(piece.at, palette.wall, FLIGHT_STEP, most, marker);
+            }
             break;
         case Pass.floors:
-            Drawing under = besideAxis(axis, sign, FLOOR_DOWN);
-            foreach (lane; FLOOR_LANES) {
-                under.turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN).limbBuilt(floor, length, FLOOR_RADIUS, FLOOR_RADIUS);
+            Overlap overlap;
+            if (piece.lay == Lay.landing) {
+                floorBetween(piece.at, next, materials.landing, palette.trim, cell, overlap, marker);
+            } else {
+                floorBetween(piece.at, next, palette.floor, palette.trim, cell, overlap, marker);
+            }
+            break;
+        case Pass.lamps:
+            if (index % LAMP_PIECES == 0) {
+                laneBetween(piece.at, next, 0, -LAMP_UP, materials.light, LAMP_RADIUS, cell, marker);
             }
             break;
     }
 }
 
-struct Mirrored {
-    Drawing upper;
-    Drawing lower;
+void standOver(Drawing axis) {
+    besideAxis(axis, 1, FLOOR_LEVEL).stop();
+}
 
-    static Mirrored of(Drawing crest) {
-        return Mirrored(crest, crest.turn(HALF_TURN, 0));
+void routeSweeps(ref const Sweep from, ref const Sweep to) {
+    foreach_reverse (index; 0 .. from.count) {
+        standOver(from.pieces[index].at);
     }
-
-    Mirrored turned(double yaw) const {
-        return Mirrored(upper.turn(yaw, 0), lower.turn(-yaw, 0));
-    }
-
-    double blendedRise(double blend, double shift) const {
-        double own = upper.rise() * PI / HALF_TURN;
-        double other = lower.rise() * PI / HALF_TURN;
-        double nearer = 1 / (1 + exp((upper.height() - lower.height() + shift) / blend));
-        double along = nearer * sin(own) + (1 - nearer) * sin(other);
-        double lifted = nearer * cos(own) + (1 - nearer) * cos(other);
-        return atan2(along, lifted) * HALF_TURN / PI;
-    }
-
-    Mirrored forward(double cells) const {
-        return Mirrored(upper.forward(cells), lower.forward(cells));
+    foreach (index; 1 .. to.count) {
+        standOver(to.pieces[index].at);
     }
 }
 
-struct Curve {
-    Drawing crest;
-    double sign;
-    double blend;
-    double shift;
-
-    Mirrored leveled(Mirrored at, double slope) const {
-        return at.turned(sign * (slope - at.blendedRise(blend, shift)));
-    }
-
-    Mirrored sloped(Mirrored at, uint step) const {
-        return leveled(at, -FLIGHT_SLOPE * lowerOf(step, CREST_STEPS) / CREST_STEPS);
+void mark(Palette palette, ref const Sweeps sweeps, ref Marker marker) {
+    double most = MOST_STEPS;
+    foreach (pass; Pass.min .. Pass.max + 1) {
+        foreach (index; 0 .. sweeps.lower.count - 1) {
+            drawPiece(sweeps.lower, index, cast(Pass) pass, palette, most, marker);
+        }
+        foreach (index; 0 .. sweeps.upper.count - 1) {
+            drawPiece(sweeps.upper, index, cast(Pass) pass, palette, most, marker);
+        }
+        drawSteps(sweeps.lower, palette, cast(Pass) pass, most, marker);
+        drawSteps(sweeps.upper, palette, cast(Pass) pass, most, marker);
     }
 }
 
-struct Flight {
-    Drawing[MOST_FLIGHT_STEPS + 1][End.max + 1] pieces;
-    uint[End.max + 1] steps;
-    double sign = 1;
-
-    void lay(Drawing crest, double blend, double shift) {
-        sign = liftSign(crest);
-        layEnd(End.upper, Curve(crest, sign, blend, shift));
-        layEnd(End.lower, Curve(crest, sign, blend, -shift));
-    }
-
-    void layEnd(End end, Curve curve) {
-        Mirrored at = Mirrored.of(curve.crest);
-        while (at.upper.height() > FLOOR_LEVEL && steps[end] < MOST_FLIGHT_STEPS) {
-            Mirrored piece = curve.sloped(at, steps[end]);
-            pieces[end][steps[end]] = sideOf(piece, end);
-            steps[end] += 1;
-            at = piece.forward(FLIGHT_STEP);
-        }
-        pieces[end][steps[end]] = sideOf(curve.leveled(at, 0), end);
-    }
-
-    static Drawing sideOf(Mirrored at, End end) {
-        final switch (end) {
-            case End.upper:
-                return at.upper;
-            case End.lower:
-                return at.lower;
-        }
-    }
-
-    double signAt(End end) const {
-        final switch (end) {
-            case End.upper:
-                return sign;
-            case End.lower:
-                return -sign;
-        }
-    }
-
-    Drawing pieceAt(End end, uint step) const {
-        return pieces[end][step];
-    }
-
-    Drawing doorAt(End end) const {
-        return pieces[end][steps[end]];
-    }
-
-    void draw(Pass pass, Palette palette) const {
-        foreach (end; End.min .. End.max + 1) {
-            foreach (step; 0 .. steps[end]) {
-                flightPiece(pieceAt(cast(End) end, step), signAt(cast(End) end), pass, palette, palette.floor, FLIGHT_STEP);
-            }
-            flightPiece(doorAt(cast(End) end), signAt(cast(End) end), pass, palette, materials.landing, DOOR_RUN);
-        }
-    }
-
-    uint stops() const {
-        return steps[End.lower] + steps[End.upper] + 4;
-    }
-
-    Drawing stopAt(uint index) const {
-        uint below = steps[End.lower];
-        if (index == 0) {
-            return doorAt(End.lower).forward(DOOR_RUN - DOOR_STAND_IN).turn(HALF_TURN, 0);
-        } else if (index == 1) {
-            return doorAt(End.lower).turn(HALF_TURN, 0);
-        } else if (index < below + 2) {
-            return pieceAt(End.lower, below + 1 - index).turn(HALF_TURN, 0);
-        } else if (index < stops() - 2) {
-            return pieceAt(End.upper, index - below - 2);
-        } else if (index == stops() - 2) {
-            return doorAt(End.upper);
-        } else {
-            return doorAt(End.upper).forward(DOOR_RUN - DOOR_STAND_IN);
-        }
-    }
+bool isKnownThrough(Palette palette, ref const Sweeps sweeps) {
+    Marker probing = Marker(Marking.probed);
+    mark(palette, sweeps, probing);
+    return probing.knowing == Knowing.known;
 }
 
-void standOver(Drawing axis, double sign) {
-    besideAxis(axis, sign, FLOOR_LEVEL - STAND_LIFT).stop();
-}
-
-void straight(Turtle tower, Palette palette, Layout layout, Routing routing) {
-    Drawing crest = crestOf(tower, layout);
-    Flight flight;
-    flight.lay(crest, BLEND_EDGES * tower.edgeCells(), balanceShift(layout));
-    if (flight.steps[End.upper] == MOST_FLIGHT_STEPS || flight.steps[End.lower] == MOST_FLIGHT_STEPS) {
-        tower.fail("a curved flight did not come down to its ground");
-    }
-    flight.draw(Pass.walls, palette);
-    flight.draw(Pass.bore, palette);
-    flight.draw(Pass.floors, palette);
+void sweep(Palette palette, ref const Sweeps sweeps, Routing routing) {
+    Marker drawing = Marker(Marking.drawn);
+    mark(palette, sweeps, drawing);
     if (routing != Routing.unrouted) {
-        foreach (index; 0 .. flight.stops()) {
-            standOver(flight.stopAt(index), flight.signAt(End.upper));
-        }
+        routeSweeps(sweeps.lower, sweeps.upper);
     }
     if (routing == Routing.roundTrip) {
-        foreach_reverse (index; 0 .. flight.stops()) {
-            standOver(flight.stopAt(index), flight.signAt(End.upper));
-        }
+        routeSweeps(sweeps.upper, sweeps.lower);
     }
 }
 
@@ -747,21 +1164,6 @@ void lamp(Turtle tower, Half half) {
     }
 }
 
-void approach(Turtle door, int half, int floor, End end) {
-    int most = lowerOf(APPROACH, door.column().high + 1 - half - APRON);
-    foreach (away; 1 .. most + 1) {
-        Span x = Span(-half - APRON - away, -half - APRON - away);
-        final switch (end) {
-            case End.lower:
-                door.paint(Material.none, boxOf(x, APRON_WIDTH, Span(floor + away + 1, floor + away + DOOR_TOP)));
-                break;
-            case End.upper:
-                door.paint(Material.none, boxOf(x, APRON_WIDTH, Span(floor - away - DOOR_TOP, floor - away - 1)));
-                break;
-        }
-    }
-}
-
 void dress(Turtle tower, Dress dress, Palette palette, Half half) {
     final switch (dress) {
         case Dress.masonry:
@@ -840,13 +1242,6 @@ void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout lay
 
 void pad(Turtle door, int half, int floor, Material material) {
     door.paint(material, boxOf(Span(-half, -half + PAD_DEPTH - 1), PAD_WIDTH, Span(floor, floor)));
-}
-
-void doorway(Turtle tower, int half, int floor, Span room, Material landing) {
-    Span apron = Span(-half - APRON, -half - 1);
-    tower.paint(Material.none, boxOf(Span(-half, -half), DOOR, room));
-    tower.paint(landing, boxOf(apron, APRON_WIDTH, Span(floor, floor)));
-    tower.paint(Material.none, boxOf(apron, APRON_WIDTH, room));
 }
 
 struct Landfall {
@@ -992,17 +1387,6 @@ Ground groundOf(KindTag tag) {
     }
 }
 
-Layout layoutOf(Turtle site, ref const Risen risen, int upper, int lower) {
-    int length = risen.edges * site.edgeCells();
-    int base = lower - 1;
-    return Layout(base, length - upper - base, length - risen.balance - base - 1);
-}
-
-bool probeRisingAlong(Turtle site, ref const Risen risen) {
-    Turtle along = towerOf(site, risen).forward(risen.edges).right();
-    return along.forward(1).probeRising().exists || along.forward(2).probeRising().exists;
-}
-
 Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection how) {
     if (how.pick == StylePick.forced) {
         return how.style;
@@ -1016,6 +1400,15 @@ Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection 
     }
 }
 
+bool probeRisingAlong(Turtle site, ref const Risen risen) {
+    Turtle along = towerOf(site, risen).forward(risen.edges).right();
+    return along.forward(1).probeRising().exists || along.forward(2).probeRising().exists;
+}
+
+bool hasRoomToClimb(Layout layout) {
+    return layout.flip >= 1 && layout.flip <= layout.top - 2;
+}
+
 void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) {
     Ground upper = groundOf(KindTag.of(upperTag));
     Ground lower = groundOf(risen.lower);
@@ -1024,7 +1417,10 @@ void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) 
         chosen = Connection.forced(Style.hidden, how.routing);
     }
     if (upper.bridge != Bridge.none && lower.bridge == Bridge.built) {
-        bridge(site, risen, upperTag, chosen, layoutOf(site, risen, upper.level + upper.above, lower.level + lower.leaving), Ends(lower.dress, upper.dress, lower.relief, upper.relief));
+        Layout layout = layoutOf(site, risen, upper.level + upper.above, lower.level + lower.leaving);
+        if (hasRoomToClimb(layout)) {
+            bridge(site, risen, upperTag, chosen, layout, Ends(lower.dress, upper.dress));
+        }
     }
 }
 
@@ -1050,7 +1446,13 @@ void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, L
     Style style = chosenStyle(site, risen, upperTag, how);
     Palette palette = materials.palettes.items[site.pick(materials.palettes.count)];
     if (style == Style.straight) {
-        straight(towerOf(site, risen), palette, layout, how.routing);
+        Sweeps sweeps;
+        sweepsOf(towerOf(site, risen), risen.edges * site.edgeCells(), sweeps);
+        if (sweeps.isLanded() && isKnownThrough(palette, sweeps)) {
+            sweep(palette, sweeps, how.routing);
+        } else {
+            climbingBridge(site, risen, Style.spiral, palette, how, layout, ends);
+        }
     } else {
         climbingBridge(site, risen, style, palette, how, layout, ends);
     }
@@ -1078,6 +1480,7 @@ void climbingBridge(Turtle site, ref const Risen risen, Style style, Palette cho
             break;
         case Style.spiral:
             spiral(tower, palette, layout);
+            floors(tower, palette.floor, SPIRAL_HALF, layout);
             break;
         case Style.straight:
             assert(false);
@@ -1109,14 +1512,10 @@ void climbingBridge(Turtle site, ref const Risen risen, Style style, Palette cho
         pad(lowerDoor, stair.half, layout.base, palette.floor);
         pad(upperDoor, stair.half, layout.base + layout.top, above.floor);
     }
-    doorway(lowerDoor, stair.half, layout.base, Span(layout.base + 1, layout.base + DOOR_TOP), landing);
-    doorway(upperDoor, stair.half, layout.base + layout.top, Span(layout.base + layout.top - DOOR_TOP, layout.base + layout.top - 1), landing);
-    if (ends.lowerRelief == Relief.rough) {
-        approach(lowerDoor, stair.half, layout.base, End.lower);
-    }
-    if (ends.upperRelief == Relief.rough) {
-        approach(upperDoor, stair.half, layout.base + layout.top, End.upper);
-    }
+    footing(tower, palette.wall, stair.half, layout.base, End.lower);
+    footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper);
+    fitDoor(lowerDoor, stair.half, layout.base, End.lower, 0, landing);
+    fitDoor(upperDoor, stair.half, layout.base + layout.top, End.upper, plane, landing);
     if (how.routing != Routing.unrouted) {
         route(tower, stair, layout);
     }

@@ -70,7 +70,9 @@ struct SpotFinder {
 
 Maybe!BlockSpot spotAt(ref const Game game, Position at) {
     SpotFinder finder;
-    visitCells(game.world.graph, at, Length(0), finder);
+    if (game.world.graph.slotOf(at.node).exists) {
+        visitCells(game.world.graph, at, Length(0), finder);
+    }
     return finder.found;
 }
 

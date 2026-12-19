@@ -17,7 +17,7 @@ import common.position : Position;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Motion;
 import plugins.api.api : ENTRY, Material;
-import plugins.crafting.crafting : IdSet, Job, Recipe, Step, Taken, insights, recipes, upgrades;
+import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken, insights, recipes, upgrades;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
@@ -26,10 +26,10 @@ import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS,
 import plugins.game.hud : worldNameOf;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 36;
+enum uint SAVE_FORMAT = 40;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
-enum uint WORLDGEN_VERSION = 6;
+enum uint WORLDGEN_VERSION = 7;
 enum size_t ENTRY_CAPACITY = 32;
 enum uint MOST_PATH_FACES = 1 << 16;
 
@@ -67,7 +67,7 @@ Maybe!SaveEntry entryOf(const(char)[] name, const(ubyte)[] bytes) {
 }
 
 bool isCurrentHeader(ref const SaveHeader header, size_t length) {
-    return length >= SaveHeader.sizeof && header.format == SAVE_FORMAT && header.worldgen == WORLDGEN_VERSION && header.entry == entryField();
+    return length >= SaveHeader.sizeof && header.format == SAVE_FORMAT && header.worldgen == WORLDGEN_VERSION;
 }
 
 char[ENTRY_CAPACITY] entryField() {
@@ -365,7 +365,14 @@ void remapData(ref SaveData data) {
         taken.item = data.remap.item(taken.item);
     }
     data.owned = data.owned.remapped(data.remap.upgrades.slice());
-    data.noticed = data.noticed.remapped(data.remap.insights.slice());
+    Array!Insight noticed;
+    foreach (insight; data.noticed.slice()) {
+        if (insight.id < data.remap.insights.length && data.remap.insights.ptr[insight.id].exists) {
+            noticed.append(Insight(cast(ubyte) data.remap.insights.ptr[insight.id].value));
+        }
+    }
+    data.noticed.release();
+    data.noticed = noticed;
     foreach (ref edit; data.cells.slice()) {
         edit.material = data.remap.material(edit.material);
     }
@@ -381,7 +388,7 @@ struct SaveData {
     Inventory aside;
     Stack carried;
     IdSet owned;
-    IdSet noticed;
+    Array!Insight noticed;
     Time time;
     uint lastJob;
     uint lastQueued;
@@ -407,6 +414,7 @@ struct SaveData {
     void release() {
         remap.release();
         extra.release();
+        noticed.release();
         path.release();
         jobs.release();
         steps.release();
@@ -707,7 +715,9 @@ void writeGame(ref const Game game, ref Writer writer) {
     writer.put(game.aside);
     writer.put(game.carried);
     writer.put(game.owned);
-    writer.put(game.noticed);
+    uint noticed = game.noticed.count();
+    writer.put(noticed);
+    writer.putAll(game.noticed.slice());
     writer.put(game.time);
     writer.putJobs(game);
     writer.putSteps(game);
@@ -768,8 +778,6 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
         return "was written by another save format";
     } else if (data.header.worldgen != WORLDGEN_VERSION) {
         return "was written for another version of world generation, so its edits would not line up";
-    } else if (data.header.entry != headerFor(game).entry) {
-        return "was written for another plugin interface version";
     } else if (data.header.world != headerFor(game).world) {
         return "belongs to another world";
     } else if (data.header.rules != game.rules) {
@@ -789,7 +797,7 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
 const(char)* readBody(ref Reader reader, ref SaveData data) {
     if (!readPath(reader, data)) {
         return "is cut short in the body's place";
-    } else if (!reader.take(data.local) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !reader.take(data.noticed) || !reader.take(data.time)) {
+    } else if (!reader.take(data.local) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !readNoticed(reader, data) || !reader.take(data.time)) {
         return "is cut short in the inventory";
     } else if (!readJobs(reader, data) || !readSteps(reader, data)) {
         return "is cut short in the crafting queue";
@@ -806,6 +814,21 @@ const(char)* readBody(ref Reader reader, ref SaveData data) {
     } else {
         return null;
     }
+}
+
+bool readNoticed(ref Reader reader, ref SaveData data) {
+    uint count;
+    bool counted = reader.take(count) && count <= MOST_SAVED_NAMES;
+    if (counted) {
+        foreach (_; 0 .. count) {
+            Insight insight;
+            if (!reader.take(insight)) {
+                return false;
+            }
+            data.noticed.append(insight);
+        }
+    }
+    return counted;
 }
 
 bool readMarkNames(ref Reader reader, ref SaveData data) {
@@ -1025,7 +1048,10 @@ void returnLost(ref Game game, ref const SaveData data, const(uint)[] lost) {
 void applyState(ref Game game, ref const SaveData data) {
     game.inventory = data.inventory;
     game.owned = data.owned;
-    game.noticed = data.noticed;
+    game.noticed.clear();
+    foreach (insight; data.noticed.slice()) {
+        game.noticed.add(insight);
+    }
     game.time = data.time;
     foreach (ref saved; data.tapes.slice()) {
         game.tapes.append(remapped(saved, CharacterState.init, data.remap));
@@ -1041,6 +1067,13 @@ void applyState(ref Game game, ref const SaveData data) {
         clone.spool = kept.spool;
         clone.name = kept.name;
     }
+    size_t along = 0;
+    foreach (index, saved; data.marks.slice()) {
+        uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
+        along += saved.faces;
+        game.world.graph.reference(markSlot);
+        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index]));
+    }
     Array!uint lost;
     restoreQueue(game, data, lost);
     applySections(game, data);
@@ -1055,13 +1088,6 @@ void applyState(ref Game game, ref const SaveData data) {
         first += saved.faces;
         game.world.graph.reference(beaconSlot);
         game.beacons.append(Beacon(ChunkId(game.world.graph.idAt(beaconSlot), saved.corner), saved.cell));
-    }
-    size_t along = 0;
-    foreach (index, saved; data.marks.slice()) {
-        uint markSlot = replayed(game.world.graph, data.markPaths.slice()[along .. along + saved.faces]);
-        along += saved.faces;
-        game.world.graph.reference(markSlot);
-        game.marks.append(Mark(Position(game.world.graph.idAt(markSlot), saved.local), data.markNames.ptr[index]));
     }
     game.led = data.led;
     uint slot = replayed(game.world.graph, data.path.slice());

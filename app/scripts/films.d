@@ -603,27 +603,8 @@ immutable NamedScript[] TELEPORT = [
     NamedScript("teleport", &teleport),
 ];
 
-void switchFirst(ref Script shot) {
-    shot.structure("mouth adit");
-    shot.setTimestep(FILM_STEP);
-    shot.enterRoute();
-    shot.aimed = Maybe!Position.of(shot.game.characterState.position);
-    shot.roll();
-    climb.follow(shot, Maybe!size_t.of(20));
-}
-
-void switchSecond(ref Script shot) {
-    shot.defaultWorld();
-    walk.spawn(shot);
-    shot.setTimestep(FILM_STEP);
-    shot.aimed = Maybe!Position.of(shot.game.characterState.position);
-    shot.roll();
-    shot.wait(1);
-}
-
 immutable NamedScript[] ADIT_WALK = [
-    NamedScript("a", &switchFirst),
-    NamedScript("b", &switchSecond),
+    NamedScript("aditwalk", &aditWalk),
 ];
 
 immutable NamedScript[] FLY_AHEAD = [

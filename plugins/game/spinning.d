@@ -183,7 +183,7 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
 }
 
 void openSpinControl(ref Game game) {
-    game.openMachine(spinScreen);
+    game.openAdded(spinScreen);
 }
 
 void writeSpins(ref const Game game, ref Writer writer) {

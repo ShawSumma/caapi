@@ -1,16 +1,16 @@
 module plugins.game.hud;
 
-import core.stdc.math : asinhf, cosf, fabsf, floorf, sinf, sqrtf;
+import core.stdc.math : asinhf, cosf, fabsf, floorf, sin, sinf, sqrt, sqrtf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
-import base.numbers : PI, clamped, higherOf, lowerOf;
+import base.numbers : PI, RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.stdio : printed, snprintf;
-import base.units : Length, Ratio, Time;
-import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude, scaled;
+import base.units : Angle, Length, Ratio, Time;
+import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude, minus, plus, scaled;
 import geometry.cube : Cell, DIRECTIONS;
 import geometry.honeycomb : FACE_COUNT, Face, cubeToNode;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
@@ -24,7 +24,7 @@ import common.traversal : NearbyScratch;
 import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import common.worldgen.structure : nodeToNode;
-import client.camera : Quaternion;
+import client.camera : CAMERA_FORWARD, Quaternion;
 import client.drawing : HudVertex, MOST_VERTICES, Marker, MarkerLook, OPEN_CORNERS, ScreenPoint;
 import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WHITE_TEXEL, emPixelsFor, texelOf;
 import client.world : LocalWorld;
@@ -33,17 +33,19 @@ import plugins.crafting.crafting : Product, Recipe, Reward, Station, recipes, st
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf, contentNameOf, itemOf;
 import plugins.game.air : airAround, airBoards, isAirBoard, isUnlit;
-import plugins.game.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock, spotAt;
+import plugins.game.areas : AREA_TOAST, Finding, Toast, hasUnseen, pathText;
+import plugins.game.around : BlockSearch, BlockSpot, blocksWithin, coordsOfBlock;
 import plugins.game.figure : FIGURE_TALL, FigureVoxel, visitFigure;
 import plugins.game.chipping : isChippable;
 import plugins.game.roles : chiselItem;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.clones : Clone, Taping, cloneIndexOf, figureTurn;
-import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, TRAIL_POINTS, USABLES, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor, usableOf;
+import plugins.game.game : AimKind, BeaconSighting, CraftKind, Crafting, Game, MARK_REACH, MOST_NOTES, Mineable, NOTE_SECONDS, Note, NoteKind, Screen, USABLES, UiAction, craftStationOf, isUsable, requiredTierOf, timeOf, toolFor, usableOf;
 import plugins.game.guide : buildGoalPanel;
 import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
 import plugins.game.input : Controls, keyLabel;
+import plugins.game.journal : hasJournalNews;
 import plugins.game.mining : materialTitles;
 import plugins.game.pipes : Parcel, shareMoved, spotBeside;
 import plugins.game.screens : buildScreen, isOverWorld;
@@ -84,7 +86,6 @@ enum float DISK_FARTHEST_W = 200;
 enum float NEEDLE_THICKNESS = 1.5f;
 enum float LINK_THICKNESS = 0.7f;
 enum float UNEXPLORED_SHARE = 0.25f;
-enum float TRAIL_CELL_SHARE = 1.0f / 3;
 enum float MARK_HALF = 0.03f;
 enum float ROUTE_CORRIDOR = 0.06f;
 enum float ROUTE_DOT = 2;
@@ -115,13 +116,13 @@ enum uint CYAN = rgba(120, 225, 255, 255);
 enum uint RED = rgba(240, 110, 90, 255);
 enum uint TRASH = rgba(150, 36, 30, 245);
 enum uint DIM = rgba(170, 175, 185, 255);
-enum uint THROWN_COLOR = rgba(255, 120, 50, 255);
-enum uint TRAIL_COLOR = rgba(255, 215, 110, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
 enum uint COLD = rgba(205, 232, 255, 120);
 enum float COLD_SHARE = 0.09f;
 enum uint COLD_BANDS = 24;
 enum float STRAY_SLACK = 1.5f;
+enum string VOWELS = "aeiouAEIOU";
+enum Angle MOST_MARKER_ANGLE = Angle(cast(float)(5 * RADIANS_PER_DEGREE));
 
 struct FigureMarkers {
     Array!Marker* markers;
@@ -257,7 +258,22 @@ const(char)[] toolName(Item tool, char[] buffer) {
         return "a tool no recipe makes";
     } else {
         char[NAME_CAPACITY] storage;
-        const(char)[] name = itemName(tool, storage[]);
+        return withArticle(itemName(tool, storage[]), buffer);
+    }
+}
+
+bool isVowel(char letter) {
+    size_t index = 0;
+    while (index < VOWELS.length && VOWELS[index] != letter) {
+        index += 1;
+    }
+    return index < VOWELS.length;
+}
+
+const(char)[] withArticle(const(char)[] name, char[] buffer) {
+    if (name.length > 0 && isVowel(name[0])) {
+        return printed(buffer, "an %.*s", cast(int) name.length, name.ptr);
+    } else {
         return printed(buffer, "a %.*s", cast(int) name.length, name.ptr);
     }
 }
@@ -316,11 +332,12 @@ const(char)[] rewardTitle(Reward reward, char[] buffer) {
 const(char)[] craftWait(ref const Game game, ref const Crafting crafting, const(char)[] name, char[] buffer) {
     Station station = craftStationOf(crafting);
     char[NAME_CAPACITY] place;
-    const(char)[] where = stationName(station, place[]);
+    char[NAME_CAPACITY] named;
+    const(char)[] where = withArticle(stationName(station, place[]), named[]);
     if (!game.isStationReady(station)) {
-        return printed(buffer, "%.*s waits for you at a %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+        return printed(buffer, "%.*s waits for you at %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
     } else if (isUnlit(game, station)) {
-        return printed(buffer, "%.*s waits for air that will light a %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+        return printed(buffer, "%.*s waits for air that will light %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
     } else {
         return printed(buffer, "%.*s waits for the steps before it", cast(int) name.length, name.ptr);
     }
@@ -365,6 +382,7 @@ const(char)[] describe(ref const Note note, char[] buffer) {
     int itemLength = cast(int) item.length;
     int labelLength = cast(int) note.label.length;
     char[NAME_CAPACITY] familyStorage;
+    char[LINE_CAPACITY] articled;
     final switch (note.kind) {
         case NoteKind.revealed:
             const(char)[] appearing = displayName(families.ptr[note.family].name, familyStorage[]);
@@ -377,7 +395,8 @@ const(char)[] describe(ref const Note note, char[] buffer) {
         case NoteKind.crafted:
             return printed(buffer, "+%.0f %.*s", cast(double) note.amount, itemLength, item.ptr);
         case NoteKind.upgraded:
-            return printed(buffer, "you now have a %.*s", labelLength, note.label.ptr);
+            const(char)[] upgrade = withArticle(note.label, articled[]);
+            return printed(buffer, "you now have %.*s", cast(int) upgrade.length, upgrade.ptr);
         case NoteKind.missingIngredients:
             const(char)[] missing = displayName(note.label, familyStorage[]);
             return printed(buffer, "need %.0f more %.*s", cast(double) note.amount, cast(int) missing.length, missing.ptr);
@@ -403,7 +422,8 @@ const(char)[] describe(ref const Note note, char[] buffer) {
         case NoteKind.cloned:
             return printed(buffer, "clone %.0f set going; it has the tools you used, so give it what it should place", cast(double) note.amount);
         case NoteKind.lacksTool:
-            return printed(buffer, "clone %.0f used a %.*s, and you have none to give it", cast(double) note.amount, itemLength, item.ptr);
+            const(char)[] used = withArticle(item, articled[]);
+            return printed(buffer, "clone %.0f used %.*s, and you have none to give it", cast(double) note.amount, cast(int) used.length, used.ptr);
         case NoteKind.spooled:
             return printed(buffer, "recorded onto a spool; set it down to start a clone there");
         case NoteKind.cloneDeleted:
@@ -436,8 +456,6 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.gravity: ["heavier", "lighter"],
     Channel.jumpHeight: ["higher jumps", "lower jumps"],
     Channel.fieldOfView: ["wider view", "narrower view"],
-    Channel.fog: ["hazier", "clearer air"],
-    Channel.fogSharpness: ["harder haze", "softer haze"],
     Channel.eyeOffset: ["outside yourself", "outside yourself"],
     Channel.warp: ["swaying", "swaying"],
     Channel.warpFrequency: ["tight ripples", "wide ripples"],
@@ -486,6 +504,8 @@ immutable string[2][CHANNEL_COUNT] EFFECT_WORDS = [
     Channel.soughtHueSpread: ["motley marks", "uniform marks"],
     Channel.soughtHueRate: ["flickering marks", "steady marks"],
     Channel.markRim: ["bold marks", "fine marks"],
+    Channel.nightSight: ["night sight", "night blindness"],
+    Channel.darkColor: ["colors in the dark", "grey in dim light"],
 ];
 
 uint effectsOf(ref const Game game, Effect[] effects) {
@@ -778,6 +798,12 @@ struct Scrolled {
     uint below;
 }
 
+struct Panning {
+    Box box = Box(0, 0, 0, 0);
+    ScreenPoint by = ScreenPoint(0, 0);
+    Maybe!ScreenPoint grabbed;
+}
+
 struct Overruns {
     uint cuts;
     uint strays;
@@ -803,14 +829,16 @@ struct Hud {
     GlyphAtlas atlas;
     float[ANCHOR_COUNT] used = 0;
     Scrolled[COLUMN_COUNT] scrolled;
+    Panning panning;
     ScreenPoint cursor = ScreenPoint(0, 0);
     float width = 0;
     float height = 0;
     float scale = 1;
     Screen shownScreen;
-    uint shownSheet;
+    uint shownAdded;
     uint shownPage;
     Maybe!Item shownItem;
+    Maybe!uint shownPlace;
     Pointing pointing;
     Overruns overruns;
     ClientConfig config;
@@ -982,11 +1010,18 @@ struct Hud {
     }
 
     void row(ref Panel panel, const(char)[] shown, uint color) {
+        rowOver(panel, shown, color, Maybe!uint.init);
+    }
+
+    void rowOver(ref Panel panel, const(char)[] shown, uint color, Maybe!uint mark) {
         size_t characters = charactersIn(panel.width);
         size_t start = 0;
         while (start < shown.length) {
             size_t end = lineEnd(shown, start, characters);
             if (panel.takes(1)) {
+                if (mark.exists) {
+                    rect(panel.x - padding(), panel.y, 2 * scale, panel.row, mark.value);
+                }
                 put(panel, 0, shown[start .. end], color);
                 panel.advance();
             }
@@ -1038,6 +1073,17 @@ struct Hud {
     }
 
     void scroll(Cycle direction) {
+        if (panning.box.holds(cursor)) {
+            float rows = WHEEL_ROWS * rowHeight();
+            final switch (direction) {
+                case Cycle.back:
+                    panning.by.y += rows;
+                    break;
+                case Cycle.ahead:
+                    panning.by.y -= rows;
+                    break;
+            }
+        }
         foreach (ref kept; scrolled) {
             if (kept.box.holds(cursor)) {
                 final switch (direction) {
@@ -1081,8 +1127,22 @@ struct Hud {
     }
 
     void pointAt(float x, float y) {
+        if (panning.grabbed.exists) {
+            panning.by = ScreenPoint(panning.by.x + x - panning.grabbed.value.x, panning.by.y + y - panning.grabbed.value.y);
+            panning.grabbed = Maybe!ScreenPoint.of(ScreenPoint(x, y));
+        }
         cursor = ScreenPoint(x, y);
         pointing = Pointing.known;
+    }
+
+    void grab() {
+        if (pointing == Pointing.known && panning.box.holds(cursor)) {
+            panning.grabbed = Maybe!ScreenPoint.of(cursor);
+        }
+    }
+
+    void letGo() {
+        panning.grabbed = Maybe!ScreenPoint.init;
     }
 
     bool isOverWindow() const {
@@ -1107,51 +1167,33 @@ struct Hud {
 
     void buildMarkers(ref const Game game) {
         markers.clear();
-        const(NearbyScratch)* nearby = &game.world.nearby[game.world.published];
-        if (game.thrown.length > 0) {
-            addThrown(game, nearby);
-        }
-        foreach (clone; game.clones.slice()) {
-            addFigure(game, nearby, *clone);
-        }
-        float cellHalf = game.blockLength().value / 2;
-        foreach (ref item; game.dropped.slice()) {
-            addMarker(game, nearby, item.position, cellHalf * DROPPED_SHARE, swatchOf(item.stack.item), MarkerLook.block);
-        }
-        foreach (ref parcel; game.pipes.parcels.slice()) {
-            addParcel(game, nearby, parcel);
-        }
-        foreach (ref place; game.sought.slice()) {
-            addMarker(game, nearby, place, cellHalf, WHITE, MarkerLook.sought);
-        }
-        foreach (index, ref mark; game.marks.slice()) {
-            uint color = GOLD;
-            if (game.led == MaybeIndex!uint.of(cast(uint) index + 1)) {
-                color = ROUTE_COLOR;
+        if (game.world.cameraNearbyIndex().exists) {
+            const(NearbyScratch)* nearby = &game.world.nearby[game.world.published];
+            Point!float eye = nearbyEyeOf(game.world);
+            foreach (clone; game.clones.slice()) {
+                addFigure(game, nearby, *clone);
             }
-            addMarker(game, nearby, mark.at, MARK_HALF, color, MarkerLook.flat);
-        }
-    }
-
-    void addThrown(ref const Game game, const(NearbyScratch)* nearby) {
-        Maybe!BlockSpot eye = spotAt(game, game.world.cameraPosition);
-        foreach (ref thrown; game.thrown.slice()) {
-            Maybe!BlockSpot last = spotAt(game, thrown.position);
-            if (last.exists && last != eye) {
-                addCell(game, nearby, last.value, 1, THROWN_COLOR, MarkerLook.block, Material.none);
+            float cellHalf = game.blockLength().value / 2;
+            foreach (ref item; game.dropped.slice()) {
+                addMarker(game, nearby, eye, item.position, cellHalf * DROPPED_SHARE, swatchOf(item.stack.item), MarkerLook.block);
             }
-            uint count = lowerOf(thrown.trailCount, TRAIL_POINTS);
-            foreach (back; 0 .. count) {
-                Maybe!BlockSpot spot = spotAt(game, thrown.trail[(thrown.trailCount - 1 - back) % TRAIL_POINTS]);
-                if (spot.exists && spot != eye && spot != last) {
-                    addCell(game, nearby, spot.value, TRAIL_CELL_SHARE, TRAIL_COLOR, MarkerLook.block, Material.none);
-                    last = spot;
+            foreach (ref parcel; game.pipes.parcels.slice()) {
+                addParcel(game, nearby, eye, parcel);
+            }
+            foreach (ref place; game.sought.slice()) {
+                addMarker(game, nearby, eye, place, cellHalf, WHITE, MarkerLook.sought);
+            }
+            foreach (index, ref mark; game.marks.slice()) {
+                uint color = GOLD;
+                if (game.led == MaybeIndex!uint.of(cast(uint) index + 1)) {
+                    color = ROUTE_COLOR;
                 }
+                addMarker(game, nearby, eye, mark.at, MARK_HALF, color, MarkerLook.flat);
             }
         }
     }
 
-    void addParcel(ref const Game game, const(NearbyScratch)* nearby, ref const Parcel parcel) {
+    void addParcel(ref const Game game, const(NearbyScratch)* nearby, Point!float eye, ref const Parcel parcel) {
         MaybeIndex!uint slot = game.world.graph.slotOf(parcel.at.chunk.node);
         if (slot.exists) {
             float moved = shareMoved(game, parcel);
@@ -1165,15 +1207,11 @@ struct Hud {
                     off = wayTo(game, drawn, parcel.from.value).scaled(1 - moved);
                 }
             }
-            addWithin(game, nearby, drawn, off, PARCEL_SHARE, swatchOf(parcel.stack.item), MarkerLook.block, Material.none);
+            addWithin(game, nearby, eye, drawn, off, PARCEL_SHARE, swatchOf(parcel.stack.item), MarkerLook.block);
         }
     }
 
-    void addCell(ref const Game game, const(NearbyScratch)* nearby, BlockSpot spot, float share, uint color, MarkerLook look, Material material) {
-        addWithin(game, nearby, spot, ZERO_VECTOR, share, color, look, material);
-    }
-
-    void addWithin(ref const Game game, const(NearbyScratch)* nearby, BlockSpot spot, Vec3!float off, float share, uint color, MarkerLook look, Material material) {
+    void addWithin(ref const Game game, const(NearbyScratch)* nearby, Point!float eye, BlockSpot spot, Vec3!float off, float share, uint color, MarkerLook look) {
         MaybeIndex!uint index = nearby.indexOf(game.world.graph.slotOf(spot.chunk.node).value);
         if (index.exists) {
             ChunkLayout layout = game.world.graph.layout;
@@ -1182,7 +1220,7 @@ struct Hud {
             Vec3!float at = Vec3!float(cell.x + off.x, cell.y + off.y, cell.z + off.z);
             Vec3!float low = Vec3!float(layout.gridToCube(at.x + inset), layout.gridToCube(at.y + inset), layout.gridToCube(at.z + inset));
             Vec3!float high = Vec3!float(layout.gridToCube(at.x + 1 - inset), layout.gridToCube(at.y + 1 - inset), layout.gridToCube(at.z + 1 - inset));
-            markers.append(Marker(nearby.nodes.ptr[index.value].transform.m * spot.chunk.corner.cubeToNode, low, look, high, color, OPEN_CORNERS, material.id));
+            markers.append(narrowed(Marker(nearby.nodes.ptr[index.value].transform.m * spot.chunk.corner.cubeToNode, low, look, high, color, OPEN_CORNERS, Material.none.id), eye));
         }
     }
 
@@ -1198,12 +1236,12 @@ struct Hud {
         }
     }
 
-    void addMarker(ref const Game game, const(NearbyScratch)* nearby, Position position, float half, uint color, MarkerLook look) {
+    void addMarker(ref const Game game, const(NearbyScratch)* nearby, Point!float eye, Position position, float half, uint color, MarkerLook look) {
         MaybeIndex!uint slot = game.world.graph.slotOf(position.node);
         if (slot.exists) {
             MaybeIndex!uint index = nearby.indexOf(slot.value);
             if (index.exists) {
-                markers.append(Marker.cube((nearby.nodes.ptr[index.value].transform * position.local).m, half, color, look));
+                markers.append(narrowed(Marker.cube((nearby.nodes.ptr[index.value].transform * position.local).m, half, color, look), eye));
             }
         }
     }
@@ -1217,9 +1255,15 @@ struct Hud {
         if (game.screen != shownScreen) {
             pointing = Pointing.unknown;
         }
+        if (game.screen != shownScreen || game.addedScreen != shownAdded) {
+            shownPlace = Maybe!uint.init;
+            panning = Panning.init;
+        }
+        panning.box = Box(0, 0, 0, 0);
         foreach (ref kept; scrolled) {
             kept.box = Box(0, 0, 0, 0);
-            if (game.screen != shownScreen || game.sheet != shownSheet) {
+            kept.below = 0;
+            if (game.screen != shownScreen || game.addedScreen != shownAdded) {
                 kept.above = 0;
             }
         }
@@ -1229,7 +1273,7 @@ struct Hud {
         shownPage = game.guidePage;
         shownItem = game.guideItem;
         shownScreen = game.screen;
-        shownSheet = game.sheet;
+        shownAdded = game.addedScreen;
         width = pixelsWide;
         height = pixelsHigh;
         scale = higherOf(1u, pixelsHigh / BASE_HEIGHT);
@@ -1244,12 +1288,14 @@ struct Hud {
             buildPoincareDisk(game);
         }
         if (game.screen == Screen.none) {
+            buildUnseen(game, controls);
             buildMiningRing(game);
             buildMode(game);
             buildEffects(game);
             buildTarget(game, controls);
             buildRecording(game, controls);
             buildGoalPanel(this, game, controls);
+            buildToast(game);
             buildCrafting(game);
             buildNotes(game, MOST_NOTES);
         } else {
@@ -1276,6 +1322,23 @@ struct Hud {
                 rect(width - inset - deep, inset + deep, deep, height - 2 * inset - 2 * deep, color);
             }
         }
+    }
+
+    void buildUnseen(ref const Game game, ref const Controls controls) {
+        if (hasUnseen(game)) {
+            unseenLine(controls, "new on the map", Action.mark);
+        }
+        if (hasJournalNews(game)) {
+            unseenLine(controls, "new in the journal", Action.journal);
+        }
+    }
+
+    void unseenLine(ref const Controls controls, const(char)[] what, Action opens) {
+        char[LINE_CAPACITY] buffer;
+        const(char)[] key = keyLabel(controls.bindings.keys[opens].slice());
+        const(char)[] line = printed(buffer[], "%.*s (%.*s)", cast(int) what.length, what.ptr, cast(int) key.length, key.ptr);
+        Panel panel = openPanel(Anchor.topRight, textWidth(line), linesIn(line, panelWidth(textWidth(line))));
+        row(panel, line, GOLD);
     }
 
     void buildMiningRing(ref const Game game) {
@@ -1464,6 +1527,35 @@ struct Hud {
                         text(at.x + padding(), at.y + padding() + row * rowHeight(), line, faded(WHITE, share));
                     }
                 }
+            }
+        }
+    }
+
+    void buildToast(ref const Game game) {
+        if (game.areas.toast.exists && rowsFree(Anchor.topLeft) > 0) {
+            const(Toast)* toast = &game.areas.toast.value();
+            Time age = game.time - toast.at;
+            if (age < AREA_TOAST) {
+                float share = clamped(((AREA_TOAST - age) / NOTE_FADE).value, 0.0f, 1.0f);
+                char[LINE_CAPACITY] storage;
+                char[LINE_CAPACITY] buffer;
+                const(char)[] path = pathText(toast.path, storage[]);
+                const(char)[] line = path;
+                uint color = WHITE;
+                final switch (toast.finding) {
+                    case Finding.discovered:
+                        line = printed(buffer[], "new: %.*s", cast(int) path.length, path.ptr);
+                        color = GOLD;
+                        break;
+                    case Finding.revisited:
+                        break;
+                }
+                line = fitting(line, columnLimit() - 2 * padding());
+                float wide = textWidth(line) + 2 * padding();
+                float high = rowHeight() + padding();
+                ScreenPoint at = place(Anchor.topLeft, wide, high);
+                rect(at.x, at.y, wide, high, faded(PANEL, share));
+                text(at.x + padding(), at.y + padding(), line, faded(color, share));
             }
         }
     }
@@ -1740,6 +1832,29 @@ struct Hud {
         growth.release();
         atlas.release();
     }
+}
+
+Point!float nearbyEyeOf(ref const LocalWorld world) {
+    return (world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value))) * Point!float.origin();
+}
+
+double sinhApart(Vec4!float one, Vec4!float other) {
+    double coshApart = one.as!double().toPoint().coshDistance(other.as!double().toPoint());
+    return sqrt(coshApart * coshApart - 1);
+}
+
+Marker narrowed(Marker marker, Point!float eye) {
+    Vec3!float middle = marker.low.plus(marker.high).scaled(0.5f);
+    Vec4!float centre = marker.frame * Vec4!float([middle.x, middle.y, middle.z, 1]);
+    double reach = sinhApart(centre, marker.frame * Vec4!float([marker.high.x, marker.high.y, marker.high.z, 1]));
+    double most = sin(MOST_MARKER_ANGLE.value) * sinhApart(centre, eye.v);
+    Marker made = marker;
+    if (reach > most) {
+        float share = cast(float)(most / reach);
+        made.low = middle.plus(marker.low.minus(middle).scaled(share));
+        made.high = middle.plus(marker.high.minus(middle).scaled(share));
+    }
+    return made;
 }
 
 Vec3!float wayTo(ref const Game game, BlockSpot from, BlockSpot to) {

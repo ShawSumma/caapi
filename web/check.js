@@ -8,9 +8,11 @@ const TOUR_WORLD_FRAMES = 120;
 const SETTLE_FRAMES = 600;
 const LOOK_DOWN_COUNTS = 500;
 const ACTION_FRAMES = 150;
-const LENS_CELLS = 6;
-const CATALOG_TAB = [215, 62];
+const LENS_CELLS = 5;
 const RISING_LENS = [601, 296];
+const UPPER_VOID = [1030, 366];
+const UPPER_VOID_WHEELS = 12;
+const CHEATS_MIDDLE = [640, 300];
 const SIGNAL_CELLS = 12;
 const SIGNAL_ITEMS = [[958, 231], [666, 231], [796, 231], [634, 231], [634, 263], [537, 263], [602, 263]];
 const CHEST_SLOT = 3;
@@ -43,6 +45,16 @@ const PIXEL_CHANNELS = 4;
 const TIMED_IMPORTS = ["web_gl_upload_faces", "web_gl_voxels", "web_gl_highlight", "web_gl_marker", "web_gl_finish"];
 const PERCENTILE_MEDIAN = 0.5;
 const PERCENTILE_HIGH = 0.95;
+const FRAME_REPORT_WORDS = 18;
+const STEP_PARTS = ["integrating", "around", "near", "facts", "covering", "scanPainting", "windows", "planning", "submitting", "tasks", "exposures"];
+const STEP_PARTS_FIRST = 7;
+const REPORT_BACKLOG = 0;
+const REPORT_STEPPING = 1;
+const REPORT_UPDATING = 2;
+const REPORT_PAINTING = 3;
+const REPORT_NEARBY = 4;
+const REPORT_STREAMING = 5;
+const REPORT_EVICTING = 6;
 
 const check = () => {
     const log = document.getElementById("status");
@@ -86,7 +98,9 @@ const check = () => {
                     phase.uploadCount += 1;
                 } else if (name === "web_gl_voxels") {
                     phase.inVoxels += spent;
-                    phase.visible = arguments_[1];
+                    if (arguments_[7] === CLEAR_SOLID) {
+                        phase.visible = arguments_[1];
+                    }
                 } else if (name === "web_gl_finish") {
                     phase.inFinish += spent;
                     phase.finishEnd = performance.now();
@@ -270,15 +284,22 @@ const check = () => {
         showCanvas();
     };
 
-    const world = () => {
-        const index = parseInt(parameters.get("index"));
-        const frames = parseInt(parameters.get("frames")) || CHECK_FRAMES;
-        for (let step = 0; step < index; step += 1) {
+    const stepWorlds = () => {
+        const steps = parseInt(parameters.get("index")) || 0;
+        for (let step = 0; step < steps; step += 1) {
             keyDown("BracketRight");
             keyUp("BracketRight");
             game.exports.web_frame();
         }
-        game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || 0);
+    };
+
+    const world = () => {
+        const frames = parseInt(parameters.get("frames")) || CHECK_FRAMES;
+        stepWorlds();
+        game.exports.web_motion(parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
+        keyDown("KeyW");
+        runFrames(parseInt(parameters.get("walk")) || 0);
+        keyUp("KeyW");
         runFrames(frames);
         note("world: " + worldName() + ", gl error " + game.gl.getError() + ", memory " + memoryMegabytes() + "MB");
         showCanvas();
@@ -293,6 +314,8 @@ const check = () => {
     };
 
     const pixel = new Uint8Array(PIXEL_CHANNELS);
+
+    const frameReport = () => new Float64Array(game.exports.memory.buffer, game.exports.web_frame_report(), FRAME_REPORT_WORDS).slice();
 
     const timedFrame = (samples) => {
         phase.uploads = 0;
@@ -316,10 +339,25 @@ const check = () => {
         samples.others.push(phase.inOthers);
         samples.after.push(frameEnd - phase.finishEnd);
         samples.visible.push(phase.visible);
+        const reported = frameReport();
+        samples.stepping.push(reported[REPORT_STEPPING]);
+        samples.painting.push(reported[REPORT_PAINTING]);
+        samples.nearby.push(reported[REPORT_NEARBY]);
+        samples.streaming.push(reported[REPORT_STREAMING]);
+        samples.evicting.push(reported[REPORT_EVICTING]);
+        STEP_PARTS.forEach((name, at) => samples[name].push(reported[STEP_PARTS_FIRST + at]));
+        samples.updating.push(reported[REPORT_UPDATING]);
+        samples.backlog.push(reported[REPORT_BACKLOG]);
         return phase.uploadCount;
     };
 
-    const newSamples = () => ({total: [], gpu: [], before: [], uploads: [], voxels: [], finish: [], others: [], after: [], visible: []});
+    const newSamples = () => {
+        const made = {total: [], gpu: [], before: [], uploads: [], voxels: [], finish: [], others: [], after: [], visible: [], stepping: [], painting: [], nearby: [], streaming: [], evicting: []};
+        for (const name of STEP_PARTS) {
+            made[name] = [];
+        }
+        return {...made, updating: [], backlog: []};
+    };
 
     const report = (label, samples) => {
         const late = samples.total.filter((value) => value > FRAME_INTERVAL_MILLISECONDS).length;
@@ -333,12 +371,7 @@ const check = () => {
 
     const bench = () => {
         note("extensions: " + game.gl.getSupportedExtensions().join(" "));
-        const worldSteps = parseInt(parameters.get("index")) || 0;
-        for (let step = 0; step < worldSteps; step += 1) {
-            keyDown("BracketRight");
-            keyUp("BracketRight");
-            game.exports.web_frame();
-        }
+        stepWorlds();
         game.exports.web_frame();
         note("world: " + worldName());
         const loading = newSamples();
@@ -381,28 +414,27 @@ const check = () => {
 
     const lens = () => {
         const context = makeSheet(LENS_CELLS);
+        stepWorlds();
         runFrames(SETTLE_FRAMES);
         drawCell(context, 0, "start");
-        keyDown("KeyE");
-        keyUp("KeyE");
+        keyDown("KeyI");
+        keyUp("KeyI");
         runFrames(2);
-        drawCell(context, 1, "inventory (E)");
-        clickAt("tab", CATALOG_TAB);
-        drawCell(context, 2, "catalog");
+        drawCell(context, 1, "catalog (I)");
         if (parameters.get("stop") === "catalog") {
             showCanvas();
             return;
         }
         clickAt("item", RISING_LENS);
-        drawCell(context, 3, "lens taken");
-        keyDown("KeyE");
-        keyUp("KeyE");
-        game.exports.web_motion(0, LOOK_DOWN_COUNTS);
+        drawCell(context, 2, "lens taken");
+        keyDown("KeyI");
+        keyUp("KeyI");
+        game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || LOOK_DOWN_COUNTS);
         runFrames(30);
-        drawCell(context, 4, "looking down");
+        drawCell(context, 3, "looking down");
         click(RIGHT_BUTTON);
         runFrames(ACTION_FRAMES);
-        drawCell(context, 5, "lens set down");
+        drawCell(context, 4, "lens set down");
         showCanvas();
         note("status: " + lastStatus);
         note("gl error " + game.gl.getError());
@@ -440,14 +472,13 @@ const check = () => {
             return here;
         };
         runFrames(SETTLE_FRAMES);
-        tapped("KeyE");
-        clickAt("tab", CATALOG_TAB);
+        tapped("KeyI");
         SIGNAL_ITEMS.forEach((item, slot) => {
             clickPoint(item, LEFT_BUTTON);
             clickPoint([SLOT_FIRST[0] + slot * SLOT_PITCH, SLOT_FIRST[1]], LEFT_BUTTON);
         });
         drawCell(context, 0, "blocks taken");
-        tapped("KeyE");
+        tapped("KeyI");
         game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || SIGNAL_LOOK_COUNTS);
         runFrames(30);
         placed(2);
@@ -500,7 +531,26 @@ const check = () => {
         note("gl error " + game.gl.getError());
     };
 
-    const modes = {tour, flight, save, actions, run, world, bench, lens, signals};
+    const sight = () => {
+        runFrames(SETTLE_FRAMES);
+        tapped("KeyC");
+        const wheels = parseInt(parameters.get("wheel")) || UPPER_VOID_WHEELS;
+        for (let turn = 0; turn < wheels; turn += 1) {
+            clickPoint(CHEATS_MIDDLE, WHEEL_AHEAD);
+        }
+        if (parameters.get("stop") === "cheats") {
+            showCanvas();
+            return;
+        }
+        clickAt("sight", UPPER_VOID);
+        game.exports.web_motion(parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
+        runFrames(parseInt(parameters.get("frames")) || CHECK_FRAMES);
+        note("status: " + lastStatus);
+        note("gl error " + game.gl.getError());
+        showCanvas();
+    };
+
+    const modes = {tour, flight, save, actions, run, world, bench, lens, signals, sight};
     modes[parameters.get("mode") || "run"]();
 };
 

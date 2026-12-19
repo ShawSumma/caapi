@@ -10,7 +10,7 @@ enum uint HOLLOW_TAG = tagNamed("hollow:hollow");
 enum size_t MOST_HEDGES = 16;
 enum uint REGION_COUNT = 12;
 immutable Spot SPAWN = Spot(6, 6, 0);
-enum string LOOK = "hollow:dark";
+enum string LOOK = "hollow:sunlit";
 
 struct Hedge {
     Material leaves;

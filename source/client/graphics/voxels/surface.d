@@ -7,8 +7,8 @@ import client.graphics.uniforms : CommonUniforms;
 import client.graphics.core : SCENE_SAMPLES;
 import common.material : MATERIAL_WORDS;
 import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, textureLayers;
-import client.texels : TEXEL_BYTES, TEXTURE_SIZE;
-import bindings.platform : VkSamplerAddressMode;
+import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXEL_BYTES, TEXTURE_SIZE;
+import bindings.platform : VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VkSamplerAddressMode;
 
 enum string VOXELS_VERT_SPV = import("voxels.vert.spv");
 enum string VOXELS_FRAG_SPV = import("voxels.frag.spv");
@@ -55,10 +55,12 @@ struct SurfacePipeline {
     VkDescriptorSet staticSet;
     VkPipelineLayout pipelineLayout;
     VkPipeline pipeline;
-    VkPipeline clearPipeline;
+    VkPipeline absorbPipeline;
+    VkPipeline sheenPipeline;
     SampledArray colors;
     SampledArray grain;
     VkSampler textureSampler;
+    VkSampler grainSampler;
 
     void setup(VkPhysicalDevice physicalDevice, VkDevice device, VkRenderPass renderPass, VkQueue queue, VkCommandPool commandPool, VkImageView depthView, VkImageView glowView, VkImageView farView) {
         VkDescriptorSetLayoutBinding[4] commonBindings = [
@@ -79,11 +81,12 @@ struct SurfacePipeline {
         allocateSets(device);
         commonUbo = GpuBuffer.makeMapped(physicalDevice, device, CommonUniforms.sizeof, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
         textureSampler = createSampler(device, VK_SAMPLER_ADDRESS_MODE_REPEAT, TEXTURE_MIPS);
+        grainSampler = createSampler(device, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, GRAIN_MIPS);
         ubyte[] pixels = makeTexturePixels();
         colors = createTextureArray(physicalDevice, device, queue, commandPool, pixels, VK_FORMAT_R8G8B8A8_SRGB, TEXTURE_SIZE, TEXTURE_MIPS, textureLayers());
         free(pixels.ptr);
         ubyte[] noise = makeGrainPixels();
-        grain = createTextureArray(physicalDevice, device, queue, commandPool, noise, VK_FORMAT_R8G8B8A8_UNORM, TEXTURE_SIZE, TEXTURE_MIPS, 1);
+        grain = createTextureArray(physicalDevice, device, queue, commandPool, noise, VK_FORMAT_R8G8B8A8_UNORM, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES);
         free(noise.ptr);
         writeDescriptors(device, depthView, glowView, farView);
         createPipeline(device, renderPass);
@@ -120,7 +123,7 @@ struct SurfacePipeline {
     void writeDescriptors(VkDevice device, VkImageView depthView, VkImageView glowView, VkImageView farView) {
         VkDescriptorBufferInfo commonInfo = VkDescriptorBufferInfo(commonUbo.buffer, 0, WHOLE_SIZE);
         VkDescriptorImageInfo textureInfo = VkDescriptorImageInfo(textureSampler, colors.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        VkDescriptorImageInfo grainInfo = VkDescriptorImageInfo(textureSampler, grain.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkDescriptorImageInfo grainInfo = VkDescriptorImageInfo(grainSampler, grain.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkWriteDescriptorSet[3] writes = [
             bufferWrite(commonSet, COMMON_UBO_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &commonInfo),
             imageWrite(staticSet, TEXTURE_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &textureInfo),
@@ -161,10 +164,13 @@ struct SurfacePipeline {
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);
-        settings.blend = Blend.alpha;
         settings.depth = Depth.tested;
         settings.outputs = Outputs.colorKeepingGlow;
-        clearPipeline = createGraphicsPipeline(device, settings);
+        settings.blend = Blend.multiplied;
+        settings.culling = Culling.none;
+        absorbPipeline = createGraphicsPipeline(device, settings);
+        settings.blend = Blend.added;
+        sheenPipeline = createGraphicsPipeline(device, settings);
         vkDestroyShaderModule(device, vertexShader, null);
         vkDestroyShaderModule(device, fragmentShader, null);
     }
@@ -286,12 +292,14 @@ struct SurfacePipeline {
 
     void cleanup(VkDevice device) {
         vkDestroyPipeline(device, pipeline, null);
-        vkDestroyPipeline(device, clearPipeline, null);
+        vkDestroyPipeline(device, absorbPipeline, null);
+        vkDestroyPipeline(device, sheenPipeline, null);
         vkDestroyPipelineLayout(device, pipelineLayout, null);
         vkDestroyDescriptorPool(device, descriptorPool, null);
         vkDestroyDescriptorSetLayout(device, commonLayout, null);
         vkDestroyDescriptorSetLayout(device, staticLayout, null);
         vkDestroySampler(device, textureSampler, null);
+        vkDestroySampler(device, grainSampler, null);
         colors.destroy(device);
         grain.destroy(device);
         commonUbo.destroy(device);

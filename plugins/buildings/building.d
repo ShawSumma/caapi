@@ -737,6 +737,21 @@ void crown(ref const Parts parts, Palette palette, Crown chosen) {
     chosen(parts.items[main], palette, parts.items[main].stand);
 }
 
-uint pick(ref const Parts parts, uint count) {
-    return parts.items[0].site.pick(count);
+uint crownChoices(Form form) {
+    final switch (form) {
+        case Form.brownstone:
+            return 2;
+        case Form.civic:
+        case Form.deco:
+        case Form.glass:
+        case Form.modern:
+        case Form.rowhouse:
+        case Form.tenement:
+        case Form.warehouse:
+            return 3;
+    }
+}
+
+uint pickCrown(Turtle site, Form form) {
+    return site.pick(crownChoices(form));
 }

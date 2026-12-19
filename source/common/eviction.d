@@ -5,9 +5,9 @@ import base.array : Array;
 import base.clock : nowMilliseconds;
 import base.flags : Bits;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import common.chunks : Registration;
-import common.graph : Graph, ParentList;
+import common.graph : Graph, NodeId, ParentList;
 import common.neighbors : chunkNeighborSlot;
 import common.node : Awaited, Chunk, ChunkSlot, ChunkState, Drawn;
 import common.traversal : NearbyNode, NearbyScratch;
@@ -19,19 +19,26 @@ import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
 import geometry.lorentz : Point;
 
 enum uint SLOTS_PER_CLOCK_CHECK = 256;
+enum uint DEPARTED_PER_CLOCK_CHECK = 16;
+enum uint UNLOADS_PER_CLOCK_CHECK = 16;
 enum uint SWEEP_CYCLE_FRAMES = 120;
 enum uint SWEEP_LEAST_SLOTS = 1024;
+enum uint MOST_EVICTION_DEBT = 4 * SWEEP_LEAST_SLOTS;
 enum double SWEEP_MOST_MILLISECONDS = 3.0;
+enum double DEBT_SWEEP_MOST_MILLISECONDS = 2 * SWEEP_MOST_MILLISECONDS;
 enum float KEEP_RADIUS = 3.0f;
 enum float DROP_RADIUS = 3.5f;
 
 struct Evictor {
     Array!uint stack;
+    Array!NodeId departing;
+    Array!NodeId departed;
     Bits recent;
     Bits held;
     uint cursor;
     uint forgetCursor;
     uint seenNodes;
+    uint debt;
     uint evicted;
     uint dropped;
     uint droppedTiles;
@@ -41,52 +48,104 @@ struct Evictor {
         Near near = Near(&published, building);
         recent.cover(graph.slotCount);
         held.cover(graph.slotCount);
-        double deadline = start + SWEEP_MOST_MILLISECONDS;
         graph.structures.blueprint.sweep += 1;
         forgetGoneTiles(graph);
         float dropThreshold = coshf(DROP_RADIUS + CUBE_RADIUS);
         uint wanted = higherOf(graph.slotCount / SWEEP_CYCLE_FRAMES, SWEEP_LEAST_SLOTS);
-        uint owed = graph.madeNodes - seenNodes;
+        debt += graph.madeNodes - seenNodes;
         seenNodes = graph.madeNodes;
         uint before = evicted;
+        unloadDeparted(graph, near, unloaded, start, before);
         uint examined = 0;
         uint limit = wanted;
+        size_t checked = unloaded.length;
         while (examined < limit) {
-            if (cursor >= graph.slotCount) {
-                cursor = 0;
-                graph.releaseIdleHorospheres();
-            }
-            uint slot = cursor;
-            cursor += 1;
-            examined += 1;
-            if (examined % SLOTS_PER_CLOCK_CHECK == 0 && evicted - before >= owed) {
-                double now = nowMilliseconds();
-                if (now >= deadline) {
+            if (examined % SLOTS_PER_CLOCK_CHECK == 0 || unloaded.length - checked >= UNLOADS_PER_CLOCK_CHECK) {
+                checked = unloaded.length;
+                if (isPastDeadline(start, before)) {
                     limit = examined;
                 }
             }
-            if (graph.isLive(slot)) {
-                if (recent.has(slot)) {
-                    recent.clear(slot);
-                } else if (near.contains(slot)) {
-                    recent.set(slot);
-                    MaybeIndex!uint index = published.indexOf(slot);
-                    if (index.exists && graph.chunks.has(slot)) {
-                        dropped += graph.dropFarChunks(published.nodes.ptr[index.value], camera, dropThreshold);
-                    }
-                } else if (!held.has(slot)) {
-                    TileDrops drops = graph.dropIdleTilesAt(slot);
-                    droppedTiles += drops.dropped;
-                    forgottenTiles += drops.forgotten;
-                    if (graph.isEvictable(slot)) {
-                        evictFrom(graph, slot, near, unloaded);
-                    } else {
-                        graph.unloadNode(slot, unloaded);
+            if (examined < limit) {
+                if (cursor >= graph.slotCount) {
+                    cursor = 0;
+                    debt = 0;
+                    graph.releaseIdleHorospheres();
+                }
+                uint slot = cursor;
+                cursor += 1;
+                examined += 1;
+                if (graph.isLive(slot)) {
+                    if (recent.has(slot)) {
+                        recent.clear(slot);
+                    } else if (near.contains(slot)) {
+                        recent.set(slot);
+                        MaybeIndex!uint index = published.indexOf(slot);
+                        if (index.exists && graph.chunks.has(slot)) {
+                            dropped += graph.dropFarChunks(published.nodes.ptr[index.value], camera, dropThreshold);
+                        }
+                    } else if (!held.has(slot)) {
+                        unloadAt(graph, slot, near, unloaded);
                     }
                 }
             }
         }
+        debt -= lowerOf(debt, evicted - before);
         graph.discardFreed();
+        graph.settleQuiet();
+    }
+
+    bool isBehind(ref const Graph graph) const {
+        return debt + (graph.madeNodes - seenNodes) > MOST_EVICTION_DEBT;
+    }
+
+    bool isOverDebt(uint before) const {
+        return debt > evicted - before + MOST_EVICTION_DEBT;
+    }
+
+    bool isPastDeadline(double start, uint before) const {
+        if (isOverDebt(before)) {
+            return nowMilliseconds() >= start + DEBT_SWEEP_MOST_MILLISECONDS;
+        } else {
+            return nowMilliseconds() >= start + SWEEP_MOST_MILLISECONDS;
+        }
+    }
+
+    void depart(ref const Graph graph, const(uint)[] slots) {
+        departed.appendAll(departing.slice());
+        departing.clear();
+        foreach (slot; slots) {
+            departing.append(graph.idAt(slot));
+        }
+    }
+
+    void unloadDeparted(ref Graph graph, Near near, ref Array!Unloaded unloaded, double start, uint before) {
+        uint taken = 0;
+        size_t checked = unloaded.length;
+        bool going = true;
+        while (going && departed.length > 0) {
+            MaybeIndex!uint slot = graph.slotOf(departed.ptr[departed.length - 1]);
+            departed.length -= 1;
+            taken += 1;
+            if (slot.exists && !near.contains(slot.value) && !held.has(slot.value)) {
+                unloadAt(graph, slot.value, near, unloaded);
+            }
+            if (taken % DEPARTED_PER_CLOCK_CHECK == 0 || unloaded.length - checked >= UNLOADS_PER_CLOCK_CHECK) {
+                checked = unloaded.length;
+                going = !isPastDeadline(start, before);
+            }
+        }
+    }
+
+    void unloadAt(ref Graph graph, uint slot, Near near, ref Array!Unloaded unloaded) {
+        TileDrops drops = graph.dropIdleTilesAt(slot);
+        droppedTiles += drops.dropped;
+        forgottenTiles += drops.forgotten;
+        if (graph.isEvictable(slot)) {
+            evictFrom(graph, slot, near, unloaded);
+        } else {
+            graph.unloadNode(slot, unloaded);
+        }
     }
 
     void hold(uint slot) {
@@ -135,6 +194,8 @@ struct Evictor {
 
     void release() {
         stack.release();
+        departing.release();
+        departed.release();
         recent.release();
         held.release();
     }

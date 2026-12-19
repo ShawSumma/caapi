@@ -8,6 +8,7 @@ import base.units : Time;
 import base.vector3 : Vec3, magnitude, negated, rejectAlong, scaled;
 import common.character.controller : CharacterState, Footing, GravityShift, Shift;
 import common.content.graph : ContentGraph;
+import common.graph : NodeId;
 import common.material : MATERIAL_KIND;
 import common.perception : Perception;
 import common.position : Position;
@@ -46,6 +47,8 @@ struct Stood {
 struct Tilting {
     Maybe!Tilt player;
     Array!Stood clones;
+    Array!NodeId held;
+    uint epoch;
 }
 
 enum string PLUMB_ROLE = "tilt:plumb-role";
@@ -97,6 +100,7 @@ void attach(ref Game game) {
 void detach(ref Game game) {
     Tilting* kept = cast(Tilting*) game.guests[guest];
     kept.clones.release();
+    kept.held.release();
     free(kept);
     game.guests[guest] = null;
 }
@@ -117,10 +121,43 @@ void step(ref Game game, Time dt) {
                 was = stood.on;
             }
         }
-        kept.append(Stood((*clone).id, tilted(game, (*clone).state, was)));
+        Maybe!Tilt on = was;
+        if (game.world.graph.slotOf((*clone).state.position.node).exists) {
+            on = tilted(game, (*clone).state, was);
+        }
+        kept.append(Stood((*clone).id, on));
     }
     state.clones.release();
     state.clones = kept;
+    holdTargets(game);
+}
+
+void holdTargets(ref Game game) {
+    Tilting* state = &game.tilting();
+    Array!NodeId holding;
+    holding.appendTarget(game.characterState.shift);
+    holding.appendTarget(game.recording.start.shift);
+    foreach (clone; game.clones.slice()) {
+        holding.appendTarget((*clone).state.shift);
+        holding.appendTarget((*clone).tape.start.shift);
+    }
+    foreach (node; holding.slice()) {
+        game.world.graph.reference(game.world.graph.slotOf(node).value);
+    }
+    if (state.epoch == game.world.epoch) {
+        foreach (node; state.held.slice()) {
+            game.world.graph.unreference(game.world.graph.slotOf(node).value);
+        }
+    }
+    state.held.release();
+    state.held = holding;
+    state.epoch = game.world.epoch;
+}
+
+void appendTarget(ref Array!NodeId held, GravityShift shift) {
+    if (shift.kind == Shift.toward || shift.kind == Shift.away) {
+        held.append(shift.target.node);
+    }
 }
 
 Maybe!Tilt tilted(ref Game game, ref CharacterState body, Maybe!Tilt was) {
@@ -233,6 +270,7 @@ void writeShift(ref const Game game, ref Writer writer) {
     foreach (clone; game.clones.slice()) {
         writer.put((*clone).id);
         writeOneShift(game, (*clone).state.shift, writer);
+        writeOneShift(game, (*clone).tape.start.shift, writer);
     }
 }
 
@@ -253,7 +291,6 @@ Maybe!GravityShift readOneShift(ref Game game, ref Reader reader) {
         whole = whole && reader.take(local);
         if (whole) {
             uint slot = replayed(game.world.graph, path.slice());
-            game.world.graph.reference(slot);
             shift.target = Position(game.world.graph.idAt(slot), local);
         }
         path.release();
@@ -279,14 +316,19 @@ void readShift(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             uint id;
             if (reader.take(id)) {
                 Maybe!GravityShift kept = readOneShift(game, reader);
+                Maybe!GravityShift start = readOneShift(game, reader);
                 foreach (clone; game.clones.slice()) {
                     if ((*clone).id == id && kept.exists) {
                         (*clone).state.shift = kept.value;
+                    }
+                    if ((*clone).id == id && start.exists) {
+                        (*clone).tape.start.shift = start.value;
                     }
                 }
             }
         }
     }
+    holdTargets(game);
 }
 
 immutable Section SECTION = Section("tilt:shift", &writeShift, &readShift);

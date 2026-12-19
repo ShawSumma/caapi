@@ -6,8 +6,10 @@ import plugins.api.api : Registry;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, GAME, Manifest, dependencyOn;
 import crafting = plugins.crafting.plugin;
 import plugins.game.air : airBoardScreen, buildAir, buildAirBoard;
+import plugins.game.areas : AREAS, PASSAGES, buildAreas;
 import plugins.game.chat : CHAT;
 import plugins.game.chipping : buildChipping;
+import plugins.game.clockworks : CLOCKWORKS, buildClockwork, clockworkScreen;
 import plugins.game.conditioning : CONDITIONING, buildConditioning;
 import plugins.game.craftable : CRAFTABLE;
 import plugins.game.dropping : DROPPED;
@@ -24,7 +26,7 @@ import plugins.game.riding : buildRiding;
 import plugins.game.roles : buildRoles, defineRoles;
 import plugins.game.save : sections;
 import plugins.game.clones : spoolEditorScreen;
-import plugins.game.screens : addMachineScreen, buildSpoolEditor;
+import plugins.game.screens : addScreen, buildSpoolEditor;
 import plugins.game.spinning : SPINS, buildSpinControl, buildSpinning, spinScreen;
 import plugins.game.stacking : STACKS, buildStack, buildStacking, stackScreen;
 import plugins.game.storage : CHESTS, buildChest, buildStorage, chestScreen;
@@ -60,6 +62,7 @@ void resolve(const(Content)* content) {
     buildRiding(*graph);
     buildSpinning(*graph);
     buildNeedle(*graph);
+    buildAreas(*graph);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(crafting.NAME), dependencyOn(BASE)];
@@ -67,26 +70,30 @@ immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineRole
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    cardScreen = addMachineScreen(&buildCard);
+    cardScreen = addScreen(&buildCard);
     sections.append(SWITCHING);
     sections.append(CONDITIONING);
     sections.append(TAGS);
-    airBoardScreen = addMachineScreen(&buildAirBoard);
-    stackScreen = addMachineScreen(&buildStack);
+    airBoardScreen = addScreen(&buildAirBoard);
+    stackScreen = addScreen(&buildStack);
     sections.append(STACKS);
-    chestScreen = addMachineScreen(&buildChest);
-    spoolEditorScreen = addMachineScreen(&buildSpoolEditor);
+    chestScreen = addScreen(&buildChest);
+    spoolEditorScreen = addScreen(&buildSpoolEditor);
     sections.append(CHESTS);
     sections.append(DROPPED);
     sections.append(GOALS);
     sections.append(CHAT);
     sections.append(PLACES);
-    signalScreen = addMachineScreen(&buildSignalScreen);
+    sections.append(AREAS);
+    sections.append(PASSAGES);
+    signalScreen = addScreen(&buildSignalScreen);
     sections.append(SIGNALS);
     sections.append(SETTINGS);
     sections.append(PIPES);
+    clockworkScreen = addScreen(&buildClockwork);
+    sections.append(CLOCKWORKS);
     sections.append(CRAFTABLE);
-    spinScreen = addMachineScreen(&buildSpinControl);
+    spinScreen = addScreen(&buildSpinControl);
     sections.append(SPINS);
     sections.append(COMPASS);
 }

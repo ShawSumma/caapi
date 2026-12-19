@@ -1,10 +1,10 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : cosh, expf, powf, sinh, sinhf, tanf;
+import core.stdc.math : cosh, expf, logf, powf, sinh, sinhf, tanf;
 import base.numbers : clamped;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : GARDEN_KINDS, Garden, HEDGE_CELLS, MOST_SHELL_REGIONS, PYRAMID_SIDE, SPONGE_SIDE, TERRACE_SIDE, NOISE_VARIANCE, WorldShell;
-import client.farfield : FACING_STEPS, FacingStep, ShellColors;
+import client.farfield : ShellColors;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, lowerOf;
 import base.units : Angle, Time;
@@ -16,12 +16,16 @@ import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMul
 import client.graphics.voxels.drawlist : DetailStage, lampReach;
 import client.structures : cellLengthOf;
 import client.texels : OCTAVES;
-import client.world : Adapting, LocalWorld;
-import client.airlight : AIR_LEVELS, AirShape, AirSide, SHAPE_CODE, AirUniforms, FACING_SAMPLES, SURFACE_LEVEL, colourfulAt, eyeGain;
-import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
-import common.look : Color;
-import common.material : MaterialSet, clear, hazy, hidden, joined, lettered, within, without;
-import common.node : ChunkLayout;
+import client.world : Adapting, LocalWorld, eyeGain, seenEye;
+import client.farlands : LandUniforms, MOST_LAND_PLANES;
+import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, Eye, SEEN_CHANNELS, srgbToLinear;
+import base.units : Length;
+import base.vector3 : ZERO_VECTOR;
+import common.character.features : CellRange, LocalFrame, visitCells;
+import common.graph : Graph;
+import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, blockTransmits, clear, clearList, clearSlotOf, has, hazy, hidden, joined, lettered, materialColors, refractions, within, without;
+import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
+import geometry.honeycomb : Face;
 import common.perception : DAYLIGHT_LEVEL, GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
@@ -34,19 +38,11 @@ enum Time BRIGHTENING_TIME = Time(0.25f);
 enum Time DARKENING_TIME = Time(1.0f);
 enum float NEAR_PLANE = 1.0e-4f;
 
-struct LinearColor {
-    float red;
-    float green;
-    float blue;
-    float alpha;
-}
-
 struct CommonUniforms {
     float[MATRIX_FLOATS] seeing;
     float[MATRIX_FLOATS] projection;
     float[MATRIX_FLOATS] cameraInverse;
     Normal!float[FRUSTUM_PLANE_COUNT] frustumPlanes;
-    LinearColor fogColor;
     Point!float eye;
     float[4] shapeBands;
     float[4] patchBands;
@@ -54,8 +50,6 @@ struct CommonUniforms {
     float[GRAIN_OCTAVES] grainScales;
     Frustum frustum;
     float depthScale;
-    float fogDensity;
-    float fogSharpness;
     float viewParity;
     float cullSinhRadius;
     float warpStrength;
@@ -82,21 +76,75 @@ struct CommonUniforms {
     align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
     align(4 * float.sizeof) FarUniforms far;
-    align(4 * float.sizeof) AirUniforms airs;
+    align(4 * float.sizeof) WaterUniforms water;
+    align(4 * float.sizeof) LandUniforms lands;
 }
 
-static assert(CommonUniforms.airs.offsetof % (4 * float.sizeof) == 0);
-enum uint SHADER_AIR_FACING_SAMPLES = 8;
-enum uint SHADER_AIR_LEVELS = 12;
-enum uint SHADER_AIR_TABLE = 384;
-enum uint SHADER_AIR_SURFACE_LEVEL = 2;
-static assert(FACING_SAMPLES == SHADER_AIR_FACING_SAMPLES && AIR_LEVELS == SHADER_AIR_LEVELS && AirUniforms.facing.length == SHADER_AIR_TABLE && SURFACE_LEVEL == SHADER_AIR_SURFACE_LEVEL && AirSide.above == 1 && SHAPE_CODE * AirShape.shell == 2);
+static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
+enum uint SHADER_LAND_PLANES = 4;
+static assert(MOST_LAND_PLANES == SHADER_LAND_PLANES);
+
+struct WaterUniforms {
+    float[4][MOST_CLEAR_MATERIALS] absorptions = 0;
+    float[4][MOST_CLEAR_MATERIALS] colors = 0;
+    uint eyeIn;
+}
+
+static assert(CommonUniforms.water.offsetof % (4 * float.sizeof) == 0);
+enum uint SHADER_CLEAR_MATERIALS = 7;
+enum float BYTE_MOST = 255;
+static assert(MOST_CLEAR_MATERIALS == SHADER_CLEAR_MATERIALS);
+
+WaterUniforms waterUniforms(ref const LocalWorld world) {
+    WaterUniforms made;
+    float cell = cast(float) cellLengthOf(world.graph.layout);
+    foreach (index, material; clearList.slice()) {
+        foreach (part; 0 .. 3) {
+            made.absorptions[index][part] = -logf(blockTransmits.ptr[material.id][part]) / cell;
+        }
+        float refraction = refractions.ptr[material.id];
+        made.absorptions[index][3] = (refraction - 1) * (refraction - 1) / ((refraction + 1) * (refraction + 1));
+        ByteColor color = materialColors.ptr[material.id];
+        made.colors[index] = [srgbToLinear(color.red / BYTE_MOST), srgbToLinear(color.green / BYTE_MOST), srgbToLinear(color.blue / BYTE_MOST), refraction];
+    }
+    Maybe!Material atEye = materialAtEye(world);
+    if (atEye.exists) {
+        made.eyeIn = clearSlotOf(atEye.value);
+    }
+    return made;
+}
+
+struct EyeCell {
+    Maybe!Material found;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        ubyte dimension = graph.layout.dimension;
+        foreach (x; range.low.x .. range.high.x + 1) {
+            foreach (y; range.low.y .. range.high.y + 1) {
+                foreach (z; range.low.z .. range.high.z + 1) {
+                    if (!found.exists && graph.chunks.at(slot).state == ChunkState.populated && !(frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).distanceTo(ZERO_VECTOR) > 0)) {
+                        found = Maybe!Material.of(graph.chunks.at(slot).voxels.at(cellIndex(dimension, x, y, z)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+Maybe!Material materialAtEye(ref const LocalWorld world) {
+    EyeCell finder;
+    if (world.graph.slotOf(world.cameraPosition.node).exists) {
+        visitCells(world.graph, world.cameraPosition, Length(0), finder);
+    }
+    return finder.found;
+}
 
 static assert(CommonUniforms.far.offsetof % (4 * float.sizeof) == 0);
 enum uint SHADER_SHELL_REGIONS = 16;
 static assert(MOST_SHELL_REGIONS == SHADER_SHELL_REGIONS);
-enum uint SHADER_FACING_STEPS = 8;
-static assert(FACING_STEPS == SHADER_FACING_STEPS);
 enum uint SHADER_GARDEN_KINDS = 9;
 static assert(GARDEN_KINDS == SHADER_GARDEN_KINDS);
 
@@ -105,8 +153,6 @@ struct FarUniforms {
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] directions = 0;
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] colors = 0;
     float[VECTOR_FLOATS][MOST_SHELL_REGIONS] spreads = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] floorFacings = 0;
-    float[VECTOR_FLOATS][FACING_STEPS] hedgeFacings = 0;
     float coshRadius = 0;
     float warp = 0;
     float warpFrequency = 0;
@@ -127,6 +173,7 @@ struct FarUniforms {
     float[VECTOR_FLOATS] floorSpread = 0;
     float[VECTOR_FLOATS] stoneColor = 0;
     float loaded = 0;
+    float hedgeHeight = 0;
 }
 
 enum uint SHADER_GARDEN_SPONGE = 6;
@@ -141,10 +188,7 @@ static assert(HEDGE_CELLS == SHADER_HEDGE_CELLS && SPONGE_SIDE == 2 * SHADER_SPO
 
 static assert(FarUniforms.wallAspect.offsetof == FarUniforms.renderScale.offsetof + float.sizeof);
 static assert(FarUniforms.floorColor.offsetof % (4 * float.sizeof) == 0);
-
-float[VECTOR_FLOATS] facingVector(ref const FacingStep step) {
-    return [cast(float) step.alongNormal, cast(float) step.alongView, cast(float) step.open, cast(float) step.normalSquare];
-}
+static assert(FarUniforms.hedgeHeight.offsetof == FarUniforms.loaded.offsetof + float.sizeof);
 
 FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors, uint pixelsTall, float renderScale) {
     FarUniforms made;
@@ -157,11 +201,12 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
     if (shell.exists) {
         made.cell = cast(float) cellLengthOf(world.graph.layout);
         made.wallShare = cast(float) shell.wallShare();
-        made.wallAspect = cast(float)(shell.meanWallHeight() / HEDGE_CELLS);
+        made.wallAspect = cast(float) shell.sideAspect();
         made.mazeLevels = shell.mazeLevels;
         made.reliefAmplitude = cast(float)(shell.slope * shell.cell);
         made.reliefFrequency = cast(float)(sinh(shell.radius) / (shell.slopeLength * shell.cell));
         made.relief = cast(float)(shell.radius - shell.innermost() + shell.cell);
+        made.hedgeHeight = cast(float) shell.hedgeHeight;
         made.floorColor[0] = colors.floor.red;
         made.floorColor[1] = colors.floor.green;
         made.floorColor[2] = colors.floor.blue;
@@ -182,10 +227,6 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
             made.spreads[index][0] = colors.spreads[index].red;
             made.spreads[index][1] = colors.spreads[index].green;
             made.spreads[index][2] = colors.spreads[index].blue;
-        }
-        foreach (step; 0 .. FACING_STEPS) {
-            made.floorFacings[step] = facingVector(colors.facing[step]);
-            made.hedgeFacings[step] = facingVector(colors.hedgeFacing[step]);
         }
         made.coshRadius = cast(float) cosh(shell.radius);
         made.warp = cast(float) shell.warp;
@@ -338,7 +379,8 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
             count = lowerOf(count + 1, LENS_CELLS);
         }
     }
-    BandSeeing body = BandSeeing.of(world.view.eye, world.view.spectrum);
+    Eye seeing = seenEye(world);
+    BandSeeing body = BandSeeing.of(seeing, world.view.spectrum);
     foreach (band; 0 .. COLOR_CHANNELS) {
         made.bodySeeing[band][0 .. SEEN_CHANNELS] = body.columns[band];
     }
@@ -376,7 +418,6 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
 struct PostSettings {
     float afterimage = 0;
     float gain = 1;
-    float colourful = 1;
 }
 
 struct DetailUniforms {
@@ -405,19 +446,19 @@ struct HighlightTarget {
     Vec3!float high;
 }
 
-CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors) {
+CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors) {
     float widthOverHeight = cast(float) pixelsWide / cast(float) pixelsTall;
     DetailUniforms detail = detailUniforms(world.view, stage);
     Frustum frustum = Frustum.fromVerticalTangent(tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value, widthOverHeight);
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
     float[MATRIX_FLOATS] cameraInverse = flatten(camera.inverse().m);
     float[MATRIX_FLOATS] projection = frustum.projection(NEAR_PLANE);
+    Eye seeing = seenEye(world);
     return CommonUniforms(
-        columnsOf(ColorMatrix.of(world.view.eye, world.view.spectrum)),
+        columnsOf(ColorMatrix.of(seeing, world.view.spectrum)),
         projection,
         cameraInverse,
         frustum.planes(),
-        fogLinear,
         camera * Point!float.origin(),
         detail.shapes,
         detail.patches,
@@ -425,8 +466,6 @@ CommonUniforms commonUniforms(ref const LocalWorld world, LinearColor fogLinear,
         world.view.grain.scales,
         frustum,
         kleinDepthScale(NEAR_PLANE),
-        world.seenDensity(),
-        world.view.fogSharpness,
         parityOf(determinant(matrixMultiply(projection, cameraInverse))),
         sinhf(CUBE_RADIUS),
         world.view.warp.strength,
@@ -474,12 +513,6 @@ float[MATRIX_FLOATS] columnsOf(ColorMatrix seeing) {
     return made;
 }
 
-LinearColor perceived(Color color, ColorMatrix seeing, float kept) {
-    LinearColor plain = linearOf(color);
-    Seen seen = seeing.seen([plain.red, plain.green, plain.blue]);
-    return LinearColor(seen[0] * kept, seen[1] * kept, seen[2] * kept, 1);
-}
-
 PostSettings postSettings(ref const LocalWorld world, Time frame) {
     PostSettings settings;
     if (world.view.afterimageTime.value > 0) {
@@ -487,7 +520,6 @@ PostSettings postSettings(ref const LocalWorld world, Time frame) {
     }
     if (world.adaptedLight.exists && world.view.mostGain > 1) {
         settings.gain = eyeGain(world.adaptedLight.value, world.view.mostGain);
-        settings.colourful = colourfulAt(settings.gain, world.view.mostGain);
     }
     return settings;
 }
@@ -534,14 +566,7 @@ float parityOf(float value) {
     }
 }
 
-LinearColor linearOf(Color color) {
-    return LinearColor(srgbToLinear(color.red), srgbToLinear(color.green), srgbToLinear(color.blue), 1);
-}
 
 MaterialSet unseenMaterials(ref const LocalWorld world, ref const CommonUniforms uniforms) {
     return hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);
-}
-
-LinearColor perceivedFog(ref const LocalWorld world) {
-    return perceived(world.fogColor, ColorMatrix.of(world.view.eye, world.view.spectrum), 1 - world.view.oreSight.strength);
 }

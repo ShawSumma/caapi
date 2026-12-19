@@ -1,13 +1,16 @@
 module base.parallel;
 
-import core.atomic : atomicFetchAdd, atomicLoad, atomicOp, atomicStore, cas;
+import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import core.stdc.stdlib : calloc, free;
 import base.clock : Deadline, nowMilliseconds;
+import base.limbo : limbo;
 import base.numbers : higherOf, lowerOf;
 
 enum uint MAIN_WORKER = 0;
 enum size_t CACHE_LINE = 64;
 enum size_t GRAINS_PER_PARTICIPANT = 8;
+enum uint MOST_OPEN_JOBS = 8;
+enum size_t CLOSED = size_t(1) << (size_t.sizeof * 8 - 1);
 
 version (WebAssembly) {
     void waitWhile(ref shared uint word, uint expected) {
@@ -160,6 +163,11 @@ enum Joining : ubyte {
     helping,
 }
 
+enum Rank : ubyte {
+    awaited,
+    background,
+}
+
 struct ParallelJob {
     void function(void* context, size_t index, uint worker) run;
     void* context;
@@ -168,16 +176,32 @@ struct ParallelJob {
     size_t grain = 1;
     shared size_t claimed;
     shared Pace pace;
-    shared size_t next;
     Help help;
+    shared size_t done;
+    shared uint progress;
+    shared uint watched;
+    shared Rank rank;
+    const(shared(uint))* yieldTo;
+
+    bool isYielding() const {
+        return atomicLoad(rank) == Rank.background && yieldTo !is null && atomicLoad(*yieldTo) != 0;
+    }
+
+    size_t claim() {
+        size_t seen = atomicLoad(claimed);
+        while ((seen & CLOSED) == 0 && seen < count) {
+            bool won = cas(&claimed, seen, seen + grain);
+            if (won) {
+                return seen;
+            }
+            seen = atomicLoad(claimed);
+        }
+        return count;
+    }
 
     void work(uint worker) {
-        Pace current = atomicLoad(pace);
-        while (current == Pace.onTime) {
-            size_t first = atomicFetchAdd(claimed, grain);
-            if (first >= count) {
-                return;
-            }
+        size_t first = claim();
+        while (first < count) {
             size_t end = lowerOf(first + grain, count);
             foreach (index; first .. end) {
                 run(context, index, worker);
@@ -185,22 +209,64 @@ struct ParallelJob {
             if (deadline.isBounded) {
                 double now = nowMilliseconds();
                 if (deadline.hasPassed(now)) {
-                    atomicStore(pace, Pace.late);
+                    close();
                 }
             }
-            current = atomicLoad(pace);
+            atomicOp!"+="(done, end - first);
+            atomicOp!"+="(progress, 1);
+            uint waiting = atomicLoad(watched);
+            if (waiting != 0) {
+                wake(progress);
+            }
+            first = count;
+            if (!isYielding()) {
+                first = claim();
+            }
         }
     }
 
+    void close() {
+        atomicOp!"|="(claimed, CLOSED);
+        atomicStore(pace, Pace.late);
+    }
+
+    size_t taken() const {
+        return lowerOf(atomicLoad(claimed) & ~CLOSED, count);
+    }
+
     bool hasOpenWork() const {
-        size_t taken = atomicLoad(claimed);
-        Pace current = atomicLoad(pace);
-        return taken < count && current == Pace.onTime;
+        size_t seen = atomicLoad(claimed);
+        return (seen & CLOSED) == 0 && seen < count;
+    }
+
+    bool isComplete() const {
+        size_t seen = atomicLoad(claimed);
+        size_t finished = atomicLoad(done);
+        return ((seen & CLOSED) != 0 || seen >= count) && finished == lowerOf(seen & ~CLOSED, count);
+    }
+
+    void awaitComplete() {
+        atomicStore(watched, 1);
+        bool complete = isComplete();
+        while (!complete) {
+            uint seen = atomicLoad(progress);
+            complete = isComplete();
+            if (!complete) {
+                waitWhile(progress, seen);
+                complete = isComplete();
+            }
+        }
+        atomicStore(watched, 0);
     }
 
     void finish() {
-        count = lowerOf(count, atomicLoad(claimed));
+        count = taken();
     }
+}
+
+struct Hazard {
+    shared size_t job;
+    ubyte[CACHE_LINE - size_t.sizeof] padding;
 }
 
 struct TaskSource {
@@ -220,11 +286,11 @@ struct WorkerPool {
         ThreadHandle* threads;
         WorkerStart* starts;
     }
-    shared size_t job;
-    shared uint active;
+    shared size_t[MOST_OPEN_JOBS] open;
+    Hazard* hazards;
+    shared uint awaitedOpen;
     shared uint epoch;
     shared uint sleepers;
-    shared uint joiners;
     shared PoolLife life;
     uint workerCount;
     uint runs;
@@ -234,6 +300,7 @@ struct WorkerPool {
         WorkerPool* pool = cast(WorkerPool*) calloc(1, WorkerPool.sizeof);
         pool.source = source;
         pool.workerCount = workers;
+        pool.hazards = cast(Hazard*) calloc(workers + 1, Hazard.sizeof);
         version (WebAssembly) {
             assert(workers == 0);
         } else {
@@ -264,7 +331,7 @@ struct WorkerPool {
         PoolLife current = atomicLoad(life);
         while (current == PoolLife.serving) {
             uint seen = atomicLoad(epoch);
-            bool worked = joinJob(worker, Joining.serving);
+            bool worked = joinJobs(worker, Joining.serving);
             if (!worked) {
                 worked = source.take(source.context, worker);
             }
@@ -281,29 +348,53 @@ struct WorkerPool {
         }
     }
 
-    bool joinJob(uint worker, Joining joining) {
-        atomicOp!"+="(active, 1);
-        ParallelJob* open = cast(ParallelJob*) atomicLoad(job);
-        bool worked = false;
-        while (open !is null) {
-            if (open.hasOpenWork() && (joining == Joining.serving || open.help == Help.given)) {
-                open.work(worker);
-                worked = true;
-            }
-            open = cast(ParallelJob*) atomicLoad(open.next);
+    bool joinJobs(uint worker, Joining joining) {
+        bool worked = joinRanked(worker, joining, Rank.awaited);
+        if (!worked && joining == Joining.serving) {
+            worked = joinRanked(worker, joining, Rank.background);
         }
-        uint inside = atomicOp!"-="(active, 1);
-        uint waiting = atomicLoad(joiners);
-        if (inside == 0 && waiting != 0) {
-            wake(active);
+        return worked;
+    }
+
+    bool joinRanked(uint worker, Joining joining, Rank rank) {
+        bool worked = false;
+        foreach (index; 0 .. MOST_OPEN_JOBS) {
+            size_t bits = atomicLoad(open[index]);
+            if (bits != 0) {
+                atomicStore(hazards[worker].job, bits);
+                size_t still = atomicLoad(open[index]);
+                if (still == bits) {
+                    ParallelJob* parallel = cast(ParallelJob*) bits;
+                    if (atomicLoad(parallel.rank) == rank && parallel.hasOpenWork() && (joining == Joining.serving || parallel.help == Help.given)) {
+                        parallel.work(worker);
+                        worked = true;
+                    }
+                }
+                atomicStore(hazards[worker].job, 0);
+            }
         }
         return worked;
     }
 
     void helpWithJob(uint worker) {
-        size_t open = atomicLoad(job);
-        if (open != 0) {
-            joinJob(worker, Joining.helping);
+        joinJobs(worker, Joining.helping);
+    }
+
+    void retract(ParallelJob* parallel) {
+        size_t bits = cast(size_t) parallel;
+        foreach (index; 0 .. MOST_OPEN_JOBS) {
+            if (atomicLoad(open[index]) == bits) {
+                atomicStore(open[index], 0);
+                if (atomicLoad(parallel.rank) == Rank.awaited) {
+                    atomicOp!"-="(awaitedOpen, 1);
+                }
+            }
+        }
+        foreach (worker; 0 .. participants()) {
+            size_t held = atomicLoad(hazards[worker].job);
+            while (held == bits) {
+                held = atomicLoad(hazards[worker].job);
+            }
         }
     }
 
@@ -321,31 +412,35 @@ struct WorkerPool {
             parallel.finish();
             runs += 1;
         } else {
-            open(parallel, 1);
+            start(parallel);
             join(parallel);
         }
     }
 
     void start(ParallelJob* parallel) {
-        size_t open = atomicLoad(job);
-        if (open == 0) {
-            this.open(parallel, 0);
-        } else {
-            ParallelJob* last = cast(ParallelJob*) open;
-            while (atomicLoad(last.next) != 0) {
-                last = cast(ParallelJob*) atomicLoad(last.next);
-            }
-            settleGrain(parallel);
-            atomicStore(last.next, cast(size_t) parallel);
-            call((parallel.count + parallel.grain - 1) / parallel.grain);
+        settleGrain(parallel);
+        size_t index = 0;
+        while (index < MOST_OPEN_JOBS && atomicLoad(open[index]) != 0) {
+            index += 1;
         }
+        assert(index < MOST_OPEN_JOBS);
+        final switch (atomicLoad(parallel.rank)) {
+            case Rank.awaited:
+                atomicOp!"+="(awaitedOpen, 1);
+                break;
+            case Rank.background:
+                parallel.yieldTo = &awaitedOpen;
+                break;
+        }
+        atomicStore(open[index], cast(size_t) parallel);
+        call((parallel.count + parallel.grain - 1) / parallel.grain);
     }
 
-    void open(ParallelJob* parallel, size_t taken) {
-        assert(atomicLoad(job) == 0);
-        settleGrain(parallel);
-        atomicStore(job, cast(size_t) parallel);
-        call((parallel.count + parallel.grain - 1) / parallel.grain - taken);
+    void promote(ParallelJob* parallel) {
+        if (atomicLoad(parallel.rank) == Rank.background) {
+            atomicStore(parallel.rank, Rank.awaited);
+            atomicOp!"+="(awaitedOpen, 1);
+        }
     }
 
     void settleGrain(ParallelJob* parallel) {
@@ -356,18 +451,26 @@ struct WorkerPool {
 
     void join(ParallelJob* parallel) {
         parallel.work(MAIN_WORKER);
-        atomicStore(job, 0);
         double start = nowMilliseconds();
-        atomicStore(joiners, 1);
-        uint inside = atomicLoad(active);
-        while (inside != 0) {
-            waitWhile(active, inside);
-            inside = atomicLoad(active);
-        }
-        atomicStore(joiners, 0);
+        parallel.awaitComplete();
+        retract(parallel);
         parallel.finish();
         runs += 1;
         waitedMs += nowMilliseconds() - start;
+    }
+
+    bool harvest(ParallelJob* parallel) {
+        if (workerCount == 0) {
+            parallel.work(MAIN_WORKER);
+        }
+        if (parallel.isComplete()) {
+            retract(parallel);
+            parallel.finish();
+            runs += 1;
+            return true;
+        } else {
+            return false;
+        }
     }
 
     void release() {
@@ -382,6 +485,9 @@ struct WorkerPool {
             free(threads);
             free(starts);
         }
+        free(hazards);
+        hazards = null;
+        limbo.empty();
     }
 }
 
@@ -434,9 +540,26 @@ struct Executor {
         join(job);
     }
 
+    void await(ParallelJob* job) {
+        if (pool !is null) {
+            pool.promote(job);
+        }
+        join(job);
+    }
+
+    bool harvest(ParallelJob* job) {
+        if (pool is null) {
+            job.work(MAIN_WORKER);
+            job.finish();
+            return true;
+        } else {
+            return pool.harvest(job);
+        }
+    }
+
     void stop(ParallelJob* job) {
         if (pool !is null && pool.workerCount > 0) {
-            atomicStore(job.pace, Pace.late);
+            job.close();
         }
     }
 }

@@ -1,7 +1,7 @@
 module plugins.buildings.warehouse;
 
 import plugins.api.api : Rhythm;
-import plugins.buildings.building : Lots, Parts, STORY, Spec, Traits, banded, chimney, crown, enter, makeParts, pick, roof, shell, tiers, waterTower;
+import plugins.buildings.building : Form, Lots, Parts, STORY, Spec, Traits, banded, chimney, crown, enter, makeParts, pickCrown, roof, shell, tiers, waterTower;
 
 enum Rhythm HIGH_ROWS = Rhythm(STORY, 2, 1);
 
@@ -17,7 +17,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         }
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.warehouse);
     if (choice == 0) {
         crown(parts, spec.palette, &chimney);
     } else if (choice == 1) {

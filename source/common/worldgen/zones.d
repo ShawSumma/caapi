@@ -1,12 +1,12 @@
 module common.worldgen.zones;
 
-import core.stdc.math : floorf;
+import core.stdc.math : acosf, floorf, sinf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, lowerOf;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, dot, plus, scaled;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.blueprint : LineSpec, Zone;
+import common.worldgen.blueprint : LineSpec, Turning, Zone;
 import common.worldgen.climate : smoothRamp;
 import common.worldgen.horospheres : ChunkPoint, Gravity, Hold, chunkPointOf;
 import common.worldgen.plane : unit;
@@ -16,6 +16,7 @@ import geometry.lorentz : Mat4, Point, Vec4;
 import plugins.api.api : Down;
 
 enum float CREASE_CELLS = 4;
+enum float TURN_SLACK = 1e-4f;
 
 struct ZoneAt {
     MaybeIndex!uint zone;
@@ -24,6 +25,36 @@ struct ZoneAt {
     float height = 0;
     float layered = 1;
     uint line;
+    Vec3!float place;
+}
+
+float signedPlace(float grid, int sign) {
+    if (sign > 0) {
+        return grid;
+    } else {
+        return -grid;
+    }
+}
+
+Vec3!float placeIn(ref const ColumnChunk column, Vec3!float grid) {
+    return Vec3!float(signedPlace(grid[column.xAxis], column.xSign), signedPlace(grid[column.yAxis], column.ySign), column.bottom + column.zSign * grid[column.zAxis]);
+}
+
+Gravity turnedToward(Gravity own, Gravity outside, float share) {
+    if (!(share < 1)) {
+        return outside;
+    } else {
+        float angle = acosf(clamped(own.up.dot(outside.up), -1.0f, 1.0f));
+        float sine = sinf(angle);
+        Gravity made = own;
+        if (sine > TURN_SLACK) {
+            made.up = own.up.scaled(sinf((1 - share) * angle) / sine).plus(outside.up.scaled(sinf(share * angle) / sine));
+        } else if (share >= 0.5f) {
+            made.up = outside.up;
+        }
+        made.strength = own.strength + (outside.strength - own.strength) * share;
+        return made;
+    }
 }
 
 size_t chunkAxisOf(ref const ColumnChunk column, Down down) {
@@ -42,7 +73,23 @@ float layeredShare(Vec3!float grid, ref const ColumnChunk column, Down down, uby
     return smoothRamp(clearance, 0, CREASE_CELLS);
 }
 
+bool isTurning(ref const Graph graph, uint zone) {
+    return graph.structures.blueprint.zones.ptr[zone].turn.turning != Turning.none;
+}
+
+bool isZoneAbove(ref const Graph graph, uint zone, uint other) {
+    if (graph.isTurning(zone) != graph.isTurning(other)) {
+        return graph.isTurning(zone);
+    } else {
+        return graph.structures.blueprint.isZoneOver(zone, other);
+    }
+}
+
 ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
+    return graph.zoneAtExcept(slot, point, MaybeIndex!uint.init);
+}
+
+ZoneAt zoneAtExcept(ref const Graph graph, uint slot, Point!float point, MaybeIndex!uint skipped) {
     ZoneAt found;
     ChunkPoint at = chunkPointOf(point);
     ubyte dimension = graph.layout.dimension;
@@ -58,8 +105,8 @@ ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
             ColumnChunk column = ColumnChunk.fromTouch(touch, spec, at.corner, dimension);
             Vec3!int inColumn = column.columnOf(cell);
             foreach (index; graph.structures.blueprint.zonesOn.ptr[touch.line].slice()) {
-                if (graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.structures.blueprint.isZoneOver(index, found.zone.value))) {
-                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension), touch.line);
+                if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
+                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension), touch.line, placeIn(column, grid));
                 }
             }
         }
@@ -90,6 +137,11 @@ Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point
     return unit(local.spatial());
 }
 
+Gravity ownGravity(ref const Graph graph, ref const ZoneAt found, Position position, Point!float point) {
+    const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
+    return Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared, zone.spin);
+}
+
 Maybe!Gravity zoneGravity(ref const Graph graph, Position position, Point!float point) {
     if (graph.structures.blueprint.zones.length == 0) {
         return Maybe!Gravity.init;
@@ -98,17 +150,35 @@ Maybe!Gravity zoneGravity(ref const Graph graph, Position position, Point!float 
         if (!found.zone.exists) {
             return Maybe!Gravity.init;
         } else {
-            const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
-            return Maybe!Gravity.of(Gravity(layerUpAt(found, zone.down, position, point), zone.weightAt(found.height) * graph.structures.blueprint.spunShare(found.line, found.height), Hold.declared, zone.spin));
+            return Maybe!Gravity.of(ownGravity(graph, found, position, point));
         }
     }
 }
 
-Gravity zonedOr(ref const Graph graph, Gravity outside, Position position, Point!float point) {
-    Maybe!Gravity zone = graph.zoneGravity(position, point);
-    if (zone.exists) {
-        return zone.value;
+Gravity gravityUnder(ref const Graph graph, ref const ZoneAt found, Gravity outside, Position position, Point!float point) {
+    ZoneAt under = graph.zoneAtExcept(graph.slotOf(position.node).value, point, found.zone);
+    if (under.zone.exists) {
+        return ownGravity(graph, under, position, point);
     } else {
         return outside;
+    }
+}
+
+Gravity zonedOr(ref const Graph graph, Gravity outside, Position position, Point!float point) {
+    if (graph.structures.blueprint.zones.length == 0) {
+        return outside;
+    } else {
+        ZoneAt found = graph.zoneAt(graph.slotOf(position.node).value, point);
+        if (!found.zone.exists) {
+            return outside;
+        } else {
+            const(Zone)* zone = &graph.structures.blueprint.zones.ptr[found.zone.value];
+            final switch (zone.turn.turning) {
+                case Turning.none:
+                    return ownGravity(graph, found, position, point);
+                case Turning.outward:
+                    return turnedToward(ownGravity(graph, found, position, point), graph.gravityUnder(found, outside, position, point), zone.turnedAt(found.place));
+            }
+        }
     }
 }

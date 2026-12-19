@@ -43,6 +43,11 @@ enum double SQUARE_ROOT_TWO = 1.4142135623730951;
 static assert(SQUARE_ROOT_TWO * SQUARE_ROOT_TWO > 2 - 1e-15 && SQUARE_ROOT_TWO * SQUARE_ROOT_TWO < 2 + 1e-15);
 enum double FOOTPRINT_VARIANCE = 1.0 / 12;
 enum double MAZE_SIDE_ANGLE = PI / 2;
+enum double POST_SILHOUETTE = 2;
+
+double closedShareOf(uint level) {
+    return 1 - (1 - 1.0 / MAZE_HALVES) / (1u << level);
+}
 
 double smoothSquareMean() {
     double sum = 0;
@@ -417,14 +422,45 @@ struct WorldShell {
         }
     }
 
-    double meanWallHeight() const {
+    double boundaryShareOf(uint level) const {
         uint side = 1u << mazeLevels;
-        double sum = 0;
+        return cast(double)(side >> (level + 1)) / (side - 1);
+    }
+
+    double closedShare() const {
+        double made = 0;
         foreach (level; 0 .. mazeLevels) {
-            uint count = side >> (level + 1);
-            sum += count * wallHeight(1u << level);
+            made += boundaryShareOf(level) * closedShareOf(level);
         }
-        return sum / (side - 1);
+        return made;
+    }
+
+    double coverShare() const {
+        double wall = wallShare();
+        return wall * wall + 2 * wall * (1 - wall) * closedShare();
+    }
+
+    double standingWallHeight() const {
+        double made = 0;
+        foreach (level; 0 .. mazeLevels) {
+            made += boundaryShareOf(level) * closedShareOf(level) * wallHeight(1u << level);
+        }
+        return made;
+    }
+
+    double meanWallHeight() const {
+        return standingWallHeight() / closedShare();
+    }
+
+    double sideAspect() const {
+        double wall = wallShare();
+        double posts = 0;
+        foreach (level; 0 .. mazeLevels) {
+            foreach (other; 0 .. mazeLevels) {
+                posts += boundaryShareOf(level) * boundaryShareOf(other) * higherOf(wallHeight(1u << level), wallHeight(1u << other));
+            }
+        }
+        return (2 * wall * (1 - wall) * standingWallHeight() + POST_SILHOUETTE * wall * wall * posts) / (HEDGE_CELLS * coverShare());
     }
 
     MazeSpot spotOf(double x, double y, double z) const {

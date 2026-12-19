@@ -1,4 +1,16 @@
-look city { color: #bdc9db, tint: fog, air -> base:sky-air }
-look backrooms { color: #c7b873, tint: fog, air -> base:sky-air }
+look city { air -> base:sky-air }
+look backrooms { air -> base:sky-air }
+
+area wild-area { title: "wild ground", ground: horospheres:wild }
+area city-area { title: "city", ground: horospheres:city }
+area backrooms-area { title: "backrooms", ground: horospheres:backrooms }
+area great-tree-area { title: "great tree" }
+area tree-crown-area { title: "crown", within -> great-tree-area }
+area house-area { title: "house", within -> city-area }
+area apartments-area { title: "apartments", within -> city-area }
+area shop-area { title: "shop", within -> city-area }
+area offices-area { title: "offices", within -> city-area }
+area hall-area { title: "hall", within -> city-area }
+area warehouse-area { title: "warehouse", within -> city-area }
 
 horospheres-tree tree { bark -> base:oak-wood, leaves -> base:oak-leaves }

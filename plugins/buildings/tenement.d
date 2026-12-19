@@ -1,6 +1,6 @@
 module plugins.buildings.tenement;
 
-import plugins.buildings.building : Lots, Parts, Spec, Traits, chimney, crown, enter, makeParts, masonry, pick, roof, shell, storefront, tiers, waterTower;
+import plugins.buildings.building : Form, Lots, Parts, Spec, Traits, chimney, crown, enter, makeParts, masonry, pickCrown, roof, shell, storefront, tiers, waterTower;
 
 void build(ref const Lots lots, Spec spec, ref const Traits traits) {
     Parts parts;
@@ -15,7 +15,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         storefront(part);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.tenement);
     if (choice < 2) {
         crown(parts, spec.palette, &waterTower);
     } else {

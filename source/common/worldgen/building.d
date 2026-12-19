@@ -259,11 +259,22 @@ struct Building {
                 if (brush.rhythm.includes(z)) {
                     foreach (y; reach.low.y .. reach.high.y + 1) {
                         foreach (x; reach.low.x .. reach.high.x + 1) {
-                            paints[cells.cellIndex(found.columns[use.chunk].cellOf(Vec3!int(x, y, z)))] = brush.paint;
+                            Paint* held = &paints[cells.cellIndex(found.columns[use.chunk].cellOf(Vec3!int(x, y, z)))];
+                            *held = laidOver(*held, brush.paint);
                         }
                     }
                 }
             }
+        }
+    }
+
+    Paint laidOver(Paint under, Paint over) const {
+        if (!under.material.exists || under.cover != Cover.over || over.cover == Cover.over) {
+            return over;
+        } else if (isCoveredBy(over.cover, materials.ptr[under.material.value])) {
+            return Paint(over.material, Cover.over);
+        } else {
+            return under;
         }
     }
 
@@ -298,11 +309,22 @@ struct Building {
 
     Material materialAt(Corner corner, Vec3!int cell, Material existing) const {
         Paint paint = paintAt(corner, cells.cellIndex(cell));
-        if (!paint.material.exists || (paint.cover == Cover.intoAir && existing != Material.none) || (paint.cover == Cover.intoSolid && existing == Material.none)) {
+        if (!paint.material.exists || !isCoveredBy(paint.cover, existing)) {
             return existing;
         } else {
             return materials.ptr[paint.material.value];
         }
+    }
+}
+
+bool isCoveredBy(Cover cover, Material existing) {
+    final switch (cover) {
+        case Cover.over:
+            return true;
+        case Cover.intoAir:
+            return existing == Material.none;
+        case Cover.intoSolid:
+            return existing != Material.none;
     }
 }
 

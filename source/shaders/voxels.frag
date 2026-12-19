@@ -2,6 +2,7 @@
 
 #include "target.h"
 #include "common.h"
+#include "scene.h"
 #include "depth.h"
 #include "srgb.h"
 #include "lens.h"
@@ -11,30 +12,33 @@ const float CLEAR_ALPHA = 0.5;
 const float GRAIN_ALPHA_SPAN = 127.0;
 const float BYTE_MOST = 255.0;
 const int LAST_MIP = 8;
-const float GRAIN_LAYER_SHIFT = 7.0 / 16.0;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
 const float CELL_SEED = 7.0;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const float HAZE_CLEAR = 0.5;
-const float CLEAR_SHARE = 0.6;
 const int SCENE_SAMPLES = 4;
 const uint EXPOSED_COLUMNS = 4u;
 const uint EXPOSED_BITS = 8u;
 const uint EXPOSED_MASK = 0xFFu;
+const uint CLEAR_SOLID = 0u;
+const uint CLEAR_ABSORBING = 1u;
+const float FRESNEL_POWER = 5.0;
+const float LEAST_SEEN = 1e-6;
 
 STAGE_LINK(0) in vec3 texcoords;
-STAGE_LINK(1) in vec3 light;
-STAGE_LINK(2) flat in float glowing;
-STAGE_LINK(3) flat in vec4 sight_seed;
-STAGE_LINK(4) in vec2 face_uv;
-STAGE_LINK(5) in vec2 grain_uv;
-STAGE_LINK(6) in vec3 recolor;
-STAGE_LINK(7) in vec4 world_point;
-STAGE_LINK(8) flat in float clearing;
-STAGE_LINK(9) flat in vec3 lamp_reflected;
-STAGE_LINK(10) flat in uint exposed;
+STAGE_LINK(1) flat in float glowing;
+STAGE_LINK(2) flat in vec4 sight_seed;
+STAGE_LINK(3) in vec2 face_uv;
+STAGE_LINK(4) in vec3 grain_uv;
+STAGE_LINK(5) in vec3 recolor;
+STAGE_LINK(6) in vec4 world_point;
+STAGE_LINK(7) flat in float clearing;
+STAGE_LINK(8) flat in uint exposed;
+STAGE_LINK(9) flat in uint water;
+STAGE_LINK(10) flat in vec4 face_normal;
+STAGE_LINK(11) flat in float water_side;
 layout(location = 0) out vec4 color;
 layout(location = 1) out float glow;
 
@@ -45,6 +49,10 @@ float hashed(vec3 seed) {
     return fract(sin(dot(seed, HASH_DIRECTION)) * HASH_SCALE);
 }
 
+bool is_hazy() {
+    return is_in_set(hazy_materials[0], hazy_materials[1], uint(texcoords.z) + FIRST_SOLID_MATERIAL);
+}
+
 vec3 seen_with_sight(vec3 lit) {
     float grey = dot(lit, LUMA) * sight_grey;
     vec2 spot = floor(face_uv * star_cells);
@@ -52,20 +60,19 @@ vec3 seen_with_sight(vec3 lit) {
     return mix(lit, vec3(grey + star), sight_seed.w);
 }
 
-vec4 grain_at(float scale, float offset, float bias) {
-    return texture(grain_noise, vec3(grain_uv * scale + offset, 0.0), bias);
+vec4 grain_at(float scale, float bias) {
+    return texture(grain_noise, vec3(grain_uv.xy * scale, grain_uv.z), bias);
 }
 
 vec4 grain_octaves(float bias) {
-    float offset = fract(texcoords.z * GRAIN_LAYER_SHIFT);
     if (grain_scales == vec4(1.0)) {
-        return texture(grain_noise, vec3(grain_uv + offset, 0.0), bias) * 2.0 - 1.0;
+        return texture(grain_noise, grain_uv, bias) * 2.0 - 1.0;
     }
     vec4 made = vec4(
-        grain_at(grain_scales.x, offset, bias).x,
-        grain_at(grain_scales.y, offset, bias).y,
-        grain_at(grain_scales.z, offset, bias).z,
-        grain_at(grain_scales.w, offset, bias).w
+        grain_at(grain_scales.x, bias).x,
+        grain_at(grain_scales.y, bias).y,
+        grain_at(grain_scales.z, bias).z,
+        grain_at(grain_scales.w, bias).w
     );
     return made * 2.0 - 1.0;
 }
@@ -75,23 +82,93 @@ vec3 surface_at(vec3 flat_color, float amplitude, float bias) {
     return decoded(clamp(encoded(flat_color) * shade, 0.0, 1.0));
 }
 
+vec3 seen_share(vec3 kept) {
+    return seen_color(kept) / max(seen_color(vec3(1.0)), vec3(LEAST_SEEN));
+}
+
+vec4 on_hyperboloid(vec4 point) {
+    return point / sqrt(max(-minkowski(point, point), LEAST_LEAD));
+}
+
+float eye_distance(vec4 at) {
+    return acosh(max(-minkowski(at, eye), 1.0));
+}
+
+vec4 absorption_of(uint slot) {
+    if (slot == 0u) {
+        return vec4(0.0);
+    }
+    return clear_absorptions[slot - 1u];
+}
+
+vec3 water_glow(uint slot) {
+    return clear_colors[slot - 1u].rgb;
+}
+
+vec3 seen_signed(vec3 linear) {
+    return mat3(seeing) * linear;
+}
+
+float reflected_share(uint slot, float facing, float side) {
+    float cosine = min(abs(facing), 1.0);
+    float index = clear_colors[slot - 1u].w;
+    if (side > 0.0 && index * sqrt(max(1.0 - cosine * cosine, 0.0)) > 1.0) {
+        return 1.0;
+    }
+    float base = absorption_of(slot).w;
+    return base + (1.0 - base) * pow(1.0 - cosine, FRESNEL_POWER);
+}
+
+vec4 crossing_water(uint pass) {
+    vec4 at = on_hyperboloid(world_point);
+    vec4 toward = eye + at * minkowski(at, eye);
+    toward = toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
+    float facing = minkowski(toward, face_normal);
+    vec4 absorption = absorption_of(water);
+    float reflected = reflected_share(water, facing, water_side);
+    vec3 kept = exp(-water_side * absorption.rgb * eye_distance(at));
+    if (pass == CLEAR_ABSORBING) {
+        return vec4(seen_share(kept) * (1.0 - reflected), 0.0);
+    }
+    if (water_side > 0.0) {
+        if (water_eye != water) {
+            return vec4(0.0);
+        }
+        return vec4(seen_color(water_glow(water)) * (vec3(1.0) - seen_share(kept) * (1.0 - reflected)), 0.0);
+    }
+    return vec4((1.0 - reflected) * seen_color(water_glow(water)), 0.0);
+}
+
 void main() {
+    uint pass = uint(clearing);
+    if (pass != CLEAR_SOLID) {
+#if !defined(GL_ES)
+        gl_SampleMask[0] = gl_SampleMaskIn[0];
+#endif
+        color = crossing_water(pass);
+        glow = 0.0;
+        write_depth();
+        return;
+    }
     vec4 texel = texture(textures, texcoords);
 #if defined(GL_ES)
     if (texel.a < CLEAR_ALPHA) {
         discard;
     }
+    if (is_hazy() && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR) {
+        discard;
+    }
 #else
     float covered = clamp((texel.a - CLEAR_ALPHA) / max(fwidth(texel.a), 1e-4) + 0.5, 0.0, 1.0);
+    if (is_hazy()) {
+        covered *= 1.0 - HAZE_CLEAR;
+    }
     int kept = int(round(covered * float(SCENE_SAMPLES)));
     if (kept == 0) {
         discard;
     }
     gl_SampleMask[0] = gl_SampleMaskIn[0] & ((1 << kept) - 1);
 #endif
-    if (is_in_set(hazy_materials[0], hazy_materials[1], uint(texcoords.z) + FIRST_SOLID_MATERIAL) && dither_threshold(uvec2(gl_FragCoord.xy)) < HAZE_CLEAR) {
-        discard;
-    }
     float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(texcoords.z)), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
     vec3 flat_color = texel.rgb;
     if (exposed != 0u) {
@@ -112,8 +189,19 @@ void main() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 leaving = surface * mix(light + lamp_reflected, vec3(1.0), glowing);
+    vec3 leaving = surface;
     vec3 lit = seen_color(leaving);
+    if (water != 0u) {
+        vec3 kept = exp(-absorption_of(water).rgb * eye_distance(on_hyperboloid(world_point)));
+        vec3 inside = water_glow(water);
+        if (water_eye == water) {
+            leaving = leaving * kept + inside * (vec3(1.0) - kept);
+            lit = seen_color(leaving);
+        } else {
+            leaving = (leaving - inside) * kept;
+            lit = seen_signed(leaving);
+        }
+    }
     if (lens_count > 0u) {
         uint material = uint(texcoords.z) + FIRST_SOLID_MATERIAL;
         if (is_lens_only(material) && !is_lens_revealed(material, world_point)) {
@@ -125,6 +213,6 @@ void main() {
         lit = seen_with_sight(lit);
     }
     glow = glowing * (1.0 - sight_seed.w);
-    color = vec4(lit, mix(glow, CLEAR_SHARE, clearing));
+    color = vec4(lit, glow);
     write_depth();
 }

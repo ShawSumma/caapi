@@ -1,7 +1,7 @@
 module plugins.buildings.modern;
 
 import plugins.api.api : Box, Rhythm, Span;
-import plugins.buildings.building : Bound, FLOORS, Lots, Palette, Part, Parts, SIDES, STORY, Spec, Split, Tier, Traits, WINDOW_ROWS, along, banded, crown, enter, faceOf, footprint, helipad, isEmpty, makeParts, masts, materials, middle, movedOut, pick, roof, setbacks, shell, storefront, tiers, width, withAlong, xSpan, ySpan;
+import plugins.buildings.building : Bound, FLOORS, Form, Lots, Palette, Part, Parts, SIDES, STORY, Spec, Split, Tier, Traits, WINDOW_ROWS, along, banded, crown, enter, faceOf, footprint, helipad, isEmpty, makeParts, masts, materials, middle, movedOut, pickCrown, roof, setbacks, shell, storefront, tiers, width, withAlong, xSpan, ySpan;
 import plugins.turtle.turtle : boxOf, higherOf;
 
 enum int SETBACKS = 1;
@@ -56,7 +56,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         garden(part, part.top);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.modern);
     if (choice == 0) {
         crown(parts, spec.palette, &helipad);
     } else if (choice == 1) {

@@ -5,20 +5,29 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf;
 import base.units : Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cappedTo, cross, dot, magnitude, minus, negated, plus, projectedOntoPlane, rejectAlong, scaled;
-import common.character.features : BlockProbe, Features, visitCells;
-import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SINE, SectionRank, Sweep, isSameDirection;
+import common.character.chart : Matrix3, gridJacobian, inverted;
+import common.character.features : CellRange, Features, LocalFrame, NearestCell, gridPoint, isInsideGrid, visitCells;
+import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SINE, SectionRank, Sweep, isSameDirection, sectionCenters;
 import common.graph : Graph;
+import common.node : ChunkSlot;
 import common.position : Position;
 import common.settings : CharacterConfig;
 import common.worldgen.blueprint : Spin;
 import common.worldgen.horospheres : Gravity, Hold, gravityAt, isGravityKnown;
 import common.worldgen.structure : nodeToNode;
+import geometry.honeycomb : Face, nodeToCorner;
 import geometry.lorentz : Motion, Point;
 import plugins.api.flags : Flags;
 
 enum uint MOST_CONTACT_PLANES = 5;
 enum uint MOST_SLIDE_PLANES = MOST_CONTACT_PLANES + 1;
 enum float MOST_INPUT_LENGTH = 1.0f;
+enum uint MOST_GRIP_SECTIONS = 64;
+
+enum Grip : ubyte {
+    free,
+    holding,
+}
 
 enum Shift : ubyte {
     none,
@@ -138,6 +147,7 @@ struct CharacterState {
     Hold hold;
     Spin spin;
     GravityShift shift;
+    Grip grip;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
@@ -181,7 +191,7 @@ struct CharacterState {
                     if (input.mode == MovementMode.fly) {
                         offset = flyStep(mover, pivoted, input, dt);
                     } else {
-                        offset = walkStep(mover, pivoted, input, dt, stepped);
+                        offset = walkStep(mover, pivoted, input, dt, vineOf(character, graph), stepped);
                     }
                 } else {
                     velocity = ZERO_VECTOR;
@@ -196,6 +206,22 @@ struct CharacterState {
         return stepped;
     }
 
+    Maybe!(Vec3!float) vineOf(ref const CharacterConfig character, ref const Graph graph) const {
+        Vec3!float[MOST_GRIP_SECTIONS] storage;
+        Capsule capsule = Capsule(up, character.radius.value, character.halfHeight.value, character.skin.value);
+        NearestCell vine = NearestCell(sectionCenters(capsule, ZERO_VECTOR, storage[]), character.climbable, (character.radius + character.gripReach).value);
+        visitCells(graph, position, regionReach(character), vine);
+        return vine.nearest;
+    }
+
+    Grip gripOf(ref const CharacterConfig character, ref const Graph graph) const {
+        if (grip == Grip.holding && vineOf(character, graph).exists) {
+            return Grip.holding;
+        } else {
+            return Grip.free;
+        }
+    }
+
     Length stepRiseAhead(ref const CharacterConfig character, ref const Graph graph, CharacterInput input) const {
         Vec3!float level = input.movement.rejectAlong(up);
         float length = level.magnitude;
@@ -203,10 +229,10 @@ struct CharacterState {
             return Length(0);
         } else {
             Vec3!float ahead = level.scaled((character.radius + character.skin).value / length).minus(up.scaled((character.halfHeight - character.radius).value));
-            BlockProbe probe = BlockProbe(up);
+            CellProbe probe;
             visitCells(graph, Position(position.node, position.local * Motion!float.shift(ahead)), Length(0), probe);
-            if (probe.block.exists) {
-                return probe.block.value.heightOf(character.stepHeight) + character.skin;
+            if (probe.cell.exists) {
+                return Length(probe.cell.value.heightAlong(up) * character.stepHeight.value) + character.skin;
             } else {
                 return Length(0);
             }
@@ -226,6 +252,7 @@ struct CharacterState {
     Vec3!float noclipStep(ref const CharacterConfig character, CharacterInput input, Time dt) {
         velocity = input.movement.cappedTo(MOST_INPUT_LENGTH).scaled(character.noclipSpeed.value);
         footing = Footing.airborne;
+        grip = Grip.free;
         return velocity.scaled(dt.value);
     }
 
@@ -234,6 +261,7 @@ struct CharacterState {
         Slide moved = mover.slide(at, flyVelocity.scaled(dt.value), flyVelocity, SlideKind.move, PlaneSet.init);
         velocity = moved.velocity;
         footing = Footing.airborne;
+        grip = Grip.free;
         return moved.position;
     }
 
@@ -241,25 +269,48 @@ struct CharacterState {
         return hold == Hold.declared && pull.magnitude < character.floatingBelow.value;
     }
 
-    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, ref Stepped stepped) {
+    Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, Maybe!(Vec3!float) vine, ref Stepped stepped) {
         Vec3!float wish = input.movement.cappedTo(MOST_INPUT_LENGTH).rejectAlong(mover.up);
         if (isFloating(mover.character) && (!isOnGround || input.rise > 0)) {
+            grip = Grip.free;
             return floatMove(mover, at, wish.plus(mover.up.scaled(input.rise)).cappedTo(MOST_INPUT_LENGTH), dt);
         } else if (isFloating(mover.character)) {
+            grip = Grip.free;
             return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
         } else if (isOnGround && input.jump == Jump.pressed) {
             velocity = alongGround(velocity, groundNormal).plus(mover.up.scaled(mover.character.jumpSpeed.value));
             footing = Footing.airborne;
+            grip = Grip.free;
             return unsupportedMove(mover, at, wish, dt);
+        } else if (grip == Grip.holding && vine.exists && input.jump == Jump.pressed) {
+            velocity = velocity.rejectAlong(mover.up).plus(mover.up.scaled(mover.character.jumpSpeed.value));
+            grip = Grip.free;
+            return unsupportedMove(mover, at, wish, dt);
+        } else if (isHeld(mover, vine, wish, input.rise) && (grip == Grip.holding || !isOnGround || input.rise > 0)) {
+            grip = Grip.holding;
+            return climbMove(mover, at, wish.plus(mover.up.scaled(input.rise)).cappedTo(MOST_INPUT_LENGTH), dt);
         } else if (isOnGround) {
+            grip = Grip.free;
             return groundMove(mover, at, alongGround(wish.scaled(mover.character.walkSpeed.value), groundNormal), dt);
         } else if (input.jump == Jump.pressed && input.kick == Kick.able && input.movement.magnitude == 0) {
+            grip = Grip.free;
             if (kickOff(mover, at)) {
                 stepped.kicks += 1;
             }
             return unsupportedMove(mover, at, wish, dt);
         } else {
+            grip = Grip.free;
             return unsupportedMove(mover, at, wish, dt);
+        }
+    }
+
+    bool isHeld(ref const Mover mover, Maybe!(Vec3!float) vine, Vec3!float wish, float rise) const {
+        if (!vine.exists) {
+            return false;
+        } else if (grip == Grip.holding) {
+            return true;
+        } else {
+            return isHoldingOn(mover, vine, wish, rise);
         }
     }
 
@@ -279,6 +330,19 @@ struct CharacterState {
         }
         Vec3!float fallen = velocity.minus(pull.scaled((mover.character.gravity * dt).value));
         Slide moved = mover.slide(at, velocity.plus(fallen).scaled(0.5f * dt.value), fallen, SlideKind.move, PlaneSet.init);
+        velocity = moved.velocity;
+        footing = Footing.airborne;
+        if (moved.hasLanded) {
+            footing = Footing.grounded;
+            groundNormal = moved.groundNormal;
+        }
+        return moved.position;
+    }
+
+    Vec3!float climbMove(ref const Mover mover, Vec3!float at, Vec3!float wish, Time dt) {
+        Vec3!float wanted = wish.scaled(mover.character.walkSpeed.value);
+        velocity = wanted.plus(velocity.minus(wanted).scaled(expf(-(mover.character.walkResponse * dt).value)));
+        Slide moved = mover.slide(at, velocity.scaled(dt.value), velocity, SlideKind.move, PlaneSet.init);
         velocity = moved.velocity;
         footing = Footing.airborne;
         if (moved.hasLanded) {
@@ -378,14 +442,49 @@ Vec3!float perpendicularTo(Vec3!float direction) {
     }
 }
 
+bool isHoldingOn(ref const Mover mover, Maybe!(Vec3!float) vine, Vec3!float wish, float rise) {
+    if (!vine.exists) {
+        return false;
+    } else if (vine.value.rejectAlong(mover.up).magnitude < mover.character.radius.value) {
+        return wish.magnitude > 0 || rise != 0;
+    } else {
+        return wish.dot(vine.value.rejectAlong(mover.up)) > 0;
+    }
+}
+
 Vec3!float alongGround(Vec3!float wish, Vec3!float normal) {
     return wish.minus(normal.scaled(wish.dot(normal)));
 }
 
-enum StepFound : ubyte {
-    searching,
-    footing,
-    refused,
+struct CellEdges {
+    Vec3!float[3] along;
+
+    float heightAlong(Vec3!float up) const {
+        float height = 0;
+        foreach (edge; along) {
+            height += fabsf(edge.dot(up));
+        }
+        return height;
+    }
+}
+
+struct CellProbe {
+    Maybe!CellEdges cell;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange) {
+        Motion!float toCorner = slot.corner.nodeToCorner * frame.toBody.inverse();
+        if (!cell.exists && isInsideGrid(gridPoint(graph.layout, toCorner), graph.layout.dimension)) {
+            Matrix3 bodyPerGrid = inverted(gridJacobian(graph.layout, toCorner));
+            CellEdges edges;
+            foreach (axis; 0 .. 3) {
+                edges.along[axis] = Vec3!float(bodyPerGrid.x[axis], bodyPerGrid.y[axis], bodyPerGrid.z[axis]);
+            }
+            cell = Maybe!CellEdges.of(edges);
+        }
+    }
 }
 
 struct Mover {
@@ -454,23 +553,10 @@ struct Mover {
         float stride = higherOf(length, (character.radius + character.skin).value);
         Slide raised = slide(start, up.scaled(stepRise.value), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
         Length lift = Length(raised.position.minus(start).dot(up)) + character.skin;
-        StepFound found = StepFound.searching;
-        float distance = stride;
-        while (found == StepFound.searching) {
-            Vec3!float reach = displacement.scaled(distance / length);
-            Slide across = slide(raised.position, reach, ZERO_VECTOR, SlideKind.move, PlaneSet.init);
-            Slide lowered = settle(across.position, lift);
-            if (!lowered.hasLanded) {
-                found = StepFound.refused;
-            } else if (lowered.position.minus(walked.position).dot(up) > character.skin.value && lowered.position.minus(start).dot(reach) > walked.position.minus(start).dot(reach)) {
-                found = StepFound.footing;
-            } else if (across.isObstructed || distance >= stepRise.value) {
-                found = StepFound.refused;
-            } else {
-                distance += stride;
-            }
-        }
-        return found == StepFound.footing;
+        Vec3!float reach = displacement.scaled(stride / length);
+        Slide across = slide(raised.position, reach, ZERO_VECTOR, SlideKind.move, PlaneSet.init);
+        Slide lowered = settle(across.position, lift);
+        return lowered.hasLanded && lowered.position.minus(walked.position).dot(up) > character.skin.value && lowered.position.minus(start).dot(reach) > walked.position.minus(start).dot(reach);
     }
 
     Slide slide(Vec3!float start, Vec3!float displacement, Vec3!float velocity, SlideKind kind, PlaneSet planes) const {
@@ -505,6 +591,9 @@ struct Mover {
             contacted.velocity = clipToPlanes(clipping.slice(), current.velocity.rejectAlong(up), SkinRule.ignore);
             rest = landedRemainder(shortened, kind);
         } else {
+            if (contact.normal.dot(up) < character.minSupportCosine && !contacted.isObstructed) {
+                contacted.wallNormal = contact.normal;
+            }
             if (contact.normal.dot(up) < character.minSupportCosine) {
                 contacted.marks.set(SlideMark.obstructed);
             }
@@ -554,6 +643,7 @@ struct Slide {
     Vec3!float velocity = Vec3!float(0, 0, 0);
     Vec3!float groundNormal = Vec3!float(0, 0, 0);
     Flags!SlideMark marks;
+    Vec3!float wallNormal = Vec3!float(0, 0, 0);
 
     bool hasLanded() const {
         return marks.has(SlideMark.landed);

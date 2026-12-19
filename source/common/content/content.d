@@ -22,9 +22,6 @@ kind channel {
 }
 
 kind look {
-    color: color light
-    tint: "sky" | "fog" = "sky"
-    reach: number 0..? "how far the air lets one see, in units of the curvature radius"
     air: optional -> upper-air "the air this ground puts up high, which gives light"
 }
 
@@ -34,6 +31,9 @@ kind upper-air {
     depth: number 0.. "how thick it is, in units of the curvature radius"
     brightness: number 0.. "the light it gives for each unit of it looked through"
     clearing: number 0.. "how much of it light crosses before a share 1/e is left, in units of the curvature radius"
+    warm: color light "the colour it glows over warm ground, taken at the luminance of its own colour; over cold ground its colour turns the other way"
+    warmth-span: number 0.. = 0 "the warmth of the ground below, in the climate's units, at which its colour has turned three quarters of the way to its warm colour; 0 keeps its own colour everywhere"
+    wet-glow: number 0.. = 0 "how much the wetness of the ground below feeds its glow: the change in the logarithm of its brightness for each unit of wetness"
 }
 `;
 enum string USER_OWNER = "user settings";

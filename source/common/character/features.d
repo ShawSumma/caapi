@@ -360,6 +360,36 @@ struct MaterialOverlap {
     }
 }
 
+struct NearestCell {
+    Vec3!float[] centers;
+    MaterialSet materials;
+    float radius;
+    Maybe!(Vec3!float) nearest;
+
+    void visitMissingNode(uint, Face) {
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        const(Chunk)* chunk = graph.chunks.at(slot);
+        if (chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !materials.has(chunk.voxels.fill))) {
+            foreach (x; range.low.x .. range.high.x + 1) {
+                foreach (y; range.low.y .. range.high.y + 1) {
+                    foreach (z; range.low.z .. range.high.z + 1) {
+                        Vec3!int cell = Vec3!int(x, y, z);
+                        if (materials.has(chunk.voxels.at(indexIn(graph.layout.dimension, cell)))) {
+                            Hexahedron hexahedron = frame.cell(graph.layout, slot.corner, cell);
+                            Vec3!float center = hexahedron.center();
+                            if (isTouchingAny(hexahedron, centers, radius) && (!nearest.exists || center.magnitude < nearest.value.magnitude)) {
+                                nearest = Maybe!(Vec3!float).of(center);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct BlockProbe {
     Vec3!float up;
     Maybe!LocalBlock block;

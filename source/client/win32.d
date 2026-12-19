@@ -195,15 +195,11 @@ struct Win32Window {
                 if ((cast(uint) second & WAS_DOWN_BIT) != 0) {
                     action = KeyAction.repeated;
                 }
+                passTyped();
                 passKey(first, second, action);
                 return true;
             case WM_KEYUP:
                 passKey(first, second, KeyAction.released);
-                return true;
-            case WM_CHAR:
-                if (first < char.max) {
-                    events.onText(cast(char) first);
-                }
                 return true;
             case WM_LBUTTONDOWN:
                 SetCapture(handle);
@@ -232,6 +228,15 @@ struct Win32Window {
                 return false;
             default:
                 return false;
+        }
+    }
+
+    void passTyped() {
+        MSG typed;
+        while (PeekMessageA(&typed, handle, WM_CHAR, WM_CHAR, PM_REMOVE) != 0) {
+            if (typed.wParam < char.max) {
+                events.onText(cast(char) typed.wParam);
+            }
         }
     }
 

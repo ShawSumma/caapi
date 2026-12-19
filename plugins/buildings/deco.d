@@ -1,7 +1,7 @@
 module plugins.buildings.deco;
 
 import plugins.api.api : Box, Span;
-import plugins.buildings.building : Lots, Palette, Part, Parts, Spec, Split, Tier, Traits, crown, enter, footprint, makeParts, masonry, middle, pick, pyramid, roof, setbacks, shell, storefront, tiers, xSpan, ySpan;
+import plugins.buildings.building : Form, Lots, Palette, Part, Parts, Spec, Split, Tier, Traits, crown, enter, footprint, makeParts, masonry, middle, pickCrown, pyramid, roof, setbacks, shell, storefront, tiers, xSpan, ySpan;
 import plugins.turtle.turtle : boxOf;
 
 enum int SETBACKS = 2;
@@ -29,7 +29,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         storefront(part);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.deco);
     if (choice < 2) {
         crown(parts, spec.palette, &spire);
     } else {

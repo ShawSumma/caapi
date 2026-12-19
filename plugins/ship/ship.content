@@ -1,5 +1,14 @@
 let sea = 0
 
+area ochre-area { title: "Ochre", ground: ship:ochre }
+area monu-area { title: "Monu", ground: ship:monu }
+area toxic-area { title: "toxic moon", ground: ship:toxic }
+area ship-area { title: "Ship" }
+area cabin-area { title: "cabin", within -> ship-area }
+area pivot-area { title: "pivot", within -> ship-area }
+area tether-area { title: "tether", within -> ship-area }
+area trunk-area { title: "trunk", within -> ship-area }
+
 material hull { color: #606870, grain: 0.03, unbreakable }
 
 template landfall {
@@ -19,9 +28,9 @@ insight monu-landfall like landfall {
     landed: ship:monu
 }
 
-look ochre-sky { color: #e2a07e, tint: fog, reach: 9, air -> ochre-glow }
-look monu-sky { color: #dcd8cf, tint: fog, reach: 14, air -> monu-glow }
-look toxic-sky { color: #75801f, tint: fog, air -> toxic-glow }
+look ochre-sky { air -> ochre-glow }
+look monu-sky { air -> monu-glow }
+look toxic-sky { air -> toxic-glow }
 
 table upper-air [color: from: depth: brightness: clearing:] {
     ochre-glow [#e2a07e 8 2 1.49 4]

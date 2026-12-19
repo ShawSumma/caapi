@@ -1,6 +1,6 @@
 module plugins.staircases.staircases;
 
-import plugins.api.api : Box, Down, Material, Span, Spot, Weight;
+import plugins.api.api : Box, Down, Material, RoomTag, Span, Spot, Weight, tagNamed;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
 import plugins.turtle.turtle : Turtle, boxOf, higherOf, lowerOf, middle, upright;
@@ -12,6 +12,9 @@ enum Span LANE = Span(0, 2);
 enum float LANE_MIDDLE = 1.5f;
 enum float BESIDE_LANE = -2;
 enum int TREAD_DEEP = 2;
+enum uint LOOP_AREA = tagNamed("staircases:loop-area");
+enum uint HALL_AREA = tagNamed("staircases:hall-area");
+enum uint MOBIUS_AREA = tagNamed("staircases:mobius-area");
 
 struct Materials {
     Material stone;
@@ -124,6 +127,7 @@ Seen alwaysUp(Turtle at) {
         }
     }
     tower.paint(Material.none, boxOf(LOOP_DOOR, Span(walls.low, walls.low), Span(0, DOOR_HEIGHT - 1)));
+    tower.room(boxOf(inside, LOOP_LANE, room), RoomTag.of(LOOP_AREA));
     tower.zone(boxOf(right, LOOP_LANE, lower), Down.zLow, WHOLE_WEIGHT);
     tower.zone(boxOf(right, LOOP_LANE, upper), Down.xHigh, WHOLE_WEIGHT);
     tower.zone(boxOf(left, LOOP_LANE, upper), Down.zHigh, WHOLE_WEIGHT);
@@ -212,6 +216,7 @@ Seen threeDownsAt(Turtle at, int floor, Span door) {
     tower.paint(materials.glass, boxOf(Span(high, high), HALL_WINDOW, Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
     tower.paint(materials.glass, boxOf(HALL_WINDOW, Span(high, high), Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
     tower.paint(Material.none, boxOf(door, Span(high, high), Span(floor, floor + DOOR_HEIGHT - 1)));
+    tower.room(boxOf(inside, inside, Span(floor, floor + HALL_SIDE - 1)), RoomTag.of(HALL_AREA));
     foreach (set; 0 .. AXES) {
         Flight flight = Flight.of(set, floor);
         foreach (step; 0 .. FLIGHT_RISE) {
@@ -275,6 +280,7 @@ Seen mobius(Turtle at) {
     tower.paint(materials.lever, boxOf(Span(MOBIUS_LEVER, MOBIUS_LEVER), Span(walls.high, walls.high), Span(PLATE_CELL, PLATE_CELL)));
     tower.paint(materials.signalLamp, boxOf(Span(MOBIUS_LAMP, MOBIUS_LAMP), Span(walls.high, walls.high), Span(PLATE_CELL, PLATE_CELL)));
     tower.paint(Material.none, boxOf(MOBIUS_DOOR, Span(walls.low, walls.low), Span(0, DOOR_HEIGHT - 1)));
+    tower.room(boxOf(inside, LANE, tall), RoomTag.of(MOBIUS_AREA));
     tower.zone(boxOf(Span(MOBIUS_WELL.low, PLATE.high), LANE, Span(0, PLATE_CELL - 1)), Down.zHigh, WHOLE_WEIGHT);
     tower.zone(boxOf(MOBIUS_WELL, LANE, Span(PLATE_CELL, MOBIUS_CEILING - 1)), Down.zHigh, WHOLE_WEIGHT);
     return Seen(tower, Spot(0, -8, PLATE_CELL), Spot(0, 1, PLATE_CELL), MOBIUS_ENTRY);

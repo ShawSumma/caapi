@@ -1,8 +1,12 @@
 module app.scripts.views;
 
-import core.stdc.math : acosh, asinhf, atan2f, ceil, cos, cosh, coshf, fabs, sin, sinh, sinhf, sqrt, sqrtf;
+import core.stdc.math : acosh, asinhf, atan2, atan2f, ceil, cos, cosh, coshf, exp, fabs, sin, sinh, sinhf, sqrt, sqrtf;
 import client.camera : CAMERA_FORWARD;
-import client.world : LocalWorld;
+import common.color : srgbToLinear;
+import client.structures : cellLengthOf;
+import client.world : LocalWorld, Placement;
+import common.worldgen.blueprint : Cover;
+import common.worldgen.palette : palette;
 import common.worldgen.generation : anchorMotionOf;
 import base.splitmix : SplitMix;
 import common.worldgen.shell : Garden, GardenSpot, HEDGE_CELLS, LEAST_GARDEN_LEVEL, MazeSpot, PI, TERRACE_SIDE, WorldShell;
@@ -10,10 +14,10 @@ import core.stdc.string : memcpy;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.units : Length, Time;
-import base.vector3 : Vec3, scaled;
+import base.vector3 : Vec3, plus, scaled;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
-import common.perception : Channel;
+import common.perception : Channel, DAYLIGHT_LEVEL;
 import plugins.game.game : DialTurn;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
@@ -23,9 +27,9 @@ import base.array : Array;
 import base.numbers : higherOf;
 import truths = app.scripts.truths;
 import app.scripts.claims : Measure, Topic, claim;
-import common.worldgen.horospheres : Blend, HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGroundNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
+import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureGroundNode, ensureHorosphereHeight, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
 import common.worldgen.lineage : Heft, Lineage;
-import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, nodeToNode, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, nodeToNode, preciseNodeToNode, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face, cubeToNode;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 import plugins.api.api : HorosphereForm, KindTag, Material, Turn, tagNamed;
@@ -34,22 +38,33 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use, toggleRecording;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.game : Click, JournalTab, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind, Unfolded;
+import plugins.game.game : Click, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind, Unfolded;
 import plugins.game.air : airBoardScreen;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.screens : CATALOG_SHEET, SURROUNDINGS_SHEET, actOn, sheetNamed, unfold;
+import plugins.game.finding : arriveAtSight, firstArrivalOf;
+import client.sights : sightAt, sightCount;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
+import plugins.game.screens : actOn, unfold;
 import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
 import app.script : NamedScript, Script, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed;
 import plugins.pharmacology.organism : starterDoses;
-import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, MICROSCOPE_SHEET, acting;
-import plugins.pharmacology.player : chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
+import plugins.pharmacology.panels : acting;
+import plugins.pharmacology.player : ReceptorsShown, bodyScreen, chooseCompound, chosenCompound, compounds, keepCompound, organism, pharma;
 import app.scripts.machines : wiresAndPipes;
 import climb = app.scripts.climb;
 import canopy = app.scripts.canopy;
 import escher = app.scripts.escher;
 import wilds = app.scripts.wilds;
+import strands = app.scripts.strands;
+import manyhead = app.scripts.manyhead;
+import ways = app.scripts.ways;
+import temples = app.scripts.temples;
+import areas = app.scripts.areas;
+import app.scripts.journal : earlyJournal, longJournal;
 import app.scripts.tests : STRAIGHT_SCENE, CopyWell, DOOR_STAND_LIFT, LIBRARY_GROUND, LIBRARY_WELL, ShipFoot, copyRoomUnder, shipPath,ensureCopyWell, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, BusRoom, SHIP_BUS_RISE, SHIP_BUS_X, busRoomOf, pushToward, stackConsoleSpot, otherTrunkUp,shipHome, SHIP_HEAVY, BOARD_SEARCH_RINGS,shipArm, shipDeckStand, shipGround, MoonWalker, ontoMoon, walkMoon, placeLensPanel, lensScene, placePanel, LENS_AHEAD, ontoMoonUnder, trunkUpFrom, middleArmBeyond, isLongCut, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, GARDEN_KIND, GARDEN_EDGES, GARDEN_SOIL_Y;
 import walk = app.scripts.walk : FLY_SPEED, NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
+import app.voids : FoundBoulder, Sought, Trunk, findTrunks, placeOfKind, searchBoulders, seedUnderSpawn;
+import app.scripts.walk : ensureVertex;
+import app.scripts.tests : LEAST_SWEEP_STOPS, SweepPath, nthSweep;
 import app.scripts.tests : SHIP_LIGHT, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, liftedOver, nearestAtHeight, ochreTowerStair;
 import base.units : Angle;
 
@@ -167,7 +182,7 @@ void bundle(ref Script world) {
     world.game.inventory.slots[0] = flowers;
     world.game.inventory.slots[FIRST_PACK_SLOT] = flowers;
     world.material(1);
-    world.open(Screen.character);
+    world.open(Screen.inventory);
     world.hover(UiKind.slot, FIRST_PACK_SLOT);
 }
 
@@ -217,6 +232,47 @@ void lampDaylight(ref Script view) {
     view.step();
 }
 
+enum string GRAIN_ROW_BLOCK = "base:marble";
+enum uint GRAIN_ROW_LENGTH = 3;
+enum double GRAIN_CORNER_PITCH = 35;
+enum float GRAIN_CORNER_BACK = 0.06f;
+
+enum Edited : ubyte {
+    none,
+    brokenAndPlaced,
+}
+
+void grainRow(Edited edited)(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.rules = Rules.creative;
+    view.look(degrees(-DAYLIGHT_ROW_TURN), degrees(DAYLIGHT_ROW_PITCH));
+    foreach (_; 0 .. GRAIN_ROW_LENGTH) {
+        view.game.inventory.slots[0] = Stack(named(GRAIN_ROW_BLOCK), 1);
+        view.material(1);
+        view.step();
+        view.placeBlock();
+        view.step();
+        view.look(degrees(DAYLIGHT_ROW_TURN), degrees(0));
+    }
+    if (edited == Edited.brokenAndPlaced) {
+        view.look(degrees(-DAYLIGHT_ROW_TURN), degrees(0));
+        view.step();
+        view.check(view.breakBlock(), "the last block of the row was not broken");
+        view.step();
+        view.game.inventory.slots[0] = Stack(named(GRAIN_ROW_BLOCK), 1);
+        view.material(1);
+        view.step();
+        view.check(view.placeBlock(), "the last block of the row was not placed again");
+        view.step();
+        view.look(degrees(DAYLIGHT_ROW_TURN), degrees(0));
+    }
+    view.look(degrees(-2 * DAYLIGHT_ROW_TURN), degrees(GRAIN_CORNER_PITCH - DAYLIGHT_ROW_PITCH));
+    view.mode(MovementMode.noclip);
+    noclip(view, GRAIN_CORNER_BACK, Key.back);
+    view.step();
+}
+
 void newWorldDefault(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
@@ -246,9 +302,7 @@ void toxicView(ref Script view) {
         view.game.placeAt(walker.at, Length(VENTS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
         view.look(degrees(0), degrees(VENTS_PITCH));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 enum float ROOFS_LIFT_EDGES = 3f;
 enum double ROOFS_PITCH = 60;
@@ -261,9 +315,7 @@ void ochreRoofs(ref Script view) {
         view.game.placeAt(walker.at, Length(ROOFS_LIFT_EDGES * view.game.world.graph.view.edgeOf()));
         view.look(degrees(0), degrees(ROOFS_PITCH));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void lensPanel(string cut)(ref Script view) {
     placeLensPanel(view, materialNamed(cut));
@@ -283,22 +335,52 @@ void moonWild(uint kind, float rise, double pitch)(ref Script view) {
         view.live();
         view.wait(WILD_LOAD_SECONDS);
     }
+    view.step();}
+
+void atSight(string title, double yaw, double pitch)(ref Script view) {
+    view.defaultWorld();
+    uint index = 0;
+    while (index < sightCount(view.game.world.graph) && sightAt(view.game.world.graph, index).title != title) {
+        index += 1;
+    }
+    view.check(index < sightCount(view.game.world.graph), "the default world declares no sight '%s'", title.ptr);
+    if (!view.isFailed) {
+        view.check(arriveAtSight(view.game, index, firstArrivalOf(view.game, index)), "found no %s", title.ptr);
+        view.look(degrees(yaw), degrees(pitch));
+    }
     view.step();
-    view.game.world.settleFogColor();
 }
 
-enum double OAK_SHADE_PITCH = 20;
-enum double OAK_SHADE_YAW = 180;
+enum double SET_DOWN_SECONDS = 0.5;
 
-void oakShade(ref Script view) {
-    import app.scripts.tests : underOak;
-    underOak(view);
-    view.look(degrees(OAK_SHADE_YAW), degrees(OAK_SHADE_PITCH));
-    view.step();
+void setDown(string structure, string block, double pitch)(ref Script view) {
+    if (structure.length == 0) {
+        view.defaultWorld();
+    } else {
+        view.structure(structure);
+    }
+    view.game.rules = Rules.creative;
+    walk.spawn(view);
+    view.look(degrees(0), degrees(pitch));
+    view.game.inventory.slots[0] = Stack(named(block), 1);
+    view.material(1);
+    view.wait(SET_DOWN_SECONDS);
+    view.check(view.interact(), "could not set down %s", block.ptr);
+    view.wait(SET_DOWN_SECONDS);
 }
 
 immutable NamedScript[] VIEWS = [
-    NamedScript("oakshade", &oakShade),
+    NamedScript("temple", &temples.templeView!(temples.TempleSight.front)),
+    NamedScript("templeside", &temples.templeView!(temples.TempleSight.side)),
+    NamedScript("templeflank", &temples.templeView!(temples.TempleSight.flank)),
+    NamedScript("templeroom", &temples.templeView!(temples.TempleSight.room)),
+    NamedScript("templefar", &temples.templeView!(temples.TempleSight.far)),
+    NamedScript("templealtar", &temples.votiveView),
+    NamedScript("areatoast", &areaToast),
+    NamedScript("areagraph", &areas.graphView),
+    NamedScript("areagraphlong", &areas.longGraphView),
+    NamedScript("areamark", &areas.markView),
+    NamedScript("areagraphship", &areas.shipGraphView),
     NamedScript("lens", &lensPanel!"ship:rising-lens"),
     NamedScript("lensfourth", &lensPanel!"ship:fourth-lens"),
     NamedScript("ochreroofs", &ochreRoofs),
@@ -308,6 +390,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("wiresandpipes", &wiresAndPipes),
     NamedScript("minimapfixtures", &minimapFixtures),
     NamedScript("lampday", &lampDaylight),
+    NamedScript("grainrow", &grainRow!(Edited.none)),
+    NamedScript("grainrowedited", &grainRow!(Edited.brokenAndPlaced)),
     NamedScript("toxic", &toxicView),
     NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
     NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 180, 25)),
@@ -355,12 +439,18 @@ immutable NamedScript[] VIEWS = [
     NamedScript("arboraside", &besideAxis!("arbor", 4.0f, 0.9f, 30)),
     NamedScript("arch", &arch),
     NamedScript("farflight", &farFlight),
+    NamedScript("horizon", &horizonView),
+    NamedScript("lawn", &lawnView),
+    NamedScript("planerim", &planeRimView),
+    NamedScript("grasslevel", &grassLevel!(0)),
+    NamedScript("grassdown", &grassLevel!(20)),
+    NamedScript("moonrim", &moonRimView),
     NamedScript("ochre", &moonView!0),
     NamedScript("monu", &moonView!2),
     NamedScript("ochrewild", &moonWild!(0, 0.6f, 25)),
     NamedScript("monuwild", &moonWild!(2, 3, 35)),
     NamedScript("wildpatch", &wilds.patchView!(0)),
-    NamedScript("wildpatchlater", &wilds.patchView!(wilds.HALF_LIFE_SECONDS)),
+    NamedScript("wildpatchlater", &wilds.patchView!(wilds.HALF_LIFE)),
     NamedScript("stacking", &stackingView),
     NamedScript("airboard", &airBoardView),
     NamedScript("mast", &mastView),
@@ -371,8 +461,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("shipheavycabin", &shipCabinOf!(SHIP_HEAVY)),
     NamedScript("ochretower", &ochreTower!(Angle(0))),
     NamedScript("ochretowerside", &ochreTower!(Angle(1.5f))),
-    NamedScript("journalquests", &journalOn!(JournalTab.quests)),
-    NamedScript("journalmessages", &journalOn!(JournalTab.messages)),
+    NamedScript("journallong", &journalLong),
     NamedScript("babel", &looking!("babel", 0, -30)),
     NamedScript("copyroom", &copyRoomView),
     NamedScript("copyroomcopies", &copyRoomCopies),
@@ -386,6 +475,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("backroomsstairs", &atRouteStart!("backroomsstairs", -60, -20)),
     NamedScript("backroomstop", &backroomsTop),
     NamedScript("backroomswalk", &looking!("backrooms", 0, 0)),
+    NamedScript("backroomsworlds", &atSight!("the backrooms", 0, 0)),
     NamedScript("bigtree", &bigtree),
     NamedScript("blocks", &blocks),
     NamedScript("building", &looking!("tower", 0, 0)),
@@ -439,7 +529,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("trellis", &looking!("trellis", 0, -10)),
     NamedScript("connectorstraight", &connectorFromAside!("stair straight plain city one-way")),
     NamedScript("straightflight", &flightAside!("stair straight wild wild round-trip", 0)),
-    NamedScript("straightflightside", &flightAside!("stair straight wild wild round-trip", 90)),    NamedScript("connectorhall", &connectorFromAside!("stair hall plain city one-way")),
+    NamedScript("straightflightside", &flightAside!("stair straight wild wild round-trip", 90)),
+    NamedScript("sweep", &sweepAside!(SWEEP_VIEW_FLIGHT)),    NamedScript("connectorhall", &connectorFromAside!("stair hall plain city one-way")),
     NamedScript("crowntops", &rising!("crown", 1.45f, 0.55f, -35)),
     NamedScript("cubes", &cubes),
     NamedScript("far", &far),
@@ -485,6 +576,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("standing90", &standing!(90)),
     NamedScript("standing180", &standing!(180)),
     NamedScript("standing270", &standing!(270)),
+    NamedScript("markstood", &markStood),
+    NamedScript("markaway", &markAway),
     NamedScript("landmark1", &landmarkOf!(1)),
     NamedScript("landmark2", &landmarkOf!(2)),
     NamedScript("landmark3", &landmarkOf!(3, 50)),
@@ -506,7 +599,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("skyline", &skyline),
     NamedScript("skyward", &skyward),
     NamedScript("slope", &slope),
-    NamedScript("sheetbody", &sheetBody),
+    NamedScript("body", &bodyView!(ReceptorsShown.working)),
+    NamedScript("bodyreceptors", &bodyView!(ReceptorsShown.all)),
     NamedScript("controls", &screen!(Screen.controls)),
     NamedScript("menu", &menuView),
     NamedScript("newworld", &newWorldView),
@@ -527,10 +621,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("clonestriding", &cloneStridingView),
     NamedScript("clonemining", &cloneMiningView),
     NamedScript("cloneusing", &cloneUsingView),
-    NamedScript("thrown", &thrownView),
     NamedScript("clonescreen", &cloneScreenView),
     NamedScript("clones", &cloneListView),
-    NamedScript("sheetsurroundings", &sheet!(SURROUNDINGS_SHEET)),
     NamedScript("collector", &collectorView),
     NamedScript("crafting", &craftingView),
     NamedScript("recipetip", &recipeTipView),
@@ -540,9 +632,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("mushroom", &floraView!("base:mushroom-cap")),
     NamedScript("lab", &labView),
     NamedScript("press", &pressView),
-    NamedScript("sheetchemistry", &chemistryView),
-    NamedScript("sheetcatalog", &catalogView),
-    NamedScript("journal", &journalView),
+    NamedScript("itemcatalog", &catalogView),
+    NamedScript("journal", &journalEarly),
     NamedScript("mining", &miningView),
     NamedScript("stairs", &towardWaypoint!("tower", 3, -20)),
     NamedScript("starter", &starterView),
@@ -587,7 +678,10 @@ immutable NamedScript[] VIEWS = [
     NamedScript("routeshaft", &routeShaftTop),
     NamedScript("vertexmarks", &rising!("vertexmarks", 0, 0.4f, 50)),
     NamedScript("backroomspool", &foundIn!("backrooms", "base:water", 0, 0.14f, 0.12f, 60)),
-    NamedScript("backroomscourt", &foundIn!("backrooms", "base:oak-wood", 0, 0.6f, 0.35f, 55)),
+    NamedScript("watertank", &waterTank!(0, 0, 0, 0)),
+    NamedScript("watertankabove", &waterTank!(8, -4, 0, 40)),
+    NamedScript("lake", &lakeView!(0.3f, 60, 50)),
+    NamedScript("backroomscourt", &backroomsCourt),
     NamedScript("cityculvert", &inStack!("city", 1.85f, "base:wet-concrete", 0.15f, 0.25f, -15)),
     NamedScript("cityslag", &inStack!("city", 3.85f, "base:lava", 0.15f, 0.25f, -15)),
     NamedScript("backroomsdamp", &inStack!("backrooms", 1.85f, "base:damp-carpet", 0.15f, 0.25f, -15)),
@@ -606,6 +700,9 @@ immutable NamedScript[] VIEWS = [
     NamedScript("backroomswell", &atPort!("backrooms", 0.08f, 0.3f, 15)),
     NamedScript("backroomsstairwell", &signAtPort!("backrooms", "base:sunlight", 90, 0.2f, -10)),
     NamedScript("void", &voidBelow),
+    NamedScript("uppervoid", &atSight!("the upper void", 0, 0)),
+    NamedScript("waterdown", &setDown!("", "base:water", 28.6479)),
+    NamedScript("lampdown", &setDown!("lattice", "base:light-panel", 68.7549)),
     NamedScript("under25", &underCave!(2.5f)),
     NamedScript("lampdark", &lampDark),
     NamedScript("under35", &underSpawn!(3.5f)),
@@ -627,6 +724,32 @@ immutable NamedScript[] VIEWS = [
     NamedScript("aloft", &aloft),
     NamedScript("island", &islandFound),
     NamedScript("stars", &starField),
+    NamedScript("voidrock", &voidRock!(0, 0)),
+    NamedScript("voidrockface", &voidRock!(120, 0)),
+    NamedScript("voidrockbelow", &voidRock!(240, -40)),
+    NamedScript("voidrocks", &voidRock!(60, -20, 1.1f)),
+    NamedScript("voidgrowth", &voidGrowth!("base:rockglow", 30, -45, 0.6f)),
+    NamedScript("voidglow", &voidGrowth!("base:rockglow", 30, -15, 1.5f)),
+    NamedScript("voidfruit", &voidGrowth!("base:hangfruit", 150, 25, 0.6f)),
+    NamedScript("voidstrands", &voidGrowth!("base:hangfruit", 150, 15, 1.2f)),
+    NamedScript("manyhead", &manyhead.manyheadView!(manyhead.VIEW_YAW, manyhead.VIEW_RISE, manyhead.VIEW_BACK)),
+    NamedScript("manyheadcut", &manyhead.manyheadCutView!(manyhead.Regrowth.cut)),
+    NamedScript("manyheadforked", &manyhead.manyheadCutView!(manyhead.Regrowth.regrown)),
+    NamedScript("undercrust", &strands.crustView),
+    NamedScript("strandcut", &strands.strandView!false),
+    NamedScript("strandregrown", &strands.strandView!true),
+    NamedScript("voidworks", &voidPlace!("lattice:works", Sought.seed, 10)),
+    NamedScript("voidgardens", &voidPlace!("lattice:gardens", Sought.seed, 10)),
+    NamedScript("voidgrove", &voidPlace!("lattice:grove", Sought.seed, 10)),
+    NamedScript("voidislands", &voidPlace!("lattice:islands", Sought.seed, 10)),
+    NamedScript("voidrocks", &voidPlace!("lattice:rocks", Sought.seed, 10)),
+    NamedScript("voidopen", &voidPlace!("lattice:open", Sought.seed, 10)),
+    NamedScript("voidborder", &voidPlace!("", Sought.border, 10)),
+    NamedScript("voidmouth", &trunkView!(TrunkSight.mouth)),
+    NamedScript("voidlanding", &trunkView!(TrunkSight.landing)),
+    NamedScript("voidcrust", &trunkView!(TrunkSight.crust)),
+    NamedScript("wayalong", &ways.wayAlongView),
+    NamedScript("wayvine", &ways.wayVineView),
     NamedScript("maze", &mazeWalk),
     NamedScript("mazeabove", &mazeAbove),
     NamedScript("mazeside", &mazeFrom!(-20, 3, -20, 12, 24, 4)),
@@ -638,7 +761,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("wellbottom", &wellBottom),
     NamedScript("route", &routeView),
     NamedScript("oresight", &oreSightView),
-    NamedScript("microscope", &microscopeView),
+    NamedScript("bodydosed", &bodyDosedView!(3)),
+    NamedScript("bodyonedose", &bodyDosedView!(1)),
     NamedScript("flattened", &shaped!("base:soft")),
     NamedScript("unshaped", &shaped!("plain")),
     NamedScript("shapessmoothed", &shaped!("base:smoothed-shapes")),
@@ -665,7 +789,22 @@ immutable NamedScript[] VIEWS = [
     NamedScript("cityshapescraggy", &cityShaped!("base:craggy-shapes")),
     NamedScript("cityplain", &cityShaped!("plain")),
     NamedScript("cityshading", &cityDialed!(Channel.cornerShading, 12)),
+    NamedScript("sweepinside", &sweepInside!(SWEEP_VIEW_FLIGHT)),
+    NamedScript("sweepdoor", &sweepDoor!(SWEEP_VIEW_FLIGHT)),
+    NamedScript("sweepdoor7", &sweepDoor!(6)),
+    NamedScript("sweepout7", &sweepOut),
 ];
+
+void sweepOut(ref Script view) {
+    SweepPath path = sweepFound(view, 6);
+    if (!view.isFailed) {
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(path.stops.ptr[path.stops.length - 1], view.game.blockLength() * 0.3f);
+        view.look(climb.waypointTo(view, path.stops.ptr[path.stops.length - 4]).yaw, degrees(5));
+    }
+    path.release();
+    view.wait(1);
+}
 
 enum float FLIGHT_VIEW_BACK = 1.6f;
 enum float FLIGHT_VIEW_RISE = 0.5f;
@@ -678,6 +817,78 @@ void flightAside(string scene, double yaw)(ref Script view) {
     noclip(view, FLIGHT_VIEW_RISE, Key.up);
     noclip(view, FLIGHT_VIEW_BACK, Key.back);
     view.look(degrees(0), degrees(-10));
+    view.wait(1);
+}
+
+enum uint SWEEP_VIEW_FLIGHT = 0;
+enum float SWEEP_VIEW_ASIDE = 2.5f;
+enum uint SWEEP_LANDING_WAITS = 12;
+enum double SWEEP_LANDING_WAIT = 0.5;
+enum size_t SWEEP_INSIDE_AHEAD = 4;
+enum float SWEEP_DOOR_BACK = 0.5f;
+enum float SWEEP_DOOR_LIFT = 0.3f;
+enum float SWEEP_ASIDE_LIFT = 0.8f;
+
+void landBelow(ref Script view, float lift) {
+    noclip(view, lift, Key.up);
+    view.mode(MovementMode.walk);
+    uint waits = 0;
+    while (waits < SWEEP_LANDING_WAITS && !view.isOnGround()) {
+        view.wait(SWEEP_LANDING_WAIT);
+        waits += 1;
+    }
+    view.check(view.isOnGround(), "the body let fall beside the connector found no ground under it");
+}
+
+SweepPath sweepFound(ref Script view, uint flight) {
+    view.defaultWorld();
+    SweepPath path = nthSweep(view, flight);
+    view.check(path.stops.length >= LEAST_SWEEP_STOPS, "no sweeping connector stands near the start of the default world");
+    return path;
+}
+
+void sweepAside(uint flight)(ref Script view) {
+    SweepPath path = sweepFound(view, flight);
+    if (!view.isFailed) {
+        Position crest = path.stops.ptr[path.crest];
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(path.stops.ptr[0], Length(0));
+        RouteWaypoint toward = climb.waypointTo(view, crest);
+        view.look(toward.yaw, degrees(0));
+        noclip(view, toward.horizontal.value / 2, Key.forward);
+        view.look(degrees(90), degrees(0));
+        noclip(view, SWEEP_VIEW_ASIDE, Key.back);
+        noclip(view, SWEEP_ASIDE_LIFT, Key.up);
+        aimAt(view, crest);
+    }
+    path.release();
+    view.wait(1);
+}
+
+void sweepInside(uint flight)(ref Script view) {
+    SweepPath path = sweepFound(view, flight);
+    if (!view.isFailed) {
+        size_t third = path.stops.length / 3;
+        view.game.placeAt(path.stops.ptr[third], Length(0));
+        view.wait(SETTLE_SECONDS);
+        aimAt(view, path.stops.ptr[third + SWEEP_INSIDE_AHEAD]);
+    }
+    path.release();
+    view.wait(1);
+}
+
+void sweepDoor(uint flight)(ref Script view) {
+    SweepPath path = sweepFound(view, flight);
+    if (!view.isFailed) {
+        Position door = path.stops.ptr[0];
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(door, Length(0));
+        view.look(climb.waypointTo(view, path.stops.ptr[1]).yaw, degrees(0));
+        noclip(view, SWEEP_DOOR_BACK, Key.back);
+        landBelow(view, SWEEP_DOOR_LIFT);
+        aimAt(view, door);
+    }
+    path.release();
     view.wait(1);
 }
 
@@ -734,15 +945,19 @@ void nearGround(string preset)(ref Script view) {
     lookingHere!(NEAR_GROUND_PITCH)(view);
 }
 
-void microscopeView(ref Script view) {
+void bodyDosedView(uint doses)(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
-    organism(view.game).dose(starterDoses.ptr[0]);
-    view.wait(6);
-    organism(view.game).dose(starterDoses.ptr[1]);
-    view.wait(8);
-    view.open(Screen.character);
-    view.game.sheet = sheetNamed(MICROSCOPE_SHEET);
+    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
+    foreach (ref given; starterDoses.slice()) {
+        view.game.keepCompound(given.molecule, 0, 2);
+    }
+    foreach (index; 0 .. doses) {
+        organism(view.game).dose(starterDoses.ptr[index]);
+        view.wait(6);
+    }
+    chooseCompound(view.game, 1);
+    view.game.openAdded(bodyScreen);
     view.step();
 }
 
@@ -974,25 +1189,6 @@ void cloneUsingView(ref Script view) {
     view.check(tries < CLONE_POSE_TRIES, "the clone never reached out while replaying a block being set down");
 }
 
-enum double THROWN_VIEW_SECONDS = 0.5;
-enum double THROWN_VIEW_PITCH = -10;
-enum float THROWN_VIEW_ASIDE = 0.3f;
-
-void thrownView(ref Script view) {
-    view.plane(degrees(0));
-    walk.spawn(view);
-    view.look(degrees(0), degrees(THROWN_VIEW_PITCH));
-    view.step();
-    view.throwBlock();
-    view.wait(THROWN_VIEW_SECONDS);
-    view.look(degrees(0), degrees(-THROWN_VIEW_PITCH));
-    view.mode(MovementMode.noclip);
-    view.look(degrees(90), degrees(0));
-    noclip(view, THROWN_VIEW_ASIDE, Key.back);
-    view.look(degrees(-60), degrees(THROWN_VIEW_PITCH));
-    view.step();
-}
-
 void cloneScreenView(ref Script view) {
     cloneFigureView(view);
     view.game.openClone(view.game.clones.ptr[0].id);
@@ -1039,11 +1235,14 @@ void looking(string name, double yaw, double pitch)(ref Script view) {
     view.step();
 }
 
+enum float HOLLOW_CENTRE_OUT = 1.0f;
+
 void hollowView(ref Script view) {
     view.structure("hollow");
     Graph* graph = &view.game.world.graph;
     view.mode(MovementMode.noclip);
     view.game.placeAt(Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), Length(0));
+    noclip(view, HOLLOW_CENTRE_OUT, Key.down);
     view.look(degrees(0), degrees(20));
     view.step();
 }
@@ -1416,13 +1615,14 @@ Position walkedOut(Graph* graph, double[3] toward, double depth) {
     return at;
 }
 
-void hollowCorridorView(ref Script view) {
-    view.structure("hollow");
-    Graph* graph = &view.game.world.graph;
-    const(WorldShell)* shell = &graph.structures.blueprint.shell;
-    SplitMix draw = SplitMix(FEATURE_SEARCH_SALT);
-    Maybe!(double[3]) found;
+struct Corridor {
+    double[3] middle;
     double[3] onward;
+}
+
+Maybe!Corridor openCorridorOf(ref const WorldShell shell) {
+    SplitMix draw = SplitMix(FEATURE_SEARCH_SALT);
+    Maybe!Corridor found;
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
@@ -1432,20 +1632,35 @@ void hollowCorridorView(ref Script view) {
         double[3] middle = shell.directionOf(spot.face, [spot.cell[0] + 0.5, spot.cell[1] + 0.5]);
         uint side = 1u << shell.mazeLevels;
         if (shell.hedgeHeightAt(middle[0], middle[1], middle[2], shell.wallShare()) == 0 && shell.gardenOf(spot).kind == Garden.none && spot.cell[0] + 2 < side && !shell.isWallAt(spot.face, 0, spot.cell[0] + 1, spot.cell[1])) {
-            found = Maybe!(double[3]).of(middle);
-            onward = shell.directionOf(spot.face, [spot.cell[0] + 1.5, spot.cell[1] + 0.5]);
+            found = Maybe!Corridor.of(Corridor(middle, shell.directionOf(spot.face, [spot.cell[0] + 1.5, spot.cell[1] + 0.5])));
         }
         tries += 1;
     }
-    view.check(found.exists, "no open corridor cell in %u tries", MOST_FEATURE_TRIES);
+    return found;
+}
+
+void standInCorridor(ref Script view, ref const Corridor corridor) {
+    Graph* graph = &view.game.world.graph;
+    const(WorldShell)* shell = &graph.structures.blueprint.shell;
+    double ground = shell.floorAt(corridor.middle[0], corridor.middle[1], corridor.middle[2]);
+    view.mode(MovementMode.noclip);
+    view.game.placeAt(walkedOut(graph, corridor.middle, ground - CORRIDOR_DROP_CELLS * shell.cell), Length(0));
+    view.mode(MovementMode.walk);
+    view.live();
+    view.wait(HOLLOW_LANDING_SECONDS);
+}
+
+void hollowCorridorView(ref Script view) {
+    view.structure("hollow");
+    Graph* graph = &view.game.world.graph;
+    const(WorldShell)* shell = &graph.structures.blueprint.shell;
+    Maybe!Corridor corridor = openCorridorOf(*shell);
+    view.check(corridor.exists, "no open corridor cell in %u tries", MOST_FEATURE_TRIES);
     if (!view.isFailed) {
-        double[3] toward = found.value;
-        double ground = shell.floorAt(toward[0], toward[1], toward[2]);
-        view.mode(MovementMode.noclip);
-        view.game.placeAt(walkedOut(graph, toward, ground - CORRIDOR_DROP_CELLS * shell.cell), Length(0));
-        view.mode(MovementMode.walk);
-        view.live();
-        view.wait(HOLLOW_LANDING_SECONDS);
+        Corridor chosen = corridor.value;
+        double[3] toward = chosen.middle;
+        double[3] onward = chosen.onward;
+        standInCorridor(view, chosen);
         Position start = view.game.world.cameraPosition;
         Vec4!double from = graph.ownView.anchorMotionOf(graph.slotOf(start.node).value) * start.local.as!double() * Vec4!double.origin();
         double onwardGround = shell.floorAt(onward[0], onward[1], onward[2]);
@@ -1519,7 +1734,7 @@ void inventoryView(ref Script view) {
     view.look(degrees(0), degrees(30));
     view.step();
     view.breakBlock();
-    view.open(Screen.character);
+    view.open(Screen.inventory);
     view.step();
 }
 
@@ -1528,22 +1743,14 @@ void starterView(ref Script view) {
     lookingHere!(10)(view);
 }
 
-void sheet(string shown)(ref Script view) {
-    view.open(Screen.character);
-    view.game.sheet = sheetNamed(shown);
-    lookingHere!(10)(view);
-}
-
 void screen(Screen shown)(ref Script view) {
     view.open(shown);
     lookingHere!(10)(view);
 }
 
-void sheetBody(ref Script view) {
-    view.dose();
-    view.wait(DOSED_SECONDS);
-    view.open(Screen.character);
-    view.game.sheet = sheetNamed(BODY_SHEET);
+void bodyView(ReceptorsShown receptors)(ref Script view) {
+    pharma(view.game).receptorsShown = receptors;
+    view.game.openAdded(bodyScreen);
     lookingHere!(10)(view);
 }
 
@@ -1562,7 +1769,7 @@ void recipeTipView(ref Script view) {
     view.game.inventory = Inventory.init;
     view.game.inventory.gain(Stack(named("base:oak-wood"), 6));
     view.game.inventory.gain(Stack(named("base:sand"), 5));
-    view.open(Screen.character);
+    view.open(Screen.inventory);
     view.hover(UiKind.craft, recipeNamed("game:make-workbench"));
     lookingHere!(10)(view);
 }
@@ -1585,7 +1792,7 @@ void craftingView(ref Script view) {
     view.game.inventory.gain(Stack(named("base:sand"), 5));
     view.game.inventory.gain(Stack(named("base:iron-ore"), 2));
     view.game.craft(1);
-    view.open(Screen.character);
+    view.open(Screen.inventory);
     lookingHere!(10)(view);
 }
 
@@ -1632,26 +1839,9 @@ void pressView(ref Script view) {
     view.step();
 }
 
-void journalView(ref Script view) {
-    view.game.learn(insightNamed("game:charring"));
-    view.game.learn(insightNamed("game:sifting"));
-    view.game.learn(insightNamed("game:salvage"));
-    view.game.learn(insightNamed("pharmacology:seen-mist"));
-    view.game.learn(insightNamed("pharmacology:rumor-ember"));
-    screen!(Screen.journal)(view);
-}
-
 void catalogView(ref Script view) {
     view.game.rules = Rules.creative;
-    sheet!(CATALOG_SHEET)(view);
-}
-
-void chemistryView(ref Script view) {
-    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
-    keepCompounds(view);
-    view.open(Screen.character);
-    view.game.sheet = sheetNamed(CHEMISTRY_SHEET);
-    lookingHere!(10)(view);
+    screen!(Screen.catalog)(view);
 }
 
 Maybe!Position firstOf(ref Script view, Material wanted) {
@@ -1775,7 +1965,7 @@ Maybe!FootVertex steepestFoot(ref Script view, Relieved wanted) {
                     bool further = !best.exists || (wanted == Relieved.high && relief > best.value.relief) || (wanted == Relieved.deep && relief < best.value.relief);
                     if (further) {
                         Maybe!HorosphereId made = graph.view.ensureHorosphereOver(ground, corner, ROOT);
-                        if (made.exists && graph.horospheres.footprintOf(made.value).blend == Blend.smooth) {
+                        if (made.exists) {
                             best = Maybe!FootVertex.of(FootVertex(groundSite(ground, corner, Face.first), relief));
                         }
                     }
@@ -2153,9 +2343,7 @@ void risings(float back, double pitch)(ref Script view) {
         noclip(view, back, Key.back);
         view.look(degrees(0), degrees(pitch));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void showcase(float height, double yaw, double pitch)(ref Script view) {
     view.structure("showcase");
@@ -2238,13 +2426,12 @@ void treetop(ref Script view) {
     view.step();
 }
 
-enum double VAULTS_GALLERY_YAW = 135;
-enum double VAULTS_GALLERY_PITCH = 35;
+enum double VAULTS_GALLERY_PITCH = 15;
 
 void vaultsGallery(ref Script view) {
     view.structure("vaults");
     followRoute(view, Maybe!size_t.init);
-    view.look(degrees(VAULTS_GALLERY_YAW), degrees(VAULTS_GALLERY_PITCH));
+    view.look(view.needWaypoint(1).yaw, degrees(VAULTS_GALLERY_PITCH));
     view.step();
 }
 
@@ -2326,6 +2513,51 @@ void foundIn(string name, string wanted, float depth, float rise, float back, do
     view.wait(SETTLE_SECONDS);
 }
 
+enum string COURT_TREE = "base:oak-wood";
+enum uint MOST_TRUNK_CELLS = 8;
+enum float COURT_LIFT = 0.05f;
+enum float COURT_BACK = 0.13f;
+enum double COURT_PITCH = -35;
+
+Position cellBelow(ref Script view, Position at) {
+    Vec3!float up = view.game.world.graph.ensureGravityAt(at).up;
+    Motion!float step = Motion!float.shift(up.scaled(-view.game.blockLength().value));
+    return view.game.world.graph.ensureNormalized(Position(at.node, (at.local * step).orthonormalized()));
+}
+
+bool isTrunkAt(ref Script view, Position at) {
+    Maybe!Material held = walk.generatedAt(view, at);
+    return held.exists && held.value == materialNamed(COURT_TREE);
+}
+
+Position trunkFootOf(ref Script view, Position top) {
+    Position at = top;
+    uint steps = 0;
+    while (steps < MOST_TRUNK_CELLS && isTrunkAt(view, cellBelow(view, at))) {
+        at = cellBelow(view, at);
+        steps += 1;
+    }
+    return at;
+}
+
+void backroomsCourt(ref Script view) {
+    view.structure("backrooms");
+    view.live();
+    view.mode(MovementMode.noclip);
+    view.wait(CAVES_LOAD_SECONDS);
+    Maybe!Position found = firstOf(view, materialNamed(COURT_TREE));
+    view.check(found.exists, "found no court tree among %u loaded nodes of the backrooms", view.game.world.graph.slotCount);
+    if (found.exists) {
+        Position trunk = trunkFootOf(view, view.game.world.graph.ensureNormalized(found.value));
+        view.game.placeAt(trunk, Length(COURT_LIFT));
+        noclip(view, COURT_BACK, Key.back);
+        view.mode(MovementMode.walk);
+        view.wait(walk.LANDING_SECONDS);
+        view.look(climb.waypointTo(view, trunk).yaw, degrees(COURT_PITCH));
+    }
+    view.wait(SETTLE_SECONDS);
+}
+
 void sinkhole(ref Script view) {
     view.defaultWorld();
     Maybe!Position rim = walk.ensureLastFlat(view);
@@ -2387,6 +2619,107 @@ void inStack(string name, float edges, string floor, float lift, float back, dou
         }
     }
     view.step();
+}
+
+enum float TANK_BEHIND = 4;
+enum float TANK_AHEAD = 40;
+enum float TANK_HALF_WIDE = 4;
+enum float TANK_TOP = 3;
+enum float TANK_BOTTOM = -12;
+enum float TANK_SAMPLE = 0.25f;
+enum float TANK_REACH = 2.5f;
+enum float TANK_MARK_ASIDE = 1.5f;
+immutable float[5] TANK_MARKS = [2, 4, 8, 16, 32];
+immutable string[2] TANK_MARK_BLOCKS = ["base:marble", "base:red-carpet"];
+
+Position besideCamera(ref Script view, float right, float up, float ahead) {
+    float cell = cast(float) cellLengthOf(view.game.world.graph.layout);
+    Position camera = view.game.world.cameraPosition;
+    Vec3!float shifted = Vec3!float(right * cell, up * cell, 0).plus(CAMERA_FORWARD.scaled(ahead * cell));
+    return view.game.world.graph.ensureNormalized(Position(camera.node, (camera.local * Motion!float.shift(shifted)).orthonormalized()));
+}
+
+void layAt(ref Script view, Position at, Material material, Cover cover) {
+    Maybe!BlockSpot spot = spotAt(view.game, at);
+    if (spot.exists) {
+        Placement placement = Placement(spot.value.chunk, coordsOfBlock(view.game, spot.value));
+        if (cover == Cover.over || view.game.world.isEmptyAt(placement)) {
+            view.game.world.setVoxel(placement.chunk, placement.coords, material);
+        }
+    }
+}
+
+void waterTank(float rise, float back, double yaw, double pitch)(ref Script view) {
+    view.plane(degrees(0));
+    walk.spawn(view);
+    view.game.rules = Rules.creative;
+    view.game.generateWithin(view.game.characterState.position, Length(TANK_REACH));
+    Material water = materialNamed("base:water");
+    float ahead = -TANK_BEHIND;
+    while (ahead <= TANK_AHEAD) {
+        float right = -TANK_HALF_WIDE;
+        while (right <= TANK_HALF_WIDE) {
+            float up = TANK_TOP;
+            while (up >= TANK_BOTTOM) {
+                layAt(view, besideCamera(view, right, up, ahead), water, Cover.intoAir);
+                up -= TANK_SAMPLE;
+            }
+            right += TANK_SAMPLE;
+        }
+        ahead += TANK_SAMPLE;
+    }
+    foreach (mark; TANK_MARKS) {
+        foreach (index, block; TANK_MARK_BLOCKS) {
+            float side = TANK_MARK_ASIDE * (2.0f * index - 1);
+            layAt(view, besideCamera(view, side, 0, mark), materialNamed(block), Cover.over);
+            layAt(view, besideCamera(view, side, -1, mark), materialNamed(block), Cover.over);
+        }
+    }
+    view.mode(MovementMode.noclip);
+    float cell = cast(float) cellLengthOf(view.game.world.graph.layout);
+    if (rise > 0) {
+        noclip(view, rise * cell, Key.up);
+    }
+    if (back < 0) {
+        noclip(view, -back * cell, Key.back);
+    }
+    view.look(degrees(yaw), degrees(pitch));
+    view.wait(SETTLE_SECONDS);
+}
+
+Maybe!SiteFrame deepestGround(ref Script view) {
+    Graph* graph = &view.game.world.graph;
+    Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
+    Maybe!SiteFrame found;
+    float lowest = palette.shape.waterLevel;
+    foreach (ground; grounds.slice()) {
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            if (sideAxis(corner, Face.first) < 3) {
+                SiteFrame site = groundSite(ground, corner, Face.first);
+                float relief = walk.reliefAtSite(*graph, site);
+                if (relief < lowest) {
+                    lowest = relief;
+                    found = Maybe!SiteFrame.of(site);
+                }
+            }
+        }
+    }
+    grounds.release();
+    return found;
+}
+
+void lakeView(float over, double yaw, double pitch)(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    Maybe!SiteFrame lake = deepestGround(view);
+    view.check(lake.exists, "no ground vertex among the %zu grounds around spawn lies under the water level", SPAWN_GROUNDS);
+    if (lake.exists) {
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(view.game.world.graph.ensureVertex(lake.value), Length(palette.shape.waterLevel + over));
+        view.look(degrees(yaw), degrees(pitch));
+    }
+    view.wait(SETTLE_SECONDS);
 }
 
 void downWildWell(float edges, float aside, double pitch)(ref Script view) {
@@ -2467,9 +2800,7 @@ void moonView(uint kind)(ref Script view) {
         }
         view.check(view.isOnGround(), "none of %u places walked to over the moon gave the body somewhere to stand", MOON_VIEW_TRIES);
         view.look(degrees(0), degrees(MOON_VIEW_PITCH));
-        view.step();
-        view.game.world.settleFogColor();
-    }
+        view.step();    }
 }
 
 void stackingView(ref Script view) {
@@ -2481,7 +2812,7 @@ void stackingView(ref Script view) {
         foreach (_; 0 .. MOST_FRAMES) {
             addExposure(view.game, 0);
         }
-        view.game.openMachine(stackScreen);
+        view.game.openAdded(stackScreen);
         view.step();
     }
 }
@@ -2498,7 +2829,7 @@ void machineAt(ref Script view, Maybe!Position found, uint screen) {
         if (spot.exists) {
             view.game.machine = spot.value.chunk;
             view.game.machineCell = spot.value.cell;
-            view.game.openMachine(screen);
+            view.game.openAdded(screen);
             view.step();
         }
     }
@@ -2525,9 +2856,7 @@ void mastView(ref Script view) {
     view.game.placeAt(walk.columnPosition(view, up, MAST_VIEW_BACK, MAST_VIEW_ASIDE, MAST_VIEW_HEIGHT), Length(0));
     view.wait(MOON_VIEW_SECONDS);
     view.look(climb.waypointTo(view, walk.columnPosition(view, up, 0, 0, MAST_VIEW_AT)).yaw, degrees(MAST_VIEW_PITCH));
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 enum float SIGN_DROP = 0.08f;
 
@@ -2677,9 +3006,7 @@ void islandFound(ref Script view) {
         view.game.placeAt(turf.value, Length(ISLAND_LIFT));
         view.look(degrees(0), degrees(ISLAND_PITCH));
     }
-    view.wait(SETTLE_SECONDS);
-    view.game.world.settleFogColor();
-}
+    view.wait(SETTLE_SECONDS);}
 
 void descendBelowUnderside(ref Script view, float edges) {
     Graph* graph = &view.game.world.graph;
@@ -2697,9 +3024,91 @@ void starField(ref Script view) {
     view.mode(MovementMode.noclip);
     descendBelowUnderside(view, STARS_EDGES);
     view.look(degrees(0), degrees(STARS_PITCH));
-    view.step();
-    view.game.world.settleFogColor();
+    view.step();}
+
+enum size_t VIEW_BOULDERS = 12;
+enum float BOULDER_VIEW_REACHES = 2.2f;
+enum float LEAST_BOULDER_VIEW = 0.3f;
+
+Maybe!Position largestBoulder(ref Script view, size_t among, ref float reach) {
+    Graph* graph = &view.game.world.graph;
+    Array!FoundBoulder found;
+    searchBoulders(view, among, found);
+    Maybe!Position centre;
+    size_t most = 0;
+    foreach (ref boulder; found.slice()) {
+        if (boulder.shape.cells > most) {
+            most = boulder.shape.cells;
+            reach = cast(float) boulder.shape.reach;
+            Point!float middle = sitePlacement(boulder.vertex, graph.layout) * Point!float(boulder.centre.as!float());
+            centre = Maybe!Position.of((*graph).ensureNormalized(Position(graph.idAt(boulder.vertex.node), Motion!float.shiftTo(middle))));
+        }
+    }
+    found.release();
+    return centre;
 }
+
+void faceToward(ref Script view, Position target) {
+    RouteWaypoint toward = climb.waypointTo(view, target);
+    view.look(toward.yaw, degrees(atan2f(-toward.rise.value, toward.horizontal.value) * 180 / PI));
+}
+
+enum string BOULDER_LAMP = "base:light-panel";
+immutable double[3] BOULDER_LAMP_YAWS = [30, 150, 270];
+enum double BOULDER_LAMP_RISE = -35;
+enum float BOULDER_LAMP_OUT = 0.12f;
+
+void lightBoulder(ref Script view, Position centre, float reach) {
+    view.game.inventory.slots[0] = Stack(named(BOULDER_LAMP), cast(uint) BOULDER_LAMP_YAWS.length);
+    view.material(1);
+    foreach (yaw; BOULDER_LAMP_YAWS) {
+        view.game.placeAt(centre, Length(0));
+        view.look(degrees(yaw), degrees(BOULDER_LAMP_RISE));
+        noclip(view, reach + BOULDER_LAMP_OUT, Key.back);
+        view.look(degrees(0), degrees(-BOULDER_LAMP_RISE));
+        faceToward(view, centre);
+        view.step();
+        view.placeBlock();
+        view.step();
+    }
+}
+
+enum uint GROWTH_RINGS = 4;
+
+void voidGrowth(string material, double yaw, double rise, float back)(ref Script view) {
+    view.defaultWorld();
+    Graph* graph = &view.game.world.graph;
+    Maybe!SiteFrame seed = seedUnderSpawn(*graph);
+    view.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
+    if (seed.exists) {
+        Maybe!Position found = walk.ensureNearest(view, (*graph).ensureVertex(seed.value), materialNamed(material), GROWTH_RINGS);
+        view.check(found.exists, "no %s grows within %u hops of the open void under spawn", material.ptr, GROWTH_RINGS);
+        if (found.exists) {
+            view.mode(MovementMode.noclip);
+            view.game.placeAt(found.value, Length(0));
+            view.look(degrees(yaw), degrees(rise));
+            noclip(view, back, Key.back);
+            view.look(degrees(0), degrees(-rise));
+            faceToward(view, found.value);
+        }
+    }
+    view.step();}
+
+void voidRock(double yaw, double rise, float away = 0)(ref Script view) {
+    view.defaultWorld();
+    float reach = 0;
+    Maybe!Position centre = largestBoulder(view, VIEW_BOULDERS, reach);
+    view.check(centre.exists, "no boulder among the vertices nearest the open void under spawn holds one of the %zu wanted", VIEW_BOULDERS);
+    if (centre.exists) {
+        view.mode(MovementMode.noclip);
+        lightBoulder(view, centre.value, reach);
+        view.game.placeAt(centre.value, Length(0));
+        view.look(degrees(yaw), degrees(rise));
+        noclip(view, higherOf(BOULDER_VIEW_REACHES * reach, higherOf(LEAST_BOULDER_VIEW, away)), Key.back);
+        view.look(degrees(0), degrees(-rise));
+        faceToward(view, centre.value);
+    }
+    view.step();}
 
 enum float MAZE_STAND = 0.12f;
 enum double MAZE_PITCH = -12;
@@ -2722,9 +3131,7 @@ void mazeWalk(ref Script view) {
             view.look(degrees(0), degrees(MAZE_PITCH));
         }
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref Script view) {
     view.defaultWorld();
@@ -2736,9 +3143,7 @@ void mazeFrom(float x, float y, float z, float toX, float toZ, double pitch)(ref
         view.game.placeAt(walk.ensureOnMaze(*graph, foot, ColumnSpot(x, y, z)), Length(0));
         view.look(climb.waypointTo(view, walk.ensureOnMaze(*graph, foot, ColumnSpot(toX, 0, toZ))).yaw, degrees(pitch));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void mazeAbove(ref Script view) {
     view.defaultWorld();
@@ -2749,9 +3154,7 @@ void mazeAbove(ref Script view) {
         view.game.placeAt(walk.ensureOnMaze(*graph, graph.horospheres.horosphere(maze.value).foot, ColumnSpot(3, 0, 3)), Length(MAZE_OVER));
         view.look(degrees(0), degrees(MAZE_OVER_PITCH));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 enum float COPY_ROOM_VIEW_X = 7.5f;
 enum float COPY_ROOM_VIEW_Y = -2.5f;
@@ -2759,6 +3162,26 @@ enum float COPY_ROOM_VIEW_Z = 3.5f;
 enum float MOUTH_VIEW_X = 9.5f;
 enum float MOUTH_VIEW_Y = 1.5f;
 enum float MOUTH_VIEW_Z = 3;
+enum double AREA_TOAST_SECONDS = 1.5;
+
+void areaToast(ref Script view) {
+    view.defaultWorld();
+    Maybe!CopyWell well = ensureCopyWell(view);
+    Maybe!int depth;
+    if (!view.isFailed) {
+        depth = copyRoomUnder(view, well.value.up);
+        view.check(depth.exists, "no collating desk stands under the library's well");
+    }
+    if (!view.isFailed) {
+        Graph* graph = &view.game.world.graph;
+        SiteFrame room = graph.view.moveToLevel(forwarded(well.value.up, -depth.value), 0);
+        view.mode(MovementMode.walk);
+        view.game.placeAt(walk.columnPosition(view, room, COPY_ROOM_VIEW_X, COPY_ROOM_VIEW_Y, 1), view.game.bodyExtent() + view.game.character.skin);
+        view.wait(AREA_TOAST_SECONDS);
+        RouteWaypoint toward = climb.waypointTo(view, walk.columnPosition(view, room, 0, 0, COPY_ROOM_VIEW_Z));
+        view.look(toward.yaw, degrees(0));
+        view.step();    }
+}
 
 void viewColumn(ref Script view, SiteFrame segment, float x, float y, float z, float toX, float toY, float toZ) {
     view.game.rules = Rules.creative;
@@ -2767,17 +3190,65 @@ void viewColumn(ref Script view, SiteFrame segment, float x, float y, float z, f
     view.wait(SETTLE_SECONDS);
     RouteWaypoint toward = climb.waypointTo(view, walk.columnPosition(view, segment, toX, toY, toZ));
     view.look(toward.yaw, degrees(0));
-    view.step();
-    view.game.world.settleFogColor();
+    view.step();}
+
+enum TrunkSight : ubyte {
+    mouth,
+    landing,
+    crust,
 }
 
-void journalOn(JournalTab tab)(ref Script view) {
+enum float MOUTH_SEEN_X = 14;
+enum float MOUTH_SEEN_Y = 8;
+enum float MOUTH_SEEN_OVER = 10;
+enum double MOUTH_SEEN_PITCH = 40;
+enum float LANDING_SEEN_X = 10;
+enum float LANDING_SEEN_Y = 6;
+enum float LANDING_SEEN_Z = 4;
+enum float CRUST_SEEN_ACROSS = 9;
+enum float CRUST_SEEN_Z = 6;
+enum double CRUST_SEEN_PITCH = -45;
+
+void trunkView(TrunkSight sight)(ref Script view) {
+    view.defaultWorld();
+    Array!Trunk trunks;
+    findTrunks(view.game.world.graph, 1, trunks);
+    view.check(trunks.length == 1, "no well near spawn reaches the void");
+    if (trunks.length == 1) {
+        Trunk trunk = trunks.ptr[0];
+        Graph* graph = &view.game.world.graph;
+        final switch (sight) {
+            case TrunkSight.mouth:
+                viewColumn(view, trunk.up, MOUTH_SEEN_X, MOUTH_SEEN_Y, trunk.ground + MOUTH_SEEN_OVER, 0, 0, trunk.ground);
+                view.look(degrees(0), degrees(MOUTH_SEEN_PITCH));
+                break;
+            case TrunkSight.landing:
+                SiteFrame level = graph.view.moveToLevel(forwarded(trunk.up, -(trunk.top + 1)), 0);
+                viewColumn(view, level, LANDING_SEEN_X, LANDING_SEEN_Y, LANDING_SEEN_Z, 0, 0, LANDING_SEEN_Z);
+                break;
+            case TrunkSight.crust:
+                SiteFrame below = graph.view.moveToLevel(forwarded(trunk.up, -(trunk.top + 2)), 0);
+                viewColumn(view, below, CRUST_SEEN_ACROSS, CRUST_SEEN_ACROSS, CRUST_SEEN_Z, 0, 0, CRUST_SEEN_Z);
+                view.look(degrees(0), degrees(CRUST_SEEN_PITCH));
+                break;
+        }
+        view.step();    }
+    trunks.release();
+}
+
+void journalEarly(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
-    view.game.write(0, "the first thing said");
-    view.game.write(0, "the second thing said");
-    view.game.journalTab = tab;
-    view.open(Screen.journal);
+    earlyJournal(view);
+    view.game.openScreen(Screen.journal);
+    view.step();
+}
+
+void journalLong(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    longJournal(view);
+    view.game.openScreen(Screen.journal);
     view.step();
 }
 
@@ -2834,9 +3305,7 @@ void monuCut(ref Script view) {
         view.game.placeAt(walker.at, Length(CUT_VIEW_LIFT));
         view.look(degrees(0), degrees(CUT_VIEW_PITCH));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 enum float GARDEN_VIEW_X = 4.5f;
 enum float GARDEN_VIEW_RISE = 2;
@@ -2955,9 +3424,7 @@ void terracesRising(ref Script view) {
         noclip(view, TERRACES_BACK, Key.back);
         view.look(degrees(0), degrees(TERRACES_PITCH));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void libraryVoid(float drop, double pitch)(ref Script view) {
     view.defaultWorld();
@@ -2970,9 +3437,7 @@ void libraryVoid(float drop, double pitch)(ref Script view) {
         noclip(view, drop, Key.down);
         view.look(degrees(0), degrees(pitch));
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void wellBottom(ref Script view) {
     view.defaultWorld();
@@ -2993,9 +3458,7 @@ void wellBottom(ref Script view) {
             view.look(degrees(0), degrees(WELL_BOTTOM_PITCH));
         }
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void sidedView(alias matches, float x, float y, float z, float toX, float toY, float toZ, double pitch)(ref Script view) {
     view.structure("city");
@@ -3037,8 +3500,77 @@ void farFlight(ref Script view) {
     view.look(degrees(0), degrees(0));
     noclip(view, FAR_FLIGHT_AHEAD, Key.forward);
     view.look(degrees(0), degrees(FAR_FLIGHT_PITCH));
+    view.step();}
+
+enum float LAWN_RISE = 0.5f;
+enum double LAWN_PITCH = 60;
+enum double LAWN_LOAD_SECONDS = 8;
+
+void lawnView(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.mode(MovementMode.noclip);
+    noclip(view, LAWN_RISE, Key.up);
+    view.look(degrees(0), degrees(LAWN_PITCH));
+    view.live();
+    view.wait(LAWN_LOAD_SECONDS);
+}
+
+enum float RIM_RISE = 1.8f;
+enum double RIM_PITCH = 62;
+
+void planeRimView(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.mode(MovementMode.noclip);
+    noclip(view, RIM_RISE, Key.up);
+    view.look(degrees(0), degrees(RIM_PITCH));
+    view.live();
+    view.wait(LAWN_LOAD_SECONDS);
+}
+
+enum double GRASS_WALK_SECONDS = 6;
+
+void grassLevel(double pitch)(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.live();
+    view.look(degrees(180), degrees(0));
+    view.press(GRASS_WALK_SECONDS, Key.forward);
+    view.look(degrees(0), degrees(pitch));
+    view.wait(LAWN_LOAD_SECONDS);
+}
+
+enum float HORIZON_RISE = 1;
+enum double HORIZON_PITCH = 3;
+
+void horizonView(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.mode(MovementMode.noclip);
+    noclip(view, HORIZON_RISE, Key.up);
+    view.look(degrees(0), degrees(HORIZON_PITCH));
     view.step();
-    view.game.world.settleFogColor();
+}
+
+enum float MOON_RIM_RISE_EDGES = 3;
+
+void moonRimView(ref Script view) {
+    view.structure("ship");
+    MoonWalker monu = ontoMoonUnder(view, otherTrunkUp(view, ShipFoot.scene, SHIP_HEAVY));
+    if (!view.isFailed) {
+        Position seen = monu.at;
+        MoonWalker ochre = ontoMoonUnder(view, otherTrunkUp(view, ShipFoot.scene, SHIP_LIGHT));
+        if (!view.isFailed) {
+            view.mode(MovementMode.noclip);
+            view.game.placeAt(ochre.at, Length(MOON_RIM_RISE_EDGES * view.game.world.graph.view.edgeOf()));
+            view.check(view.game.world.graph.slotOf(seen.node).exists, "the spot on the Monu by its trunk was dropped once the body stood over the Ochre");
+            if (!view.isFailed) {
+                aimAt(view, seen);
+            }
+        }
+    }
+    view.step();
 }
 
 enum float WINDOW_RISE = 0.6f;
@@ -3055,8 +3587,23 @@ void underWindow(float rise, double pitch)(ref Script view) {
         noclip(view, rise, Key.up);
         view.look(degrees(0), degrees(pitch));
     }
+    view.step();}
+
+enum float PLACE_BACK = 1.5f;
+
+void voidPlace(string kind, Sought sought, double pitch)(ref Script view) {
+    view.defaultWorld();
+    Graph* graph = &view.game.world.graph;
+    Maybe!SiteFrame place = placeOfKind(*graph, kind, sought);
+    view.check(place.exists, "no place of the kind '%s' lies among the vertices of the open void nearest spawn", kind.ptr);
+    if (place.exists) {
+        view.mode(MovementMode.noclip);
+        view.game.placeAt((*graph).ensureVertex(place.value), Length(0));
+        view.look(degrees(0), degrees(0));
+        noclip(view, PLACE_BACK, Key.back);
+        view.look(degrees(0), degrees(pitch));
+    }
     view.step();
-    view.game.world.settleFogColor();
 }
 
 enum string LAMP_BLOCK = "base:light-panel";
@@ -3084,14 +3631,44 @@ Position alongFrom(ref Graph graph, Position lamp, Position toward, float apart)
     return graph.ensureNormalized(Position(lamp.node, Motion!float.shiftTo(placed)));
 }
 
+Vec4!double directionFromEye(ref const LocalWorld world, Position at) {
+    const(Graph)* graph = &world.graph;
+    Motion!double between = graph.ownView.preciseNodeToNode(graph.slotOf(at.node).value, graph.slotOf(world.cameraPosition.node).value);
+    Vec4!double there = eyeOf(world).inverse().as!double() * between * at.local.as!double() * Vec4!double.origin();
+    double length = sqrt(there.c[0] * there.c[0] + there.c[1] * there.c[1] + there.c[2] * there.c[2]);
+    return Vec4!double([there.c[0] / length, there.c[1] / length, there.c[2] / length, 0]);
+}
+
 void aimAt(ref Script view, Position at) {
     foreach (_; 0 .. AIM_TRIES) {
         view.step();
-        Vec4!float seen = seenFromEye(view.game.world, at);
-        float yaw = atan2f(seen.c[0], -seen.c[2]);
-        float pitch = atan2f(seen.c[1], sqrtf(seen.c[0] * seen.c[0] + seen.c[2] * seen.c[2]));
+        Vec4!double seen = directionFromEye(view.game.world, at);
+        float yaw = cast(float) atan2(seen.c[0], -seen.c[2]);
+        float pitch = cast(float) atan2(seen.c[1], sqrt(seen.c[0] * seen.c[0] + seen.c[2] * seen.c[2]));
         view.look(Angle(yaw), Angle(-pitch));
     }
+}
+
+enum float MARK_VIEW_RISE = 2;
+
+void markStood(ref Script view) {
+    view.defaultWorld();
+    walk.spawn(view);
+    view.wait(SETTLE_SECONDS);
+    view.game.toggleMark();
+    view.step();
+}
+
+void markAway(ref Script view) {
+    markStood(view);
+    if (view.game.marks.length > 0) {
+        Position mark = view.game.marks.ptr[0].at;
+        view.mode(MovementMode.noclip);
+        noclip(view, MARK_VIEW_RISE, Key.up);
+        aimAt(view, mark);
+        view.look(degrees(0), degrees(-AIM_ASIDE));
+    }
+    view.step();
 }
 
 void lampBack(float back)(ref Script view) {
@@ -3109,9 +3686,7 @@ void lampBack(float back)(ref Script view) {
             view.aimed = lamp;
         }
     }
-    view.step();
-    view.game.world.settleFogColor();
-}
+    view.step();}
 
 void cavesAlong(size_t stop, size_t toward, double pitch)(ref Script view) {
     view.structure("caves");

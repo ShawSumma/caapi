@@ -1,8 +1,10 @@
 module common.graph;
 
+import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.bitop : bsf;
 import base.array : Array;
-import base.clock : Allowance;
+import base.limbo : limbo;
+import base.clock : Allowance, Deadline;
 import base.flags : Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
@@ -43,6 +45,13 @@ enum uint MOST_PARENTS = 3;
 enum ushort ALL_FACES = (1u << FACE_COUNT) - 1;
 enum uint DISCARDS_PER_FRAME = 256;
 
+__gshared uint climateErasMade;
+
+uint nextClimateEra() {
+    climateErasMade += 1;
+    return climateErasMade;
+}
+
 enum NodeContent : ubyte {
     unknown,
     empty,
@@ -69,6 +78,16 @@ enum SlotUse : ubyte {
     live,
 }
 
+enum Overlap : ubyte {
+    joined,
+    pipelined,
+}
+
+enum Quiet : ubyte {
+    flowing,
+    wanted,
+}
+
 struct Node {
     NodeId id;
     MaybeIndex!uint[FACE_COUNT] neighbors;
@@ -82,7 +101,11 @@ struct Node {
     SlotUse use;
 
     bool hasState() const {
-        return state == Readiness.ready;
+        return atomicLoad!(MemoryOrder.acq)(*cast(const(ubyte)*) &state) == Readiness.ready;
+    }
+
+    void publishState() {
+        atomicStore!(MemoryOrder.rel)(*cast(ubyte*) &state, cast(ubyte) Readiness.ready);
     }
 }
 
@@ -151,11 +174,14 @@ struct Graph {
     uint liveCount;
     uint madeNodes;
     uint anchorSlot;
+    uint climateEra;
     MeshReach meshReach;
-    Glow lamps;
+    Overlap overlap;
+    Quiet quiet;
 
     static Graph make(ubyte dimension, Worldgen chosen) {
         Graph graph;
+        graph.climateEra = nextClimateEra();
         graph.bindView();
         graph.layout = ChunkLayout.make(dimension);
         graph.worldgen = chosen;
@@ -165,6 +191,9 @@ struct Graph {
         graph.structures.nodes.reserveFor(VIRTUAL);
         graph.horospheres.nodes.reserveFor(VIRTUAL);
         graph.horospheres.rises.reserveFor(VIRTUAL);
+        graph.slots.admitSteppedReaders();
+        graph.structures.admitReaders();
+        graph.horospheres.admitReaders();
         graph.horospheres.rootFill = Fill.flat;
         graph.structures.blueprint = Blueprint.make(dimension);
         uint root = graph.addNode(ROOT_NODE, 0, 0);
@@ -212,7 +241,7 @@ struct Graph {
         return nodeAt(slot).depth;
     }
     MaybeIndex!uint neighborSlot(uint slot, Face face) const {
-        return nodeAt(slot).neighbors[face];
+        return MaybeIndex!uint(atomicLoad!(MemoryOrder.acq)(nodeAt(slot).neighbors[face].bits));
     }
 
     Maybe!NodeId neighbor(NodeId node, Face face) const {
@@ -242,6 +271,11 @@ struct Graph {
     }
 
     uint addNode(NodeId id, uint depth, ushort parentFaces) {
+        ParentList none;
+        return placeNode(id, depth, parentFaces, none);
+    }
+
+    uint placeNode(NodeId id, uint depth, ushort parentFaces, ref const ParentList list) {
         uint slot = slotCount;
         if (!freeSlots.isEmpty()) {
             slot = freeSlots.takeLowest();
@@ -259,9 +293,17 @@ struct Graph {
         added.depth = depth;
         added.parentFaces = parentFaces;
         added.use = SlotUse.live;
+        foreach (link; list.links[0 .. list.count]) {
+            added.neighbors[link.side] = MaybeIndex!uint.of(link.slot);
+        }
         liveCount += 1;
         madeNodes += 1;
         slots.insert(id, slot);
+        foreach (link; list.links[0 .. list.count]) {
+            Node* parent = nodeAt(link.slot);
+            parent.liveChildren += 1;
+            atomicStore!(MemoryOrder.rel)(parent.neighbors[link.side].bits, MaybeIndex!uint.of(slot).bits);
+        }
         return slot;
     }
 
@@ -320,12 +362,7 @@ struct Graph {
         }
         NodeId id = childId(idAt(list.links[0].slot), list.links[0].side);
         assert(!slotOf(id).exists);
-        uint child = addNode(id, depthOf(slot) + 1, parentFaces);
-        foreach (link; list.links[0 .. list.count]) {
-            nodeAt(link.slot).neighbors[link.side] = MaybeIndex!uint.of(child);
-            nodeAt(link.slot).liveChildren += 1;
-            nodeAt(child).neighbors[link.side] = MaybeIndex!uint.of(link.slot);
-        }
+        uint child = placeNode(id, depthOf(slot) + 1, parentFaces, list);
         foreach (link; list.links[0 .. list.count]) {
             wakeMade(Awaited(link.slot, cast(ubyte)(CORNER_COUNT + link.side)), child, link.side, list.count);
             wakeMade(Awaited(link.slot, cast(ubyte)(RELIEF_PART + link.side)), child, link.side, list.count);
@@ -430,10 +467,26 @@ struct Graph {
     const(NodeState)* ensureState(uint slot) {
         if (!nodeAt(slot).hasState) {
             *states.at(slot) = NodeState.fromParents(view, slot);
-            nodeAt(slot).state = Readiness.ready;
+            nodeAt(slot).publishState();
             wakeWaiters(Awaited(slot, GROUND_PART));
         }
         return states.at(slot);
+    }
+
+    void settleQuiet() {
+        structures.settle();
+        horospheres.settle();
+        limbo.empty();
+    }
+
+    bool isAheadSettled() const {
+        return structures.grower.isAheadSettled is null || structures.grower.isAheadSettled(structures.grower.context);
+    }
+
+    void settleAhead(Executor executor) {
+        if (structures.grower.settleAhead !is null) {
+            structures.grower.settleAhead(structures.grower.context, this, executor);
+        }
     }
 
     void markChanged(ChunkSlot chunk) {
@@ -446,7 +499,8 @@ struct Graph {
         return structures.at(slot).isFinished;
     }
 
-    void coverAncestors(const(uint)[] slots) {
+    size_t coverAncestors(const(uint)[] slots, Deadline deadline) {
+        size_t covering = 0;
         if (structures.grower.coverAll !is null) {
             Array!uint uncovered;
             Array!uint stack;
@@ -465,13 +519,15 @@ struct Graph {
                 }
                 pushUnfinishedParents(top, stack, seen);
             }
+            covering = uncovered.length;
             if (uncovered.length > 0) {
-                structures.grower.coverAll(structures.grower.context, this, uncovered.slice());
+                structures.grower.coverAll(structures.grower.context, this, uncovered.slice(), deadline);
             }
             uncovered.release();
             stack.release();
             seen.release();
         }
+        return covering;
     }
 
     void pushUnfinishedParents(uint slot, ref Array!uint stack, ref HashMap!(SlotKey, Present) seen) {
@@ -520,16 +576,18 @@ struct Graph {
         growBefore(depthOf(slot));
         sproutAt(slot);
         if (structures.grower.cover !is null && (!structures.at(slot).isCovered || structures.at(slot).isLapsed)) {
-            structures.grower.cover(structures.grower.context, this, slot);
+            structures.grower.cover(structures.grower.context, this, (&slot)[0 .. 1], Deadline.init);
         }
         structures.at(slot).marks.clear(NodeMark.lapsed);
         this.finalizeStructure(slot);
         structures.at(slot).marks.set(NodeMark.finished);
     }
 
-    void paintAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
+    AheadStart paintAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
         if (structures.grower.paintAhead !is null && candidates.length > 0) {
-            structures.grower.paintAhead(structures.grower.context, this, candidates, executor, allowance);
+            return structures.grower.paintAhead(structures.grower.context, this, candidates, executor, allowance);
+        } else {
+            return AheadStart.none;
         }
     }
 
@@ -558,8 +616,14 @@ struct Graph {
     }
 
     void restoreBrushes(uint slot) {
-        if (structures.grower.cover !is null) {
-            structures.grower.cover(structures.grower.context, this, slot);
+        restoreBrushesOf((&slot)[0 .. 1], Deadline.init);
+    }
+
+    size_t restoreBrushesOf(const(uint)[] slots, Deadline deadline) {
+        if (structures.grower.cover !is null && slots.length > 0) {
+            return structures.grower.cover(structures.grower.context, this, slots, deadline);
+        } else {
+            return slots.length;
         }
     }
 
@@ -591,6 +655,7 @@ struct Graph {
         freeSlots.release();
         ownView.release();
         threadViews.release();
+        limbo.empty();
         slotCount = 0;
         liveCount = 0;
     }

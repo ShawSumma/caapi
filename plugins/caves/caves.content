@@ -1,7 +1,9 @@
 let built-second = 2.9
 let built-third = 3.9
 
-look look { color: #090a0d, tint: fog, air -> base:sky-air }
+look look { air -> base:sky-air }
+
+area caves-area { title: "caves", under: caves:look }
 
 caves-materials materials {
     stair -> base:limestone

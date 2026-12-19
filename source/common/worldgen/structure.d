@@ -668,13 +668,17 @@ Motion!float lineToNode(ref const GraphView view, uint line, uint slot) {
 }
 
 Motion!float nodeToNode(ref const GraphView view, uint from, uint to) {
+    return view.preciseNodeToNode(from, to).as!float();
+}
+
+Motion!double preciseNodeToNode(ref const GraphView view, uint from, uint to) {
     Array!Face path = view.pathBetween(from, to);
     Motion!double transform = Motion!double.identity();
     foreach (side; path.slice()) {
         transform = transform * side.mirror.as!double();
     }
     path.release();
-    return transform.as!float();
+    return transform;
 }
 
 Array!Face pathBetween(ref const GraphView view, uint from, uint to) {

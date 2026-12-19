@@ -25,6 +25,7 @@ struct CharacterConfig {
     Length radius;
     Length height;
     Length eyeHeight;
+    MaterialSet climbable;
 
     Speed jumpSpeed() const {
         return Speed(sqrtf((gravity * jumpHeight * 2.0f).value));

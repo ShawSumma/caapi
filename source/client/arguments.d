@@ -13,6 +13,7 @@ enum string VERSION_TEXT = "caapi " ~ VERSION ~ "\n";
 enum string UNKNOWN_OPTION = "unknown option";
 enum string NOT_A_NUMBER = "needs a number, got";
 enum string REPORT_UNOPENED = "cannot open the report file";
+enum string NO_WORLDS = "has no world to start: no plugin that adds one was loaded, or each was refused";
 
 enum string DEBUG_WORD = "debug";
 immutable string[3] WORLDGEN_WORDS = ["plane", "structure", DEBUG_WORD];

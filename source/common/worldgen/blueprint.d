@@ -14,7 +14,7 @@ import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
 import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
-import plugins.api.api : Down, Extent, KindTag, MOST_MATERIALS, Material, Repeat, Span, Weight;
+import plugins.api.api : Down, Extent, KindTag, MOST_MATERIALS, Material, Repeat, RoomTag, Span, Weight;
 
 enum ulong PLACED_RANK = 0;
 enum ulong TILE_RANK_BIT = 1;
@@ -133,6 +133,11 @@ enum Spin : ubyte {
     spinning,
 }
 
+enum Turning : ubyte {
+    none,
+    outward,
+}
+
 struct Zone {
     CellBox box;
     Down down;
@@ -140,11 +145,55 @@ struct Zone {
     float weightAtHigh;
     uint author;
     Spin spin;
+    ZoneTurn turn;
 
     float weightAt(float height) const {
         float share = clamped((height - box.low.z) / (box.high.z + 1 - box.low.z), 0.0f, 1.0f);
         return weightAtLow + (weightAtHigh - weightAtLow) * share;
     }
+
+    float turnedAt(Vec3!float place) const {
+        uint axis = turn.held / 2;
+        float low = turn.ramp.low;
+        float high = turn.ramp.high + 1;
+        float share = clamped((place[axis] - low) / (high - low), 0.0f, 1.0f);
+        if (turn.held % 2 == 1) {
+            return 1 - share;
+        } else {
+            return share;
+        }
+    }
+}
+
+struct ZoneTurn {
+    Turning turning;
+    Down held;
+    Span ramp;
+}
+
+ZoneTurn canonicalTurn(ZoneTurn local, CellBox area, LineTransform transform, ubyte dimension) {
+    if (local.turning == Turning.none) {
+        return local;
+    } else {
+        uint axis = local.held / 2;
+        CellBox along = area;
+        along.low[axis] = local.ramp.low;
+        along.high[axis] = local.ramp.high;
+        CellBox canonical = canonicalBox(along, transform, dimension);
+        Down held = canonicalDown(local.held, transform);
+        uint turned = held / 2;
+        return ZoneTurn(local.turning, held, Span(canonical.low[turned], canonical.high[turned]));
+    }
+}
+
+struct ZoneRef {
+    uint line;
+    uint zone;
+}
+
+struct NamedBox {
+    CellBox box;
+    RoomTag room;
 }
 
 struct LineSpec {
@@ -197,7 +246,7 @@ struct Under {
     KindTag ground;
     Look look;
     float depth = 0;
-    float fog = 0;
+    float loadRadius = 0;
     Below below;
 
     bool isOver(HorosphereId horosphere, KindTag tag) const {
@@ -298,6 +347,7 @@ struct TileRecord {
     ubyte feature;
     TileState state;
     Routing routing;
+    Array!ZoneRef zones;
 
     bool isDropped() const {
         return state == TileState.dropped;
@@ -406,6 +456,7 @@ struct Blueprint {
     Array!LineSpec lines;
     Array!LineState lineStates;
     Array!uint freeLines;
+    Array!uint freedLines;
     Array!(Array!RunRef) runsOn;
     Array!uint linePins;
     Painted placed;
@@ -419,6 +470,9 @@ struct Blueprint {
     Array!Under unders;
     Array!Zone zones;
     Array!(Array!uint) zonesOn;
+    Array!uint freeZones;
+    Array!NamedBox rooms;
+    Array!(Array!uint) roomsOn;
     Array!Spun spun;
     Array!Author authors;
     Array!Material materials;
@@ -429,7 +483,7 @@ struct Blueprint {
     HashMap!(NodeId, float) calms;
     Maybe!RouteStop entrance;
     Look look;
-    Maybe!float fog;
+    Maybe!float loadRadius;
     WorldShell shell;
     double portOdds = 0;
     uint sweep;
@@ -442,8 +496,32 @@ struct Blueprint {
     static Blueprint make(ubyte chunkDimension) {
         Blueprint blueprint;
         blueprint.dimension = chunkDimension;
+        blueprint.lines.admitReaders();
+        blueprint.lineStates.admitReaders();
+        blueprint.runsOn.admitReaders();
+        blueprint.linePins.admitReaders();
+        blueprint.tiles.admitReaders();
+        blueprint.route.admitReaders();
+        blueprint.flats.admitReaders();
+        blueprint.unders.admitReaders();
+        blueprint.zones.admitReaders();
+        blueprint.zonesOn.admitReaders();
+        blueprint.rooms.admitReaders();
+        blueprint.roomsOn.admitReaders();
+        blueprint.spun.admitReaders();
+        blueprint.authors.admitReaders();
+        blueprint.materials.admitReaders();
+        blueprint.lineIndex.admitReaders();
+        blueprint.touchedEdges.admitReaders();
+        blueprint.claims.admitReaders();
+        blueprint.calms.admitReaders();
         blueprint.authors.append(Author.init);
         return blueprint;
+    }
+
+    void settle() {
+        freeLines.appendAll(freedLines.slice());
+        freedLines.clear();
     }
 
     uint addAuthor(uint parent, ulong mark) {
@@ -502,6 +580,7 @@ struct Blueprint {
             lineStates.append(LineState(node));
             runsOn.append(Array!RunRef.init);
             zonesOn.append(Array!uint.init);
+            roomsOn.append(Array!uint.init);
             linePins.append(0);
             lineIndex.insert(key, index);
             return index;
@@ -514,13 +593,13 @@ struct Blueprint {
 
     void forgetLineIfUnused(uint line) {
         LineState* state = &lineStates.ptr[line];
-        if (state.life == LineLife.loose && state.edges == 0 && state.touchers == 0 && linePins.ptr[line] == 0 && runsOn.ptr[line].length == 0) {
+        if (state.life == LineLife.loose && state.edges == 0 && state.touchers == 0 && linePins.ptr[line] == 0 && runsOn.ptr[line].length == 0 && zonesOn.ptr[line].length == 0) {
             LineSpec spec = lines.ptr[line];
             lineIndex.remove(LineKey(state.node, spec.lower, spec.xSide, spec.ySide));
             runsOn.ptr[line].release();
             lines.ptr[line] = LineSpec.init;
             *state = LineState.init;
-            freeLines.append(line);
+            freedLines.append(line);
         }
     }
 
@@ -624,6 +703,7 @@ struct Blueprint {
     void freeTile(uint tile) {
         unlist(droppedTiles, tile);
         tiles.ptr[tile].edges.release();
+        tiles.ptr[tile].zones.release();
         tiles.ptr[tile] = TileRecord.init;
         tiles.ptr[tile].state = TileState.free;
         freeTiles.append(tile);
@@ -691,6 +771,19 @@ struct Blueprint {
         painted.keepBrush(brush);
     }
 
+    void addTileZone(uint tile, uint line, Zone zone) {
+        uint index = cast(uint) zones.length;
+        if (freeZones.length > 0) {
+            freeZones.length -= 1;
+            index = freeZones.ptr[freeZones.length];
+            zones.ptr[index] = zone;
+        } else {
+            zones.append(zone);
+        }
+        zonesOn.ptr[line].append(index);
+        tiles.ptr[tile].zones.append(ZoneRef(line, index));
+    }
+
     void dropTile(uint tile) {
         TileRecord* record = &tiles.ptr[tile];
         foreach (index, run; record.painted.runs.slice()) {
@@ -702,9 +795,24 @@ struct Blueprint {
             listed.length -= 1;
             listed.ptr[at] = listed.ptr[listed.length];
         }
+        foreach (held; record.zones.slice()) {
+            Array!uint* listed = &zonesOn.ptr[held.line];
+            size_t at = 0;
+            while (listed.ptr[at] != held.zone) {
+                at += 1;
+            }
+            listed.length -= 1;
+            listed.ptr[at] = listed.ptr[listed.length];
+            zones.ptr[held.zone] = Zone.init;
+            freeZones.append(held.zone);
+        }
         foreach (run; record.painted.runs.slice()) {
             forgetLineIfUnused(run.line);
         }
+        foreach (held; record.zones.slice()) {
+            forgetLineIfUnused(held.line);
+        }
+        record.zones.clear();
         record.painted.release();
         removeLive(tile);
         record.state = TileState.dropped;
@@ -780,6 +888,7 @@ struct Blueprint {
         foreach (ref tile; tiles.slice()) {
             tile.painted.release();
             tile.edges.release();
+            tile.zones.release();
         }
         foreach (ref listed; runsOn.slice()) {
             listed.release();
@@ -787,6 +896,7 @@ struct Blueprint {
         lines.release();
         lineStates.release();
         freeLines.release();
+        freedLines.release();
         runsOn.release();
         linePins.release();
         placed.release();
@@ -799,12 +909,18 @@ struct Blueprint {
         flats.release();
         unders.release();
         zones.release();
+        freeZones.release();
         spun.release();
         authors.release();
         foreach (ref listed; zonesOn.slice()) {
             listed.release();
         }
         zonesOn.release();
+        rooms.release();
+        foreach (ref listed; roomsOn.slice()) {
+            listed.release();
+        }
+        roomsOn.release();
         materials.release();
         lineIndex.release();
         touchedEdges.release();
@@ -882,18 +998,29 @@ struct BlueprintBuilder {
         return result;
     }
 
-    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight, Spin spin) {
+    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight, Spin spin, ZoneTurn turn) {
         SiteLine* found = ensureLine(site);
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin);
+            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin, canonicalTurn(turn, box, found.transform, graph.layout.dimension));
             if (found.transform.zSign < 0) {
                 made.weightAtLow = cast(float) weight.atHigh;
                 made.weightAtHigh = cast(float) weight.atLow;
             }
             blueprint.zonesOn.ptr[found.line].append(cast(uint) blueprint.zones.length);
             blueprint.zones.append(made);
+        }
+        return result;
+    }
+
+    PaintResult declareRoom(SiteFrame site, CellBox box, RoomTag room) {
+        SiteLine* found = ensureLine(site);
+        CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
+        PaintResult result = claimBox(*found, canonical);
+        if (result == PaintResult.painted) {
+            blueprint.roomsOn.ptr[found.line].append(cast(uint) blueprint.rooms.length);
+            blueprint.rooms.append(NamedBox(canonical, room));
         }
         return result;
     }

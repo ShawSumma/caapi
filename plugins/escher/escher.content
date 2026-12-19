@@ -1,3 +1,7 @@
+area escher-area { title: "Escher world", ground: escher:escher }
+area room-area { title: "room", within -> escher-area }
+area box-area { title: "floating box", within -> escher-area }
+
 escher-materials materials {
     wall -> base:limestone
     floor -> base:carpet

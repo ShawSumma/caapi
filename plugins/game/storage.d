@@ -135,11 +135,11 @@ void openChest(ref Game game) {
         }
         game.chests.append(made);
     }
-    game.openMachine(chestScreen);
+    game.openAdded(chestScreen);
 }
 
 MaybeIndex!uint openedChest(ref const Game game) {
-    if (game.screen == Screen.machine && game.machineScreen == chestScreen) {
+    if (game.screen == Screen.added && game.addedScreen == chestScreen) {
         return chestAt(game, BlockSpot(game.machine, game.machineCell));
     } else {
         return MaybeIndex!uint.init;

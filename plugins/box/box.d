@@ -1,14 +1,18 @@
 module plugins.box.box;
 
+import core.stdc.math : floor;
 import plugins.api.api : Material, Rhythm, Span;
 import plugins.api.binding : List, bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Turtle, boxOf;
+import plugins.turtle.turtle : Turtle, boxOf, higherOf, lowerOf;
 
 enum int HALF_WIDTH = 5;
 enum int STORY = 4;
 enum int DOOR = STORY - 1;
 enum int FOUNDATION = 3;
+enum int FOOTING = 1;
+enum int FOOT_REACH = HALF_WIDTH + 1;
+enum Span DOOR_ROWS = Span(-1, 0);
 enum int STAIR_START = 2 - HALF_WIDTH;
 enum int WINDOW_INSET = 1;
 enum int WINDOW_WIDTH = 2;
@@ -136,14 +140,62 @@ void pinnacles(Turtle tower, int z, Palette palette) {
     }
 }
 
+struct Land {
+    double centre = 0;
+    double[4] sides = 0;
+}
+
+Land landAround(Turtle tower) {
+    double base = tower.openPen().height();
+    Turtle[4] ways = [tower.right(), tower.left(), tower.pitchUp(), tower.pitchDown()];
+    Land made;
+    made.centre = tower.probeRelief() - base;
+    foreach (index, way; ways) {
+        made.sides[index] = way.forward(1).probeRelief() - base;
+    }
+    return made;
+}
+
+double lowestUnder(Turtle tower, ref const Land land) {
+    double share = FOOT_REACH / cast(double) tower.edgeCells();
+    double across = lowerOf(0.0, lowerOf(land.sides[0], land.sides[1]) - land.centre);
+    double along = lowerOf(0.0, lowerOf(land.sides[2], land.sides[3]) - land.centre);
+    return land.centre + (across + along) * share;
+}
+
+int footingOf(Turtle tower, ref const Land land, int least) {
+    return higherOf(least, FOOTING - cast(int) floor(lowestUnder(tower, land)));
+}
+
+void approach(Turtle tower, ref const Land land, Palette palette) {
+    double outside = land.centre + (land.sides[1] - land.centre) * FOOT_REACH / cast(double) tower.edgeCells();
+    int ground = cast(int) floor(outside);
+    int most = tower.column().high - HALF_WIDTH;
+    if (ground < 0) {
+        foreach (step; 1 .. lowerOf(-ground, most + 1)) {
+            int x = LOW - 1 - step;
+            tower.fill(palette.trim, boxOf(Span(x, x), DOOR_ROWS, Span(ground - 1, -step - 1)));
+        }
+    } else {
+        foreach (step; 1 .. lowerOf(ground, most) + 1) {
+            int x = LOW - 1 - step;
+            tower.fill(palette.trim, boxOf(Span(x, x), DOOR_ROWS, Span(step - 1, step - 1)));
+            tower.paint(Material.none, boxOf(Span(x, x), DOOR_ROWS, Span(step, step + DOOR - 1)));
+        }
+    }
+}
+
 void buttresses(Turtle tower, int top, Palette palette, int foundation = FOUNDATION) {
+    Land land = landAround(tower);
+    int depth = footingOf(tower, land, foundation);
     immutable Span[2] corners = [Span(LOW - 1, LOW), Span(HIGH, HIGH + 1)];
     foreach (x; corners) {
         foreach (y; corners) {
-            tower.fill(palette.trim, boxOf(x, y, Span(-foundation, top / 2)));
+            tower.fill(palette.trim, boxOf(x, y, Span(-depth, top / 2)));
         }
     }
-    ledge(tower, palette.wall, 1, Span(-foundation, 0));
+    ledge(tower, palette.wall, 1, Span(-depth, 0));
+    approach(tower, land, palette);
 }
 
 void roof(Turtle tower, int z, Palette palette) {
@@ -162,7 +214,8 @@ void storeys(Turtle at, int top, Palette palette, int foundation) {
 }
 
 void tower(Turtle at, int top, Palette palette, int foundation = FOUNDATION) {
-    storeys(at, top, palette, foundation);
+    Land land = landAround(at);
+    storeys(at, top, palette, footingOf(at, land, foundation));
     ledge(at, palette.trim, 1, Span(top, top));
     merlons(at, top + 1, palette);
     pinnacles(at, top + 1, palette);

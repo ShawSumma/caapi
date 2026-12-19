@@ -1,10 +1,7 @@
 module common.neighbors;
 
-import core.stdc.stdlib : calloc, free;
-import core.stdc.string : memset;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
 import common.material : glowing, has, isOccluding, isSeeThrough, isShownAgainst;
@@ -187,43 +184,6 @@ int justBeside(ubyte dimension, int side) {
     }
 }
 
-void touchChunksBeside(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot holders) {
-    ubyte dimension = graph.layout.dimension;
-    foreach (z; -1 .. 2) {
-        foreach (y; -1 .. 2) {
-            foreach (x; -1 .. 2) {
-                Vec3!int cell = Vec3!int(justBeside(dimension, x), justBeside(dimension, y), justBeside(dimension, z));
-                foreach (order; 0 .. hopOrdersOf(dimension, cell)) {
-                    Lacking lacking;
-                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order, lacking);
-                    if (beside.exists && beside.value.chunk != chunk) {
-                        holders.append(beside.value.chunk);
-                    }
-                }
-            }
-        }
-    }
-}
-
-bool hasGlowAround(ref const Graph graph, ChunkSlot chunk) {
-    ubyte dimension = graph.layout.dimension;
-    foreach (z; -1 .. 2) {
-        foreach (y; -1 .. 2) {
-            foreach (x; -1 .. 2) {
-                Vec3!int cell = Vec3!int(justBeside(dimension, x), justBeside(dimension, y), justBeside(dimension, z));
-                foreach (order; 0 .. hopOrdersOf(dimension, cell)) {
-                    Lacking lacking;
-                    Maybe!DeepCell beside = graph.deepCell(chunk, cell, order, lacking);
-                    if (beside.exists && beside.value.chunk != chunk && graph.chunks.at(beside.value.chunk).isGlowing) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    return false;
-}
-
 Glow glowOf(const(Voxels) voxels, ubyte dimension) {
     if (voxels.isUniform()) {
         if (glowing.has(voxels.fill)) {
@@ -246,72 +206,9 @@ enum Neighbourhood : ubyte {
     partial,
 }
 
-enum size_t VISIT_SLOTS = 1 << 12;
-
-struct VisitSet {
-    Array!ChunkSlot list;
-    ulong* table;
-    size_t capacity;
-
-    void add(ChunkSlot chunk) {
-        if (table is null) {
-            grow(VISIT_SLOTS);
-        } else if ((list.length + 1) * 2 > capacity) {
-            grow(capacity * 2);
-        }
-        if (insert(chunk)) {
-            list.append(chunk);
-        }
-    }
-
-    bool insert(ChunkSlot chunk) {
-        ulong key = (cast(ulong) chunk.slot + 1) << 8 | chunk.corner;
-        size_t at = SplitMix(key).next() & (capacity - 1);
-        while (table[at] != 0 && table[at] != key) {
-            at = (at + 1) & (capacity - 1);
-        }
-        if (table[at] == 0) {
-            table[at] = key;
-            return true;
-        } else {
-            return false;
-        }
-    }
-
-    void grow(size_t size) {
-        free(table);
-        table = cast(ulong*) calloc(size, ulong.sizeof);
-        capacity = size;
-        foreach (held; list.slice()) {
-            insert(held);
-        }
-    }
-
-    void clear() {
-        if (list.length > 0) {
-            memset(table, 0, capacity * ulong.sizeof);
-            list.clear();
-        }
-    }
-
-    void release() {
-        free(table);
-        table = null;
-        capacity = 0;
-        list.release();
-    }
-}
-
 struct Lacking {
     Array!Awaited* awaited;
     Neighbourhood read;
-    VisitSet* visited;
-
-    void visit(ChunkSlot chunk) {
-        if (visited !is null) {
-            visited.add(chunk);
-        }
-    }
 
     void note(Awaited missing) {
         read = Neighbourhood.partial;

@@ -26,6 +26,7 @@ enum float BEYOND_TOLERANCE = 1e-6f;
 struct Honeycomb {
     Normal!float[FACE_COUNT] normals;
     Motion!float[FACE_COUNT] mirrors;
+    Motion!double[FACE_COUNT] exactMirrors;
     Vec3!float[FACE_COUNT] directions;
     Vec3!float[FACE_COUNT] references;
     Face[FACE_COUNT] opposites;
@@ -47,7 +48,8 @@ struct Honeycomb {
         Normal!double[FACE_COUNT] normals = faceNormals();
         foreach (face; 0 .. FACE_COUNT) {
             h.normals[face] = normals[face].as!float();
-            h.mirrors[face] = Motion!double.reflection(normals[face]).as!float();
+            h.exactMirrors[face] = Motion!double.reflection(normals[face]);
+            h.mirrors[face] = h.exactMirrors[face].as!float();
             Vec3!double spatial = normals[face].v.spatial();
             double length = sqrt(spatial.x * spatial.x + spatial.y * spatial.y + spatial.z * spatial.z);
             h.directions[face] = Vec3!float(cast(float)(spatial.x / length), cast(float)(spatial.y / length), cast(float)(spatial.z / length));
@@ -216,6 +218,10 @@ Normal!float normal(Face face) {
 
 Motion!float mirror(Face face) {
     return HONEYCOMB.mirrors[face];
+}
+
+Motion!double exactMirror(Face face) {
+    return HONEYCOMB.exactMirrors[face];
 }
 
 bool isAdjacentTo(Face a, Face b) {

@@ -1,6 +1,7 @@
 module plugins.game.restart;
 
 import base.maybe : MaybeIndex;
+import common.character.controller : Footing;
 import client.plugins : registry, sceneCount, sceneNameAt, worldCount;
 import client.structures : StructureProblem, WorldStep, growthProblem, placeWorldStructure, worldgenAt;
 import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
@@ -12,8 +13,9 @@ StructureProblem placeStructure(ref Game game) {
     StructureProblem problem = placeWorldStructure(game.world.graph);
     if (problem.isPresent) {
         return problem;
+    } else if (game.placeAtSpawn() == Footing.airborne) {
+        return StructureProblem.fromMessage(worldNameOf(game.world.graph.worldgen),"the body set down at the start finds no ground to stand on");
     } else {
-        game.placeAtSpawn();
         if (game.worlds.startAt.exists) {
             startAtSight(game, game.worlds.startAt.value);
             game.worlds.startAt = MaybeIndex!uint.init;

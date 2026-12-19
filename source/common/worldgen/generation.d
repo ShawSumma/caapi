@@ -4,7 +4,7 @@ import core.stdc.math : acosh, asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, t
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.flags : Readiness;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.murmur : murmurHash3;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
 import base.splitmix : SplitMix;
@@ -14,18 +14,18 @@ import common.neighbors : isInside;
 import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
-import common.worldgen.climate : Climate, CubeClimate, NodeClimate, dressedAt,dressedOpenAt, groundAt, openAt, underAt, uniformRock;
+import common.worldgen.climate : CHANNELS, Channel, Climate, CoverShift, CubeClimate, LandWeights, NodeClimate, dressedAt, dressedOpenAt, ensureCubeClimate, groundAt, openAt, underAt, uniformRock;
 import common.worldgen.grown : Grown, MOST_GROWN_STROKES, grownNear;
-import common.worldgen.horospheres : Fill, FlatLines, Ground, Grounds, MOST_FLAT_LINES, MOST_GROUNDS, MeasuredLine, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, flatLinesNear, isHollowAt, undersideUnder;
+import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, MOST_GROUNDS, bottomAt, crustAt, ensureGrounds, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
-import common.worldgen.palette : GroundDress, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, treeAt, treeOf;
+import common.worldgen.palette : GroundDress, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, palette, shapedBy, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.shell : SHELL_SALT, WorldShell;
 import common.worldgen.store : Standing;
-import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, layerOf;
+import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, isIntoAir, layerOf;
 import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, pathBetween, ringFaces;
-import geometry.cube : CELL_STEPS;
-import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, cubeCenter, cubeToNode, mirror;
+import geometry.cube : AXIS_COUNT, CELL_STEPS;
+import geometry.honeycomb : CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, Face, across, axisMaps, cubeCenter, cubeToNode, mirror;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
 import plugins.api.api : Choices, Material, Part;
 
@@ -44,11 +44,12 @@ enum ubyte LEAST_TREE_DIMENSION = 4;
 enum uint CHUNK_ROLL_SHIFT = 32;
 enum float RISER_MARGIN = 1.2f;
 enum float CLEAR_MARGIN = 1e-3f;
+enum float CERTAIN_SLACK = 1e-3f;
 enum uint BASE_GROUND = 0;
 enum ulong VEIN_SALT = 0x5EA1_0E5D_7A11_C0DE;
 enum ulong PLANT_SALT = 0x91A7_5EED;
-enum float UNKNOWN_SHARE = -1;
 enum uint STROKE_BLOCK = 3;
+immutable int[2] BESIDE_STEPS = [-1, 1];
 
 struct PlaneWorld {
     float tiltRadians;
@@ -215,7 +216,6 @@ struct ChunkParams {
     const(Stroke)[] strokes;
     ulong nodeSpice;
     Grounds grounds;
-    FlatLines flats;
     CubeClimate climate;
     Maybe!Plane reference;
     float slopeTangent;
@@ -227,6 +227,7 @@ struct ChunkParams {
     Grown grown;
     const(WorldShell)* shell;
     Motion!double toAnchor;
+    CubeClimate[AXIS_COUNT] walls;
 
     bool hasStructure() const {
         return standing == Standing.inside;
@@ -240,18 +241,13 @@ struct ChunkParams {
 
     static ChunkParams made(ref GraphView view, uint slot, Corner chunk, ChunkStructure structure) {
         NodeState state = view.ensureState(slot);
-        FlatLines flats = flatLinesNear(view.horospheres, view.ensureHorospheresAt(slot), cubeCenter(chunk), view.edgeOf());
-        CubeClimate climate = CubeClimate.ensureAround(view, slot, chunk);
-        if (flats.count > 0) {
-            climate = climate.reachingFlat();
-        }
+        CubeClimate climate = view.ensureCubeClimate(slot, chunk);
         Grounds grounds = view.ensureGrounds(slot);
         ChunkParams params = ChunkParams(
             structure.building,
             strokesNear(strokesIn(structure.building), chunk),
             view.idAt(slot).spice(),
             grounds,
-            flats,
             climate,
             state.reference,
             tanf(view.worldgen.groundTiltRadians()),
@@ -262,6 +258,9 @@ struct ChunkParams {
             MaterialPass.deferring,
             grownNear(view, slot, chunk, grounds, climate),
         );
+        foreach (axis; 0 .. AXIS_COUNT) {
+            params.walls[axis] = view.ensureCubeClimate(slot, chunk.across[axis]);
+        }
         if (view.blueprint.shell.exists) {
             Motion!double toAnchor = view.anchorMotionOf(slot);
             double center = acosh((toAnchor * chunkPoint(chunk, Vec3!float(0.5f, 0.5f, 0.5f)).v.as!double()).c[3]);
@@ -329,19 +328,11 @@ struct ChunkParams {
     }
 
     Climate lowestOver(uint index) const {
-        float relief = lowestBy(ground(index).dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata);
-        if (flats.count > 0) {
-            relief = lowerOf(relief, 0.0f);
-        }
-        return climate.lowest.withRelief(relief);
+        return climate.lowest.withRelief(lowestBy(ground(index).dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata));
     }
 
     Climate highestOver(uint index) const {
-        float relief = highestBy(ground(index).dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata);
-        if (flats.count > 0) {
-            relief = higherOf(relief, 0.0f);
-        }
-        return climate.highest.withRelief(relief);
+        return climate.highest.withRelief(highestBy(ground(index).dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata));
     }
 
     float terrainCeiling(uint index) const {
@@ -466,7 +457,7 @@ struct ChunkParams {
         generator.generateStructure();
         generator.generateStrokes(StrokeLayer.overStructure);
         generator.voxels.compress(dimension);
-        generator.shares.release();
+        generator.lands.release();
         return GeneratedVoxels(generator.voxels, generator.materials);
     }
 }
@@ -524,6 +515,56 @@ struct Yield {
     }
 }
 
+struct CellLand {
+    Climate climate;
+    float surface = 0;
+    CoverShift shift;
+    float altitude = 0;
+    Readiness laid;
+    Readiness counted;
+    float fromTop = 0;
+
+    float depth() const {
+        return surface - altitude;
+    }
+}
+
+float topDepth(float depth, float rise) {
+    if (depth < rise) {
+        return depth;
+    } else {
+        return rise * 0.5f;
+    }
+}
+
+Climate widened(Climate climate, float by) {
+    return Climate(climate.relief + by, climate.heat + by, climate.wetness + by, climate.strata + by, climate.shield + by, climate.swell + by);
+}
+
+struct CertainRock {
+    Climate lowest;
+    Climate highest;
+    float crustAbove = 0;
+    float bottomBelow = 0;
+
+    static CertainRock of(ref const ChunkParams params, uint ground) {
+        Climate lowest = widened(params.lowestOver(ground), -CERTAIN_SLACK);
+        Climate highest = widened(params.highestOver(ground), CERTAIN_SLACK);
+        Crust crust = params.ground(ground).crust;
+        float thinnest = lowerOf(crustAt(crust, lowest.shield), crustAt(crust, highest.shield));
+        return CertainRock(lowest, highest, -undersideUnder(thinnest, lowest.swell, highest.relief) + CERTAIN_SLACK, -bottomAt(crust, highest.swell) - CERTAIN_SLACK);
+    }
+
+    Maybe!Material at(float altitude) const {
+        float shallowest = lowest.relief - altitude;
+        if (!(shallowest >= palette.shape.coverDepth) || !(altitude > crustAbove || !(altitude > bottomBelow))) {
+            return Maybe!Material.init;
+        } else {
+            return uniformRock(shallowest, highest.relief - altitude, lowest, highest);
+        }
+    }
+}
+
 struct TerrainGenerator {
     Voxels voxels;
     ChunkParams params;
@@ -532,46 +573,24 @@ struct TerrainGenerator {
     Materials materials;
     Readiness cells;
     Mat4!float toNode;
+    Mat4!float[AXIS_COUNT] wallsToNode;
     PlaneMeasure[MOST_GROUNDS] surfaces;
-    MeasuredLine[MOST_FLAT_LINES] flats;
-    Array!float shares;
     float[ubyte.max] centers;
+    Array!CellLand lands;
 
     void prepareCells() {
         if (cells == Readiness.pending) {
             toNode = params.chunk.cubeToNode;
+            foreach (axis; 0 .. AXIS_COUNT) {
+                wallsToNode[axis] = params.chunk.across[axis].cubeToNode;
+            }
             foreach (index; 0 .. params.grounds.count) {
                 surfaces[index] = params.ground(index).surface.measure();
-            }
-            foreach (index; 0 .. params.flats.count) {
-                flats[index] = MeasuredLine.of(params.flats.lines[index]);
-            }
-            if (params.flats.count > 0) {
-                shares.resize(cast(size_t) params.dimension * params.dimension * params.dimension);
-                shares.slice()[] = UNKNOWN_SHARE;
             }
             foreach (cell; 0 .. params.dimension) {
                 centers[cell] = params.layout.cellCenterAlong(cell);
             }
             cells = Readiness.ready;
-        }
-    }
-
-    float reliefShareAt(Vec3!uint cell) {
-        if (params.flats.count == 0) {
-            return 1;
-        } else {
-            size_t index = cellIndex(params.dimension, cell.x, cell.y, cell.z);
-            if (shares.ptr[index] == UNKNOWN_SHARE) {
-                Point!float point = cubePoint(toNode, centerOf(cell.x, cell.y, cell.z));
-                float relief = params.climate.at(centerOf(cell.x, cell.y, cell.z)).relief;
-                float share = 1;
-                foreach (line, ref measured; flats[0 .. params.flats.count]) {
-                    share = lowerOf(share, params.flats.footprints[line].shareAt(measured.offsetFor(params.flats.footprints[line].blend, point), relief));
-                }
-                shares.ptr[index] = share;
-            }
-            return shares.ptr[index];
         }
     }
 
@@ -612,6 +631,11 @@ struct TerrainGenerator {
     void generateTerrainCells(Cladding cladding)(uint ground, uint rivals) {
         ubyte dimension = params.dimension;
         double sinhClear = sinh(higherOf(params.highestOver(ground).relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
+        CertainRock certain = CertainRock.of(params, ground);
+        lands.resize(cast(size_t) dimension * dimension * dimension);
+        foreach (ref land; lands.slice()) {
+            land.laid = Readiness.pending;
+        }
         foreach (x; 0 .. dimension) {
             foreach (y; 0 .. dimension) {
                 foreach (z; 0 .. dimension) {
@@ -621,10 +645,11 @@ struct TerrainGenerator {
                         if (!(surfaces[ground].sinhDistanceTo(point) > sinhClear)) {
                             float altitude = surfaces[ground].distanceTo(point);
                             if (rivals == 0 || isNearest(ground, altitude, point)) {
-                                static if (cladding == Cladding.climate) {
-                                    generateTerrainVoxel(ground, Vec3!uint(x, y, z), altitude, index);
+                                Maybe!Material rock = certain.at(altitude);
+                                if (rock.exists) {
+                                    voxels.toDense(dimension)[index] = rock.value;
                                 } else {
-                                    generateDressedVoxel(ground, Vec3!uint(x, y, z), altitude, index);
+                                    lands.ptr[index] = landAround(ground, params.climate, centerOf(x, y, z), altitude);
                                 }
                             }
                         }
@@ -632,6 +657,110 @@ struct TerrainGenerator {
                 }
             }
             yield.now();
+        }
+        foreach (x; 0 .. dimension) {
+            foreach (y; 0 .. dimension) {
+                foreach (z; 0 .. dimension) {
+                    size_t index = cellIndex(dimension, x, y, z);
+                    if (lands.ptr[index].laid == Readiness.ready) {
+                        Material material = cellMaterial!cladding(ground, Vec3!uint(x, y, z), lands.ptr[index]);
+                        if (material != Material.none) {
+                            voxels.toDense(dimension)[index] = material;
+                        }
+                    }
+                }
+            }
+            yield.now();
+        }
+    }
+
+    Material cellMaterial(Cladding cladding)(uint ground, Vec3!uint cell, CellLand land) {
+        static if (cladding == Cladding.climate) {
+            float riser = 0;
+            if (isRiserBand(land.depth())) {
+                riser = riserAt(ground, cell, land.depth());
+            }
+            return terrainMaterial(params.ground(ground), land, riser);
+        } else {
+            float depth = land.depth();
+            if (depth >= 0) {
+                depth = depthFromTop(ground, cell);
+            }
+            float riser = 0;
+            if (isRiserBand(depth)) {
+                riser = riserAt(ground, cell, land.depth());
+            }
+            return dressedMaterial(params.ground(ground), land, depth, riser);
+        }
+    }
+
+    float depthFromTop(uint ground, Vec3!uint cell) {
+        CellLand* land = &lands.ptr[cellIndex(params.dimension, cell.x, cell.y, cell.z)];
+        if (land.counted == Readiness.pending) {
+            land.fromTop = countedFromTop(ground, cell, *land);
+            land.counted = Readiness.ready;
+        }
+        return land.fromTop;
+    }
+
+    float countedFromTop(uint ground, Vec3!uint cell, CellLand land) {
+        int rising = params.ground(ground).surface.risingNeighbor(params.chunk, params.layout, Vec3!int(cell.x, cell.y, cell.z));
+        size_t axis = rising / 2;
+        int step = CELL_STEPS[rising][axis];
+        int moved = cast(int) cell[axis] + step;
+        if (moved < 0 || moved >= params.dimension) {
+            return countedOutside(ground, cell, axis, step, land);
+        } else {
+            Vec3!uint above = cell;
+            above[axis] = cast(uint) moved;
+            size_t index = cellIndex(params.dimension, above.x, above.y, above.z);
+            const(CellLand)* over = &lands.ptr[index];
+            if (over.laid == Readiness.ready && over.depth() >= 0) {
+                return over.altitude - land.altitude + depthFromTop(ground, above);
+            } else if (over.laid == Readiness.ready) {
+                return topDepth(land.depth(), over.altitude - land.altitude);
+            } else {
+                float rise = surfaces[ground].distanceTo(cubePoint(toNode, centerOf(above.x, above.y, above.z))) - land.altitude;
+                if (voxels.at(index) != Material.none) {
+                    return rise + palette.shape.soilDepth;
+                } else {
+                    return topDepth(land.depth(), rise);
+                }
+            }
+        }
+    }
+
+    float countedOutside(uint ground, Vec3!uint cell, size_t axis, int step, CellLand land) {
+        CellLand top = land;
+        int moved = cast(int) cell[axis] + step;
+        CellLand over = landOutside(ground, cell, axis, moved);
+        while (over.depth() >= 0 && over.altitude - land.altitude < palette.shape.soilDepth && isOutsideReach(moved + step)) {
+            top = over;
+            moved += step;
+            over = landOutside(ground, cell, axis, moved);
+        }
+        if (over.depth() >= 0) {
+            return over.altitude - land.altitude + over.depth();
+        } else {
+            return top.altitude - land.altitude + topDepth(top.depth(), over.altitude - top.altitude);
+        }
+    }
+
+    bool isOutsideReach(int moved) const {
+        int dimension = params.dimension;
+        return (moved < 0 && moved >= -dimension) || (moved >= dimension && moved < 2 * dimension);
+    }
+
+    CellLand landOutside(uint ground, Vec3!uint cell, size_t axis, int moved) const {
+        if (moved < 0) {
+            Vec3!float mirrored = centerOf(cell.x, cell.y, cell.z);
+            mirrored[axis] = -centers[-moved - 1];
+            return landWith(ground, params.climate, toNode, mirrored);
+        } else {
+            Vec3!uint inside = cell;
+            inside[axis] = cast(uint)(2 * params.dimension - 1 - moved);
+            Vec3!uint wall = params.chunk.axisMaps[axis].apply(inside);
+            return landWith(ground, params.walls[axis], wallsToNode[axis], centerOf(wall.x, wall.y, wall.z));
         }
     }
 
@@ -796,7 +925,7 @@ struct TerrainGenerator {
                                         Material material = existing;
                                         float roll = cellRoll(index);
                                         foreach (ref stroke; local.slice()) {
-                                            if ((stroke.form != StrokeForm.leafy || material == Material.none) && stroke.holds(point, roll)) {
+                                            if ((!isIntoAir(stroke.form) || material == Material.none) && stroke.holds(point, roll)) {
                                                 material = stroke.material;
                                             }
                                         }
@@ -851,54 +980,51 @@ struct TerrainGenerator {
     }
 
     Climate climateOfCell(Vec3!uint cell) {
-        return params.climate.at(centerOf(cell.x, cell.y, cell.z)).flattened(reliefShareAt(cell));
+        return params.climate.at(centerOf(cell.x, cell.y, cell.z));
     }
 
-    Climate climateOver(uint ground, Vec3!uint cell) {
-        return params.climate.at(centerOf(cell.x, cell.y, cell.z)).shaped(params.ground(ground).dress).flattened(reliefShareAt(cell));
+    CellLand landAround(uint ground, ref const CubeClimate climate, Vec3!float cube, float altitude) const {
+        MaybeIndex!ubyte dress = params.ground(ground).dress;
+        LandWeights weights = climate.weightsAt(cube);
+        Climate smooth = climate.climateOf(weights);
+        Climate shaped = smooth.shaped(dress);
+        CellLand made = CellLand(shaped, shaped.relief, CoverShift.init, altitude, Readiness.ready);
+        if (isNearSurface(dress, smooth, altitude)) {
+            float[CHANNELS] channels = climate.channelsOf(weights);
+            made.surface = shapedBy(dress, smooth.relief + palette.shape.groundRoughness * channels[Channel.surface], smooth.strata);
+            made.shift = CoverShift(channels[Channel.coverRelief], channels[Channel.coverHeat], channels[Channel.coverWetness]);
+        }
+        return made;
     }
 
-    float depthAt(uint ground, Vec3!uint cell) {
-        return climateOver(ground, cell).relief - surfaces[ground].distanceTo(cubePoint(toNode, centerOf(cell.x, cell.y, cell.z)));
+    CellLand landWith(uint ground, ref const CubeClimate climate, Mat4!float frame, Vec3!float cube) const {
+        return landAround(ground, climate, cube, surfaces[ground].distanceTo(cubePoint(frame, cube)));
+    }
+
+    float depthBeside(uint ground, Vec3!uint cell, size_t axis, int step) {
+        int moved = cast(int) cell[axis] + step;
+        if (moved < 0 || moved >= params.dimension) {
+            return landOutside(ground, cell, axis, moved).depth();
+        } else {
+            Vec3!uint beside = cell;
+            beside[axis] = cast(uint) moved;
+            const(CellLand)* known = &lands.ptr[cellIndex(params.dimension, beside.x, beside.y, beside.z)];
+            if (known.laid == Readiness.ready) {
+                return known.depth();
+            } else {
+                return landWith(ground, params.climate, toNode, centerOf(beside.x, beside.y, beside.z)).depth();
+            }
+        }
     }
 
     float riserAt(uint ground, Vec3!uint cell, float depth) {
         float most = 0;
-        foreach (axis; 0 .. 3) {
-            Vec3!uint beside = cell;
-            if (cell[axis] + 1 < params.dimension) {
-                beside[axis] += 1;
-            } else {
-                beside[axis] -= 1;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            foreach (step; BESIDE_STEPS) {
+                most = higherOf(most, fabsf(depthBeside(ground, cell, axis, step) - depth));
             }
-            most = higherOf(most, fabsf(depthAt(ground, beside) - depth));
         }
         return RISER_MARGIN * most;
-    }
-
-    float riserIfNeeded(uint ground, Vec3!uint cell, Climate here, float altitude) {
-        float depth = here.relief - altitude;
-        if (isRiserBand(depth)) {
-            return riserAt(ground, cell, depth);
-        } else {
-            return 0;
-        }
-    }
-
-    void generateTerrainVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
-        Climate here = climateOfCell(cell);
-        Material material = terrainMaterial(params.ground(ground), here, altitude, riserIfNeeded(ground, cell, here, altitude));
-        if (material != Material.none) {
-            voxels.toDense(params.dimension)[index] = material;
-        }
-    }
-
-    void generateDressedVoxel(uint ground, Vec3!uint cell, float altitude, size_t index) {
-        Climate here = climateOver(ground, cell);
-        Material material = dressedMaterial(params.ground(ground), here, altitude, riserIfNeeded(ground, cell, here, altitude));
-        if (material != Material.none) {
-            voxels.toDense(params.dimension)[index] = material;
-        }
     }
 
     void generateTrees(uint ground) {
@@ -941,10 +1067,9 @@ struct TerrainGenerator {
             uint interior = dimension - 2;
             uint candidateCount = cast(uint)(cast(float)(interior * interior * interior) * density);
             SplitMix plants = SplitMix(params.nodeSpice ^ (cast(ulong) params.chunk << CHUNK_ROLL_SHIFT) ^ PLANT_SALT);
-            prepareCells();
             foreach (_; 0 .. candidateCount) {
                 Vec3!int base = Vec3!int(cast(int)(1 + plants.next() % interior), cast(int)(1 + plants.next() % interior), cast(int)(1 + plants.next() % interior));
-                if (voxels.at(cellIndex(dimension, base.x, base.y, base.z)) == Material.none && reliefShareAt(Vec3!uint(base.x, base.y, base.z)) > 0) {
+                if (voxels.at(cellIndex(dimension, base.x, base.y, base.z)) == Material.none) {
                     Vec3!int up = CELL_STEPS[params.ground(ground).surface.risingNeighbor(params.chunk, params.layout, base)];
                     Material below = voxels.at(cellIndex(dimension, base.x - up.x, base.y - up.y, base.z - up.z));
                     if (voxels.at(cellIndex(dimension, base.x + up.x, base.y + up.y, base.z + up.z)) == Material.none && isGroundForPlant(plant, below)) {
@@ -957,8 +1082,7 @@ struct TerrainGenerator {
 
     void placeTree(uint ground, Vec3!int base, uint kind) {
         ubyte dimension = params.dimension;
-        prepareCells();
-        if (voxels.at(cellIndex(dimension, base.x, base.y, base.z)) == Material.none && reliefShareAt(Vec3!uint(base.x, base.y, base.z)) > 0) {
+        if (voxels.at(cellIndex(dimension, base.x, base.y, base.z)) == Material.none) {
             int upDirection = params.ground(ground).surface.risingNeighbor(params.chunk, params.layout, base);
             Vec3!int up = CELL_STEPS[upDirection];
             if (voxels.at(cellIndex(dimension, base.x + up.x, base.y + up.y, base.z + up.z)) == Material.none && isGroundFor(kind, voxels.at(cellIndex(dimension, base.x - up.x, base.y - up.y, base.z - up.z)))) {
@@ -999,26 +1123,30 @@ bool isRiserBand(float depth) {
     return depth >= palette.shape.coverDepth && depth < palette.shape.soilDepth;
 }
 
-Material terrainMaterial(ref const Ground ground, Climate here, float altitude, float riser) {
-    float depth = here.relief - altitude;
-    if (isHollowAt(ground.crust, here, altitude)) {
+bool isNearSurface(MaybeIndex!ubyte dress, Climate smooth, float altitude) {
+    float reach = palette.shape.groundRoughness;
+    return !(shapedBy(dress, smooth.relief + reach, smooth.strata) < altitude) && shapedBy(dress, smooth.relief - reach, smooth.strata) - altitude < palette.shape.soilDepth;
+}
+
+Material terrainMaterial(ref const Ground ground, ref const CellLand land, float riser) {
+    float depth = land.depth();
+    if (isHollowAt(ground.crust, land.climate, land.altitude)) {
         return Material.none;
     } else if (depth >= 0.0f) {
-        return groundAt(depth, riser, here);
+        return groundAt(depth, riser, land.altitude, land.climate, land.shift);
     } else {
-        return openAt(altitude, here);
+        return openAt(land.altitude, land.climate);
     }
 }
 
-Material dressedMaterial(ref const Ground ground, Climate here, float altitude, float riser) {
+Material dressedMaterial(ref const Ground ground, ref const CellLand land, float depth, float riser) {
     const(GroundDress)* dress = &palette.dresses.ptr[ground.dress.value];
-    float depth = here.relief - altitude;
-    if (isHollowAt(ground.crust, here, altitude)) {
+    if (isHollowAt(ground.crust, land.climate, land.altitude)) {
         return Material.none;
     } else if (depth >= 0.0f) {
-        return dressedAt(*dress, depth, riser, here);
+        return dressedAt(*dress, depth, riser, land.altitude, land.climate, land.shift);
     } else {
-        return dressedOpenAt(*dress, altitude);
+        return dressedOpenAt(*dress, land.altitude);
     }
 }
 

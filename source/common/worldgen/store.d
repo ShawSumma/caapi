@@ -1,8 +1,9 @@
 module common.worldgen.store;
 
+import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.stdc.string : memcpy;
 import base.array : Array;
-import base.clock : Allowance;
+import base.clock : Allowance, Deadline;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.parallel : Executor;
@@ -33,11 +34,13 @@ struct Grower {
     void function(void* context, ref Graph graph, int through) grow;
     void function(void* context, ref Graph graph, uint slot) sprout;
     bool function(void* context, ref GraphView view, uint slot) isSeedDue;
-    void function(void* context, ref Graph graph, uint slot) cover;
-    void function(void* context, ref Graph graph, const(uint)[] slots) coverAll;
-    void function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
+    size_t function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) cover;
+    void function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) coverAll;
+    AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
     AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
     AheadPass function(void* context, ref Graph graph, Executor executor) finishAhead;
+    void function(void* context, ref Graph graph, Executor executor) settleAhead;
+    bool function(const(void)* context) isAheadSettled;
     void function(void* context) release;
     void* context;
 }
@@ -83,7 +86,7 @@ ulong edgeBit(ubyte feature) {
 }
 
 struct NodeStructure {
-    Run touches;
+    align(ulong.sizeof) Run touches;
     ulong blankEdges;
     MaybeIndex!uint building;
     MaybeIndex!uint tiles;
@@ -149,6 +152,17 @@ struct StructureStore {
     uint buildingCount;
     uint grownBelow;
 
+    void admitReaders() {
+        touches.admitReaders();
+        tiledFaces.admitReaders();
+        buildings.admitReaders();
+    }
+
+    void settle() {
+        touches.settle();
+        blueprint.settle();
+    }
+
     void ensureSlots(uint count) {
         nodes.ensure(count);
     }
@@ -158,13 +172,14 @@ struct StructureStore {
     }
 
     const(LineTouch)[] touchesAt(uint slot) const {
-        return touches.slice(at(slot).touches);
+        ulong bits = atomicLoad!(MemoryOrder.acq)(*cast(const(ulong)*) &at(slot).touches);
+        return touches.slice(*cast(const(Run)*) &bits);
     }
 
     void setTouches(uint slot, const(LineTouch)[] found) {
         Run run = touches.reserve(cast(uint) found.length);
         memcpy(touches.slice(run).ptr, found.ptr, found.length * LineTouch.sizeof);
-        at(slot).touches = run;
+        atomicStore!(MemoryOrder.rel)(*cast(ulong*) &at(slot).touches, *cast(ulong*) &run);
         foreach (touch; found) {
             blueprint.lineStates.ptr[touch.line].touchers += 1;
         }

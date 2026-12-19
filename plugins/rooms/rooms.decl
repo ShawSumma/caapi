@@ -18,7 +18,6 @@ kind rooms-biome {
     open: odds = 0
     hall-doors: odds = 0.35
     box-odds: odds = 0
-    skylight: odds = 0
     nowhere: odds = 0
     plans: many -> rooms-plan {
         weight: number 0..
@@ -36,7 +35,6 @@ kind rooms-hall {
     floor: one -> material
     ceiling: one -> material
     light: one -> material
-    skylight: odds = 0
 }
 
 kind rooms-plan {
@@ -69,6 +67,7 @@ kind rooms-level {
         weight: number 0.. = 1
     }
     rare: many -> rooms-rare
+    area: name area? "the place a body is in on this level"
 }
 
 kind rooms-materials {

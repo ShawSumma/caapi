@@ -1,0 +1,718 @@
+module plugins.game.areas;
+
+import base.array : Array;
+import base.maybe : Maybe, MaybeIndex;
+import base.stdio : printed;
+import base.units : Time;
+import client.rooms : Rooms, RoomsHere;
+import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
+import common.graph : Graph;
+import common.position : Position;
+import common.worldgen.blueprint : Under;
+import common.worldgen.horospheres : isGravityKnown, nearestGround, underAt;
+import geometry.lorentz : Point;
+import plugins.api.api : KindTag, RoomTag, tagNamed;
+import plugins.api.content : ContentRef, Holder;
+import plugins.game.game : Game;
+import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
+
+enum string AREA_KIND = "area";
+enum string AREAS_SECTION = "game:areas";
+enum string PASSAGES_SECTION = "game:passages";
+enum uint MOST_AREA_DEPTH = 8;
+enum Time AREA_SETTLE = Time(1);
+enum Time AREA_QUIET = Time(10);
+enum Time AREA_TOAST = Time(4);
+
+struct AreaId {
+    ushort id;
+}
+
+struct AreaKind {
+    const(char)[] name;
+    const(char)[] title;
+    KindTag ground;
+    const(char)[] under;
+    Maybe!AreaId within;
+    RoomTag room;
+}
+
+__gshared Array!AreaKind areaKinds;
+
+struct AreaPath {
+    AreaId[MOST_AREA_DEPTH] areas;
+    uint count;
+
+    const(AreaId)[] slice() const return {
+        return areas[0 .. count];
+    }
+
+    void add(AreaId area) {
+        areas[count] = area;
+        count += 1;
+    }
+
+    Maybe!AreaId leaf() const {
+        if (count > 0) {
+            return Maybe!AreaId.of(areas[count - 1]);
+        } else {
+            return Maybe!AreaId.init;
+        }
+    }
+}
+
+enum Finding : ubyte {
+    revisited,
+    discovered,
+}
+
+struct Toast {
+    AreaPath path;
+    Time at;
+    Finding finding;
+}
+
+struct Discovery {
+    AreaId area;
+    Time at;
+    Maybe!AreaId from;
+    Maybe!AreaId within;
+}
+
+enum Arrival : ubyte {
+    walked,
+    placed,
+}
+
+struct Crossing {
+    AreaId near;
+    AreaId far;
+    uint count;
+    Time last;
+}
+
+enum PlaceKind : ubyte {
+    area,
+    mark,
+}
+
+struct Place {
+    ushort index;
+    PlaceKind kind;
+}
+
+struct Seen {
+    uint places;
+    uint ways;
+}
+
+struct Areas {
+    Rooms rooms;
+    AreaPath current;
+    AreaPath candidate;
+    Time candidateSince;
+    Maybe!Toast toast;
+    Array!Discovery found;
+    Array!Crossing crossings;
+    Array!(Maybe!Time) left;
+    Arrival arrival;
+    Maybe!Place chosen;
+    Maybe!Place target;
+    MaybeIndex!uint removing;
+    Seen seen;
+    Seen fresh;
+    Time shownAt;
+
+    void leave() {
+        current = AreaPath.init;
+        candidate = AreaPath.init;
+        candidateSince = Time(0);
+        toast = Maybe!Toast.init;
+        left.clear();
+        arrival = Arrival.walked;
+        chosen = Maybe!Place.init;
+        target = Maybe!Place.init;
+        removing = MaybeIndex!uint.init;
+    }
+
+    void forget() {
+        found.clear();
+        crossings.clear();
+        seen = Seen.init;
+        fresh = Seen.init;
+    }
+
+    void forgetMark(uint index) {
+        chosen = withoutMark(chosen, index);
+        target = withoutMark(target, index);
+        removing = MaybeIndex!uint.init;
+    }
+
+    void release() {
+        rooms.release();
+        found.release();
+        crossings.release();
+        left.release();
+    }
+}
+
+Maybe!Place withoutMark(Maybe!Place place, uint removed) {
+    if (!place.exists || place.value.kind != PlaceKind.mark || place.value.index < removed) {
+        return place;
+    } else if (place.value.index == removed) {
+        return Maybe!Place.init;
+    } else {
+        return Maybe!Place.of(Place(cast(ushort)(place.value.index - 1), PlaceKind.mark));
+    }
+}
+
+const(char)[] areaTitle(AreaId area) {
+    return areaKinds.ptr[area.id].title;
+}
+
+Maybe!AreaId areaWithin(AreaId area) {
+    return areaKinds.ptr[area.id].within;
+}
+
+void buildAreas(ref ContentGraph graph) {
+    Array!uint nodes;
+    foreach (node; 0 .. cast(uint) graph.nodes.length) {
+        if (graph.isKind(node, AREA_KIND)) {
+            ContentRef at = ContentRef(node, Holder.node);
+            KindTag ground;
+            if (graph.textAt(at, "ground").length > 0) {
+                ground = KindTag.of(tagNamed(graph.textAt(at, "ground")));
+            }
+            areaKinds.append(AreaKind(graph.nameOf(node), graph.textAt(at, "title"), ground, graph.textAt(at, "under"), Maybe!AreaId.init, RoomTag.of(tagNamed(graph.nameOf(node)))));
+            nodes.append(node);
+        }
+    }
+    foreach (index, node; nodes.slice()) {
+        MaybeIndex!uint within = targetOf(graph, node, "within");
+        if (within.exists) {
+            areaKinds.ptr[index].within = areaOfNode(nodes.slice(), within.value);
+        }
+    }
+    foreach (index, node; nodes.slice()) {
+        if (depthOf(AreaId(cast(ushort) index)) > MOST_AREA_DEPTH) {
+            char[PROBLEM_CAPACITY] buffer;
+            const(char)[] name = graph.nameOf(node);
+            graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the area '%.*s' lies within more than %u areas, or within itself", cast(int) name.length, name.ptr, MOST_AREA_DEPTH));
+            areaKinds.ptr[index].within = Maybe!AreaId.init;
+        }
+    }
+    nodes.release();
+}
+
+Maybe!AreaId areaOfNode(const(uint)[] nodes, uint node) {
+    size_t index = 0;
+    while (index < nodes.length && nodes[index] != node) {
+        index += 1;
+    }
+    if (index < nodes.length) {
+        return Maybe!AreaId.of(AreaId(cast(ushort) index));
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
+uint depthOf(AreaId area) {
+    uint depth = 1;
+    Maybe!AreaId above = areaWithin(area);
+    while (above.exists && depth <= MOST_AREA_DEPTH) {
+        depth += 1;
+        above = areaWithin(above.value);
+    }
+    return depth;
+}
+
+bool isGroundArea(ref const AreaKind kind, KindTag ground) {
+    return kind.ground.exists && kind.ground == ground && kind.under.length == 0 && !kind.within.exists;
+}
+
+bool isLayerArea(ref const AreaKind kind, const(char)[] look, KindTag ground) {
+    return kind.under.length > 0 && kind.under == look && kind.ground == ground;
+}
+
+Maybe!AreaId firstArea(alias matches)() {
+    size_t index = 0;
+    while (index < areaKinds.length && !matches(areaKinds.ptr[index])) {
+        index += 1;
+    }
+    if (index < areaKinds.length) {
+        return Maybe!AreaId.of(AreaId(cast(ushort) index));
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
+Maybe!AreaId areaOfGround(KindTag ground) {
+    bool matches(ref const AreaKind kind) {
+        return isGroundArea(kind, ground);
+    }
+    return firstArea!matches();
+}
+
+Maybe!AreaId areaUnder(const(char)[] look, KindTag ground) {
+    bool ownLayer(ref const AreaKind kind) {
+        return isLayerArea(kind, look, ground);
+    }
+    bool anyLayer(ref const AreaKind kind) {
+        return isLayerArea(kind, look, KindTag.init);
+    }
+    Maybe!AreaId own = firstArea!ownLayer();
+    if (own.exists) {
+        return own;
+    } else {
+        return firstArea!anyLayer();
+    }
+}
+
+Maybe!AreaId areaOfRoom(RoomTag room) {
+    bool matches(ref const AreaKind kind) {
+        return room.exists && kind.room == room;
+    }
+    return firstArea!matches();
+}
+
+Maybe!AreaId areaNamed(const(char)[] name) {
+    bool matches(ref const AreaKind kind) {
+        return kind.name == name;
+    }
+    return firstArea!matches();
+}
+
+AreaPath chainOf(AreaId leaf) {
+    AreaId[MOST_AREA_DEPTH] inward;
+    uint count = 0;
+    Maybe!AreaId at = Maybe!AreaId.of(leaf);
+    while (at.exists) {
+        inward[count] = at.value;
+        count += 1;
+        at = areaWithin(at.value);
+    }
+    AreaPath path;
+    while (count > 0) {
+        count -= 1;
+        path.add(inward[count]);
+    }
+    return path;
+}
+
+AreaPath areaPathAt(ref Game game, Position at) {
+    AreaPath path;
+    Graph* graph = &game.world.graph;
+    uint slot = graph.slotOf(at.node).value;
+    if ((*graph).isGravityKnown(slot)) {
+        RoomsHere rooms = game.areas.rooms.roomsAt(*graph, at);
+        Maybe!AreaId room = areaOfRoom(rooms.room);
+        if (room.exists) {
+            path = chainOf(room.value);
+        } else {
+            KindTag ground = graph.horospheres.tagOf((*graph).nearestGround(slot, at.local * Point!float.origin()).horosphere);
+            Maybe!AreaId own = areaOfGround(ground);
+            if (own.exists) {
+                path.add(own.value);
+            }
+            const(Under)* under = (*graph).underAt(at);
+            if (under !is null) {
+                Maybe!AreaId layer = areaUnder(under.look.name, ground);
+                if (layer.exists) {
+                    path.add(layer.value);
+                }
+            }
+            Maybe!AreaId beside = areaOfRoom(rooms.beside);
+            if (beside.exists) {
+                path = withChain(path, chainOf(beside.value));
+            }
+        }
+    }
+    return path;
+}
+
+AreaPath withChain(AreaPath path, AreaPath chain) {
+    AreaPath made = path;
+    foreach (area; chain.slice()) {
+        if (!isOnPath(made, area) && made.count < MOST_AREA_DEPTH) {
+            made.add(area);
+        }
+    }
+    return made;
+}
+
+bool isOnPath(ref const AreaPath path, AreaId area) {
+    size_t index = 0;
+    while (index < path.count && path.areas[index] != area) {
+        index += 1;
+    }
+    return index < path.count;
+}
+
+bool isFound(ref const Game game, AreaId area) {
+    size_t index = 0;
+    while (index < game.areas.found.length && game.areas.found.ptr[index].area != area) {
+        index += 1;
+    }
+    return index < game.areas.found.length;
+}
+
+bool isLeftLately(ref const Game game, AreaId area) {
+    return area.id < game.areas.left.length && game.areas.left.ptr[area.id].exists && game.time - game.areas.left.ptr[area.id].value < AREA_QUIET;
+}
+
+void noteLeft(ref Game game, AreaId area) {
+    while (game.areas.left.length <= area.id) {
+        game.areas.left.append(Maybe!Time.init);
+    }
+    game.areas.left.ptr[area.id] = Maybe!Time.of(game.time);
+}
+
+void stepAreas(ref Game game) {
+    AreaPath here = areaPathAt(game, game.characterState.position);
+    if (here != game.areas.candidate) {
+        game.areas.candidate = here;
+        game.areas.candidateSince = game.time;
+    }
+    bool settled = !(game.time - game.areas.candidateSince < AREA_SETTLE);
+    if (game.areas.candidate != game.areas.current && settled) {
+        enterArea(game, game.areas.candidate);
+    } else if (game.areas.candidate == game.areas.current && settled) {
+        game.areas.arrival = Arrival.walked;
+    }
+}
+
+void enterArea(ref Game game, AreaPath path) {
+    Maybe!AreaId was = game.areas.current.leaf();
+    Maybe!AreaId leaf = path.leaf();
+    Finding finding = Finding.revisited;
+    if (leaf.exists && !isFound(game, leaf.value)) {
+        finding = Finding.discovered;
+    }
+    Maybe!AreaId outer;
+    foreach (area; path.slice()) {
+        if (!isFound(game, area)) {
+            game.areas.found.append(Discovery(area, game.time, was, outer));
+        }
+        outer = Maybe!AreaId.of(area);
+    }
+    if (was.exists && was != leaf) {
+        noteLeft(game, was.value);
+    }
+    if (game.areas.arrival == Arrival.walked && was.exists && leaf.exists && was != leaf) {
+        noteCrossing(game, was.value, leaf.value);
+    }
+    if (leaf.exists && leaf != was && (finding == Finding.discovered || !isLeftLately(game, leaf.value))) {
+        game.areas.toast = Maybe!Toast.of(Toast(path, game.time, finding));
+    }
+    game.areas.current = path;
+    game.areas.arrival = Arrival.walked;
+}
+
+Crossing crossingOf(AreaId one, AreaId other) {
+    if (one.id < other.id) {
+        return Crossing(one, other);
+    } else {
+        return Crossing(other, one);
+    }
+}
+
+MaybeIndex!uint crossingIndex(ref const Game game, AreaId one, AreaId other) {
+    Crossing wanted = crossingOf(one, other);
+    uint index = 0;
+    while (index < game.areas.crossings.length && !(game.areas.crossings.ptr[index].near == wanted.near && game.areas.crossings.ptr[index].far == wanted.far)) {
+        index += 1;
+    }
+    if (index < game.areas.crossings.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+void noteCrossing(ref Game game, AreaId from, AreaId to) {
+    MaybeIndex!uint index = crossingIndex(game, from, to);
+    if (index.exists) {
+        game.areas.crossings.ptr[index.value].count += 1;
+        game.areas.crossings.ptr[index.value].last = game.time;
+    } else {
+        Crossing made = crossingOf(from, to);
+        made.count = 1;
+        made.last = game.time;
+        game.areas.crossings.append(made);
+    }
+}
+
+Maybe!AreaId otherEnd(ref const Crossing crossing, AreaId end) {
+    if (crossing.near == end) {
+        return Maybe!AreaId.of(crossing.far);
+    } else if (crossing.far == end) {
+        return Maybe!AreaId.of(crossing.near);
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
+bool isCrossed(ref const Game game, AreaId area) {
+    size_t index = 0;
+    while (index < game.areas.crossings.length && !otherEnd(game.areas.crossings.ptr[index], area).exists) {
+        index += 1;
+    }
+    return index < game.areas.crossings.length;
+}
+
+bool wayBetween(ref const Game game, AreaId from, AreaId to, ref Array!AreaId way) {
+    way.clear();
+    Array!(Maybe!AreaId) before;
+    before.resize(areaKinds.length);
+    Array!AreaId queue;
+    queue.append(from);
+    before.ptr[from.id] = Maybe!AreaId.of(from);
+    size_t next = 0;
+    while (next < queue.length && !before.ptr[to.id].exists) {
+        AreaId at = queue.ptr[next];
+        next += 1;
+        foreach (ref crossing; game.areas.crossings.slice()) {
+            Maybe!AreaId beyond = otherEnd(crossing, at);
+            if (beyond.exists && !before.ptr[beyond.value.id].exists) {
+                before.ptr[beyond.value.id] = Maybe!AreaId.of(at);
+                queue.append(beyond.value);
+            }
+        }
+    }
+    bool joined = before.ptr[to.id].exists;
+    if (joined) {
+        AreaId at = to;
+        way.append(at);
+        while (at != from) {
+            at = before.ptr[at.id].value;
+            way.append(at);
+        }
+        foreach (index; 0 .. way.length / 2) {
+            AreaId swapped = way.ptr[index];
+            way.ptr[index] = way.ptr[way.length - 1 - index];
+            way.ptr[way.length - 1 - index] = swapped;
+        }
+    }
+    before.release();
+    queue.release();
+    return joined;
+}
+
+MaybeIndex!uint discoveryOf(ref const Game game, AreaId area) {
+    uint index = 0;
+    while (index < game.areas.found.length && game.areas.found.ptr[index].area != area) {
+        index += 1;
+    }
+    if (index < game.areas.found.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+Maybe!AreaId foundWithin(ref const Game game, AreaId area) {
+    MaybeIndex!uint found = discoveryOf(game, area);
+    if (found.exists) {
+        return game.areas.found.ptr[found.value].within;
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
+AreaPath foundPathOf(ref const Game game, AreaId leaf) {
+    AreaId[MOST_AREA_DEPTH] inward;
+    uint count = 0;
+    Maybe!AreaId at = Maybe!AreaId.of(leaf);
+    while (at.exists && count < MOST_AREA_DEPTH) {
+        inward[count] = at.value;
+        count += 1;
+        at = foundWithin(game, at.value);
+    }
+    AreaPath path;
+    while (count > 0) {
+        count -= 1;
+        path.add(inward[count]);
+    }
+    return path;
+}
+
+Maybe!AreaId areaOfPlace(ref const Game game, Place place) {
+    final switch (place.kind) {
+        case PlaceKind.area:
+            return Maybe!AreaId.of(AreaId(place.index));
+        case PlaceKind.mark:
+            return game.marks.ptr[place.index].area;
+    }
+}
+
+Maybe!AreaId journeyStart(ref const Game game) {
+    if (game.areas.found.length > 0) {
+        return Maybe!AreaId.of(game.areas.found.ptr[0].area);
+    } else {
+        return Maybe!AreaId.init;
+    }
+}
+
+Maybe!AreaId targetArea(ref const Game game) {
+    if (game.areas.target.exists) {
+        return areaOfPlace(game, game.areas.target.value);
+    } else {
+        return journeyStart(game);
+    }
+}
+
+Seen seenNow(ref const Game game) {
+    return Seen(cast(uint) game.areas.found.length, cast(uint) game.areas.crossings.length);
+}
+
+bool hasUnseen(ref const Game game) {
+    return game.areas.found.length > game.areas.seen.places || game.areas.crossings.length > game.areas.seen.ways;
+}
+
+void openedMap(ref Game game) {
+    game.areas.fresh = game.areas.seen;
+    game.areas.seen = seenNow(game);
+    game.areas.shownAt = game.time;
+    game.areas.target = Maybe!Place.init;
+    if (game.led.exists && game.led.value > 0) {
+        game.areas.target = Maybe!Place.of(Place(cast(ushort)(game.led.value - 1), PlaceKind.mark));
+    }
+    game.areas.removing = MaybeIndex!uint.init;
+    Maybe!AreaId here = game.areas.current.leaf();
+    if (here.exists) {
+        game.areas.chosen = Maybe!Place.of(Place(here.value.id, PlaceKind.area));
+    } else {
+        game.areas.chosen = Maybe!Place.init;
+    }
+}
+
+void closedMap(ref Game game) {
+    game.areas.seen = seenNow(game);
+}
+
+const(char)[] pathText(ref const AreaPath path, char[] buffer) {
+    size_t length = 0;
+    foreach (index, area; path.slice()) {
+        const(char)[] separator = "";
+        if (index > 0) {
+            separator = ", ";
+        }
+        const(char)[] title = areaTitle(area);
+        length += printed(buffer[length .. $], "%.*s%.*s", cast(int) separator.length, separator.ptr, cast(int) title.length, title.ptr).length;
+    }
+    return buffer[0 .. length];
+}
+
+void writeAreas(ref const Game game, ref Writer writer) {
+    uint count = cast(uint) game.areas.found.length;
+    writer.put(count);
+    foreach (ref found; game.areas.found.slice()) {
+        writer.putName(areaKinds.ptr[found.area.id].name);
+        writer.put(found.at);
+        const(char)[] from = "";
+        if (found.from.exists) {
+            from = areaKinds.ptr[found.from.value.id].name;
+        }
+        writer.putName(from);
+    }
+}
+
+void readAreas(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+    Reader reader = Reader(bytes);
+    uint count;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        const(char)[] name;
+        const(char)[] from;
+        Time at;
+        whole = reader.takeName(name) && reader.take(at) && reader.takeName(from);
+        if (whole) {
+            Maybe!AreaId area = areaNamed(name);
+            if (area.exists && !isFound(game, area.value)) {
+                game.areas.found.append(Discovery(area.value, at, areaNamed(from)));
+            }
+        }
+        taken += 1;
+    }
+}
+
+immutable Section AREAS = Section(AREAS_SECTION, &writeAreas, &readAreas);
+
+const(char)[] nameOfArea(Maybe!AreaId area) {
+    if (area.exists) {
+        return areaKinds.ptr[area.value.id].name;
+    } else {
+        return "";
+    }
+}
+
+void writePassages(ref const Game game, ref Writer writer) {
+    uint count = cast(uint) game.areas.crossings.length;
+    writer.put(count);
+    foreach (ref crossing; game.areas.crossings.slice()) {
+        writer.putName(areaKinds.ptr[crossing.near.id].name);
+        writer.putName(areaKinds.ptr[crossing.far.id].name);
+        writer.put(crossing.count);
+        writer.put(crossing.last);
+    }
+    uint marks = cast(uint) game.marks.length;
+    writer.put(marks);
+    foreach (ref mark; game.marks.slice()) {
+        writer.putName(nameOfArea(mark.area));
+    }
+    uint found = cast(uint) game.areas.found.length;
+    writer.put(found);
+    foreach (ref discovery; game.areas.found.slice()) {
+        writer.putName(areaKinds.ptr[discovery.area.id].name);
+        writer.putName(nameOfArea(discovery.within));
+    }
+}
+
+void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+    Reader reader = Reader(bytes);
+    uint count;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        const(char)[] near;
+        const(char)[] far;
+        Crossing read;
+        whole = reader.takeName(near) && reader.takeName(far) && reader.take(read.count) && reader.take(read.last);
+        Maybe!AreaId one = areaNamed(near);
+        Maybe!AreaId other = areaNamed(far);
+        if (whole && one.exists && other.exists && one != other && !crossingIndex(game, one.value, other.value).exists) {
+            Crossing kept = crossingOf(one.value, other.value);
+            kept.count = read.count;
+            kept.last = read.last;
+            game.areas.crossings.append(kept);
+        }
+        taken += 1;
+    }
+    uint marks;
+    whole = whole && reader.take(marks);
+    taken = 0;
+    while (whole && taken < marks) {
+        const(char)[] name;
+        whole = reader.takeName(name);
+        if (whole && taken < game.marks.length) {
+            game.marks.ptr[taken].area = areaNamed(name);
+        }
+        taken += 1;
+    }
+    uint found;
+    whole = whole && reader.take(found);
+    taken = 0;
+    while (whole && taken < found) {
+        const(char)[] name;
+        const(char)[] within;
+        whole = reader.takeName(name) && reader.takeName(within);
+        Maybe!AreaId area = areaNamed(name);
+        if (whole && area.exists && discoveryOf(game, area.value).exists) {
+            game.areas.found.ptr[discoveryOf(game, area.value).value].within = areaNamed(within);
+        }
+        taken += 1;
+    }
+}
+
+immutable Section PASSAGES = Section(PASSAGES_SECTION, &writePassages, &readPassages);

@@ -1,7 +1,7 @@
 module plugins.turtle.turtle;
 
-import core.stdc.math : acosh, atan2, cos, fabs, sin;
-import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, Site, SitePart, Span, Spot, Structure, Turn, Weight;
+import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
+import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, RoomTag, Section, Site, SitePart, Span, Spot, Structure, Surface, Turn, Weight;
 
 enum double PI = 3.14159265358979323846;
 enum double GOLDEN_ANGLE = 137.5;
@@ -25,6 +25,15 @@ enum uint FOLD_SHIFT = 31;
 enum size_t MOST_HASHES = 1024;
 enum size_t TIME_ROW = 3;
 enum size_t TIME_COLUMN = 4 * TIME_ROW;
+enum int WELL_EDGES = 2;
+enum int MOST_WELL_EDGES = 5;
+enum int TRUNK_EDGES = 3;
+enum double WELL_SLACK = 0.02;
+enum double WELL_LOWEST = -1;
+enum double WELL_HIGHEST = 6;
+enum double VERTICAL_SLACK = 0.5;
+enum double UPRIGHT_ELEVATION = 89;
+enum int TREAD_DEPTH = 2;
 
 ulong mixed()(ulong hash, ulong salt) {
     return ((hash ^ salt) * MIX) >> MIX_SHIFT;
@@ -387,6 +396,7 @@ struct Hashes {
 struct Turtle {
     const(Api)* api;
     Site site;
+    Span heights = Span(int.min, int.max);
 
     Turtle forward(int edges) const {
         return Turtle(api, api.forward(api, site, edges));
@@ -418,6 +428,10 @@ struct Turtle {
 
     Turtle rollRight() const {
         return turn(Turn.rollRight);
+    }
+
+    Turtle rebased() const {
+        return rollRight().rollLeft();
     }
 
     Span column() const {
@@ -452,16 +466,36 @@ struct Turtle {
         return api.probeHash(api, site, part);
     }
 
+    Box withinHeights(Box area) const {
+        Box kept = area;
+        kept.low.z = higherOf(area.low.z, heights.low);
+        kept.high.z = lowerOf(area.high.z, heights.high);
+        return kept;
+    }
+
+    bool isWithinHeights(Box area) const {
+        return area.extent == Extent.endless || area.low.z <= area.high.z;
+    }
+
     void paint(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
-        api.paint(api, site, material, area, rhythm);
+        Box kept = withinHeights(area);
+        if (isWithinHeights(kept)) {
+            api.paint(api, site, material, kept, rhythm);
+        }
     }
 
     void fill(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
-        api.fill(api, site, material, area, rhythm);
+        Box kept = withinHeights(area);
+        if (isWithinHeights(kept)) {
+            api.fill(api, site, material, kept, rhythm);
+        }
     }
 
     void replace(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
-        api.replace(api, site, material, area, rhythm);
+        Box kept = withinHeights(area);
+        if (isWithinHeights(kept)) {
+            api.replace(api, site, material, kept, rhythm);
+        }
     }
 
     void emit(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
@@ -472,8 +506,20 @@ struct Turtle {
         api.zone(api, site, area, down, weight);
     }
 
+    void turningZone(Box area, Down down, Down held, Span ramp, Weight weight) const {
+        api.turningZone(api, site, area, down, held, ramp, weight);
+    }
+
     void spinZone(Box area, Down down, Weight weight) const {
         api.spinZone(api, site, area, down, weight);
+    }
+
+    void room(Box area, RoomTag named) const {
+        api.room(api, site, area, named);
+    }
+
+    Spot probeSpot() const {
+        return api.probeSpot(api, site);
     }
 
     void paintRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
@@ -567,6 +613,10 @@ struct Turtle {
 
     Drawing openPen() const {
         return Drawing(api, api.openPen(api, site));
+    }
+
+    double gridKlein(double grid) const {
+        return api.gridKlein(api, grid);
     }
 
     double edgeLength() const {
@@ -686,8 +736,185 @@ struct Lie {
     double far = 0;
 }
 
+Turtle nearEndOf(Turtle edge) {
+    if (edge.probeSpot().z < edge.edgeCells() / 2.0) {
+        return edge;
+    } else {
+        return edge.forward(1).pitchUp().pitchUp();
+    }
+}
+
 Lie lieOf(Turtle edge) {
     return Lie(edge.openPen().height(), edge.openPen().forward(edge.edgeCells()).height());
+}
+
+bool isOnPlane(Turtle vertex) {
+    return fabs(vertex.openPen().height()) < WELL_SLACK * vertex.edgeCells();
+}
+
+bool isWellGround(double relief) {
+    return relief > WELL_LOWEST && relief < WELL_HIGHEST;
+}
+
+bool isLandingCrust(double crust) {
+    return crust <= MOST_WELL_EDGES;
+}
+
+int landingEdges(double crust) {
+    return higherOf(WELL_EDGES, cast(int) ceil(crust));
+}
+
+bool isTrunkMouth(Turtle mouth) {
+    return isOnPlane(mouth) && mouth.probePort() && isWellGround(mouth.probeRelief()) && isLandingCrust(mouth.probeCrust());
+}
+
+bool isTrunkLevel(Turtle mouth, int level) {
+    int top = landingEdges(mouth.probeCrust());
+    return level >= top && level <= top + TRUNK_EDGES;
+}
+
+bool isWellVertex(Turtle vertex) {
+    double edge = vertex.edgeCells();
+    double height = vertex.openPen().height();
+    int level = cast(int) floor(-height / edge + 0.5);
+    if (level < 1 || fabs(height + level * edge) > WELL_SLACK * edge) {
+        return false;
+    } else {
+        Turtle up = upwardFrom(vertex);
+        if (!(up.openPen().rise() > UPRIGHT_ELEVATION)) {
+            return false;
+        } else {
+            Turtle mouth = up.forward(level).pitchUp().pitchUp();
+            return isTrunkMouth(mouth) && level <= landingEdges(mouth.probeCrust()) + TRUNK_EDGES;
+        }
+    }
+}
+
+bool isWellEdge(Turtle start) {
+    return isWellVertex(start) && isWellVertex(start.forward(1));
+}
+
+struct WellSegment {
+    Turtle mouth;
+    int above;
+    Found found;
+}
+
+WellSegment wellSegmentOf(Turtle start, Lie lie) {
+    double edge = start.edgeCells();
+    if (!(fabs(fabs(lie.far - lie.near) - edge) < VERTICAL_SLACK)) {
+        return WellSegment.init;
+    } else {
+        Turtle down = start;
+        double top = lie.near;
+        if (lie.far > lie.near) {
+            down = start.forward(1).pitchUp().pitchUp();
+            top = lie.far;
+        }
+        int above = cast(int) floor(-top / edge + 0.5);
+        if (above < 0 || above >= MOST_WELL_EDGES + TRUNK_EDGES || fabs(top + above * edge) > WELL_SLACK * edge) {
+            return WellSegment.init;
+        } else {
+            return WellSegment(down.forward(-above).rebased(), above, Found.some);
+        }
+    }
+}
+
+struct MouthAbove {
+    Turtle up;
+    Found found;
+}
+
+MouthAbove mouthAbove(Turtle start, Lie lie) {
+    double edge = start.edgeCells();
+    if (!(fabs(fabs(lie.far - lie.near) - edge) < VERTICAL_SLACK)) {
+        return MouthAbove.init;
+    } else {
+        Turtle up = start;
+        double low = lie.near;
+        if (lie.far < lie.near) {
+            up = start.forward(1).pitchUp().pitchUp();
+            low = lie.far;
+        }
+        if (fabs(low) < WELL_SLACK * edge) {
+            return MouthAbove(up, Found.some);
+        } else {
+            return MouthAbove.init;
+        }
+    }
+}
+
+int surfaceCell(double relief) {
+    return cast(int) floor(relief - 0.5);
+}
+
+Span risenSpan(int level, int rising, int from, int to) {
+    if (rising > 0) {
+        return Span(level + from, level + to);
+    } else {
+        return Span(level - to, level - from);
+    }
+}
+
+int cellFrom(int plane, int rising, int fromPlane) {
+    if (rising > 0) {
+        return plane + fromPlane;
+    } else {
+        return plane - 1 - fromPlane;
+    }
+}
+
+struct Doorstep {
+    int wall;
+    Span width;
+    int level;
+    int rising;
+    int plane;
+    int headroom;
+    int least;
+}
+
+Drawing besideDoor(Turtle door, ref const Doorstep step, int away) {
+    return door.openPen().forward(step.level + step.rising).turn(-QUARTER_TURN, 0).forward(step.wall + away);
+}
+
+int riseBeside(Turtle door, ref const Doorstep step, int away) {
+    double relief = besideDoor(door, step, away).relief();
+    return (cellFrom(step.plane, step.rising, surfaceCell(relief)) - step.level) * step.rising;
+}
+
+int doorstepRun(int rise, int least, int room) {
+    return lowerOf(higherOf(least, TREAD_DEPTH * (1 + higherOf(rise, -rise))), room);
+}
+
+int doorstepHeight(int rise, int away, int run) {
+    int treads = (run - 1) / TREAD_DEPTH;
+    if (treads == 0) {
+        return 0;
+    } else {
+        return cast(int) floor(cast(double) rise * ((away - 1) / TREAD_DEPTH) / treads + 0.5);
+    }
+}
+
+void layDoorstep(Turtle door, Doorstep step, Material landing) {
+    int room = -door.column().low - step.wall;
+    int rise = riseBeside(door, step, step.least);
+    int run = doorstepRun(rise, step.least, room);
+    if (run != step.least) {
+        rise = riseBeside(door, step, run);
+        run = doorstepRun(rise, step.least, room);
+    }
+    int deepest = lowerOf(0, rise) - 1;
+    Material soil = besideDoor(door, step, run).surface().soil;
+    foreach (away; 1 .. run + 1) {
+        int height = doorstepHeight(rise, away, run);
+        Span x = Span(-step.wall - away, -step.wall - away);
+        door.paint(landing, boxOf(x, step.width, risenSpan(step.level, step.rising, height, height)));
+        door.paint(Material.none, boxOf(x, step.width, risenSpan(step.level, step.rising, height + 1, height + step.headroom)));
+        if (deepest < height) {
+            door.fill(soil, boxOf(x, step.width, risenSpan(step.level, step.rising, deepest, height - 1)));
+        }
+    }
 }
 
 struct Drawing {
@@ -722,6 +949,22 @@ struct Drawing {
         return api.penClearance(api, pen);
     }
 
+    double relief() const {
+        return api.penRelief(api, pen);
+    }
+
+    double crust() const {
+        return api.penCrust(api, pen);
+    }
+
+    Surface surface() const {
+        return api.penSurface(api, pen);
+    }
+
+    double overLand() const {
+        return api.penOverLand(api, pen);
+    }
+
     Drawing limb(Material material, double cells, double fromRadius, double toRadius) const {
         api.limb(api, pen, material, cells, fromRadius, toRadius);
         return forward(cells);
@@ -730,6 +973,20 @@ struct Drawing {
     Drawing limbBuilt(Material material, double cells, double fromRadius, double toRadius) const {
         api.limbBuilt(api, pen, material, cells, fromRadius, toRadius);
         return forward(cells);
+    }
+
+    Drawing limbFilled(Material material, double cells, double fromRadius, double toRadius) const {
+        api.limbFilled(api, pen, material, cells, fromRadius, toRadius);
+        return forward(cells);
+    }
+
+    Drawing limbBoxed(Material material, double cells, Section section) const {
+        api.limbBoxed(api, pen, material, cells, section);
+        return forward(cells);
+    }
+
+    bool isKnown(double cells, Section section) const {
+        return api.penKnown(api, pen, cells, section);
     }
 
     void stop() const {

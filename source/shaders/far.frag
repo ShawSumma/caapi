@@ -2,9 +2,8 @@
 
 #include "target.h"
 #include "scene.h"
-#include "face.h"
-#include "air.h"
 #include "far.h"
+#include "land.h"
 
 STAGE_LINK(0) in vec2 screen;
 
@@ -20,5 +19,5 @@ void main() {
     for (int sample_index = 0; sample_index < SCENE_SAMPLE_COUNT; sample_index++) {
         farthest = max(farthest, voxel_radius(subpassLoad(depth_input, sample_index).x, slope));
     }
-    far_out = far_behind(slope, farthest);
+    far_out = land_behind(slope, farthest);
 }

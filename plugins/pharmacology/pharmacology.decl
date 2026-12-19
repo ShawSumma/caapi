@@ -35,6 +35,14 @@ extend material {
     quench: number 0.. = 1 "how many drinks of water one of it is worth, if it quenches"
     purges: flag
     plant: flag
+    lives: number 0.. = 2 "growing times one life of it lasts"
+    hangs: flag "it grows down from the ceiling above it, a strand of cells one under another"
+    fruit: optional -> material "what a hanging plant bears in some cells of its strand once it is ripe"
+    fruit-share: number 0..1 = 0 "share of the cells of a strand that no generation laid that bear fruit, besides its tip"
+    least-hang: integer 1..32 = 1 "fewest cells a strand that no generation laid grows down, drawn from its place"
+    most-hang: integer 1..32 = 1 "most cells a strand that no generation laid grows down, drawn from its place"
+    branches: flag "its body stands from one root on ground it grows on and forks, each fork's limbs shorter than the limb they grow from, with a bud at each tip; a limb cut grows back in a growing time and forks in two where both new limbs would still be a cell long, else grows back as one"
+    bud: optional -> material "what a branching body bears at each tip; planted, it takes root as a new body of its own"
     thrives: "mild" | "cold" | "wet" | "arid" = "mild"
     makes: optional -> chemistry
     fumes: number 0.. = 0

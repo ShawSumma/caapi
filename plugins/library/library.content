@@ -8,7 +8,13 @@ extend connector-materials connector:materials {
     grounds += ground
 }
 
-look look { color: #b89e75, tint: fog }
+look look { }
+
+area library-area { title: "library", ground: library:library }
+area stacks-area { title: "stacks", within -> library-area }
+area copy-room-area { title: "copy room", within -> stacks-area }
+area hall-area { title: "reading hall", within -> library-area }
+area atrium-area { title: "atrium", within -> library-area }
 
 library-materials materials {
     frame -> base:spruce-wood

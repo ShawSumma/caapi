@@ -2,11 +2,9 @@
 
 #include "target.h"
 #include "common.h"
-#include "face.h"
 #include "clip.h"
 #include "warp.h"
 #include "scene.h"
-#include "air.h"
 
 const float SRGB_POWER = 2.2;
 const uint LOOK_BLOCK = 1u;
@@ -90,8 +88,7 @@ void main() {
     shade = seen_color(pow(written_color(), vec3(SRGB_POWER)));
     brightness = vec3(1.0);
     if (marker_look == LOOK_BLOCK) {
-        vec3 sky = air_irradiance(placed, cross4(placed, column_of(model, uint((axis + 1) % 3)), column_of(model, uint((axis + 2) % 3))));
-        brightness = pow(corner_occlusion(side, axis, corner), corner_power) * (sky + vec3(air_floor));
+        brightness = vec3(pow(corner_occlusion(side, axis, corner), corner_power));
     }
     vec4 clip = projection * warped(flattened(camera_inverse * placed));
     if (marker_look == LOOK_SOUGHT) {

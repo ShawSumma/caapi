@@ -12,7 +12,7 @@ import client.structures : ensureRisingTag, probeWorldPort;
 import common.character.controller : Footing, MovementMode, movedBy, perpendicularTo;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
-import common.material : materialNames;
+import common.material : isSeeThrough, materialNames;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureGroundNode, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
@@ -226,7 +226,10 @@ Array!uint groundsAround(ref Script world, size_t most) {
 enum size_t VALLEY_GROUNDS = 300;
 enum float VALLEY_DRY = 0.15f;
 enum float VALLEY_DROP = 0.3f;
+enum float SURFACE_SEARCH = 1.0f;
 enum uint PLANE_TURNS = 4;
+enum float VALLEY_ASIDE_ANGLE = PI / 4;
+enum float VALLEY_ASIDE_BLOCKS = 0.5f;
 
 struct Valley {
     SiteFrame floor;
@@ -277,10 +280,33 @@ Maybe!Valley ensureValley(ref Script world) {
 }
 
 void standInValley(ref Script world, Valley valley) {
+    Position vertex = world.game.world.graph.ensureVertex(valley.floor);
+    Position spot = hopped(world, vertex, VALLEY_ASIDE_ANGLE, VALLEY_ASIDE_BLOCKS * world.game.blockLength().value);
+    float ground = surfaceAlong(world, spot, valley.relief);
     world.mode(MovementMode.noclip);
-    world.game.placeAt(world.game.world.graph.ensureVertex(valley.floor), Length(valley.relief + VALLEY_DROP));
+    world.game.placeAt(spot, Length(ground + VALLEY_DROP));
     world.mode(MovementMode.walk);
     world.wait(LANDING_SECONDS);
+}
+
+Position liftedAlong(ref Script world, Position from, Vec3!float up, float height) {
+    return world.game.world.graph.ensureNormalized(Position(from.node, (from.local * Shift!float.shift(up.scaled(height))).orthonormalized()));
+}
+
+bool isSolidAt(ref Script world, Position at) {
+    Maybe!Material held = generatedAt(world, at);
+    return held.exists && held.value != Material.none && !isSeeThrough(held.value);
+}
+
+float surfaceAlong(ref Script world, Position vertex, float expected) {
+    Vec3!float up = world.game.world.graph.ensureGravityAt(vertex).up;
+    float step = world.game.blockLength().value / 2;
+    world.game.generateWithin(liftedAlong(world, vertex, up, expected), Length(SURFACE_SEARCH + step));
+    float height = expected + SURFACE_SEARCH;
+    while (height > expected - SURFACE_SEARCH && !isSolidAt(world, liftedAlong(world, vertex, up, height))) {
+        height -= step;
+    }
+    return height;
 }
 
 Maybe!Position ensureLastFlat(ref Script world) {

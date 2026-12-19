@@ -368,16 +368,24 @@ bool isBurning(Station station) {
     return fires.ptr[stations()[station.id].block.id] == Fire.burns;
 }
 
-float paceOf(ref const Game game, Station station) {
+float paceIn(Air air, Station station) {
     if (isBurning(station)) {
-        return airAround(game).burn;
+        return air.burn;
     } else {
         return 1;
     }
 }
 
+bool isUnlitIn(Air air, Station station) {
+    return isBurning(station) && air.burn < LEAST_BURN_THAT_LIGHTS;
+}
+
+float paceOf(ref const Game game, Station station) {
+    return paceIn(airAround(game), station);
+}
+
 bool isUnlit(ref const Game game, Station station) {
-    return isBurning(station) && airAround(game).burn < LEAST_BURN_THAT_LIGHTS;
+    return isUnlitIn(airAround(game), station);
 }
 
 void buildAirBoard(ref Hud hud, ref const Game game, Box area) {

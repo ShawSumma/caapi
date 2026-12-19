@@ -1,7 +1,7 @@
 module plugins.buildings.glass;
 
 import plugins.api.api : Box, Material, Rhythm, Span;
-import plugins.buildings.building : ANTENNA, Bound, Lots, Palette, Part, PartJoin, Parts, STORY, Spec, Split, Tier, Traits, crown, enter, footprint, helipad, makeParts, masts, middle, narrowing, pick, roof, setbacks, shell, strips, tiers, walls, xSpan, ySpan;
+import plugins.buildings.building : ANTENNA, Bound, Form, Lots, Palette, Part, PartJoin, Parts, STORY, Spec, Split, Tier, Traits, crown, enter, footprint, helipad, makeParts, masts, middle, narrowing, pickCrown, roof, setbacks, shell, strips, tiers, walls, xSpan, ySpan;
 import plugins.turtle.turtle : boxOf;
 
 enum int SETBACKS = 1;
@@ -51,7 +51,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         part.stand = penthouse(part, spec.palette, part.top);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.glass);
     if (choice == 0) {
         crown(parts, spec.palette, &antenna);
     } else if (choice == 1) {

@@ -3,6 +3,7 @@
 
 #include "common.h"
 
+const float LEAST_LEAD = 1e-30;
 const mat4 LORENTZ_SIGNS = mat4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0);
 
 mat4 motion_inverse(mat4 motion) {

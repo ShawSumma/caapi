@@ -42,7 +42,6 @@ enum Action : ubyte {
     noclip,
     previousWorld,
     nextWorld,
-    throwBlock,
     nextPreset,
     mark,
     nextMark,
@@ -54,6 +53,7 @@ enum Action : ubyte {
     drop,
     guide,
     pick,
+    catalog,
 }
 
 enum uint ACTION_COUNT = Action.max + 1;
@@ -104,7 +104,6 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.noclip: ActionInfo("noclip", "n", Rules.creative),
     Action.previousWorld: ActionInfo("previous world", "bracketleft", Rules.creative),
     Action.nextWorld: ActionInfo("next world", "bracketright", Rules.creative),
-    Action.throwBlock: ActionInfo("throw a block", "t", Rules.creative),
     Action.nextPreset: ActionInfo("next perception preset", "p", Rules.creative),
     Action.mark: ActionInfo("map and marks", "m", Rules.survival),
     Action.nextMark: ActionInfo("lead to the next mark", "g", Rules.survival),
@@ -116,6 +115,7 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.drop: ActionInfo("drop one of what you hold; crouch drops the stack", "q", Rules.survival),
     Action.guide: ActionInfo("guide", "h", Rules.survival),
     Action.pick: ActionInfo("pick the block you look at", "button2", Rules.creative),
+    Action.catalog: ActionInfo("catalog of every block and ware", "i", Rules.creative),
 ];
 
 struct Extra {

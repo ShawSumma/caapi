@@ -1,3 +1,5 @@
+area canopy-area { title: "canopy", ground: canopy:canopy }
+
 canopy-materials materials {
     turf -> base:lush-grass
     soil -> base:dirt

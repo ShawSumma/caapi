@@ -2,8 +2,6 @@ const STROKE_FIRST = 0;
 const STROKE_REPEATED = 1;
 const CAPTURE_RELEASED = 0;
 const CAPTURE_CAPTURED = 1;
-const WHEEL_BACK = 4;
-const WHEEL_AHEAD = 5;
 const LOCK_REFUSED = "the browser refused to capture the mouse; click the game again";
 const CLICK_TO_PLAY = "click the game to play";
 const ESCAPE_NAME = "Escape";
@@ -88,10 +86,10 @@ const play = async () => {
             const shortcut = event.ctrlKey || event.metaKey || event.altKey;
             if (name !== undefined && !shortcut && game.exports.web_takes_keys(isCaptured() ? 1 : 0) !== 0) {
                 event.preventDefault();
-                game.exports.web_key_down(game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
                 if (event.key.length === 1) {
                     game.exports.web_text(event.key.charCodeAt(0));
                 }
+                game.exports.web_key_down(game.name(name), event.repeat ? STROKE_REPEATED : STROKE_FIRST);
                 if (name !== ESCAPE_NAME) {
                     lockIfWanted();
                 } else if (!isCaptured() && game.exports.web_wants_lock() !== 0) {

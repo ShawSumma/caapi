@@ -21,7 +21,7 @@ import plugins.crafting.crafting : Insight, Station, Upgrade, insights, recipes,
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, itemNamed, itemOf;
 import plugins.game.bindings : Bound, boundNamed, extraOf, isExtra;
-import plugins.game.game : ChunkSupply, FrameInput, Game, KEY_COUNT, Key, RouteWaypoint, Screen, ThrownMotion, UiAction, UiKind, UnloadedCount;
+import plugins.game.game : ChunkSupply, FrameInput, Game, KEY_COUNT, Key, RouteWaypoint, Screen, UiAction, UiKind, UnloadedCount;
 import plugins.game.input : letGo;
 import plugins.game.restart : restartGame;
 import plugins.pharmacology.player : EAT, EAT_TIME, crossChosen, doseNext, spliceChosen;
@@ -375,18 +375,6 @@ struct Script {
                 step();
             }
         }
-    }
-
-    void throwBlock() {
-        game.throwBlock();
-    }
-
-    size_t thrownCount() const {
-        return game.thrown.length;
-    }
-
-    bool isThrownResting(size_t index) const {
-        return game.thrown.ptr[index].motion == ThrownMotion.resting;
     }
 
     void resetCompass() {

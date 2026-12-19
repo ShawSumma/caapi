@@ -1,6 +1,6 @@
 type odds = number 0..1
 names ground [lattice:maze]
-names void [lattice:hang lattice:drift lattice:branch lattice:stars lattice:colossus]
+names void [lattice:regions]
 
 kind lattice-materials {
     pole: one -> material
@@ -16,10 +16,20 @@ kind lattice-materials {
     turf: one -> material
     soil: one -> material
     bridge: one -> material
-    colossus: one -> material
+    boulder: one -> material
+    dusts: some -> material "the pale regolith lying thick on a boulder's tops and in its craters and thinning to bare rock on its steep sides, one a boulder, chosen by its vertex"
+    growth: one -> material
+    manyhead: one -> material "the stalk of the branching body that stands on some boulders"
+    manyhead-bud: one -> material "the glowing bud at each of its tips"
+    vine: one -> material
+    fruit: one -> material
+    tie: one -> material "the cell each vine of the void's ways is tied to at its top, on the arm of a post standing on the landing above; no vine grows on it, so the life layer takes no root there and the climb is laid whole"
+    way-lamp: one -> material "the warm lamp hung under the deck of every landing of the void's ways, one colour for every place"
+    ring: one -> material
+    bead: one -> material
     limb: one -> material
-    weaves: some -> lattice-weave
     star: one -> material
+    beacon: one -> material "the lamps that spiral up a tall pole"
     deck: one -> material
     rafter: one -> material
     shelf: one -> material
@@ -35,5 +45,36 @@ kind lattice-weave {
     doubled: odds = 0
     platform-odds: odds = 0.12
     stair-odds: odds = 0.2
-    regular: "rolled" | "regular" = "rolled"
+}
+
+kind lattice-region {
+    weight: number 0.. = 1 "how often a region is of this kind, against the other kinds"
+    weaves: 0..4 -> lattice-weave "the girder lattice it hangs, one weave a region, picked by the region's seed; none hangs no lattice"
+    lantern-odds: odds = 0 "share of the platforms at a pole's foot that carry a white lantern"
+    tree-odds: odds = 0 "share of them that carry a leafy tree"
+    hut-odds: odds = 0 "share of them that carry a hut"
+    strand-odds: odds = 0 "share of slab ends that hang vines with glowing fruit"
+    ring-odds: odds = 0 "share of plain poles and of limbs ringed by a lamp at the middle of their span"
+    bead-odds: odds = 0 "share of girders with a row of bead lamps under them"
+    island-odds: odds = 0 "share of vertices that carry a floating island under them"
+    limb-odds: odds = 0 "share of vertices whose limb to their parent in the vertex forest is laid"
+    long-limb-odds: odds = 0 "share of lines along which a thick ringed limb runs straight through the region"
+    boulder-odds: odds = 0 "share of vertices holding a boulder"
+    growth-odds: odds = 0 "share of boulders with glowing growth on their tops"
+    manyhead-odds: odds = 0 "share of the boulders without growth on which a manyhead may root, on the rock straight up from the boulder's vertex, where its whole body fits"
+    cluster-odds: odds = 0 "share of vertices at the heart of a cluster of large boulders, one at it and one at each neighbour in the region"
+    star-odds: odds = 0 "share of edges holding a single lamp cell"
+    twin-odds: odds = 0 "share of those that are two cells"
+    star: optional -> material "what those lamp cells are"
+    pole-odds: odds = 0 "share of steep lines along which a tall pole with a spiral of bead lamps stands through the region"
+    area: name area? "the place a body is in among its pieces"
+    way-floor: one -> material "what its walkways, stairs and landings are made of"
+    way-width: integer 1..3 = 2 "how wide its walkways are, in cells"
+    way-landing: integer 2..3 = 2 "half the side, in cells, of the landing where walkways of different lines meet"
+}
+
+kind lattice-regions {
+    kinds: some -> lattice-region "the kinds a region may be, one a region, picked by weight from its seed"
+    between: one -> lattice-region "what lies where no region's seed is within reach"
+    world: one -> lattice-region "what the lattice world is made of everywhere"
 }

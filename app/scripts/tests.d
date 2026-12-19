@@ -1,11 +1,11 @@
 module app.scripts.tests;
 
 import common.neighbors : Lacking, Neighbourhood;
-import common.node : Level;
+import common.node : ChunkLayout, Level;
 import core.math : sqrt;
-import core.stdc.math : acos, acosh, atan2, atanhf, ceil, cos, cosf, coshf, exp, fabs, fabsf, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
+import core.stdc.math : acos, acosh, asinh, atan2, atanhf, ceil, cos, cosf, coshf, exp, fabs, fabsf, floor, fmod, log2, roundf, sin, sinf, sinh, sinhf, sqrtf, tanhf;
 import app.caves : CaveBand, CaveCell, CaveCount, Cover, Ledges, UPPER_CAVES, VertexCount, WALKED_CAVES, WalkCount, WalkReach, WalkSpread, cellFloor, countCaves, countVertices, countWalks, isOpenCell, isRoofed, overOf, standingUnder, walkFrom, caveIndexOf;
-import common.worldgen.blueprint : RouteStop;
+import common.worldgen.blueprint : Blueprint, RouteStop;
 import app.meals : Breadth, MealTally;
 import app.script : NamedScript, ONE_SECOND, Script, StepHook, degrees, extractOf, insightNamed, materialNamed, named, recipeNamed, stationNamed, synthesisNamed;
 import app.scripts.machines : cloneSpoolModes, cloneTools;
@@ -17,13 +17,25 @@ import staircases = app.scripts.staircases;
 import systems = app.scripts.systems;
 import truths = app.scripts.truths;
 import wilds = app.scripts.wilds;
+import strands = app.scripts.strands;
+import manyhead = app.scripts.manyhead;
+import ways = app.scripts.ways;
+import areas = app.scripts.areas;
+import temples = app.scripts.temples;
+import halls = app.scripts.halls;
+import clockworks = app.scripts.clockworks;
+import app.scripts.cover : coverFaces;
+import app.scripts.containers : containers, drivePool;
+import app.scripts.journal : longJournal, uiJournal;
 import app.scripts.claims : Measure, Place, Topic, Way, claim, link, passage, titleOf;
+import plugins.game.areas : AreaId, AreaPath, Finding, MapPlace = Place, Toast;
+import plugins.game.visited : ABOUT_COLUMNS, aboutArea, markPlace, removeMarkTwice, renameMark, visitHome, visitMark;
 import common.traversal : NearbyScratch;
 import common.worldgen.blueprint : Painted;
 import core.stdc.math : cosh;
 import common.character.controller : movedBy;
 import geometry.lorentz : Moved = Motion;
-import common.worldgen.strokes : Stroke, StrokeForm;
+import common.worldgen.strokes : PlacedStroke, Stroke, StrokeForm, StrokeReached, StrokeWalk, placedStroke;
 import common.worldgen.horospheres : Horosphere, HorosphereRef, columnDistanceOf, ensureHorospheresAt;
 import common.content.data : loadData;
 import common.content.declarations : declare;
@@ -62,7 +74,8 @@ import plugins.game.game : MOST_CHOICES, MenuStage, PickKind, Unfolded, WorldPic
 import plugins.game.restart : pickWorldName;
 import plugins.game.screens : unfold;
 import client.stencil : STENCIL_MARGIN, STENCIL_SIDE, Stencil;
-import plugins.game.roles : airCellItem, tagReaderItem;
+import plugins.game.roles : airCellItem, tagReaderItem, votiveItem;
+import plugins.game.altars : offerAtAltar;
 import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
 import base.stdio : printed;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, probeBottom;
@@ -99,8 +112,7 @@ import common.color : COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, Spectral
 import common.perception : Lens, lenses;
 import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, DialGroup, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, REVEAL_ON_LEVEL, SHAPE_OCTAVES, Sense, SenseKind, ViewEffects, effectiveFor, levelOf, presets, senseNamed;
 import client.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
-import client.meshing : CellGeometry, Mesher, Quad;
-import client.airlight : AirTables, LitAirs;
+import client.meshing : Mesher, Quad;
 import common.neighbors : needsMesh;
 import plugins.game.game : DialTurn;
 import common.position : Position;
@@ -126,9 +138,8 @@ import app.capture : Advance, CaptureWriter, Replay, captureHeaderOf;
 import plugins.game.clicks : HudClick, Pressed, clickHud;
 import plugins.pharmacology.player : LivingReading, livingReadingAt;
 import plugins.pharmacology.player : FoundCompound, ShapeFilter, gatherCompounds, isFoundBy, isWithinText, mixtureText, moleculeName, takeFound;
-import plugins.game.hud : LINE_CAPACITY, NAME_CAPACITY, describe;
+import plugins.game.hud : COLUMN_COUNT, LINE_CAPACITY, NAME_CAPACITY, Panel, describe, itemName;
 import plugins.game.chat : CHAT;
-import client.meshing : COLOR_PARTS, IRRADIANCE_BITS, IRRADIANCE_MOST;
 import common.neighbors : materialNear;
 import common.node : Glow;
 import common.material : glowing, isOccluding;
@@ -141,9 +152,9 @@ import base.units : Angle;
 import base.vector3 : magnitude;
 import plugins.pharmacology.breeding : crossed;
 import plugins.pharmacology.drives : catalystDrives;
-import client.airlight : airUniformsOf, litAirsIn, luminanceOf;
 import plugins.game.air : airOver, paceAt, paceOf, paceOver;
-import plugins.pharmacology.player : DOSE_SIZE, LIFE_GROWINGS, PLANTED_RECORD, Planted, PlantedGatherer, blockPosition, exhaledFrom, growthPaceAt;
+import plugins.pharmacology.player : DOSE_SIZE, PLANTED_RECORD, Planted, PlantedGatherer, blockPosition, exhaledFrom, growthPaceAt;
+import plugins.pharmacology.life : lifeTimeOf;
 import plugins.pharmacology.drives : exhaledReach;
 import plugins.pharmacology.pocket : Binding, HalfPocket, Pocket, PocketKind, bindingOf;
 import plugins.pharmacology.genome : GeneKind, Receptor, halfOf;
@@ -151,12 +162,12 @@ import plugins.pharmacology.organism : KEY_CHOICES, keyChoice, keyFor;
 import common.worldgen.climate : Climate;
 import common.worldgen.horospheres : ensureUndersideAt;
 import plugins.game.landing : PLACES, isReached, placeCount;
-import plugins.game.game : JournalTab, MOST_NOTES;
+import plugins.game.game : MOST_NOTES;
 import plugins.game.game : Label;
 import plugins.game.save : Remap;
 import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
 import plugins.api.flags : Flags;
-import plugins.game.finding : goToSight, visitOf;
+import plugins.game.finding : goToSight, startAtSight, visitOf;
 import plugins.game.landing : nearestGroundTag;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.config : ClientConfig;
@@ -166,18 +177,19 @@ import plugins.game.hud : Box, Column, FrameMeter, Growth, Hud, cloneTitle;
 import plugins.game.input : Controls, ENTER_KEY, ERASE_KEY, ESCAPE_KEY, Request, typeText;
 import plugins.game.play : BROKE, Play;
 import plugins.game.restart : placeStructure, restartGame, worldgenOf;
+import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import plugins.game.roles : lensItem, spoolItem;
-import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
-import plugins.game.screens : BUILT_IN_CHEATS, CATALOG_SHEET, INVENTORY_SHEET, actOn, cheats, clearTrash, goToPlace, machineScreens, renameClone, sheetCount, sheetNamed;
-import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
+import plugins.game.save : SAVE_FORMAT, SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
+import plugins.game.screens : BUILT_IN_CHEATS, actOn, addedScreens, cheats, clearTrash, isAddedShown, miningLine, openLinked, renameClone, surroundingRows;
+import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_MOLECULES, airOf;
 import plugins.pharmacology.breeding : expressionIn, isLiving, mixtureOf, productOf;
 import plugins.pharmacology.catalog : CALL_DIGITS, callNumber;
 import plugins.pharmacology.drives : felt, feltThrough, receptorDrives, shownResponse;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, Molecule, ROTATION_COUNT, conjugated, rotated, withFragment;
 import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism, starterDoses;
-import plugins.pharmacology.panels : BODY_SHEET, CHEMISTRY_SHEET, actBreathe, actCross, actPress, actSplice, actSynthesize, actTakeDose, acting;
-import plugins.pharmacology.player : COLLECTION_RATE, EAT, GROWN_SECONDS, MOST_EXTRA_YIELD, PLANT_DOSE, Ripeness, SEALED_GAIN, Sight, Told, benchScreen, breatheMachine, catalogScreen, choose, chooseCompound, chosen, chosenCompound, collectorScreen, compoundIndexOf, compounds, crossChosen, hasAssay, isKnownProduct, keepCompound, mutationOddsAt, organism, pharma, pressLiving, sealedGainAt, spliceChosen, synthesize, takeDose;
+import plugins.pharmacology.panels : actBreathe, actCross, actPress, actSplice, actSynthesize, actTakeDose, actTest, acting;
+import plugins.pharmacology.player : BODY, COLLECTION_RATE, EAT, ReceptorsShown, bodyScreen, toggleReceptors, GROWN_SECONDS, MOST_EXTRA_YIELD, PLANT_DOSE, Ripeness, SEALED_GAIN, Sight, Told, benchScreen, breatheMachine, catalogScreen, choose, chooseCompound, chosen, chosenCompound, collectorScreen, compoundIndexOf, compounds, crossChosen, hasAssay, isKnownProduct, keepCompound, mutationOddsAt, organism, pharma, pressLiving, sealedGainAt, spliceChosen, synthesize, takeDose;
 import plugins.pharmacology.pocket : Binding, TRANSDUCER_COUNT, efficacyOf;
 import plugins.pharmacology.signaling : REST_TICK, SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, doseRoutes, syntheses, synthesized;
@@ -186,62 +198,25 @@ import plugins.pharmacology.wild : MOST_MIXED, Mixture, cellGenes, speciesGenes;
 import base.hashmap : HashMap, Present;
 import client.structures : probeWorldSown, tileCallsOf;
 import client.tiles : TileSpan, visitTilesAt;
-import common.worldgen.blueprint : TileRecord;
+import common.worldgen.blueprint : TileRecord, TileState;
 import common.worldgen.store : TileKey;
 import common.worldgen.horospheres : ensureNeighbors, ensureReliefAt;
 import common.worldgen.structure : frameOf;
 import plugins.api.api : Site;
-import app.scripts.views : CAVES_DEEP_STOP, backedOut, cavesRim, hollowChest, hollowTerraceClimb, rising, shipFootView, slope, trees;
+import app.voids : voidClimb, voidStairs, voidWay;
+import app.scripts.views : CAVES_DEEP_STOP, cavesRim, hollowChest, hollowTerraceClimb;
 
 immutable NamedScript[] TESTS = [
     NamedScript("api", &api),
-    NamedScript("light/continuous", &lightContinuous),
+    NamedScript("base/containers", &containers),
+    NamedScript("base/pool", &drivePool),
+    NamedScript("structure/far-pen-stroke", &farPenStroke),
     NamedScript("mesh/grain", &meshGrain),
-    NamedScript("light/corners", &lightCorners),
-    NamedScript("light/eye-spawn", &lightEyeSpawn),
-    NamedScript("light/eye-tree", &lightEyeTree),
-    NamedScript("light/eye-valley", &lightEyeValley),
-    NamedScript("light/eye-city", &lightEyeCity),
-    NamedScript("light/eye-cave", &lightEyeCave),
-    NamedScript("light/eye-under", &lightEyeUnder),
-    NamedScript("light/eye-cave-bottom", &lightEyeCaveBottom),
-    NamedScript("light/eye-hollow", &lightEyeHollow),
+    NamedScript("terrain/cover-faces", &coverFaces),
     NamedScript("light/eye-curve", &lightEyeCurve),
-    NamedScript("light/haze-under", &lightHazeUnder),
-    NamedScript("light/sky-cave-bottom", &lightSky!(caveBottom, Enclosure.enclosed)),
-    NamedScript("light/sky-adit", &lightSky!(aditMiddle, Enclosure.enclosed)),
-    NamedScript("light/sky-under-cave", &lightSky!(caveUnder, Enclosure.enclosed)),
-    NamedScript("light/sky-city-room", &lightSky!(cityRoom, Enclosure.enclosed)),
-    NamedScript("light/sky-ship-cabin", &lightSky!(shipCabin, Enclosure.enclosed)),
-    NamedScript("light/sky-backrooms", &lightSky!(backroomsRoom, Enclosure.enclosed)),
-    NamedScript("light/sky-valley", &lightSky!(valleyFloorPlace, Enclosure.open)),
-    NamedScript("light/sky-spawn", &lightSky!(spawnGround, Enclosure.open)),
-    NamedScript("light/sky-oak", &lightSky!(underOak, Enclosure.open)),
-    NamedScript("light/sky-oak-east", &lightSky!(walkedFromSpawn!(90, 2), Enclosure.open)),
-    NamedScript("light/sky-oak-south", &lightSky!(walkedFromSpawn!(180, 2), Enclosure.open)),
-    NamedScript("light/sky-oak-west", &lightSky!(walkedFromSpawn!(270, 2), Enclosure.open)),
-    NamedScript("light/sky-open-grass", &lightSky!(openGrass, Enclosure.open)),
-    NamedScript("light/sky-city-street", &lightSky!(cityStreet, Enclosure.open)),
-    NamedScript("light/sky-tower-foot", &lightSky!(landed!(backedOut!("tower", 0.3f, -25)), Enclosure.open)),
-    NamedScript("light/sky-library-roof", &lightSky!(landed!(rising!("library", 0, 1.0f, 60)), Enclosure.open)),
-    NamedScript("light/sky-slope", &lightSky!(landed!(slope), Enclosure.open)),
-    NamedScript("light/sky-trees", &lightSky!(landed!(trees), Enclosure.open)),
-    NamedScript("light/sky-ship-foot", &lightSky!(landed!(shipFootView), Enclosure.open)),
-    NamedScript("light/sky-canopy-bridge", &lightSky!(landed!(canopy.bridgeView), Enclosure.open)),
-    NamedScript("light/sky-caves-rim", &lightSky!(landed!(cavesRim), Enclosure.open)),
+    NamedScript("light/eye-colour", &lightEyeColor),
+    NamedScript("light/water-clear", &lightWaterClear),
     NamedScript("light/caves-rim", &lightCavesRim),
-    NamedScript("light/shade-wall", &lightShade!(builtSpot!(Shape.wall))),
-    NamedScript("light/shade-notch", &lightShade!(builtSpot!(Shape.notch))),
-    NamedScript("light/shade-crease", &lightShade!(builtSpot!(Shape.crease))),
-    NamedScript("light/shade-lamp", &lightShade!(builtSpot!(Shape.lamp))),
-    NamedScript("light/shade-city-room", &lightShade!(feetSpot!(cityRoom))),
-    NamedScript("light/shade-city-street", &lightShade!(feetSpot!(cityStreet))),
-    NamedScript("light/shade-oak", &lightShade!(feetSpot!(underOak))),
-    NamedScript("light/shade-valley", &lightShade!(feetSpot!(valleyFloorPlace))),
-    NamedScript("light/rays-spawn", &lightRays!(spawnGround)),
-    NamedScript("light/rays-oak-west", &lightRays!(walkedFromSpawn!(270, 2))),
-    NamedScript("light/rays-valley", &lightRays!(valleyFloorPlace)),
-    NamedScript("light/rays-city-street", &lightRays!(cityStreet)),
     NamedScript("demo/growth", &demoGrowth),
     NamedScript("demo/holonomy", &demoHolonomy),
     NamedScript("moon/ground", &moonGround),
@@ -256,6 +231,27 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/caves", &moonCaves),
     NamedScript("plant/ochre", &plantOchre),
     NamedScript("plant/ochre-heights", &plantOchreHeights),
+    NamedScript("plant/void-growth", &wilds.voidGrowth),
+    NamedScript("plant/void-harvest", &wilds.voidHarvest),
+    NamedScript("plant/void-fruit", &wilds.voidFruit),
+    NamedScript("plant/void-crust", &strands.crustHangs),
+    NamedScript("plant/void-picked", &strands.fruitRegrows),
+    NamedScript("plant/void-cut", &strands.cutRegrows),
+    NamedScript("plant/void-ceiling", &strands.ceilingCut),
+    NamedScript("plant/void-planted", &strands.plantedGrows),
+    NamedScript("plant/void-blocked", &strands.strandEdits),
+    NamedScript("plant/void-kept", &strands.strandsKept),
+    NamedScript("plant/void-manyhead-plans", &manyhead.manyheadPlans),
+    NamedScript("plant/void-manyhead-cut", &manyhead.tipCut),
+    NamedScript("plant/void-manyhead-bound", &manyhead.boundCut),
+    NamedScript("plant/void-manyhead-root", &manyhead.rootCut),
+    NamedScript("plant/void-manyhead-planted", &manyhead.plantedGrows),
+    NamedScript("plant/void-manyhead-clone", &manyhead.cloneCut),
+    NamedScript("plant/void-manyhead-kept", &manyhead.manyheadKept),
+    NamedScript("ways/landings", &ways.landingsWhole),
+    NamedScript("ways/walk", &ways.waysWalked),
+    NamedScript("ways/endless", &ways.waysEndless),
+    NamedScript("ways/vine-kept", &ways.vineKept),
     NamedScript("lens/placed", &lensPlaced),
     NamedScript("lens/compose", &lensCompose),
     NamedScript("movement/wall-kick", &wallKick),
@@ -265,12 +261,11 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/aurora", &moonRings),
     NamedScript("moon/kick-frame", &ochreKickFrame),
     NamedScript("biology/fumes", &groundFumes),
-    NamedScript("structure/temples", &structureTemples),
+    NamedScript("structure/temples", &temples.keptAltars),
     NamedScript("air/monu-bands", &airBands),
     NamedScript("air/trunk", &airIndoors),
     NamedScript("air/board", &airBoard),
     NamedScript("plant/weight", &plantWeight),
-    NamedScript("demo/throw", &demoThrow),
     NamedScript("flat/corner", &flatCorner),
     NamedScript("flat/curve", &flatCurve),
     NamedScript("flat/hole", &flatHole),
@@ -288,6 +283,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/chipping", &flatChipping),
     NamedScript("ui/compound-search", &uiCompoundSearch),
     NamedScript("capture/replay", &captureReplay),
+    NamedScript("ui/start-menu", &uiStartMenu),
     NamedScript("flat/tiers", &flatTiers),
     NamedScript("flat/jump", &flatJump),
     NamedScript("flat/near", &flatNear),
@@ -324,16 +320,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("plant/wild-edits", &wilds.edits),
     NamedScript("plant/wild-ochre", &wilds.ochrePace),
     NamedScript("plant/wild-quickened", &wilds.quickened),
-    NamedScript("light/open-sky", &lightOpenSky),
     NamedScript("plant/pace-smooth", &plantPaceSmooth),
-    NamedScript("light/daylight", &lightDaylight),
-    NamedScript("light/own-air-terraces", &lightOwnAir!(settledIn!"terraces", "the terraces")),
-    NamedScript("light/own-air-garden", &lightOwnAir!(settledIn!"garden", "the garden")),
-    NamedScript("light/own-air-trellis", &lightOwnAir!(settledIn!"trellis", "the trellis")),
-    NamedScript("light/own-air-ochre", &lightOwnAir!(onOchre, "Ochre")),
-    NamedScript("light/own-air-monu", &lightOwnAir!(onMonu, "Monu")),
-    NamedScript("light/own-air-toxic", &lightOwnAir!(onToxicMoon, "the toxic moon")),
-    NamedScript("light/tree-deck", &lightTreeDeck),
     NamedScript("gene/harvest", &geneHarvest),
     NamedScript("gene/kept", &geneKept),
     NamedScript("gene/ripening", &geneRipening),
@@ -357,6 +344,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("save/lost-recipe", &saveLostRecipe),
     NamedScript("save/outrun", &saveOutrun),
     NamedScript("save/list", &saveList),
+    NamedScript("save/interface", &saveInterface),
     NamedScript("perception/body", &perceptionBody),
     NamedScript("perception/bands", &perceptionBands),
     NamedScript("perception/shape-seams", &perceptionShapeSeams),
@@ -371,14 +359,18 @@ immutable NamedScript[] TESTS = [
     NamedScript("slope/uphill", &slopeUphill),
     NamedScript("slope/wall", &slopeWall),
     NamedScript("ui/keys", &uiKeys),
+    NamedScript("ui/body", &uiBody),
+    NamedScript("ui/surroundings", &uiSurroundings),
     NamedScript("ui/screen-holds", &uiScreenHolds),
     NamedScript("ui/catalog", &uiCatalog),
     NamedScript("ui/trash", &uiTrash),
     NamedScript("creative/pick", &creativePick),
     NamedScript("ui/scenes", &uiScenes),
     NamedScript("ui/fits", &uiFits),
+    NamedScript("ui/fits-sights", &uiFitsSights),
     NamedScript("ui/guide", &uiGuide),
     NamedScript("ui/craftable", &uiCraftable),
+    NamedScript("ui/tool-names", &uiToolNames),
     NamedScript("flat/equipment", &flatEquipment),
     NamedScript("structure/straightreachworlds", &straightReachWorlds),
     NamedScript("content/language", &contentLanguage),
@@ -390,6 +382,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("moon/haze", &moonHaze),
     NamedScript("clone/goal", &cloneGoal),
     NamedScript("ui/chat", &uiChat),
+    NamedScript("ui/journal", &uiJournal),
     NamedScript("worlds/places", &worldPlaces),
     NamedScript("ui/quests", &questSignals),
     NamedScript("moon/ravines", &moonRavines),
@@ -407,7 +400,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/sunlight", &biologySunlight),
     NamedScript("terrain/shape", &terrainShape),
     NamedScript("terrain/climate", &terrainClimate),
-    NamedScript("light/lamp", &lightLamp),    NamedScript("moon/ochre-caves", &ochreCaves),
+    NamedScript("moon/ochre-caves", &ochreCaves),
     NamedScript("moon/tower-stair", &ochreTowerStair),
     NamedScript("moon/town-walk", &moonTownWalk),
     NamedScript("plant/ochre-weight", &plantOchreWeight),
@@ -431,6 +424,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/backroomsbasement", &climbing!("basement", 0.2f, SpawnCheck.skipped)),
     NamedScript("structure/backroomsstairs", &climbing!("backroomsstairs", 0.25f, SpawnCheck.skipped)),
     NamedScript("structure/backroomsworld", &structureBackroomsWorld),
+    NamedScript("structure/backroomsworlds", &structureBackroomsInWorlds),
     NamedScript("structure/chain", &structureChain),
     NamedScript("structure/city", &structureCity),
     NamedScript("structure/crown", &structureCrown),
@@ -518,6 +512,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/citywellflight", &wellFlight!("city", "base:steel")),
     NamedScript("structure/wildwellflight", &wildWellFlight!("base:spruce-wood")),    NamedScript("structure/latticeflight", &structureLatticeFlight),
     NamedScript("structure/voidflight", &structureVoidFlight),
+    NamedScript("structure/voidstairs", &voidStairs),
+    NamedScript("structure/voidclimb", &voidClimb),
+    NamedScript("worlds/void-way", &voidWay),
     NamedScript("structure/void", &structureVoid),
     NamedScript("structure/maze", &structureMaze),
     NamedScript("structure/window", &structureWindow),
@@ -536,6 +533,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/footprintterraces", &structureFootprint!("terraces")),
     NamedScript("structure/footprintgarden", &structureFootprint!("garden")),
     NamedScript("structure/footprinttrellis", &structureFootprint!("trellis")),    NamedScript("structure/vaults", &climbing!("vaults", 0.35f, SpawnCheck.checked)),
+    NamedScript("structure/vaultshall", &halls.vaultsHall),
     NamedScript("structure/hiddenvaults", &structureHiddenVaults),
     NamedScript("structure/citytunnel", &structureCityTunnel),
     NamedScript("structure/subwaystation", &structureSubwayStation),
@@ -620,6 +618,9 @@ immutable NamedScript[] TESTS = [
     NamedScript("tilt/repeller", &tilt.repeller),
     NamedScript("tilt/saved", &tilt.saved),
     NamedScript("tilt/plumb", &tilt.plumb),
+    NamedScript("tilt/unloaded-clone", &tilt.unloadedClone),
+    NamedScript("tilt/unloaded-stone", &tilt.unloadedStone),
+    NamedScript("tilt/unloaded-clone-stone", &tilt.unloadedCloneStone),
     NamedScript("escher/descend", &escher.descend),
     NamedScript("escher/ascend", &escher.ascend),
     NamedScript("escher/axis", &escher.axisOpen),
@@ -665,7 +666,46 @@ immutable NamedScript[] TESTS = [
     NamedScript("moons/ladder", &moons.ladder),
     NamedScript("moons/three-moons", &moons.threeMoons),
     NamedScript("moons/three-moon-journey", &moons.threeMoonJourney),
-    NamedScript("light/valley", &lightValley),
+    NamedScript("areas/spawn", &areas.spawn),
+    NamedScript("areas/copy-room", &areas.copyRoom),
+    NamedScript("areas/underground", &areas.underground),
+    NamedScript("areas/saved", &areas.saved),
+    NamedScript("areas/temple", &areas.temple),
+    NamedScript("areas/void-places", &areas.voidPlaces),
+    NamedScript("areas/void-border", &areas.voidBorder),
+    NamedScript("areas/ship-walk", &areas.shipWalk),
+    NamedScript("areas/city", &areas.cityPlaces),
+    NamedScript("areas/backrooms", &areas.backroomsLevels),
+    NamedScript("areas/library", &areas.libraryHalls),
+    NamedScript("areas/cost", &areas.areaCost),
+    NamedScript("areas/finds", &areas.findsPlaces),
+    NamedScript("areas/homesteads", &areas.homesteads),
+    NamedScript("areas/escher", &areas.escherRoom),
+    NamedScript("areas/rising-loop", &areas.staircase!("alwaysup", "staircases:loop-area")),
+    NamedScript("areas/three-downs", &areas.staircase!("threedowns", "staircases:hall-area")),
+    NamedScript("areas/mobius", &areas.staircase!("mobius", "staircases:mobius-area")),
+    NamedScript("areas/layout", &areas.layout),
+    NamedScript("areas/view", &areas.view),
+    NamedScript("areas/lines", &areas.lines),
+    NamedScript("areas/marks", &areas.marksByKeys),
+    NamedScript("areas/marks-mouse", &areas.marksByMouse),
+    NamedScript("areas/rename-typed", &areas.renameTyped),
+    NamedScript("areas/mark-gives-way", &areas.markGivesWay),
+    NamedScript("areas/great-tree", &areas.greatTree),
+    NamedScript("areas/arbor", &areas.arborTree),
+    NamedScript("areas/city-buildings", &areas.cityBuildings),
+    NamedScript("structure/temple", &temples.walkTemples),
+    NamedScript("structure/temple-altar", &temples.takenAltar),
+    NamedScript("structure/temple-census", &temples.templeCensus),
+    NamedScript("structure/temple-votive", &temples.templeVotives),
+    NamedScript("votive/rules", &temples.votiveRules),
+    NamedScript("votive/earned", &temples.votiveEarned),
+    NamedScript("votive/cast", &temples.castVotive),
+    NamedScript("clockwork/votive", &clockworks.madeAway),
+    NamedScript("clockwork/waits", &clockworks.saysWaiting),
+    NamedScript("clockwork/signal", &clockworks.setGoing),
+    NamedScript("clockwork/saved", &clockworks.keptInSave),
+    NamedScript("clockwork/place", &clockworks.onlyWherePlayerCould),
 ];
 
 enum Speed OUTRUN_SPEED = Speed(3.0f);
@@ -751,6 +791,53 @@ void saveList(ref Script world) {
         world.claim(Topic.screens, "The menu lists every saved world, each as one row to pick.", listed == saves.length, Measure.of("saves", saves.length), Measure.of("rows to pick", listed));
         hud.release();
     }
+    writer.bytes.release();
+}
+
+enum string OLDER_ENTRY = "caapi_plugin_74";
+enum double INTERFACE_WALK_SECONDS = 1;
+
+void saveInterface(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Position start = world.game.characterState.position;
+    world.hold(Key.forward);
+    world.wait(INTERFACE_WALK_SECONDS);
+    world.release(Key.forward);
+    world.wait(1);
+    Position before = world.game.characterState.position;
+    float walked = largestDifference(start.local, before.local);
+    Writer writer;
+    writeGame(world.game, writer);
+    SaveHeader* header = cast(SaveHeader*) writer.bytes.ptr;
+    header.entry[] = 0;
+    header.entry[0 .. OLDER_ENTRY.length] = OLDER_ENTRY[];
+    Maybe!SaveEntry listed = entryOf("plane-older", writer.bytes.slice());
+    bool playable = listed.exists && listed.value.state == SaveState.playable;
+    Worldgen worldgen = world.game.world.graph.worldgen;
+    world.game.rebuildWorld(worldgen);
+    world.game.startOver();
+    SaveData saved;
+    const(char)* problem = readGame(writer.bytes.slice(), world.game, saved);
+    world.check(problem is null, "a save written with an older plugin interface and this save format could not be read: it %s", problem);
+    if (problem is null) {
+        applyEdits(world.game, saved);
+        StructureProblem placed = placeStructure(world.game);
+        world.check(!placed.isPresent, "%s", placed.text.ptr);
+        applyState(world.game, saved);
+        Position after = world.game.characterState.position;
+        float apart = largestDifference(before.local, after.local);
+        world.claim(Topic.saves, "A save written by a build with an older plugin interface, in the same save format, lists as playable and loads: the body comes back where it was saved, away from the start.", playable && after.node == before.node && apart < 1e-4f && walked > 1e-3f, Measure.of("listed as playable", playable), Measure.of("same node", after.node == before.node), Measure.of("largest difference in its frame", apart), Measure.of("largest difference from the start", walked));
+    }
+    saved.release();
+    header = cast(SaveHeader*) writer.bytes.ptr;
+    header.format = SAVE_FORMAT + 1;
+    Maybe!SaveEntry other = entryOf("plane-other", writer.bytes.slice());
+    bool another = other.exists && other.value.state == SaveState.otherVersion;
+    SaveData refused;
+    const(char)* refusal = readGame(writer.bytes.slice(), world.game, refused);
+    refused.release();
+    world.claim(Topic.saves, "A save of another save format lists as from another version and is refused when it is loaded.", another && refusal !is null, Measure.of("listed as another version", another), Measure.of("refused", refusal !is null));
     writer.bytes.release();
 }
 
@@ -1036,7 +1123,7 @@ void structureLibraryCatalog(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.interact();
         world.step();
-        world.claim(Topic.structures, "The library's atriums hold a catalog: the nearest one opens its desk where it stands.", world.game.screen == Screen.machine && world.game.machineScreen == catalogScreen, Measure.of("hops searched", CATALOG_RINGS));
+        world.claim(Topic.structures, "The library's atriums hold a catalog: the nearest one opens its desk where it stands.", isAddedShown(world.game, catalogScreen), Measure.of("hops searched", CATALOG_RINGS));
     }
 }
 
@@ -1754,7 +1841,7 @@ void structureArborBench(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.interact();
         world.step();
-        world.claim(Topic.structures, "The arbor's decks hold a breeding bench: the nearest one to a deck stands high over the ground and opens where it stands.", world.game.screen == Screen.machine && world.game.machineScreen == benchScreen && up > ARBOR_DECK_UP / 2, Measure.of("searched from this far up the axis", ARBOR_DECK_UP), Measure.of("bench this far over the ground", up), Measure.of("mutation odds at the bench", aloft), Measure.of("at the foot of the tree", below));
+        world.claim(Topic.structures, "The arbor's decks hold a breeding bench: the nearest one to a deck stands high over the ground and opens where it stands.", isAddedShown(world.game, benchScreen) && up > ARBOR_DECK_UP / 2, Measure.of("searched from this far up the axis", ARBOR_DECK_UP), Measure.of("bench this far over the ground", up), Measure.of("mutation odds at the bench", aloft), Measure.of("at the foot of the tree", below));
     }
 }
 
@@ -2633,17 +2720,15 @@ void uiChat(ref Script world) {
     const(char)[] back = describe(world.game.chat.ptr[0], backBuffer[]);
     world.claim(Topic.screens, "Every message is kept, not only the few shown at once.", kept == CHAT_POSTED && CHAT_POSTED > MOST_NOTES, Measure.of("posted", CHAT_POSTED), Measure.of("kept", kept), Measure.of("shown at once", MOST_NOTES));
     world.link(Topic.saves, Topic.screens, "The messages are in the save: read back, the first says what it said.", world.game.chat.length == kept && back == first, Measure.of("read back", world.game.chat.length));
-    foreach (tab; 0 .. JournalTab.max + 1) {
-        world.game.closeScreen();
-        world.game.journalTab = cast(JournalTab) tab;
-        world.open(Screen.journal);
-        Hud hud;
-        Controls controls = Controls.make();
-        uint broken = 0;
-        measureFit(world, hud, controls, broken);
-        world.claim(Topic.screens, "Each tab of the journal fits at every size: achievements, quests and messages.", broken == 0, Measure.of("tab", tab), Measure.of("that overran", broken));
-        hud.release();
-    }
+    longJournal(world);
+    world.game.openScreen(Screen.journal);
+    Hud hud;
+    Controls controls = Controls.make();
+    uint broken = 0;
+    measureFit(world, hud, controls, broken);
+    uint pages = measurePages(world, hud, controls, broken);
+    world.claim(Topic.screens, "The journal is one view that fits at every size: quests, what was noticed, earned and reached, and the messages, scrolled through to their ends.", broken == 0 && pages > 0, Measure.of("messages", world.game.chat.length), Measure.of("pages scrolled at all sizes", pages), Measure.of("that overran", broken));
+    hud.release();
     world.game.closeScreen();
 }
 
@@ -3309,18 +3394,59 @@ enum double HIKE_DODGE_SECONDS = 1.2;
 enum float HIKE_PROGRESS = 0.05f;
 enum float HIKE_ARRIVED = 0.2f;
 
+struct Hike {
+    double began = 0;
+    uint dodges;
+    float left = 0;
+}
+
+float hikeLeft(ref Script world, Position target) {
+    return climb.waypointTo(world, target).horizontal.value;
+}
+
 void shipHike(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
     SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     Position door = trunkSpot(world, up, DOOR_OUTSIDE_X, 0, 1);
     world.wait(walk.SETTLE_SECONDS);
-    float away = climb.waypointTo(world, door).horizontal.value;
-    float best = away;
-    double began = world.time.value;
-    double progressed = began;
-    uint dodges = 0;
-    float left = away;
+    float away = hikeLeft(world, door);
+    float round = edgeCells(graph.layout.dimension) / 2;
+    float[2] sides = [round, -round];
+    float nearest = float.infinity;
+    float across = 0;
+    float along = 0;
+    foreach (x; sides) {
+        foreach (y; sides) {
+            float apart = hikeLeft(world, trunkSpot(world, up, x, y, 1));
+            if (apart < nearest) {
+                nearest = apart;
+                across = x;
+                along = y;
+            }
+        }
+    }
+    Hike hike = Hike(world.time.value, 0, away);
+    bool walking = true;
+    if (across > 0) {
+        walking = hikeTo(world, trunkSpot(world, up, across, along, 1), hike);
+    }
+    walking = walking && hikeTo(world, trunkSpot(world, up, -round, along, 1), hike);
+    walking = walking && hikeTo(world, door, hike);
+    float left = hike.left;
+    uint dodges = hike.dodges;
+    double began = hike.began;
+    bool arrived = walking;
+    world.claim(Topic.navigation, "In Worlds a body can walk from where it starts to the foot of the ship's trunk, steering at it and round the trunk to its door, jumping what blocks it and stepping aside when stuck.", arrived, Measure.of("distance at the start", away), Measure.of("distance left", left), Measure.of("times it stepped aside", dodges), Measure.of("seconds", world.time.value - began));
+    world.passage(Place.worldStart, Place.trunkFoot, Way.walked, arrived);
+}
+
+bool hikeTo(ref Script world, Position door, ref Hike hike) {
+    float best = hikeLeft(world, door);
+    double progressed = world.time.value;
+    uint dodges = hike.dodges;
+    double began = hike.began;
+    float left = best;
     world.hold(Key.forward);
     while (!world.isFailed && left > HIKE_ARRIVED && world.time.value - began < HIKE_SECONDS) {
         RouteWaypoint toward = climb.waypointTo(world, door);
@@ -3348,9 +3474,9 @@ void shipHike(ref Script world) {
         }
     }
     world.releaseAll();
-    bool arrived = !(left > HIKE_ARRIVED);
-    world.claim(Topic.navigation, "In Worlds a body can walk from where it starts to the foot of the ship's trunk, steering straight at it, jumping what blocks it and stepping aside when stuck.", arrived, Measure.of("distance at the start", away), Measure.of("distance left", left), Measure.of("times it stepped aside", dodges), Measure.of("seconds", world.time.value - began));
-    world.passage(Place.worldStart, Place.trunkFoot, Way.walked, arrived);
+    hike.dodges = dodges;
+    hike.left = left;
+    return !(left > HIKE_ARRIVED);
 }
 
 enum int TRUNK_CHECKED_CELLS = 96;
@@ -4482,17 +4608,30 @@ Maybe!Material topUnder(ref Script world, ref MoonWalker walker) {
     float over = graph.view.ensureHorosphereHeight(walker.moon, walker.at);
     float block = world.game.blockLength().value;
     float height = MOON_SOUNDING_HIGH * block;
+    while (height < over && isHeldOver(world, walker, up, height - over, block)) {
+        height += block / 2;
+    }
     Maybe!Material top;
     while (!top.exists && height > MOON_SOUNDING_LOW * block) {
-        Position at = (*graph).ensureNormalized(Position(walker.at.node, (walker.at.local * Shift!float.shift(up.scaled(height - over))).orthonormalized()));
-        world.game.generateWithin(at, Length(MOON_SOUNDING_REACH * block));
-        Maybe!Material held = walk.generatedAt(world, at);
+        Maybe!Material held = heldOver(world, walker, up, height - over, block);
         if (held.exists && held.value != Material.none) {
             top = held;
         }
         height -= block / 2;
     }
     return top;
+}
+
+Maybe!Material heldOver(ref Script world, ref MoonWalker walker, Vec3!float up, float rise, float block) {
+    Graph* graph = &world.game.world.graph;
+    Position at = (*graph).ensureNormalized(Position(walker.at.node, (walker.at.local * Shift!float.shift(up.scaled(rise))).orthonormalized()));
+    world.game.generateWithin(at, Length(MOON_SOUNDING_REACH * block));
+    return walk.generatedAt(world, at);
+}
+
+bool isHeldOver(ref Script world, ref MoonWalker walker, Vec3!float up, float rise, float block) {
+    Maybe!Material held = heldOver(world, walker, up, rise, block);
+    return held.exists && held.value != Material.none;
 }
 
 Soundings soundMoon(ref Script world, uint kind, const(Material)[] its) {
@@ -6340,8 +6479,9 @@ enum int REGION_STEP_CELLS = 2;
 immutable float[3] REGION_SPOTS = [-8, 0, 8];
 enum uint REGION_DOMINANCE = 9;
 enum float REGION_LEAST_DEPTH_EDGES = 1;
-enum float REGION_MOST_DEPTH_EDGES = 2.5f;
+enum float REGION_MOST_DEPTH_EDGES = 5;
 enum int REGION_DEEPEST_EDGES = 16;
+enum int REGION_GENERATED_CELLS = 8;
 
 struct RegionCells {
     Material limb;
@@ -6371,10 +6511,12 @@ struct RegionCells {
     }
 }
 
-bool isInLatticeLayer(ref Script world, Position at) {
+bool isInUpperVoid(ref Script world, Position at) {
+    import app.voids : brokenTop;
     Graph* graph = &world.game.world.graph;
     float edge = graph.view.edgeOf();
-    float under = -graph.view.ensurePlaneHeight(ROOT, at) - graph.view.ensureUndersideAt(ROOT, at);
+    float top = higherOf(graph.view.ensureUndersideAt(ROOT, at), cast(float)(brokenTop() * edge));
+    float under = -graph.view.ensurePlaneHeight(ROOT, at) - top;
     return under > REGION_LEAST_DEPTH_EDGES * edge && under < REGION_MOST_DEPTH_EDGES * edge;
 }
 
@@ -6384,15 +6526,15 @@ RegionCells regionCellsUnder(ref Script world, SiteFrame site) {
     int cells = edgeCells(graph.layout.dimension);
     RegionCells counted = RegionCells(materialNamed("base:marble"), materialNamed("base:steel"), materialNamed("base:concrete"));
     int z = -REGION_STEP_CELLS;
-    bool generated = false;
+    int generated = 1;
     while (z > -REGION_DEEPEST_EDGES * cells) {
         foreach (x; REGION_SPOTS) {
             foreach (y; REGION_SPOTS) {
                 Position at = walk.columnPosition(world, up, x, y, z);
-                if (isInLatticeLayer(world, at)) {
-                    if (!generated) {
+                if (isInUpperVoid(world, at)) {
+                    if (generated != z / REGION_GENERATED_CELLS) {
                         world.game.generateWithin(at, Length(REGION_REACH));
-                        generated = true;
+                        generated = z / REGION_GENERATED_CELLS;
                     }
                     visitCells(*graph, at, Length(REGION_SPOT_REACH), counted);
                 }
@@ -6437,7 +6579,7 @@ void structureRegions(ref Script world) {
             count += 3;
         }
     }
-    world.claim(Topic.structures, "The void under the default world changes going sideways, not only going down: in its first layer some places are filled almost wholly by the hanging lattice's steel and concrete and others almost wholly by the marble limbs of the branching void, which fills that layer in half the regions.", latticeSites > 0 && limbSites > 0, Measure.of("places where the first layer holds either", sampled), Measure.of("ninefold more lattice than limb", latticeSites), Measure.of("ninefold more limb than lattice", limbSites), Measure.of("lattice cells", latticeCells), Measure.of("limb cells", limbCells));
+    world.claim(Topic.structures, "The void under the default world changes going sideways: within five edges under the top of its broken section, under some of the ground vertices nearest spawn what hangs is almost wholly a lattice of steel and concrete, under others almost wholly white marble limbs.", latticeSites > 0 && limbSites > 0, Measure.of("ground vertices under which the upper void holds either", sampled), Measure.of("ninefold more lattice than limb", latticeSites), Measure.of("ninefold more limb than lattice", limbSites), Measure.of("lattice cells", latticeCells), Measure.of("limb cells", limbCells));
 }
 
 enum uint MOST_RUIN_SITES = 160;
@@ -6507,12 +6649,6 @@ BottomFinds findsOnBottom(ref Script world, Material shell, Material heart) {
         }
     }
     return made;
-}
-
-void structureTemples(ref Script world) {
-    world.defaultWorld();
-    BottomFinds temples = findsOnBottom(world, materialNamed("base:marble"), materialNamed("worlds:temple-iron"));
-    world.claim(Topic.structures, "On the rock at the bottom, under some of the ground vertices near spawn, stand temples of pale marble that keep old iron on their floors.", temples.found > 0, Measure.of("ground vertices searched", temples.searched), Measure.of("temples found on the bottom rock", temples.found), Measure.of("iron cells in them", temples.hearts));
 }
 
 void structureRuins(ref Script world) {
@@ -6799,17 +6935,6 @@ void demoHolonomy(ref Script world) {
     world.claim(Topic.space, "A walk of five equal legs with a right turn after each ends where it began. In flat space it would take four.", end.node == start.node && apart < CLOSED_SHARE * PENTAGON_SIDE, Measure.of("leg length", PENTAGON_SIDE), Measure.of("ended this far from its start", apart));
     world.claim(Topic.space, "After those five legs and five right turns, a turn and a quarter in all, the walker faces the way it first faced.", end.node == start.node && facing < QUARTER_TOLERANCE, Measure.of("facing off its first direction (degrees)", facing));
     world.claim(Topic.navigation, "The compass holds the direction it was set to while the player turns: after five right turns it reads a quarter turn off.", fabs(fabs(off) - QUARTER_TURN) < QUARTER_TOLERANCE, Measure.of("compass turned by (degrees)",off));
-}
-
-void demoThrow(ref Script world) {
-    world.plane(degrees(0));
-    walk.spawn(world);
-    world.throwBlock();
-    world.check(world.thrownCount() == 1, "a thrown block is flying");
-    world.check(!world.isThrownResting(0), "a thrown block starts in the air");
-    world.wait(4);
-    world.check(world.thrownCount() == 1, "the block is still there after it lands");
-    world.claim(Topic.gravity, "A thrown block falls and comes to rest where it hits something solid.", world.isThrownResting(0));
 }
 
 enum double GROWTH_SECONDS = 3;
@@ -7792,7 +7917,7 @@ void geneBreedSplice(ref Script world) {
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.check(world.placeBlock() && walk.isMaterial(world.targetMaterial(), "pharmacology:bench"), "could not place the bench");
     world.interact();
-    world.check(world.game.screen == Screen.machine && world.game.machineScreen == benchScreen, "right clicking the bench did not open it");
+    world.check(isAddedShown(world.game, benchScreen), "right clicking the bench did not open it");
     world.check(world.game.chosen[0] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS) && world.game.chosen[1] == MaybeIndex!uint.of(HOTBAR_SLOTS * MOST_STRAINS + 1), "opening the bench did not mark the two strains of the bundle");
     uint flowers = world.game.inventory.countOf(named("base:flower"));
     world.check(world.cross(), "could not cross the flowers");
@@ -7968,252 +8093,12 @@ void plantPaceSmooth(ref Script world) {
     world.claim(Topic.plants, "On Monu the pace of growth changes smoothly with height: between neighbouring heights a hundredth of an edge apart it moves by a small share of the step one air layer takes from the next.", unreal == 0 && largestJump > 0 && largestStep < PACE_LEAST_STEP_SHARE * largestJump, Measure.of("heights with no real pace", unreal), Measure.of("largest change between neighbouring heights", largestStep), Measure.of("largest step between the layers' own air", largestJump));
 }
 
-void lightOpenSky(ref Script world) {
-    world.plane(degrees(0));
-    walk.spawn(world);
-    world.step();
-    claimDaylit(world, "A body standing on open flat ground is in daylight: the probes around its eye see the sky above and the lit ground below, and its eye sees with no gain whichever way it looks.");
-}
-
-enum float DAYLIGHT_TOLERANCE = 0.1f;
-
-void lightDaylight(ref Script world) {
-    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
-    world.defaultWorld();
-    world.wait(SPAWN_SETTLE_SECONDS);
-    Position at = world.game.world.cameraPosition;
-    Vec4!float eye = (at.local * Point!float.origin()).v;
-    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    float daylight = skyAt(lit, airs, eye.as!double(), 0);
-    world.claim(Topic.world, "Under the open sky of Worlds' wild ground, a face turned up receives the light at which a surface shows its own colour, so the eye needs no gain by day.", fabsf(daylight - 1) < DAYLIGHT_TOLERANCE, Measure.of("light on a face turned up, against a surface's own colour", daylight));
-}
-
-enum float OWN_AIR_TOLERANCE = 0.08f;
-
-void settledIn(string name)(ref Script world) {
-    world.structure(name);
-    world.wait(SPAWN_SETTLE_SECONDS);
-}
-
-void onOchre(ref Script world) {
-    import app.scripts.views : moonView;
-    moonView!0(world);
-}
-
-void onMonu(ref Script world) {
-    import app.scripts.views : moonView;
-    moonView!2(world);
-}
-
-void onToxicMoon(ref Script world) {
-    import app.scripts.views : toxicView;
-    toxicView(world);
-}
-
-void lightOwnAir(alias place, string where)(ref Script world) {
-    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
-    place(world);
-    if (!world.isFailed) {
-        Position at = world.game.world.cameraPosition;
-        Vec4!float eye = (at.local * Point!float.origin()).v;
-        LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-        AirTables tables;
-        AirUniforms airs = airUniformsOf(tables, lit);
-        float daylight = skyAt(lit, airs, eye.as!double(), 0);
-        EyeReading reading = eyeReadingOf(world);
-        world.claim(Topic.world, "Under the open sky of " ~ where ~ ", the glowing air its ground puts up gives a face turned up the light at which a surface shows its own colour.", fabsf(daylight - 1) < OWN_AIR_TOLERANCE,Measure.of("light on a face turned up, against a surface's own colour", daylight), Measure.of("light the eye reads from its probes", reading.light), Measure.of("eye's gain", reading.gain), Measure.of("glowing airs lighting the eye", lit.count));
-    }
-}
-
-struct EyeReading {
-    float open = 0;
-    float light = 0;
-    float gain = 0;
-    float colourful = 0;
-}
-
-EyeReading eyeReadingOf(ref Script world) {
-    import client.airlight : AirUniforms, colourfulAt, eyeGain, lightAtEye, upShare;
-    Position at = world.game.world.cameraPosition;
-    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
-    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    Mesher mesher;
-    mesher.setup(world.game.world.graph.layout.dimension);
-    Maybe!float open = upShare(world.game.world, at, mesher);
-    mesher.release();
-    EyeReading made;
-    if (open.exists) {
-        Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
-        made.open = open.value;
-        made.light = lightAtEye(lit, airs, eye, made.open);
-        made.gain = eyeGain(made.light, world.game.world.view.mostGain);
-        made.colourful = colourfulAt(made.gain, world.game.world.view.mostGain);
-    }
-    return made;
-}
-
-struct EyeSweep {
-    EyeReading least;
-    EyeReading most;
-}
-
-enum uint SWEEP_PITCHES = 5;
-enum uint SWEEP_TURNS = 8;
-enum double SWEEP_PITCH_STEP = 45;
-enum double SWEEP_TURN_STEP = 45;
-enum double SWEEP_UP = -180;
-
-EyeSweep eyeSweepOf(ref Script world) {
-    EyeSweep made;
-    made.least.light = float.infinity;
-    world.look(degrees(0), degrees(SWEEP_UP));
-    foreach (pitch; 0 .. SWEEP_PITCHES) {
-        foreach (turn; 0 .. SWEEP_TURNS) {
-            world.step();
-            EyeReading here = eyeReadingOf(world);
-            if (here.light < made.least.light) {
-                made.least = here;
-            }
-            if (here.light > made.most.light) {
-                made.most = here;
-            }
-            world.look(degrees(SWEEP_TURN_STEP), degrees(0));
-        }
-        world.look(degrees(0), degrees(SWEEP_PITCH_STEP));
-    }
-    return made;
-}
-
-void claimDaylit(ref Script world, string law) {
-    import common.perception : DAYLIGHT_LEVEL;
-    EyeSweep eye = eyeSweepOf(world);
-    world.claim(Topic.world, law, eye.least.gain == 1, Measure.of("views looked", SWEEP_PITCHES * SWEEP_TURNS), Measure.of("least light at the eye", eye.least.light), Measure.of("sky share around the eye there", eye.least.open), Measure.of("most light at the eye", eye.most.light), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("eye's gain in the darkest view", eye.least.gain));
-}
-
-enum float EYE_OPENED_SHARE = 0.02f;
-
-void claimDark(ref Script world, string law) {
-    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
-    EyeSweep eye = eyeSweepOf(world);
-    float most = world.game.world.view.mostGain;
-    world.claim(Topic.world, law, eye.most.gain >= (1 - EYE_OPENED_SHARE) * most, Measure.of("views looked", SWEEP_PITCHES * SWEEP_TURNS), Measure.of("light floor", LIGHT_FLOOR), Measure.of("eye's most gain", most), Measure.of("most light at the eye", eye.most.light), Measure.of("sky share around the eye there", eye.most.open), Measure.of("least light at the eye", eye.least.light), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("eye's gain in the brightest view", eye.most.gain), Measure.of("in the darkest", eye.least.gain), Measure.of("colour kept in the brightest view", eye.most.colourful), Measure.of("in the darkest", eye.least.colourful));
-}
-
-void lightEyeSpawn(ref Script world) {
-    world.defaultWorld();
-    world.wait(SPAWN_SETTLE_SECONDS);
-    claimDaylit(world, "Standing where Worlds starts, under a great tree's crown at the edge of open grass, the eye is in daylight whichever way it looks: it sees with no gain, so every face shows its own colour times its light.");
-}
-
-enum string CROWN_LEAVES = "base:oak-leaves";
-enum uint CROWN_RINGS = 4;
-enum float UNDER_CROWN = 0.13f;
-
-void lightEyeTree(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    Maybe!Position leaves = walk.ensureNearest(world, world.game.characterState.position, materialNamed(CROWN_LEAVES), CROWN_RINGS);
-    world.check(leaves.exists, "no oak leaves lie within %u hops of spawn", CROWN_RINGS);
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(leaves.value, Length(-UNDER_CROWN));
-        world.mode(MovementMode.walk);
-        world.wait(walk.LANDING_SECONDS);
-        claimDaylit(world, "Under the crown of the oak nearest Worlds' start, a body let down from just under its leaves stands in daylight: its eye sees with no gain whichever way it looks.");
-    }
-}
-
-void lightEyeValley(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    Maybe!(walk.Valley) valley = walk.ensureValley(world);
-    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
-    if (!world.isFailed) {
-        walk.standInValley(world, valley.value);
-        claimDaylit(world, "On the deepest valley floor among the grounds around Worlds' start, the eye is in daylight: it sees with no gain whichever way it looks.");
-    }
-}
-
-void lightEyeCity(ref Script world) {
-    world.structure("city");
-    walk.spawn(world);
-    claimDaylit(world, "In the city's street where it starts, between its tall buildings, the eye is in daylight: it sees with no gain whichever way it looks.");
-}
-
-void lightEyeCave(ref Script world) {
-    import app.scripts.views : underCave;
-    underCave!(UNDER_CAVE_DEPTH)(world);
-    if (!world.isFailed) {
-        claimDark(world, "In a cave two and a half units under Worlds' start, on its grass floor, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
-    }
-}
-
-enum float UNDER_CAVE_DEPTH = 2.5f;
-enum float UNDER_GROUND_DEPTH = 3.5f;
-
-void lightEyeUnder(ref Script world) {
-    world.defaultWorld();
-    world.mode(MovementMode.noclip);
-    world.press(UNDER_GROUND_DEPTH / walk.NOCLIP_SPEED, Key.down);
-    claimDark(world, "Three and a half units under Worlds' start, under the ground, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
-}
-
-void lightEyeCaveBottom(ref Script world) {
-    caveBottom(world);
-    if (!world.isFailed) {
-        claimDark(world, "At the bottom of the caves structure's route, deep in the cave, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
-    }
-}
-
-void lightEyeHollow(ref Script world) {
-    world.structure("hollow");
-    claimDark(world, "At the centre of the hollow, whose look names no glowing air, only the light floor reaches the eye: whichever way it looks the eye is fully open, its gain within 2% of its most.");
-}
-
-void lightHazeUnder(ref Script world) {
-    import client.airlight : AirUniforms, LUMA, shadeHaze, upShare;
-    import common.color : srgbToLinear;
-    import common.look : Color, Look;
-    import common.perception : LIGHT_FLOOR;
-    world.defaultWorld();
-    world.mode(MovementMode.noclip);
-    world.press(UNDER_GROUND_DEPTH / walk.NOCLIP_SPEED, Key.down);
-    world.game.world.settleFogColor();
-    Position at = world.game.world.cameraPosition;
-    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
-    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    Mesher mesher;
-    mesher.setup(world.game.world.graph.layout.dimension);
-    Maybe!float open = upShare(world.game.world, at, mesher);
-    mesher.release();
-    world.check(open.exists, "the eye's chunk under the ground is neither generated nor predicted empty");
-    if (open.exists) {
-        shadeHaze(airs, open.value, world.game.world.fogColor);
-        const(Look)* look = world.game.world.lookAtCamera();
-        float[3] medium = [srgbToLinear(look.fog.red), srgbToLinear(look.fog.green), srgbToLinear(look.fog.blue)];
-        uint off = 0;
-        foreach (part; 0 .. 3) {
-            if (airs.haze[part] != LIGHT_FLOOR * medium[part]) {
-                off += 1;
-            }
-        }
-        float luminance = LUMA[0] * airs.haze[0] + LUMA[1] * airs.haze[1] + LUMA[2] * airs.haze[2];
-        world.claim(Topic.world, "Under the ground, where no glowing air reaches the eye, the medium is lit by the light floor alone: its own light, which distant things fade into, is the light floor times the colour the place's look gives its air.", open.value == 0 && off == 0 && luminance > 0, Measure.of("sky share around the eye", open.value), Measure.of("light floor", LIGHT_FLOOR), Measure.of("look's air colour, linear red", medium[0]), Measure.of("green", medium[1]), Measure.of("blue", medium[2]), Measure.of("medium's light, luminance", luminance), Measure.of("channels off the floor times the colour", off));
-    }
-}
-
 enum uint EYE_CURVE_STEPS = 4000;
 enum float EYE_CURVE_BRIGHTEST = 4;
 enum float EYE_CURVE_ROUNDING = 1e-6f;
 
 void lightEyeCurve(ref Script world) {
-    import client.airlight : eyeGain;
+    import client.world : eyeGain;
     import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
     import core.stdc.math : expf, logf;
     world.defaultWorld();
@@ -8244,1044 +8129,138 @@ void lightEyeCurve(ref Script world) {
     world.claim(Topic.world, "The eye's gain is exactly one at and above the daylight level and the daylight level over the light below it, down to the light floor, the darkest the world gets, where it is the eye's most gain: below the daylight level a surface shows as it would in the deepest daylight shade, and a surface never shows brighter in less light.", daylitOff == 0 && shadeOff == 0 && dimmer == 0 && fabsf(atFloor - most) <= EYE_CURVE_ROUNDING * most && atDaylight == 1, Measure.of("lights sampled from the floor up", EYE_CURVE_STEPS), Measure.of("light floor", LIGHT_FLOOR), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("most gain", most), Measure.of("gain at the light floor", atFloor), Measure.of("gain at the daylight level", atDaylight), Measure.of("a floor-lit surface's light times the gain", atFloor * LIGHT_FLOOR), Measure.of("lights at or over the daylight level with a gain other than one", daylitOff), Measure.of("lights under the daylight level with a gain other than the daylight level over the light", shadeOff), Measure.of("steps where more light showed a surface dimmer", dimmer));
 }
 
-enum float SKY_RAY_STEP = 0.5f;
-enum float SKY_RAY_LIFT = 0.02f;
-enum float SKY_RATIO_AGREES = 0.05f;
-enum float SKY_PROBE_GENERATED = 3.2f;
+enum uint EYE_COLOR_STEPS = 400;
+enum float EYE_COLOR_BRIGHTEST = 1;
+enum float EYE_COLOR_DARKEST = 0.1f;
+enum float FLOOR_CHROMA_LEAST = 0.7f;
+enum float FLOOR_CHROMA_MOST = 0.85f;
+enum float EYE_COLOR_AGREES = 1e-5f;
+enum uint DARK_COLOR_TURNS = 5;
+immutable Seen[3] PRIMARIES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+immutable float[3] EYE_COLOR_GREYS = [0.05f, 0.4f, 1];
 
-struct SkySeen {
-    float probe = 0;
-    float table = 0;
-    float open = 0;
-    float seen = 0;
-    float truth = 0;
-
-    float game() const {
-        return probe * table;
-    }
-
-    float perTrue() const {
-        return probe / truth;
-    }
+Seen seenInLight(ref Script world, float light, Seen linear) {
+    import client.world : seenEye;
+    import common.color : Eye;
+    world.game.world.adaptedLight = Maybe!float.of(light);
+    Eye eye = seenEye(world.game.world);
+    return ColorMatrix.of(eye, world.game.world.view.spectrum).seen(linear);
 }
 
-struct FaceTruth {
-    float open = 0;
-    float seen = 0;
-    float light = 0;
+float chromaOf(Seen seen) {
+    return higherOf(seen[0], higherOf(seen[1], seen[2])) - lowerOf(seen[0], lowerOf(seen[1], seen[2]));
 }
 
-FaceTruth faceTruthAt(ref Script world, NodeId node, Vec4!double point, Vec4!double normal) {
-    import client.airlight : LUMA, orthogonalTo, radianceAlong, shareAt;
-    import client.meshing : albedoOf;
-    LitAirs lit = litAirsIn(world.game.world, Position(node, Moved!float.identity()), Moved!double.identity());
-    Vec4!double across = orthogonalTo(point, normal, Vec4!double.init);
-    Vec4!double beside = orthogonalTo(point, normal, across);
-    MaterialSet mask = occludingSet();
-    double open = 0;
-    double seen = 0;
-    double albedos = 0;
-    uint escaped = 0;
-    uint struck = 0;
-    uint buried = 0;
-    foreach (ring; 0 .. TRUE_SKY_SIDE) {
-        foreach (turn; 0 .. TRUE_SKY_SIDE) {
-            double spread = sqrt((ring + 0.5) / TRUE_SKY_SIDE);
-            double angle = 2 * PI * (turn + 0.5) / TRUE_SKY_SIDE;
-            Vec4!double heading = normal * sqrt(1 - spread * spread) + across * (spread * cos(angle)) + beside * (spread * sin(angle));
-            double light = 0;
-            foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
-                double[3] radiance = radianceAlong(glowing, point, heading);
-                light += shareAt(lit, index, point) * (LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2]);
-            }
-            open += light;
-            Moved!double frame = frameAlong(point, heading);
-            CastEnd end;
-            Maybe!BlockSpot start = spotAt(world.game, positionAlong(world, node, frame, RAY_LEAD));
-            if (start.exists && !isSeeThrough(spotMaterial(world, start.value))) {
-                end.struck = Maybe!Material.of(spotMaterial(world, start.value));
-            } else {
-                end = castReference(world, node, frame, mask, Generating.done, RAY_REACH);
-            }
-            if (end.struck.exists) {
-                struck += 1;
-                albedos += albedoOf(end.struck.value);
-            } else if (isBuriedEnd(world, positionAlong(world, node, frame, RAY_REACH))) {
-                buried += 1;
-            } else {
-                seen += light;
-                escaped += 1;
-            }
-        }
-    }
-    double rays = TRUE_SKY_SIDE * TRUE_SKY_SIDE;
-    if (struck > 0) {
-        albedos += buried * albedos / struck;
-    }
-    FaceTruth made;
-    made.open = cast(float)(open / rays);
-    made.seen = cast(float)(seen / rays);
-    made.light = cast(float)(seen / open + albedos / rays * escaped / rays);
-    return made;
+float chromaKeptAt(ref Script world, float light, Seen linear) {
+    import common.perception : DAYLIGHT_LEVEL;
+    return chromaOf(seenInLight(world, light, linear)) / chromaOf(seenInLight(world, DAYLIGHT_LEVEL, linear));
 }
 
-Material spotMaterial(ref Script world, BlockSpot spot) {
-    Graph* graph = &world.game.world.graph;
-    return graph.chunks.at(ChunkSlot(graph.slotOf(spot.chunk.node).value, spot.chunk.corner)).voxels.at(spot.cell);
+bool isSameSeen(Seen a, Seen b) {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
 }
 
-struct FeetCorner {
-    ChunkSlot chunk;
-    NodeId node;
-    Vec3!int at;
-    size_t axis;
-    int sign;
+bool isGreyKept(Seen seen, float grey) {
+    return fabsf(seen[0] - grey) <= EYE_COLOR_AGREES && fabsf(seen[1] - grey) <= EYE_COLOR_AGREES && fabsf(seen[2] - grey) <= EYE_COLOR_AGREES;
 }
 
-Position feetOf(ref Script world) {
-    Vec3!float up = world.game.characterState.up;
-    return world.game.world.graph.ensureNormalized(Position(world.game.characterState.position.node, (world.game.characterState.position.local * Moved!float.shift(up.scaled(SKY_RAY_LIFT - walk.STANDING_ALTITUDE))).orthonormalized()));
-}
-
-Maybe!FeetCorner feetCornerOf(ref Script world, Position feet) {
-    Graph* graph = &world.game.world.graph;
-    Vec3!float up = world.game.characterState.up;
-    world.game.generateWithin(feet, Length(SKY_PROBE_GENERATED));
-    Position below = (*graph).ensureNormalized(Position(feet.node, (feet.local * Moved!float.shift(up.scaled(-2 * SKY_RAY_LIFT))).orthonormalized()));
-    Maybe!BlockSpot air = spotAt(world.game, feet);
-    Maybe!BlockSpot ground = spotAt(world.game, below);
-    Maybe!FeetCorner made;
-    if (air.exists && ground.exists && !isOccluding(spotMaterial(world, air.value))) {
-        int dimension = graph.layout.dimension;
-        Vec3!int open = Vec3!int(air.value.cell % dimension, air.value.cell / dimension % dimension, air.value.cell / (dimension * dimension));
-        Vec3!int solid = Vec3!int(ground.value.cell % dimension, ground.value.cell / dimension % dimension, ground.value.cell / (dimension * dimension));
-        size_t axis = 0;
-        int sign = 0;
-        foreach (each; 0 .. 3) {
-            if (air.value.chunk == ground.value.chunk && open[each] != solid[each]) {
-                axis = each;
-                sign = open[each] - solid[each];
-            } else if (air.value.chunk != ground.value.chunk && open[each] == 0) {
-                axis = each;
-                sign = 1;
-            } else if (air.value.chunk != ground.value.chunk && open[each] == dimension - 1) {
-                axis = each;
-                sign = -1;
-            }
-        }
-        Vec3!int corner = open;
-        if (sign < 0) {
-            corner[axis] += 1;
-        }
-        made = Maybe!FeetCorner.of(FeetCorner(ChunkSlot(graph.slotOf(air.value.chunk.node).value, air.value.chunk.corner), air.value.chunk.node, corner, axis, sign));
-    }
-    return made;
-}
-
-SkySeen skySeenAt(ref Script world) {
-    import client.airlight : AirTables, AirUniforms, LitAirs, skyAt;
-    import geometry.honeycomb : cornerToNode;
-    Graph* graph = &world.game.world.graph;
-    Position feet = feetOf(world);
-    Vec4!float point = (feet.local * Point!float.origin()).v;
-    LitAirs lit = litAirsIn(world.game.world, feet, Moved!double.identity());
-    SkySeen made;
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    made.table = skyAt(lit, airs, point.as!double(), 0);
-    Maybe!FeetCorner found = feetCornerOf(world, feet);
-    if (found.exists) {
-        int dimension = graph.layout.dimension;
-        size_t axis = found.value.axis;
-        int sign = found.value.sign;
-        Vec3!int corner = found.value.at;
-        ChunkSlot chunk = found.value.chunk;
-        Mesher mesher;
-        mesher.setup(graph.layout.dimension);
-        mesher.mesh(*graph, chunk, Level.fine);
-        Moved!double toNode = cornerToNode(chunk.corner).as!double();
-        foreach (stepC; -1 .. 2) {
-            foreach (stepB; -1 .. 2) {
-                Vec3!int at = corner;
-                at[(axis + 1) % 3] = clamped(corner[(axis + 1) % 3] + stepB, 0, dimension);
-                at[(axis + 2) % 3] = clamped(corner[(axis + 2) % 3] + stepC, 0, dimension);
-                made.probe += mesher.skyAt(*graph, chunk, at, axis, sign) / FEET_CORNERS;
-                Vec4!double place = toNode * mesher.geometry.point(Vec3!double(at.x, at.y, at.z));
-                Vec4!double normal = toNode * (mesher.geometry.plane(axis, at[axis]) * sign);
-                FaceTruth truth = faceTruthAt(world, found.value.node, place, normal);
-                made.open += truth.open / FEET_CORNERS;
-                made.seen += truth.seen / FEET_CORNERS;
-                made.truth += truth.light / FEET_CORNERS;
-            }
-        }
-        mesher.release();
-    }
-    return made;
-}
-
-enum uint FEET_CORNERS = 9;
-
-void lightValley(ref Script world) {
+void lightEyeColor(ref Script world) {
+    import common.color : srgbToLinear;
+    import common.material : materialColors;
+    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR, contractionAt, dialOf;
+    import core.stdc.math : expf, logf;
     world.defaultWorld();
-    walk.spawn(world);
-    SkySeen plain = skySeenAt(world);
-    Maybe!(walk.Valley) valley = walk.ensureValley(world);
-    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
-    if (!world.isFailed) {
-        walk.standInValley(world, valley.value);
-        SkySeen low = skySeenAt(world);
-        float apart = low.perTrue() / plain.perTrue() - 1;
-        world.claim(Topic.world, "A valley floor is lit by the sky it sees as open ground is: the light on a face turned up, for each unit of the glowing air's light that reaches it, is the same within a twentieth on a valley floor among slopes and on the ground at Worlds' start among its trees, the light reaching it counted by 256 rays traced three units through the generated blocks from each of the nine face corners around the feet.", fabsf(apart) < SKY_RATIO_AGREES, Measure.of("valley floor under the plane", -valley.value.relief), Measure.of("slopes around it rise by", valley.value.depth), Measure.of("share of the air's light reaching the valley floor unblocked", low.seen / low.open), Measure.of("sky share the game stores there", low.probe), Measure.of("true", low.truth), Measure.of("sky's light on a face turned up there, unblocked", low.table), Measure.of("light on its face, against a surface's own colour", low.game()), Measure.of("share on open ground", plain.seen / plain.open), Measure.of("sky share the game stores there", plain.probe), Measure.of("true", plain.truth), Measure.of("light on its face", plain.game()), Measure.of("valley's light per light reaching it against open ground's, less one", apart));
+    Maybe!float adapted = world.game.world.adaptedLight;
+    float colorless = world.game.world.view.colorlessLight;
+    ColorMatrix plain = ColorMatrix.of(world.game.world.view.eye, world.game.world.view.spectrum);
+    uint daylightOff = 0;
+    uint unequal = 0;
+    foreach (index; 1 .. materialCount()) {
+        Seen linear = [srgbToLinear(materialColors.ptr[index].red / 255.0f), srgbToLinear(materialColors.ptr[index].green / 255.0f), srgbToLinear(materialColors.ptr[index].blue / 255.0f)];
+        Seen daylit = plain.seen(linear);
+        if (!isSameSeen(seenInLight(world, DAYLIGHT_LEVEL, linear), daylit) || !isSameSeen(seenInLight(world, EYE_COLOR_BRIGHTEST, linear), daylit)) {
+            daylightOff += 1;
+        }
+        Seen dark = seenInLight(world, colorless, linear);
+        Seen darker = seenInLight(world, colorless * EYE_COLOR_DARKEST, linear);
+        if (chromaOf(dark) > EYE_COLOR_AGREES || chromaOf(darker) > EYE_COLOR_AGREES) {
+            unequal += 1;
+        }
     }
+    float[3] floorKept;
+    foreach (index, primary; PRIMARIES) {
+        floorKept[index] = chromaKeptAt(world, LIGHT_FLOOR, primary);
+    }
+    float low = logf(colorless * EYE_COLOR_DARKEST);
+    float span = (logf(EYE_COLOR_BRIGHTEST) - low) / EYE_COLOR_STEPS;
+    uint greyOff = 0;
+    uint richer = 0;
+    float[3] keptBefore = 1;
+    foreach (step; 0 .. EYE_COLOR_STEPS + 1) {
+        float light = expf(logf(EYE_COLOR_BRIGHTEST) - step * span);
+        foreach (grey; EYE_COLOR_GREYS) {
+            if (!isGreyKept(seenInLight(world, light, [grey, grey, grey]), grey)) {
+                greyOff += 1;
+            }
+        }
+        foreach (index, primary; PRIMARIES) {
+            float kept = chromaKeptAt(world, light, primary);
+            if (kept > keptBefore[index]) {
+                richer += 1;
+            }
+            keptBefore[index] = kept;
+        }
+    }
+    Seen redDark = seenInLight(world, colorless, PRIMARIES[0]);
+    Seen greenDark = seenInLight(world, colorless, PRIMARIES[1]);
+    Seen blueDark = seenInLight(world, colorless, PRIMARIES[2]);
+    foreach (_; 0 .. DARK_COLOR_TURNS) {
+        world.game.dial(Channel.darkColor, DialTurn.up);
+    }
+    float dosedKept = chromaKeptAt(world, LIGHT_FLOOR, PRIMARIES[0]);
+    float dosedLevel = world.game.perception.dialOf(Channel.darkColor);
+    world.game.undial(Channel.darkColor);
+    world.game.world.adaptedLight = adapted;
+    bool inBand = true;
+    foreach (kept; floorKept) {
+        inBand = inBand && kept >= FLOOR_CHROMA_LEAST && kept <= FLOOR_CHROMA_MOST;
+    }
+    world.claim(Topic.perception, "In the dark the eye's three directions in five-dimensional color space draw toward one direction weighted to green and blue, so color comes out of the projection muted: in daylight every material is seen as before, at the light floor a saturated red, green or blue keeps most of its color, as on a deep overcast day, and only far below anything the world reaches are the three channels equal; a grey is seen as the same grey in any light, no color gains in less light, and red falls darker than blue.", daylightOff == 0 && inBand && unequal == 0 && greyOff == 0 && richer == 0 && blueDark[0] > redDark[0] && dosedKept > floorKept[0], Measure.of("materials compared", materialCount() - 1), Measure.of("seen otherwise in daylight", daylightOff), Measure.of("light floor", LIGHT_FLOOR), Measure.of("directions drawn together there", contractionAt(LIGHT_FLOOR, colorless)), Measure.of("color kept there by red", floorKept[0]), Measure.of("by green", floorKept[1]), Measure.of("by blue", floorKept[2]), Measure.of("light where they meet", colorless), Measure.of("materials unequal there", unequal), Measure.of("red seen there", redDark[0]), Measure.of("green", greenDark[0]), Measure.of("blue", blueDark[0]), Measure.of("greys seen otherwise", greyOff), Measure.of("lights where a primary gained color", richer), Measure.of("color in the dark dialed to", dosedLevel), Measure.of("red kept at the floor then", dosedKept));
 }
 
 void lightCavesRim(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    float open = world.game.world.airRadius();
+    float open = world.game.world.loadRadius();
     landed!(cavesRim)(world);
     if (!world.isFailed) {
-        float rim = world.game.world.airRadius();
+        float rim = world.game.world.loadRadius();
         world.enterRoute(CAVES_DEEP_STOP);
-        float cave = world.game.world.airRadius();
-        world.claim(Topic.world, "Under the open sky at the rim of the caves world's sinkhole the air is as clear as on the open ground at Worlds' start, so the ground there shows its own colour; down the route in the caves under it the dark closes in.", rim == open && cave < open, Measure.of("air's reach on the ground at Worlds' start", open), Measure.of("at the sinkhole's rim", rim), Measure.of("in the caves, at the route's stop", cast(uint) CAVES_DEEP_STOP), Measure.of("air's reach there", cave));
+        float cave = world.game.world.loadRadius();
+        world.claim(Topic.world, "Under the open sky at the rim of the caves world's sinkhole the world is loaded as far around the body as on the open ground at Worlds' start; down the route in the caves under it, it is loaded within the caves' own, smaller load radius.", rim == open && cave < open, Measure.of("load radius on the ground at Worlds' start", open), Measure.of("at the sinkhole's rim", rim), Measure.of("in the caves, at the route's stop", cast(uint) CAVES_DEEP_STOP), Measure.of("load radius there", cave));
     }
 }
 
-enum uint TRUE_SKY_SIDE = 16;
-enum float TRUE_SKY_REACH = 3;
-enum float EYE_LIGHT_AGREES = 0.05f;
-enum float OPEN_LIGHT_AGREES = 0.08f;
+enum float WATER_BODY_KEPT = 0.8f;
 
-struct SkyEnd {
-    Maybe!Material struck;
-    Position end;
-}
-
-SkyEnd skyEndFrom(ref Script world, Position from, Vec3!float toward) {
-    import common.material : seeThrough, without;
-    import common.raycast.graph : rayCast;
-    import geometry.ray : Ray;
-    Graph* graph = &world.game.world.graph;
-    Ray ray = Ray(Point!float.origin(), Vec4!float([toward.x, toward.y, toward.z, 0]).toNormal());
-    SkyEnd made = SkyEnd(Maybe!Material.init, from);
-    float travelled = 0;
-    while (!made.struck.exists && travelled < TRUE_SKY_REACH) {
-        world.game.generateWithin(made.end, Length(SKY_RAY_STEP));
-        Maybe!GraphCastHit hit = (*graph).rayCast(made.end, ray, tanhf(SKY_RAY_STEP), world.game.world.view.visible.without(seeThrough));
-        if (hit.exists) {
-            made.struck = Maybe!Material.of(world.game.world.materialAtHit(hit.value));
-        } else {
-            made.end = (*graph).ensureNormalized(Position(made.end.node, (made.end.local * Moved!float.shift(toward.scaled(SKY_RAY_STEP))).orthonormalized()));
-            travelled += SKY_RAY_STEP;
-        }
-    }
-    return made;
-}
-
-bool isBuriedEnd(ref Script world, Position end) {
-    import common.worldgen.horospheres : GroundSurfaces, Grounds, ensureClimateHere, ensureGrounds;
-    Graph* graph = &world.game.world.graph;
-    uint slot = graph.slotOf(end.node).value;
-    Point!float point = end.local * Point!float.origin();
-    Grounds grounds = graph.view.ensureGrounds(slot);
-    GroundSurfaces surfaces = GroundSurfaces.of(grounds);
-    return surfaces.isUnder(surfaces.governingAt(point.v.as!double()), graph.view.ensureClimateHere(slot, point));
-}
-
-struct SkyTruth {
-    float sky = 0;
-    float seen = 0;
-    float bounce = 0;
-    float open = 0;
-    float floor = 0;
-    uint escaped;
-    uint struck;
-    uint buried;
-    uint[ubyte.max + 1] hits;
-
-    Material mostStruck() const {
-        uint most = 0;
-        foreach (id; 1 .. hits.length) {
-            if (hits[id] > hits[most]) {
-                most = cast(uint) id;
-            }
-        }
-        return Material(cast(ubyte) most);
-    }
-
-    float light() const {
-        return seen + bounce + floor;
-    }
-}
-
-SkyTruth skyTruthAt(ref Script world) {
-    import client.airlight : AirUniforms, LUMA, radianceAlong, shareAt, skyAt, upAt;
-    import client.meshing : albedoOf;
-    Position at = world.game.world.cameraPosition;
-    world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
-    Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
-    LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    SkyTruth made;
-    made.floor = airs.lightFloor;
-    if (lit.count > 0) {
-        made.sky = skyAt(lit, airs, eye, 0);
-        Vec4!double inLocal = at.local.as!double().inverse() * upAt(lit.airs[0].normal, eye);
-        Vec3!float up = Vec3!float(cast(float) inLocal.c[0], cast(float) inLocal.c[1], cast(float) inLocal.c[2]);
-        up = up.scaled(1 / up.magnitude);
-        Vec3!float across = perpendicularTo(up).rejectAlong(up);
-        across = across.scaled(1 / across.magnitude);
-        Vec3!float beside = up.cross(across);
-        double seen = 0;
-        double albedos = 0;
-        foreach (ring; 0 .. TRUE_SKY_SIDE) {
-            foreach (turn; 0 .. TRUE_SKY_SIDE) {
-                float spread = sqrtf((ring + 0.5f) / TRUE_SKY_SIDE);
-                float angle = cast(float)(2 * PI * (turn + 0.5f) / TRUE_SKY_SIDE);
-                Vec3!float toward = across.scaled(spread * cosf(angle)).plus(beside.scaled(spread * sinf(angle))).plus(up.scaled(sqrtf(1 - spread * spread)));
-                SkyEnd ended = skyEndFrom(world, at, toward);
-                if (ended.struck.exists) {
-                    made.struck += 1;
-                    made.hits[ended.struck.value.id] += 1;
-                    albedos += albedoOf(ended.struck.value);
-                } else if (isBuriedEnd(world, ended.end)) {
-                    made.buried += 1;
-                } else {
-                    Vec4!double heading = (at.local * Vec4!float([toward.x, toward.y, toward.z, 0])).as!double();
-                    foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
-                        double[3] radiance = radianceAlong(glowing, eye, heading);
-                        seen += shareAt(lit, index, eye) * (LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2]);
-                    }
-                    made.escaped += 1;
-                }
-            }
-        }
-        double rays = TRUE_SKY_SIDE * TRUE_SKY_SIDE;
-        made.seen = cast(float)(seen / rays);
-        made.open = cast(float)(made.escaped / rays);
-        if (made.struck > 0) {
-            albedos += made.buried * albedos / made.struck;
-        }
-        made.bounce = cast(float)(albedos / rays * made.open * made.sky);
-    }
-    return made;
-}
-
-enum Enclosure : ubyte {
-    open,
-    enclosed,
-}
-
-void lightSky(alias place, Enclosure enclosure)(ref Script world) {
-    place(world);
-    if (!world.isFailed) {
-        EyeReading eye = eyeReadingOf(world);
-        SkyTruth truth = skyTruthAt(world);
-        SkySeen feet = skySeenAt(world);
-        float off = eye.light - truth.light();
-        float stored = feet.probe - feet.truth;
-        string law = "In a cave, a tunnel or a closed room the sky gather finds the light that reaches the eye and the ground under the feet: its 64 cosine-stratified rays, traced through the generated blocks to the near reach of one chunk's width, judged past that by the ground where they leave it and three units out, and weighted by the glowing air's radiance along each, with the bounce off the blocks they strike, give the light at the eye and the mean sky share the game stores on the nine face corners under the feet that 256 rays find, to within 0.05.";
-        bool held = fabsf(off) < EYE_LIGHT_AGREES && fabsf(stored) < EYE_LIGHT_AGREES;
-        final switch (enclosure) {
-            case Enclosure.enclosed:
-                break;
-            case Enclosure.open:
-                law = "Under the open sky the sky gather finds the light that reaches the eye and the ground under the feet: its 64 cosine-stratified rays, traced through the generated blocks to the near reach of one chunk's width, judged past that by the ground where they leave it and three units out, and weighted by the glowing air's radiance along each, with the bounce off the blocks they strike, give the light at the eye and the mean sky share the game stores on the nine face corners under the feet that 256 rays find, to within 0.08 either way.";
-                held = fabsf(off) < OPEN_LIGHT_AGREES && fabsf(stored) < OPEN_LIGHT_AGREES;
-                break;
-        }
-        world.claim(Topic.world, law, held, Measure.of("light the game's eye gathers", eye.light), Measure.of("mean sky share the game stores on the face corners under the feet", feet.probe), Measure.of("true there", feet.truth), Measure.of("stored less true", stored), Measure.of("gathered sky light against the unblocked sky's", eye.open), Measure.of("eye's gain", eye.gain), Measure.of("true open share", truth.open), Measure.of("sky's light on a face turned up there, unblocked", truth.sky), Measure.of("light arriving from the open sky", truth.seen), Measure.of("bounce", truth.bounce), Measure.of("floor", truth.floor), Measure.of("true light", truth.light()), Measure.of("gathered less true", off), Measure.of("rays escaped", truth.escaped), Measure.of("struck", truth.struck), Measure.of("most of them on", walk.nameOf(Maybe!Material.of(truth.mostStruck()))), Measure.of("ending under a ground", truth.buried));
-    }
-}
-
-enum int SHADE_REACH = 3;
-enum uint MOST_CREASED_CORNERS = 24;
-enum uint MOST_OPEN_CORNERS = 8;
-enum double DARKEST_SHADE = 0.05;
-enum uint SHADE_LEVELS = 3;
-enum int SHADE_HALF = 3;
-enum int SHADE_CLEARED = 4;
-enum string SHADE_BLOCK = "base:andesite";
-enum string SHADE_LAMP = "base:light-panel";
-enum int SHADE_LAMP_AWAY = 2;
-enum int SHADE_LAMP_UP = 1;
-
-struct ShadeSpot {
-    ChunkSlot chunk;
-    Vec3!int middle;
-}
-
-struct ShadeCorner {
-    Vec3!int at;
-    Vec3!int voxel;
-    Vec3!int base;
-    size_t axis;
-    int sign;
-    uint level;
-}
-
-struct ShadeTallies {
-    ShadeTally sky;
-    ShadeTally lamp;
-}
-
-struct ShadeTally {
-    uint creased;
-    uint open;
-    double truth = 0;
-    double gathered = 0;
-    double shaded = 0;
-    double gatherOff = 0;
-    double shadedOff = 0;
-    double gatherBias = 0;
-    double shadedBias = 0;
-    double worstGather = 0;
-    double worstShaded = 0;
-    double openOff = 0;
-    double openBias = 0;
-
-    void addOpen(double truthHere, double gatheredHere) {
-        open += 1;
-        openOff += fabs(gatheredHere - truthHere);
-        openBias += gatheredHere - truthHere;
-    }
-
-    float openMean() const {
-        return cast(float)(openBias / higherOf(open, 1u));
-    }
-
-    bool isCountedOnce() const {
-        return creased > 0 && open > 0 && fabs(meanOf(gatherBias) - openMean()) < fabs(meanOf(shadedBias) - openMean());
-    }
-
-    void add(double truthHere, double gatheredHere, double shadedHere) {
-        creased += 1;
-        truth += truthHere;
-        gathered += gatheredHere;
-        shaded += shadedHere;
-        gatherOff += fabs(gatheredHere - truthHere);
-        shadedOff += fabs(shadedHere - truthHere);
-        gatherBias += gatheredHere - truthHere;
-        shadedBias += shadedHere - truthHere;
-        worstGather = higherOf(worstGather, fabs(gatheredHere - truthHere));
-        worstShaded = higherOf(worstShaded, fabs(shadedHere - truthHere));
-    }
-
-    float meanOf(double sum) const {
-        return cast(float)(sum / higherOf(creased, 1u));
-    }
-}
-
-enum Shape : ubyte {
-    wall,
-    notch,
-    crease,
-    lamp,
-}
-
-uint shadeLevelOf(bool edgeB, bool edgeC, bool diagonal) {
-    if (edgeB && edgeC) {
-        return 0;
-    } else {
-        uint level = SHADE_LEVELS;
-        foreach (occupied; [edgeB, edgeC, diagonal]) {
-            if (occupied) {
-                level -= 1;
-            }
-        }
-        return level;
-    }
-}
-
-bool isInChunk(int dimension, Vec3!int cell) {
-    return cell.x >= 0 && cell.y >= 0 && cell.z >= 0 && cell.x < dimension && cell.y < dimension && cell.z < dimension;
-}
-
-bool isOccludingIn(const(Chunk)* held, int dimension, Vec3!int cell) {
-    return isOccluding(held.voxels.at(cellIndex(cast(ubyte) dimension, cell.x, cell.y, cell.z)));
-}
-
-Maybe!uint shadeLevelAt(const(Chunk)* held, int dimension, Vec3!int base, size_t axis, uint corner) {
-    Vec3!int edgeB = base;
-    edgeB[(axis + 1) % 3] += cast(int)(corner & 1) * 2 - 1;
-    Vec3!int edgeC = base;
-    edgeC[(axis + 2) % 3] += cast(int)(corner >> 1) * 2 - 1;
-    Vec3!int diagonal = edgeB;
-    diagonal[(axis + 2) % 3] = edgeC[(axis + 2) % 3];
-    if (isInChunk(dimension, base) && isInChunk(dimension, edgeB) && isInChunk(dimension, edgeC) && isInChunk(dimension, diagonal)) {
-        return Maybe!uint.of(shadeLevelOf(isOccludingIn(held, dimension, edgeB), isOccludingIn(held, dimension, edgeC), isOccludingIn(held, dimension, diagonal)));
-    } else {
-        return Maybe!uint.init;
-    }
-}
-
-bool isNearShade(Vec3!int at, Vec3!int middle) {
-    return abs(at.x - middle.x) <= SHADE_REACH && abs(at.y - middle.y) <= SHADE_REACH && abs(at.z - middle.z) <= SHADE_REACH;
-}
-
-bool isListedShade(const(ShadeCorner)[] found, Vec3!int at, size_t axis, int sign) {
-    bool listed = false;
-    foreach (ref held; found) {
-        listed = listed || (held.at == at && held.axis == axis && held.sign == sign);
-    }
-    return listed;
-}
-
-void collectShadeCorners(ref Script world, ref Mesher mesher, ShadeSpot spot, ref Array!ShadeCorner found) {
-    import client.meshing : Meshed, columnOf, signOf;
-    import common.node : Chunk;
-    Graph* graph = &world.game.world.graph;
-    int dimension = graph.layout.dimension;
-    const(Chunk)* held = graph.chunks.at(spot.chunk);
-    Meshed made = mesher.mesh(*graph, spot.chunk, Level.fine);
-    uint creased = 0;
-    uint open = 0;
-    foreach (ref quad; made.quads) {
-        size_t axis = quad.axis();
-        int sign = signOf(quad);
-        Vec3!int voxel = quad.voxel();
-        Vec3!int base = voxel;
-        if (sign < 0) {
-            base[axis] -= 1;
-        }
-        foreach (corner; 0 .. 4) {
-            Vec3!int at = columnOf(voxel, axis, corner);
-            Maybe!uint level = shadeLevelAt(held, dimension, base, axis, corner);
-            if (level.exists && isNearShade(at, spot.middle) && !isListedShade(found.slice(), at, axis, sign)) {
-                if (level.value < SHADE_LEVELS && creased < MOST_CREASED_CORNERS) {
-                    found.append(ShadeCorner(at, voxel, base, axis, sign, level.value));
-                    creased += 1;
-                } else if (level.value == SHADE_LEVELS && open < MOST_OPEN_CORNERS) {
-                    found.append(ShadeCorner(at, voxel, base, axis, sign, level.value));
-                    open += 1;
-                }
-            }
-        }
-    }
-}
-
-double cornerLampAt(ref const Graph graph, ref Mesher mesher, ChunkSlot chunk, ref const ShadeCorner corner) {
-    import client.meshing : COLOR_PARTS, SAME_CENTER_COSH, lampLuminanceOf, tangentToward;
-    Vec4!double at = mesher.geometry.point(Vec3!double(corner.at.x, corner.at.y, corner.at.z));
-    Vec4!double normal = mesher.geometry.plane(corner.axis, corner.at[corner.axis]) * corner.sign;
-    double cutoff = mesher.geometry.cutoffCosh();
-    double[COLOR_PARTS] sum = 0;
-    foreach (ref emitter; mesher.emitters.slice()) {
-        double coshApart = -at.minkowski(emitter.at);
-        if (coshApart < cutoff && coshApart > SAME_CENTER_COSH) {
-            double received = normal.minkowski(tangentToward(at, emitter.at));
-            double sent = emitter.normal.minkowski(tangentToward(emitter.at, at));
-            if (received > 0 && sent > 0 && mesher.isLitThrough(graph, chunk, mesher.geometry, at, corner.base, emitter.at)) {
-                double sinhSquared = coshApart * coshApart - 1;
-                foreach (part; 0 .. COLOR_PARTS) {
-                    sum[part] += emitter.power[part] * received * sent / (sinhSquared * sinhSquared);
-                }
-            }
-        }
-    }
-    return lampLuminanceOf(sum);
-}
-
-ShadeTallies shadeTallyOf(ref Script world, ShadeSpot spot) {
-    import geometry.honeycomb : cornerToNode;
-    import client.meshing : lampLuminanceOf;
-    Graph* graph = &world.game.world.graph;
-    Mesher mesher;
-    mesher.setup(graph.layout.dimension);
-    Array!ShadeCorner found;
-    collectShadeCorners(world, mesher, spot, found);
-    Moved!double toNode = cornerToNode(spot.chunk.corner).as!double();
-    NodeId node = graph.idAt(spot.chunk.slot);
-    ShadeTallies made;
-    foreach (ref corner; found.slice()) {
-        double share = DARKEST_SHADE + (1 - DARKEST_SHADE) * corner.level / SHADE_LEVELS;
-        double gathered = mesher.gatheredSkyAt(*graph, spot.chunk, corner.at, corner.axis, corner.sign);
-        Vec4!double place = toNode * mesher.geometry.point(Vec3!double(corner.at.x, corner.at.y, corner.at.z));
-        Vec4!double normal = toNode * (mesher.geometry.plane(corner.axis, corner.at[corner.axis]) * corner.sign);
-        double truth = faceTruthAt(world, node, place, normal).light;
-        if (corner.level < SHADE_LEVELS) {
-            made.sky.add(truth, gathered, gathered * share);
-        } else {
-            made.sky.addOpen(truth, gathered);
-        }
-        if (mesher.emitters.length > 0) {
-            double face = lampLuminanceOf(mesher.irradianceOn(*graph, spot.chunk, corner.voxel, corner.axis, corner.sign, mesher.geometry.cutoffCosh()));
-            double atCorner = cornerLampAt(*graph, mesher, spot.chunk, corner);
-            if (corner.level < SHADE_LEVELS) {
-                made.lamp.add(atCorner, face, face * share);
-            } else {
-                made.lamp.addOpen(atCorner, face);
-            }
-        }
-    }
-    found.release();
-    mesher.release();
-    return made;
-}
-
-Maybe!ShadeSpot feetSpot(alias place)(ref Script world) {
-    place(world);
-    Maybe!ShadeSpot made;
-    if (!world.isFailed) {
-        Maybe!FeetCorner feet = feetCornerOf(world, feetOf(world));
-        world.check(feet.exists, "the feet stand on no face");
-        if (feet.exists) {
-            made = Maybe!ShadeSpot.of(ShadeSpot(feet.value.chunk, feet.value.at));
-        }
-    }
-    return made;
-}
-
-bool isShapeCell(Shape shape, int b, int c, int k, int middle) {
-    final switch (shape) {
-        case Shape.wall:
-        case Shape.lamp:
-            return c == middle + 1 && abs(b - middle) <= SHADE_HALF && k < SHADE_HALF;
-        case Shape.notch:
-            return k == 0 && abs(b - middle) <= SHADE_HALF && abs(c - middle) <= SHADE_HALF && !(b == middle && c == middle);
-        case Shape.crease:
-            return abs(b - middle) <= SHADE_HALF && abs(c - middle) <= SHADE_HALF && k < abs(c - middle);
-    }
-}
-
-Maybe!ShadeSpot builtSpot(Shape shape)(ref Script world) {
-    import common.neighbors : neighborAxisMap;
+void lightWaterClear(ref Script world) {
+    import core.stdc.math : logf, powf;
+    import client.structures : cellLengthOf;
+    import common.material : blockTransmits, refractions;
     world.plane(degrees(0));
-    walk.spawn(world);
-    world.look(degrees(0), degrees(90));
-    world.step();
-    Maybe!ShadeSpot made;
-    Maybe!GraphCastHit hit = world.game.world.castCenterRay();
-    world.check(hit.exists, "the ground under the body is not in reach");
-    if (!world.isFailed) {
-        Maybe!Placement above = world.game.world.placementBeside(hit.value);
-        world.check(above.exists, "no cell lies over the ground under the body");
-        if (!world.isFailed) {
-            Graph* graph = &world.game.world.graph;
-            int dimension = graph.layout.dimension;
-            size_t up = hit.value.faceAxis;
-            int sign = hit.value.faceSign;
-            if (above.value.chunk != hit.value.chunk) {
-                up = neighborAxisMap(hit.value.chunk.corner, Direction(hit.value.faceAxis, hit.value.faceSign)).to[hit.value.faceAxis];
-                sign = -sign;
-            }
-            Vec3!int air = above.value.coords.as!int();
-            int top = air[up] + sign * SHADE_CLEARED;
-            world.check(top >= 0 && top < dimension, "the chunk over the ground has no room for the shape");
-            if (!world.isFailed) {
-                size_t b = (up + 1) % 3;
-                size_t c = (up + 2) % 3;
-                int middle = dimension / 2;
-                Material block = materialNamed(SHADE_BLOCK);
-                foreach (k; 0 .. SHADE_CLEARED + 1) {
-                    foreach (alongC; middle - SHADE_CLEARED .. middle + SHADE_CLEARED + 1) {
-                        foreach (alongB; middle - SHADE_CLEARED .. middle + SHADE_CLEARED + 1) {
-                            Vec3!int cell;
-                            cell[up] = air[up] + sign * k;
-                            cell[b] = alongB;
-                            cell[c] = alongC;
-                            Material laid = Material.none;
-                            if (isShapeCell(shape, alongB, alongC, k, middle)) {
-                                laid = block;
-                            } else if (shape == Shape.lamp && alongB == middle && alongC == middle - SHADE_LAMP_AWAY && k == SHADE_LAMP_UP) {
-                                laid = materialNamed(SHADE_LAMP);
-                            }
-                            world.game.world.setVoxel(above.value.chunk, Cell(cast(ubyte) cell.x, cast(ubyte) cell.y, cast(ubyte) cell.z), laid);
-                        }
-                    }
-                }
-                Vec3!int point;
-                point[up] = air[up];
-                if (sign < 0) {
-                    point[up] += 1;
-                }
-                point[b] = middle;
-                point[c] = middle;
-                if (shape == Shape.wall || shape == Shape.lamp) {
-                    point[c] = middle + 1;
-                }
-                made = Maybe!ShadeSpot.of(ShadeSpot(ChunkSlot(graph.slotOf(above.value.chunk.node).value, above.value.chunk.corner), point));
-            }
-        }
+    Material water = materialNamed("base:water");
+    float cell = cast(float) cellLengthOf(world.game.world.graph.layout);
+    float body = world.game.character.height.value / cell;
+    float[3] halves;
+    float[3] keptOverBody;
+    foreach (part; 0 .. 3) {
+        float kept = blockTransmits.ptr[water.id][part];
+        halves[part] = logf(0.5f) / logf(kept);
+        keptOverBody[part] = powf(kept, body);
     }
-    return made;
-}
-
-void lightShade(alias spotted)(ref Script world) {
-    Maybe!ShadeSpot spot = spotted(world);
-    if (!world.isFailed && spot.exists) {
-        world.game.generateWithin(world.game.world.cameraPosition, Length(SKY_PROBE_GENERATED));
-        ShadeTallies tallies = shadeTallyOf(world, spot.value);
-        ShadeTally tally = tallies.sky;
-        world.claim(Topic.world, "At a crease, where a face meets another block along an inside edge or corner, the sky gather started at the corner already finds the shade the blocks around it cast: over the face corners within three cells of the place that touch an occluding cell, the gather's mean error against the light 256 rays traced three units find there, taken from its mean error on the open corners around them (what cover past its near reach adds to both), is smaller than that of the gather darkened again by the cells touching the corner (corner occlusion, three levels down to 0.05), so the corner's shade is counted once.", tally.isCountedOnce(), Measure.of("creased corners", tally.creased), Measure.of("true light, mean", tally.meanOf(tally.truth)), Measure.of("gathered, mean", tally.meanOf(tally.gathered)), Measure.of("gathered times corner occlusion, mean", tally.meanOf(tally.shaded)), Measure.of("gathered less true, mean of the size", tally.meanOf(tally.gatherOff)), Measure.of("gathered less true, mean", tally.meanOf(tally.gatherBias)), Measure.of("gathered less true, largest", cast(float) tally.worstGather), Measure.of("occluded less true, mean of the size", tally.meanOf(tally.shadedOff)), Measure.of("occluded less true, mean", tally.meanOf(tally.shadedBias)), Measure.of("occluded less true, largest", cast(float) tally.worstShaded), Measure.of("open corners compared", tally.open), Measure.of("gathered less true there, mean of the size", cast(float)(tally.openOff / higherOf(tally.open, 1u))), Measure.of("gathered less true there, mean", tally.openMean()));
-        ShadeTally lamp = tallies.lamp;
-        if (lamp.creased > 0 && lamp.gathered > 0) {
-            world.claim(Topic.world, "A lamp's light on a face is kept once for the face, at its centre, with the lamp's own occlusion rays, and needs no corner term: at the face corners within three cells of a lamp-lit inside corner that touch an occluding cell, the light the face keeps lies nearer the light the same transport finds at the corner itself than that light darkened by the cells touching the corner does.", lamp.gatherOff < lamp.shadedOff, Measure.of("creased corners", lamp.creased), Measure.of("lamp light at the corner, mean luminance", lamp.meanOf(lamp.truth)), Measure.of("kept on the face, mean", lamp.meanOf(lamp.gathered)), Measure.of("kept times corner occlusion, mean", lamp.meanOf(lamp.shaded)), Measure.of("kept less corner, mean of the size", lamp.meanOf(lamp.gatherOff)), Measure.of("occluded less corner, mean of the size", lamp.meanOf(lamp.shadedOff)), Measure.of("open corners", lamp.open), Measure.of("kept less corner there, mean of the size", cast(float)(lamp.openOff / higherOf(lamp.open, 1u))));
-        }
-    }
-}
-
-enum double RAY_LEAD = 1e-3;
-enum double RAY_REACH = 3;
-enum double RAY_SEGMENT = 0.5;
-enum double RAY_SAMPLE = 0.02;
-enum double RAY_DISTANCE_AGREES = 1e-3;
-enum double RAY_NEAR_CENTRE = 0.05;
-enum double RAY_GRAZE = 1e-3;
-enum double RAY_FACE_SLANT = 0.6;
-enum size_t RAY_NOTE_CAPACITY = 1024;
-enum uint RAY_NOTES = 4;
-
-struct CastEnd {
-    Maybe!Material struck;
-    double distance = 0;
-}
-
-struct RayTally {
-    uint compared;
-    uint struck;
-    uint started;
-    uint beyond;
-    uint nodeFaces;
-    uint nearCentre;
-    uint fromCentre;
-    uint grazing;
-    uint differing;
-    uint tied;
-    uint lacked;
-    double largestApart = 0;
-    char[RAY_NOTE_CAPACITY] note = 0;
-    size_t noted;
-}
-
-MaterialSet occludingSet() {
-    import common.material : including;
-    MaterialSet made;
-    foreach (id; 1 .. materialCount()) {
-        if (!isSeeThrough(Material(cast(ubyte) id))) {
-            made = made.including(Material(cast(ubyte) id));
-        }
-    }
-    return made;
-}
-
-Moved!double frameAlong(Vec4!double point, Vec4!double heading) {
-    import client.airlight : orthogonalTo;
-    Vec4!double side = orthogonalTo(point, heading, Vec4!double.init);
-    Vec4!double other = orthogonalTo(point, heading, side);
-    Moved!double made;
-    made.m.c[0] = heading.c;
-    made.m.c[1] = side.c;
-    made.m.c[2] = other.c;
-    made.m.c[3] = point.c;
-    return made;
-}
-
-Position positionAlong(ref Script world, NodeId node, Moved!double frame, double along) {
-    return world.game.world.graph.ensureNormalized(Position(node, (frame * Moved!double.shift(Vec3!double(along, 0, 0))).as!float().orthonormalized()));
-}
-
-enum Generating : ubyte {
-    along,
-    done,
-}
-
-CastEnd castReference(ref Script world, NodeId node, Moved!double frame, MaterialSet mask, Generating generating, double reach) {
-    import common.raycast.graph : rayCast;
-    import geometry.ray : Ray;
-    import core.stdc.math : atanh, tanh;
-    CastEnd made;
-    double along = RAY_LEAD;
-    while (!made.struck.exists && along < reach) {
-        Position at = positionAlong(world, node, frame, along);
-        if (generating == Generating.along) {
-            world.game.generateWithin(at, Length(RAY_SEGMENT));
-        }
-        double span = lowerOf(RAY_SEGMENT, reach - along);
-        Maybe!GraphCastHit hit = world.game.world.graph.rayCast(at, Ray(Point!float.origin(), lorentz.Normal!float(Vec4!float([1, 0, 0, 0]))), cast(float) tanh(span), mask);
-        if (hit.exists) {
-            made.struck = Maybe!Material.of(world.game.world.materialAtHit(hit.value));
-            made.distance = along + atanh(hit.value.tanhDistance);
-        }
-        along += span;
-    }
-    return made;
-}
-
-struct PathSeen {
-    uint nodeFaces;
-    bool beyond;
-    double closest = double.infinity;
-}
-
-PathSeen pathSeenAlong(ref Script world, NodeId node, Moved!double frame, double limit, const(ChunkSlot)[] around) {
-    import core.stdc.math : acosh;
-    import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
-    Graph* graph = &world.game.world.graph;
-    PathSeen made;
-    NodeId last = node;
-    double along = RAY_LEAD;
-    while (along < limit) {
-        Position at = positionAlong(world, node, frame, along);
-        if (at.node != last) {
-            made.nodeFaces += 1;
-            last = at.node;
-        }
-        made.closest = lowerOf(made.closest, cast(double) acosh(higherOf(at.local.m.c[3][3], 1.0f)));
-        ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
-        ChunkSlot chunk = ChunkSlot(graph.slotOf(at.node).value, inChunk.corner);
-        bool listed = false;
-        foreach (held; around) {
-            listed = listed || held == chunk;
-        }
-        made.beyond = made.beyond || !listed;
-        along += RAY_SAMPLE;
-    }
-    return made;
-}
-
-enum RayKind : ubyte {
-    gathered,
-    grazing,
-}
-
-enum double RAY_NUDGE = 1e-9;
-
-struct WalkedEnd {
-    Material struck;
-    double distance = 0;
-    Neighbourhood read;
-}
-
-WalkedEnd walkedFrom(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading) {
-    import core.stdc.math : acosh;
-    import client.meshing : SkyEnd;
-    mesher.awaited.clear();
-    mesher.lacking = Lacking(&mesher.awaited, Neighbourhood.whole);
-    SkyEnd end = mesher.skyEndOf(world.game.world.graph, chunk, point, heading);
-    Vec4!double near = point * mesher.coshStart + heading * mesher.sinhStart;
-    Vec4!double far = near * mesher.coshSkyReach + (heading * mesher.coshStart + point * mesher.sinhStart) * mesher.sinhSkyReach;
-    Vec4!double reached = near + (far - near) * end.along;
-    WalkedEnd made = WalkedEnd(end.struck, acosh(higherOf(-point.minkowski(reached) / sqrt(-reached.minkowski(reached)), 1.0)), mesher.lacking.read);
-    return made;
-}
-
-bool isTied(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading, CastEnd reference) {
-    bool tied = false;
-    foreach (axis; 0 .. 3) {
-        foreach (sign; [-1.0, 1.0]) {
-            Vec4!double nudge;
-            nudge.c[axis] = sign * RAY_NUDGE;
-            Vec4!double turned = heading + nudge + point * nudge.minkowski(point);
-            turned = turned * (1 / sqrt(turned.minkowski(turned)));
-            WalkedEnd walked = walkedFrom(world, mesher, chunk, point, turned);
-            if (!reference.struck.exists) {
-                tied = tied || walked.struck == Material.none;
-            } else {
-                tied = tied || (walked.struck == reference.struck.value && fabs(walked.distance - reference.distance) < RAY_DISTANCE_AGREES);
-            }
-        }
-    }
-    return tied;
-}
-
-void compareRay(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec4!double point, Vec4!double heading, RayKind kind, bool fromCentre, const(ChunkSlot)[] around, MaterialSet mask, ref RayTally tally) {
-    import geometry.honeycomb : cornerToNode;
-    import client.meshing : nearReach;
-    Graph* graph = &world.game.world.graph;
-    Moved!double toNode = cornerToNode(chunk.corner).as!double();
-    NodeId node = graph.idAt(chunk.slot);
-    Moved!double frame = frameAlong(toNode * point, toNode * heading);
-    CastEnd reference = castReference(world, node, frame, mask, Generating.along, nearReach(mesher.geometry));
-    WalkedEnd walked = walkedFrom(world, mesher, chunk, point, heading);
-    if (walked.struck != Material.none && walked.distance < RAY_LEAD) {
-        tally.started += 1;
-    } else {
-        double limit = nearReach(mesher.geometry);
-        if (reference.struck.exists && walked.struck != Material.none) {
-            limit = higherOf(reference.distance, walked.distance);
-        }
-        PathSeen seen = pathSeenAlong(world, node, frame, limit, around);
-        tally.compared += 1;
-        if (seen.beyond) {
-            tally.beyond += 1;
-        }
-        if (seen.nodeFaces > 0) {
-            tally.nodeFaces += 1;
-        }
-        if (seen.closest < RAY_NEAR_CENTRE) {
-            tally.nearCentre += 1;
-        }
-        if (fromCentre) {
-            tally.fromCentre += 1;
-        }
-        if (kind == RayKind.grazing) {
-            tally.grazing += 1;
-        }
-        bool agrees = false;
-        if (walked.read == Neighbourhood.partial) {
-            tally.lacked += 1;
-        } else if (!reference.struck.exists && walked.struck == Material.none) {
-            agrees = true;
-        } else if (reference.struck.exists && reference.struck.value == walked.struck) {
-            tally.struck += 1;
-            tally.largestApart = higherOf(tally.largestApart, fabs(reference.distance - walked.distance));
-            agrees = fabs(reference.distance - walked.distance) < RAY_DISTANCE_AGREES;
-        }
-        if (!agrees && walked.read == Neighbourhood.whole && isTied(world, mesher, chunk, point, heading, reference)) {
-            tally.tied += 1;
-        } else if (!agrees && walked.read == Neighbourhood.whole) {
-            tally.differing += 1;
-            if (tally.differing <= RAY_NOTES) {
-                Material cast_ = Material.none;
-                if (reference.struck.exists) {
-                    cast_ = reference.struck.value;
-                }
-                tally.noted += printed(tally.note[tally.noted .. $], "[cast %s at %.5f, walk %s at %.5f, node faces %u, beyond %d, kind %d, corner %d] ", walk.nameOf(Maybe!Material.of(cast_)).ptr, reference.distance, walk.nameOf(Maybe!Material.of(walked.struck)).ptr, walked.distance, seen.nodeFaces, cast(int) seen.beyond, cast(int) kind, cast(int) chunk.corner).length;
-            }
-        }
-    }
-}
-
-Vec4!double unitOf(Vec4!double v) {
-    return v * (1 / sqrt(v.minkowski(v)));
-}
-
-void compareCorner(ref Script world, ref Mesher mesher, ChunkSlot chunk, Vec3!int at, bool fromCentre, MaterialSet mask, ref RayTally tally) {
-    import client.meshing : gridAxesAt, touchChunksTracing;
-    Graph* graph = &world.game.world.graph;
-    Vec3!double grid = Vec3!double(at.x, at.y, at.z);
-    Vec4!double point = mesher.geometry.point(grid);
-    Vec4!double[3] axes = gridAxesAt(mesher.geometry, grid, graph.layout.dimension);
-    Array!ChunkSlot around;
-    touchChunksTracing(*graph, chunk, around);
-    foreach (axis; 0 .. 3) {
-        size_t next = (axis + 1) % 3;
-        size_t last = (axis + 2) % 3;
-        Vec4!double across = unitOf(axes[next] + axes[last]);
-        Vec4!double beside = unitOf(axes[next] - axes[last]);
-        foreach (sign; [-1.0, 1.0]) {
-            Vec4!double normal = mesher.geometry.plane(axis, grid[axis]) * sign;
-            foreach (ref ray; mesher.skyRays) {
-                compareRay(world, mesher, chunk, point, normal * ray.along + across * ray.across + beside * ray.beside, RayKind.gathered, fromCentre, around.slice(), mask, tally);
-            }
-        }
-        Vec4!double edge = unitOf(axes[axis] + axes[next] * RAY_GRAZE + axes[last] * (2 * RAY_GRAZE));
-        Vec4!double face = unitOf(axes[axis] + axes[next] * RAY_FACE_SLANT + axes[last] * RAY_GRAZE);
-        foreach (heading; [edge, face]) {
-            compareRay(world, mesher, chunk, point, heading, RayKind.grazing, fromCentre, around.slice(), mask, tally);
-        }
-    }
-    around.release();
-}
-
-void lightRays(alias place)(ref Script world) {
-    import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
-    place(world);
-    if (!world.isFailed) {
-        Graph* graph = &world.game.world.graph;
-        ubyte dimension = graph.layout.dimension;
-        Position at = world.game.world.cameraPosition;
-        world.game.generateWithin(at, Length(SKY_PROBE_GENERATED));
-        ChunkPoint inChunk = chunkPointOf(at.local * Point!float.origin());
-        ChunkSlot chunk = ChunkSlot(graph.slotOf(at.node).value, inChunk.corner);
-        Vec3!int low;
-        foreach (axis; 0 .. 3) {
-            low[axis] = cast(int) clamped(floor(graph.layout.cubeToGrid(inChunk.coords[axis])), 0.0, dimension - 1.0);
-        }
-        Mesher mesher;
-        mesher.setup(dimension);
-        mesher.skyUp(*graph, chunk, mesher.geometry.point(Vec3!double(low.x, low.y, low.z)));
-        MaterialSet mask = occludingSet();
-        RayTally tally;
-        foreach (corner; 0 .. 8) {
-            Vec3!int point = low;
-            foreach (axis; 0 .. 3) {
-                point[axis] += (corner >> axis) & 1;
-            }
-            compareCorner(world, mesher, chunk, point, false, mask, tally);
-        }
-        compareCorner(world, mesher, chunk, Vec3!int(dimension, dimension, dimension), true, mask, tally);
-        compareCorner(world, mesher, chunk, Vec3!int(0, dimension / 2, dimension / 2), false, mask, tally);
-        mesher.release();
-        world.claim(Topic.world, "A ray of the sky gather, started a millionth of a unit out from a face corner, carried chunk to chunk through the graph's neighbour maps and mirrored across every face it crosses, strikes what the engine's own ray cast strikes: from the eight corners of the eye's cell, the centre of the eye's node and a point on a node face, every ray the gather casts about each of the six facings there, and rays grazing cell edges and faces, traced to the gather's near reach of one chunk's width, meet the same material at the same distance to within a thousandth, or both meet nothing, and no ray leaves the chunks sharing a vertex with its start.", tally.differing == 0 && tally.tied == 0 && tally.lacked == 0 && tally.beyond == 0 && tally.compared > 0, Measure.of("differing only through an edge or corner the ray threads, settled by a turn of 1e-9", tally.tied), Measure.of("rays compared", tally.compared), Measure.of("struck the same material", tally.struck), Measure.of("left out, starting in a block", tally.started), Measure.of("left the chunks sharing a vertex with their start", tally.beyond), Measure.of("crossed a node face", tally.nodeFaces), Measure.of("passed within 0.05 of a node's centre", tally.nearCentre), Measure.of("started at a node's centre", tally.fromCentre), Measure.of("grazing cell edges or faces", tally.grazing), Measure.of("largest distance between the two", cast(float) tally.largestApart), Measure.of("walk lacked a chunk", tally.lacked), Measure.of("differing", tally.differing), Measure.of("first difference", tally.note[0 .. tally.noted]));
-    }
-}
-
-void caveBottom(ref Script world) {
-    import app.scripts.films : MOUTH_INSIDE_STOP;
-    world.structure("caves");
-    world.enterRoute(MOUTH_INSIDE_STOP);
-    world.wait(walk.SETTLE_SECONDS);
-}
-
-void aditMiddle(ref Script world) {
-    world.structure("mouth adit");
-    world.enterRoute();
-    world.enterRoute(world.game.world.graph.structures.blueprint.route.length / 2);
-    world.wait(walk.SETTLE_SECONDS);
-}
-
-void caveUnder(ref Script world) {
-    import app.scripts.views : underCave;
-    underCave!(UNDER_CAVE_DEPTH)(world);
-}
-
-enum string ROOM_FLOOR = "base:wood-planks";
-enum uint ROOM_RINGS = 4;
-enum float ROOM_LIFT = 0.06f;
-
-void cityRoom(ref Script world) {
-    world.structure("city");
-    walk.spawn(world);
-    Maybe!Position floor = walk.ensureNearest(world, world.game.characterState.position, materialNamed(ROOM_FLOOR), ROOM_RINGS);
-    world.check(floor.exists, "no %s lies within %u hops of the city's start", ROOM_FLOOR.ptr, ROOM_RINGS);
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(floor.value, Length(ROOM_LIFT));
-        world.mode(MovementMode.walk);
-        world.wait(walk.LANDING_SECONDS);
-    }
-}
-
-void shipCabin(ref Script world) {
-    import app.scripts.views : shipCabinView;
-    shipCabinView(world);
-}
-
-void backroomsRoom(ref Script world) {
-    import app.scripts.views : looking;
-    looking!("backrooms", 0, 0)(world);
-}
-
-void valleyFloorPlace(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    Maybe!(walk.Valley) valley = walk.ensureValley(world);
-    world.check(valley.exists, "no dry ground vertex lies among the %zu grounds around spawn", walk.VALLEY_GROUNDS);
-    if (!world.isFailed) {
-        walk.standInValley(world, valley.value);
-    }
-}
-
-void spawnGround(ref Script world) {
-    world.defaultWorld();
-    world.wait(SPAWN_SETTLE_SECONDS);
-}
-
-void underOak(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    Maybe!Position leaves = walk.ensureNearest(world, world.game.characterState.position, materialNamed(CROWN_LEAVES), CROWN_RINGS);
-    world.check(leaves.exists, "no oak leaves lie within %u hops of spawn", CROWN_RINGS);
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(leaves.value, Length(-UNDER_CROWN));
-        world.mode(MovementMode.walk);
-        world.wait(walk.LANDING_SECONDS);
-    }
+    float refraction = refractions.ptr[water.id];
+    float reflected = (refraction - 1) * (refraction - 1) / ((refraction + 1) * (refraction + 1));
+    world.claim(Topic.world, "Water is clear over short paths and blue-green over long ones: across as much water as a body is tall every colour keeps at least four fifths of its light, and half the red light is gone over a shorter path than half the green, and the green before the blue.", keptOverBody[0] >= WATER_BODY_KEPT && keptOverBody[1] >= WATER_BODY_KEPT && keptOverBody[2] >= WATER_BODY_KEPT && halves[0] < halves[1] && halves[1] < halves[2], Measure.of("block length, units", cell), Measure.of("body height, blocks", body), Measure.of("blocks to half the red light", halves[0]), Measure.of("green", halves[1]), Measure.of("blue", halves[2]), Measure.of("red kept across a body's height", keptOverBody[0]), Measure.of("green", keptOverBody[1]), Measure.of("blue", keptOverBody[2]), Measure.of("share reflected looking straight at its surface", reflected));
 }
 
 void landed(alias view)(ref Script world) {
@@ -9289,557 +8268,6 @@ void landed(alias view)(ref Script world) {
     if (!world.isFailed) {
         world.mode(MovementMode.walk);
         world.wait(walk.LANDING_SECONDS);
-    }
-}
-
-void walkedFromSpawn(double yaw, double seconds)(ref Script world) {
-    world.defaultWorld();
-    walk.spawn(world);
-    world.look(degrees(yaw), degrees(0));
-    world.press(seconds, Key.forward);
-    world.wait(walk.SETTLE_SECONDS);
-}
-
-void openGrass(ref Script world) {
-    import app.scripts.films : PATCH_BEYOND_BLOCKS, PATCH_TURN, patchFrom;
-    world.defaultWorld();
-    walk.spawn(world);
-    Maybe!Position patch = patchFrom(world, PATCH_BEYOND_BLOCKS, 0, PATCH_TURN);
-    world.check(patch.exists, "no grass open to the sky lies in sight around spawn");
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(patch.value, Length(ROOM_LIFT));
-        world.mode(MovementMode.walk);
-        world.wait(walk.LANDING_SECONDS);
-    }
-}
-
-void cityStreet(ref Script world) {
-    world.structure("city");
-    walk.spawn(world);
-}
-
-enum float BORDER_REACH = 3;
-enum float BORDER_LIFT = 1;
-enum float BORDER_DROP = 2;
-enum uint BORDER_HEADINGS = 8;
-enum uint LEAST_BORDERS = 5;
-enum double LEVEL_FACE_COSINE = 0.57735;
-enum double ADJACENT_CELLS = 1.5;
-
-struct GroundFace {
-    ChunkSlot chunk;
-    Cell cell;
-    Vec4!double point;
-    Vec4!double facing;
-    uint heading;
-}
-
-struct FaceSteps {
-    double largest = 0;
-    double sum = 0;
-    uint count;
-
-    void add(double step) {
-        largest = higherOf(largest, step);
-        sum += step;
-        count += 1;
-    }
-
-    double mean() const {
-        return sum / higherOf(count, 1u);
-    }
-}
-
-Maybe!GroundFace groundFaceBelow(ref Script world, Position above, Vec4!float down, uint heading) {
-    import common.material : seeThrough, without;
-    import common.raycast.graph : rayCast;
-    import geometry.ray : Ray;
-    Graph* graph = &world.game.world.graph;
-    world.game.generateWithin(above, Length(BORDER_DROP));
-    Ray ray = Ray(Point!float.origin(), down.toNormal());
-    Maybe!GraphCastHit hit = (*graph).rayCast(above, ray, tanhf(BORDER_DROP), world.game.world.view.visible.without(seeThrough));
-    Maybe!GroundFace made;
-    if (hit.exists) {
-        Corner corner = hit.value.chunk.corner;
-        uint axis = hit.value.faceAxis;
-        float[3] cube;
-        foreach (each; 0 .. 3) {
-            cube[each] = graph.layout.gridToCube(hit.value.voxelCoords[each] + 0.5f);
-        }
-        uint slot = graph.slotOf(hit.value.chunk.node).value;
-        Vec4!double from = (graph.ownView.nodeToNode(graph.slotOf(above.node).value, slot) * (above.local * Point!float.origin())).v.as!double();
-        Vec4!double point;
-        foreach (side; 0 .. 2) {
-            cube[axis] = graph.layout.gridToCube(hit.value.voxelCoords[axis] + side);
-            Vec4!double placed = (cubeToNode(corner) * Vec4!float([cube[0], cube[1], cube[2], 1])).as!double();
-            placed = placed * (1 / sqrt(-placed.minkowski(placed)));
-            if (side == 0 || placed.minkowski(from) > point.minkowski(from)) {
-                point = placed;
-            }
-        }
-        Vec4!double[3] along;
-        foreach (each; 0 .. 3) {
-            Vec4!float unit;
-            unit.c[each] = 1;
-            Vec4!double toward = (cubeToNode(corner) * unit).as!double();
-            along[each] = toward + point * toward.minkowski(point);
-        }
-        Vec4!double first = along[(axis + 1) % 3];
-        Vec4!double second = along[(axis + 2) % 3];
-        second = second - first * (second.minkowski(first) / first.minkowski(first));
-        Vec4!double facing = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
-        facing = facing * (1 / sqrt(facing.minkowski(facing)));
-        if (facing.minkowski(from) < 0) {
-            facing = facing * -1.0;
-        }
-        made = Maybe!GroundFace.of(GroundFace(ChunkSlot(slot, corner), hit.value.voxelCoords, point, facing, heading));
-    }
-    return made;
-}
-
-double skyOnFace(ref const LitAirs lit, ref const AirTables tables, Vec4!double point, Vec4!double facing) {
-    import client.airlight : LUMA, irradianceAt;
-    double[3] light = irradianceAt(lit, tables, point, facing);
-    return LUMA[0] * light[0] + LUMA[1] * light[1] + LUMA[2] * light[2];
-}
-
-void lightContinuous(ref Script world) {
-    import client.airlight : AirUniforms, addGroundAirs, sortGrounds, upAt;
-    import client.structures : cellLengthOf;
-    import common.worldgen.horospheres : ensureGrounds;
-    world.defaultWorld();
-    walk.spawn(world);
-    world.step();
-    Graph* graph = &world.game.world.graph;
-    Position start = world.game.world.cameraPosition;
-    uint startSlot = graph.slotOf(start.node).value;
-    LitAirs lit = litAirsIn(world.game.world, Position(start.node, Moved!float.identity()), Moved!double.identity());
-    Vec4!double normal = lit.airs[0].normal;
-    Vec4!double eye = (start.local * Point!float.origin()).v.as!double();
-    Vec4!double foot = eye - normal * normal.minkowski(eye);
-    foot = foot * (1 / sqrt(-foot.minkowski(foot)));
-    Vec4!double across = Vec4!double([1, 0, 0, 0]);
-    across = across + foot * across.minkowski(foot) - normal * across.minkowski(normal);
-    across = across * (1 / sqrt(across.minkowski(across)));
-    Vec4!double beside = Vec4!double([0, 0, 1, 0]);
-    beside = beside + foot * beside.minkowski(foot) - normal * beside.minkowski(normal) - across * beside.minkowski(across);
-    beside = beside * (1 / sqrt(beside.minkowski(beside)));
-    double cell = cellLengthOf(graph.layout);
-    Array!GroundFace faces;
-    foreach (heading; 0 .. BORDER_HEADINGS) {
-        double angle = 2 * PI * heading / BORDER_HEADINGS;
-        Vec4!double toward = across * cos(angle) + beside * sin(angle);
-        double travelled = 0;
-        while (travelled < BORDER_REACH) {
-            Vec4!double below = foot * cosh(travelled) + toward * sinh(travelled);
-            Vec4!double lifted = below * cosh(BORDER_LIFT) + normal * sinh(BORDER_LIFT);
-            Vec4!double down = (normal + lifted * normal.minkowski(lifted)) * -1.0;
-            Position above = (*graph).ensureNormalized(Position(start.node, Moved!float.shiftTo(Point!float(lifted.as!float()))));
-            Moved!double toAbove = graph.ownView.nodeToNode(startSlot, graph.slotOf(above.node).value).as!double();
-            Vec4!float downHere = (above.local.as!double().inverse() * (toAbove * down)).as!float();
-            Maybe!GroundFace found = groundFaceBelow(world, above, downHere, heading);
-            if (found.exists) {
-                Moved!double toStart = graph.ownView.nodeToNode(found.value.chunk.slot, startSlot).as!double();
-                addGroundAirs(world.game.world.graph, world.game.world.graph.view.ensureGrounds(found.value.chunk.slot), toStart, lit);
-                found.value.point = toStart * found.value.point;
-                found.value.facing = toStart * found.value.facing;
-                faces.append(found.value);
-            }
-            travelled += cell / 2;
-        }
-    }
-    sortGrounds(lit);
-    AirTables tables;
-    AirUniforms airs = airUniformsOf(tables, lit);
-    FaceSteps nodes;
-    FaceSteps chunks;
-    FaceSteps inside;
-    uint found = cast(uint) faces.length;
-    uint level = 0;
-    foreach (index; 1 .. faces.length) {
-        GroundFace* before = &faces.ptr[index - 1];
-        GroundFace* after = &faces.ptr[index];
-        bool isLevel = before.facing.minkowski(upAt(lit.airs[0].normal, before.point)) > LEVEL_FACE_COSINE && after.facing.minkowski(upAt(lit.airs[0].normal, after.point)) > LEVEL_FACE_COSINE;
-        bool isMoved = before.chunk != after.chunk || before.cell != after.cell;
-        if (isLevel) {
-            level += 1;
-        }
-        if (before.heading == after.heading && isLevel && isMoved && acosh(-before.point.minkowski(after.point)) < ADJACENT_CELLS * cell) {
-            double step = fabs(skyOnFace(lit, tables, after.point, after.facing) - skyOnFace(lit, tables, before.point, before.facing));
-            if (before.chunk.slot != after.chunk.slot) {
-                nodes.add(step);
-            } else if (before.chunk.corner != after.chunk.corner) {
-                chunks.add(step);
-            } else {
-                inside.add(step);
-            }
-        }
-    }
-    faces.release();
-    world.claim(Topic.world, "The glowing air's light on the ground is a property of where a face is: on open ground around Worlds' start, up-facing faces a cell apart on either side of a node border, or of a chunk border, receive light that differs by no more than it does between neighbouring faces inside one chunk.", nodes.count >= LEAST_BORDERS && chunks.count >= LEAST_BORDERS && inside.count > 0 && !(nodes.largest > inside.largest) && !(chunks.largest > inside.largest), Measure.of("glowing airs gathered", lit.count), Measure.of("ground faces found", found), Measure.of("level pairs", level),Measure.of("node borders crossed", nodes.count), Measure.of("largest difference across a node border", nodes.largest), Measure.of("mean across a node border", nodes.mean()), Measure.of("chunk borders crossed", chunks.count), Measure.of("largest difference across a chunk border", chunks.largest), Measure.of("mean across a chunk border", chunks.mean()), Measure.of("neighbours inside a chunk", inside.count), Measure.of("largest difference inside a chunk", inside.largest), Measure.of("mean inside a chunk", inside.mean()));
-}
-
-enum float CORNER_REACH = 1.4f;
-enum float TREE_APPROACH = 0.6f;
-enum float CORNER_GENERATED = 3.2f;
-enum double CORNER_QUANTUM_CELLS = 16;
-enum double CORNER_APART_CELLS = 64;
-enum double SAME_FACING = 1 - 1e-4;
-enum uint CORNER_SKY_STEPS = 1;
-enum double REGIONS_OFF_SHARE = 0.01;
-enum uint LEVEL_PAIRS = 3;
-enum uint MEETING_KINDS = 3;
-
-enum Meeting : ubyte {
-    chunkBorder,
-    chunkCorner,
-    nodeBorder,
-}
-
-struct CornerKey {
-    int x;
-    int y;
-    int z;
-
-    size_t toHash() const {
-        return cast(size_t)(cast(uint) x * 73856093u ^ cast(uint) y * 19349663u ^ cast(uint) z * 83492791u);
-    }
-}
-
-struct CornerLight {
-    Vec4!double point;
-    Vec4!double facing;
-    ChunkSlot chunk;
-    Level level;
-    uint sky;
-    MaybeIndex!uint next;
-}
-
-struct CornerTally {
-    FaceSteps sky;
-}
-
-struct RegionLight {
-    import client.meshing : CORNERS_PER_FACE, FaceCorner, SKY_BITS, SKY_MOST, SKY_REGIONS, faceCornerOf, isShared, reflectedLuminanceOf;
-
-    double[SKY_REGIONS] sky = 0;
-    double[SKY_REGIONS] lamp = 0;
-    uint[SKY_REGIONS] corners;
-    uint[SKY_REGIONS] unshared;
-
-    static RegionLight of(const(Quad)[] quads, ubyte dimension) {
-        RegionLight made;
-        foreach (ref quad; quads) {
-            double lamp = reflectedLuminanceOf(quad.light);
-            foreach (corner; 0 .. CORNERS_PER_FACE) {
-                FaceCorner at = faceCornerOf(quad.posAxis, corner);
-                made.sky[at.region] += (quad.sky >> (SKY_BITS * corner)) & SKY_MOST;
-                made.lamp[at.region] += lamp;
-                made.corners[at.region] += 1;
-                if (!isShared(dimension, at.at, quad.axis())) {
-                    made.unshared[at.region] += 1;
-                }
-            }
-        }
-        return made;
-    }
-
-    double skyAt(size_t region) const {
-        return sky[region] / corners[region];
-    }
-
-    double lampAt(size_t region) const {
-        return lamp[region] / corners[region];
-    }
-}
-
-struct SharedCorners {
-    Array!CornerLight corners;
-    HashMap!(CornerKey, uint) heads;
-    CornerTally[MEETING_KINDS * LEVEL_PAIRS] tallies;
-    FaceSteps regions;
-    uint regionsOff;
-    const(Graph)* graph;
-    double quantum;
-    double apart;
-
-    void addRegions(ref const RegionLight fine, ref const RegionLight coarse) {
-        import client.meshing : SKY_REGIONS;
-        foreach (region; 0 .. SKY_REGIONS) {
-            if (fine.corners[region] > 0 && coarse.corners[region] > 0 && coarse.unshared[region] > 0) {
-                double apart = fabs(fine.skyAt(region) - coarse.skyAt(region));
-                regions.add(apart);
-                if (apart > CORNER_SKY_STEPS) {
-                    regionsOff += 1;
-                }
-            }
-        }
-    }
-
-    CornerKey keyOf(Vec4!double point) const {
-        return CornerKey(cast(int) floor(point.c[0] / quantum), cast(int) floor(point.c[1] / quantum), cast(int) floor(point.c[2] / quantum));
-    }
-
-    void add(CornerLight corner) {
-        CornerKey key = keyOf(corner.point);
-        foreach (dz; -1 .. 2) {
-            foreach (dy; -1 .. 2) {
-                foreach (dx; -1 .. 2) {
-                    const(uint)* head = heads.find(CornerKey(key.x + dx, key.y + dy, key.z + dz));
-                    if (head !is null) {
-                        MaybeIndex!uint at = MaybeIndex!uint.of(*head);
-                        while (at.exists) {
-                            compare(corners.ptr[at.value], corner);
-                            at = corners.ptr[at.value].next;
-                        }
-                    }
-                }
-            }
-        }
-        const(uint)* own = heads.find(key);
-        if (own !is null) {
-            corner.next = MaybeIndex!uint.of(*own);
-        }
-        heads.insert(key, cast(uint) corners.length);
-        corners.append(corner);
-    }
-
-    void compare(ref const CornerLight a, ref const CornerLight b) {
-        Vec4!double offset = a.point - b.point;
-        if (a.chunk != b.chunk && a.facing.minkowski(b.facing) > SAME_FACING && sqrt(offset.c[0] * offset.c[0] + offset.c[1] * offset.c[1] + offset.c[2] * offset.c[2] + offset.c[3] * offset.c[3]) < apart) {
-            uint pair = 0;
-            if (a.level == Level.coarse) {
-                pair += 1;
-            }
-            if (b.level == Level.coarse) {
-                pair += 1;
-            }
-            Meeting meeting = Meeting.nodeBorder;
-            if (a.chunk.slot == b.chunk.slot && isChunkNeighbor(*graph, a.chunk, b.chunk)) {
-                meeting = Meeting.chunkBorder;
-            } else if (a.chunk.slot == b.chunk.slot) {
-                meeting = Meeting.chunkCorner;
-            }
-            CornerTally* tally = &tallies[meeting * LEVEL_PAIRS + pair];
-            tally.sky.add(fabs(cast(double) a.sky - cast(double) b.sky));
-        }
-    }
-
-    void clear() {
-        corners.clear();
-        heads.clear();
-    }
-
-    void release() {
-        corners.release();
-        heads.release();
-    }
-}
-
-bool isChunkNeighbor(ref const Graph graph, ChunkSlot chunk, ChunkSlot other) {
-    import common.neighbors : chunkNeighborSlot;
-    foreach (direction; DIRECTIONS) {
-        Maybe!ChunkSlot beside = graph.chunkNeighborSlot(chunk, direction);
-        if (beside.exists && beside.value == other) {
-            return true;
-        }
-    }
-    return false;
-}
-
-RegionLight addChunkCorners(ref Graph graph, ref SharedCorners found, ref Mesher mesher, ChunkSlot chunk, Level level, Moved!double toBase) {
-    import client.meshing : COARSE_BIT, SKY_BITS, SKY_MOST;
-    import common.node : COARSE_SCALE;
-    import geometry.lorentz : Mat4;
-    Mat4!float shape = cubeToNode(chunk.corner);
-    const(Quad)[] quads = mesher.mesh(graph, chunk, level).quads;
-    foreach (ref quad; quads) {
-        size_t axis = quad.axis();
-        int scale = 1;
-        if ((quad.posAxis >> AXIS_SHIFT & COARSE_BIT) != 0) {
-            scale = COARSE_SCALE;
-        }
-        double sign = -1;
-        if ((quad.posAxis >> AXIS_SHIFT & REVERSED_BIT) != 0) {
-            sign = 1;
-        }
-        foreach (corner; 0 .. 4) {
-            Vec3!int at = quad.voxel();
-            at[(axis + 1) % 3] += cast(int)(corner & 1) * scale;
-            at[(axis + 2) % 3] += cast(int)(corner >> 1) * scale;
-            Vec4!double point = (shape * Vec4!float([graph.layout.gridToCube(at.x), graph.layout.gridToCube(at.y), graph.layout.gridToCube(at.z), 1])).as!double();
-            point = point * (1 / sqrt(-point.minkowski(point)));
-            Vec4!double[3] along;
-            foreach (each; 0 .. 3) {
-                Vec4!float unit;
-                unit.c[each] = 1;
-                Vec4!double toward = (shape * unit).as!double();
-                along[each] = toward + point * toward.minkowski(point);
-            }
-            Vec4!double first = along[(axis + 1) % 3];
-            Vec4!double second = along[(axis + 2) % 3];
-            second = second - first * (second.minkowski(first) / first.minkowski(first));
-            Vec4!double facing = along[axis] - first * (along[axis].minkowski(first) / first.minkowski(first)) - second * (along[axis].minkowski(second) / second.minkowski(second));
-            facing = facing * (sign / sqrt(facing.minkowski(facing)));
-            uint sky = (quad.sky >> (SKY_BITS * corner)) & SKY_MOST;
-            found.add(CornerLight(toBase * point, toBase * facing, chunk, level, sky, MaybeIndex!uint.init));
-        }
-    }
-    return RegionLight.of(quads, graph.layout.dimension);
-}
-
-uint gatherSharedCorners(ref Script world, ref SharedCorners found, float reach) {
-    Graph* graph = &world.game.world.graph;
-    Position start = world.game.world.cameraPosition;
-    world.game.generateWithin(start, Length(CORNER_GENERATED));
-    uint baseSlot = graph.slotOf(start.node).value;
-    Vec4!double eye = (start.local * Point!float.origin()).v.as!double();
-    Mesher mesher;
-    mesher.setup(graph.layout.dimension);
-    found.clear();
-    uint chunks = 0;
-    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
-        ChunkSlot chunk = ChunkSlot.fromIndex(index);
-        if (graph.chunks.has(chunk.slot) && graph.chunks.at(chunk).state == ChunkState.populated && !graph.chunks.at(chunk).voxels.isOpaqueFill()) {
-            Moved!double toBase = graph.ownView.nodeToNode(chunk.slot, baseSlot).as!double();
-            float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
-            Vec4!double center = toBase * (cubeToNode(chunk.corner) * Vec4!float([middle, middle, middle, 1])).as!double();
-            center = center * (1 / sqrt(-center.minkowski(center)));
-            if (acosh(higherOf(-center.minkowski(eye), 1.0)) < reach) {
-                RegionLight fine = addChunkCorners(*graph, found, mesher, chunk, Level.fine, toBase);
-                RegionLight coarse = addChunkCorners(*graph, found, mesher, chunk, Level.coarse, toBase);
-                found.addRegions(fine, coarse);
-                chunks += 1;
-            }
-        }
-    }
-    mesher.release();
-    return chunks;
-}
-
-void lightCorners(ref Script world) {
-    import app.scripts.views : valleyFloor;
-    import client.structures : cellLengthOf;
-    SharedCorners found;
-    valleyFloor(world);
-    if (!world.isFailed) {
-        double cell = cellLengthOf(world.game.world.graph.layout);
-        found.graph = &world.game.world.graph;
-        found.quantum = cell / CORNER_QUANTUM_CELLS;
-        found.apart = cell / CORNER_APART_CELLS;
-        uint chunks = gatherSharedCorners(world, found, CORNER_REACH);
-        walk.spawn(world);
-        world.step();
-        chunks += gatherSharedCorners(world, found, CORNER_REACH);
-        world.mode(MovementMode.noclip);
-        world.press(TREE_APPROACH / walk.NOCLIP_SPEED, Key.forward);
-        world.step();
-        chunks += gatherSharedCorners(world, found, CORNER_REACH);
-        bool agrees = !world.isFailed;
-        foreach (meeting; 0 .. MEETING_KINDS) {
-            if (found.tallies[meeting * LEVEL_PAIRS].sky.count == 0) {
-                agrees = false;
-            }
-        }
-        foreach (index, ref tally; found.tallies) {
-            if (index % LEVEL_PAIRS != 1 && tally.sky.largest > CORNER_SKY_STEPS) {
-                agrees = false;
-            }
-        }
-        if (found.regions.count == 0 || found.regionsOff > REGIONS_OFF_SHARE * found.regions.count) {
-            agrees = false;
-        }
-        const(CornerTally)[] within = found.tallies[Meeting.chunkBorder * LEVEL_PAIRS .. (Meeting.chunkBorder + 1) * LEVEL_PAIRS];
-        const(CornerTally)[] corners = found.tallies[Meeting.chunkCorner * LEVEL_PAIRS .. (Meeting.chunkCorner + 1) * LEVEL_PAIRS];
-        const(CornerTally)[] nodes = found.tallies[Meeting.nodeBorder * LEVEL_PAIRS .. (Meeting.nodeBorder + 1) * LEVEL_PAIRS];
-        world.claim(Topic.world, "Corner light is a property of the point, and a coarse mesh shows its fine surface's light: where two chunks' faces meet with one orientation, at Worlds' start, by the great tree and in a valley, both store one sky share within its 8-bit step when both are fine or both coarse; a coarse mesh's mean sky share per 6-block region and facing is its fine mesh's within that step in all but a hundredth of regions with unshared corners.", agrees, Measure.of("chunks meshed", chunks), Measure.of("regions compared, fine against coarse", found.regions.count), Measure.of("regions differing by more than a step", found.regionsOff), Measure.of("largest difference of a region's mean sky share in steps", found.regions.largest), Measure.of("mean", found.regions.mean()),
-            Measure.of("chunk border fine/fine corners", within[0].sky.count), Measure.of("largest sky difference in steps", within[0].sky.largest), Measure.of("mean", within[0].sky.mean()), Measure.of("fine/coarse corners", within[1].sky.count), Measure.of("largest", within[1].sky.largest), Measure.of("mean", within[1].sky.mean()), Measure.of("coarse/coarse corners", within[2].sky.count), Measure.of("largest", within[2].sky.largest), Measure.of("mean", within[2].sky.mean()),
-            Measure.of("corner-to-corner fine/fine corners", corners[0].sky.count), Measure.of("largest", corners[0].sky.largest), Measure.of("mean", corners[0].sky.mean()), Measure.of("fine/coarse corners", corners[1].sky.count), Measure.of("largest", corners[1].sky.largest), Measure.of("mean", corners[1].sky.mean()), Measure.of("coarse/coarse corners", corners[2].sky.count), Measure.of("largest", corners[2].sky.largest), Measure.of("mean", corners[2].sky.mean()),
-            Measure.of("node border fine/fine corners", nodes[0].sky.count), Measure.of("largest", nodes[0].sky.largest), Measure.of("mean", nodes[0].sky.mean()), Measure.of("fine/coarse corners", nodes[1].sky.count), Measure.of("largest", nodes[1].sky.largest), Measure.of("mean", nodes[1].sky.mean()), Measure.of("coarse/coarse corners", nodes[2].sky.count), Measure.of("largest", nodes[2].sky.largest), Measure.of("mean", nodes[2].sky.mean()));
-    }
-    found.release();
-}
-
-enum float DECK_LIT_MOST = 0.1f;
-enum float DECK_DISC_AGREES = 0.25f;
-enum uint OPEN_SKY_RINGS = 4096;
-enum uint OPEN_SKY_TURNS = 16;
-
-double openSkyAbout(ref const LitAirs lit, Vec4!double eye, double turned) {
-    import client.airlight : LUMA, orthogonalTo, radianceAlong, shareAt, upAt;
-    double light = 0;
-    foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
-        double share = shareAt(lit, index, eye);
-        if (share > 0) {
-            Vec4!double facing = upAt(glowing.normal, eye) * turned;
-            Vec4!double across = orthogonalTo(eye, facing, Vec4!double.init);
-            Vec4!double beside = orthogonalTo(eye, facing, across);
-            double sum = 0;
-            foreach (ring; 0 .. OPEN_SKY_RINGS) {
-                foreach (turn; 0 .. OPEN_SKY_TURNS) {
-                    double spread = sqrt((ring + 0.5) / OPEN_SKY_RINGS);
-                    double angle = 2 * PI * (turn + 0.5) / OPEN_SKY_TURNS;
-                    Vec4!double heading = across * (spread * cos(angle)) + beside * (spread * sin(angle)) + facing * sqrt(1 - spread * spread);
-                    double[3] radiance = radianceAlong(glowing, eye, heading);
-                    sum += LUMA[0] * radiance[0] + LUMA[1] * radiance[1] + LUMA[2] * radiance[2];
-                }
-            }
-            light += share * sum / (OPEN_SKY_RINGS * OPEN_SKY_TURNS);
-        }
-    }
-    return light;
-}
-
-void lightTreeDeck(ref Script world) {
-    import client.airlight : AirTables, AirUniforms, FACING_SAMPLES, LitAirs, isGroundAir, shareAt, skyAt;
-    import core.stdc.math : asinh;
-    canopy.ladderView(world);
-    if (!world.isFailed) {
-        Position at = world.game.world.cameraPosition;
-        Vec4!double eye = (at.local * Point!float.origin()).v.as!double();
-        LitAirs lit = litAirsIn(world.game.world, at, Moved!double.identity());
-        world.check(lit.count > 0 && lit.airs[0].ground == ROOT, "Worlds' own glowing air does not light the deck's node");
-        if (!world.isFailed) {
-            AirTables tables;
-            AirUniforms airs = airUniformsOf(tables, lit);
-            float up = skyAt(lit, airs, eye, 0);
-            float down = skyAt(lit, airs, eye, FACING_SAMPLES - 1);
-            double predictedUp = openSkyAbout(lit, eye, 1);
-            double predictedDown = openSkyAbout(lit, eye, -1);
-            LitAirs worlds;
-            worlds.eye = lit.eye;
-            worlds.airs[0] = lit.airs[0];
-            worlds.count = 1;
-            AirTables worldsTables;
-            AirUniforms worldsAirs = airUniformsOf(worldsTables, worlds);
-            float worldsUp = skyAt(worlds, worldsAirs, eye, 0);
-            float worldsDown = skyAt(worlds, worldsAirs, eye, FACING_SAMPLES - 1);
-            double worldsPredictedUp = openSkyAbout(worlds, eye, 1);
-            double worldsPredictedDown = openSkyAbout(worlds, eye, -1);
-            float overWorlds = cast(float) asinh(lit.airs[0].normal.minkowski(eye));
-            float worldsTop = cast(float) asinh(lit.airs[0].top);
-            Maybe!size_t governing;
-            foreach (index, ref glowing; lit.airs[0 .. lit.count]) {
-                if (isGroundAir(glowing) && shareAt(lit, index, eye) > 0) {
-                    governing = Maybe!size_t.of(index);
-                }
-            }
-            const(char)[] ground = world.game.world.graph.structures.blueprint.look.name;
-            float overGround = overWorlds;
-            float bottom = cast(float) asinh(lit.airs[0].bottom);
-            float top = worldsTop;
-            if (governing.exists) {
-                const(Horospheres)* horospheres = &world.game.world.graph.horospheres;
-                ground = horospheres.kinds.ptr[horospheres.horosphere(lit.airs[governing.value].ground).kind].look.name;
-                overGround = cast(float) asinh(lit.airs[governing.value].normal.minkowski(eye));
-                bottom = cast(float) asinh(lit.airs[governing.value].bottom);
-                top = cast(float) asinh(lit.airs[governing.value].top);
-            }
-            bool agrees = fabs(up - predictedUp) < OWN_AIR_TOLERANCE && fabs(down - predictedDown) < OWN_AIR_TOLERANCE;
-            bool aboveWorlds = overWorlds > worldsTop && !(worldsUp > 0) && !(worldsPredictedUp > 0) && worldsDown < DECK_LIT_MOST && worldsPredictedDown > 0 && fabs(worldsDown / worldsPredictedDown - 1) < DECK_DISC_AGREES;
-            world.claim(Topic.world, "A great tree's deck is lit by the glowing airs that govern it: the light on a face turned up and on one turned down equals, within 0.08, the light of those airs' radiance along open rays about each face; the deck stands above Worlds' own band, which alone gives a face turned up nothing and one turned down a little from the small disc below, within a quarter of the light its radiance predicts.",agrees && aboveWorlds, Measure.of("air governing the deck", ground), Measure.of("deck over that ground's plane", overGround), Measure.of("its band from", bottom), Measure.of("to", top), Measure.of("light on a face turned up", up), Measure.of("predicted from the airs' radiance", cast(float) predictedUp), Measure.of("on a face turned down", down), Measure.of("predicted", cast(float) predictedDown), Measure.of("deck over Worlds' plane", overWorlds), Measure.of("top of Worlds' band", worldsTop), Measure.of("Worlds' band alone, on a face turned up", worldsUp), Measure.of("predicted", cast(float) worldsPredictedUp), Measure.of("on a face turned down", worldsDown), Measure.of("predicted", cast(float) worldsPredictedDown));
-        }
     }
 }
 
@@ -9882,7 +8310,7 @@ void geneSeedbed(ref Script world) {
     world.check(spot.exists && world.placeBlock(), "planting did not use the flower");
     if (!world.isFailed) {
         uint turned = barrenAround(world, spot.value);
-        world.wait(GROWN_SECONDS.value * LIFE_GROWINGS + SPREAD_MARGIN);
+        world.wait(lifeTimeOf(materialNamed("base:flower")).value + SPREAD_MARGIN);
         ubyte dimension = world.game.world.graph.layout.dimension;
         Maybe!Material there = world.game.materialAt(spot.value.chunk, cast(uint) cellIndex(dimension, spot.value.coords.x, spot.value.coords.y, spot.value.coords.z));
         bool died = there.exists && there.value == Material.none;
@@ -9915,7 +8343,7 @@ void geneSpread(ref Script world) {
     Maybe!Placement spot = world.game.world.placementTarget();
     world.check(spot.exists && world.placeBlock(), "planting did not use the flower");
     if (!world.isFailed) {
-        double life = GROWN_SECONDS.value * LIFE_GROWINGS;
+        double life = lifeTimeOf(materialNamed("base:flower")).value;
         world.wait(life - SPREAD_MARGIN);
         ubyte dimension = world.game.world.graph.layout.dimension;
         Maybe!Material there = world.game.materialAt(spot.value.chunk, cast(uint) cellIndex(dimension, spot.value.coords.x, spot.value.coords.y, spot.value.coords.z));
@@ -10035,7 +8463,7 @@ void geneUnsorted(ref Script world) {
     world.game.keepCompound(productOf(materialNamed("base:flower"), first.strains[0].genes), extractOf(PRESS_EXTRACT), 0);
     uint together = stacksOf(world, flower);
     world.claim(Topic.plants, "Plants of one kind share a stack, identified or not, and each strain keeps its own genes inside it.", together == 1 && world.game.inventory.countOfKind(first) == 2 && world.game.inventory.countOfKind(second) == 3, Measure.of("stacks held", together), Measure.of("of the first strain", world.game.inventory.countOfKind(first)), Measure.of("of the second strain", world.game.inventory.countOfKind(second)));
-    world.game.openScreen(Screen.character);
+    world.game.openScreen(Screen.inventory);
     UiAction bundle = {kind: UiKind.slot, index: 0};
     bool turned = world.game.turnBundleAt(Maybe!UiAction.of(bundle), Cycle.ahead);
     world.game.apply(bundle, Click.secondary);
@@ -10043,19 +8471,118 @@ void geneUnsorted(ref Script world) {
     world.claim(Topic.plants, "A bundle is picked from by turning it and then lifting what is on top: turned once and right-clicked, it gives up the whole second strain and keeps the first.", turned && lifted.strainCount == 1 && lifted.count == 3 && lifted.strains[0].genes.seeds == second.strains[0].genes.seeds && world.game.inventory.slots[0].count == 2, Measure.of("lifted out", lifted.count), Measure.of("left in the bundle", world.game.inventory.slots[0].count));
 }
 
+Maybe!UiAction hotspotFor(ref const Hud hud, UiAction wanted) {
+    size_t index = 0;
+    while (index < hud.hotspots.length && hud.hotspots.ptr[index].action != wanted) {
+        index += 1;
+    }
+    if (index < hud.hotspots.length) {
+        return Maybe!UiAction.of(hud.hotspots.ptr[index].action);
+    } else {
+        return Maybe!UiAction.init;
+    }
+}
+
+Maybe!UiAction opening(ref const Hud hud, Screen screen) {
+    UiAction wanted = {kind: UiKind.open, index: screen};
+    return hotspotFor(hud, wanted);
+}
+
+bool clickFor(ref Script world, ref Hud hud, ref const Controls controls, UiAction wanted) {
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    Maybe!UiAction found = hotspotFor(hud, wanted);
+    if (found.exists) {
+        world.game.apply(found.value, Click.primary);
+    }
+    return found.exists;
+}
+
+enum float BODY_TEST_DOSES = 3;
+
+void uiBody(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    Hud hud;
+    Controls controls = Controls.make();
+    UiAction closing = {kind: UiKind.close};
+    UiAction toInventory = {kind: UiKind.open, index: Screen.inventory};
+    world.game.openScreen(Screen.inventory);
+    bool linked = clickFor(world, hud, controls, actOn(&openLinked, bodyScreen)) && isAddedShown(world.game, bodyScreen);
+    bool back = clickFor(world, hud, controls, toInventory) && world.game.screen == Screen.inventory;
+    clickFor(world, hud, controls, actOn(&openLinked, bodyScreen));
+    bool closed = clickFor(world, hud, controls, closing) && world.game.screen == Screen.none;
+    world.claim(Topic.screens, "The inventory has a button that opens the body screen, the body screen has one that turns back to the inventory, and its close button closes it.", linked && back && closed);
+    Molecule molecule = starterDoses.ptr[0].molecule;
+    world.game.keepCompound(molecule, 0, BODY_TEST_DOSES);
+    world.game.inventory.slots[0] = Stack(named("pharmacology:charge-reagent"), 1);
+    world.game.openAdded(bodyScreen);
+    uint receptors = cast(uint) world.game.organism.receptors.length;
+    bool unfolded = clickFor(world, hud, controls, acting(&toggleReceptors, 0)) && pharma(world.game).receptorsShown == ReceptorsShown.all;
+    bool chose = clickFor(world, hud, controls, acting(&chooseCompound, 0)) && world.game.chosenCompound == MaybeIndex!uint.of(0);
+    bool dosed = clickFor(world, hud, controls, acting(&actTakeDose, 0));
+    float left = world.game.compounds.ptr[0].doses;
+    bool tested = clickFor(world, hud, controls, acting(&actTest, 0)) && (world.game.compounds.ptr[0].tested & 1) != 0;
+    world.step();
+    bool inside = world.game.organism.body.count > 0;
+    world.claim(Topic.screens, "On the body screen a compound carried is chosen with a click, its dose button puts a dose in the body and its test button spends a reagent on it; the receptors at rest unfold with a click.", unfolded && chose && dosed && left == BODY_TEST_DOSES - 1 && tested && inside, Measure.of("doses left", left), Measure.of("compounds in the body", world.game.organism.body.count), Measure.of("receptors", receptors));
+    hud.release();
+}
+
+enum uint MOST_ABOUT_ROWS = 400;
+enum uint MOST_SURROUNDING_ROWS = 8;
+enum uint LEAST_SURROUNDING_ROWS = 5;
+enum double AREA_SETTLED_SECONDS = 1.5;
+
+uint aboutRowsOf(ref Script world, ref Hud hud, AreaId area) {
+    Panel panel = Panel(0, 0, hud.rowHeight(), hud.columns(ABOUT_COLUMNS), MOST_ABOUT_ROWS);
+    aboutArea(hud, world.game, panel, area);
+    return MOST_ABOUT_ROWS - panel.left;
+}
+
+void uiSurroundings(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    world.wait(AREA_SETTLED_SECONDS);
+    Hud hud;
+    Controls controls = Controls.make();
+    world.game.openScreen(Screen.map);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    Maybe!AreaId here = world.game.areas.current.leaf();
+    world.check(here.exists, "a second and a half after the start the body is in no area");
+    if (!world.isFailed) {
+        uint withBody = aboutRowsOf(world, hud, here.value);
+        Panel alone = Panel(0, 0, hud.rowHeight(), hud.columns(ABOUT_COLUMNS), MOST_ABOUT_ROWS);
+        surroundingRows(hud, world.game, alone);
+        uint surroundings = MOST_ABOUT_ROWS - alone.left;
+        AreaPath kept = world.game.areas.current;
+        world.game.areas.current = AreaPath.init;
+        uint away = aboutRowsOf(world, hud, here.value);
+        world.game.areas.current = kept;
+        world.claim(Topic.screens, "The map's panel tells the climate, the air and what grows best about the place the body stands in, in eight lines or fewer of the panel, and tells them about no other place.", surroundings >= LEAST_SURROUNDING_ROWS && surroundings <= MOST_SURROUNDING_ROWS && withBody == away + 1 + surroundings, Measure.of("rows about the surroundings", surroundings), Measure.of("rows about the place with the body in it", withBody), Measure.of("with the body elsewhere", away));
+    }
+    hud.release();
+}
+
 void uiKeys(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Controls controls = Controls.make();
     string inventory = ACTIONS[Action.inventory].key;
+    string body = BODY.info.key;
     controls.keyDown(world.game, inventory, KeyStroke.first);
-    UiAction shown = {kind: UiKind.sheet, index: sheetNamed(BODY_SHEET)};
-    world.game.apply(shown, Click.primary);
+    bool opened = world.game.screen == Screen.inventory;
+    controls.keyDown(world.game, body, KeyStroke.first);
+    bool toBody = isAddedShown(world.game, bodyScreen);
+    controls.keyDown(world.game, inventory, KeyStroke.first);
+    bool backToInventory = world.game.screen == Screen.inventory;
     controls.keyDown(world.game, inventory, KeyStroke.first);
     bool closedByKey = world.game.screen == Screen.none;
+    controls.keyDown(world.game, body, KeyStroke.first);
+    bool bodyAlone = isAddedShown(world.game, bodyScreen);
+    controls.keyDown(world.game, body, KeyStroke.first);
+    bool bodyClosed = world.game.screen == Screen.none;
+    world.claim(Topic.screens, "The inventory's key opens and closes the inventory, the body's key opens and closes the body screen, and while one of the two is open the other's key turns it into the other.", opened && toBody && backToInventory && closedByKey && bodyAlone && bodyClosed);
     controls.keyDown(world.game, inventory, KeyStroke.first);
-    bool backToInventory = world.game.screen == Screen.character && world.game.sheet == sheetNamed(INVENTORY_SHEET);
-    world.claim(Topic.screens, "The key that opens the inventory closes it, and opens it again on the inventory, whatever tab was shown last.", closedByKey && backToInventory);
     controls.keyDown(world.game, ESCAPE_KEY, KeyStroke.first);
     controls.keyDown(world.game, ACTIONS[Action.journal].key, KeyStroke.first);
     bool journal = world.game.screen == Screen.journal;
@@ -10081,7 +8608,7 @@ enum uint PACK_SLOT = HOTBAR_SLOTS + 3;
 void uiScreenHolds(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.open(Screen.character);
+    world.open(Screen.inventory);
     float start = world.traveled().value;
     world.press(SCREEN_WALK_SECONDS, Key.forward);
     float walked = world.traveled().value - start;
@@ -10105,21 +8632,30 @@ void uiCatalog(ref Script world) {
     walk.spawn(world);
     world.game.rules = Rules.creative;
     world.game.inventory = Inventory.init;
-    world.open(Screen.character);
-    UiAction catalog = {kind: UiKind.sheet, index: sheetNamed(CATALOG_SHEET)};
-    world.game.apply(catalog, Click.primary);
+    Hud hud;
+    Controls controls = Controls.make();
+    controls.keyDown(world.game, ACTIONS[Action.catalog].key, KeyStroke.first);
+    bool byKey = world.game.screen == Screen.catalog;
+    controls.keyDown(world.game, ACTIONS[Action.catalog].key, KeyStroke.first);
+    bool closedByKey = world.game.screen == Screen.none;
+    world.game.openScreen(Screen.cheats);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    Maybe!UiAction button = opening(hud, Screen.catalog);
+    if (button.exists) {
+        world.game.apply(button.value, Click.primary);
+    }
+    bool byButton = world.game.screen == Screen.catalog;
+    world.claim(Topic.screens, "In creative the catalog is a screen of its own: its key opens and closes it, and a button on the cheats screen opens it.", byKey && closedByKey && byButton);
     Item lab = named("pharmacology:lab");
     UiAction take = {kind: UiKind.takeItem, index: lab.id};
     world.game.apply(take, Click.primary);
-    world.check(world.game.sheet == sheetNamed(CATALOG_SHEET) && world.game.carried == Stack(lab, STACK_LIMIT), "the catalog gave %u of item %u, not a stack of labs", world.game.carried.count, world.game.carried.item.id);
+    world.check(world.game.screen == Screen.catalog && world.game.carried == Stack(lab, STACK_LIMIT), "the catalog gave %u of item %u, not a stack of labs", world.game.carried.count, world.game.carried.item.id);
     UiAction drop = {kind: UiKind.slot, index: PACK_SLOT};
     world.game.apply(drop, Click.primary);
     Item syringe = named("pharmacology:syringe");
     UiAction one = {kind: UiKind.takeItem, index: syringe.id};
     world.game.apply(one, Click.secondary);
     world.check(world.game.inventory.slots[PACK_SLOT] == Stack(lab, STACK_LIMIT) && world.game.carried == Stack(syringe, 1), "dropping the labs and taking one syringe left %u in the slot and %u carried", world.game.inventory.slots[PACK_SLOT].count, world.game.carried.count);
-    Hud hud;
-    Controls controls = Controls.make();
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint offered = hotspotsOf(hud, UiKind.takeItem);
     Item water = named("base:water");
@@ -10152,7 +8688,7 @@ void uiTrash(ref Script world) {
     UiAction trash = {kind: UiKind.trashSlot};
     world.game.inventory = Inventory.init;
     world.game.inventory.slots[0] = thrown;
-    world.game.openScreen(Screen.character);
+    world.game.openScreen(Screen.inventory);
     world.game.apply(slot, Click.primary);
     world.game.apply(trash, Click.primary);
     bool held = world.game.trash == thrown && world.game.carried.isEmpty && world.game.inventory.countOf(planks) == 0;
@@ -10162,7 +8698,7 @@ void uiTrash(ref Script world) {
     world.game.apply(slot, Click.primary);
     world.game.apply(trash, Click.primary);
     world.game.apply(actOn(&clearTrash, 0), Click.primary);
-    bool cleared = world.game.trash.isEmpty && world.game.inventory.countOf(planks) == 0 && world.game.screen == Screen.character;
+    bool cleared = world.game.trash.isEmpty && world.game.inventory.countOf(planks) == 0 && world.game.screen == Screen.inventory;
     world.game.inventory.slots[0] = thrown;
     world.game.apply(slot, Click.primary);
     world.game.apply(trash, Click.primary);
@@ -10737,7 +9273,7 @@ void liveRemade(ref Script world) {
 }
 
 immutable uint[2][3] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080]];
-immutable Screen[10] FITTED_SCREENS = [Screen.none, Screen.character, Screen.journal, Screen.menu, Screen.controls, Screen.newWorld, Screen.cheats, Screen.map, Screen.clones, Screen.senses];
+immutable Screen[11] FITTED_SCREENS = [Screen.none, Screen.inventory, Screen.catalog, Screen.journal, Screen.menu, Screen.controls, Screen.newWorld, Screen.cheats, Screen.map, Screen.clones, Screen.senses];
 
 enum uint TURNS_TO_ONE = 10;
 enum float EYE_AGREES = 1e-4f;
@@ -11174,6 +9710,77 @@ void captureReplay(ref Script world) {
     session.capture.release();
 }
 
+void noSaveNames(void* host, ref Array!SaveName names) {
+}
+
+size_t noSaveStart(void* host, SaveName name, ubyte[] into) {
+    return 0;
+}
+
+Maybe!(Array!ubyte) noSave(void* host, SaveName name) {
+    return Maybe!(Array!ubyte).init;
+}
+
+void keepNoSave(void* host, SaveName name, const(ubyte)[] bytes) {
+}
+
+void removeNoSave(void* host, SaveName name) {
+}
+
+void menuUnheard(void* host, MenuStage stage) {
+}
+
+void gameUnheard(void* host, ref const Game game) {
+}
+
+void problemUnheard(void* host, StructureProblem problem) {
+}
+
+void noteUnheard(void* host, NoteKind note) {
+}
+
+void refusalUnheard(void* host, const(char)* problem) {
+}
+
+struct MenuBuilt {
+    size_t markers;
+    size_t controls;
+    Screen screen;
+}
+
+MenuBuilt buildMenuHud(ref Hud hud, ref const Game game, ref const Controls controls) {
+    hud.buildMarkers(game);
+    hud.build(game, controls, MENU_WIDTH, MENU_HEIGHT);
+    return MenuBuilt(hud.markers.length, hud.hotspots.length, game.screen);
+}
+
+void uiStartMenu(ref Script world) {
+    Game fresh = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach);
+    fresh.supply = ChunkSupply.onDemand;
+    WorldFlow flow;
+    flow.store = SaveStore(null, &noSaveNames, &noSaveStart, &noSave, &keepNoSave, &removeNoSave);
+    flow.hooks = SessionHooks(null, &menuUnheard, &gameUnheard, &problemUnheard, &noteUnheard, &gameUnheard, &problemUnheard, &refusalUnheard);
+    fresh.rules = flow.rules;
+    flow.listSaves(fresh);
+    flow.openMenu(fresh, MenuStage.opening);
+    Hud hud;
+    Controls controls = Controls.make();
+    MenuBuilt opening = buildMenuHud(hud, fresh, controls);
+    bool outside = !flow.isInWorld() && fresh.isOutsideWorld();
+    world.claim(Topic.screens, "A game that has just started shows the start menu before any world has stepped: its controls are built and no markers are drawn, since no world is there to hold them.", outside && opening.screen == Screen.menu && opening.controls > 0 && opening.markers == 0, Measure.of("controls", opening.controls), Measure.of("markers", opening.markers), Measure.of("outside a world", cast(size_t) outside));
+    flow.enterFresh(fresh, WorldPick(0, PickKind.world), Rules.survival);
+    world.check(flow.isInWorld(), "the start menu's new world did not start");
+    if (!world.isFailed) {
+        fresh.step(FrameInput.init, world.timestep);
+        buildMenuHud(hud, fresh, controls);
+        flow.pause(fresh);
+        MenuBuilt left = buildMenuHud(hud, fresh, controls);
+        world.claim(Topic.screens, "Leaving a world for the menu after it has stepped shows the in-game menu: its controls are built and the game still counts itself in the world it left.",left.screen == Screen.menu && left.controls > 0 && flow.isInWorld() && !fresh.isOutsideWorld(),Measure.of("controls", left.controls), Measure.of("markers", left.markers));
+    }
+    hud.release();
+    fresh.release();
+}
+
 enum float SEARCH_LEAK_SHARE = 0.3f;
 enum uint SEARCH_TURN = 5;
 
@@ -11296,7 +9903,7 @@ void measureFit(ref Script world, ref Hud hud, ref Controls controls, ref uint b
         uint overlapping = overlappingControls(hud);
         if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlapping > 0) {
             broken += 1;
-            world.fail("screen %u sheet %u station %u machine %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping", cast(uint) world.game.screen, world.game.sheet, cast(uint) world.game.workstation.id, world.game.machineScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping);
+            world.fail("screen %u station %u added %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping", cast(uint) world.game.screen, cast(uint) world.game.workstation.id, world.game.addedScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping);
         }
     }
 }
@@ -11305,19 +9912,37 @@ uint measurePages(ref Script world, ref Hud hud, ref Controls controls, ref uint
     uint pages = 0;
     foreach (size; SCREEN_SIZES) {
         hud.build(world.game, controls, size[0], size[1]);
-        while (hud.scrolled[Column.first].below > 0 && !world.isFailed) {
-            Box shown = hud.scrolled[Column.first].box;
-            hud.pointAt(shown.x + shown.w / 2, shown.y + shown.h / 2);
-            hud.scroll(Cycle.ahead);
-            hud.build(world.game, controls, size[0], size[1]);
-            pages += 1;
-            if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlappingControls(hud) > 0) {
-                broken += 1;
-                world.fail("screen %u scrolled by %u rows at %ux%u: %u texts cut (first: %s), %u points off the window", cast(uint) world.game.screen, hud.scrolled[Column.first].above, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays);
+        foreach (column; 0 .. COLUMN_COUNT) {
+            while (hud.scrolled[column].below > 0 && !world.isFailed) {
+                Box shown = hud.scrolled[column].box;
+                hud.pointAt(shown.x + shown.w / 2, shown.y + shown.h / 2);
+                hud.scroll(Cycle.ahead);
+                hud.build(world.game, controls, size[0], size[1]);
+                pages += 1;
+                if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlappingControls(hud) > 0) {
+                    broken += 1;
+                    world.fail("screen %u column %u scrolled by %u rows at %ux%u: %u texts cut (first: %s), %u points off the window", cast(uint) world.game.screen, column, hud.scrolled[column].above, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays);
+                }
             }
         }
     }
     return pages;
+}
+
+enum double BODY_FILL_SECONDS = 3;
+
+void fillBody(ref Script world) {
+    foreach (ref given; starterDoses.slice()) {
+        world.game.organism.dose(given);
+        world.game.keepCompound(given.molecule, 0, BODY_TEST_DOSES);
+    }
+    foreach (gas; GAS_MOLECULES) {
+        world.game.organism.dose(Dose(gas, Ratio(1), Route.inhaled));
+        world.game.keepCompound(gas, 0, BODY_TEST_DOSES);
+    }
+    chooseCompound(world.game, 0);
+    pharma(world.game).receptorsShown = ReceptorsShown.all;
+    world.wait(BODY_FILL_SECONDS);
 }
 
 void uiFits(ref Script world) {
@@ -11329,6 +9954,8 @@ void uiFits(ref Script world) {
     world.wait(1);
     world.game.toggleRecording();
     world.game.rules = Rules.creative;
+    areas.longHistory(world.game);
+    longJournal(world);
     Hud hud;
     Controls controls = Controls.make();
     uint broken = 0;
@@ -11339,16 +9966,34 @@ void uiFits(ref Script world) {
         } else {
             world.game.openScreen(screen);
         }
-        uint sheets = 1;
-        if (screen == Screen.character) {
-            sheets = sheetCount(world.game.rules);
-        }
-        foreach (sheet; 0 .. sheets) {
-            world.game.sheet = sheet;
-            measureFit(world, hud, controls, broken);
-            measured += 1;
-        }
+        measureFit(world, hud, controls, broken);
+        measured += 1;
     }
+    fillBody(world);
+    world.game.openAdded(bodyScreen);
+    measured += measurePages(world, hud, controls, broken);
+    world.game.openScreen(Screen.cheats);
+    measured += measurePages(world, hud, controls, broken);
+    world.game.openScreen(Screen.journal);
+    measured += measurePages(world, hud, controls, broken);
+    world.game.openScreen(Screen.map);
+    world.game.areas.chosen = Maybe!MapPlace.of(markPlace(0));
+    measureFit(world, hud, controls, broken);
+    removeMarkTwice(world.game, 0);
+    measureFit(world, hud, controls, broken);
+    renameMark(world.game, 0);
+    measureFit(world, hud, controls, broken);
+    measured += 3;
+    world.game.closeScreen();
+    world.game.store(Stack(votiveItem, 1));
+    offerAtAltar(world.game);
+    measureFit(world, hud, controls, broken);
+    measured += 1;
+    world.game.closeScreen();
+    world.game.areas.toast = Maybe!Toast.of(Toast(areas.longestAreaPath(), world.game.time, Finding.discovered));
+    measureFit(world, hud, controls, broken);
+    measured += 1;
+    world.game.areas.toast = Maybe!Toast.init;
     world.game.openClone(world.game.clones.ptr[0].id);
     measureFit(world, hud, controls, broken);
     measured += 1;
@@ -11365,9 +10010,8 @@ void uiFits(ref Script world) {
     }
     keepSignalBlock(world.game, BlockSpot(world.game.machine, world.game.machineCell), materialNamed("game:logic-block"));
     writeLine(world, BlockSpot(world.game.machine, world.game.machineCell), 0, "sulfur is iron-ore plus 9");
-    foreach (machine; 0 .. machineScreens.length) {
-        world.game.machineScreen = cast(uint) machine;
-        world.game.openScreen(Screen.machine);
+    foreach (added; 0 .. addedScreens.length) {
+        world.game.openAdded(cast(uint) added);
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
@@ -11391,7 +10035,28 @@ void uiFits(ref Script world) {
     }
     world.game.openScreen(Screen.senses);
     measured += measurePages(world, hud, controls, broken);
-    world.claim(Topic.screens, "Nothing on the screens runs out of its place: at every size no text is cut off, nothing is drawn outside the window and no two controls overlap.", broken == 0, Measure.of("screens measured", measured), Measure.of("sizes each", SCREEN_SIZES.length), Measure.of("that overran", broken));
+    world.claim(Topic.screens, "Nothing on the screens runs out of its place: at every size no text is cut off, nothing is drawn outside the window and no two controls overlap.", broken == 0, Measure.of("screens measured", measured), Measure.of("sizes each", SCREEN_SIZES.length), Measure.of("that overran", broken), Measure.of("places on the map", world.game.areas.found.length + world.game.marks.length), Measure.of("links on the map", world.game.areas.crossings.length));
+    hud.release();
+}
+
+void uiFitsSights(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    world.game.rules = Rules.creative;
+    Hud hud;
+    Controls controls = Controls.make();
+    uint broken = 0;
+    world.game.openScreen(Screen.cheats);
+    measureFit(world, hud, controls, broken);
+    uint pages = measurePages(world, hud, controls, broken);
+    uint sights = sightCount(world.game.world.graph);
+    world.claim(Topic.screens, "The cheats screen's list of everything in Worlds fits: at every size, scrolled through to its end, no text is cut off, nothing is drawn outside the window and no two controls overlap.", broken == 0 && sights > 0 && pages > 0, Measure.of("things listed", sights), Measure.of("pages scrolled at all sizes", pages), Measure.of("that overran", broken));
+    longJournal(world);
+    world.game.openScreen(Screen.journal);
+    uint overran = 0;
+    measureFit(world, hud, controls, overran);
+    uint journalPages = measurePages(world, hud, controls, overran);
+    world.claim(Topic.screens, "The journal of a long game in Worlds fits with the places reached in it: at every size, scrolled through to its ends, no text is cut off, nothing is drawn outside the window and no two controls overlap.", overran == 0 && world.game.reached.length > 1 && journalPages > 0, Measure.of("places reached", world.game.reached.length), Measure.of("pages scrolled at all sizes", journalPages), Measure.of("that overran", overran));
     hud.release();
 }
 
@@ -11565,7 +10230,7 @@ void uiCraftable(ref Script world) {
     }
     Craftable having = standingOf(world.game, planks);
     Craftable other = standingOf(world.game, workbench);
-    world.game.openScreen(Screen.character);
+    world.game.openScreen(Screen.inventory);
     Hud hud;
     hud.build(world.game, controls, 1920, 1080);
     Array!Listing listings = listingsAt(world.game, HAND);
@@ -11955,192 +10620,6 @@ void signalsSettings(ref Script world) {
     }
 }
 
-enum float LIGHT_LOADED = 1;
-enum int SECOND_LAMP_APART = 3;
-enum float[4] LIGHT_BANDS = [0, 3, 6, 9];
-
-float reflectedOf(uint light) {
-    float sum = 0;
-    foreach (part; 0 .. COLOR_PARTS) {
-        float root = ((light >> (IRRADIANCE_BITS * part)) & IRRADIANCE_MOST) / cast(float) IRRADIANCE_MOST;
-        sum += root * root;
-    }
-    return sum;
-}
-
-float roundingOf(uint light) {
-    float sum = 0;
-    foreach (part; 0 .. COLOR_PARTS) {
-        float code = (light >> (IRRADIANCE_BITS * part)) & IRRADIANCE_MOST;
-        sum += (code + 0.25f) / (cast(float) IRRADIANCE_MOST * IRRADIANCE_MOST);
-    }
-    return sum;
-}
-
-struct LightTally {
-    uint faces;
-    uint lit;
-    uint chunks;
-    float[LIGHT_BANDS.length - 1] bandLight = 0;
-    uint[LIGHT_BANDS.length - 1] bandFaces;
-
-    float meanIn(size_t band) const {
-        return bandLight[band] / higherOf(bandFaces[band], 1u);
-    }
-}
-
-LightTally lightAround(ref Script world, Maybe!Placement lamp) {
-    LightTally tally;
-    Graph* graph = &world.game.world.graph;
-    ubyte dimension = graph.layout.dimension;
-    Mesher mesher;
-    mesher.setup(dimension);
-    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
-        ChunkSlot chunk = ChunkSlot.fromIndex(index);
-        if (graph.isLive(chunk.slot) && (*graph).needsMesh(chunk)) {
-            uint litHere = 0;
-            foreach (ref quad; mesher.mesh(*graph, chunk, Level.fine).quads) {
-                Vec3!int open = quad.voxel();
-                if (((quad.posAxis >> AXIS_SHIFT) & REVERSED_BIT) == 0) {
-                    open[quad.axis()] -= 1;
-                }
-                if (!glowing.has(quad.material()) && isInside(dimension, open)) {
-                    tally.faces += 1;
-                    if (quad.light != 0) {
-                        tally.lit += 1;
-                        litHere += 1;
-                    }
-                    if (lamp.exists && ChunkId(graph.idAt(chunk.slot), chunk.corner) == lamp.value.chunk) {
-                        Vec3!int center = lamp.value.coords.as!int();
-                        int x = open.x - center.x;
-                        int y = open.y - center.y;
-                        int z = open.z - center.z;
-                        float distance = sqrtf(x * x + y * y + z * z);
-                        foreach (band; 0 .. LIGHT_BANDS.length - 1) {
-                            if (distance >= LIGHT_BANDS[band] && distance < LIGHT_BANDS[band + 1]) {
-                                tally.bandLight[band] += reflectedOf(quad.light);
-                                tally.bandFaces[band] += 1;
-                            }
-                        }
-                    }
-                }
-            }
-            if (litHere > 0) {
-                tally.chunks += 1;
-            }
-        }
-    }
-    mesher.release();
-    return tally;
-}
-
-struct LitFace {
-    uint posAxis;
-    uint light;
-}
-
-Array!LitFace facesLit(ref Script world, ChunkSlot slot) {
-    Array!LitFace made;
-    Graph* graph = &world.game.world.graph;
-    Mesher mesher;
-    mesher.setup(graph.layout.dimension);
-    foreach (ref quad; mesher.mesh(*graph, slot, Level.fine).quads) {
-        if (!glowing.has(quad.material())) {
-            made.append(LitFace(quad.posAxis, quad.light));
-        }
-    }
-    mesher.release();
-    return made;
-}
-
-Maybe!uint lightOn(ref const Array!LitFace faces, uint posAxis) {
-    foreach (face; faces.slice()) {
-        if (face.posAxis == posAxis) {
-            return Maybe!uint.of(face.light);
-        }
-    }
-    return Maybe!uint.init;
-}
-
-Maybe!Placement secondLampSpot(ref Script world, Placement first, ChunkSlot slot) {
-    Graph* graph = &world.game.world.graph;
-    foreach (direction; DIRECTIONS) {
-        Vec3!int cell = first.coords.as!int();
-        cell[direction.axis] += SECOND_LAMP_APART * direction.sign;
-        Lacking lacking;
-        if (isInside(graph.layout.dimension, cell) && (*graph).materialNear(slot, cell, lacking) == Material.none) {
-            return Maybe!Placement.of(Placement(first.chunk, Cell(cast(ubyte) cell.x, cast(ubyte) cell.y, cast(ubyte) cell.z)));
-        }
-    }
-    return Maybe!Placement.init;
-}
-
-void lampsAdd(ref Script world, Placement first, ChunkSlot slot) {
-    Maybe!Placement second = secondLampSpot(world, first, slot);
-    world.check(second.exists, "found no open cell for a second lamp");
-    if (!world.isFailed) {
-        Material lamp = materialNamed("base:light-panel");
-        Array!LitFace firstAlone = facesLit(world, slot);
-        world.game.world.setVoxel(second.value.chunk, second.value.coords, lamp);
-        Array!LitFace both = facesLit(world, slot);
-        world.game.world.setVoxel(first.chunk, first.coords, Material.none);
-        Array!LitFace secondAlone = facesLit(world, slot);
-        world.game.world.setVoxel(first.chunk, first.coords, lamp);
-        world.game.world.setVoxel(second.value.chunk, second.value.coords, Material.none);
-        uint checked = 0;
-        uint summed = 0;
-        uint over = 0;
-        uint shadowed = 0;
-        foreach (face; both.slice()) {
-            Maybe!uint one = lightOn(firstAlone, face.posAxis);
-            Maybe!uint other = lightOn(secondAlone, face.posAxis);
-            if (one.exists && other.exists) {
-                checked += 1;
-                float apart = reflectedOf(face.light) - reflectedOf(one.value) - reflectedOf(other.value);
-                float slack = roundingOf(face.light) + roundingOf(one.value) + roundingOf(other.value);
-                if (apart > slack) {
-                    over += 1;
-                } else if (apart < -slack) {
-                    shadowed += 1;
-                } else if (one.value != 0 && other.value != 0) {
-                    summed += 1;
-                }
-            }
-        }
-        world.claim(Topic.blocks, "Light from lamps adds up: with two lamps a face carries the sum of what each lamp alone gives it, and less only where one lamp's block hides the other.", over == 0 && summed > 0, Measure.of("faces checked", checked), Measure.of("lit by both, carrying the sum", summed), Measure.of("in a lamp's shadow", shadowed), Measure.of("over the sum", over));
-        firstAlone.release();
-        both.release();
-        secondAlone.release();
-    }
-}
-
-void lightLamp(ref Script world) {
-    world.plane(degrees(0));
-    walk.spawn(world);
-    world.look(degrees(0), degrees(AHEAD_DEGREES));
-    world.step();
-    Maybe!Placement spot = world.game.world.placementTarget();
-    world.check(spot.exists && world.game.world.setVoxel(spot.value.chunk, spot.value.coords, materialNamed("base:light-panel")), "could not set a lamp down");
-    if (!world.isFailed) {
-        Graph* graph = &world.game.world.graph;
-        world.game.generateWithin(world.game.characterState.position, Length(LIGHT_LOADED));
-        ChunkSlot slot = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
-        graph.chunks.existing(slot).glow = Glow.shown;
-        graph.lamps = Glow.shown;
-        LightTally open = lightAround(world, Maybe!Placement.of(spot.value));
-        world.claim(Topic.blocks, "A glowing block lights the open faces around it, more the nearer they are, and its light crosses the borders between chunks.", open.lit > 0 && open.meanIn(0) > open.meanIn(1) && open.meanIn(1) > open.meanIn(2) && open.chunks > 1, Measure.of("faces checked", open.faces), Measure.of("lit", open.lit), Measure.of("mean light within 3 cells", open.meanIn(0)), Measure.of("from 3 to 6 cells", open.meanIn(1)), Measure.of("from 6 to 9 cells", open.meanIn(2)), Measure.of("chunks with lit faces", open.chunks));
-        lampsAdd(world, spot.value, slot);
-        foreach (direction; DIRECTIONS) {
-            Maybe!Held beside = world.game.heldBeside(spot.value, direction);
-            if (beside.exists && beside.value.material == Material.none) {
-                world.game.world.setVoxel(beside.value.at.chunk, beside.value.at.coords, materialNamed("base:wood-planks"));
-            }
-        }
-        LightTally walled = lightAround(world, Maybe!Placement.init);
-        world.claim(Topic.blocks, "Light does not pass through blocks: a lamp walled in on every side lights no face outside.", walled.lit == 0, Measure.of("faces checked", walled.faces), Measure.of("lit", walled.lit));
-    }
-}
-
 enum uint MOST_FACES = 6;
 
 struct FaceJoins {
@@ -12239,59 +10718,178 @@ void signalsMarks(ref Script world) {
     }
 }
 
-enum uint FLIGHT_LANES = 6;
-enum uint FLIGHT_MIDDLE_LANE = 2;
 enum double FLIGHT_DOORSTEP = 4;
-enum float FLIGHT_STOP_LIFT = 2.8f;
+enum float FLIGHT_STOP_LIFT = 1;
+enum double FLIGHT_BOX_OVERLAP = 1;
 enum uint LEAST_WORLDS_FLIGHTS = 1;
 
-Position strokeSpot(ref Script world, NodeId node, ref const Stroke stroke, ref const Stroke beside, float along) {
-    Vec4!double first = stroke.start.as!double() * cosh(along) + stroke.along.as!double() * sinh(along);
-    Vec4!double second = beside.start.as!double() * cosh(along) + beside.along.as!double() * sinh(along);
-    Vec4!double sum = first + second;
-    Vec4!double middle = sum * (1 / sqrt(-sum.minkowski(sum)));
-    Graph* graph = &world.game.world.graph;
-    Position floor = (*graph).ensureNormalized(Position(node, Moved!float.shiftTo(Point!float(middle.as!float()))));
-    float lift = world.game.blockLength().value * FLIGHT_STOP_LIFT;
-    return (*graph).ensureNormalized((*graph).movedBy(floor, (*graph).ensureGravityAt(floor).up.scaled(lift)));
+struct FloorBox {
+    NodeId node;
+    Stroke stroke;
+    float back = 0;
+    float ahead = 0;
+
+    float inner() const {
+        return stroke.length - back - ahead;
+    }
 }
 
-Array!Position flightPath(ref Script world, uint tile) {
-    const(Painted)* painted = &world.game.world.graph.structures.blueprint.tiles.ptr[tile].painted;
-    Array!Stroke floors;
-    float floorRadius = world.game.blockLength().value * 1.5f;
-    foreach (ref stroke; painted.strokes.slice()) {
-        if (stroke.form == StrokeForm.built && stroke.material != Material.none && stroke.startRadius < floorRadius) {
-            floors.append(stroke);
-        }
-    }
+bool isFloorBox(ref const Stroke stroke) {
+    return stroke.form == StrokeForm.boxed && stroke.material != Material.none && stroke.sinhBox[1] < 0 && stroke.sinhBox[2] < 0 && stroke.sinhBox[3] > 0;
+}
+
+Vec4!double floorAxisAt(ref const Stroke stroke, double along) {
+    return stroke.start.as!double() * cosh(along) + stroke.along.as!double() * sinh(along);
+}
+
+Position floorPosition(ref Script world, NodeId node, Vec4!double point) {
+    return world.game.world.graph.ensureNormalized(Position(node, Moved!float.shiftTo(Point!float(point.as!float()))));
+}
+
+Position floorAxis(ref Script world, ref const FloorBox floor, double along) {
+    return floorPosition(world, floor.node, floorAxisAt(floor.stroke, along));
+}
+
+Position strokeSpot(ref Script world, ref const FloorBox floor, double along) {
+    double down = (asinh(floor.stroke.sinhBox[0]) + asinh(floor.stroke.sinhBox[1])) / 2;
+    double aside = (asinh(floor.stroke.sinhBox[2]) + asinh(floor.stroke.sinhBox[3])) / 2;
+    Vec4!double beside = floorAxisAt(floor.stroke, along) * cosh(down) + floor.stroke.across.as!double() * sinh(down);
+    Vec4!double middle = beside * cosh(aside) + floor.stroke.up.as!double() * sinh(aside);
+    Graph* graph = &world.game.world.graph;
+    Position on = floorPosition(world, floor.node, middle);
+    float lift = world.game.blockLength().value * FLIGHT_STOP_LIFT;
+    return (*graph).ensureNormalized((*graph).movedBy(on, (*graph).ensureGravityAt(on).up.scaled(lift)));
+}
+
+struct SweepPath {
     Array!Position stops;
-    uint pieces = cast(uint) floors.length / FLIGHT_LANES;
-    NodeId node = painted.strokeRuns.ptr[0].node;
+    size_t crest;
+    Position lowerOut;
+    Position upperOut;
+
+    void release() {
+        stops.release();
+    }
+}
+
+SweepPath flightPath(ref Script world, uint tile) {
+    const(Painted)* painted = &world.game.world.graph.structures.blueprint.tiles.ptr[tile].painted;
+    Array!FloorBox floors;
+    foreach (run; painted.strokeRuns.slice()) {
+        foreach (ref stroke; painted.strokes.ptr[run.first .. run.first + run.count]) {
+            if (isFloorBox(stroke)) {
+                floors.append(FloorBox(run.node, stroke));
+            }
+        }
+    }
+    SweepPath path;
+    uint pieces = cast(uint) floors.length;
+    float block = world.game.blockLength().value;
     void add(uint piece, float along) {
-        uint lane = piece * FLIGHT_LANES + FLIGHT_MIDDLE_LANE;
-        stops.append(strokeSpot(world, node, floors.ptr[lane], floors.ptr[lane + 1], along));
+        path.stops.append(strokeSpot(world, floors.ptr[piece], floors.ptr[piece].back + along));
     }
-    uint doors = 0;
-    uint[2] door;
-    foreach (piece; 0 .. pieces) {
-        if (floors.ptr[piece * FLIGHT_LANES].length > 2 * floors.ptr[0].length) {
-            door[lowerOf(doors, 1u)] = piece;
-            doors += 1;
-        }
+    Position outside(uint piece) {
+        return strokeSpot(world, floors.ptr[piece], floors.ptr[piece].back + floors.ptr[piece].inner() + 2 * FLIGHT_DOORSTEP * block);
     }
-    if (doors == 2) {
-        add(door[0], cast(float)(floors.ptr[door[0] * FLIGHT_LANES].length - FLIGHT_DOORSTEP * world.game.blockLength().value));
-        foreach_reverse (piece; 0 .. door[0] + 1) {
+    uint lowerEnd = floorChainEnd(world, floors.slice(), 0, pieces, block);
+    uint upperEnd = floorChainEnd(world, floors.slice(), lowerEnd, pieces, block);
+    if (lowerEnd > 1 && upperEnd > lowerEnd + 1 && apartOn(world, floorAxis(world, floors.ptr[0], 0), floorAxis(world, floors.ptr[lowerEnd], 0)) < FLIGHT_JOIN * block) {
+        Doorstep lower = doorstepOf(floors.slice(), 0, lowerEnd, block);
+        Doorstep upper = doorstepOf(floors.slice(), lowerEnd, upperEnd, block);
+        add(lower.piece, lower.along);
+        foreach_reverse (piece; 0 .. lower.piece + 1) {
             add(piece, 0);
         }
-        foreach (piece; door[0] + 1 .. door[1] + 1) {
+        path.crest = path.stops.length - 1;
+        foreach (piece; lowerEnd .. upper.piece + 1) {
             add(piece, 0);
         }
-        add(door[1], cast(float)(floors.ptr[door[1] * FLIGHT_LANES].length - FLIGHT_DOORSTEP * world.game.blockLength().value));
+        add(upper.piece, upper.along);
+        path.lowerOut = outside(lowerEnd - 1);
+        path.upperOut = outside(upperEnd - 1);
     }
     floors.release();
-    return stops;
+    return path;
+}
+
+enum double FLIGHT_JOIN = 0.25;
+
+struct Doorstep {
+    uint piece;
+    float along = 0;
+}
+
+uint floorChainEnd(ref Script world, FloorBox[] floors, uint first, uint pieces, float block) {
+    float[2] overlaps = [0, cast(float)(FLIGHT_BOX_OVERLAP * block)];
+    bool isJoined(uint piece) {
+        float closest = float.infinity;
+        foreach (ahead; overlaps) {
+            foreach (back; overlaps) {
+                float apart = apartOn(world, floorAxis(world, floors[piece], back), floorAxis(world, floors[piece - 1], floors[piece - 1].stroke.length - ahead));
+                if (apart < closest) {
+                    closest = apart;
+                    floors[piece - 1].ahead = ahead;
+                    floors[piece].back = back;
+                }
+            }
+        }
+        return closest < FLIGHT_JOIN * block;
+    }
+    uint piece = first + 1;
+    while (piece < pieces && isJoined(piece)) {
+        piece += 1;
+    }
+    if (first < pieces) {
+        floors[piece - 1].ahead = 0;
+    }
+    if (piece < pieces) {
+        floors[piece].back = 0;
+    }
+    return piece;
+}
+
+Doorstep doorstepOf(const(FloorBox)[] floors, uint first, uint end, float block) {
+    float left = cast(float)(FLIGHT_DOORSTEP * block);
+    uint piece = end - 1;
+    while (piece > first && left > floors[piece].inner()) {
+        left -= floors[piece].inner();
+        piece -= 1;
+    }
+    return Doorstep(piece, higherOf(0.0f, floors[piece].inner() - left));
+}
+
+bool isSweepTile(ref const TileRecord record) {
+    return !record.isDropped && record.painted.strokes.length > 0 && record.horosphere != ROOT && record.painted.strokes.ptr[record.painted.strokes.length - 1].form == StrokeForm.built;
+}
+
+void structureNearStart(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    NearbyScratch scratch;
+    foreach (node; scratch.collectAll(*graph, Position(graph.idAt(graph.anchorSlot), Position.origin().local), STROKE_REACH_RADIUS)) {
+        (*graph).ensureStructureAt(node.slot);
+    }
+    scratch.release();
+}
+
+enum size_t LEAST_SWEEP_STOPS = 5;
+
+SweepPath nthSweep(ref Script world, uint wanted) {
+    structureNearStart(world);
+    const(Blueprint)* blueprint = &world.game.world.graph.structures.blueprint;
+    SweepPath found;
+    uint seen = 0;
+    uint tile = 0;
+    while (seen <= wanted && tile < blueprint.tiles.length) {
+        if (isSweepTile(blueprint.tiles.ptr[tile])) {
+            found.release();
+            found = flightPath(world, tile);
+            if (found.stops.length >= LEAST_SWEEP_STOPS) {
+                seen += 1;
+            }
+        }
+        tile += 1;
+    }
+    return found;
 }
 
 bool walksThrough(ref Script world, const(Position)[] stops) {
@@ -12309,29 +10907,94 @@ bool walksThrough(ref Script world, const(Position)[] stops) {
 void straightWorlds(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
-    NearbyScratch scratch;
-    foreach (node; scratch.collectAll(*graph, Position(graph.idAt(graph.anchorSlot), Position.origin().local), STROKE_REACH_RADIUS)) {
-        (*graph).ensureStructureAt(node.slot);
-    }
-    scratch.release();
+    structureNearStart(world);
     uint flights = 0;
     uint walked = 0;
     uint back = 0;
     uint open = 0;
+    uint shortDoor = 0;
+    float shortBy = 0;
+    const(char)[] ahead;
+    const(char)[] above;
+    const(char)[] below;
+    bool onGround;
+    float rise = 0;
+    float climbed = 0;
+    float quarter = 0;
+    float[8] tracked = 0;
+    bool stoodAt;
+    char[24] profile = '-';
+    const(char)[] bump;
+    float stepAway = 0;
+    float stepRise = 0;
     uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
     foreach (tile; 0 .. tiles) {
-        const(TileRecord)* record = &graph.structures.blueprint.tiles.ptr[tile];
-        if (!world.isFailed && !record.isDropped && record.painted.strokes.length > 0 && record.horosphere != ROOT && record.painted.strokes.ptr[record.painted.strokes.length - 1].form == StrokeForm.built) {
-            Array!Position stops = flightPath(world, tile);
-            if (stops.length > 4) {
+        if (!world.isFailed && isSweepTile(graph.structures.blueprint.tiles.ptr[tile])) {
+            SweepPath path = flightPath(world, tile);
+            Array!Position stops = path.stops;
+            if (stops.length >= LEAST_SWEEP_STOPS) {
                 flights += 1;
                 world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.blockLength() * 2);
                 world.wait(walk.SETTLE_SECONDS);
                 if (walksThrough(world, stops.slice())) {
                     walked += 1;
-                    world.press(1, Key.forward);
+                    world.wait(walk.SETTLE_SECONDS);
+                    world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(0));
+                    bool standing = world.isOnGround();
+                    RouteWaypoint atStep = climb.waypointTo(world, stops.ptr[stops.length - 1]);
+                    Position was = world.game.characterState.position;
+                    float[8] track = 0;
+                    world.hold(Key.forward);
+                    foreach (sample; 0 .. 4) {
+                        world.wait(0.25);
+                        track[2 * sample] = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
+                        track[2 * sample + 1] = staircases.climbedBetween(world, was, world.game.characterState.position, world.game.characterState.up) / world.game.blockLength().value;
+                    }
+                    world.release(Key.forward);
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
+                    } else {
+                        Position door = stops.ptr[stops.length - 1];
+                        Vec3!float up = (*graph).ensureGravityAt(door).up;
+                        Shift!float between = graph.view.nodeToNode(graph.slotOf(path.upperOut.node).value, graph.slotOf(door.node).value);
+                        Point!float there = door.local.inverse() * (between * (path.upperOut.local * Point!float.origin()));
+                        Vec3!float toward = there.v.spatial();
+                        toward = toward.minus(up.scaled(toward.dot(up)));
+                        toward = toward.scaled(1 / toward.magnitude);
+                        float block = world.game.blockLength().value;
+                        foreach (k; 0 .. 24) {
+                            char top = '.';
+                            foreach (h; 0 .. 7) {
+                                Position at = (*graph).ensureNormalized((*graph).movedBy(door, toward.scaled((k - 12) * block).plus(up.scaled((h - 3.5f) * block))));
+                                world.game.generateWithin(at, Length(0));
+                                Maybe!Material held = walk.generatedAt(world, at);
+                                if (held.exists && held.value != Material.none) {
+                                    top = cast(char)('0' + h);
+                                    if (k == 12 && h == 4) {
+                                        bump = walk.nameOf(held);
+                                    }
+                                }
+                            }
+                            profile[k] = top;
+                        }
+                        tracked = track;
+                        stoodAt = standing;
+                        stepAway = atStep.horizontal.value / world.game.blockLength().value;
+                        stepRise = atStep.rise.value / world.game.blockLength().value;
+                        climbed = staircases.climbedBetween(world, was, world.game.characterState.position, world.game.characterState.up) / world.game.blockLength().value;
+                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(0));
+                        world.press(0.25, Key.forward);
+                        quarter = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
+                        shortDoor = 100 + flights;
+                        shortBy = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
+                        ahead = walk.nameOf(world.targetMaterial());
+                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(30));
+                        above = walk.nameOf(world.targetMaterial());
+                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(-30));
+                        below = walk.nameOf(world.targetMaterial());
+                        onGround = world.isOnGround();
+                        world.press(2, Key.forward);
+                        rise = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
                     }
                 }
                 foreach (index; 0 .. stops.length / 2) {
@@ -12343,16 +11006,26 @@ void straightWorlds(ref Script world) {
                 world.wait(walk.SETTLE_SECONDS);
                 if (walksThrough(world, stops.slice())) {
                     back += 1;
+                    world.look(climb.waypointTo(world, path.lowerOut).yaw, degrees(0));
                     world.press(1, Key.forward);
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
+                    } else {
+                        shortDoor = flights;
+                        shortBy = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
+                        ahead = walk.nameOf(world.targetMaterial());
+                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(30));
+                        above = walk.nameOf(world.targetMaterial());
+                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(-30));
+                        below = walk.nameOf(world.targetMaterial());
+                        onGround = world.isOnGround();
                     }
                 }
             }
             stops.release();
         }
     }
-    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto its ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open));
+    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto its ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("ahead", ahead), Measure.of("above", above), Measure.of("below", below), Measure.of("on ground", onGround), Measure.of("rise", rise), Measure.of("climbed", climbed), Measure.of("quarter", quarter), Measure.of("profile", profile[]), Measure.of("bump", bump), Measure.of("stood", stoodAt), Measure.of("step away", stepAway), Measure.of("step rise", stepRise), Measure.of("t0", tracked[0]), Measure.of("c0", tracked[1]), Measure.of("t1", tracked[2]), Measure.of("c1", tracked[3]), Measure.of("t2", tracked[4]), Measure.of("c2", tracked[5]), Measure.of("t3", tracked[6]), Measure.of("c3", tracked[7]));
 }
 
 enum int COUNTED_SECONDS = 2;
@@ -12525,18 +11198,28 @@ void uiCheats(ref Script world) {
     world.game.toggleSense(0);
     float after = world.game.perception.level[Channel.fieldOfView].value;
     world.claim(Topic.screens, "Two ways of seeing chosen on the cheats screen act together, and plain drops them all.", wide > 0 && light < 0 && !(after > 0), Measure.of("field of view, both chosen", wide), Measure.of("gravity, both chosen", light), Measure.of("field of view after plain", after));
+    Position marked = world.game.marks.ptr[0].at;
     world.game.openScreen(Screen.map);
+    world.game.areas.chosen = Maybe!MapPlace.of(markPlace(0));
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint travelling = hotspotsOf(hud, UiKind.act);
+    Maybe!Box going = temples.spotActing(hud, &visitHome, 0);
     world.game.rules = Rules.survival;
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint staying = hotspotsOf(hud, UiKind.act);
-    uint places = cast(uint) world.game.marks.length + 1;
-    world.claim(Topic.screens, "In creative the map offers to go to home and to each mark, and in survival it does not.", travelling == staying + places, Measure.of("buttons in creative", travelling), Measure.of("buttons in survival", staying), Measure.of("places listed", places));
-    world.game.apply(actOn(&goToPlace, 0), Click.primary);
+    world.claim(Topic.screens, "In creative the map offers to go to the chosen mark and home, and in survival it does not.", travelling == staying + 2 && going.exists, Measure.of("buttons in creative", travelling), Measure.of("buttons in survival", staying));
+    world.game.rules = Rules.creative;
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    if (going.exists) {
+        areas.clickAt(world, hud, controls, going.value);
+    }
     Position back = world.game.characterState.position;
     float apart = largestDifference(start.local, back.local);
     world.claim(Topic.screens, "Going home from the map puts the body back at home, where the world started it.", back.node == start.node && apart < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", apart));
+    world.game.apply(actOn(&visitMark, 0), Click.primary);
+    Position there = world.game.characterState.position;
+    float off = largestDifference(marked.local, there.local);
+    world.claim(Topic.screens, "Going to a mark from the map in creative puts the body at the mark.", there.node == marked.node && off < CHEAT_HOME_TOLERANCE, Measure.of("frame off by", off));
     hud.release();
 }
 
@@ -12562,7 +11245,7 @@ void plantCollector(ref Script world) {
     world.check(world.placeBlock(), "could not place the collector");
     world.wait(COLLECTING_SECONDS);
     world.interact();
-    world.check(world.game.screen == Screen.machine && world.game.machineScreen == collectorScreen, "right clicking the collector did not open it");
+    world.check(isAddedShown(world.game, collectorScreen), "right clicking the collector did not open it");
     world.game.breatheMachine();
     const(Body)* body = &world.game.organism.body;
     world.check(body.count == GAS_COUNT, "breathing the collected air dosed %u gases", body.count);
@@ -13086,6 +11769,20 @@ void structureBackroomsWorld(ref Script world) {
     world.claim(Topic.structures, "The backrooms world starts the body standing in the backrooms.", !world.isFailed);
 }
 
+enum string BACKROOMS_SIGHT = "the backrooms";
+
+void structureBackroomsInWorlds(ref Script world) {
+    world.defaultWorld();
+    uint index = sightTitled(world, BACKROOMS_SIGHT);
+    if (!world.isFailed) {
+        world.check(startAtSight(world.game, index), "Worlds found no place called %s to start at", BACKROOMS_SIGHT.ptr);
+        world.wait(walk.LANDING_SECONDS);
+        world.check(world.isOnGround(), "not standing where Worlds started at %s", BACKROOMS_SIGHT.ptr);
+        checkBackroomsAround(world);
+        world.claim(Topic.structures, "Worlds started at the backrooms starts the body inside them, as the backrooms world does: standing on a backrooms floor under a backrooms ceiling, not on their roof.", !world.isFailed);
+    }
+}
+
 enum float CHAIN_LOWER_ALTITUDE = 1.5f;
 enum float LEAST_MOVED = 0.5f;
 
@@ -13354,10 +12051,31 @@ bool isBuiltRun(ref const Painted painted, uint run) {
 PlannedReach tileStrokeReach(ref Script world) {
     Graph* graph = &world.game.world.graph;
     PlannedReach found;
-    foreach (slot; 0 .. graph.slotCount) {
-        foreach (ref reach; graph.structures.strokes.reachesAt(graph.idAt(slot))) {
-            if (reach.owner.tile.exists && isBuiltRun(graph.structures.blueprint.paintedBy(reach.owner), reach.run)) {
-                const(TileRecord)* record = &graph.structures.blueprint.tiles.ptr[reach.owner.tile.value];
+    StrokeWalk walker;
+    Array!StrokeReached reached;
+    Array!NodeId nodes;
+    foreach (ref record; graph.structures.blueprint.tiles.slice()) {
+        if (record.state == TileState.live) {
+            nodes.clear();
+            foreach (run; record.painted.strokeRuns.slice()) {
+                foreach (ref stroke; record.painted.strokes.ptr[run.first .. run.first + run.count]) {
+                    if (stroke.form == StrokeForm.built || stroke.form == StrokeForm.filled || stroke.form == StrokeForm.boxed) {
+                        reached.clear();
+                        walker.reach(graph.view, graph.slotOf(run.node).value, stroke, reached);
+                        foreach (node; reached.slice()) {
+                            size_t index = 0;
+                            while (index < nodes.length && nodes.ptr[index] != node.node) {
+                                index += 1;
+                            }
+                            if (index == nodes.length) {
+                                nodes.append(node.node);
+                            }
+                        }
+                    }
+                }
+            }
+            foreach (node; nodes.slice()) {
+                uint slot = graph.slotOf(node).value;
                 found.reached += 1;
                 if (isPlanning(world, slot, TileKey(record.face, record.feature))) {
                     found.asking += 1;
@@ -13369,6 +12087,9 @@ PlannedReach tileStrokeReach(ref Script world) {
             }
         }
     }
+    walker.release();
+    reached.release();
+    nodes.release();
     return found;
 }
 
@@ -13835,7 +12556,7 @@ bool isWoundBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
     return wound;
 }
 
-void walkDownWell(ref Script world, CopyWell well, int depth) {
+void stopsDownWell(ref Script world, CopyWell well, int depth, ref Array!Position stops) {
     Graph* graph = &world.game.world.graph;
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame under = graph.view.moveToLevel(forwarded(well.up, -1), 0);
@@ -13844,13 +12565,18 @@ void walkDownWell(ref Script world, CopyWell well, int depth) {
         symmetry += 1;
     }
     world.check(symmetry < COLUMN_SYMMETRIES, "the stair under the well's mouth does not wind as a library stair does, read any way round");
-    Array!Position stops;
     foreach (tread; 0 .. depth * cells + 1) {
         int segment = -((tread + cells - 1) / cells);
         Offset2 at = wellStop(symmetry, tread, cells);
         SiteFrame frame = graph.view.moveToLevel(forwarded(well.up, segment), 0);
         stops.append(walk.columnPosition(world, frame, at.x, at.y, 1 - tread - segment * cells));
     }
+}
+
+void walkDownWell(ref Script world, CopyWell well, int depth) {
+    Graph* graph = &world.game.world.graph;
+    Array!Position stops;
+    stopsDownWell(world, well, depth, stops);
     world.mode(MovementMode.walk);
     world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.character.skin);
     float start = graph.view.ensureHorosphereHeight(well.library.ground, world.game.characterState.position);
@@ -14048,7 +12774,7 @@ void structureLibraryBench(ref Script world) {
         world.step();
         const(char)[] facing = walk.nameOf(world.targetMaterial());
         bool opened = walk.isMaterial(world.targetMaterial(), HALL_BENCH) && world.interact();
-        world.link(Topic.structures, Topic.plants, "A bench that stands at a table in one of the library's reading halls opens where it stands.", opened && world.game.screen == Screen.machine && world.game.machineScreen == benchScreen, Measure.of("bench found this far from the entrance", away), Measure.of("looking down at", facing));
+        world.link(Topic.structures, Topic.plants, "A bench that stands at a table in one of the library's reading halls opens where it stands.", opened && isAddedShown(world.game, benchScreen), Measure.of("bench found this far from the entrance", away), Measure.of("looking down at", facing));
     }
 }
 
@@ -14410,7 +13136,7 @@ void useSpoolCopies(ref Script world) {
         world.check(holding.exists && holding.value < HOTBAR_SLOTS, "the spool to copy is not in the hand's row");
         if (!world.isFailed) {
             world.game.inventory.selected = holding.value;
-            world.check(world.interact() && world.game.screen == Screen.machine && world.game.machineScreen == spoolEditorScreen, "using the spool editor did not open it");
+            world.check(world.interact() && isAddedShown(world.game, spoolEditorScreen), "using the spool editor did not open it");
             world.check(copySpool(world.game), "the spool editor made no copy");
             world.game.closeScreen();
             world.step();
@@ -14989,13 +13715,14 @@ void structureLatticeFlight(ref Script world) {
     checkPoleFlights(world, Turn.pitchUp, 0, walk.POLE_LINE_EDGES - 1, POLE_FLIGHTS);
 }
 
-enum int VOID_HIGHEST_EDGE = -3;
-enum int VOID_LOWEST_EDGE = -9;
+enum int VOID_FLIGHT_SPAN = 6;
 enum uint VOID_FLIGHTS = 1;
 
 void structureVoidFlight(ref Script world) {
+    import app.voids : brokenTop;
     world.defaultWorld();
-    checkPoleFlights(world, Turn.pitchUp, VOID_LOWEST_EDGE, VOID_HIGHEST_EDGE, VOID_FLIGHTS);
+    int highest = -1 - cast(int) ceil(brokenTop());
+    checkPoleFlights(world, Turn.pitchUp, highest - VOID_FLIGHT_SPAN, highest, VOID_FLIGHTS);
 }
 
 enum float DECK_ASIDE = 1.5f;
@@ -15080,7 +13807,6 @@ void structureMaze(ref Script world) {
 enum float VOID_DEPTH = 6.6f;
 enum double VOID_FALL_SECONDS = 1;
 enum float VOID_LEAST_FALL = 0.2f;
-immutable string[11] LATTICE_MATERIALS = ["base:steel", "base:concrete", "base:basalt", "base:wood-planks", "base:red-sandstone", "base:marble", "base:grey-brick", "base:oak-leaves", "base:grass", "base:dirt", "base:andesite"];
 
 void structureVoid(ref Script world) {
     world.defaultWorld();
@@ -15091,10 +13817,6 @@ void structureVoid(ref Script world) {
     world.wait(VOID_FALL_SECONDS);
     float fell = start - world.altitude().value;
     world.claim(Topic.structures, "The default world's ground has a bottom: a body let go far enough under it is in the open and falls.", fell >= VOID_LEAST_FALL, Measure.of("let go this far below the ground", -start), Measure.of("fell in a second", fell));
-    world.wait(walk.LANDING_SECONDS);
-    Maybe!Material below = walk.lookBelow(world);
-    const(char)[] name = walk.nameOf(below);
-    world.claim(Topic.structures, "The void under the default world's ground comes in layers, a lattice near the underside and floating islands below it: a body let go under spawn lands on one of them.", world.isOnGround() && walk.isOneOf(below, LATTICE_MATERIALS[]), Measure.of("landed this far below the ground", -world.altitude().value), Measure.of("landed on", name));
 }
 
 enum double WINDOW_FALL_SECONDS = 1;
@@ -15128,109 +13850,385 @@ void structureWindow(ref Script world) {
 }
 
 enum double GRAIN_WINDOW_SHADE = 0.002;
-enum double GRAIN_WINDOW_SHARE = 0.01;
-immutable string[4] GRAIN_CLASSES = ["base:grass", "base:andesite", "base:wood-planks", "base:oak-leaves"];
-
-struct FaceSpread {
-    double between = 0;
-    double within = 0;
-    bool isPlain = true;
+enum double SAME_POINT = 1e-6;
+enum Rim : ubyte {
+    low,
+    high,
+    first,
+    last,
 }
 
-FaceSpread faceSpreadOf(const(ubyte)[] layer, const(ubyte)[] grain, Material material) {
-    import client.texels : CHANNEL_MOST, COLOR_CHANNELS, OCTAVES, TEXEL_BYTES, TEXTURE_CLEAR, WINDOW_TEXELS, grainOf, windowTexel;
-    import common.color : srgbToLinear;
-    import common.material : ByteColor, grains, materialColors;
-    FaceSpread made;
-    float amplitude = clamped(grains.ptr[material.id], 0.0f, 1.0f);
-    ByteColor flat = materialColors.ptr[material.id];
-    ubyte[COLOR_CHANNELS] flatChannels = [flat.red, flat.green, flat.blue];
-    double[WINDOWS_PER_SIDE * WINDOWS_PER_SIDE] means = 0;
-    double overall = 0;
-    double withinSquares = 0;
-    uint windows = 0;
-    foreach (window; 0 .. WINDOWS_PER_SIDE * WINDOWS_PER_SIDE) {
-        double sum = 0;
-        double squares = 0;
-        uint opaque = 0;
-        foreach (texel; 0 .. WINDOW_TEXELS) {
-            size_t at = windowTexel(window, texel) * TEXEL_BYTES;
-            if (layer[at + COLOR_CHANNELS] != TEXTURE_CLEAR) {
-                float shade = 1;
-                foreach (index, octave; OCTAVES) {
-                    shade += amplitude * octave.weight * grainOf(grain[at + index]);
-                }
-                double bright = 0;
-                foreach (channel; 0 .. COLOR_CHANNELS) {
-                    bright += srgbToLinear(clamped(layer[at + channel] / CHANNEL_MOST * shade, 0.0f, 1.0f));
-                    if (layer[at + channel] != flatChannels[channel]) {
-                        made.isPlain = false;
-                    }
-                }
-                sum += bright;
-                squares += bright * bright;
-                opaque += 1;
-            }
+immutable uint[2][Rim.max + 1] RIM_CORNERS = [[0, 1], [2, 3], [0, 2], [1, 3]];
+
+enum Running : ubyte {
+    along,
+    against,
+}
+
+struct GrainEdge {
+    Vec4!double from;
+    Vec4!double to;
+    uint tile;
+    Rim rim;
+    uint face;
+    uint chunk;
+    uint slot;
+    size_t axis;
+}
+
+struct GrainMeet {
+    uint edges;
+    uint chunks;
+    uint nodes;
+    uint seams;
+    uint turned;
+    uint differing;
+
+    void note(const(ubyte)[] grain, ref const GrainEdge a, ref const GrainEdge b, Running running) {
+        edges += 1;
+        if (a.chunk != b.chunk) {
+            chunks += 1;
         }
-        if (opaque > 0 && sum > 0) {
-            double mean = sum / opaque;
-            means[window] = mean;
-            overall += mean;
-            withinSquares += higherOf(squares / opaque - mean * mean, 0.0) / (mean * mean);
-            windows += 1;
+        if (a.slot != b.slot) {
+            nodes += 1;
+        } else if (a.chunk != b.chunk) {
+            seams += 1;
+        }
+        if (a.chunk == b.chunk && a.axis != b.axis) {
+            turned += 1;
+        }
+        if (!isSameRim(grain, a, b, running)) {
+            differing += 1;
         }
     }
-    if (windows > 0) {
-        overall /= windows;
-        made.within = sqrt(withinSquares / windows);
-        foreach (mean; means) {
-            if (mean > 0) {
-                made.between = higherOf(made.between, fabs(mean / overall - 1));
+}
+
+struct KeptTiles {
+    uint compared;
+    uint changed;
+    uint unmatched;
+}
+
+KeptTiles keptTiles(const(Quad)[] before, const(Quad)[] after) {
+    KeptTiles made;
+    foreach (ref quad; after) {
+        size_t index = 0;
+        while (index < before.length && !(before[index].posAxis == quad.posAxis && before[index].material == quad.material)) {
+            index += 1;
+        }
+        if (index < before.length) {
+            made.compared += 1;
+            if (before[index].materialWindow != quad.materialWindow) {
+                made.changed += 1;
             }
+        } else {
+            made.unmatched += 1;
         }
     }
     return made;
 }
 
+Maybe!Cell emptyBesideSolid(ref const Graph graph, ChunkSlot chunk) {
+    ubyte dimension = graph.layout.dimension;
+    const(Chunk)* held = graph.chunks.at(chunk);
+    Maybe!Cell found;
+    foreach (z; 1 .. dimension - 1) {
+        foreach (y; 1 .. dimension - 1) {
+            foreach (x; 1 .. dimension - 1) {
+                if (!found.exists && held.voxels.at(cellIndex(dimension, x, y, z)) == Material.none && isBesideSolid(held, dimension, x, y, z)) {
+                    found = Maybe!Cell.of(Cell(cast(ubyte) x, cast(ubyte) y, cast(ubyte) z));
+                }
+            }
+        }
+    }
+    return found;
+}
+
+bool isBesideSolid(const(Chunk)* held, ubyte dimension, uint x, uint y, uint z) {
+    return held.voxels.at(cellIndex(dimension, x - 1, y, z)) != Material.none || held.voxels.at(cellIndex(dimension, x + 1, y, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y - 1, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y + 1, z)) != Material.none || held.voxels.at(cellIndex(dimension, x, y, z - 1)) != Material.none || held.voxels.at(cellIndex(dimension, x, y, z + 1)) != Material.none;
+}
+
+bool isSamePoint(Vec4!double a, Vec4!double b) {
+    Vec4!double apart = a - b;
+    return apart.c[0] * apart.c[0] + apart.c[1] * apart.c[1] + apart.c[2] * apart.c[2] + apart.c[3] * apart.c[3] < SAME_POINT * SAME_POINT;
+}
+
+uint[2] rimTexel(Rim rim, uint index, uint last) {
+    final switch (rim) {
+        case Rim.low:
+            return [index, 0];
+        case Rim.high:
+            return [index, last];
+        case Rim.first:
+            return [0, index];
+        case Rim.last:
+            return [last, index];
+    }
+}
+
+bool isSameRim(const(ubyte)[] grain, ref const GrainEdge a, ref const GrainEdge b, Running running) {
+    import client.texels : GRAIN_MIPS, GRAIN_SIDE, TEXEL_BYTES, grainTexelAt;
+    uint differing = 0;
+    foreach (mip; 0 .. GRAIN_MIPS) {
+        uint side = GRAIN_SIDE >> mip;
+        foreach (index; 0 .. side) {
+            uint other = index;
+            if (running == Running.against) {
+                other = side - 1 - index;
+            }
+            uint[2] at = rimTexel(a.rim, index, side - 1);
+            uint[2] onto = rimTexel(b.rim, other, side - 1);
+            size_t first = grainTexelAt(mip, a.tile, at[0], at[1]) * TEXEL_BYTES;
+            size_t second = grainTexelAt(mip, b.tile, onto[0], onto[1]) * TEXEL_BYTES;
+            foreach (channel; 0 .. TEXEL_BYTES) {
+                if (grain[first + channel] != grain[second + channel]) {
+                    differing += 1;
+                }
+            }
+        }
+    }
+    return differing == 0;
+}
+
+struct CellGeometry {
+    double scale;
+    double ratio;
+    double span;
+    ubyte dimension;
+    double[2 * ubyte.max + 2] halves;
+
+    static CellGeometry of(ChunkLayout layout) {
+        import core.stdc.math : pow;
+        import geometry.honeycomb : cubeScale;
+        CellGeometry made = CellGeometry(cubeScale(), layout.cellRatio, layout.cubeSpan, layout.dimension);
+        foreach (half; 0 .. 2 * layout.dimension + 1) {
+            made.halves[half] = made.scale * (1 - pow(made.ratio, half * 0.5)) / made.span;
+        }
+        return made;
+    }
+
+    Vec4!double point(Vec3!double grid) const {
+        Vec4!double made = Vec4!double([halves[cast(size_t)(grid.x * 2)], halves[cast(size_t)(grid.y * 2)], halves[cast(size_t)(grid.z * 2)], 1]);
+        return made.toPoint().v;
+    }
+}
+
+struct ReachedChunk {
+    ChunkSlot chunk;
+    lorentz.Mat4!double toOwn;
+}
+
+lorentz.Mat4!double backAcross(ref const CellGeometry geometry, Corner corner, Direction direction) {
+    import common.neighbors : neighborAxisMap;
+    import geometry.cube : AxisMap, Sign;
+    AxisMap map = neighborAxisMap(corner, direction);
+    lorentz.Mat4!double unmapped;
+    foreach (axis; 0 .. 3) {
+        unmapped.c[map.to[axis]][axis] = 1;
+    }
+    unmapped.c[3][3] = 1;
+    lorentz.Mat4!double mirror = lorentz.Mat4!double.identity();
+    size_t axis = direction.axis;
+    if (direction.sign == Sign.minus) {
+        mirror.c[axis][axis] = -1;
+    } else {
+        double scale = geometry.scale;
+        double twice = 2 / (1 - scale * scale);
+        mirror.c[axis][axis] = 1 - twice;
+        mirror.c[3][axis] = twice * scale;
+        mirror.c[axis][3] = -twice * scale;
+        mirror.c[3][3] = 1 + twice * scale * scale;
+    }
+    return mirror * unmapped;
+}
+
+void reachThrough(ref const Graph graph, ref const CellGeometry geometry, ChunkSlot chunk, const(ChunkSlot)[] holders, ref Array!ReachedChunk reached) {
+    import common.neighbors : chunkNeighborSlot;
+    import common.traversal : isListed;
+    reached.clear();
+    reached.append(ReachedChunk(chunk, lorentz.Mat4!double.identity()));
+    size_t next = 0;
+    while (next < reached.length) {
+        ReachedChunk from = reached.ptr[next];
+        foreach (direction; DIRECTIONS) {
+            Maybe!ChunkSlot beside = graph.chunkNeighborSlot(from.chunk, direction);
+            if (beside.exists && isListed(holders, beside.value) && !isReached(reached.slice(), beside.value)) {
+                reached.append(ReachedChunk(beside.value, from.toOwn * backAcross(geometry, from.chunk.corner, direction)));
+            }
+        }
+        next += 1;
+    }
+}
+
+bool isReached(const(ReachedChunk)[] reached, ChunkSlot chunk) {
+    size_t index = 0;
+    while (index < reached.length && reached[index].chunk != chunk) {
+        index += 1;
+    }
+    return index < reached.length;
+}
+
+struct ChunkVertex {
+    ChunkSlot chunk;
+    Vec3!int vertex;
+}
+
+void touchChunksTracing(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot holders) {
+    import common.neighbors : chunkNeighborSlot, neighborAxisMap;
+    import geometry.cube : Axis, Sign;
+    int dimension = graph.layout.dimension;
+    foreach (corner; 0 .. 8) {
+        ChunkVertex[CORNER_COUNT] found;
+        uint count = 1;
+        found[0].chunk = chunk;
+        foreach (axis; 0 .. 3) {
+            found[0].vertex[axis] = ((corner >> axis) & 1) * dimension;
+        }
+        uint next = 0;
+        while (next < count) {
+            ChunkVertex at = found[next];
+            foreach (axis; 0 .. 3) {
+                Sign sign = Sign.minus;
+                if (at.vertex[axis] == dimension) {
+                    sign = Sign.plus;
+                }
+                Direction direction = Direction(cast(Axis) axis, sign);
+                Maybe!ChunkSlot beside = graph.chunkNeighborSlot(at.chunk, direction);
+                if (beside.exists) {
+                    ChunkVertex reached = ChunkVertex(beside.value, neighborAxisMap(at.chunk.corner, direction).apply(at.vertex));
+                    uint index = 0;
+                    while (index < count && !(found[index].chunk == reached.chunk && found[index].vertex == reached.vertex)) {
+                        index += 1;
+                    }
+                    if (index == count) {
+                        assert(count < CORNER_COUNT);
+                        found[count] = reached;
+                        count += 1;
+                    }
+                }
+            }
+            next += 1;
+        }
+        foreach (ref held; found[0 .. count]) {
+            size_t index = 0;
+            while (index < holders.length && holders.ptr[index] != held.chunk) {
+                index += 1;
+            }
+            if (index == holders.length) {
+                holders.append(held.chunk);
+            }
+        }
+    }
+}
+
 void meshGrain(ref Script world) {
-    import client.texels : OCTAVES, TEXEL_BYTES, TEXTURE_SIZE, WINDOW_TEXELS, fillGrain, fillLayer, grainOf, windowTexel;
-    size_t bytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
+    import client.arrivals : generateNow;
+    import client.meshing : Meshed;
+    import client.texels : GRAIN_SIDE, GRAIN_TILES, OCTAVES, TEXEL_BYTES, fillGrain, grainBytes, grainOf, grainTexelAt;
+    import common.material : grains;
+    size_t bytes = grainBytes();
     ubyte[] grain = (cast(ubyte*) malloc(bytes))[0 .. bytes];
-    ubyte[] layer = (cast(ubyte*) malloc(bytes))[0 .. bytes];
     fillGrain(grain);
-    double shadeOff = 0;
-    foreach (window; 0 .. WINDOWS_PER_SIDE * WINDOWS_PER_SIDE) {
-        double sum = 0;
-        foreach (texel; 0 .. WINDOW_TEXELS) {
-            foreach (index, octave; OCTAVES) {
-                sum += octave.weight * grainOf(grain[windowTexel(window, texel) * TEXEL_BYTES + index]);
+    double sum = 0;
+    double squares = 0;
+    foreach (tile; 0 .. GRAIN_TILES) {
+        double shade = 0;
+        foreach (y; 0 .. GRAIN_SIDE) {
+            foreach (x; 0 .. GRAIN_SIDE) {
+                size_t at = grainTexelAt(0, tile, x, y) * TEXEL_BYTES;
+                foreach (index, octave; OCTAVES) {
+                    shade += octave.weight * grainOf(grain[at + index]);
+                }
             }
         }
-        shadeOff = higherOf(shadeOff, fabs(sum / WINDOW_TEXELS));
+        shade /= GRAIN_SIDE * GRAIN_SIDE;
+        sum += shade;
+        squares += shade * shade;
     }
-    Stencil stencil;
-    double worstPlain = 0;
-    uint plain = 0;
-    FaceSpread[GRAIN_CLASSES.length] classes;
-    foreach (id; 1 .. materialCount()) {
-        Material material = Material(cast(ubyte) id);
-        fillLayer(stencil, material, layer);
-        FaceSpread spread = faceSpreadOf(layer, grain, material);
-        if (spread.isPlain) {
-            worstPlain = higherOf(worstPlain, spread.between);
-            plain += 1;
-        }
-        foreach (index, name; GRAIN_CLASSES) {
-            if (materialNamed(name) == material) {
-                classes[index] = spread;
+    double shadeOff = fabs(sum / GRAIN_TILES);
+    double faceSpread = sqrt(squares / GRAIN_TILES);
+    world.defaultWorld();
+    walk.spawn(world);
+    Graph* graph = &world.game.world.graph;
+    Maybe!BlockSpot spot = spotAt(world.game, world.game.characterState.position);
+    world.check(spot.exists, "the body stands in no loaded chunk");
+    GrainMeet meet;
+    KeptTiles kept;
+    KeptTiles restored;
+    uint faced = 0;
+    if (!world.isFailed) {
+        ChunkSlot home = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
+        Array!ChunkSlot tracing;
+        (*graph).touchChunksTracing(home, tracing);
+        Array!ChunkSlot holders;
+        holders.append(home);
+        foreach (chunk; tracing.slice()) {
+            if (graph.chunks.at(chunk).state == ChunkState.fresh) {
+                (*graph).generateNow(chunk);
+            }
+            if (graph.chunks.at(chunk).state == ChunkState.populated) {
+                holders.append(chunk);
             }
         }
+        tracing.release();
+        CellGeometry geometry = CellGeometry.of(graph.layout);
+        Array!ReachedChunk reached;
+        reachThrough(*graph, geometry, home, holders.slice(), reached);
+        Mesher mesher;
+        mesher.setup(graph.layout.dimension);
+        Array!GrainEdge edges;
+        uint faces = 0;
+        foreach (index, ref around; reached.slice()) {
+            Meshed meshed = mesher.mesh(*graph, around.chunk, Level.fine);
+            foreach (ref quad; meshed.quads) {
+                Vec3!int voxel = quad.voxel();
+                size_t axis = quad.axis();
+                Vec4!double[4] corners;
+                foreach (corner; 0 .. 4) {
+                    Vec3!double at = Vec3!double(voxel.x, voxel.y, voxel.z);
+                    at[(axis + 1) % 3] += corner & 1;
+                    at[(axis + 2) % 3] += corner >> 1;
+                    corners[corner] = around.toOwn * geometry.point(at);
+                }
+                uint tile = (quad.materialWindow >> WINDOW_SHIFT) & (GRAIN_TILES - 1);
+                foreach (rim, ends; RIM_CORNERS) {
+                    edges.append(GrainEdge(corners[ends[0]], corners[ends[1]], tile, cast(Rim) rim, faces, cast(uint) index, around.chunk.slot, axis));
+                }
+                faces += 1;
+            }
+        }
+        Array!Quad before;
+        before.appendAll(mesher.mesh(*graph, home, Level.fine).quads);
+        faced = cast(uint) before.length;
+        Maybe!Cell beside = emptyBesideSolid(*graph, home);
+        world.check(beside.exists, "the chunk the body stands in has no empty cell beside a solid one");
+        if (beside.exists) {
+            world.game.world.setVoxel(spot.value.chunk, beside.value, materialNamed("base:grey-brick"));
+            kept = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
+            world.game.world.setVoxel(spot.value.chunk, beside.value, Material.none);
+            restored = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
+        }
+        before.release();
+        mesher.release();
+        foreach (first; 0 .. edges.length) {
+            foreach (second; first + 1 .. edges.length) {
+                const(GrainEdge)* a = &edges.ptr[first];
+                const(GrainEdge)* b = &edges.ptr[second];
+                if (a.face != b.face && isSamePoint(a.from, b.from) && isSamePoint(a.to, b.to)) {
+                    meet.note(grain, *a, *b, Running.along);
+                } else if (a.face != b.face && isSamePoint(a.from, b.to) && isSamePoint(a.to, b.from)) {
+                    meet.note(grain, *a, *b, Running.against);
+                }
+            }
+        }
+        edges.release();
+        reached.release();
+        holders.release();
     }
-    stencil.release();
-    free(layer.ptr);
     free(grain.ptr);
-    world.claim(Topic.perception, "Texture grain is finer than a block and adds nothing to a face's mean: over every window of the grain a face can show, the grain's mean shade is 1 to within 0.002 of its amplitude.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("windows", WINDOWS_PER_SIDE * WINDOWS_PER_SIDE), Measure.of("largest mean grain in a window", cast(float) shadeOff));
-    world.claim(Topic.perception, "A face of a material without marks shows the material's mean colour whichever window it draws: no window's mean linear brightness, grain included, lies more than 1% from the mean over all windows, so no block of a material is lighter or darker than its neighbours.", plain > 0 && worstPlain <= GRAIN_WINDOW_SHARE, Measure.of("materials without marks", plain), Measure.of("largest departure of a window's mean", cast(float) worstPlain), Measure.of("grass: departure", cast(float) classes[0].between), Measure.of("grass: spread within a face", cast(float) classes[0].within), Measure.of("andesite: departure", cast(float) classes[1].between), Measure.of("andesite: spread within a face", cast(float) classes[1].within), Measure.of("planks: departure", cast(float) classes[2].between), Measure.of("planks: spread within a face", cast(float) classes[2].within), Measure.of("leaves: departure", cast(float) classes[3].between), Measure.of("leaves: spread within a face", cast(float) classes[3].within));
+    world.claim(Topic.perception, "Texture grain runs on across block edges: wherever two faces meet along an edge, in one plane or around a block's corner, across chunk and node borders, the grain along the edge is the same on both faces at every mip level, so no edge shows a step.", meet.edges > 0 && meet.nodes > 0 && meet.seams > 0 && meet.turned > 0 && meet.differing == 0, Measure.of("shared edges", meet.edges), Measure.of("across chunk borders", meet.chunks), Measure.of("across node borders", meet.nodes), Measure.of("across chunk borders within a node", meet.seams), Measure.of("around a block's corner", meet.turned), Measure.of("edges whose grain differs", meet.differing));
+    world.claim(Topic.perception, "A face's grain is fixed by where the face lies and what it is made of: placing a block in an empty cell beside solid ones re-meshes the chunk and every face there before and after keeps its grain, and breaking the block again meshes the chunk back to the same faces with the same grain.", kept.compared > 0 && kept.changed == 0 && restored.changed == 0 && restored.unmatched == 0 && restored.compared == faced, Measure.of("faces before", faced), Measure.of("faces kept beside the placed block", kept.compared), Measure.of("of them with another grain", kept.changed), Measure.of("faces after breaking it again", restored.compared), Measure.of("of them with another grain", restored.changed), Measure.of("faces not there before", restored.unmatched));
+    world.claim(Topic.perception, "Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("tiles", GRAIN_TILES), Measure.of("mean grain over the tiles", cast(float) shadeOff), Measure.of("root mean square of a face's mean grain", cast(float) faceSpread), Measure.of("grass: root mean square of a face's mean shade", cast(float)(faceSpread * grains.ptr[materialNamed("base:grass").id])));
 }
 
 void meshRestored(ref Script world) {
@@ -15284,4 +14282,73 @@ void structureShield(ref Script world) {
         uint solid = solidCellsAt(world, world.game.characterState.position);
         world.claim(Topic.structures, "Near spawn the default world's crust is thick in places: three and a half edges under the ground there, a body is inside solid rock.", solid > 0, Measure.of("placed this far below the ground", -world.altitude().value), Measure.of("rock ends there this many edges down", rock), Measure.of("solid cells where the body is", solid));
     }
+}
+
+enum string SPOKEN_VOWELS = "aeiou";
+enum string IRON_MINING = "mining with an iron pickaxe";
+
+bool isSpokenVowel(char letter) {
+    size_t index = 0;
+    while (index < SPOKEN_VOWELS.length && SPOKEN_VOWELS[index] != letter) {
+        index += 1;
+    }
+    return index < SPOKEN_VOWELS.length;
+}
+
+void uiToolNames(ref Script world) {
+    world.plane(degrees(0));
+    uint tools = 0;
+    uint fitting = 0;
+    bool iron = false;
+    char[LINE_CAPACITY] wrong = 0;
+    size_t wrongLength = 0;
+    foreach (tier; 1 .. highestMiningTier() + 1) {
+        Item tool = toolFor(tier);
+        if (tool.kind != ItemKind.nothing) {
+            world.game.inventory.slots[0] = Stack(tool, 1);
+            world.game.inventory.selected = 0;
+            char[NAME_CAPACITY] named;
+            char[LINE_CAPACITY] buffer;
+            char[LINE_CAPACITY] wanted;
+            const(char)[] name = itemName(tool, named[]);
+            string article = "a";
+            if (name.length > 0 && isSpokenVowel(name[0])) {
+                article = "an";
+            }
+            const(char)[] line = miningLine(world.game, buffer[]);
+            tools += 1;
+            if (line == printed(wanted[], "mining with %.*s %.*s", cast(int) article.length, article.ptr, cast(int) name.length, name.ptr)) {
+                fitting += 1;
+            } else if (wrongLength == 0) {
+                wrongLength = printed(wrong[], "%.*s", cast(int) line.length, line.ptr).length;
+            }
+            if (line == IRON_MINING) {
+                iron = true;
+            }
+        }
+    }
+    world.claim(Topic.screens, "The inventory names the pickaxe the body mines with by its article, a before a consonant and an before a vowel: holding an iron pickaxe it reads mining with an iron pickaxe.", tools > 0 && fitting == tools && iron, Measure.of("tools", tools), Measure.of("named with the right article", fitting), Measure.of("first named wrong", wrong[0 .. wrongLength]));
+}
+
+enum double FAR_PEN_UNITS = 9;
+enum double FAR_PEN_LENGTH = 0.5;
+enum float FAR_PEN_RADIUS = 0.05f;
+enum double FAR_PEN_SLACK = 1e-4;
+enum size_t FAR_PEN_MOST_NODES = 64;
+immutable double[3] FAR_PEN_HEADING = [0.6, 0.48, 0.64];
+
+void farPenStroke(ref Script world) {
+    world.plane(degrees(0));
+    Graph* graph = &world.game.world.graph;
+    uint root = graph.slotOf(ROOT_NODE).value;
+    Moved!double frame = Moved!double.shift(Vec3!double(FAR_PEN_UNITS * FAR_PEN_HEADING[0], FAR_PEN_UNITS * FAR_PEN_HEADING[1], FAR_PEN_UNITS * FAR_PEN_HEADING[2]));
+    PlacedStroke placed = placedStroke(graph.view, root, frame, FAR_PEN_LENGTH, FAR_PEN_RADIUS, FAR_PEN_RADIUS, Material.init, StrokeForm.built);
+    double square = placed.stroke.start.minkowski(placed.stroke.start);
+    Array!StrokeReached reached;
+    StrokeWalk walk;
+    walk.reach(graph.view, placed.node, placed.stroke, reached);
+    world.check(fabs(square + 1) < FAR_PEN_SLACK, "a stroke drawn from a pen %.1f units from its node starts off the hyperboloid: its start's square is %.6f", FAR_PEN_UNITS, square);
+    world.check(reached.length > 0 && reached.length <= FAR_PEN_MOST_NODES, "a short thin stroke drawn from a pen %.1f units from its node reached %zu nodes", FAR_PEN_UNITS, reached.length);
+    reached.release();
+    walk.release();
 }

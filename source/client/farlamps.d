@@ -1,6 +1,6 @@
 module client.farlamps;
 
-import core.stdc.math : acosf, asinf, asinhf, coshf, pow, sinh, sinhf, sqrtf;
+import core.stdc.math : acosf, asinf, asinhf, coshf, sinh, sinhf, sqrtf;
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
 import base.clock : Deadline, nowMilliseconds;
@@ -13,7 +13,7 @@ import client.farfield : FarColor, SurfaceColors;
 import client.structures : cellLengthOf, lampCallsOf, tileCallsOf;
 import client.texels : CHANNEL_MOST;
 import client.tiles : TaskEnd, TileHost, TileMode, tileApi;
-import client.world : Arrival, FOG_VISIBILITY_THRESHOLD, LocalWorld, Rider;
+import client.world : LocalWorld, Rider;
 import common.graph : Graph, NodeId;
 import common.material : glowing, has, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
@@ -22,13 +22,13 @@ import common.traversal : NearbyScratch;
 import common.view : Foresight, GraphView, sproutUnsprouted;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf, underAt;
 import common.worldgen.store : TileKey;
-import geometry.honeycomb : Corner, FACE_COUNT, Face, NODE_RADIUS, mirror;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, mirror;
 import geometry.lorentz : Mat4, Motion, Point;
 import plugins.api.api : Material;
 
 enum size_t MOST_BATCH_VIEW_NODES = 8192;
 enum size_t MOST_CONE_VIEW_NODES = MOST_BATCH_VIEW_NODES / 2;
-enum size_t MOST_FAR_LAMPS = 1 << 17;
+enum size_t MOST_FAR_LAMPS = 1 << 19;
 enum size_t MOST_FAR_NODES = 1 << 17;
 enum uint CUBE_FACES = 6;
 enum uint CONE_SIDE = 6;
@@ -40,6 +40,7 @@ enum float REFILL_SHARE = 0.25f;
 enum float REBASE_DISTANCE = NODE_RADIUS;
 enum float WINDOW_SECONDS = 2;
 enum float LAMP_SPAN = 1;
+enum double LAMP_DEPTH = 0.85;
 enum double SRGB_LINEAR_SLOPE = 12.92;
 enum double HALF_STEP = 0.5;
 enum double CUBE_MEAN_SHADOW = 1.5;
@@ -55,9 +56,26 @@ struct FarLampPush {
     float leastAngle;
 }
 
-bool isInBlocks(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
+enum Blocks : ubyte {
+    none,
+    coming,
+    shown,
+}
+
+Blocks isInBlocks(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
     MaybeIndex!uint slot = graph.slotOf(id);
-    return meshes.isDrawn(graph, id, corner) || (slot.exists && graph.chunks.has(slot.value) && graph.chunks.at(ChunkSlot(slot.value, corner)).state == ChunkState.populated);
+    if (meshes.isDrawn(graph, id, corner)) {
+        uint chunkIndex = meshes.renderBlocks.ptr[graph.chunks.blockOf(slot.value).value].value * CORNER_COUNT + corner;
+        if (meshes.drawableRecords.ptr[meshes.chunks.at(chunkIndex).drawable].faceCount > 0) {
+            return Blocks.shown;
+        } else {
+            return Blocks.coming;
+        }
+    } else if (slot.exists && graph.chunks.has(slot.value) && graph.chunks.at(ChunkSlot(slot.value, corner)).state == ChunkState.populated) {
+        return Blocks.coming;
+    } else {
+        return Blocks.none;
+    }
 }
 
 struct FarLamp {
@@ -181,23 +199,24 @@ size_t emitNodes(ref Graph graph, GraphView* view, TileHost* host, const(uint)[]
     return index;
 }
 
-double lampSeen(double apart, double density, double sharpness, double gain, double radiance, double area, double pixelAngle) {
+double lampSeen(double apart, double gain, double radiance, double area, double pixelAngle) {
     double covered = lowerOf(1.0, area / (sinh(apart) * sinh(apart) * pixelAngle * pixelAngle));
-    return gain * radiance * pow(FOG_VISIBILITY_THRESHOLD, pow(apart * density, sharpness)) * covered;
+    return gain * radiance * covered;
 }
 
-float farLampReach(double density, double sharpness, double gain, double radiance, double cell, double pixelAngle, double inner) {
+float farLampReach(double gain, double radiance, double cell, double pixelAngle, double inner) {
     double area = CUBE_MEAN_SHADOW * cell * cell;
     double least = HALF_STEP / CHANNEL_MOST / SRGB_LINEAR_SLOPE;
+    double most = inner + LAMP_DEPTH;
     double low = inner;
     double high = inner;
-    while (lampSeen(high, density, sharpness, gain, radiance, area, pixelAngle) > least) {
+    while (high < most && lampSeen(high, gain, radiance, area, pixelAngle) > least) {
         low = high;
-        high += 1;
+        high = lowerOf(high + 1, most);
     }
     foreach (_; 0 .. REACH_HALVINGS) {
         double middle = (low + high) / 2;
-        if (lampSeen(middle, density, sharpness, gain, radiance, area, pixelAngle) > least) {
+        if (lampSeen(middle, gain, radiance, area, pixelAngle) > least) {
             low = middle;
         } else {
             high = middle;
@@ -354,6 +373,7 @@ struct FarLamps {
     Array!FarLamp lamps;
     Array!Corner corners;
     Array!HiddenLamp hidden;
+    Array!ChunkId awaiting;
     HashMap!(NodeId, uint) held;
     Array!ConeWork works;
     float[3][CONE_COUNT] centers;
@@ -416,8 +436,8 @@ struct FarLamps {
             float cell = cast(float) cellLengthOf(world.graph.layout);
             side = sqrtf(CUBE_MEAN_SHADOW) * cell;
             window = WINDOW_SECONDS * walkSpeed.value;
-            reach = farLampReach(world.seenDensity(), world.view.fogSharpness, world.view.mostGain, radiance, cell, 2 * halfTangent / pixelsTall, inner);
-            if (reach > inner && world.arrival == Arrival.settled) {
+            reach = farLampReach(world.view.mostGain, radiance, cell, 2 * halfTangent / pixelsTall, inner);
+            if (reach > inner) {
                 Motion!float cameraToNearby = world.nearby[world.published].nodes.ptr[cameraIndex.value].transform;
                 follow(world, cameraToNearby);
                 Point!float camera = toNearby.inverse() * (world.cameraInNearbyFrame() * Point!float.origin());
@@ -569,43 +589,97 @@ struct FarLamps {
         changedFrom = 0;
     }
 
-    void hideIfDrawn(NodeId id, Corner corner, scope bool delegate(NodeId, Corner) isDrawn) {
+    void hideIfDrawn(NodeId id, Corner corner, scope Blocks delegate(NodeId, Corner) isDrawn) {
         const(uint)* node = held.find(id);
         if (node !is null && *node < settledNodes) {
-            FarNode at = nodes.ptr[*node];
-            foreach (lamp; at.lampStart .. at.lampStart + at.lampCount) {
-                if (corners.ptr[lamp] == corner && lamps.ptr[lamp].shown != 0 && isDrawn(id, corner)) {
-                    hide(lamp, *node);
-                }
-            }
+            handOver(*node, corner, isDrawn(id, corner));
         }
     }
 
-    void showUndrawn(uint listVersion, scope bool delegate(NodeId, Corner) isDrawn) {
+    void handOver(uint node, Corner corner, Blocks blocks) {
+        FarNode at = nodes.ptr[node];
+        uint waiting = 0;
+        foreach (lamp; at.lampStart .. at.lampStart + at.lampCount) {
+            if (corners.ptr[lamp] == corner && lamps.ptr[lamp].shown != 0) {
+                final switch (blocks) {
+                    case Blocks.none:
+                        break;
+                    case Blocks.coming:
+                        waiting += 1;
+                        break;
+                    case Blocks.shown:
+                        hide(lamp, node);
+                        break;
+                }
+            }
+        }
+        if (waiting > 0) {
+            await(ChunkId(at.id, corner));
+        }
+    }
+
+    bool hasLampAt(FarNode at, Corner corner) const {
+        uint lamp = at.lampStart;
+        while (lamp < at.lampStart + at.lampCount && corners.ptr[lamp] != corner) {
+            lamp += 1;
+        }
+        return lamp < at.lampStart + at.lampCount;
+    }
+
+    void await(ChunkId chunk) {
+        size_t index = 0;
+        while (index < awaiting.length && awaiting.ptr[index] != chunk) {
+            index += 1;
+        }
+        if (index == awaiting.length) {
+            awaiting.append(chunk);
+        }
+    }
+
+    void showUndrawn(uint listVersion, scope Blocks delegate(NodeId, Corner) isDrawn) {
         shownVersion = listVersion;
         size_t kept = 0;
         foreach (entry; hidden.slice()) {
-            if (isDrawn(nodes.ptr[entry.node].id, corners.ptr[entry.lamp])) {
+            NodeId id = nodes.ptr[entry.node].id;
+            Blocks blocks = isDrawn(id, corners.ptr[entry.lamp]);
+            if (blocks == Blocks.shown) {
                 hidden.ptr[kept] = entry;
                 kept += 1;
             } else {
                 lamps.ptr[entry.lamp].shown = 1;
                 changedFrom = lowerOf(changedFrom, cast(size_t) entry.lamp);
+                if (blocks == Blocks.coming) {
+                    await(ChunkId(id, corners.ptr[entry.lamp]));
+                }
             }
         }
         hidden.length = kept;
     }
 
-    void settleShown(scope bool delegate(NodeId, Corner) isDrawn) {
+    void settleShown(scope Blocks delegate(NodeId, Corner) isDrawn) {
         foreach (index; settledNodes .. nodes.length) {
             FarNode at = nodes.ptr[index];
-            foreach (lamp; at.lampStart .. at.lampStart + at.lampCount) {
-                if (isDrawn(at.id, corners.ptr[lamp])) {
-                    hide(lamp, cast(uint) index);
+            foreach (corner; 0 .. CORNER_COUNT) {
+                if (hasLampAt(at, cast(Corner) corner)) {
+                    handOver(cast(uint) index, cast(Corner) corner, isDrawn(at.id, cast(Corner) corner));
                 }
             }
         }
         settledNodes = nodes.length;
+        size_t kept = 0;
+        foreach (chunk; awaiting.slice()) {
+            const(uint)* node = held.find(chunk.node);
+            if (node !is null) {
+                Blocks blocks = isDrawn(chunk.node, chunk.corner);
+                if (blocks == Blocks.shown) {
+                    handOver(*node, chunk.corner, blocks);
+                } else if (blocks == Blocks.coming) {
+                    awaiting.ptr[kept] = chunk;
+                    kept += 1;
+                }
+            }
+        }
+        awaiting.length = kept;
     }
 
     void hide(uint lamp, uint node) {
@@ -663,6 +737,7 @@ struct FarLamps {
         lamps.clear();
         corners.clear();
         hidden.clear();
+        awaiting.clear();
         held.clear();
         frame = Maybe!NodeId.init;
         changedFrom = 0;
@@ -681,6 +756,7 @@ struct FarLamps {
         lamps.release();
         corners.release();
         hidden.release();
+        awaiting.release();
         held.release();
     }
 }

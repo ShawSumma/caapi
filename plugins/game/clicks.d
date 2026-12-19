@@ -55,6 +55,7 @@ Maybe!UiAction clickHud(ref Game game, ref Hud hud, ref Controls controls, HudCl
 Maybe!UiAction clickButton(ref Game game, ref Hud hud, ref Controls controls, Click click) {
     Maybe!UiAction action = hud.actionAt();
     if (!action.exists) {
+        hud.grab();
         if (!game.carried.isEmpty && !hud.isOverWindow()) {
             dropCarried(game);
         }

@@ -12,17 +12,18 @@ import base.units : Acceleration, Angle, AngularSpeed, Blocks, Length, Rate, Rat
 import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, plus, rejectAlong, scaled;
 import client.arrivals : generateNow;
 import client.camera : CAMERA_FORWARD, Camera, Quaternion;
+import client.rooms : Rooms;
 import client.streaming : Pacing;
 import client.sights : sightAt, sightCount;
 import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
 import client.world : Adapting, LocalWorld, Placement;
-import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
+import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Grip, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
 import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
 import common.content.content : fire, keptText, readApi;
 import common.edits : BlockRecord, RecordTag;
 import common.graph : Graph, NodeId;
-import common.material : MaterialSet, families, has, including, isEmpty, joined, materialCount, materialNames, passable, plainSolid, within, without;
+import common.material : MaterialSet, climbable, families, has, including, isEmpty, joined, materialCount, materialNames, passable, plainSolid, within, without;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.worldgen.palette : oreFor;
 import common.perception : CHANNEL_COUNT, Channel, DIALS, Perception, Reveal, effectiveFor, joinedWith, leveled, presets, viewOf;
@@ -71,22 +72,21 @@ import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.equipment : Power, hasPower, slotGiving;
 import plugins.game.craftable : noticeCraftable;
 import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
+import plugins.game.clockworks : Clockwork, removeClockwork, stepClockworks;
 import plugins.game.ranging : takeRange;
 import plugins.game.signals : SignalWork, forgetSignalBlock, isKeptWhenSet, isLaidInLines, keepLine, keepSignalBlock, openSignals, opensSignals, restingForm, stepSignals;
 import plugins.game.finding : SightVisit;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeMade, noticeOpened, noticePlaced, noticeUsed;
 import plugins.game.landing : grantEarned, noticeStanding;
+import plugins.game.areas : AreaId, Areas, Arrival, closedMap, openedMap, stepAreas;
+import plugins.game.altars : isAltar, offerAtAltar;
+import plugins.game.journal : Journal, closedJournal, openedJournal;
 
 enum uint MOST_BODY_SECTIONS = 64;
+enum float MOST_SETTLE_EDGES = 2;
 enum double SIGHTING_REBASE = 1e6;
 enum double MOST_DIRECTION_REACH = 30;
-enum size_t MOST_THROWN = 8;
-enum uint TRAIL_POINTS = 48;
-enum Time TRAIL_EVERY_SECONDS = Time(0.05f);
-enum Speed THROW_SPEED = Speed(1.4f);
-enum Speed THROW_LIFT = Speed(0.5f);
-enum Time THROWN_SECONDS = Time(20);
 enum Length THROWN_STEP = Length(0.02f);
 enum float LEAST_COMPASS_LENGTH = 1e-3f;
 enum double MOST_STEP_SECONDS = 0.1;
@@ -405,16 +405,11 @@ Maybe!Insight rumorAt(Material held, ChunkId chunk, uint cell) {
     }
 }
 
-enum JournalTab : ubyte {
-    achievements,
-    quests,
-    messages,
-}
-
 enum Screen : ubyte {
     none,
-    character,
-    machine,
+    inventory,
+    added,
+    catalog,
     station,
     journal,
     menu,
@@ -569,7 +564,6 @@ enum UiKind : ubyte {
     slot,
     craft,
     cancelCraft,
-    sheet,
     close,
     rebind,
     resetBindings,
@@ -753,40 +747,6 @@ enum ThrownMotion : ubyte {
     gone,
 }
 
-struct Thrown {
-    Position position;
-    Vec3!float velocity;
-    MaterialSet solid;
-    Position[TRAIL_POINTS] trail;
-    uint trailCount;
-    Time untilTrail;
-    Time age;
-    ThrownMotion motion;
-
-    void remember() {
-        trail[trailCount % TRAIL_POINTS] = position;
-        trailCount += 1;
-        untilTrail = TRAIL_EVERY_SECONDS;
-    }
-
-    void advance(ref const Graph graph, Acceleration gravity, Time dt) {
-        age = age + dt;
-        if (age > THROWN_SECONDS || !graph.slotOf(position.node).exists) {
-            motion = ThrownMotion.gone;
-        } else if (motion == ThrownMotion.flying) {
-            untilTrail = untilTrail - dt;
-            if (untilTrail <= Time(0)) {
-                remember();
-            }
-            fly(graph, gravity, dt);
-        }
-    }
-
-    void fly(ref const Graph graph, Acceleration gravity, Time dt) {
-        motion = flown(graph, position, velocity, solid, gravity, dt);
-    }
-}
-
 ThrownMotion flown(ref const Graph graph, ref Position position, ref Vec3!float velocity, MaterialSet solid, Acceleration gravity, Time dt) {
     uint substeps = higherOf(cast(uint) ceilf(velocity.magnitude * dt.value / THROWN_STEP.value), 1u);
     float each = dt.value / substeps;
@@ -858,6 +818,7 @@ struct Label {
 struct Mark {
     Position at;
     Label name;
+    Maybe!AreaId area;
 }
 
 enum NameOwner : ubyte {
@@ -915,6 +876,37 @@ struct Turned {
     Angle pitch = Angle(0);
 }
 
+struct Noticed {
+    IdSet set;
+    Array!Insight order;
+
+    bool has(uint id) const {
+        return set.has(id);
+    }
+
+    void add(Insight insight) {
+        set.set(insight.id);
+        order.append(insight);
+    }
+
+    uint count() const {
+        return cast(uint) order.length;
+    }
+
+    const(Insight)[] slice() const return {
+        return order.slice();
+    }
+
+    void clear() {
+        set = IdSet.init;
+        order.clear();
+    }
+
+    void release() {
+        order.release();
+    }
+}
+
 struct Game {
     LocalWorld world;
     Pacing pacing;
@@ -934,12 +926,12 @@ struct Game {
     Acceleration cameraVerticalAcceleration;
     Length cameraAltitude;
     Speed cameraVerticalVelocity;
-    Array!Thrown thrown;
     Array!Beacon beacons;
     Array!Note notes;
     Array!Note chat;
     Array!uint reached;
-    JournalTab journalTab;
+    Areas areas;
+    Journal journal;
     Array!Crafting crafts;
     Array!Job jobs;
     uint lastJob;
@@ -974,11 +966,13 @@ struct Game {
     Maybe!Beacon[MOST_STATIONS] usedStations;
     ChunkId machine;
     uint machineCell;
-    uint machineScreen;
+    uint addedScreen;
+    Maybe!BlockSpot offering;
     Array!CardState cardStates;
     Array!KeptStack stacks;
     Array!BlockSpot sprung;
     Array!Chest chests;
+    Array!Clockwork clockworks;
     Array!Dropped dropped;
     SignalWork signals;
     PipeWork pipes;
@@ -991,7 +985,7 @@ struct Game {
     Array!SpinSetting spins;
     Ride ride;
     IdSet owned;
-    IdSet noticed;
+    Noticed noticed;
     IdSet goalsDone;
     Bits beenCraftable;
     uint nextCraftable;
@@ -1001,7 +995,6 @@ struct Game {
     IdSet seeing;
     Ratio[CHANNEL_COUNT] dialed;
     Screen screen;
-    uint sheet;
     WorldMenu worlds;
     Station workstation;
     Rules rules;
@@ -1016,6 +1009,8 @@ struct Game {
         game.character = characterOf((&readApi).settingsOf!BodySettings(NAME));
         game.camera = Camera.make(game.character.eyeOffset);
         game.character.solid = plainSolid.without(passable);
+        game.character.climbable = climbable;
+        game.areas.rooms = Rooms.make();
         foreach (ref extension; extensions.slice()) {
             extension.attach(game);
         }
@@ -1028,10 +1023,6 @@ struct Game {
 
     Length bodyReach() const {
         return bodyExtent() + character.radius;
-    }
-
-    Capsule bodyCapsule() const {
-        return Capsule(characterState.up, character.radius.value, character.halfHeight.value, character.skin.value);
     }
 
     Length touchReach() const {
@@ -1081,7 +1072,7 @@ struct Game {
         }
     }
 
-    void placeAtSpawn() {
+    Footing placeAtSpawn() {
         Maybe!RouteStop entrance = world.graph.structures.blueprint.entrance;
         if (entrance.exists) {
             placeAt(ensureSitePosition(entrance.value.site, spawnBefore(world.graph.layout, entrance.value.spot)), bodyExtent() + character.skin);
@@ -1090,7 +1081,7 @@ struct Game {
             Vec3!float up = world.graph.ensureGravityAt(spawn).up;
             characterState = CharacterState(spawn, ZERO_VECTOR, Vec3!float(0, 1, 0), up, up);
         }
-        settleToGround();
+        Footing footing = settleToGround();
         resetView();
         if (world.graph.structures.blueprint.entrance.exists) {
             camera.turn(yawToward(directionToDoor()), Angle(0));
@@ -1100,6 +1091,7 @@ struct Game {
         updateView();
         resetCompass();
         keepHome(characterState.position);
+        return footing;
     }
 
     void resetCompass() {
@@ -1123,42 +1115,20 @@ struct Game {
         return glideReachIn(airAround(this).pressure);
     }
 
-    void throwBlock() {
-        if (thrown.length == MOST_THROWN) {
-            foreach (index; 1 .. thrown.length) {
-                thrown.ptr[index - 1] = thrown.ptr[index];
-            }
-            thrown.length -= 1;
-        }
-        Thrown made;
-        made.solid = bodySolid();
-        made.position = world.cameraPosition;
-        made.velocity = CAMERA_FORWARD.scaled(THROW_SPEED.value).plus(Vec3!float(0, THROW_LIFT.value, 0));
-        made.remember();
-        thrown.append(made);
-    }
-
-    void stepThrown(Time dt) {
-        size_t index = 0;
-        while (index < thrown.length) {
-            thrown.ptr[index].advance(world.graph, character.gravity, dt);
-            if (thrown.ptr[index].motion == ThrownMotion.gone) {
-                foreach (later; index + 1 .. thrown.length) {
-                    thrown.ptr[later - 1] = thrown.ptr[later];
-                }
-                thrown.length -= 1;
-            } else {
-                index += 1;
-            }
-        }
-    }
-
-    void settleToGround() {
+    Footing settleToGround() {
         import client.structures : growthProblem;
-        Footing footing = settleStep();
-        while (footing == Footing.airborne && !growthProblem(world.graph).isPresent) {
-            footing = settleStep();
+        float fall = MOST_SETTLE_EDGES * edgeLength(world.graph.layout).value + higherOf(ensureAltitude().value, 0.0f);
+        if (world.graph.structures.blueprint.shell.exists) {
+            fall = higherOf(fall, cast(float) world.graph.structures.blueprint.shell.outermost());
         }
+        uint most = cast(uint) ceilf(fall / bodyReach().value);
+        uint steps = 1;
+        Footing footing = settleStep();
+        while (footing == Footing.airborne && !growthProblem(world.graph).isPresent && steps < most) {
+            footing = settleStep();
+            steps += 1;
+        }
+        return footing;
     }
 
     Footing settleStep() {
@@ -1187,7 +1157,6 @@ struct Game {
         updateView();
         cameraAltitude = altitude + camera.eyeOffset;
         cameraVelocity = Readiness.pending;
-        world.settleFogColor();
         world.adapting = Adapting.placed;
     }
 
@@ -1253,7 +1222,7 @@ struct Game {
         return RouteWaypoint(yawToward(toFloor), Length(fromFeet.rejectAlong(characterState.up).magnitude), Length(fromFeet.dot(characterState.up)));
     }
 
-    void placeAt(Position target, Length lift) {
+    CharacterState placedState(Position target, Length lift) {
         Vec3!float up = world.graph.ensureGravityAt(target).up;
         Position lifted = world.graph.ensureNormalized(Position(target.node, (target.local * Motion!float.shift(up.scaled(lift.value))).orthonormalized()));
         Gravity there = world.graph.ensureGravityAt(lifted);
@@ -1262,8 +1231,18 @@ struct Game {
             shift.up = Quaternion.fromVectors(world.graph.ensureGravityAt(characterState.position).up, there.up).rotate(shift.up);
         }
         Vec3!float liftedUp = world.graph.shifted(there, shift, lifted).up;
-        characterState = CharacterState(lifted, ZERO_VECTOR, characterState.groundNormal, liftedUp, liftedUp);
-        characterState.shift = shift;
+        CharacterState placed = CharacterState(lifted, ZERO_VECTOR, characterState.groundNormal, liftedUp, liftedUp);
+        placed.shift = shift;
+        return placed;
+    }
+
+    void placeAt(Position target, Length lift) {
+        standAs(placedState(target, lift));
+    }
+
+    void standAs(CharacterState placed) {
+        characterState = placed;
+        areas.arrival = Arrival.placed;
         resetView();
         resetCompass();
     }
@@ -1276,7 +1255,6 @@ struct Game {
         Maybe!float adapted = world.adaptedLight;
         bringBack(this);
         characterState.shift = GravityShift.init;
-        thrown.clear();
         beacons.clear();
         conditioning = Conditioning.init;
         needlePull = ZERO_VECTOR;
@@ -1287,6 +1265,7 @@ struct Game {
         stacks.clear();
         sprung.clear();
         chests.clear();
+        clockworks.clear();
         dropped.clear();
         signals.clear();
         pipes.clear();
@@ -1297,6 +1276,7 @@ struct Game {
         led = MaybeIndex!uint.init;
         releaseClones(this);
         explored.clear();
+        areas.leave();
         usedStations[] = Maybe!Beacon.init;
         closeScreen();
         mining = Maybe!Mining.init;
@@ -1314,7 +1294,7 @@ struct Game {
         inventory = Inventory.init;
         carried = Stack.init;
         owned = IdSet.init;
-        noticed = IdSet.init;
+        noticed.clear();
         goalsDone = IdSet.init;
         beenCraftable.release();
         crafts.clear();
@@ -1322,6 +1302,8 @@ struct Game {
         notes.clear();
         chat.clear();
         reached.clear();
+        areas.forget();
+        journal = Journal.init;
         foreach (ref extension; extensions.slice()) {
             extension.startOver(this);
         }
@@ -1332,11 +1314,12 @@ struct Game {
         foreach (ref extension; extensions.slice()) {
             extension.detach(this);
         }
-        thrown.release();
         beacons.release();
         notes.release();
         chat.release();
         reached.release();
+        noticed.release();
+        areas.release();
         crafts.release();
         jobs.release();
         marks.release();
@@ -1346,6 +1329,7 @@ struct Game {
         stacks.release();
         sprung.release();
         chests.release();
+        clockworks.release();
         dropped.release();
         signals.release();
         pipes.release();
@@ -1488,7 +1472,7 @@ struct Game {
 
     void learn(Insight insight) {
         if (!noticed.has(insight.id)) {
-            noticed.set(insight.id);
+            noticed.add(insight);
             Note made = {kind: NoteKind.learned, label: insights()[insight.id].title};
             post(made);
             if (insights()[insight.id].earns.exists) {
@@ -1776,11 +1760,9 @@ struct Game {
     }
 
     void finish(Crafting crafting) {
-        noticeWorking(craftStationOf(crafting));
         final switch (crafting.kind) {
             case CraftKind.recipe:
                 const(Recipe)* recipe = &recipes()[crafting.index];
-                noticeMade(this, recipe.made.item);
                 final switch (crafting.step) {
                     case Step.feeding:
                         jobs.ptr[jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield));
@@ -1790,13 +1772,20 @@ struct Game {
                         closeJob(crafting.job);
                         break;
                 }
-                happen(CRAFTED, recipe.name);
+                noticeCrafted(*recipe);
                 break;
             case CraftKind.work:
+                noticeWorking(craftStationOf(crafting));
                 crafting.work.finish(this, crafting);
                 happen(CRAFTED, crafting.work.name(crafting));
                 break;
         }
+    }
+
+    void noticeCrafted(ref const Recipe recipe) {
+        noticeWorking(recipe.station);
+        noticeMade(this, recipe.made.item);
+        happen(CRAFTED, recipe.name);
     }
 
     void grant(Reward reward, uint count) {
@@ -2052,7 +2041,6 @@ struct Game {
         closeScreen();
         screen = chosen;
         noticeOpened(this, chosen);
-        sheet = 0;
         worlds.pickedSave = MaybeIndex!uint.init;
         worlds.picked = Maybe!WorldPick.init;
         worlds.startAt = MaybeIndex!uint.init;
@@ -2063,6 +2051,10 @@ struct Game {
         if (chosen == Screen.newWorld) {
             worlds.picked = Maybe!WorldPick.of(WorldPick(DEFAULT_WORLD, PickKind.world));
             listStarts(DEFAULT_WORLD);
+        } else if (chosen == Screen.map) {
+            openedMap(this);
+        } else if (chosen == Screen.journal) {
+            openedJournal(this);
         }
     }
 
@@ -2093,6 +2085,12 @@ struct Game {
         }
         trash = Stack.init;
         naming = Maybe!Naming.init;
+        offering = Maybe!BlockSpot.init;
+        if (screen == Screen.map) {
+            closedMap(this);
+        } else if (screen == Screen.journal) {
+            closedJournal(this);
+        }
         screen = Screen.none;
     }
 
@@ -2155,9 +2153,9 @@ struct Game {
         post(made);
     }
 
-    void openMachine(uint chosen) {
-        openScreen(Screen.machine);
-        machineScreen = chosen;
+    void openAdded(uint chosen) {
+        openScreen(Screen.added);
+        addedScreen = chosen;
     }
 
     void markExplored() {
@@ -2229,6 +2227,7 @@ struct Game {
             storeInto(into, Stack(itemOf(restingForm(broken)), 1));
         }
         breakPipe(this, into, BlockSpot(chunk, cell));
+        removeClockwork(this, into, BlockSpot(chunk, cell));
         forgetSignalBlock(this, BlockSpot(chunk, cell));
         noticeBreaking(broken);
         noticeBroke(this, broken);
@@ -2474,9 +2473,6 @@ struct Game {
             case UiKind.cancelCraft:
                 cancelSeveral(action.index, cancelsFor(click));
                 break;
-            case UiKind.sheet:
-                sheet = action.index;
-                break;
             case UiKind.close:
                 leaveScreen();
                 break;
@@ -2638,6 +2634,7 @@ struct Game {
             marks.ptr[later - 1] = marks.ptr[later];
         }
         marks.length -= 1;
+        areas.forgetMark(index);
         if (led == MaybeIndex!uint.of(index + 1)) {
             led = MaybeIndex!uint.init;
         } else if (led.exists && led.value > index + 1) {
@@ -2653,15 +2650,18 @@ struct Game {
         if (near.exists) {
             removeMark(near.value);
         } else if (marks.length < MOST_MARKS) {
-            Position here = characterState.position;
-            world.graph.reference(world.graph.slotOf(here.node).value);
-            marks.append(Mark(here));
+            keepMark(characterState.position, areas.current.leaf());
             Note made = {kind: NoteKind.marked, amount: marks.length};
             post(made);
         } else {
             Note made = {kind: NoteKind.marksFull, amount: MOST_MARKS};
             post(made);
         }
+    }
+
+    void keepMark(Position at, Maybe!AreaId area) {
+        world.graph.reference(world.graph.slotOf(at.node).value);
+        marks.append(Mark(at, Label.init, area));
     }
 
     void leadToNextMark() {
@@ -2875,10 +2875,19 @@ struct Game {
     }
 
     bool isBodyInside(MaterialSet materials) const {
+        return isInsideAt(characterState, materials);
+    }
+
+    bool isInsideAt(ref const CharacterState body, MaterialSet materials) const {
         Vec3!float[MOST_BODY_SECTIONS] storage;
-        MaterialOverlap overlap = MaterialOverlap(sectionCenters(bodyCapsule(), ZERO_VECTOR, storage[]), materials, character.radius.value);
-        visitCells(world.graph, characterState.position, regionReach(character), overlap);
+        Capsule capsule = Capsule(body.up, character.radius.value, character.halfHeight.value, character.skin.value);
+        MaterialOverlap overlap = MaterialOverlap(sectionCenters(capsule, ZERO_VECTOR, storage[]), materials, character.radius.value);
+        visitCells(world.graph, body.position, regionReach(character), overlap);
         return overlap.overlaps > 0;
+    }
+
+    Grip grip() const {
+        return characterState.gripOf(character, world.graph);
     }
 
     Perception sensed() const {
@@ -3006,16 +3015,17 @@ struct Game {
         stepNeedle(this, dt);
         markExplored();
         noticeStanding(this);
+        stepAreas(this);
         condition(dt);
         altitude = ensureAltitude();
         compass = Quaternion.fromVectors(camera.viewUp, characterState.up).rotate(compass);
         followBody();
         levelCompass();
         updateView();
-        stepThrown(dt);
         stepDropped(this, dt);
         stepSignals(this, dt);
         stepPipes(this, dt);
+        stepClockworks(this, dt);
         noticeCraftable(this);
         stepClones(this);
         releaseUnheld(this, input.held);
@@ -3039,7 +3049,6 @@ struct Game {
             chipping = Maybe!Mining.init;
         }
         advanceCrafting(dt);
-        world.approachFogColor(dt.value);
         trackCameraAcceleration(altitude + camera.eyeOffset, dt);
         if (supply == ChunkSupply.streamed) {
             world.update(pacing);
@@ -3184,19 +3193,19 @@ bool isCollatingDesk(Material material) {
 }
 
 void openSpoolEditor(ref Game game) {
-    game.openMachine(spoolEditorScreen);
+    game.openAdded(spoolEditorScreen);
 }
 
 void openCard(ref Game game) {
-    game.openMachine(cardScreen);
+    game.openAdded(cardScreen);
 }
 
 void openAirBoard(ref Game game) {
-    game.openMachine(airBoardScreen);
+    game.openAdded(airBoardScreen);
 }
 
 void openStackConsole(ref Game game) {
-    game.openMachine(stackScreen);
+    game.openAdded(stackScreen);
 }
 
 void collating(ref Game game) {
@@ -3213,7 +3222,7 @@ void useStation(ref Game game) {
     game.openScreen(Screen.station);
 }
 
-immutable Usable[10] USABLES = [
+immutable Usable[11] USABLES = [
     Usable(&isSpinControl, &openSpinControl, "set"),
     Usable(&isBeacon, &trimCompass, "trim the compass against"),
     Usable(&opensSignals, &openSignals, "open"),
@@ -3224,6 +3233,7 @@ immutable Usable[10] USABLES = [
     Usable(&isStackConsole, &openStackConsole, "open"),
     Usable(&isContainer, &openChest, "open"),
     Usable(&isStationBlock, &useStation, "open"),
+    Usable(&isAltar, &offerAtAltar, "lay a votive on"),
 ];
 
 MaybeIndex!uint usableOf(Material material) {

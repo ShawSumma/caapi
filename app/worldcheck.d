@@ -30,14 +30,15 @@ import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.arrivals : populateChunk, resolveMaterials;
 import client.detail : DetailSampler;
-import client.meshing : Meshed, Mesher, Quad, SKY_MOST, SKY_REGIONS;
-import app.scripts.tests : RegionLight;
+import client.meshing : Meshed, Mesher, Quad;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, probeBottom, tileCounts;
 import client.world : FULL_RADIUS;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, NodeId, ParentEntry, ROOT_NODE;
 import client.plugins : registry;
+import client.sights : Arrival, Probed, probeSight, sightAt, sightCount;
+import plugins.api.api : SightKind;
 import common.content.content : content;
 import common.material : MaterialSet, including, joined, materialCount, materialNames, nameHashOf;
 import common.neighbors : needsMesh;
@@ -46,11 +47,11 @@ import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS;
 import common.view : SlotKey;
 import common.worldgen.blueprint : Blueprint, EdgeUses;
-import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, addSurfaceShares, climateSpread, surfaceOf;
+import common.worldgen.climate : ClimateSpread, CoverRoll, SURFACE_DRAWS, addSurfaceShares, climateSpread, surfaceOf;
 import common.worldgen.farmap : CellBatch, CellInput, CellShape, FarMap, FarMoments, Filling, GenerationVariances, MOST_CELL_DEPTH, MOST_TABLED_GENERATIONS, NO_PARENT, Refined, apartOf, cellInputOf, cellMoments, cellMomentsJob, momentsByDepth;
 import base.parallel : ParallelJob, TaskSource, WorkerPool, processorCount;
 import common.worldgen.farmap : NOT_DRAWN, coveringCells;
-import common.worldgen.farmap : FAR_RING_STEP, FarMesh, FarSide, FarVertex, GroundFrame, NEAREST_CELL, groundFrameOf, meshAzimuth, startFarMesh;
+import common.worldgen.farmap : GroundFrame, LandMap, NEAREST_CELL, groundFrameOf, sampleAzimuth, startRootLandMap;
 import common.worldgen.climate : UNDERSIDE_SWING, reliefBound, swellBound;
 import common.worldgen.horospheres : LEAST_ROOF;
 import core.stdc.math : atanh, tanh;
@@ -78,7 +79,6 @@ import plugins.game.game : highestMiningTier;
 
 import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
 
-enum double LEVEL_WEBER = 0.02;
 enum uint DRIVE_NEARBY_VERSION = 1;
 enum uint DRIVE_IDLE_ITERATIONS = 200;
 enum double DRIVE_BUDGET_MILLISECONDS = 5.0;
@@ -1274,7 +1274,7 @@ ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) 
                     expected[id] += own[id] / GROUND_RING;
                     chance[id] += own[id] * (1 - own[id]) / (GROUND_RING * GROUND_RING);
                 }
-                seen[surfaceOf(graph.view.ensureState(slot).climate.climate()).id] += 1.0 / GROUND_RING;
+                seen[surfaceOf(graph.view.ensureState(slot).climate.climate(), CoverRoll(graph.idAt(slot).spice())).id] += 1.0 / GROUND_RING;
             }
             foreach (id; 0 .. MOST_MATERIALS) {
                 if (expected[id] > 0 || seen[id] > 0) {
@@ -1720,71 +1720,26 @@ ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
 
 enum uint MESHED_EYES = 7;
 enum double MESHED_STEP = 4;
-enum double MESHED_ROUNDINGS = 4;
 
 bool meshedWithinBounds(FILE* output, ref Graph graph, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, Position eye, double away) {
     GroundFrame frame = groundFrameOf(graph, eye);
-    Vec3!double upward = crossOf(frame.first, frame.second);
-    Motion!double fromFoot = frame.atFoot.inverse().as!double();
-    Crust crust = graph.view.horospheres.crustOf(ROOT);
     double relief = reliefBound();
-    double swing = UNDERSIDE_SWING * swellBound();
-    double thickest = crust.thick;
-    double thinnest = crust.thick;
-    if (crust.thin.exists) {
-        thickest = higherOf(thickest, cast(double) crust.thin.value);
-        thinnest = lowerOf(thinnest, cast(double) crust.thin.value);
-    }
-    double deepest = higherOf(thickest + swing, LEAST_ROOF + relief);
-    double shallowest = higherOf(thinnest - swing, LEAST_ROOF - relief);
-    uint shown = 0;
-    uint hidden = 0;
     uint outside = 0;
     double highest = -double.infinity;
     double lowest = double.infinity;
-    foreach (side; 0 .. FarSide.max + 1) {
-        FarMesh mesh = startFarMesh(frame, NEAREST_CELL);
-        foreach (azimuth; 0 .. mesh.azimuths) {
-            meshAzimuth(graph, map, covering, moments, cast(FarSide) side, frame, NEAREST_CELL, mesh, azimuth);
-        }
-        foreach (ring; 0 .. mesh.rings) {
-            double reach = NEAREST_CELL + ring * FAR_RING_STEP;
-            foreach (azimuth; 0 .. mesh.azimuths) {
-                const(FarVertex)* vertex = &mesh.vertices.ptr[cast(size_t) ring * mesh.azimuths + azimuth];
-                if (vertex.color[3] < 1) {
-                    hidden += 1;
-                } else {
-                    Vec4!double at = fromFoot * Vec4!double([vertex.point[0], vertex.point[1], vertex.point[2], vertex.point[3]]);
-                    double vertical = at.c[0] * upward.x + at.c[1] * upward.y + at.c[2] * upward.z;
-                    double across = sqrt(higherOf(at.c[0] * at.c[0] + at.c[1] * at.c[1] + at.c[2] * at.c[2] - vertical * vertical, 0.0));
-                    double rise = vertical / across * sinh(reach);
-                    double slack = MESHED_ROUNDINGS * float.epsilon * cosh(reach);
-                    double height = atanh(rise);
-                    bool within = false;
-                    final switch (cast(FarSide) side) {
-                        case FarSide.top:
-                            within = rise >= tanh(-relief) - slack && rise <= tanh(relief) + slack;
-                            break;
-                        case FarSide.underside:
-                            within = rise >= tanh(-deepest) - slack && rise <= tanh(-shallowest) + slack;
-                            break;
-                    }
-                    if (!within) {
-                        outside += 1;
-                    }
-                    if (height > highest) {
-                        highest = height;
-                    }
-                    if (height < lowest) {
-                        lowest = height;
-                    }
-                    shown += 1;
-                }
-            }
-        }
-        mesh.release();
+    LandMap land = startRootLandMap(graph, frame);
+    foreach (azimuth; 0 .. land.azimuths) {
+        sampleAzimuth(map, covering, moments, land, azimuth);
     }
-    fprintf(output, "check-far-sampling: far mesh from an eye %.0f along the ground from the anchor's foot: %u vertices shown (%u hidden), %u outside the generator's bounds as seen from the eye's foot to float precision (relief within %.3f, underside depth %.3f to %.3f); heights %.3f to %.3f%s\n", away, shown, hidden, outside, relief, shallowest, deepest, lowest, highest, textFor(outside == 0, "", " FAILS"));
+    foreach (ref texel; land.texels.slice()) {
+        if (!(texel[3] >= -relief && texel[3] <= relief)) {
+            outside += 1;
+        }
+        highest = higherOf(highest, cast(double) texel[3]);
+        lowest = lowerOf(lowest, cast(double) texel[3]);
+    }
+    fprintf(output, "check-far-sampling: land map from an eye %.0f along the ground from the anchor's foot: %zu texels, %u outside the generator's relief bound %.3f; heights %.3f to %.3f%s\n", away, land.texels.length, outside, relief, lowest, highest, textFor(outside == 0, "", " FAILS"));
+    land.release();
     return outside == 0;
 }
 
@@ -2047,6 +2002,30 @@ MaterialSet onBottomRock(ref Graph graph) {
     return found;
 }
 
+MaterialSet inNodeOf(ref Graph graph, Position at) {
+    MaterialSet found;
+    uint slot = graph.slotOf(at.node).value;
+    foreach (corner; 0 .. CORNER_COUNT) {
+        GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) corner).generateVoxels();
+        found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+        generated.voxels.release();
+    }
+    return found;
+}
+
+MaterialSet atSoughtSights(ref Graph graph) {
+    MaterialSet found;
+    foreach (index; 0 .. sightCount(graph)) {
+        if (sightAt(graph, index).kind == SightKind.sought) {
+            Probed probed = probeSight(graph, index, Arrival.beside);
+            if (probed.found.exists) {
+                found = found.joined(inNodeOf(graph, probed.found.value.stand)).joined(inNodeOf(graph, probed.found.value.toward));
+            }
+        }
+    }
+    return found;
+}
+
 MaterialSet atDressedFeet(ref Graph graph) {
     MaterialSet found;
     size_t made = graph.horospheres.horospheres.length;
@@ -2094,6 +2073,7 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
         shellMaterials.release();
         placed = placed.joined(onBottomRock(graph));
         placed = placed.joined(atDressedFeet(graph));
+        placed = placed.joined(atSoughtSights(graph));
         foreach (ref kind; graph.horospheres.kinds.slice()) {
             if (kind.dress.exists) {
                 const(GroundDress)* dress = &palette.dresses.ptr[kind.dress.value];
@@ -2786,58 +2766,7 @@ void benchMeshing(FILE* output, ref Graph graph, float radius, ubyte dimension) 
     uint meshed = benchLevel(output, graph, mesher, radius, dimension, Level.fine);
     benchLevel(output, graph, mesher, radius, dimension, Level.coarse);
     benchDetail(output, graph, mesher, meshed);
-    compareLevels(output, graph, mesher);
     mesher.release();
-}
-
-struct LevelTally {
-    uint regions;
-    uint skyOver;
-    double skyShift = 0;
-    uint litRegions;
-    uint lampOver;
-    double lampShift = 0;
-
-    void add(ref const RegionLight fine, ref const RegionLight coarse) {
-        foreach (region; 0 .. SKY_REGIONS) {
-            if (fine.corners[region] > 0 && coarse.corners[region] > 0) {
-                double fineLight = fine.skyAt(region) / SKY_MOST * DAYLIGHT_LEVEL + LIGHT_FLOOR;
-                double coarseLight = coarse.skyAt(region) / SKY_MOST * DAYLIGHT_LEVEL + LIGHT_FLOOR;
-                double most = higherOf(fineLight, coarseLight);
-                double shift = fabs(fineLight - coarseLight) / most;
-                regions += 1;
-                skyShift += shift;
-                if (shift > LEVEL_WEBER) {
-                    skyOver += 1;
-                }
-                if (fine.lampAt(region) > 0 || coarse.lampAt(region) > 0) {
-                    double brightest = higherOf(fineLight + fine.lampAt(region), coarseLight + coarse.lampAt(region));
-                    double lampShifted = fabs(fine.lampAt(region) - coarse.lampAt(region)) / brightest;
-                    litRegions += 1;
-                    lampShift += lampShifted;
-                    if (lampShifted > LEVEL_WEBER) {
-                        lampOver += 1;
-                    }
-                }
-            }
-        }
-    }
-}
-
-void compareLevels(FILE* output, ref Graph graph, ref Mesher mesher) {
-    LevelTally tally;
-    uint chunks = 0;
-    mesher.beginPass();
-    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
-        ChunkSlot chunk = ChunkSlot.fromIndex(index);
-        if (graph.needsMesh(chunk)) {
-            RegionLight fine = RegionLight.of(mesher.mesh(graph, chunk, Level.fine).quads, graph.layout.dimension);
-            RegionLight coarse = RegionLight.of(mesher.mesh(graph, chunk, Level.coarse).quads, graph.layout.dimension);
-            tally.add(fine, coarse);
-            chunks += 1;
-        }
-    }
-    fprintf(output, "bench-mesh levels: chunks=%u regions=%u sky differing over 2%%=%u (%.2f%%) mean shift %.4f; lamp-lit regions=%u lamp differing over 2%%=%u (%.2f%%) mean shift %.4f\n", chunks, tally.regions, tally.skyOver, 100.0 * tally.skyOver / higherOf(tally.regions, 1u), tally.skyShift / higherOf(tally.regions, 1u), tally.litRegions, tally.lampOver, 100.0 * tally.lampOver / higherOf(tally.litRegions, 1u), tally.lampShift / higherOf(tally.litRegions, 1u));
 }
 
 uint benchLevel(FILE* output, ref Graph graph, ref Mesher mesher, float radius, ubyte dimension, Level level) {
@@ -2848,7 +2777,6 @@ uint benchLevel(FILE* output, ref Graph graph, ref Mesher mesher, float radius, 
     double totalMs = 0;
     double slowestMs = 0;
     ulong checksum = 0;
-    mesher.beginPass();
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         if (graph.needsMesh(ChunkSlot.fromIndex(index))) {
             double start = nowMilliseconds();

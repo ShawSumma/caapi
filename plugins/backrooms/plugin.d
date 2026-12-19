@@ -4,10 +4,7 @@ import plugins.api.api : Api, HorosphereForm, KindId, KindTag, Registry, Site, S
 import plugins.api.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.horospheres.horospheres : BACKROOMS_LOOK, BACKROOMS_TAG;
 import layout = plugins.rooms.layout;
-import plugins.rooms.levels : rooms;
 import plugins.turtle.turtle : Turtle, upright;
-
-immutable Spot SPAWN = Spot(14, 4.5, 0);
 
 void world(const(Api)* api, Site site, const(void)* data) {
     Turtle at = Turtle(api, site);
@@ -18,7 +15,8 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.tileReach(api, KindTag.of(BACKROOMS_TAG), layout.reachAbove(), layout.reachBelow());
     api.worldLook(api, BACKROOMS_LOOK);
     at.build("underground");
-    upright(at).entrance(SPAWN.x, SPAWN.y, SPAWN.z + rooms.ground.level);
+    Spot spawn = layout.onFloor(layout.ARRIVAL);
+    upright(at).entrance(spawn.x, spawn.y, spawn.z);
 }
 
 immutable Dependency[6] NEEDS = [dependencyOn(BASE), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves")];
@@ -27,4 +25,5 @@ immutable Manifest MANIFEST = Manifest("backrooms", FIRST_VERSION, NEEDS[], null
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "backrooms", "Backrooms", &world);
+    registry.addRooms(registry, "horospheres:backrooms", &layout.roomOf);
 }

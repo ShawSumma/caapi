@@ -56,16 +56,18 @@ import plugins.game.game : AimKind, CraftKind, Crafting, Extension, Game, NOTE_C
 import plugins.game.air : Air, PLAIN_AIR, airAround, airAt, paceAt;
 import plugins.game.clones : Dosage, MOST_TAPE_CONTENTS, Tape;
 import plugins.game.hud : itemName, materialName;
+import plugins.game.screens : isAddedShown, toggleLinked;
 import plugins.game.tags : PLACED_BY_YOU, Placer;
 import plugins.pharmacology.air : ASH_GAS, AirMix, GAS_COUNT, GAS_MOLECULES, GAS_NAMES, airOf;
 import plugins.pharmacology.assay : ReagentTest, SCREENING_TEXTS, reagentTests, screeningOf, turnsOn;
-import plugins.pharmacology.breeding : crossed, expressionIn, isDrink, isLiving, isPlant, isPurge, mixtureOf, productOf;
+import plugins.pharmacology.branching : Tissue;
+import plugins.pharmacology.breeding : branchingPlantOf, crossed, expressionIn, hangingPlantOf, isDrink, isHanging, isLiving, isPlant, isPurge, mixtureOf, productOf, strandOf;
 import plugins.pharmacology.drips : Drip, dropDrip, isDrip, keepDrip, stepDrips;
 import plugins.pharmacology.drives : ailing, felt, feltThrough, lingering;
 import plugins.pharmacology.genome : Genome, MOST_GENES, enzymeGene;
 import plugins.pharmacology.grounds : Mark, decompression, isWhole, keyedInsights, marksGivenAt;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route;
-import plugins.pharmacology.life : WildChunk, liveWild, releaseWilds;
+import plugins.pharmacology.life : Branched, BranchedCell, Hung, Life, NodeGrounds, Rooted, StrandRoot, WildChunk, branchedAt, downOfRising, generatedMaterialAt, hungAt, keepMending, layBranched, layStrand, lifeTimeOf, liveWild, relay, releaseWilds, risingAt, upOfRising, witherBranched;
 import plugins.pharmacology.catalog : cycledAt, toggledConjugation;
 import plugins.pharmacology.machines : benchBlock, catalogBlock, collectorBlock, grantsAssay, mutagenItem;
 import plugins.pharmacology.metabolism : Enzyme, Operation;
@@ -84,7 +86,6 @@ enum Rate COLLECTION_RATE = Rate(0.02f);
 enum Ratio SEALED_GAIN = Ratio(3);
 enum float SEALED_DEPTH_EDGES = 1.9f;
 enum Time GROWN_SECONDS = Time(240);
-enum float LIFE_GROWINGS = 2;
 enum Time SPREAD_EVERY = Time(1);
 enum ulong SOWING_SALT = 0x534F_5749_4E47;
 enum float MOST_EXTRA_YIELD = 2;
@@ -114,6 +115,9 @@ static assert(MOST_SPECIES <= MOST_TAPE_CONTENTS);
 enum RecordTag COLLECTOR_RECORD = RecordTag(1);
 enum RecordTag PLANTED_RECORD = RecordTag(2);
 enum RecordTag PLACED_LIVING_RECORD = RecordTag(3);
+enum RecordTag CUT_RECORD = RecordTag(5);
+enum RecordTag PICKED_RECORD = RecordTag(6);
+enum RecordTag MENDING_RECORD = RecordTag(7);
 
 enum Told : uint {
     planted,
@@ -148,6 +152,8 @@ enum Told : uint {
     dripLoaded,
     dripRefused,
     cloneUndosed,
+    rooted,
+    unrooted,
 }
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
@@ -172,6 +178,11 @@ enum Sight : ubyte {
     living,
     collector,
     bench,
+}
+
+enum ReceptorsShown : ubyte {
+    working,
+    all,
 }
 
 struct Compound {
@@ -252,6 +263,7 @@ struct Pharma {
     Sight sight;
     Bite bite;
     ShapeFilter shape;
+    ReceptorsShown receptorsShown;
     Ratio[SIGNAL_COUNT][HISTORY_SAMPLES] history;
     uint historyCount;
     Time historyOwed;
@@ -281,6 +293,7 @@ __gshared uint guest;
 __gshared uint benchScreen;
 __gshared uint collectorScreen;
 __gshared uint catalogScreen;
+__gshared uint bodyScreen;
 
 ref inout(Pharma) pharma(ref inout Game game) {
     return *cast(inout(Pharma)*) game.guests[guest];
@@ -460,11 +473,11 @@ void step(ref Game game, Time dt) {
             own.bite = Bite.fresh;
         }
     }
-    if (game.screen == Screen.machine && game.machineScreen == collectorScreen) {
+    if (isAddedShown(game, collectorScreen)) {
         own.machineAir = machineGathered(game);
         own.machineFill = machineFilled(game);
     }
-    if (game.screen == Screen.machine && game.machineScreen == catalogScreen) {
+    if (isAddedShown(game, catalogScreen)) {
         assay(game, own.catalog);
     }
 }
@@ -524,12 +537,16 @@ struct PlantedGatherer {
             ubyte dimension = graph.layout.dimension;
             foreach (ref record; edits.records.slice()) {
                 Vec3!int at = Vec3!int(cast(int)(record.cell % dimension), cast(int)(record.cell / dimension % dimension), cast(int)(record.cell / (dimension * dimension)));
-                if (record.tag == PLANTED_RECORD && isWithin(range, at)) {
+                if (isGrowthRecord(record.tag) && isWithin(range, at)) {
                     found.append(Planted(chunk, record.cell, frame.cell(graph.layout, slot.corner, at).distanceTo(ZERO_VECTOR) / block));
                 }
             }
         }
     }
+}
+
+bool isGrowthRecord(RecordTag tag) {
+    return tag == PLANTED_RECORD || tag == CUT_RECORD || tag == PICKED_RECORD || tag == MENDING_RECORD;
 }
 
 bool isWithin(CellRange range, Vec3!int at) {
@@ -974,18 +991,103 @@ void clearBody(ref Game game) {
     own.organism = Organism.make(genome);
 }
 
+bool isPlantedRoot(ref const BranchedCell at) {
+    return at.organism.rooted == Rooted.planted && at.cell.tissue == Tissue.root;
+}
+
 bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) {
-    Maybe!LivingGenes genes = livingGenesAt(game, chunk, cell, broken);
-    if (genes.exists) {
-        harvest(game, into, genes.value, chunk, cell);
+    Maybe!Hung hung = hungAt(game, chunk, cell, broken);
+    Maybe!BranchedCell branched = branchedAt(game, chunk, cell, broken);
+    if (hung.exists && !(hung.value.rooted == Rooted.planted && hung.value.depth == 0)) {
+        cutStrand(game, into, hung.value, chunk, cell, broken);
+        return true;
+    } else if (branched.exists && !isPlantedRoot(branched.value)) {
+        cutBranched(game, into, branched.value, chunk, cell, broken);
+        return true;
+    } else {
+        Maybe!LivingGenes genes = livingGenesAt(game, chunk, cell, broken);
+        if (genes.exists) {
+            harvest(game, into, genes.value, chunk, cell);
+        }
+        if (hung.exists) {
+            Hung withered = hung.value;
+            withered.root.growing.life = Life.dead;
+            layStrand(game, withered.root);
+        }
+        if (branched.exists) {
+            witherBranched(game, branched.value.organism);
+        }
+        if (broken == collectorBlock || isLiving(broken)) {
+            game.world.graph.edits.dropRecord(chunk, cell);
+        }
+        if (!hung.exists && hangingPlantOf(broken).exists && generatedMaterialAt(game, chunk, cell) == broken) {
+            keepMending(game, chunk, cell, broken);
+        }
+        if (isDrip(broken)) {
+            dropDrip(game, BlockSpot(chunk, cell));
+        }
+        return genes.exists;
     }
-    if (broken == collectorBlock || isLiving(broken)) {
-        game.world.graph.edits.dropRecord(chunk, cell);
+}
+
+void cutStrand(ref Game game, ref Inventory into, ref const Hung hung, ChunkId chunk, uint cell, Material broken) {
+    harvest(game, into, LivingGenes(strandGenesOf(game, hung.root), Time(0), broken, Ripeness.wild, strandHeftOf(game, hung.root)), chunk, cell);
+    game.world.graph.edits.unrecord(chunk, cell);
+    RecordTag tag = CUT_RECORD;
+    if (broken == strandOf(hung.root.species).fruit) {
+        tag = PICKED_RECORD;
     }
-    if (isDrip(broken)) {
-        dropDrip(game, BlockSpot(chunk, cell));
+    game.world.graph.edits.keepRecord(chunk, BlockRecord(Lineage.init, game.time, cell, tag));
+    relay(game, hung);
+}
+
+void cutBranched(ref Game game, ref Inventory into, ref const BranchedCell at, ChunkId chunk, uint cell, Material broken) {
+    harvest(game, into, LivingGenes(branchedGenesOf(game, at.organism), Time(0), broken, Ripeness.wild, branchedHeftOf(game, at.organism)), chunk, cell);
+    game.world.graph.edits.unrecord(chunk, cell);
+    game.world.graph.edits.keepRecord(chunk, BlockRecord(Lineage.init, game.time, cell, CUT_RECORD));
+    layBranched(game, at.organism);
+}
+
+Lineage branchedGenesOf(ref Game game, ref const Branched organism) {
+    BlockRecord* record = game.world.graph.edits.recordAt(organism.chunk, organism.cell);
+    if (record !is null && record.tag == PLANTED_RECORD) {
+        return record.lineage;
+    } else {
+        return wildGenesAt(game, organism.chunk, organism.cell, organism.species);
     }
-    return genes.exists;
+}
+
+Heft branchedHeftOf(ref Game game, ref const Branched organism) {
+    BlockRecord* record = game.world.graph.edits.recordAt(organism.chunk, organism.cell);
+    if (record !is null && record.tag == PLANTED_RECORD) {
+        return record.bred;
+    } else {
+        return heftAt(game, organism.chunk, organism.cell);
+    }
+}
+
+uint cellOfPlacement(ref const Game game, Placement at) {
+    return cast(uint) cellIndex(game.world.graph.layout.dimension, at.coords.x, at.coords.y, at.coords.z);
+}
+
+Lineage strandGenesOf(ref Game game, ref const StrandRoot root) {
+    uint cell = cellOfPlacement(game, root.at);
+    BlockRecord* record = game.world.graph.edits.recordAt(root.at.chunk, cell);
+    if (record !is null && record.tag == PLANTED_RECORD) {
+        return record.lineage;
+    } else {
+        return wildGenesAt(game, root.at.chunk, cell, root.species);
+    }
+}
+
+Heft strandHeftOf(ref Game game, ref const StrandRoot root) {
+    uint cell = cellOfPlacement(game, root.at);
+    BlockRecord* record = game.world.graph.edits.recordAt(root.at.chunk, cell);
+    if (record !is null && record.tag == PLANTED_RECORD) {
+        return record.bred;
+    } else {
+        return heftAt(game, root.at.chunk, cell);
+    }
 }
 
 float growthPaceAt(ref const Game game, ChunkId chunk, uint cell) {
@@ -1046,7 +1148,15 @@ Maybe!LivingGenes livingGenesAt(ref Game game, ChunkId chunk, uint cell, Materia
     } else if (record !is null && record.tag == PLACED_LIVING_RECORD) {
         return Maybe!LivingGenes.of(LivingGenes(record.lineage, Time(0), species, Ripeness.wild, record.bred));
     } else {
-        return Maybe!LivingGenes.of(LivingGenes(wildGenesAt(game, chunk, cell, species), Time(0), species, Ripeness.wild, heftAt(game, chunk, cell)));
+        Maybe!Hung hung = hungAt(game, chunk, cell, species);
+        Maybe!BranchedCell branched = branchedAt(game, chunk, cell, species);
+        if (hung.exists) {
+            return Maybe!LivingGenes.of(LivingGenes(strandGenesOf(game, hung.value.root), Time(0), species, Ripeness.wild, strandHeftOf(game, hung.value.root)));
+        } else if (branched.exists) {
+            return Maybe!LivingGenes.of(LivingGenes(branchedGenesOf(game, branched.value.organism), Time(0), species, Ripeness.wild, branchedHeftOf(game, branched.value.organism)));
+        } else {
+            return Maybe!LivingGenes.of(LivingGenes(wildGenesAt(game, chunk, cell, species), Time(0), species, Ripeness.wild, heftAt(game, chunk, cell)));
+        }
     }
 }
 
@@ -1145,19 +1255,21 @@ void spreadLife(ref Game game, Time dt) {
         foreach (ref const chunk, ref edits; game.world.graph.edits.chunks) {
             if (isLoadedChunk(game, chunk)) {
                 foreach (ref record; edits.records.slice()) {
-                    if (record.tag == PLANTED_RECORD) {
+                    Maybe!Material species = game.materialAt(chunk, record.cell);
+                    if (record.tag == PLANTED_RECORD && species.exists && isPlant(species.value)) {
                         float pace = growthPaceAt(game, chunk, record.cell);
-                        if ((game.time - record.placed) * pace >= GROWN_SECONDS * LIFE_GROWINGS) {
-                            Maybe!Material species = game.materialAt(chunk, record.cell);
-                            if (species.exists && isPlant(species.value)) {
-                                dying.append(Dying(chunk, record.cell, record.lineage, record.bred, record.placed + GROWN_SECONDS * LIFE_GROWINGS / pace, species.value));
-                            }
+                        if ((game.time - record.placed) * pace >= lifeTimeOf(species.value)) {
+                            dying.append(Dying(chunk, record.cell, record.lineage, record.bred, record.placed + lifeTimeOf(species.value) / pace, species.value));
                         }
                     }
                 }
             }
         }
         foreach (ref ended; dying.slice()) {
+            Maybe!Hung hung = hungAt(game, ended.chunk, ended.cell, ended.species);
+            if (hung.exists) {
+                layStrand(game, hung.value.root);
+            }
             game.world.graph.edits.dropRecord(ended.chunk, ended.cell);
             game.world.setVoxel(ended.chunk, coordsOfBlock(game, BlockSpot(ended.chunk, ended.cell)), Material.none);
             sow(game, ended);
@@ -1220,9 +1332,23 @@ void gatherSeedbeds(ref const Game game, Placement from, Direction down, Materia
     }
 }
 
+Maybe!Direction supportFor(ref Game game, Placement at, Material species) {
+    if (!isHanging(species)) {
+        return supportOf(game, at);
+    } else {
+        NodeGrounds known;
+        Maybe!int rising = risingAt(game, known, at);
+        if (rising.exists && isGroundAt(game.heldBeside(at, upOfRising(rising.value)), species)) {
+            return Maybe!Direction.of(upOfRising(rising.value));
+        } else {
+            return Maybe!Direction.init;
+        }
+    }
+}
+
 void sow(ref Game game, ref const Dying ended) {
     Placement from = Placement(ended.chunk, coordsOfBlock(game, BlockSpot(ended.chunk, ended.cell)));
-    Maybe!Direction down = supportOf(game, from);
+    Maybe!Direction down = supportFor(game, from, ended.species);
     if (down.exists) {
         Array!Placement beds;
         gatherSeedbeds(game, from, down.value, ended.species, beds);
@@ -1443,13 +1569,13 @@ bool spliceChosen(ref Game game) {
 bool use(ref Game game, Material target) {
     if (target == benchBlock) {
         chooseFirstPlants(game);
-        game.openMachine(benchScreen);
+        game.openAdded(benchScreen);
         return true;
     } else if (target == collectorBlock) {
-        game.openMachine(collectorScreen);
+        game.openAdded(collectorScreen);
         return true;
     } else if (target == catalogBlock) {
-        game.openMachine(catalogScreen);
+        game.openAdded(catalogScreen);
         return true;
     } else {
         return false;
@@ -1737,7 +1863,10 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         bred = stack.bred;
     }
     double ripening = (GROWN_SECONDS / growthPaceAt(game, chunk, cell)).value;
-    if (isPlant(block) && stack.genes.exists) {
+    Maybe!Material rooting = branchingPlantOf(block);
+    if (rooting.exists && rooting.value != block) {
+        plantBud(game, chunk, cell, genes, bred, rooting.value, name, ripening);
+    } else if (isPlant(block) && stack.genes.exists) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
         game.write(Told.planted, printed(buffer[], "planted a %.*s, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else if (isPlant(block)) {
@@ -1745,6 +1874,20 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own; it took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
+    }
+}
+
+void plantBud(ref Game game, ChunkId chunk, uint cell, Lineage genes, Heft bred, Material species, const(char)[] name, double ripening) {
+    char[NOTE_CAPACITY] buffer;
+    Placement at = Placement(chunk, coordsOfBlock(game, BlockSpot(chunk, cell)));
+    NodeGrounds known;
+    Maybe!int rising = risingAt(game, known, at);
+    if (rising.exists && isGroundAt(game.heldBeside(at, downOfRising(rising.value)), species) && game.world.setVoxel(chunk, at.coords, species)) {
+        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
+        game.write(Told.rooted, printed(buffer[], "the %.*s took root: its stalk stands with a bud in %.0fs", cast(int) name.length, name.ptr, ripening));
+    } else {
+        game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
+        game.write(Told.unrooted, printed(buffer[], "the %.*s takes root only standing on the rock its kind grows on", cast(int) name.length, name.ptr));
     }
 }
 
@@ -1798,5 +1941,21 @@ void breatheVapor(ref Game game, float carried, Time dt) {
 
 immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing);
 
+void toggleBody(ref Game game) {
+    toggleLinked(game, bodyScreen);
+}
+
+void toggleReceptors(ref Game game, uint index) {
+    final switch (pharma(game).receptorsShown) {
+        case ReceptorsShown.working:
+            pharma(game).receptorsShown = ReceptorsShown.all;
+            break;
+        case ReceptorsShown.all:
+            pharma(game).receptorsShown = ReceptorsShown.working;
+            break;
+    }
+}
+
 immutable Extra EAT = Extra("eat", ActionInfo("eat or drink what you hold (hold)", "f", Rules.survival), &bite, &letGo);
 immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);
+immutable Extra BODY = Extra("body", ActionInfo("your body and compounds", "x", Rules.survival), &toggleBody, null);

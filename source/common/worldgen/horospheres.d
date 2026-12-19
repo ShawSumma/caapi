@@ -1,13 +1,14 @@
 module common.worldgen.horospheres;
 
+import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.math : sqrt;
-import core.stdc.math : acoshf, cosf, cosh, coshf, expf, fabs, fabsf, floorf, log, sinf, sinh, sinhf, sqrtf;
+import core.stdc.math : acoshf, cosh, coshf, expf, fabs, fabsf, floorf, log, sinh, sinhf, sqrtf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.flags : Readiness;
 import base.hashmap : HashMap, TABLE_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : clamped, higherOf, lowerOf;
+import base.numbers : higherOf, lowerOf;
 import base.slab : Run, RunPool, Slab;
 import base.splitmix : SplitMix, unitOf;
 import base.vector3 : Vec3, cross, dot, magnitude, minus, negated, plus, scaled;
@@ -17,18 +18,18 @@ import common.neighbors : Lacking;
 import common.node : Awaited, GROUND_PART;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, isListed;
-import common.view : Foresight, GraphView, SlotCorner, SlotKey, WantedHorosphere;
+import common.view : Foresight, GraphView, SlotCorner, WantedHorosphere;
 import common.worldgen.blueprint : Below, Cover, Spin, Under, floorDivision;
 import common.worldgen.building : Building;
-import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, drawnClimate, groundAt;
+import common.worldgen.climate : ClimateSpread, SURFACE_DRAWS, drawnClimate, subsoilAt;
 import plugins.api.api : MOST_MATERIALS;
-import common.worldgen.climate : Climate, CubeClimate, NodeClimate, UNDERSIDE_SWING, reliefBound, reliefSlack, shieldSlack, smoothRamp, strataSlack, swellBound, swellSlack;
+import common.worldgen.climate : AROUND, Climate, ClimateSpan, CubeClimate, EVERY_VERTEX, NodeClimate, NodeRing, UNDERSIDE_SWING, ensureCubeClimate, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, smoothRamp, strataSlack, swellBound, swellSlack, verticesReachedFrom;
 import common.worldgen.generation : NodeState, anchorDistanceOf, anchorMotionOf;
 import common.worldgen.palette : canopyOver, highestBy, lowestBy;
 import common.worldgen.plane : Plane, PlaneMeasure, logCosh;
 import common.worldgen.structure : ClaimKey, ColumnSpot, GROUND_RING, SiteFrame, columnPoint, edgeCells, edgeLength, ensureGroundRing, ensureSiteHash, ensureSiteOrigin, forwarded, groundSite, moveToLevel, nodeToNode, parentOnCorner, pathBetween, rootedCorner, sideAxis, sitePlacement, turnSite;
 import common.worldgen.zones : zonedOr;
-import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, CUBE_GRID_RADIUS, CUBE_RADIUS, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faceNormals, faces, mirror, nodeToCorner;
+import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, CUBE_GRID_RADIUS, Corner, FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, across, cornerToNode, cubeScale, faceNormals, faces, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 import plugins.api.api : Heights, HorosphereForm, KindTag, Material, SitePart, Span, Turn;
 
@@ -57,6 +58,7 @@ enum float RISEN_SIDE_MARGIN = 2.0f * NODE_RADIUS + RELIEF_SPREAD;
 enum float LINE_TOLERANCE = 0.05f;
 enum double APART_TOLERANCE = 1e-3;
 enum float GROUND_LIFT_FACTOR = 0.1f;
+enum float FOOT_CORRIDOR_EDGES = 0.5f;
 enum float DESCENT_ALTITUDE = 2.0f;
 enum float DESCENT_TOLERANCE = 1e-3f;
 enum double DESCENT_TIE_SLACK = 1 + 1e-3;
@@ -68,27 +70,7 @@ enum float COLUMN_GRAVITY_FULL = 0.55f;
 enum float COLUMN_GRAVITY_RISE = 0.3f;
 enum float HANGING_HOLD = 0.35f;
 enum float HANGING_FADE = 0.1f;
-enum float FLAT_CORE = 0.6f;
-enum float FLAT_EDGE = 1.5f;
-enum float LEAST_FLAT_CORE = 0.45f;
-enum float MOST_FLAT_CORE = 0.75f;
-enum float LEAST_FLAT_EDGE = 1.15f;
-enum float MOST_FLAT_EDGE = 1.45f;
-enum float LEAST_FLAT_BAND = 0.55f;
-enum float SMOOTH_SHARE = 0.4f;
-enum float MOST_SMOOTH_CORE = 0.55f;
-enum float LEAST_LIFT = 0.8f;
-enum float MOST_LIFT = 3.0f;
-enum float MOST_CURVE = 0.5f;
-enum float LEAST_SOFTNESS = 0.15f;
-enum float MOST_SOFTNESS = 0.35f;
-enum float MOST_LOBE = 0.3f;
-enum float THREE_LOBED_SHARE = 0.5f;
-enum float FULL_TURN_RADIANS = 6.2831853f;
-enum float LEAST_RELIEF = 0.05f;
-enum ulong FOOTPRINT_SALT = 0x464F_4F54_0001;
 enum ulong REDRAW_SALT = 0x5245_4452_4157;
-enum uint MOST_FLAT_LINES = 4;
 enum float THIN_SHIELD = -0.1f;
 enum float THICK_SHIELD = 0.1f;
 enum float CLEAR_SLACK = 2 * CUBE_GRID_RADIUS - NODE_RADIUS;
@@ -98,6 +80,7 @@ enum float BOTTOM_SWING = 0.3f;
 enum float LEAST_ROOF = 0.5f;
 enum float BOTTOM_GAP = 8.0f;
 enum ulong UNDERSIDE_SALT = 0x554E_4445_5253_4944;
+enum uint MOST_KEPT_SPANS = 1 << 13;
 
 enum Fill : ubyte {
     none,
@@ -174,6 +157,7 @@ struct HorosphereKind {
     ubyte leastRise = LOWEST_RISE_EDGES;
     MaybeIndex!ubyte dropsKind;
     ubyte dropsEdges;
+    float footSpread = 0;
 }
 
 enum Thickness : ubyte {
@@ -300,102 +284,6 @@ LineOffset offsetFrom(ref const EdgeLine line, Point!float point) {
     return LineOffset(sinhf(line.first.distanceTo(point)), sinhf(line.second.distanceTo(point)));
 }
 
-enum Blend : ubyte {
-    round,
-    smooth,
-}
-
-enum Lobes : ubyte {
-    two,
-    three,
-}
-
-float smoothLeast(float first, float second, float softness) {
-    if (!(softness > 0)) {
-        return lowerOf(first, second);
-    } else {
-        float overlap = higherOf(softness - fabsf(first - second), 0.0f) / softness;
-        return lowerOf(first, second) - overlap * overlap * softness * 0.25f;
-    }
-}
-
-struct Footprint {
-    float core = FLAT_CORE;
-    float edge = FLAT_EDGE;
-    float lift = 0;
-    float curve = 0;
-    float softness = 0;
-    float lobe = 0;
-    float turnAlong = 1;
-    float turnAcross = 0;
-    Lobes lobes;
-    Blend blend;
-
-    static Footprint of(ulong hash) {
-        SplitMix draw = SplitMix(hash ^ FOOTPRINT_SALT);
-        Footprint made;
-        made.core = lerp(LEAST_FLAT_CORE, MOST_FLAT_CORE, draw.roll());
-        made.lobe = MOST_LOBE * draw.roll();
-        float turn = FULL_TURN_RADIANS * draw.roll();
-        made.turnAlong = cosf(turn);
-        made.turnAcross = sinf(turn);
-        if (draw.roll() < THREE_LOBED_SHARE) {
-            made.lobes = Lobes.three;
-        }
-        if (draw.roll() < SMOOTH_SHARE) {
-            made.blend = Blend.smooth;
-            made.core = lerp(LEAST_FLAT_CORE, MOST_SMOOTH_CORE, draw.roll());
-            made.lift = lerp(LEAST_LIFT, MOST_LIFT, draw.roll());
-            made.curve = MOST_CURVE * draw.roll();
-            made.softness = lerp(LEAST_SOFTNESS, MOST_SOFTNESS, draw.roll());
-        } else {
-            made.edge = lerp(LEAST_FLAT_EDGE, MOST_FLAT_EDGE, draw.roll());
-        }
-        return made;
-    }
-
-    float waveToward(LineOffset at) const {
-        float length = sqrtf(at.along * at.along + at.across * at.across);
-        if (!(length > 0)) {
-            return 0;
-        } else {
-            float turned = (at.along * turnAlong + at.across * turnAcross) / length;
-            final switch (lobes) {
-                case Lobes.two:
-                    return 2 * turned * turned - 1;
-                case Lobes.three:
-                    return (4 * turned * turned - 3) * turned;
-            }
-        }
-    }
-
-    float coreToward(LineOffset at) const {
-        return clamped(core * (1 + lobe * waveToward(at)), LEAST_FLAT_CORE, edge - LEAST_FLAT_BAND);
-    }
-
-    float shareAt(LineOffset at, float relief) const {
-        float distance = at.distance();
-        if (!(distance < edge)) {
-            return 1;
-        } else {
-            float from = coreToward(at);
-            final switch (blend) {
-                case Blend.round:
-                    return smoothRamp(distance, from, edge);
-                case Blend.smooth:
-                    float past = clamped((distance - from) / (edge - from), 0.0f, 1.0f);
-                    float rising = past * lerp(1.0f, past, curve);
-                    float room = rising * higherOf(lift / higherOf(fabsf(relief), LEAST_RELIEF), 1 / (1 - softness));
-                    return smoothLeast(1.0f, room, softness * room);
-            }
-        }
-    }
-}
-
-float lerp(float from, float to, float share) {
-    return from + (to - from) * share;
-}
-
 float crustAt(Crust crust, float shield) {
     float share = smoothRamp(shield, THIN_SHIELD, THICK_SHIELD);
     if (!crust.thin.exists || !(share < 1)) {
@@ -428,7 +316,7 @@ float bottomOf(Crust crust, Climate climate) {
 }
 
 Material undersideMaterial(Crust crust, Climate climate) {
-    return groundAt(climate.relief + undersideOf(crust, climate), 0, climate);
+    return subsoilAt(climate.relief + undersideOf(crust, climate), climate);
 }
 
 struct UndersideSpread {
@@ -452,97 +340,6 @@ UndersideSpread undersideSpread(ClimateSpread spread, Crust crust, ulong seed) {
 
 bool isHollowAt(Crust crust, Climate climate, float altitude) {
     return !(altitude > -undersideOf(crust, climate)) && altitude > -bottomOf(crust, climate);
-}
-
-struct FootLine {
-    EdgeLine column;
-    Plane top;
-    float riseSinh = 0;
-    float riseCosh = 1;
-}
-
-struct FlatLines {
-    FootLine[MOST_FLAT_LINES] lines;
-    Footprint[MOST_FLAT_LINES] footprints;
-    uint count;
-}
-
-LineOffset alongGround(float along, float across, float topSinh, float riseSinh, float riseCosh) {
-    float underSinh = riseSinh * sqrtf(1 + along * along + across * across + topSinh * topSinh) - riseCosh * topSinh;
-    float shrink = 1 / sqrtf(1 + lowerOf(underSinh * underSinh, topSinh * topSinh));
-    return LineOffset(along * shrink, across * shrink);
-}
-
-struct MeasuredLine {
-    PlaneMeasure first;
-    PlaneMeasure second;
-    PlaneMeasure top;
-    float riseSinh = 0;
-    float riseCosh = 1;
-
-    static MeasuredLine of(ref const FootLine line) {
-        return MeasuredLine(line.column.first.measure(), line.column.second.measure(), line.top.measure(), line.riseSinh, line.riseCosh);
-    }
-
-    LineOffset fromLine(Point!float point) const {
-        return LineOffset(cast(float) first.sinhDistanceTo(point), cast(float) second.sinhDistanceTo(point));
-    }
-
-    LineOffset onGround(LineOffset about, Point!float point) const {
-        return alongGround(about.along, about.across, cast(float) top.sinhDistanceTo(point), riseSinh, riseCosh);
-    }
-
-    LineOffset offsetFor(Blend blend, Point!float point) const {
-        final switch (blend) {
-            case Blend.round:
-                return fromLine(point);
-            case Blend.smooth:
-                return onGround(fromLine(point), point);
-        }
-    }
-}
-
-bool hasFootprint(ref const Horospheres horospheres, HorosphereId id) {
-    return !horospheres.isUpright(id) && !horospheres.isHanging(id);
-}
-
-FootLine footLineOf(ref const Horospheres horospheres, ref const HorosphereRef near, float edge) {
-    float rise = horospheres.horosphere(near.horosphere).edges * edge;
-    return FootLine(near.column, near.plane, sinhf(rise), coshf(rise));
-}
-
-FlatLines flatLinesNear(ref const Horospheres horospheres, const(HorosphereRef)[] near, Point!float center, float edge) {
-    FlatLines found;
-    foreach (ref line; near) {
-        if (found.count < MOST_FLAT_LINES && horospheres.hasFootprint(line.horosphere)) {
-            FootLine foot = horospheres.footLineOf(line, edge);
-            MeasuredLine measured = MeasuredLine.of(foot);
-            if (measured.onGround(measured.fromLine(center), center).distance() <= FLAT_EDGE + CUBE_RADIUS) {
-                Footprint shape = horospheres.footprintOf(line.horosphere);
-                if (measured.offsetFor(shape.blend, center).distance() <= FLAT_EDGE + CUBE_RADIUS) {
-                    found.lines[found.count] = foot;
-                    found.footprints[found.count] = shape;
-                    found.count += 1;
-                }
-            }
-        }
-    }
-    return found;
-}
-
-float reliefShareAmong(ref const Horospheres horospheres, const(HorosphereRef)[] near, Point!float point, float relief, float edge) {
-    float share = 1;
-    foreach (ref line; near) {
-        if (horospheres.hasFootprint(line.horosphere)) {
-            FootLine foot = horospheres.footLineOf(line, edge);
-            MeasuredLine measured = MeasuredLine.of(foot);
-            if (measured.onGround(measured.fromLine(point), point).distance() < FLAT_EDGE) {
-                Footprint shape = horospheres.footprintOf(line.horosphere);
-                share = lowerOf(share, shape.shareAt(measured.offsetFor(shape.blend, point), relief));
-            }
-        }
-    }
-    return share;
 }
 
 struct Ground {
@@ -586,12 +383,18 @@ struct ChunkPoint {
     Corner corner;
 }
 
+enum RisingReach : ubyte {
+    ring,
+    corridor,
+}
+
 struct GroundKey {
     NodeId ground;
     HorosphereId horosphere;
+    RisingReach reach;
 
     size_t toHash() const {
-        return ground.toHash() ^ horosphere.bits;
+        return ground.toHash() ^ horosphere.bits ^ (cast(size_t) reach * TABLE_MULTIPLIER);
     }
 }
 
@@ -648,13 +451,28 @@ struct Horospheres {
         }
     }
 
+    void admitReaders() {
+        kinds.admitReaders();
+        horospheres.admitReaders();
+        refs.admitReaders();
+        forced.admitReaders();
+        horosphereOf.admitReaders();
+        droppedAt.admitReaders();
+        risingFrom.admitReaders();
+        rising.admitReaders();
+    }
+
+    void settle() {
+        refs.settle();
+    }
+
     void ensureSlots(uint count) {
         nodes.ensure(count);
         rises.ensure(count);
     }
 
     bool hasRise(uint slot, Corner corner) const {
-        return (rises.at(slot).known & (1u << corner)) != 0;
+        return (atomicLoad!(MemoryOrder.acq)(rises.at(slot).known) & (1u << corner)) != 0;
     }
 
     Rise riseAt(uint slot, Corner corner) const {
@@ -664,7 +482,7 @@ struct Horospheres {
     void storeRise(uint slot, Corner corner, Rise rise) {
         NodeRises* node = rises.at(slot);
         node.rises[corner] = rise;
-        node.known |= 1u << corner;
+        atomicStore!(MemoryOrder.rel)(node.known, node.known | (1u << corner));
     }
 
     ref const(Horosphere) horosphere(HorosphereId id) const {
@@ -672,14 +490,6 @@ struct Horospheres {
             return *foreseen[id.provisionalWorker].at(id.provisionalIndex);
         } else {
             return horospheres.ptr[id.index];
-        }
-    }
-
-    Footprint footprintOf(HorosphereId id) const {
-        if (id == ROOT) {
-            return Footprint.init;
-        } else {
-            return Footprint.of(horosphere(id).key.toHash());
         }
     }
 
@@ -847,7 +657,7 @@ struct Horospheres {
     }
 
     bool hasHorospheresAt(uint slot) const {
-        return nodes.at(slot).state == Readiness.ready;
+        return atomicLoad!(MemoryOrder.acq)(*cast(const(ubyte)*) &nodes.at(slot).state) == Readiness.ready;
     }
 
     const(HorosphereRef)[] horospheresAt(uint slot) const {
@@ -860,7 +670,9 @@ struct Horospheres {
         foreach (near; found) {
             horospheres.ptr[near.horosphere.index].users += 1;
         }
-        *nodes.at(slot) = NodeHorospheres(run, Readiness.ready);
+        NodeHorospheres* node = nodes.at(slot);
+        node.run = run;
+        atomicStore!(MemoryOrder.rel)(*cast(ubyte*) &node.state, cast(ubyte) Readiness.ready);
     }
 
     void forget(uint slot) {
@@ -1125,7 +937,7 @@ void discoverHorospheres(ref GraphView view, uint slot, ref Array!HorosphereRef 
                     if (carried.exists) {
                         found.append(carried.value);
                     }
-                } else if (view.isWithinPlaneReach(moved, GROUND_REACH)) {
+                } else if (view.isWithinPlaneReach(moved, GROUND_REACH) || view.horospheres.isInFootCorridor(moved, view.edgeOf())) {
                     found.append(moved);
                 }
             }
@@ -1211,7 +1023,8 @@ bool isAboveAllRising(ref const GraphView view, Plane parent) {
 }
 
 void addRisingOver(ref GraphView view, uint slot, HorosphereId horosphere, Plane parent, ref Array!HorosphereRef found) {
-    foreach (risen; view.ensureRising(view.ensureGroundNode(slot, horosphere), horosphere)) {
+    uint ground = view.ensureGroundNode(slot, horosphere);
+    foreach (risen; view.ensureRising(ground, horosphere)) {
         if (!found.contains(risen) && !view.isAboveHangingReach(risen, parent)) {
             Maybe!HorosphereRef near = view.refWithinReach(risen, slot);
             if (near.exists) {
@@ -1219,6 +1032,24 @@ void addRisingOver(ref GraphView view, uint slot, HorosphereId horosphere, Plane
             }
         }
     }
+    foreach (risen; view.ensureCorridorRising(ground, horosphere)) {
+        if (!found.contains(risen)) {
+            Maybe!HorosphereRef near = view.refWithinReach(risen, slot);
+            if (near.exists && view.horospheres.isInFootCorridor(near.value, view.edgeOf())) {
+                found.append(near.value);
+            }
+        }
+    }
+}
+
+bool isInFootCorridor(ref const Horospheres horospheres, ref const HorosphereRef near, float edge) {
+    const(Horosphere)* risen = &horospheres.horosphere(near.horosphere);
+    float spread = horospheres.kinds.ptr[risen.kind].footSpread;
+    float rise = risen.edges * edge;
+    float reach = spread * rise + NODE_RADIUS;
+    float aside = sinhf(NODE_RADIUS + FOOT_CORRIDOR_EDGES * edge);
+    LineOffset offset = offsetFrom(near.column, Point!float.origin());
+    return spread > 0 && !(near.plane.height < -reach) && !(near.plane.height > rise + reach) && offset.distance() <= reach && (fabsf(offset.along) <= aside || fabsf(offset.across) <= aside);
 }
 
 bool isAboveHangingReach(ref const GraphView view, HorosphereId risen, Plane parent) {
@@ -1292,41 +1123,66 @@ bool isLineBeyond(ref const EdgeLine line, Vec4!double point, float reach) {
 }
 
 const(HorosphereId)[] ensureRising(ref GraphView view, uint ground, HorosphereId horosphere) {
-    GroundKey key = GroundKey(view.idAt(ground), horosphere);
+    return view.ensureRisingBy(ground, horosphere, RisingReach.ring);
+}
+
+const(HorosphereId)[] ensureCorridorRising(ref GraphView view, uint ground, HorosphereId horosphere) {
+    return view.ensureRisingBy(ground, horosphere, RisingReach.corridor);
+}
+
+bool isRisingWithin(ref const GraphView view, const(uint)[] ring, uint face, ubyte kind, RisingReach reach) {
+    final switch (reach) {
+        case RisingReach.ring:
+            return ring.isListed(face) || view.horospheres.isUprightKind(kind);
+        case RisingReach.corridor:
+            return !ring.isListed(face) && !view.horospheres.isUprightKind(kind) && view.horospheres.kinds.ptr[kind].footSpread > 0;
+    }
+}
+
+const(HorosphereId)[] ensureRisingBy(ref GraphView view, uint ground, HorosphereId horosphere, RisingReach reach) {
+    GroundKey key = GroundKey(view.idAt(ground), horosphere, reach);
     Maybe!(const(HorosphereId)[]) known = view.knownRising(key);
     if (known.exists) {
         return known.value;
     } else {
         Face label = view.horospheres.labelOf(horosphere);
         uint[GROUND_RING] ring = view.ensureGroundRing(ground, label);
-        uint[MOST_NEAR_RINGS] wide = void;
-        uint wideCount = 0;
-        foreach (face; ring) {
-            foreach (outer; view.ensureGroundRing(face, label)) {
-                if (!wide[0 .. wideCount].isListed(outer)) {
-                    wide[wideCount] = outer;
-                    wideCount += 1;
-                }
-            }
-        }
         Array!HorosphereId found;
-        foreach (face; wide[0 .. wideCount]) {
-            foreach (index; 0 .. CORNER_COUNT) {
-                Corner corner = cast(Corner) index;
-                if (sideAxis(corner, label) < 3) {
-                    Rise rise = view.ensureRise(face, corner, horosphere);
-                    if (rise.kind.exists && (ring[].isListed(face) || view.horospheres.isUprightKind(rise.kind.value))) {
-                        Maybe!HorosphereId made = view.ensureHorosphereOver(face, corner, horosphere);
-                        if (made.exists && !found.slice().isListed(made.value)) {
-                            found.append(made.value);
-                        }
-                    }
-                }
-            }
-        }
+        view.addWideRising(ring, horosphere, label, reach, found);
         const(HorosphereId)[] stored = view.storeRising(key, found.slice());
         found.release();
         return stored;
+    }
+}
+
+void addWideRising(ref GraphView view, ref const uint[GROUND_RING] ring, HorosphereId horosphere, Face label, RisingReach reach, ref Array!HorosphereId found) {
+    uint[MOST_NEAR_RINGS] wide = void;
+    uint wideCount = 0;
+    foreach (face; ring) {
+        foreach (outer; view.ensureGroundRing(face, label)) {
+            if (!wide[0 .. wideCount].isListed(outer)) {
+                wide[wideCount] = outer;
+                wideCount += 1;
+            }
+        }
+    }
+    foreach (face; wide[0 .. wideCount]) {
+        foreach (index; 0 .. CORNER_COUNT) {
+            Corner corner = cast(Corner) index;
+            if (sideAxis(corner, label) < 3) {
+                view.addRisingAt(ring, face, corner, horosphere, reach, found);
+            }
+        }
+    }
+}
+
+void addRisingAt(ref GraphView view, ref const uint[GROUND_RING] ring, uint face, Corner corner, HorosphereId horosphere, RisingReach reach, ref Array!HorosphereId found) {
+    Rise rise = view.ensureRise(face, corner, horosphere);
+    if (rise.kind.exists && view.isRisingWithin(ring[], face, cast(ubyte) rise.kind.value, reach)) {
+        Maybe!HorosphereId made = view.ensureHorosphereOver(face, corner, horosphere);
+        if (made.exists && !found.slice().isListed(made.value)) {
+            found.append(made.value);
+        }
     }
 }
 
@@ -2253,42 +2109,25 @@ struct ReliefSpan {
 }
 
 ReliefSpan reliefAround(ref GraphView view, uint slot) {
-    const(ReliefSpan)* known = view.reliefSpans.find(SlotKey(slot));
+    view.settleClimateEra();
+    NodeId node = view.idAt(slot);
+    const(ReliefSpan)* known = view.reliefSpans.find(node);
     if (known !is null) {
         return *known;
     } else {
         ReliefSpan span = measuredReliefAround(view, slot);
-        view.reliefSpans.insert(SlotKey(slot), span);
+        if (view.reliefSpans.current.used >= MOST_KEPT_SPANS) {
+            view.reliefSpans.clear();
+        }
+        view.reliefSpans.insert(node, span);
         return span;
     }
 }
 
 ReliefSpan measuredReliefAround(ref GraphView view, uint slot) {
-    ReliefSpan span;
-    Readiness started = Readiness.pending;
-    foreach (index; 0 .. CORNER_COUNT) {
-        Face[3] sides = (cast(Corner) index).faces;
-        foreach (crossed; 0 .. 8) {
-            uint node = slot;
-            foreach (axis; 0 .. 3) {
-                if ((crossed & (1u << axis)) != 0) {
-                    node = view.ensureNeighborSlot(node, sides[axis]);
-                }
-            }
-            Climate climate = view.ensureState(node).climate.climate();
-            span.lowest = lowerOf(span.lowest, climate.relief);
-            span.highest = higherOf(span.highest, climate.relief);
-            if (started == Readiness.pending) {
-                span.strataLow = climate.strata;
-                span.strataHigh = climate.strata;
-                started = Readiness.ready;
-            }
-            span.strataLow = lowerOf(span.strataLow, climate.strata);
-            span.strataHigh = higherOf(span.strataHigh, climate.strata);
-        }
-    }
-    float bound = reliefBound();
-    return ReliefSpan(higherOf(span.lowest, -bound), lowerOf(span.highest, bound), span.strataLow, span.strataHigh);
+    NodeRing ring = view.ensureRing(slot, EVERY_VERTEX);
+    ClimateSpan span = nodeSpanOf(ring);
+    return ReliefSpan(lowerOf(span.lowest.relief, 0.0f), higherOf(span.highest.relief, 0.0f), span.lowest.strata, span.highest.strata);
 }
 
 bool probeBuriedBy(ref GraphView view, uint slot, HorosphereId id, Plane plane) {
@@ -2411,54 +2250,144 @@ float ensureUndersideAt(ref GraphView view, HorosphereId horosphere, Position po
 }
 
 Climate ensureVertexClimate(ref GraphView view, uint slot, Corner corner) {
-    return CubeClimate.ensureAround(view, slot, corner).corners[0];
+    Face[3] sides = corner.faces;
+    Climate[AROUND] around;
+    foreach (crossed; 0 .. AROUND) {
+        uint node = slot;
+        foreach (axis; 0 .. 3) {
+            if ((crossed & (1u << axis)) != 0) {
+                node = view.ensureNeighborSlot(node, sides[axis]);
+            }
+        }
+        around[crossed] = view.ensureState(node).climate.climate();
+    }
+    return Climate.mean(around[]);
 }
 
 struct ClimateHere {
     Climate raw;
-    float share = 1;
 
     Climate over(MaybeIndex!ubyte dress) const {
-        return raw.shaped(dress).flattened(share);
+        return raw.shaped(dress);
     }
 }
 
 ClimateHere ensureClimateHere(ref GraphView view, uint slot, Point!float point) {
     ChunkPoint at = chunkPointOf(point);
-    Climate here = CubeClimate.ensureAround(view, slot, at.corner).at(at.coords);
-    return ClimateHere(here, view.horospheres.reliefShareAmong(view.ensureHorospheresAt(slot), point, here.relief, view.edgeOf()));
+    return ClimateHere(view.ensureCubeClimate(slot, at.corner).roughAt(at.coords));
 }
 
 ClimateHere loadedClimateHere(ref const Graph graph, uint slot, Point!float point) {
     ChunkPoint at = chunkPointOf(point);
     Lacking unrecorded;
-    Climate here = graph.loadedCubeClimate(slot, at.corner, unrecorded).at(at.coords);
-    return ClimateHere(here, graph.horospheres.reliefShareAmong(graph.horospheres.horospheresAt(slot), point, here.relief, edgeLength(graph.layout).value));
+    return ClimateHere(graph.loadedCubeClimate(slot, at.corner, unrecorded).roughAt(at.coords));
 }
 
 CubeClimate loadedCubeClimate(ref const Graph graph, uint slot, Corner corner, ref Lacking lacking) {
+    NodeRing ring = graph.loadedRing(slot, corner, lacking);
+    return CubeClimate.of(ring, corner);
+}
+
+NodeRing loadedRing(ref const Graph graph, uint slot, Corner chunk, ref Lacking lacking) {
+    NodeRing ring;
+    ring.own = graph.stateAt(slot).climate.climate();
+    ring.spice = graph.idAt(slot).spice();
+    graph.loadBeside(ring, slot);
+    uint vertices = verticesReachedFrom(chunk);
+    foreach (corner; 0 .. CORNER_COUNT) {
+        if ((vertices & (1u << corner)) != 0) {
+            graph.loadAround(ring, slot, cast(Corner) corner, chunk, lacking);
+        }
+    }
+    return ring;
+}
+
+void loadBeside(ref const Graph graph, ref NodeRing ring, uint slot) {
+    foreach (face; 0 .. FACE_COUNT) {
+        MaybeIndex!uint beside = graph.neighborSlot(slot, cast(Face) face);
+        ring.beside[face] = ring.own;
+        if (beside.exists && graph.nodeAt(beside.value).hasState) {
+            ring.beside[face] = graph.stateAt(beside.value).climate.climate();
+        } else {
+            ring.missing += 1;
+        }
+    }
+}
+
+uint missingAround(ref const Graph graph, uint slot, Corner chunk) {
+    uint missing = 0;
+    foreach (face; 0 .. FACE_COUNT) {
+        if (!graph.isStatedAt(graph.neighborSlot(slot, cast(Face) face))) {
+            missing += 1;
+        }
+    }
+    uint vertices = verticesReachedFrom(chunk);
+    foreach (corner; 0 .. CORNER_COUNT) {
+        if ((vertices & (1u << corner)) != 0) {
+            Face[3] sides = (cast(Corner) corner).faces;
+            foreach (crossed; 0 .. AROUND) {
+                MaybeIndex!uint node = MaybeIndex!uint.of(slot);
+                foreach (axis; 0 .. 3) {
+                    if (node.exists && (crossed & (1u << axis)) != 0) {
+                        node = graph.neighborSlot(node.value, sides[axis]);
+                    }
+                }
+                if (!graph.isStatedAt(node)) {
+                    missing += 1;
+                }
+            }
+        }
+    }
+    return missing;
+}
+
+bool isStatedAt(ref const Graph graph, MaybeIndex!uint node) {
+    return node.exists && graph.nodeAt(node.value).hasState;
+}
+
+Maybe!ClimateSpan loadedNodeSpan(ref const Graph graph, uint slot) {
+    NodeRing ring;
+    ring.own = graph.stateAt(slot).climate.climate();
+    ring.spice = graph.idAt(slot).spice();
+    graph.loadBeside(ring, slot);
+    uint corner = 0;
+    while (corner < CORNER_COUNT && ring.missing == 0) {
+        Lacking unrecorded;
+        graph.loadAround(ring, slot, cast(Corner) corner, cast(Corner) corner, unrecorded);
+        corner += 1;
+    }
+    if (ring.missing == 0) {
+        return Maybe!ClimateSpan.of(nodeSpanOf(ring));
+    } else {
+        return Maybe!ClimateSpan.init;
+    }
+}
+
+void loadAround(ref const Graph graph, ref NodeRing ring, uint slot, Corner corner, Corner chunk, ref Lacking lacking) {
     Face[3] sides = corner.faces;
-    NodeClimate own = graph.stateAt(slot).climate;
-    NodeClimate[8] around;
-    foreach (crossed; 0 .. 8) {
+    foreach (crossed; 0 .. AROUND) {
         MaybeIndex!uint node = MaybeIndex!uint.of(slot);
         foreach (axis; 0 .. 3) {
             if (node.exists && (crossed & (1u << axis)) != 0) {
                 MaybeIndex!uint next = graph.neighborSlot(node.value, sides[axis]);
-                if (!next.exists) {
+                if (!next.exists && corner == chunk) {
                     lacking.note(Awaited(node.value, cast(ubyte)(CORNER_COUNT + sides[axis])));
                 }
                 node = next;
             }
         }
-        around[crossed] = own;
+        ring.around[corner][crossed] = ring.own;
+        ring.spices[corner][crossed] = ring.spice;
         if (node.exists && graph.nodeAt(node.value).hasState) {
-            around[crossed] = graph.stateAt(node.value).climate;
-        } else if (node.exists) {
-            lacking.note(Awaited(node.value, GROUND_PART));
+            ring.around[corner][crossed] = graph.stateAt(node.value).climate.climate();
+            ring.spices[corner][crossed] = graph.idAt(node.value).spice();
+        } else {
+            ring.missing += 1;
+            if (node.exists && corner == chunk) {
+                lacking.note(Awaited(node.value, GROUND_PART));
+            }
         }
     }
-    return CubeClimate.fromAround(around);
 }
 
 struct Governing {
@@ -2530,8 +2459,8 @@ int ensureGroundAlong(ref GraphView view, SiteFrame line, HorosphereId horospher
 
 bool probeRisenNearer(ref GraphView view, SiteFrame line, HorosphereId horosphere, int cell) {
     Position at = view.ensureCellOnLine(line, cell);
-    float risen = view.ensurePlaneHeight(horosphere, at);
-    float lower = view.ensurePlaneHeight(view.horospheres.horosphere(horosphere).parent, at);
+    float risen = view.ensureHorosphereHeight(horosphere, at);
+    float lower = view.ensureHorosphereHeight(view.horospheres.horosphere(horosphere).parent, at);
     return risen < lower;
 }
 

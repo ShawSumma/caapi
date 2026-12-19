@@ -8,7 +8,18 @@ hollow-materials hollow:materials {
     hedges -> [hollow:oak-hedge hollow:birch-hedge hollow:spruce-hedge hollow:cherry-hedge hollow:maple-hedge hollow:willow-hedge hollow:jungle-hedge hollow:acacia-hedge]
 }
 
-look dark {}
+look sunlit {
+    air -> sun
+}
+
+upper-air sun {
+    color: #ffffff
+    warm: #ffffff
+    from: 9.95
+    depth: 10
+    brightness: 9.69522e12
+    clearing: 0.005
+}
 
 material garden-chest {
     color: #8a6a3c

@@ -14,6 +14,11 @@ extend material base:fern { living, plant, thrives: wet, makes -> mist-opening }
 extend material base:flower { living, plant, makes -> lifting }
 extend material base:thornbush { living, plant, thrives: arid, makes -> mist-closing }
 extend material base:moss { living, plant, thrives: cold, makes -> dulling }
+extend material base:rockglow { living, plant, thrives: wet, makes -> dulling }
+extend material base:hangvine { living, plant, hangs, lives: 6, fruit -> base:hangfruit, fruit-share: 0.25, least-hang: 4, most-hang: 14, grows-on -> hanging-ground }
+extend material base:hangfruit { living, makes -> lifting }
+extend material base:manyhead { living, branches, bud -> base:manyhead-bud, grows-on -> base:rock-ground }
+extend material base:manyhead-bud { living, plant, makes -> swayer, break-seconds: 0.3 }
 extend material base:sulfur { fills -> mutagen }
 
 material collector {
@@ -70,7 +75,7 @@ material drip {
     drip-rate: 0.2
     drip-low: 0.4
     drip-high: 0.6
-    about: "Loaded with doses from the chemistry tab, it feeds the blood of whoever stands beside it while its condition holds of the signals touching it: it starts under a level of 0.4 and stops at 0.6."
+    about: "Loaded with doses from the body screen, it feeds the blood of whoever stands beside it while its condition holds of the signals touching it: it starts under a level of 0.4 and stops at 0.6."
 }
 
 material drip-open {
@@ -116,6 +121,7 @@ ware assay-kit {
 
 recipe make-tag-reader { seconds: 3, at -> lab-station, produces -> game:tag-reader, consumes -> [game:lens game:copper-bar { count: 3 }] }
 recipe make-air-cell { seconds: 3, at -> lab-station, produces -> game:air-cell, consumes -> [base:glass { count: 3 } game:iron-bar] }
+recipe make-clockwork { seconds: 8, at -> lab-station, produces -> game:clockwork, consumes -> [game:logic-block base:steel { count: 6 }] }
 recipe make-motion-strip { seconds: 2, at -> lab-station, produces -> motion-strip { yield: 3 }, consumes -> [base:moss { count: 3 } conjugant] }
 
 station press-station { placed-as -> press }
@@ -134,6 +140,11 @@ group leaves {
 }
 
 group rubble { label: "gravel or lava", member -> [base:gravel base:lava] }
+
+group hanging-ground {
+    label: "rock, brick or timber overhead"
+    member -> [base:limestone base:dolomite base:shale base:slate base:sandstone base:red-sandstone base:marble base:granite base:diorite base:andesite base:gabbro base:basalt base:olivine base:iron-ore base:copper-ore base:sulfur base:wood-planks base:grey-brick base:white-brick base:concrete]
+}
 group oxidants { label: "sulfur", member -> base:sulfur }
 
 group strange-stones {
@@ -259,7 +270,7 @@ insight rumor-decoy like rumor {
 
 insight rumor-pairs like rumor {
     title: "a rumor: the pairs"
-    notice: "Each lock in the body is two halves pressed together. A key for one pair can turn a pair no one meant it for, and every pair moves something different: the walk, the weight, the colors, the fog, the shape of things."
+    notice: "Each lock in the body is two halves pressed together. A key for one pair can turn a pair no one meant it for, and every pair moves something different: the walk, the weight, the colors, the shape of things."
 }
 
 recipe make-press { seconds: 2, at -> game:workbench-station, produces -> press, consumes -> [base:wood-planks { count: 3 } game:stones { count: 3 }] }
@@ -321,7 +332,6 @@ vital-site marrow {
 
 table harm-drive [gain: drives ->] {
     harm-slows [-1.2 engine:walk-speed]
-    harm-hazes [2 engine:fog]
     harm-narrows [-0.5 engine:field-of-view]
 }
 
@@ -353,6 +363,7 @@ table signal-drive [signal: also: gain: drives ->] {
 table receptor-drive [first -> second -> gain: drives ->] {
     ab-widens [receptor-a receptor-b 0.8 engine:field-of-view]
     ab-sees-dark [receptor-a receptor-b 1 engine:night-sight]
+    ab-sees-dark-color [receptor-a receptor-b 1 engine:dark-color]
     ac-smooths-shapes [receptor-a receptor-c -1 engine:shape-gain]
     ac-widens-shapes [receptor-a receptor-c 2 engine:shape-width]
     bc-presses [receptor-b receptor-c 0.85 engine:flatten]
@@ -360,7 +371,6 @@ table receptor-drive [first -> second -> gain: drives ->] {
     bb-lengthens-reach [receptor-b receptor-b 2 engine:shape-reach]
     bb-carries-shapes [receptor-b receptor-b 1 engine:shape-distance]
     aa-tints [receptor-a receptor-a 1 engine:second-eye-fourth]
-    cc-fogs [receptor-c receptor-c 1 engine:fog]
     ff-tints [receptor-f receptor-f 1 engine:first-eye-green]
     ad-hurries [receptor-a receptor-d 0.6 engine:walk-speed]
     bd-slows [receptor-b receptor-d -0.6 engine:walk-speed]
@@ -376,7 +386,6 @@ table receptor-drive [first -> second -> gain: drives ->] {
     df-warps [receptor-d receptor-f 0.1 engine:warp]
     ef-smooths [receptor-e receptor-f -1 engine:texture-sharpen]
     cd-narrows [receptor-c receptor-d -0.6 engine:field-of-view]
-    ag-hardens-haze [receptor-a receptor-g 1 engine:fog-sharpness]
     bg-ripples [receptor-b receptor-g 1.5 engine:warp-frequency]
     cg-quickens [receptor-c receptor-g 1.5 engine:warp-speed]
     dg-tints [receptor-d receptor-g 1 engine:first-eye-red]
@@ -424,10 +433,12 @@ goal first-lab {
     made -> lab
 }
 
+goal quest-clockwork { topic: "Pipes", title: "a station that works by itself", text: "A logic block and steel at a lab make a clockwork. Set into a station, it makes what you choose from what pipes bring it.", made -> game:clockwork }
+
 guide-page guide-plants {
     title: "living things"
     topic: "Plants"
-    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. Left as long again, it dies and sows the ground beside it, twice where the climate suits it, so a planting spreads. Wild plants live as long and die back too, and new ones come up on the ground beside the living, so a patch drifts but stays as thick; in quick air, as on an Ochre, it turns over in minutes, and a body breathing out catalysis quickens it around itself. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. Plants that grow well where you are, are listed in the surroundings tab of the inventory.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
+    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. Left as long again, it dies and sows the ground beside it, twice where the climate suits it, so a planting spreads. Wild plants live as long and die back too, and new ones come up on the ground beside the living, so a patch drifts but stays as thick; in quick air, as on an Ochre, it turns over in minutes, and a body breathing out catalysis quickens it around itself. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. The plants that grow best where you are are named on the map ({mark}) beside the place you stand in.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
 }
 
 guide-page guide-breeding {
@@ -439,23 +450,23 @@ guide-page guide-breeding {
 guide-page guide-chemistry {
     title: "compounds"
     topic: "Compounds"
-    text: "Use a press with living blocks carried to squeeze out extract. {pharmacology:press-dose.extract} extract press into a dose. A lab changes a compound into another: it oxidizes, conjugates, cleaves, or grafts a piece on, each with its own reagent made at the lab.|The chemistry tab of the inventory lists what you hold. A dose is swallowed, inhaled with an inhaler, or injected with a syringe, and each way gets a different share past the gut. Hold {eat} to eat the living block in your hand.|An assay kit, made at a lab and equipped, tells what a compound does to you before you take it. A collector fills with the air around it for you to breathe in. A catalog tells what shelf a compound's book is on."
+    text: "Use a press with living blocks carried to squeeze out extract. {pharmacology:press-dose.extract} extract press into a dose. A lab changes a compound into another: it oxidizes, conjugates, cleaves, or grafts a piece on, each with its own reagent made at the lab.|The body screen ({body}) lists what you hold. A dose is swallowed, inhaled with an inhaler, or injected with a syringe, and each way gets a different share past the gut. Hold {eat} to eat the living block in your hand.|An assay kit, made at a lab and equipped, tells what a compound does to you before you take it. A collector fills with the air around it for you to breathe in. A catalog tells what shelf a compound's book is on."
 }
 
 guide-page guide-screening {
     title: "reagents, columns and drips"
     topic: "Compounds"
-    text: "Reagents are cheaper than an assay kit: a drop turns on any compound with a piece of its kind, and the chemistry tab keeps what each showed. One that turns proves little; one that stays clear rules harm out. A column, made at a lab, gives every compound of a living block whole, the scarce ones too.|A drip, loaded from the chemistry tab and wired like a lamp, feeds your blood while you stand by it and keeps the level in a band. Your receptors still wear under it, so take breaks and water. Heavy use leaves an offset in what a receptor moves that fades only while nothing holds it.|Where you are changes a dose: dense air puts more of a breath in you, a light place clears the blood slower, and air that reacts oxidizes what you inhale."
+    text: "Reagents are cheaper than an assay kit: a drop turns on any compound with a piece of its kind, and the body screen ({body}) keeps what each showed. One that turns proves little; one that stays clear rules harm out. A column, made at a lab, gives every compound of a living block whole, the scarce ones too.|A drip, loaded from the body screen and wired like a lamp, feeds your blood while you stand by it and keeps the level in a band. Your receptors still wear under it, so take breaks and water. Heavy use leaves an offset in what a receptor moves that fades only while nothing holds it.|Where you are changes a dose: dense air puts more of a breath in you, a light place clears the blood slower, and air that reacts oxidizes what you inhale."
 }
 
 guide-page guide-clone-bodies {
     title: "a clone's body"
     topic: "Clones"
-    text: "A spool keeps what stood in your body at half a dose or more when the recording began. Whoever sets it down hands its clone a dose of each from the chemistry tab, as tools are handed; without them the clone walks with a plain body and falls through what only an altered eye stands on."
+    text: "A spool keeps what stood in your body at half a dose or more when the recording began. Whoever sets it down hands its clone a dose of each from the compounds held, as tools are handed; without them the clone walks with a plain body and falls through what only an altered eye stands on."
 }
 
 guide-page guide-body {
     title: "your body"
     topic: "The body"
-    text: "Your body has receptors, each made of two halves. A compound that fits one turns it, and each pair moves something: how fast you walk, what you weigh, how you see. What you feel is listed on the left of the view while it lasts.|The body tab shows what is in you, how much of each receptor is held and how worn it is. Receptors grow used to what holds them and rebound when it leaves. Some compounds settle and harm you; harm heals with time. Water slows the wear, and sunlight clears everything out.|The microscope tab shows each compound fitted in its receptor, with the cells it rewrites in white."
+    text: "Your body has receptors, each made of two halves. A compound that fits one turns it, and each pair moves something: how fast you walk, what you weigh, how you see. What you feel is listed on the left of the view while it lasts.|The body screen ({body}, or its button beside the inventory) shows what you feel, what is in you with each compound's shape, and each receptor at work with its pocket, what holds it, how far it is turned and the cells the compound in it rewrites in white; beside them the compounds you hold, to dose and test. Receptors grow used to what holds them and rebound when it leaves. Some compounds settle and harm you; harm heals with time. Water slows the wear, and sunlight clears everything out."
 }

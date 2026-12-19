@@ -1,10 +1,10 @@
 module plugins.horospheres.tree;
 
-import core.stdc.math : ceil, exp, fabs, fmod, sin;
-import plugins.api.api : Api, Material, Risen, SitePart;
+import core.stdc.math : acosh, ceil, exp, fabs, fmod, sin;
+import plugins.api.api : Api, Material, Pen, Risen, SitePart;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, PI, QUARTER_TURN, Turtle, clamped, higherOf, mixed, roll;
+import plugins.turtle.turtle : Drawing, FULL_TURN, GOLDEN_ANGLE, PI, QUARTER_TURN, TIME_COLUMN, TIME_ROW, Turtle, clamped, higherOf, mixed, roll;
 
 struct Materials {
     Material bark;
@@ -50,9 +50,23 @@ enum uint MOST_CHILDREN = 8;
 
 enum double LIMB_DRIFT = 15;
 
+enum uint MOST_TRACE_POINTS = 16;
+enum uint MOST_TRACED = 40;
+
 enum Trunk : ubyte {
     bare,
     climbed,
+}
+
+enum Mode : ubyte {
+    paint,
+    trace,
+    skip,
+}
+
+enum Bough : ubyte {
+    limb,
+    crown,
 }
 
 struct LeafSize {
@@ -79,15 +93,158 @@ immutable Order[4] ORDERS = [
     Order(0, 0, 0, 0, 0, 15, 25, 5, 0.6),
 ];
 
-Drawing wandered(Drawing pen, double degrees) {
-    return pen.turn(pen.pickBetween(-degrees, degrees), pen.pickBetween(-degrees, degrees));
+struct Reach {
+    double[4][MOST_TRACE_POINTS] points;
+    uint count;
+    Bough bough;
+    double length;
+    double radius;
+    uint middle;
+    double spread = 0;
+
+    void keep(ref const Pen site, ref const Pen pen) {
+        if (count < MOST_TRACE_POINTS) {
+            points[count] = inSite(site, pen);
+            count += 1;
+        }
+    }
+
+    void measureSpread() {
+        middle = count / 2;
+        spread = 0;
+        foreach (ref point; points[0 .. count]) {
+            spread = higherOf(spread, acosh(higherOf(1.0, coshApart(points[middle], point))));
+        }
+    }
 }
 
-Drawing steered(Drawing pen, double elevation, double rate) {
-    return pen.lift(clamped(elevation - pen.rise(), -rate, rate));
+struct Plan {
+    Pen site;
+    Reach[MOST_TRACED] reaches;
+    uint count;
+
+    const(Reach)[] slice() const return {
+        return reaches[0 .. count];
+    }
 }
 
-void branch(Drawing start, double length, double radius, size_t order) {
+double coshApart(ref const double[4] one, ref const double[4] other) {
+    return one[3] * other[3] - one[0] * other[0] - one[1] * other[1] - one[2] * other[2];
+}
+
+double siteDistance(ref const double[4] point) {
+    return acosh(higherOf(1.0, point[3]));
+}
+
+double lorentzSign(int axis) {
+    if (axis == TIME_ROW) {
+        return -1;
+    } else {
+        return 1;
+    }
+}
+
+double[4] inSite(ref const Pen site, ref const Pen pen) {
+    double[4] at;
+    foreach (row; 0 .. 4) {
+        double sum = 0;
+        foreach (col; 0 .. 4) {
+            sum += lorentzSign(row) * lorentzSign(col) * site.frame[row * 4 + col] * pen.frame[TIME_COLUMN + col];
+        }
+        at[row] = sum;
+    }
+    return at;
+}
+
+Reach* begun(Mode mode)(Plan* plan, Drawing pen, Bough bough, double length, double radius) {
+    static if (mode == Mode.trace) {
+        assert(plan.count < MOST_TRACED);
+        Reach* made = &plan.reaches[plan.count];
+        plan.count += 1;
+        *made = Reach.init;
+        made.bough = bough;
+        made.length = length;
+        made.radius = radius;
+        made.keep(plan.site, pen.pen);
+        return made;
+    } else {
+        return null;
+    }
+}
+
+void kept(Mode mode)(Plan* plan, Reach* reach, Drawing pen) {
+    static if (mode == Mode.trace) {
+        reach.keep(plan.site, pen.pen);
+    }
+}
+
+Mode beneath(Mode mode) {
+    if (mode == Mode.paint) {
+        return Mode.paint;
+    } else {
+        return Mode.skip;
+    }
+}
+
+Drawing drawn(Mode mode)(Drawing pen, Material material, double cells, double from, double to) {
+    static if (mode == Mode.paint) {
+        return pen.limb(material, cells, from, to);
+    } else static if (mode == Mode.trace) {
+        return pen.forward(cells);
+    } else {
+        return pen;
+    }
+}
+
+Drawing rolled(Mode mode)(Drawing pen, double degrees) {
+    static if (mode == Mode.skip) {
+        return pen;
+    } else {
+        return pen.roll(degrees);
+    }
+}
+
+Drawing tilted(Mode mode)(Drawing pen, double degrees) {
+    static if (mode == Mode.skip) {
+        return pen;
+    } else {
+        return pen.turn(0, degrees);
+    }
+}
+
+Drawing lifted(Mode mode)(Drawing pen, double degrees) {
+    static if (mode == Mode.skip) {
+        return pen;
+    } else {
+        return pen.lift(degrees);
+    }
+}
+
+void leafed(Mode mode)(Drawing pen, double radius) {
+    static if (mode == Mode.paint) {
+        pen.leaves(materials.leaves, radius);
+    }
+}
+
+Drawing wandered(Mode mode)(Drawing pen, double degrees) {
+    double yaw = pen.pickBetween(-degrees, degrees);
+    double pitch = pen.pickBetween(-degrees, degrees);
+    static if (mode == Mode.skip) {
+        return pen;
+    } else {
+        return pen.turn(yaw, pitch);
+    }
+}
+
+Drawing steered(Mode mode)(Drawing pen, double elevation, double rate) {
+    static if (mode == Mode.skip) {
+        return pen;
+    } else {
+        return pen.lift(clamped(elevation - pen.rise(), -rate, rate));
+    }
+}
+
+void branch(Mode mode)(Drawing start, double length, double radius, size_t order, Plan* plan, Bough bough) {
     Order shape = ORDERS[order];
     Drawing pen = start;
     uint steps = cast(uint) higherOf(1.0, ceil(length / STEP));
@@ -103,25 +260,27 @@ void branch(Drawing start, double length, double radius, size_t order) {
         }
         count = shape.children;
     }
+    Reach* traced = begun!mode(plan, pen, bough, length, radius);
     uint child = 0;
     foreach (index; 0 .. steps) {
         double done = (index + 1.0) / steps;
         double from = radius + (tip - radius) * index / steps;
         double to = radius + (tip - radius) * done;
-        pen = pen.limb(materials.bark, step, from, to);
+        pen = drawn!mode(pen, materials.bark, step, from, to);
+        kept!mode(plan, traced, pen);
         while (child < count && places[child] <= done) {
-            Drawing fork = pen.roll(roll + (child + 1) * GOLDEN_ANGLE).turn(0, pen.pickBetween(shape.angle - SPREAD, shape.angle + SPREAD));
+            Drawing fork = tilted!mode(rolled!mode(pen, roll + (child + 1) * GOLDEN_ANGLE), pen.pickBetween(shape.angle - SPREAD, shape.angle + SPREAD));
             double reach = length * shape.length * (1 - LATER_SHORTER * places[child]);
-            branch(fork, reach, higherOf(THINNEST, to * shape.width), order + 1);
+            branch!(beneath(mode))(fork, reach, higherOf(THINNEST, to * shape.width), order + 1, plan, bough);
             child += 1;
         }
         if (order + 1 == ORDERS.length && done >= LEAF_START) {
-            pen.leaves(materials.leaves, pen.pickBetween(TWIG_LEAVES.smallest, TWIG_LEAVES.largest));
+            leafed!mode(pen, pen.pickBetween(TWIG_LEAVES.smallest, TWIG_LEAVES.largest));
         }
-        pen = steered(wandered(pen, shape.wander), shape.elevation, shape.steer);
+        pen = steered!mode(wandered!mode(pen, shape.wander), shape.elevation, shape.steer);
     }
     if (order + 2 >= ORDERS.length) {
-        pen.leaves(materials.leaves, pen.pickBetween(TIP_LEAVES.smallest, TIP_LEAVES.largest));
+        leafed!mode(pen, pen.pickBetween(TIP_LEAVES.smallest, TIP_LEAVES.largest));
     }
 }
 
@@ -129,16 +288,16 @@ double trunkRadius(double aboveGround) {
     return TRUNK_RADIUS + TRUNK_FLARE * exp(-higherOf(0.0, aboveGround) / TRUNK_FLARE_HEIGHT);
 }
 
-void roots(Drawing base) {
+void roots(Mode mode)(Drawing base) {
     double turn = base.pickBetween(0, FULL_TURN);
     uint steps = cast(uint) ceil(ROOT_LENGTH / STEP);
     foreach (root; 0 .. ROOT_COUNT) {
         double around = turn + (root + 1) * FULL_TURN / ROOT_COUNT + base.pickBetween(-ROOT_WANDER, ROOT_WANDER);
-        Drawing pen = base.roll(around).turn(0, QUARTER_TURN + ROOT_DIP + base.pickBetween(-ROOT_WANDER, ROOT_WANDER));
+        Drawing pen = tilted!mode(rolled!mode(base, around), QUARTER_TURN + ROOT_DIP + base.pickBetween(-ROOT_WANDER, ROOT_WANDER));
         foreach (index; 0 .. steps) {
             double from = ROOT_RADIUS + (ROOT_TIP - ROOT_RADIUS) * index / steps;
             double to = ROOT_RADIUS + (ROOT_TIP - ROOT_RADIUS) * (index + 1.0) / steps;
-            pen = wandered(pen.limb(materials.bark, STEP, from, to), ROOT_WANDER).lift(-ROOT_DROOP);
+            pen = lifted!mode(wandered!mode(drawn!mode(pen, materials.bark, STEP, from, to), ROOT_WANDER), -ROOT_DROOP);
         }
     }
 }
@@ -203,43 +362,61 @@ bool hasThirdTrunk()(ulong salt) {
     return roll(salt, THIRD_SALT) < THIRD_ODDS;
 }
 
-void crown(Drawing top, double radius, double edge) {
+void crown(Mode mode)(Drawing top, double radius, double edge, Plan* plan) {
     double roll = top.pickBetween(0, FULL_TURN);
     foreach (limb; 0 .. CROWN_LIMBS) {
-        Drawing fork = top.roll(roll + (limb + 1) * GOLDEN_ANGLE).turn(0, top.pickBetween(HIGHEST_LIMB_ANGLE - SPREAD, HIGHEST_LIMB_ANGLE + SPREAD));
-        branch(fork, CROWN_LENGTH * edge, radius * LIMB_WIDTH, 0);
+        Drawing fork = tilted!mode(rolled!mode(top, roll + (limb + 1) * GOLDEN_ANGLE), top.pickBetween(HIGHEST_LIMB_ANGLE - SPREAD, HIGHEST_LIMB_ANGLE + SPREAD));
+        branch!mode(fork, CROWN_LENGTH * edge, radius * LIMB_WIDTH, 0, plan, Bough.crown);
     }
 }
 
-void splitFrom(Drawing pen, double radius, double edge, ulong salt) {
+void splitFrom(Mode mode)(Drawing pen, double radius, double edge, ulong salt, Plan* plan) {
     uint trunks = 1;
     if (hasThirdTrunk(salt)) {
         trunks = 2;
     }
     double roll = pen.pickBetween(0, FULL_TURN);
     foreach (other; 0 .. trunks) {
-        Drawing side = pen.roll(roll + other * FULL_TURN / trunks).turn(0, SPLIT_ANGLE);
+        Drawing side = tilted!mode(rolled!mode(pen, roll + other * FULL_TURN / trunks), SPLIT_ANGLE);
         double length = SPLIT_LENGTH * edge;
         uint steps = cast(uint) ceil(length / STEP);
         double step = length / steps;
         double from = radius * SPLIT_RADIUS;
+        Reach* traced = begun!mode(plan, side, Bough.limb, length, from);
         uint limb = 0;
         foreach (index; 0 .. steps) {
             double to = from * (1 - 0.5 * (index + 1.0) / steps);
             double was = from * (1 - 0.5 * cast(double) index / steps);
-            side = steered(side.limb(materials.bark, step, was, to), SPLIT_RISE, SPLIT_STEER);
+            side = steered!mode(drawn!mode(side, materials.bark, step, was, to), SPLIT_RISE, SPLIT_STEER);
+            kept!mode(plan, traced, side);
             while (limb < SPLIT_LIMBS && (limb + 1.0) / (SPLIT_LIMBS + 1) <= (index + 1.0) / steps) {
-                Drawing fork = side.roll((limb + 1) * GOLDEN_ANGLE).turn(0, side.pickBetween(LOWEST_LIMB_ANGLE - SPREAD, LOWEST_LIMB_ANGLE));
-                branch(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * side.rollUnit()), to * LIMB_WIDTH, 0);
+                Drawing fork = tilted!mode(rolled!mode(side, (limb + 1) * GOLDEN_ANGLE), side.pickBetween(LOWEST_LIMB_ANGLE - SPREAD, LOWEST_LIMB_ANGLE));
+                branch!mode(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * side.rollUnit()), to * LIMB_WIDTH, 0, plan, Bough.limb);
                 limb += 1;
             }
         }
-        crown(side, from / 2, edge);
+        crown!mode(side, from / 2, edge, plan);
     }
 }
 
 double clearedLimb(double clear, double degrees) {
     return clear / sin(degrees * PI / FULL_TURN * 2);
+}
+
+Drawing cleared(Mode mode)(Drawing fork, double length, double radius, Plan* plan) {
+    static if (mode == Mode.trace) {
+        Reach* traced = begun!mode(plan, fork, Bough.limb, length, radius);
+        double along = STEP;
+        while (along < length) {
+            kept!mode(plan, traced, fork.forward(along));
+            along += STEP;
+        }
+        Drawing end = fork.forward(length);
+        kept!mode(plan, traced, end);
+        return end;
+    } else {
+        return drawn!mode(fork, materials.bark, length, radius, radius);
+    }
 }
 
 enum double KEEP_CLEAR = 40;
@@ -257,7 +434,7 @@ bool isRollKept(double limb, const(double)[] keptRolls) {
     return false;
 }
 
-void segment(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls) {
+void segment(Mode mode)(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls, Plan* plan) {
     int ground = growth.ground;
     double edge = base.edgeCells();
     double bottom = index * edge;
@@ -272,11 +449,11 @@ void segment(Turtle base, int index, Growth growth, Trunk trunk, double clear, c
             double height = start + stepIndex * step;
             double above = bottom + height - ground;
             if (above <= ROOT_HEIGHT && above + step > ROOT_HEIGHT) {
-                roots(pen);
+                roots!(beneath(mode))(pen);
             }
-            pen = pen.limb(materials.bark, step, trunkRadius(above), trunkRadius(above + step));
+            pen = drawn!mode(pen, materials.bark, step, trunkRadius(above), trunkRadius(above + step));
             if (height < edge / 2 && height + step >= edge / 2 && isSplitAt(growth, index, edge)) {
-                splitFrom(pen, trunkRadius(above + step), edge, mixed(growth.tree, index));
+                splitFrom!mode(pen, trunkRadius(above + step), edge, mixed(growth.tree, index), plan);
             }
             while (limb < SEGMENT_LIMBS && (limb + 1.0) / (SEGMENT_LIMBS + 1) * edge <= height + step) {
                 double along = (limb + 1.0) / (SEGMENT_LIMBS + 1);
@@ -285,19 +462,29 @@ void segment(Turtle base, int index, Growth growth, Trunk trunk, double clear, c
                     double tilt = pen.pickBetween(angle - SPREAD, angle + SPREAD);
                     double limbTurn = limbRoll(trunk, pen, roll, limb, along);
                     if (!isRollKept(limbTurn, keptRolls)) {
-                        Drawing fork = pen.roll(limbTurn).turn(0, tilt);
+                        Drawing fork = tilted!mode(rolled!mode(pen, limbTurn), tilt);
                         double radius = trunkRadius(above + step) * LIMB_WIDTH;
                         if (clear > 0) {
-                            fork = fork.limb(materials.bark, clearedLimb(clear, tilt), radius, radius);
+                            fork = cleared!mode(fork, clearedLimb(clear, tilt), radius, plan);
                         }
-                        branch(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * pen.rollUnit()), radius, 0);
+                        branch!mode(fork, LIMB_SHARE * edge * (1 - LATER_SHORTER * pen.rollUnit()), radius, 0, plan, Bough.limb);
                     }
                 }
                 limb += 1;
             }
         }
         if (isEnding(growth) && index == endSegment(growth, edge)) {
-            crown(pen, trunkRadius(bottom + edge - ground), edge);
+            crown!mode(pen, trunkRadius(bottom + edge - ground), edge, plan);
         }
     }
+}
+
+Plan* planned(Turtle base, int index, Growth growth, Trunk trunk, double clear, const(double)[] keptRolls, Plan* plan) {
+    *plan = Plan.init;
+    plan.site = base.openPen().pen;
+    segment!(Mode.trace)(base, index, growth, trunk, clear, keptRolls, plan);
+    foreach (ref reach; plan.reaches[0 .. plan.count]) {
+        reach.measureSpread();
+    }
+    return plan;
 }

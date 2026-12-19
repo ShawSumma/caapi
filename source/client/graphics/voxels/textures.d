@@ -5,7 +5,7 @@ import base.numbers : higherOf;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
 import client.stencil : Stencil;
-import client.texels : COLOR_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer;
+import client.texels : COLOR_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
 import common.material : materialCount;
 import plugins.api.api : Material;
 
@@ -17,39 +17,10 @@ uint textureLayers() {
     return materialCount() - 1;
 }
 
-size_t grainMipBytes(uint mip) {
-    size_t side = TEXTURE_SIZE >> mip;
-    return side * side * TEXEL_BYTES;
-}
-
-size_t grainMipOffset(uint mip) {
-    size_t offset = 0;
-    foreach (level; 0 .. mip) {
-        offset += grainMipBytes(level);
-    }
-    return offset;
-}
-
 ubyte[] makeGrainPixels() {
-    size_t bytes = grainMipOffset(TEXTURE_MIPS);
+    size_t bytes = grainBytes();
     ubyte[] pixels = (cast(ubyte*) malloc(bytes))[0 .. bytes];
-    fillGrain(pixels[0 .. grainMipBytes(0)]);
-    foreach (mip; 1 .. TEXTURE_MIPS) {
-        uint side = TEXTURE_SIZE >> (mip - 1);
-        const(ubyte)[] from = pixels[grainMipOffset(mip - 1) .. grainMipOffset(mip)];
-        ubyte[] to = pixels[grainMipOffset(mip) .. grainMipOffset(mip) + grainMipBytes(mip)];
-        foreach (y; 0 .. side / 2) {
-            foreach (x; 0 .. side / 2) {
-                foreach (channel; 0 .. TEXEL_BYTES) {
-                    uint sum = 0;
-                    foreach (corner; 0 .. CORNERS_PER_TEXEL) {
-                        sum += from[((y * 2 + corner / 2) * side + x * 2 + corner % 2) * TEXEL_BYTES + channel];
-                    }
-                    to[(y * (side / 2) + x) * TEXEL_BYTES + channel] = cast(ubyte)((sum + CORNERS_PER_TEXEL / 2) / CORNERS_PER_TEXEL);
-                }
-            }
-        }
-    }
+    fillGrain(pixels);
     return pixels;
 }
 

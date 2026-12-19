@@ -1,3 +1,5 @@
+names ground [escher:escher]
+
 kind escher-materials {
     wall: one -> material
     floor: one -> material

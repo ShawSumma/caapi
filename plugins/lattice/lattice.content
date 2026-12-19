@@ -1,4 +1,14 @@
-look look { color: #0d0f1a, tint: fog }
+look look { }
+
+area maze-area { title: "hanging maze", ground: lattice:maze }
+area lattice-area { title: "lattice void", under: lattice:look }
+area works-area { title: "girder works" }
+area gardens-area { title: "gardens" }
+area grove-area { title: "white grove" }
+area islands-area { title: "island drift" }
+area rocks-area { title: "rock field" }
+area open-area { title: "empty reach" }
+area ways-area { title: "hanging ways" }
 
 lattice-materials lattice:materials {
     pole -> base:steel
@@ -14,10 +24,20 @@ lattice-materials lattice:materials {
     turf -> base:grass
     soil -> base:dirt
     bridge -> base:wood-planks
-    colossus -> base:gabbro
+    boulder -> base:granite
+    dusts -> [base:regolith base:tan-regolith base:red-regolith]
+    growth -> base:rockglow
+    manyhead -> base:manyhead
+    manyhead-bud -> base:manyhead-bud
+    vine -> base:hangvine
+    fruit -> base:hangfruit
+    tie -> base:steel
+    way-lamp -> base:sunlight
+    ring -> base:ring-lamp
+    bead -> base:bead-lamp
     limb -> base:marble
-    weaves -> [lattice:plain lattice:sparse lattice:heavy lattice:ruined lattice:doubled lattice:regular]
     star -> base:light-panel
+    beacon -> base:sunlight
     deck -> base:wood-planks
     rafter -> base:spruce-wood
     shelf -> base:spruce-wood
@@ -31,4 +51,77 @@ lattice-weave lattice:sparse { keep: 0.55, platform-odds: 0.2, stair-odds: 0.3 }
 lattice-weave lattice:heavy { beam: 2, platform-odds: 0.06, stair-odds: 0.1 }
 lattice-weave lattice:ruined { broken: 0.4, keep: 0.8, platform-odds: 0.05 }
 lattice-weave lattice:doubled { doubled: 0.7, platform-odds: 0.08 }
-lattice-weave lattice:regular { regular: regular, platform-odds: 0, stair-odds: 0 }
+
+lattice-region lattice:works {
+    weight: 0.24
+    weaves -> [lattice:plain lattice:heavy]
+    lantern-odds: 0.5
+    tree-odds: 0.05
+    hut-odds: 0.25
+    area: lattice:works-area
+    way-floor -> base:diorite
+    way-landing: 3
+}
+
+lattice-region lattice:gardens {
+    weight: 0.18
+    weaves -> [lattice:sparse lattice:ruined]
+    tree-odds: 0.6
+    hut-odds: 0.1
+    strand-odds: 0.9
+    area: lattice:gardens-area
+    way-floor -> base:sandstone
+}
+
+lattice-region lattice:grove {
+    weight: 0.18
+    limb-odds: 1
+    long-limb-odds: 0.02
+    ring-odds: 0.3
+    area: lattice:grove-area
+    way-floor -> base:dolomite
+}
+
+lattice-region lattice:islands {
+    weight: 0.16
+    island-odds: 0.3
+    star-odds: 0.15
+    twin-odds: 0.5
+    star -> base:bead-lamp
+    area: lattice:islands-area
+    way-floor -> base:limestone
+}
+
+lattice-region lattice:rocks {
+    weight: 0.16
+    boulder-odds: 0.6
+    growth-odds: 0.7
+    manyhead-odds: 0.5
+    cluster-odds: 0.05
+    area: lattice:rocks-area
+    way-floor -> base:slate
+}
+
+lattice-region lattice:open {
+    weight: 0.08
+    pole-odds: 0.01
+    area: lattice:open-area
+    way-floor -> base:white-brick
+}
+
+lattice-region lattice:frame {
+    weaves -> lattice:plain
+    lantern-odds: 0.4
+    tree-odds: 0.3
+    hut-odds: 0.2
+    strand-odds: 0.5
+    ring-odds: 0.2
+    bead-odds: 0.15
+    way-floor -> base:wood-planks
+}
+
+lattice-regions lattice:regions {
+    kinds -> [lattice:works lattice:gardens lattice:grove lattice:islands lattice:rocks lattice:open]
+    between -> lattice:open
+    world -> lattice:frame
+}

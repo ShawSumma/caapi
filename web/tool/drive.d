@@ -18,12 +18,13 @@ enum string LOOPBACK = "127.0.0.1";
 enum string GAME_PAGE = "caapi.html";
 enum string CHECK_PAGE = "obj/web/check.html";
 enum string PLAY_COMMAND = "play";
+enum string SCREENS_COMMAND = "screens";
 enum string CHECK_COMMAND = "check";
 enum string HELP_OPTION = "--help";
-immutable string[9] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens", "signals"];
+immutable string[10] CHECK_MODES = ["run", "actions", "tour", "flight", "save", "world", "bench", "lens", "signals", "sight"];
 enum string MODE_QUERY = "?mode=%s";
 enum string VALUE_QUERY = "&%s";
-enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens signals\n    values: width height frames worlds shots index pitch; lens takes the catalog tab and the item at canvas points tabx taby itemx itemy (default the rising lens), and stop=catalog shows the catalog\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
+enum string USAGE = "usage: drive <command>\n  " ~ PLAY_COMMAND ~ "  drive " ~ GAME_PAGE ~ " with real input\n  " ~ SCREENS_COMMAND ~ "  open the map, journal, inventory, body and catalog in a creative world of " ~ GAME_PAGE ~ " with real keys, mouse and wheel, and report which the page passed on\n  " ~ CHECK_COMMAND ~ " <mode> [name=value ...]  report a run of " ~ CHECK_PAGE ~ "\n    modes: run actions tour flight save world bench lens signals sight\n    values: width height frames worlds shots index pitch turn walk; lens takes the item at canvas points itemx itemy (default the rising lens), and stop=catalog shows the catalog; sight turns the wheel over the cheats screen wheel times and clicks a sight's go button at canvas points sightx sighty (default the upper void), and stop=cheats shows the cheats screen\n  " ~ HELP_OPTION ~ "  show this text\nFirefox must be running with --marionette.\n";
 enum int USAGE_STATUS = 2;
 enum uint CONNECT_ATTEMPTS = 120;
 enum uint CONNECT_PAUSE_MILLISECONDS = 500;
@@ -41,8 +42,6 @@ enum int CENTER_Y = 360;
 enum int EMPTY_X = 40;
 enum int NEW_WORLD_X = 930;
 enum int NEW_WORLD_Y = 654;
-enum int FIRST_WORLD_X = 245;
-enum int FIRST_WORLD_Y = 133;
 enum int START_X = 365;
 enum int START_Y = 654;
 enum long NANOSECONDS_PER_MILLISECOND = 1_000_000;
@@ -67,6 +66,19 @@ enum string NAVIGATE_FORMAT = "{\"url\":\"file://%s/%s%s\"}";
 enum string CLICK_FORMAT = `{"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","x":%d,"y":%d,"duration":0,"origin":"viewport"},{"type":"pointerDown","button":%d},{"type":"pointerUp","button":%d}]}]}`;
 enum string MOVE_FORMAT = `{"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","x":%d,"y":%d,"duration":200,"origin":"pointer"}]}]}`;
 enum string HOLD_FORMAT = `{"actions":[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"%s"},{"type":"pause","duration":%u},{"type":"keyUp","value":"%s"}]}]}`;
+enum string DRAG_FORMAT = `{"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","x":%d,"y":%d,"duration":0,"origin":"viewport"},{"type":"pointerDown","button":0},{"type":"pointerMove","x":%d,"y":%d,"duration":300,"origin":"viewport"},{"type":"pointerUp","button":0}]}]}`;
+enum string WHEEL_FORMAT = `{"actions":[{"type":"wheel","id":"wheel","actions":[{"type":"scroll","x":%d,"y":%d,"deltaX":0,"deltaY":%d,"duration":0,"origin":"viewport"}]}]}`;
+enum string ENTER_KEY = ``;
+enum string BACKSPACE_KEY = ``;
+enum string ESCAPE_KEY = ``;
+enum string SPACE_KEY = " ";
+enum string MARK_NAME = "home";
+enum int DRAG_X = 200;
+enum int DRAG_Y = 100;
+enum int WHEEL_STEP = 240;
+enum string CREATIVE_QUERY = "?creative";
+enum string LISTEN_SCRIPT = "document.body.dataset.keys = ''; const keep = (text) => { document.body.dataset.keys += text + ' '; }; window.addEventListener('keydown', (event) => keep(event.code + (event.defaultPrevented ? ':taken' : ':passed'))); window.addEventListener('wheel', (event) => keep('wheel' + (event.defaultPrevented ? ':taken' : ':passed'))); return 'listening'";
+enum string KEYS_SCRIPT = "const keys = document.body.dataset.keys; document.body.dataset.keys = ''; return keys + '| scrolled ' + window.scrollX + ',' + window.scrollY + ' | history ' + history.length + ' | at ' + location.pathname.split('/').pop() + location.search";
 enum string NO_TIMEOUTS = `{"script":3600000,"pageLoad":3600000,"implicit":0}`;
 enum string WIDE_WINDOW = `{"x":0,"y":0,"width":1280,"height":800}`;
 enum string SMALL_WINDOW = `{"x":0,"y":0,"width":900,"height":600}`;
@@ -306,6 +318,31 @@ struct Marionette {
         call(PERFORM_ACTIONS, parameters.ptr);
     }
 
+    void drag(int x, int y, int dx, int dy) {
+        char[PARAMETERS_CAPACITY] parameters = 0;
+        snprintf(parameters.ptr, parameters.length, DRAG_FORMAT.ptr, x, y, x + dx, y + dy);
+        call(PERFORM_ACTIONS, parameters.ptr);
+    }
+
+    void wheel(int x, int y, int dy) {
+        char[PARAMETERS_CAPACITY] parameters = 0;
+        snprintf(parameters.ptr, parameters.length, WHEEL_FORMAT.ptr, x, y, dy);
+        call(PERFORM_ACTIONS, parameters.ptr);
+    }
+
+    void type(const(char)[] word) {
+        foreach (index; 0 .. word.length) {
+            char[2] key = [word[index], '\0'];
+            hold(key.ptr, TAP_MILLISECONDS);
+        }
+    }
+
+    void tap(const(char)* key, const(char)* label) {
+        hold(key, TAP_MILLISECONDS);
+        pause(SETTLE_MILLISECONDS);
+        state(label);
+    }
+
     void endSession() {
         call(END_SESSION, NO_PARAMETERS);
     }
@@ -320,8 +357,6 @@ void playThrough(ref Marionette browser) {
     browser.clickAt(NEW_WORLD_X, NEW_WORLD_Y, LEFT_BUTTON);
     pause(SETTLE_MILLISECONDS);
     browser.shot("play-new-world");
-    browser.clickAt(FIRST_WORLD_X, FIRST_WORLD_Y, LEFT_BUTTON);
-    pause(SETTLE_MILLISECONDS);
     browser.clickAt(START_X, START_Y, LEFT_BUTTON);
     pause(LOAD_MILLISECONDS);
     browser.state("started the first world");
@@ -369,8 +404,69 @@ void playThrough(ref Marionette browser) {
     browser.shot("play-lost");
 }
 
+void capture(ref Marionette browser) {
+    browser.clickAt(EMPTY_X, CENTER_Y, LEFT_BUTTON);
+    pause(SETTLE_MILLISECONDS);
+}
+
+void screensThrough(ref Marionette browser) {
+    browser.call(SET_WINDOW_RECT, WIDE_WINDOW);
+    pause(LOAD_MILLISECONDS);
+    browser.clickAt(NEW_WORLD_X, NEW_WORLD_Y, LEFT_BUTTON);
+    pause(SETTLE_MILLISECONDS);
+    browser.clickAt(START_X, START_Y, LEFT_BUTTON);
+    pause(LOAD_MILLISECONDS);
+    capture(browser);
+    browser.state("started a creative world");
+    browser.report("listen", LISTEN_SCRIPT);
+    browser.tap("m", "pressed M");
+    browser.shot("screens-map");
+    browser.tap(SPACE_KEY, "pressed Space on the map");
+    browser.shot("screens-marked");
+    browser.tap("n", "pressed N on the map");
+    browser.type(MARK_NAME);
+    browser.shot("screens-naming");
+    browser.tap(ENTER_KEY, "typed a name and pressed Enter");
+    browser.shot("screens-named");
+    browser.tap(BACKSPACE_KEY, "pressed Backspace on the map");
+    browser.shot("screens-removing");
+    browser.tap(BACKSPACE_KEY, "pressed Backspace again");
+    browser.shot("screens-removed");
+    browser.drag(CENTER_X, CENTER_Y, DRAG_X, DRAG_Y);
+    pause(SETTLE_MILLISECONDS);
+    browser.shot("screens-dragged");
+    browser.wheel(CENTER_X, CENTER_Y, WHEEL_STEP);
+    pause(SETTLE_MILLISECONDS);
+    browser.shot("screens-wheeled");
+    browser.report("keys on the map", KEYS_SCRIPT);
+    browser.tap("m", "pressed M again");
+    capture(browser);
+    browser.tap("j", "pressed J");
+    browser.shot("screens-journal");
+    browser.tap("j", "pressed J again");
+    capture(browser);
+    browser.tap("e", "pressed E");
+    browser.shot("screens-inventory");
+    browser.tap("x", "pressed X beside the inventory");
+    browser.shot("screens-body-beside");
+    browser.tap("e", "pressed E beside the body");
+    browser.tap(ESCAPE_KEY, "pressed Escape");
+    capture(browser);
+    browser.tap("x", "pressed X");
+    browser.shot("screens-body");
+    browser.tap("x", "pressed X again");
+    capture(browser);
+    browser.tap("i", "pressed I");
+    browser.shot("screens-catalog");
+    browser.wheel(CENTER_X, CENTER_Y, WHEEL_STEP);
+    pause(SETTLE_MILLISECONDS);
+    browser.tap("i", "pressed I again");
+    browser.report("keys on the other screens", KEYS_SCRIPT);
+}
+
 enum Task : ubyte {
     play,
+    screens,
     check,
 }
 
@@ -408,6 +504,9 @@ Outcome driveTo(const(char)* page, const(char)* query, Task task) {
                 case Task.play:
                     playThrough(browser);
                     break;
+                case Task.screens:
+                    screensThrough(browser);
+                    break;
                 case Task.check:
                     browser.call(SET_WINDOW_RECT, SHEET_WINDOW);
                     browser.report("result", RESULT_SCRIPT);
@@ -427,6 +526,8 @@ extern (C) int main(int count, char** arguments) {
         return Outcome.done;
     } else if (count == 2 && sliceOf(arguments[1]) == PLAY_COMMAND) {
         return driveTo(GAME_PAGE, "", Task.play);
+    } else if (count == 2 && sliceOf(arguments[1]) == SCREENS_COMMAND) {
+        return driveTo(GAME_PAGE, CREATIVE_QUERY, Task.screens);
     } else if (count >= 3 && sliceOf(arguments[1]) == CHECK_COMMAND && isCheckMode(sliceOf(arguments[2]))) {
         char[PARAMETERS_CAPACITY] query = checkQuery(arguments[2 .. count]);
         return driveTo(CHECK_PAGE, query.ptr, Task.check);

@@ -15,7 +15,6 @@ BOUND(0, 0) uniform Common {
     mat4 projection;
     mat4 camera_inverse;
     vec4 frustum_planes[5];
-    vec4 fog_color;
     vec4 eye;
     vec4 shape_bands;
     vec4 patch_bands;
@@ -23,8 +22,6 @@ BOUND(0, 0) uniform Common {
     vec4 grain_scales;
     vec2 half_tangents;
     float depth_scale;
-    float fog_density;
-    float fog_sharpness;
     float view_parity;
     float cull_sinh_radius;
     float warp_strength;
@@ -62,8 +59,6 @@ BOUND(0, 0) uniform Common {
     vec4 far_directions[16];
     vec4 far_colors[16];
     vec4 far_spreads[16];
-    vec4 far_floor_facings[8];
-    vec4 far_hedge_facings[8];
     float far_cosh_radius;
     float far_warp;
     float far_warp_frequency;
@@ -84,14 +79,19 @@ BOUND(0, 0) uniform Common {
     vec4 far_floor_spread;
     vec4 far_stone_color;
     float far_loaded;
-    vec4 air_normals[4];
-    vec4 air_glows[4];
-    vec4 air_bounds[4];
-    vec4 air_facing[384];
-    vec4 air_white;
-    vec4 air_haze;
-    uint air_count;
-    float air_floor;
+    float far_hedge_height;
+    vec4 clear_absorptions[7];
+    vec4 clear_colors[7];
+    uint water_eye;
+    vec4 land_normals[4];
+    vec4 land_bottoms[4];
+    vec4 land_unders[4];
+    mat4 land_maps[4];
+    vec4 land_map_ranges[4];
+    uint land_mapped;
+    uint land_map_rings;
+    uint land_map_azimuths;
+    float land_map_step;
 };
 
 vec3 seen_color(vec3 linear) {

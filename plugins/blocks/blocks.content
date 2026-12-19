@@ -1,3 +1,6 @@
+area subway-area { title: "subway" }
+area station-area { title: "station", within -> subway-area }
+
 blocks-materials blocks:materials {
     road -> base:basalt
     sidewalk -> base:concrete

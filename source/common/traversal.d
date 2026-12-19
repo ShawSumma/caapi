@@ -6,9 +6,10 @@ import base.array : Array;
 import base.clock : Allowance, Deadline, nowMilliseconds;
 import base.flags : Bits;
 import base.maybe : MaybeIndex;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
-import common.graph : Graph, NodeContent;
+import common.graph : Graph, NodeContent, Overlap;
+import common.worldgen.store : AheadStart;
 import common.position : Position;
 import common.worldgen.horospheres : probeDeep, probeMayHoldContent;
 import geometry.honeycomb : FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, mirror;
@@ -25,6 +26,8 @@ version (WebAssembly) {
     enum size_t LOADING_PAINT_BATCH = 256;
     enum double LOADING_PAINT_MILLISECONDS = 8.0;
 }
+enum double LEAST_PAINT_SHARE = 0.25;
+enum size_t UNKNOWN_LOOKAHEAD_PER_CANDIDATE = 8;
 enum size_t DERIVE_BATCH = 64;
 enum double SHELL_FLOOR = 0.01;
 enum double SHELL_ROUNDING = 64 * float.epsilon;
@@ -154,6 +157,7 @@ void expandBatch(void* context, size_t index, uint worker) {
 struct BlockCounts {
     uint kept;
     uint frontier;
+    uint dropped;
 }
 
 enum KeepPass : ubyte {
@@ -251,6 +255,7 @@ void sortKept(void* context, size_t item, uint worker) {
         KeepKind kind = KeepKind.kept;
         if (product > job.coshReach || isOffHyperboloid(center)) {
             kind = KeepKind.dropped;
+            counts.dropped += 1;
         } else if ((!(product > job.coshInner) && -job.previous.minkowski(center) > job.coshInner) || (product > job.coshFrontier && job.hasNeighborNewlyInReach(transform))) {
             kind = KeepKind.frontier;
             counts.frontier += 1;
@@ -268,6 +273,7 @@ void copyKept(void* context, size_t item, uint worker) {
     NearbyScratch* scratch = job.scratch;
     uint kept = job.blocks[block].kept;
     uint frontier = job.keptTotal + job.blocks[block].frontier;
+    uint gone = job.blocks[block].dropped;
     foreach (index; block * KEEP_BLOCK .. job.end(block)) {
         KeepKind kind = scratch.kinds.ptr[index];
         if (kind != KeepKind.dropped) {
@@ -282,6 +288,9 @@ void copyKept(void* context, size_t item, uint worker) {
             NearbyNode node = job.from[index];
             scratch.nodes.ptr[at] = node;
             scratch.collected.ptr[node.slot] = Collected(scratch.generation, at);
+        } else {
+            scratch.departed.ptr[gone] = job.from[index].slot;
+            gone += 1;
         }
     }
 }
@@ -347,9 +356,13 @@ struct NearbyScratch {
     Array!uint chain;
     Array!(Array!DeriveStep) derived;
     Array!DeriveStep claimed;
+    Array!uint departed;
     Bits rederived;
     KeepJob keeping;
     Point!float startPoint;
+    Point!float deriveCenter;
+    float coshDeriveRadius = 0;
+    size_t derivedTo;
     size_t front;
     size_t missingHead;
     size_t unknownHead;
@@ -382,6 +395,7 @@ struct NearbyScratch {
         }
         derived.release();
         claimed.release();
+        departed.release();
         rederived.release();
     }
 
@@ -396,8 +410,12 @@ struct NearbyScratch {
     void paintUnknownAhead(ref Graph graph, Executor executor, Allowance paintAllowance, size_t batch) {
         candidates.clear();
         size_t index = collectUnpainted(graph, candidates, batch);
-        graph.paintAhead(candidates.slice(), executor, paintAllowance);
+        AheadStart started = graph.paintAhead(candidates.slice(), executor, paintAllowance);
         paintedHead = unknownHead + 1;
+        if (graph.overlap == Overlap.pipelined && started == AheadStart.painting) {
+            graph.coverAncestors(candidates.slice(), Deadline.init);
+            paintedHead = unknownHead;
+        }
         while (paintedHead < index && isUnknownReady(graph, paintedHead)) {
             paintedHead += 1;
         }
@@ -406,7 +424,8 @@ struct NearbyScratch {
     size_t collectUnpainted(ref Graph graph, ref Array!uint into, size_t batch) const {
         size_t first = into.length;
         size_t index = unknownHead;
-        while (index < serial.unknown.length && into.length - first < batch) {
+        size_t end = lowerOf(serial.unknown.length, unknownHead + batch * UNKNOWN_LOOKAHEAD_PER_CANDIDATE);
+        while (index < end && into.length - first < batch) {
             uint slot = nodes.ptr[serial.unknown.ptr[index]].slot;
             graph.ensureDepthAt(slot);
             if (!isUnknownReady(graph, index)) {
@@ -440,6 +459,7 @@ struct NearbyScratch {
         keepPass = KeepPass.none;
         nodes.clear();
         serial.clear();
+        departed.clear();
         front = 0;
         missingHead = 0;
         unknownHead = 0;
@@ -556,11 +576,11 @@ struct NearbyScratch {
                 if (!indexOf(neighbor).exists) {
                     collect(graph, NearbyNode(current.transform * missing.side.mirror, neighbor));
                 }
-            } else if (unknownHead >= paintedHead && paintsThisAdvance > 0 && deadline.hasPassed(now + paintingMs)) {
+            } else if (unknownHead >= paintedHead && paintsThisAdvance > 0 && (graph.overlap == Overlap.pipelined || deadline.hasPassed(now + paintingMs))) {
                 return Drain.stalled;
             } else if (unknownHead >= paintedHead) {
                 double start = nowMilliseconds();
-                paintUnknownAhead(graph, executor, paintAllowance, paintBatch);
+                paintUnknownAhead(graph, executor, paintAllowance.fittedTo(deadline, start), paintBatch);
                 paintingMs = nowMilliseconds() - start;
                 paintsThisAdvance += 1;
             } else {
@@ -646,6 +666,7 @@ struct NearbyScratch {
         blocks.resize((finished.nodes.length + KEEP_BLOCK - 1) / KEEP_BLOCK);
         nodes.clear();
         serial.clear();
+        departed.clear();
         front = 0;
         missingHead = 0;
         unknownHead = 0;
@@ -692,10 +713,12 @@ struct NearbyScratch {
                 counts = total;
                 total.kept += own.kept;
                 total.frontier += own.frontier;
+                total.dropped += own.dropped;
             }
             keeping.keptTotal = total.kept;
             nodes.reserve(total.kept + total.frontier);
             nodes.length = total.kept + total.frontier;
+            departed.resize(total.dropped);
             keepPass = KeepPass.copying;
             keptBlocks = 0;
         } else {
@@ -710,15 +733,30 @@ struct NearbyScratch {
     }
 
     void rederive(ref const Graph graph, uint firstSlot, Point!float center, float radius, Executor executor) {
+        beginRederive(firstSlot, center, radius);
+        continueRederive(graph, Deadline.init, executor);
+    }
+
+    void beginRederive(uint firstSlot, Point!float center, float radius) {
         uint first = indexOf(firstSlot).value;
         rederived.cover(nodes.length);
         rederived.clearAll();
         chain.clear();
         chain.append(first);
         rederived.set(first);
-        size_t levelStart = 0;
-        while (levelStart < chain.length) {
-            DeriveJob job = DeriveJob(&this, &graph, center, coshf(radius), levelStart, chain.length);
+        derivedTo = 0;
+        deriveCenter = center;
+        coshDeriveRadius = coshf(radius);
+    }
+
+    bool isRederiving() const {
+        return derivedTo < chain.length;
+    }
+
+    void continueRederive(ref const Graph graph, Deadline deadline, Executor executor) {
+        rederived.cover(nodes.length);
+        while (derivedTo < chain.length) {
+            DeriveJob job = DeriveJob(&this, &graph, deriveCenter, coshDeriveRadius, derivedTo, chain.length);
             size_t batches = (job.end - job.first + DERIVE_BATCH - 1) / DERIVE_BATCH;
             while (derived.length < batches) {
                 derived.append(Array!DeriveStep.init);
@@ -737,7 +775,10 @@ struct NearbyScratch {
             }
             ParallelJob applying = ParallelJob(&applyDerived, &job, Deadline.init, claimed.length);
             executor.run(&applying);
-            levelStart = job.end;
+            derivedTo = job.end;
+            if (deadline.isOverdue(nowMilliseconds())) {
+                return;
+            }
         }
     }
 
@@ -754,6 +795,14 @@ struct NearbyScratch {
         begin(graph, start, distance, distance + NODE_RADIUS);
         advance(graph, Deadline.init, Executor.init, Allowance(PAINT_MILLISECONDS), PAINT_BATCH);
         return nodes.slice();
+    }
+}
+
+Allowance fittedTo(Allowance allowance, Deadline deadline, double now) {
+    if (allowance.tasks.exists || !deadline.milliseconds.exists) {
+        return allowance;
+    } else {
+        return Allowance(clamped(deadline.milliseconds.value - now, allowance.milliseconds * LEAST_PAINT_SHARE, allowance.milliseconds), allowance.tasks);
     }
 }
 

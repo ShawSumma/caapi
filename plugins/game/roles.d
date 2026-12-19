@@ -26,12 +26,19 @@ __gshared Item motionStripItem;
 __gshared Item chiselItem;
 __gshared Item tagReaderItem;
 __gshared Item airCellItem;
+__gshared Item votiveItem;
+__gshared MaterialSet altarBlocks;
 
 enum string TAG_READER_ROLE = "game:tag-reader-role";
 enum string AIR_CELL_ROLE = "game:air-cell-role";
 
 enum string AIR_BOARD_ROLE = "game:air-board-role";
 enum string STACK_CONSOLE_ROLE = "game:stack-console-role";
+enum string ALTAR_ROLE = "game:altar-role";
+enum string VOTIVE_ROLE = "game:votive-role";
+enum string CLOCKWORK_ROLE = "game:clockwork-role";
+
+__gshared Item clockworkItem;
 
 MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
     MaterialSet filling;
@@ -57,6 +64,9 @@ void defineRoles(const(Content)* content) {
     content.node(content, ROLE_KIND, MOTION_STRIP_ROLE);
     content.node(content, ROLE_KIND, COLLATING_DESK_ROLE);
     content.node(content, ROLE_KIND, CHISEL_ROLE);
+    content.node(content, ROLE_KIND, ALTAR_ROLE);
+    content.node(content, ROLE_KIND, VOTIVE_ROLE);
+    content.node(content, ROLE_KIND, CLOCKWORK_ROLE);
 }
 
 void buildRoles(ref ContentGraph graph) {
@@ -70,4 +80,7 @@ void buildRoles(ref ContentGraph graph) {
     gliderItem = fillerOf(graph, GLIDER_ROLE);
     tagReaderItem = fillerOf(graph, TAG_READER_ROLE);
     airCellItem = fillerOf(graph, AIR_CELL_ROLE);
+    votiveItem = fillerOf(graph, VOTIVE_ROLE);
+    clockworkItem = fillerOf(graph, CLOCKWORK_ROLE);
+    altarBlocks = blocksFilling(graph, ALTAR_ROLE);
 }

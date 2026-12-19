@@ -11,6 +11,7 @@ import common.node : Awaited, ChunkLayout, GROUND_PART;
 import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
+import common.worldgen.climate : CubeClimate;
 import common.worldgen.generation : ChunkStructure, NodeState, Worldgen;
 import common.worldgen.horospheres : ReliefSpan, CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
 import common.worldgen.store : NodeMark, NodeStructure, Standing;
@@ -98,9 +99,21 @@ struct GraphView {
     Slab!Horosphere foreseen;
     HashMap!(CornerKey, uint) foreseenOf;
     Array!HorosphereId realOf;
-    HashMap!(SlotKey, ReliefSpan) reliefSpans;
+    HashMap!(NodeId, ReliefSpan) reliefSpans;
+    HashMap!(CornerKey, uint) keptClimateOf;
+    Array!CubeClimate keptClimates;
+    uint climateEra;
     uint worker;
     Foresight foresight;
+
+    void settleClimateEra() {
+        if (climateEra != graph.climateEra) {
+            reliefSpans.clear();
+            keptClimateOf.clear();
+            keptClimates.clear();
+            climateEra = graph.climateEra;
+        }
+    }
 
     bool isBlocked() const {
         final switch (foresight) {
@@ -146,7 +159,6 @@ struct GraphView {
         risingKeys.clear();
         choiceKeys.clear();
         foreseenOf.clear();
-        reliefSpans.clear();
         settledWanted = wanted.length;
         settledUnsprouted = unsprouted.length;
     }
@@ -172,6 +184,8 @@ struct GraphView {
         foreseenOf.release();
         realOf.release();
         reliefSpans.release();
+        keptClimateOf.release();
+        keptClimates.release();
     }
 
     ref const(ChunkLayout) layout() const {
@@ -526,7 +540,7 @@ void applyStates(ref Graph target, ref const GraphView view) {
     foreach (slot; view.statedSlots.slice()) {
         if (!target.nodeAt(slot).hasState) {
             *target.states.at(slot) = *view.statesOfSlots.find(SlotKey(slot));
-            target.nodeAt(slot).state = Readiness.ready;
+            target.nodeAt(slot).publishState();
             target.wakeWaiters(Awaited(slot, GROUND_PART));
         }
     }
@@ -547,7 +561,9 @@ struct ThreadViews {
             view.clearWanted();
             view.realOf.clear();
             view.forget();
-            graph.horospheres.foreseen[index] = &view.foreseen;
+            if (foresight == Foresight.provisional) {
+                graph.horospheres.foreseen[index] = &view.foreseen;
+            }
         }
     }
 

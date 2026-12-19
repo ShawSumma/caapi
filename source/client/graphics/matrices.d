@@ -5,11 +5,11 @@ import geometry.lorentz : Mat4;
 enum uint MATRIX_FLOATS = 16;
 enum uint COFACTOR_COUNT = 12;
 
-float[MATRIX_FLOATS] flatten(Mat4!float matrix) {
+float[MATRIX_FLOATS] flatten(T)(Mat4!T matrix) {
     float[MATRIX_FLOATS] result;
     foreach (column; 0 .. 4) {
         foreach (row; 0 .. 4) {
-            result[column * 4 + row] = matrix.c[column][row];
+            result[column * 4 + row] = cast(float) matrix.c[column][row];
         }
     }
     return result;

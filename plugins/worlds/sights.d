@@ -9,6 +9,7 @@ import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
 import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, cornersOf, higherOf, middle, upright;
 import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
+import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
 import plugins.worlds.plugin : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isMouthAt, isPalaceFace, voidLayers;
 
 enum int SIGHT_LIFT = 3;
@@ -20,6 +21,7 @@ enum float DOOR_AHEAD = 9;
 enum float DOOR_MIDDLE = 3;
 enum float PIVOT_SEEN = 20;
 enum double VOID_SPAN = 2;
+enum float BESIDE_LINE = 8.5f;
 enum size_t MOST_GROUND_SIGHTS = 24;
 enum float BESIDE_GROUND = 10;
 enum float OVER_GROUND = 3;
@@ -233,6 +235,16 @@ bool probeRuin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     }
 }
 
+bool probeTemple(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
+    Placed placed = placedUnder(Turtle(api, site));
+    if (placed.found != Found.some) {
+        return false;
+    } else {
+        *seen = Sighting(placed.anchor.site, columnSpotOf(placed.temple, standOf(placed.temple.layout)), columnSpotOf(placed.temple, altarSpotOf(placed.temple.layout)));
+        return true;
+    }
+}
+
 struct Depth {
     double belowCrust = 0;
 }
@@ -244,7 +256,7 @@ bool probeUnderCrust(const(Api)* api, Site site, Sighting* seen, const(void)* da
         return false;
     } else {
         float height = cast(float)(-(crust + dataOf!Depth(data).belowCrust) * vertex.edgeCells());
-        *seen = Sighting(upright(vertex).site, Spot(0.5f, 0.5f, height), Spot(BESIDE_TOWER, 0.5f, height));
+        *seen = Sighting(upright(vertex).site, Spot(BESIDE_LINE, BESIDE_LINE, height), Spot(0.5f, 0.5f, height));
         return true;
     }
 }
@@ -284,5 +296,6 @@ void declareSought(const(Api)* api, ref const caves.Root root) {
         from = layer.until;
     }
     seek(api, "a ruin on bottom rock", &probeRuin);
+    seek(api, "a temple on bottom rock", &probeTemple);
     seek(api, "the bottom rock", &probeBottomRock);
 }

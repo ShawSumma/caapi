@@ -5,7 +5,6 @@ import base.array : Array;
 import base.clock : Deadline;
 import base.maybe : Maybe;
 import base.parallel : Executor, ParallelJob;
-import client.meshing : touchChunksTracing;
 import client.tasks : GenKind, GenResult;
 import common.graph : Graph;
 import common.neighbors : awaitedChunk, chunkNeighborSlot, glowOf, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
@@ -75,7 +74,7 @@ struct Integrator {
         }
         foreach (worker; 0 .. participants) {
             foreach (relaid; outputs[worker].relaid.slice()) {
-                graph.touchChunksTracing(relaid, outputs[worker].holders);
+                graph.touchChunksAround(relaid, outputs[worker].holders);
             }
             foreach (holder; outputs[worker].holders.slice()) {
                 graph.markChanged(holder);
@@ -91,9 +90,6 @@ struct Integrator {
             outputs[worker].clear();
         }
         foreach (arrival; arrivals.slice()) {
-            if (graph.chunks.at(arrival.chunk).isGlowing) {
-                graph.lamps = Glow.shown;
-            }
             graph.wakeWaiters(awaitedChunk(arrival.chunk));
         }
         arrivals.clear();

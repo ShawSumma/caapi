@@ -14,7 +14,7 @@ import plugins.game.game : tierOf;
 import plugins.game.mining : miningTiers, unbreakable;
 import plugins.game.pipes : Conveys, conveysOf;
 import plugins.game.ranging : baselineOf;
-import plugins.game.roles : beaconBlock, chiselItem, gliderItem, motionStripItem, spoolEditorBlock;
+import plugins.game.roles : altarBlocks, beaconBlock, chiselItem, clockworkItem, gliderItem, motionStripItem, spoolEditorBlock, votiveItem;
 import plugins.game.signals : isSignalBlock, restingForm;
 import plugins.game.storage : isContainer;
 import plugins.pharmacology.assay : reagentTests;
@@ -245,7 +245,7 @@ bool isMachine(Item item) {
     while (station < stations().length && itemOf(stations()[station].block) != item) {
         station += 1;
     }
-    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
+    return item == itemOf(beaconBlock) || item == itemOf(spoolEditorBlock) || (item.kind == ItemKind.block && isContainer(item.block)) || (item.kind == ItemKind.block && isLens(item.block)) || (item.kind == ItemKind.block && altarBlocks.has(item.block)) || item == itemOf(collectorBlock) || item == itemOf(benchBlock) || item == itemOf(catalogBlock) || station < stations().length;
 }
 
 bool isWorkingBlock(Item item) {
@@ -269,7 +269,7 @@ bool isDevice(Item item) {
 }
 
 bool isHeldTool(Item item) {
-    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == chiselItem || item == gliderItem || item == plumbItem || tierOf(item) > 0 || baselineOf(item).exists;
+    return wearsOf(item) != Wears.nothing || item == motionStripItem || item == votiveItem || item == clockworkItem || item == chiselItem || item == gliderItem || item == plumbItem || tierOf(item) > 0 || baselineOf(item).exists;
 }
 
 void reportName(FILE* report, const(char)* what, const(char)[] name) {

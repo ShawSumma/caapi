@@ -167,6 +167,9 @@ enum Place : ubyte {
     risenWilds,
     risenBackrooms,
     risenVaults,
+    wellMouth,
+    voidLattice,
+    bottomTemple,
 }
 
 enum uint PLACE_COUNT = Place.max + 1;
@@ -201,6 +204,12 @@ string placeTitle(Place place) {
             return "risen backrooms";
         case Place.risenVaults:
             return "risen vaults";
+        case Place.wellMouth:
+            return "a well's mouth near where Worlds starts";
+        case Place.voidLattice:
+            return "the foot of a well's trunk in the void";
+        case Place.bottomTemple:
+            return "a temple on the bottom rock";
     }
 }
 
@@ -208,6 +217,7 @@ enum Way : ubyte {
     walked,
     fell,
     glided,
+    votive,
 }
 
 enum Setting : ubyte {
@@ -663,6 +673,8 @@ immutable(char)* verbOf(Way way) {
             return "fell";
         case Way.glided:
             return "glided";
+        case Way.votive:
+            return "laid a votive";
     }
 }
 
@@ -681,7 +693,7 @@ void writePlaceList(FILE* output, ref const Reach[PLACE_COUNT] shown, ref const 
 }
 
 void writePlaces(FILE* output, ref const Ledger ledger) {
-    fprintf(output, "## Places\n\nWhich places lead to which, as far as this run proves it. An arrow is a trip that a test made: a body walked, fell or glided from one place to the other. A solid arrow was made in Worlds itself. A dotted arrow was made only in a test scene, so it shows that the parts connect, not that they do so in Worlds. A place with no arrow has nothing proven about how to get there.\n\n```mermaid\nflowchart LR\n");
+    fprintf(output, "## Places\n\nWhich places lead to which, as far as this run proves it. An arrow is a trip that a test made: a body walked, fell or glided from one place to the other, or laid a votive on an altar there and was put at a mark in the other. A solid arrow was made in Worlds itself. A dotted arrow was made only in a test scene, so it shows that the parts connect, not that they do so in Worlds. A place with no arrow has nothing proven about how to get there.\n\n```mermaid\nflowchart LR\n");
     foreach (index; 0 .. PLACE_COUNT) {
         fprintf(output, "    %s[%s]\n", ENUM_NAMES!Place[index].ptr, placeTitle(cast(Place) index).ptr);
     }

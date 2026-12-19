@@ -51,7 +51,7 @@ struct KeyCode {
     string name;
 }
 
-immutable KeyCode[32] KEY_CODES = [
+immutable KeyCode[46] KEY_CODES = [
     KeyCode(0x0E, "e"),
     KeyCode(0x11, "t"),
     KeyCode(0x30, "Tab"),
@@ -66,6 +66,18 @@ immutable KeyCode[32] KEY_CODES = [
     KeyCode(0x09, "v"),
     KeyCode(0x2D, "n"),
     KeyCode(0x23, "p"),
+    KeyCode(0x2E, "m"),
+    KeyCode(0x26, "j"),
+    KeyCode(0x05, "g"),
+    KeyCode(0x06, "z"),
+    KeyCode(0x0F, "r"),
+    KeyCode(0x08, "c"),
+    KeyCode(0x28, "k"),
+    KeyCode(0x0B, "b"),
+    KeyCode(0x0C, "q"),
+    KeyCode(0x04, "h"),
+    KeyCode(0x22, "i"),
+    KeyCode(0x07, "x"),
     KeyCode(0x12, "1"),
     KeyCode(0x13, "2"),
     KeyCode(0x14, "3"),
@@ -80,6 +92,8 @@ immutable KeyCode[32] KEY_CODES = [
     KeyCode(0x18, "equal"),
     KeyCode(0x31, "space"),
     KeyCode(0x35, "Escape"),
+    KeyCode(0x24, "Return"),
+    KeyCode(0x33, "BackSpace"),
     KeyCode(0x7B, "Left"),
     KeyCode(0x7C, "Right"),
     KeyCode(0x7E, "Up"),
@@ -222,13 +236,13 @@ struct CocoaWindow {
                     action = KeyAction.pressed;
                 }
             }
-            events.onKey(KeyEvent(symbol.value, action));
             if (action != KeyAction.released) {
                 Maybe!char typed = typedOf(symbol.value);
                 if (typed.exists) {
                     events.onText(typed.value);
                 }
             }
+            events.onKey(KeyEvent(symbol.value, action));
         }
     }
 

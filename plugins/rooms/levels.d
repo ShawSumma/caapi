@@ -1,7 +1,7 @@
 module plugins.rooms.levels;
 
 import plugins.api.api : Material;
-import plugins.api.binding : List, Weighted, onEdge;
+import plugins.api.binding : List, Named, Weighted, onEdge;
 import plugins.connector.connector : Ground;
 
 enum size_t MOST_ROOM_FLOORS = 8;
@@ -76,7 +76,6 @@ struct Biome {
     double open;
     double hallDoors;
     double boxOdds;
-    double skylight;
     double nowhere;
     double well;
     double grandeurAbove;
@@ -122,7 +121,6 @@ struct Hall {
     Material floor;
     Material ceiling;
     Material light;
-    double skylight;
 }
 
 struct Level {
@@ -138,6 +136,7 @@ struct Level {
     Hall hall;
     List!(Biome, MOST_BIOMES) biomes;
     List!(Rare, MOST_RARE) rare;
+    Named area;
 
     bool isMaze() const {
         return kind == LevelKind.maze;

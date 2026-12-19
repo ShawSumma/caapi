@@ -2,7 +2,7 @@ extend material [
     base:dirt base:sand base:red-sand base:silt base:clay base:mud base:sandy-loam base:silty-loam base:clay-loam base:gravel
     base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass base:water
     base:wallpaper base:stained-wallpaper base:carpet base:damp-carpet base:red-carpet base:ceiling-tile
-    base:mushroom-stem base:flower-stem
+    base:mushroom-stem base:flower-stem base:regolith base:tan-regolith base:red-regolith
 ] { break-seconds: 0.7 }
 
 extend material [
@@ -97,7 +97,7 @@ group game:clays {
 
 group game:sandy-soils {
     label: "sandy soil"
-    member -> [base:sandy-loam base:gravel base:dirt base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass]
+    member -> [base:sandy-loam base:gravel base:dirt base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass base:regolith base:tan-regolith base:red-regolith]
 }
 
 group game:silty-soils {
@@ -112,7 +112,7 @@ group game:siftable {
 
 group game:fine-soils {
     label: "fine soil"
-    member -> [base:silt base:silty-loam base:sandy-loam]
+    member -> [base:silt base:silty-loam base:sandy-loam base:regolith base:tan-regolith base:red-regolith]
 }
 
 group game:waters {
@@ -158,7 +158,9 @@ ware glider {
 ware tag-reader { color: #8c96c8, equips: instrument, fills -> tag-reader-role, about: "Equipped, it tells who set a block down and when: use the block with an empty hand." }
 ware rangefinder { color: #b4a078, icon: instrument, baseline: 0.1, about: "Held and used, it sights what you look at from two eyes a little apart and gives the distance by the rule for flat ground. Far things all read about one." }
 recipe make-rangefinder { seconds: 3, at -> anvil-station, produces -> rangefinder, consumes -> [lens { count: 3 } copper-bar { count: 3 }] }
-ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Equipped, it reads the air truly, in the surroundings tab." }
+ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Equipped, it reads the air truly, on the map beside the place you stand in." }
+ware votive { color: #8e7a5e, fills -> votive-role, about: "A small figure cast from a temple's old iron. Laid on an altar, it carries whoever lays it to a place they marked, and is gone." }
+ware clockwork { color: #b8995a, icon: part, fills -> clockwork-role, about: "A logic block geared to steel hands. Set into a station, it makes one of the station's recipes by itself, over and over, from what the station's store holds, while its place is loaded. Use the station and press clockwork to set it in." }
 
 table ware [color: mining-tier: equips: about:] {
     wooden-pickaxe [#a67c48 1 tool "Equipped or in your hand, it breaks stone."]
@@ -335,6 +337,12 @@ guide-page guide-pipes {
     title: "pipes"
     topic: "Pipes"
     text: "An inlet takes items out of a chest touching it, a line of pipes carries them, and an outlet puts them into a chest touching it. Items go to the nearest outlet that will take them and wait where they are if none will. Iron pipes carry twice as fast, steel pipes four times.|Use a pipe, an inlet or an outlet to say which one item it moves, and when: a condition on the signals of a wire touching it. A chest has the same under circuit. All of them can tell the wires touching them what they hold, and choose which colors of wire they hear and send on.|Signals and pipes work while the place they are in is loaded around you."
+}
+
+guide-page guide-clockworks {
+    title: "clockworks"
+    topic: "Pipes"
+    text: "A clockwork is cast at a lab from a logic block and steel. Set into a station, it makes one of the station's recipes by itself, over and over, as you would make it there: the same ingredients, the same time, the station's own air, and only where what the recipe asks for touches the station, as aurora for a cut lens. Use the station and press clockwork to set one in and choose what it makes.|It works from the station's store. An outlet touching the station puts into the store what the recipe takes and nothing else; an inlet touching it takes out everything else, first what it made. You can open the store yourself. A wire, lever or tally touching the station sets it going: write a condition, such as a > 0; with none touching it, it always works. Stop stops it, and its screen says what it waits for.|It works while its place is loaded around you, as pipes do. A lab with a clockwork set to cast votives still needs temple iron, and that lies only in the temples on the bottom rock."
 }
 
 recipe game:make-wooden-pickaxe {
@@ -775,7 +783,7 @@ guide-page game:guide-mining {
 guide-page game:guide-crafting {
     title: "making things"
     topic: "Crafting"
-    text: "Recipes are beside the inventory ({inventory}) and at stations: workbench, furnace, anvil, sieve, press and lab. Set a station down and use it once; from then on its recipes are queued ahead for you, and its work moves on while you are near it.|Click makes one, right click three, click with {sink} held as many as you can pay for. What a job needs leaves your inventory at once; cancelling gives it back. Ingredients you can make yourself are queued first.|The furnace needs air that burns. The surroundings tab of the inventory says how well it works where you are."
+    text: "Recipes are beside the inventory ({inventory}) and at stations: workbench, furnace, anvil, sieve, press and lab. Set a station down and use it once; from then on its recipes are queued ahead for you, and its work moves on while you are near it.|Click makes one, right click three, click with {sink} held as many as you can pay for. What a job needs leaves your inventory at once; cancelling gives it back. Ingredients you can make yourself are queued first.|The furnace needs air that burns. The map ({mark}) says beside the place you stand in how well it works there."
 }
 
 guide-page game:guide-ores {
@@ -793,7 +801,7 @@ guide-page game:guide-journal {
 guide-page game:guide-navigation {
     title: "finding the way"
     topic: "Finding the way"
-    text: "The map ({mark}) marks the place you stand, names marks and removes them. {nextMark} leads to home, then to each mark, then to nothing; the green needle points there and says how far and how far up or down.|A beacon is a block the blue needle always points at, with its distance beneath. The home mark is where you started."
+    text: "The map ({mark}) shows where you have been: a card for each place with its rooms as rows, your marks on the row they were made in, and a line for each passage you walked. On it space marks the place you stand; choose a mark with the movement keys or a click, and Enter leads to it and shows the way, n names it and backspace twice removes it. {nextMark} leads to home, then to each mark, then to nothing; the green needle points there and says how far and how far up or down.|A beacon is a block the blue needle always points at, with its distance beneath. The home mark is where you started.|A votive laid on an altar carries you to one of your marks, and is spent. Temples keep votives in their offering chests, a lab casts them from temple iron and steel, and a lab with a clockwork in it casts them by itself."
 }
 
 guide-page game:guide-clones {
@@ -810,7 +818,7 @@ guide-page game:guide-spools {
 
 guide-page game:guide-instruments {
     title: "instruments"
-    text: "Boards are read by using them. Tag readers, air cells and assay kits work while equipped.|A tag reader tells who set a block down and when: use a block with an empty hand. An air cell reads the air truly, in the surroundings tab.|A switching card lists steps; it follows the breakers and handles near it as you turn them. A stacking console keeps records of its own."
+    text: "Boards are read by using them. Tag readers, air cells and assay kits work while equipped.|A tag reader tells who set a block down and when: use a block with an empty hand. An air cell reads the air truly, on the map ({mark}) beside the place you stand in.|A switching card lists steps; it follows the breakers and handles near it as you turn them. A stacking console keeps records of its own."
 }
 
 guide-page game:guide-traces {

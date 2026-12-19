@@ -1,6 +1,6 @@
 module common.worldgen.strokes;
 
-import core.stdc.math : acoshf, atanhf, cosh, coshf, sinh, sqrtf, tanh;
+import core.stdc.math : acoshf, atanhf, cosh, coshf, fabsf, sinh, sinhf, sqrtf, tanh;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe;
@@ -9,7 +9,7 @@ import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.traversal : MIRRORED_ORIGINS;
 import common.view : GraphView;
 import common.worldgen.blueprint : PaintOwner;
-import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, mirror;
+import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, exactMirror;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.api.api : Material;
 
@@ -22,6 +22,8 @@ enum StrokeForm : ubyte {
     solid,
     leafy,
     built,
+    filled,
+    boxed,
 }
 
 enum StrokeLayer : ubyte {
@@ -33,9 +35,36 @@ StrokeLayer layerOf(StrokeForm form) {
     final switch (form) {
         case StrokeForm.solid:
         case StrokeForm.leafy:
+        case StrokeForm.filled:
             return StrokeLayer.underStructure;
         case StrokeForm.built:
+        case StrokeForm.boxed:
             return StrokeLayer.overStructure;
+    }
+}
+
+bool isIntoAir(StrokeForm form) {
+    final switch (form) {
+        case StrokeForm.leafy:
+        case StrokeForm.filled:
+            return true;
+        case StrokeForm.solid:
+        case StrokeForm.built:
+        case StrokeForm.boxed:
+            return false;
+    }
+}
+
+struct BoxSection {
+    float acrossLow = 0;
+    float acrossHigh = 0;
+    float upLow = 0;
+    float upHigh = 0;
+
+    float reach() const {
+        float across = higherOf(fabsf(acrossLow), fabsf(acrossHigh));
+        float up = higherOf(fabsf(upLow), fabsf(upHigh));
+        return acoshf(coshf(across) * coshf(up));
     }
 }
 
@@ -51,17 +80,40 @@ struct Stroke {
     float coshReach;
     Material material;
     StrokeForm form;
+    Vec4!float across;
+    Vec4!float up;
+    float[4] sinhBox = 0;
 
     static Stroke make(Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
         float widest = higherOf(startRadius, endRadius);
         return Stroke(frame.m.column(3).as!float(), frame.m.column(2).as!float(), cast(float) length, cast(float) cosh(length), cast(float) sinh(length), cast(float) tanh(length), startRadius, endRadius, coshf(widest), material, form);
     }
 
+    static Stroke boxed(Motion!double frame, double length, BoxSection section, Material material) {
+        Stroke made = make(frame, length, section.reach(), section.reach(), material, StrokeForm.boxed);
+        made.across = frame.m.column(0).as!float();
+        made.up = frame.m.column(1).as!float();
+        made.sinhBox = [sinhf(section.acrossLow), sinhf(section.acrossHigh), sinhf(section.upLow), sinhf(section.upHigh)];
+        return made;
+    }
+
     Stroke moved(Motion!double motion) const {
         Stroke result = this;
         result.start = (motion * start.as!double()).as!float();
         result.along = (motion * along.as!double()).as!float();
+        if (form == StrokeForm.boxed) {
+            result.across = (motion * across.as!double()).as!float();
+            result.up = (motion * up.as!double()).as!float();
+        }
         return result;
+    }
+
+    bool isInBox(Vec4!float point) const {
+        float a = -point.minkowski(start);
+        float b = point.minkowski(along);
+        float x = point.minkowski(across);
+        float y = point.minkowski(up);
+        return b > 0 && b < a * tanhLength && !(x < sinhBox[0]) && !(x > sinhBox[1]) && !(y < sinhBox[2]) && !(y > sinhBox[3]);
     }
 
     Vec4!double middle() const {
@@ -102,6 +154,14 @@ struct Stroke {
     }
 
     bool holds(Vec4!float point, float roll) const {
+        if (form == StrokeForm.boxed) {
+            return isInBox(point);
+        } else {
+            return isInTube(point, roll);
+        }
+    }
+
+    bool isInTube(Vec4!float point, float roll) const {
         Nearest found = nearest(point);
         if (found.coshDistance > coshReach) {
             return false;
@@ -175,7 +235,7 @@ struct StrokeWalk {
                         uint beside = view.ensureNeighborSlot(visit.slot, side);
                         if (!isSeen(view.idAt(beside))) {
                             seen.append(view.idAt(beside));
-                            visits.append(StrokeVisit(beside, side.mirror.as!double() * visit.motion));
+                            visits.append(StrokeVisit(beside, side.exactMirror * visit.motion));
                         }
                     }
                 }
@@ -302,11 +362,32 @@ bool hasRun(const(StrokeReach)[] list, ref const StrokeReach reach) {
     return false;
 }
 
+struct PlacedStroke {
+    uint node;
+    Stroke stroke;
+}
+
+PlacedStroke placedStroke(ref GraphView view, uint node, Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
+    StrokeVisit home = homeOf(view, node, frame, length);
+    return PlacedStroke(home.slot, Stroke.make((home.motion * frame).orthonormalized(), length, startRadius, endRadius, material, form));
+}
+
+PlacedStroke placedBox(ref GraphView view, uint node, Motion!double frame, double length, BoxSection section, Material material) {
+    StrokeVisit home = homeOf(view, node, frame, length);
+    return PlacedStroke(home.slot, Stroke.boxed((home.motion * frame).orthonormalized(), length, section, material));
+}
+
+StrokeVisit homeOf(ref GraphView view, uint node, Motion!double frame, double length) {
+    double half = length / 2;
+    Vec4!double middle = frame.m.column(3) * cosh(half) + frame.m.column(2) * sinh(half);
+    return view.ensureContaining(node, middle);
+}
+
 StrokeVisit ensureContaining(ref GraphView view, uint node, Vec4!double point) {
     StrokeVisit visit = StrokeVisit(node, Motion!double.identity());
     Maybe!Face face = farthestFaceBeyond(Point!float(point.as!float()), ALL_FACES);
     while (face.exists) {
-        visit = StrokeVisit(view.ensureNeighborSlot(visit.slot, face.value), face.value.mirror.as!double() * visit.motion);
+        visit = StrokeVisit(view.ensureNeighborSlot(visit.slot, face.value), face.value.exactMirror * visit.motion);
         face = farthestFaceBeyond(Point!float((visit.motion * point).as!float()), ALL_FACES);
     }
     return visit;

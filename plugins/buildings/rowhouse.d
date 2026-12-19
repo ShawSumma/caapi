@@ -1,7 +1,7 @@
 module plugins.buildings.rowhouse;
 
 import plugins.api.api : Box;
-import plugins.buildings.building : Lots, Palette, Part, Parts, Spec, Split, Tier, Traits, chimney, crown, enter, footprint, isEmpty, makeParts, pick, punched, roof, shell, tiers;
+import plugins.buildings.building : Form, Lots, Palette, Part, Parts, Spec, Split, Tier, Traits, chimney, crown, enter, footprint, isEmpty, makeParts, pickCrown, punched, roof, shell, tiers;
 
 enum int PIER_SPACING = 2;
 
@@ -28,7 +28,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         hipRoof(part, spec.palette, part.top);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.rowhouse);
     if (choice < 2) {
         crown(parts, spec.palette, &chimney);
     }

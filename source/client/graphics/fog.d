@@ -16,12 +16,13 @@ struct FogPipeline {
     VkPipeline pipeline;
     VkPipeline farPipeline;
 
-    void setup(VkDevice device, VkRenderPass renderPass, VkDescriptorSetLayout commonLayout) {
+    void setup(VkDevice device, VkRenderPass renderPass, VkDescriptorSetLayout commonLayout, VkDescriptorSetLayout landLayout) {
         VkShaderModule vertexShader = createShader(device, FULLSCREEN_VERT_SPV);
         VkShaderModule fragmentShader = createShader(device, FOG_FRAG_SPV);
         VkShaderModule farShader = createShader(device, FAR_FRAG_SPV);
-        VkDescriptorSetLayout[1] setLayouts = [
+        VkDescriptorSetLayout[2] setLayouts = [
             commonLayout,
+            landLayout,
         ];
         pipelineLayout = createPipelineLayout(device, setLayouts[], null);
         PipelineSettings settings = PipelineSettings(
@@ -59,17 +60,21 @@ struct FogPipeline {
         vkDestroyShaderModule(device, farShader, null);
     }
 
-    void drawFar(VkCommandBuffer commands, VkDescriptorSet commonSet) {
-        drawWith(commands, farPipeline, commonSet);
+    void drawFar(VkCommandBuffer commands, VkDescriptorSet commonSet, VkDescriptorSet landSet) {
+        drawWith(commands, farPipeline, commonSet, landSet);
     }
 
-    void draw(VkCommandBuffer commands, VkDescriptorSet commonSet) {
-        drawWith(commands, pipeline, commonSet);
+    void draw(VkCommandBuffer commands, VkDescriptorSet commonSet, VkDescriptorSet landSet) {
+        drawWith(commands, pipeline, commonSet, landSet);
     }
 
-    void drawWith(VkCommandBuffer commands, VkPipeline chosen, VkDescriptorSet commonSet) {
+    void drawWith(VkCommandBuffer commands, VkPipeline chosen, VkDescriptorSet commonSet, VkDescriptorSet landSet) {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, chosen);
-        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &commonSet, 0, null);
+        VkDescriptorSet[2] sets = [
+            commonSet,
+            landSet,
+        ];
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, sets.length, sets.ptr, 0, null);
         vkCmdDraw(commands, FULLSCREEN_TRIANGLE_VERTICES, 1, 0, 0);
     }
 

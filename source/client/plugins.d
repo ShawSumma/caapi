@@ -10,7 +10,7 @@ import common.content.content : USER_SETTINGS;
 import common.content.load : loadContent;
 import common.content.mods : ModOrder, describe, orderMods;
 import common.worldgen.palette : NamedForm, palette;
-import plugins.api.api : ENTRY, Entry, Form, MOST_PARAMETERS, Parameter, Registry, RisingKind, Structure, VoidEdge, tagNamed;
+import plugins.api.api : ENTRY, Entry, Form, MOST_PARAMETERS, Parameter, Registry, RisingKind, RoomRule, Structure, VoidEdge, tagNamed;
 import plugins.api.content : Manifest;
 
 enum size_t MAX_PLUGINS = 64;
@@ -21,6 +21,7 @@ enum size_t MAX_KINDS = 32;
 enum size_t MAX_LANDMARKS = 32;
 enum size_t MAX_FORMS = 32;
 enum size_t MAX_VOIDS = 32;
+enum size_t MAX_ROOM_RULES = 16;
 enum size_t PATH_CAPACITY = 4096;
 enum string PLUGIN_DIRECTORY = "lib";
 enum size_t READ_CHUNK = 4096;
@@ -63,6 +64,11 @@ struct NamedVoid {
     uint tag;
     VoidEdge edge;
     VoidEdge lamps;
+}
+
+struct NamedRooms {
+    uint ground;
+    RoomRule rule;
 }
 
 struct Linked {
@@ -206,6 +212,10 @@ struct Worlds {
     NamedVoid[MAX_VOIDS] voids;
     uint[MAX_VOIDS] voidOwners;
     size_t voidCount;
+    string[MAX_ROOM_RULES] roomNames;
+    NamedRooms[MAX_ROOM_RULES] rooms;
+    uint[MAX_ROOM_RULES] roomOwners;
+    size_t roomCount;
     Manifest[MAX_PLUGINS] manifests;
     const(char)[][MAX_PLUGINS] files;
     size_t pluginCount;
@@ -228,6 +238,7 @@ struct Worlds {
         kindCount = keptOf(order, kindNames[0 .. kindCount], risingKinds[0 .. kindCount], kindOwners[0 .. kindCount]);
         landmarkCount = keptOf(order, landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount], landmarkOwners[0 .. landmarkCount]);
         voidCount = keptOf(order, voidNames[0 .. voidCount], voids[0 .. voidCount], voidOwners[0 .. voidCount]);
+        roomCount = keptOf(order, roomNames[0 .. roomCount], rooms[0 .. roomCount], roomOwners[0 .. roomCount]);
         refusedCount = keptOf(order, refusedNames[0 .. refusedCount], refused[0 .. refusedCount], refusedOwners[0 .. refusedCount]);
     }
 
@@ -252,7 +263,7 @@ struct Worlds {
     }
 
     void enterLinked(const(Linked)[] linked) {
-        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps);
+        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
         foreach (ref plugin; linked) {
             enter(plugin.name);
             plugin.entry(&registry);
@@ -363,7 +374,7 @@ struct Worlds {
             if (plugin is null) {
                 fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path, ENTRY.ptr);
             } else {
-                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps);
+                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
                 enter(keptName(file));
                 plugin(&registry);
             }
@@ -410,6 +421,18 @@ struct Worlds {
         }
         if (index < voidCount) {
             return &voids[index];
+        } else {
+            return null;
+        }
+    }
+
+    RoomRule roomsOf(uint ground) const {
+        size_t index = 0;
+        while (index < roomCount && rooms[index].ground != ground) {
+            index += 1;
+        }
+        if (index < roomCount) {
+            return rooms[index].rule;
         } else {
             return null;
         }
@@ -545,6 +568,21 @@ void addVoidLamps(const(Registry)* registry, const(char)* name, VoidEdge lamps) 
         fprintf(stderr, "the lamps of '%s' are left out: the same plugin adds the void world first\n", name);
     } else {
         worlds.voids[index].lamps = lamps;
+    }
+}
+
+void addRooms(const(Registry)* registry, const(char)* ground, RoomRule rule) {
+    Worlds* worlds = cast(Worlds*) registry.host;
+    const(char)[] name = ground[0 .. strlen(ground)];
+    if (worlds.roomCount == MAX_ROOM_RULES) {
+        fprintf(stderr, "too many room rules, the one for '%s' is left out (at most %zu)\n", ground, MAX_ROOM_RULES);
+    } else if (worlds.roomsOf(tagNamed(name)) !is null) {
+        fprintf(stderr, "the rooms of '%s' have a rule already, so a second is left out\n", ground);
+    } else {
+        worlds.roomNames[worlds.roomCount] = cast(string) name;
+        worlds.rooms[worlds.roomCount] = NamedRooms(tagNamed(name), rule);
+        worlds.roomOwners[worlds.roomCount] = worlds.current();
+        worlds.roomCount += 1;
     }
 }
 

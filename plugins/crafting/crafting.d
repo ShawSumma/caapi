@@ -10,7 +10,7 @@ import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import common.material : ByteColor, MATERIAL_KIND, MaterialSet, familyNamed, including;
 import plugins.api.api : Material, tagNamed;
 import plugins.api.content : ContentRef, Holder;
-import plugins.crafting.inventory : Inventory, Stack;
+import plugins.crafting.inventory : Inventory, Stack, isAmong;
 import plugins.crafting.items : Item, WARE_KIND, WareInfo, itemOfNode, wareTable;
 
 enum uint MOST_INGREDIENTS = 2;
@@ -364,12 +364,28 @@ struct Job {
     Inventory held;
 }
 
-bool canCraft(ref const Inventory inventory, ref const Recipe recipe) {
+Shortfall shortOf(ref const Inventory inventory, ref const Recipe recipe) {
     uint index = 0;
     while (index < recipe.needed && inventory.countAmong(recipe.needs[index].accepted) >= recipe.needs[index].count) {
         index += 1;
     }
-    return index == recipe.needed;
+    if (index < recipe.needed) {
+        return Shortfall(recipe.needs[index].label, recipe.needs[index].count - inventory.countAmong(recipe.needs[index].accepted));
+    } else {
+        return Shortfall.init;
+    }
+}
+
+bool canCraft(ref const Inventory inventory, ref const Recipe recipe) {
+    return inventory.shortOf(recipe).count == 0;
+}
+
+bool isConsumedBy(Item item, ref const Recipe recipe) {
+    uint need = 0;
+    while (need < recipe.needed && !item.isAmong(recipe.needs[need].accepted)) {
+        need += 1;
+    }
+    return need < recipe.needed;
 }
 
 Maybe!Taken takeIngredients(ref Inventory inventory, ref const Recipe recipe) {

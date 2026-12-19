@@ -33,7 +33,7 @@ table material [color: grain:] {
     olivine [#6e823c 0.14]
 }
 
-material water { color: #325aaa, grain: 0.04, fluid, clear }
+material water { color: #325aaa, grain: 0.04, fluid, clear, transmits: #e6f9fd, refraction: 1.333 }
 material lava { color: #dc5014, grain: 0.3, glows, fluid }
 
 table material [color: grain:] {
@@ -89,6 +89,13 @@ material fern { color: #3c8c46, grain: 0.15, grows-on -> plant-ground }
 material flower { color: #d278c8, grain: 0.15, grows-on -> plant-ground }
 material thornbush { color: #968246, grain: 0.15, grows-on -> [sand red-sand plant-ground] }
 material moss { color: #6e965a, grain: 0.15, grows-on -> [plant-ground snow gravel] }
+material rockglow { color: #30897b, grain: 0.15, glows, grows-on -> rock-ground }
+material hangvine { color: #3b4a2a, grain: 0.18, passable, climbable }
+material hangfruit { color: #c48238, grain: 0.1, glows, passable, climbable }
+material manyhead { color: #dcc8d0, grain: 0.14 }
+material manyhead-bud { color: #ee4f90, grain: 0.08, glows }
+material ring-lamp { color: #a16ce1, glows }
+material bead-lamp { color: #7cb3e7, glows }
 
 table material [color: grain:] {
     mushroom-stem [#e1d7c3 0.06]
@@ -97,6 +104,12 @@ table material [color: grain:] {
     petals [#eb8cc8 0.06]
     pollen [#f5cd3c 0.15]
     berries [#8c2850 0.12]
+}
+
+table material [color: grain:] {
+    regolith [#b8b2a6 0.06]
+    tan-regolith [#c4ae8a 0.06]
+    red-regolith [#c0907a 0.06]
 }
 
 hidden-family mist {
@@ -110,6 +123,11 @@ hidden-family tide {
 
 group plant-ground {
     member -> [dirt grass mud-grass lush-grass tan-grass coarse-grass]
+}
+
+group rock-ground {
+    label: "gabbro, granite or regolith"
+    member -> [gabbro granite regolith tan-regolith red-regolith]
 }
 
 table cover-rule [relief: warmth: wetness: lays ->] {
@@ -219,17 +237,20 @@ look sky {
 }
 
 upper-air sky-air {
-    color: #9cc4f4
+    color: #6ca0ff
     from: 8
     depth: 2
-    brightness: 1.2
+    brightness: 1.79
     clearing: 4
+    warm: #c890f0
+    warmth-span: 1
+    wet-glow: 0.1
 }
 
 perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }
 perception-preset light { sets -> [engine:gravity { level: -0.9 } engine:jump-height { level: 0.9 }] }
 perception-preset wide { sets -> engine:field-of-view { level: 0.9 } }
-perception-preset narrow { sets -> [engine:field-of-view { level: -0.6 } engine:fog { level: 1.2 }] }
+perception-preset narrow { sets -> engine:field-of-view { level: -0.6 } }
 perception-preset behind { sets -> engine:eye-offset { level: 0.4 } }
 perception-preset swaying { sets -> engine:warp { level: 0.1 } }
 perception-preset mist-sight { sets -> mist { level: 1 } }
@@ -272,6 +293,9 @@ terrain terrain {
     swell-mountain-height: 2.5
     lapse-rate: 0.3
     cover-depth: 0.06
+    cover-roughness: 0.03
+    ground-roughness: 0.025
+    roughness-spacing: 0.2
     soil-depth: 0.4
     water-level: -1.1
     warmth-class-limit: 0.35

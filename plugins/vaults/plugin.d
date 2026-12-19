@@ -1,40 +1,36 @@
 module plugins.vaults.plugin;
 
-import core.stdc.math : cos, fabs, floor, pow, sqrt;
+import core.stdc.math : cosh, fabs, floor, pow, sinh, sqrt;
 import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, entryOf, tagNamed;
 import plugins.api.binding : List, bound, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.carve.carve : Choice, Slab, Vec, Way, along, emit;
 import plugins.connector.connector : Connection, Routing, Style, footTile, resolveConnector;
-import plugins.turtle.turtle : FACE_CORNERS, PI, PORT, Turtle, clamped, cornersOf, floorMod, ownerAround, unitOf, upright;
+import plugins.rooms.geometry : Folded, Point, QUARTER, Space, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
+import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, unitOf, upright;
 
 enum string LOOK = "vaults:look";
 
 enum uint VAULT_TAG = tagNamed("vaults:vaults");
-enum int QUARTER = 12;
 enum int FLOOR = -1;
 enum int TOP = 21;
 enum double CENTER = 12;
 enum double WALL = 2;
 enum double BAND = 4;
 enum double INNER_WALL = 1;
-enum double CLOSED_AT = 8.5;
+enum double KEYSTONE = 1.5;
 enum double RING_WIDTH = 2;
-enum double RINGED = 9;
+enum double RING_FROM = 6;
 enum double SPOKE = 0.5;
 enum double LAMP = 0.7;
 enum double ARCADE_BELOW_GALLERY = 2;
 enum double FINIAL_ABOVE_GALLERY = 3;
-enum double LEAST_GALLERY = 9;
-enum double GALLERY_SPREAD = 2;
-enum double VAULT_ABOVE_GALLERY = 4;
+enum double VAULT_ABOVE_GALLERY = 3;
 enum double WALL_SPREAD = 2;
-enum double LOW_TIER = 2;
-enum double HIGH_TIER = 3;
-enum double ROOMY_TIERS = 6;
-enum uint MOST_TIERS = 5;
-enum uint LEAST_TIERS = 2;
-immutable double[4] PERIODS = [3, 4, 5, 6];
+enum double SHELL = 2;
+enum double CROWN = TOP + 1 - SHELL;
+enum double RIB_DEPTH = 1;
+enum double NICHE_LAMP = 2;
 enum double DOOR_HALF = 2.5;
 enum double DOOR_HEIGHT = 4.5;
 enum double ARCADE_HALF = 4.5;
@@ -52,10 +48,7 @@ enum double RIB_OUT = 0.8;
 enum double AMALAKA = 2.3;
 enum double FINIAL = 0.9;
 enum double STRETCH = 2.5;
-enum ulong GALLERY_SALT = 0x47414C4C;
 enum ulong WALL_SALT = 0x57414C4C;
-enum ulong TIER_SALT = 0x54494552;
-enum ulong PERIOD_SALT = 0x50455249;
 enum ulong PALETTE_SALT = 0x50414C45;
 enum ulong SPIRE_SALT = 0x53504952;
 enum ulong DOOR_SALT = 0x444F4F52;
@@ -72,7 +65,8 @@ enum int CRYPT_NICHE_EVERY = 4;
 enum uint CRYPT_QUARTER = 2;
 enum ulong CRYPT_SALT = 0x43525950;
 enum ulong PASSAGE_SALT = 0x50415353;
-enum int PASSAGE_FLOOR = 9;
+enum int PASSAGE_FLOOR = 8;
+enum int GALLERY = PASSAGE_FLOOR + 1;
 enum int PASSAGE_HEIGHT = 4;
 enum double PASSAGE_HALF = 2;
 enum int LEDGE = 2;
@@ -81,6 +75,12 @@ enum int COLUMN_EVERY = 4;
 enum int COLUMN_AT = 2;
 enum double DAIS = 3;
 enum double BRAZIER = 1;
+enum double SPAWN_BEFORE = 1;
+enum double SPAWN_FROM_WALL = BAND + 1;
+enum uint SPAWN_EDGE = 2;
+enum uint DOOR_ROUNDS = 64;
+enum uint GRID_ROUNDS = 64;
+enum double SEARCHED_GRID = 4 * QUARTER;
 
 struct Palette {
     Material floor;
@@ -102,7 +102,6 @@ struct Materials {
 __gshared Materials materials;
 
 struct Tuning {
-    double fog;
     double doorOdds;
     double arcadeOdds;
     double spireOdds;
@@ -172,12 +171,9 @@ struct Room {
     Palette palette;
     Wall[FACE_CORNERS] walls;
     Passage[FACE_CORNERS] passages;
-    double gallery = 0;
     double wallTop = 0;
-    double tier = 0;
-    double step = 0;
-    double period = 0;
-    uint tiers;
+    double span = 0;
+    uint stair;
     Spire spire;
     Under under;
 }
@@ -188,7 +184,14 @@ enum Under : ubyte {
     undercroft,
 }
 
+struct Side {
+    double from = 0;
+    double start = 0;
+    uint edge;
+}
+
 struct Place {
+    Side[2] sides;
     double along = 0;
     double wall = 0;
     double rise = 0;
@@ -197,7 +200,58 @@ struct Place {
     double v = 0;
     int level;
     uint edge;
-    int stair;
+}
+
+enum double EDGE_GRID = 2 * QUARTER;
+
+Place placeOf(ref const Space space, Point p, uint quarter) {
+    double k = space.klein;
+    double a = p.x / p.t;
+    double b = p.y / p.t;
+    double scale = 1 / sqrt(1 - a * a - b * b);
+    Folded foot = foldedOf(space, a * scale, b * scale, scale, quarter);
+    double fromX = -acrossOf(space, foot.x, foot.t);
+    double fromY = -acrossOf(space, foot.y, foot.t);
+    double centre = (foot.t - k * foot.x - k * foot.y) / sqrt(1 - 2 * k * k);
+    Place place;
+    place.sides[0] = Side(signedGrid(space, foot.x), startOf(alongOf(space, fromY), foot.flips % 2 == 1), foot.edgeA);
+    place.sides[1] = Side(signedGrid(space, foot.y), startOf(alongOf(space, fromX), foot.flips % 2 == 0), foot.edgeB);
+    Side near = place.sides[0];
+    if (place.sides[1].from < near.from) {
+        near = place.sides[1];
+    }
+    place.wall = near.from;
+    place.edge = near.edge;
+    place.along = lowerOf(near.start, EDGE_GRID - near.start);
+    place.rise = signedGrid(space, p.z);
+    place.level = layerOf(space, p);
+    place.u = signedGrid(space, fromX);
+    place.v = signedGrid(space, fromY);
+    place.radius = signedGrid(space, sqrt(higherOf(centre * centre - 1, 0.0)));
+    return place;
+}
+
+double alongOf(ref const Space space, double offset) {
+    double k = space.klein;
+    return signedGrid(space, (k * sqrt(1 + offset * offset) - offset) / sqrt(1 - k * k));
+}
+
+double startOf(double along, bool fromFirst) {
+    if (fromFirst) {
+        return along;
+    } else {
+        return EDGE_GRID - along;
+    }
+}
+
+Side sideOn(ref const Place place, uint edge) {
+    if (place.sides[0].edge == edge) {
+        return place.sides[0];
+    } else if (place.sides[1].edge == edge) {
+        return place.sides[1];
+    } else {
+        return Side(double.infinity, double.infinity, edge);
+    }
 }
 
 double drifted(ref const ulong[FACE_CORNERS] corners, ulong salt) {
@@ -228,7 +282,7 @@ Wall wallOf(ulong edge) {
     }
 }
 
-Room roomOf(ref const Turtle[FACE_CORNERS] corners) {
+Room roomOf(ref const Turtle[FACE_CORNERS] corners, ref const Space space) {
     ulong[FACE_CORNERS] hashes;
     Room room;
     foreach (index, corner; corners) {
@@ -237,22 +291,11 @@ Room roomOf(ref const Turtle[FACE_CORNERS] corners) {
         room.walls[index] = wallOf(edge);
         room.passages[index] = passageOf(edge);
     }
-    room.walls[0] = Wall.closed;
-    room.gallery = LEAST_GALLERY + floor(GALLERY_SPREAD * drifted(hashes, GALLERY_SALT) + 0.5);
-    room.wallTop = room.gallery + VAULT_ABOVE_GALLERY + floor(WALL_SPREAD * drifted(hashes, WALL_SALT) + 0.5);
-    double headroom = TOP + 1 - room.wallTop;
-    room.tier = LOW_TIER;
-    if (headroom >= ROOMY_TIERS && drifted(hashes, TIER_SALT) > 0.5) {
-        room.tier = HIGH_TIER;
-    }
-    uint tiers = cast(uint) floor(headroom / room.tier);
-    if (tiers > MOST_TIERS) {
-        tiers = MOST_TIERS;
-    }
-    assert(tiers >= LEAST_TIERS);
-    room.tiers = tiers;
-    room.step = (CLOSED_AT - WALL) / tiers;
-    room.period = PERIODS[pickOf(drifted(hashes, PERIOD_SALT), PERIODS.length)];
+    room.stair = stairEdgeOf(room);
+    room.walls[room.stair] = Wall.closed;
+    room.passages[room.stair] = Passage.closed;
+    room.wallTop = GALLERY + VAULT_ABOVE_GALLERY + floor(WALL_SPREAD * drifted(hashes, WALL_SALT) + 0.5);
+    room.span = space.apothem - WALL;
     room.palette = materials.palettes.items[pickOf(drifted(hashes, PALETTE_SALT), materials.palettes.count)];
     if (drifted(hashes, SPIRE_SALT) > tuning.spireOdds) {
         room.spire = Spire.shikhara;
@@ -268,6 +311,24 @@ Room roomOf(ref const Turtle[FACE_CORNERS] corners) {
     return room;
 }
 
+uint stairEdgeOf(ref const Room room) {
+    uint index = 0;
+    while (index < FACE_CORNERS && !(room.walls[index] == Wall.closed && room.passages[index] == Passage.closed)) {
+        index += 1;
+    }
+    if (index == FACE_CORNERS) {
+        index = 0;
+        while (index < FACE_CORNERS && room.passages[index] != Passage.closed) {
+            index += 1;
+        }
+    }
+    if (index == FACE_CORNERS) {
+        return 0;
+    } else {
+        return index;
+    }
+}
+
 Passage passageOf(ulong edge) {
     if (unitOf(edge, PASSAGE_SALT) < tuning.passageOdds) {
         return Passage.open;
@@ -278,31 +339,6 @@ Passage passageOf(ulong edge) {
 
 bool isPassage(ref const Room room, ref const Place place) {
     return room.passages[place.edge] == Passage.open && CENTER - place.along < PASSAGE_HALF && place.level >= PASSAGE_FLOOR && place.level <= PASSAGE_FLOOR + PASSAGE_HEIGHT;
-}
-
-Place placeOf(uint quarter, Vec cell) {
-    Place place;
-    place.rise = cell.z;
-    place.level = cast(int) floor(cell.z);
-    place.u = CENTER - cell.x;
-    place.v = CENTER - cell.y;
-    place.radius = sqrt(place.u * place.u + place.v * place.v);
-    if (cell.x <= cell.y) {
-        place.wall = cell.x;
-        place.along = cell.y;
-        place.edge = (quarter + FACE_CORNERS - 1) % FACE_CORNERS;
-    } else {
-        place.wall = cell.y;
-        place.along = cell.x;
-        place.edge = quarter;
-    }
-    place.stair = -1;
-    if (quarter == 0 && cell.y >= WALL && cell.y < BAND && cell.x >= WALL) {
-        place.stair = cast(int) floor(cell.x);
-    } else if (quarter == 1 && cell.x >= WALL && cell.x < BAND && cell.y >= WALL) {
-        place.stair = 2 * QUARTER - 1 - cast(int) floor(cell.y);
-    }
-    return place;
 }
 
 double archOver(double half, double offset) {
@@ -320,14 +356,14 @@ bool isOpening(ref const Room room, ref const Place place) {
         case Wall.door:
             return offset < DOOR_HALF && place.rise < DOOR_HEIGHT + archOver(DOOR_HALF, offset);
         case Wall.arcade:
-            double springing = room.gallery - ARCADE_BELOW_GALLERY - ARCADE_HALF;
+            double springing = GALLERY - ARCADE_BELOW_GALLERY - ARCADE_HALF;
             return offset < ARCADE_HALF && place.rise < springing + archOver(ARCADE_HALF, offset);
         case Wall.closed:
             return false;
     }
 }
 
-bool isNiche(ref const Room room, ref const Place place) {
+double nicheOffset(ref const Room room, ref const Place place) {
     double reach = CENTER - DOOR_HALF - 1;
     if (room.walls[place.edge] == Wall.arcade) {
         reach = CENTER - ARCADE_HALF - 1;
@@ -336,40 +372,36 @@ bool isNiche(ref const Room room, ref const Place place) {
     }
     double index = floor(place.along / NICHE_PERIOD);
     double center = (index + 0.5) * NICHE_PERIOD;
-    double offset = fabs(place.along - center);
-    return center + NICHE_HALF < reach && offset < NICHE_HALF && place.rise < NICHE_HEIGHT + archOver(NICHE_HALF, offset);
-}
-
-double nicheDepth(ref const Room room, ref const Place place, uint tier) {
-    double shift = (tier % 2) * room.period / 2;
-    double cycle = place.along + shift;
-    double local = cycle - floor(cycle / room.period) * room.period - room.period / 2;
-    double across = 1 - (local / (room.period / 2)) * (local / (room.period / 2));
-    double share = (place.rise - room.wallTop - tier * room.tier) / room.tier;
-    if (across <= 0) {
-        return 0;
+    if (center + NICHE_HALF < reach) {
+        return fabs(place.along - center);
     } else {
-        return room.step * sqrt(across) * cos(PI / 2 * share);
+        return double.infinity;
     }
 }
 
-double nicheCenter(ref const Room room, ref const Place place, uint tier) {
-    double shift = (tier % 2) * room.period / 2;
-    double cycle = place.along + shift;
-    return fabs(cycle - floor(cycle / room.period) * room.period - room.period / 2);
+bool isNiche(ref const Room room, ref const Place place) {
+    double offset = nicheOffset(room, place);
+    return offset < NICHE_HALF && place.rise < NICHE_HEIGHT + archOver(NICHE_HALF, offset);
 }
 
-bool isVaultSolid(ref const Room room, ref const Place place) {
-    double above = place.rise - room.wallTop;
-    uint tier = cast(uint) floor(above / room.tier);
-    return tier < room.tiers && place.wall < WALL + (tier + 1) * room.step - nicheDepth(room, place, tier);
+bool isNicheLamp(ref const Room room, ref const Place place) {
+    return nicheOffset(room, place) < LAMP && place.rise >= NICHE_LAMP && place.rise < NICHE_LAMP + 1;
+}
+
+bool isOnRib(ref const Place place) {
+    return place.u < RIB || place.v < RIB || fabs(place.u - place.v) < RIB;
+}
+
+double vaultAt(ref const Room room, double wall) {
+    double rest = 1 - clamped((wall - WALL) / room.span, 0.0, 1.0);
+    return room.wallTop + (CROWN - room.wallTop) * sqrt(1 - rest * rest);
 }
 
 double spireRadius(ref const Room room, ref const Place place) {
-    double top = room.gallery + 1;
+    double top = GALLERY + 1;
     double stepped = floor(place.rise / SPIRE_TIER) * SPIRE_TIER;
     double rib = 0;
-    if (place.u < RIB || place.v < RIB || fabs(place.u - place.v) < RIB) {
+    if (isOnRib(place)) {
         rib = RIB_OUT;
     }
     if (place.level == 0) {
@@ -387,44 +419,63 @@ double spireRadius(ref const Room room, ref const Place place) {
 
 Choice floorChoice(ref const Room room, ref const Place place) {
     Palette palette = room.palette;
-    uint ring = cast(uint) floor(place.radius / RING_WIDTH);
     if (place.wall < BAND) {
         return Choice.of(palette.inlay);
     } else if (fabs(place.u - place.v) < SPOKE || place.u < SPOKE || place.v < SPOKE) {
         return Choice.of(palette.inlay);
-    } else if (ring % 2 == 1 && place.radius < RINGED) {
+    } else if (place.radius >= RING_FROM && place.radius < RING_FROM + RING_WIDTH) {
         return Choice.of(palette.inlay);
     } else {
         return Choice.of(palette.floor);
     }
 }
 
-bool isRim(Vec cell) {
-    int x = cast(int) floor(cell.x);
-    int y = cast(int) floor(cell.y);
+int acrossA(ref const Place place) {
+    return cast(int) floor(place.sides[0].from);
+}
+
+int acrossB(ref const Place place) {
+    return cast(int) floor(place.sides[1].from);
+}
+
+bool isInPort(ref const Place place) {
+    return place.sides[0].from < PORT && place.sides[1].from < PORT;
+}
+
+bool isRim(ref const Place place) {
+    int x = acrossA(place);
+    int y = acrossB(place);
     return (x == PORT || y == PORT) && x <= PORT && y <= PORT && (x + y) % RIM_GAP != 0;
 }
 
-bool isRubble(Vec cell) {
-    int x = cast(int) floor(cell.x);
-    int y = cast(int) floor(cell.y);
+bool isRubble(ref const Place place) {
+    int x = acrossA(place);
+    int y = acrossB(place);
     return (x == PORT + 1 && y == 1) || (x == 1 && y == PORT + 2) || (x == PORT + 2 && y == PORT + 1);
 }
 
-bool isCryptStair(uint quarter, Vec cell) {
-    return quarter == CRYPT_QUARTER && cell.y >= BAND && cell.y < BAND + 2 && cell.x >= CRYPT_STAIR && cell.x < CRYPT_STAIR + CRYPT_DEPTH;
+Side cryptSide(ref const Room room, ref const Place place) {
+    return sideOn(place, (room.stair + CRYPT_QUARTER) % FACE_CORNERS);
 }
 
-Choice underChoice(ref const Room room, uint quarter, ref const Place place, Vec cell, Clearing clearing) {
+bool isCryptStair(ref const Room room, ref const Place place) {
+    Side side = cryptSide(room, place);
+    return side.from >= BAND && side.from < BAND + 2 && side.start >= CRYPT_STAIR && side.start < CRYPT_STAIR + CRYPT_DEPTH;
+}
+
+int cryptStepOf(ref const Room room, ref const Place place) {
+    return cast(int) floor(cryptSide(room, place).start) - CRYPT_STAIR;
+}
+
+Choice underChoice(ref const Room room, ref const Place place, Clearing clearing) {
     Palette palette = room.palette;
     int bottom = FLOOR - CRYPT_DEPTH - 1;
     if (clearing != Clearing.built) {
         return Choice.keep();
     } else if (place.level == bottom) {
         return floorChoice(room, place);
-    } else if (isCryptStair(quarter, cell)) {
-        int step = cast(int) floor(cell.x) - CRYPT_STAIR;
-        if (place.level <= FLOOR - 1 - step) {
+    } else if (isCryptStair(room, place)) {
+        if (place.level <= FLOOR - 1 - cryptStepOf(room, place)) {
             return Choice.of(palette.inlay);
         } else {
             return Choice.of(Material.none);
@@ -434,9 +485,9 @@ Choice underChoice(ref const Room room, uint quarter, ref const Place place, Vec
             case Under.crypt:
                 return cryptChoice(room, place);
             case Under.cistern:
-                return cisternChoice(room, place, cell);
+                return cisternChoice(room, place);
             case Under.undercroft:
-                return undercroftChoice(room, place, cell);
+                return undercroftChoice(room, place);
         }
     }
 }
@@ -460,15 +511,15 @@ Choice cryptChoice(ref const Room room, ref const Place place) {
     }
 }
 
-bool isColumn(Vec cell) {
-    return floorMod(cast(int) floor(cell.x), COLUMN_EVERY) == COLUMN_AT && floorMod(cast(int) floor(cell.y), COLUMN_EVERY) == COLUMN_AT;
+bool isColumn(ref const Place place) {
+    return floorMod(acrossA(place), COLUMN_EVERY) == COLUMN_AT && floorMod(acrossB(place), COLUMN_EVERY) == COLUMN_AT;
 }
 
-Choice cisternChoice(ref const Room room, ref const Place place, Vec cell) {
+Choice cisternChoice(ref const Room room, ref const Place place) {
     Palette palette = room.palette;
     int water = FLOOR - CRYPT_DEPTH;
     bool path = place.wall < CRYPT_WALL + 1 + LEDGE || place.u < CISTERN_PATH || place.v < CISTERN_PATH;
-    if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(cell)) {
+    if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(place)) {
         if (place.level == FLOOR - 1) {
             return Choice.of(materials.lamp);
         } else {
@@ -487,10 +538,10 @@ Choice cisternChoice(ref const Room room, ref const Place place, Vec cell) {
     }
 }
 
-Choice undercroftChoice(ref const Room room, ref const Place place, Vec cell) {
+Choice undercroftChoice(ref const Room room, ref const Place place) {
     Palette palette = room.palette;
     int bottom = FLOOR - CRYPT_DEPTH - 1;
-    if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(cell)) {
+    if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(place)) {
         if (place.level == FLOOR - 1) {
             return Choice.of(materials.lamp);
         } else {
@@ -509,105 +560,170 @@ Choice undercroftChoice(ref const Room room, ref const Place place, Vec cell) {
     }
 }
 
-Choice cellChoice(ref const Room room, uint quarter, Vec cell, Clearing clearing) {
-    Place place = placeOf(quarter, cell);
+Choice shellChoice(ref const Room room, Place place) {
     Palette palette = room.palette;
-    double gallery = room.gallery;
-    if (place.level < FLOOR) {
-        return underChoice(room, quarter, place, cell, clearing);
-    } else if (clearing == Clearing.port && place.level == FLOOR && cell.x < PORT && cell.y < PORT) {
-        return Choice.keep();
-    } else if (place.level == FLOOR && clearing == Clearing.built && isCryptStair(quarter, cell) && cell.x < CRYPT_STAIR + 2) {
-        return Choice.of(Material.none);
-    } else if (place.level == FLOOR) {
-        return floorChoice(room, place);
-    } else if (clearing == Clearing.port && place.level == 0 && isRim(cell)) {
-        return Choice.of(palette.inlay);
-    } else if (clearing == Clearing.port && place.level == 0 && isRubble(cell)) {
-        return Choice.of(palette.wall);
-    } else if (place.stair >= STAIR_START && place.stair < STAIR_START + gallery - 1 && place.level < cast(int) gallery) {
-        if (place.level < place.stair - STAIR_START + 1) {
-            return Choice.of(palette.inlay);
-        } else {
-            return Choice.keep();
-        }
-    } else if (clearing != Clearing.built && cell.x < CLEAR && cell.y < CLEAR) {
-        return Choice.keep();
-    } else if (place.wall < WALL && isPassage(room, place)) {
+    if (place.wall < WALL && isPassage(room, place)) {
         if (place.level == PASSAGE_FLOOR) {
             return Choice.of(materials.runner);
         } else {
             return Choice.of(Material.none);
         }
     } else if (room.spire == Spire.shikhara && place.radius < spireRadius(room, place)) {
-        if (place.rise >= gallery + FINIAL_ABOVE_GALLERY) {
+        if (place.rise >= GALLERY + FINIAL_ABOVE_GALLERY) {
             return Choice.of(materials.lamp);
         } else {
             return Choice.of(palette.accent);
         }
     } else if (place.rise >= room.wallTop) {
-        if (isVaultSolid(room, place)) {
-            Place below = place;
-            below.rise -= 1;
-            uint tier = cast(uint) floor((place.rise - room.wallTop) / room.tier);
-            if (tier % 2 == 1 && !isVaultSolid(room, below) && nicheCenter(room, place, tier) < LAMP) {
-                return Choice.of(materials.lamp);
-            } else if (tier % 2 == 1) {
-                return Choice.of(palette.rib);
-            } else {
-                return Choice.of(palette.vault);
-            }
-        } else {
-            return Choice.keep();
-        }
+        return vaultChoice(room, place);
     } else if (place.wall < WALL) {
         if (isOpening(room, place)) {
-            return Choice.keep();
+            return Choice.of(Material.none);
         } else if (place.wall >= INNER_WALL && isNiche(room, place)) {
-            return Choice.keep();
-        } else if (place.level == 0 || place.level == cast(int) gallery - 1) {
+            return Choice.of(Material.none);
+        } else if (place.wall < INNER_WALL && isNicheLamp(room, place)) {
+            return Choice.of(materials.lamp);
+        } else if (place.wall >= INNER_WALL && isOnRib(place) && place.rise >= room.wallTop - 1) {
+            return Choice.of(materials.lamp);
+        } else if (place.level == 0 || place.level == GALLERY - 1) {
             return Choice.of(palette.inlay);
         } else {
             return Choice.of(palette.wall);
         }
-    } else if (place.wall < BAND && place.level == cast(int) gallery - 1) {
+    } else {
+        return Choice.of(Material.none);
+    }
+}
+
+Choice vaultChoice(ref const Room room, ref const Place place) {
+    Palette palette = room.palette;
+    double surface = vaultAt(room, place.wall);
+    if (place.rise >= TOP + 1) {
+        return Choice.keep();
+    } else if (isOnRib(place) && place.rise >= surface - RIB_DEPTH) {
+        if (place.radius < KEYSTONE && place.rise < surface) {
+            return Choice.of(materials.lamp);
+        } else {
+            return Choice.of(palette.rib);
+        }
+    } else if (place.rise >= surface) {
+        return Choice.of(palette.vault);
+    } else {
+        return Choice.of(Material.none);
+    }
+}
+
+int treadsOf() {
+    return GALLERY - 1;
+}
+
+int stairOf(ref const Room room, ref const Place place) {
+    return cast(int) floor(sideOn(place, room.stair).start);
+}
+
+bool isOnStair(ref const Room room, ref const Place place) {
+    Side side = sideOn(place, room.stair);
+    return side.from >= WALL && side.from < BAND && side.start >= STAIR_START && side.start < STAIR_START + TREAD_DEPTH * treadsOf() && place.level < GALLERY;
+}
+
+Choice stairChoice(ref const Room room, ref const Place place) {
+    if (place.level <= (stairOf(room, place) - STAIR_START) / TREAD_DEPTH) {
+        return Choice.of(room.palette.inlay);
+    } else {
+        return Choice.of(Material.none);
+    }
+}
+
+bool isLedge(ref const Place place) {
+    return place.level == GALLERY - 1 && place.wall >= WALL && place.wall < BAND;
+}
+
+Choice hallChoice(ref const Room room, ref const Space space, uint quarter, Clearing clearing, Point point) {
+    Place place = placeOf(space, point, quarter);
+    if (place.level < FLOOR) {
+        return underChoice(room, place, clearing);
+    } else {
+        return roomChoice(room, space, place, clearing, point);
+    }
+}
+
+Choice roomChoice(ref const Room room, ref const Space space, ref const Place place, Clearing clearing, Point point) {
+    Palette palette = room.palette;
+    if (clearing == Clearing.port && place.level == FLOOR && isInPort(place)) {
+        return Choice.keep();
+    } else if (place.level == FLOOR && clearing == Clearing.built && isCryptStair(room, place) && cryptStepOf(room, place) < 2) {
+        return Choice.of(Material.none);
+    } else if (place.level == FLOOR) {
+        return floorChoice(room, place);
+    } else if (clearing == Clearing.port && place.level == 0 && isRim(place)) {
+        return Choice.of(palette.inlay);
+    } else if (clearing == Clearing.port && place.level == 0 && isRubble(place)) {
+        return Choice.of(palette.wall);
+    } else if (isOnStair(room, place)) {
+        return stairChoice(room, place);
+    } else if (clearing == Clearing.clear && isCourt(space, point)) {
+        return Choice.keep();
+    } else if (isLedge(place)) {
         return Choice.of(palette.inlay);
     } else {
-        return Choice.keep();
+        return shellChoice(room, place);
     }
+}
+
+Point cellPointOf(ref const Space space, Vec cell) {
+    return columnPointOf(space, cast(int) floor(cell.x), cast(int) floor(cell.y), cast(int) floor(cell.z));
+}
+
+bool isCourt(ref const Space space, Point p) {
+    double a = p.x / p.t;
+    double b = p.y / p.t;
+    double scale = 1 / sqrt(1 - a * a - b * b);
+    return signedGrid(space, a * scale) < CLEAR && signedGrid(space, b * scale) < CLEAR;
 }
 
 void hall(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, face));
-    Room made = roomOf(corners);
+    Space space = spaceOf(corners[0]);
+    Room made = roomOf(corners, space);
     foreach (index, corner; corners) {
         uint quarter = cast(uint) index;
         Clearing clearing = clearingAt(corner);
         Choice choose(Vec cell) {
-            return cellChoice(made, quarter, cell, clearing);
+            return hallChoice(made, space, quarter, clearing, cellPointOf(space, cell));
+        }
+        Choice chooseUpper(Vec cell) {
+            return hallChoice(made, space, quarter, clearing, fromUpper(space, cellPointOf(space, cell)));
         }
         emit!choose(Slab(upright(corner), Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(FLOOR - CRYPT_DEPTH - 1, TOP)));
+        emit!chooseUpper(Slab(upperColumn(corner), Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(0, 2 * QUARTER - 1)));
+    }
+}
+
+void stopAlong(Turtle first, Turtle second, float along, float stand) {
+    if (along < QUARTER) {
+        first.stop(along, BAND - 1, stand);
+    } else {
+        second.stop(BAND - 1, 2 * QUARTER - along, stand);
     }
 }
 
 void route(ref const Turtle[FACE_CORNERS] corners, ref const Room made) {
-    Turtle first = upright(corners[0]);
-    Turtle second = upright(corners[1]);
-    int last = STAIR_START + cast(int) made.gallery - 2;
+    Turtle first = upright(corners[made.stair]);
+    Turtle second = upright(corners[(made.stair + 1) % FACE_CORNERS]);
+    int treads = treadsOf();
+    float gallery = GALLERY;
+    int corner = 2 * QUARTER - cast(int) BAND;
     first.stop(STAIR_START - 1.5f, BAND - 1, 0);
-    foreach (tread; STAIR_START .. last + 1) {
-        float top = tread - STAIR_START + 1;
-        if (tread < QUARTER) {
-            first.stop(tread + 0.5f, BAND - 1, top);
-        } else {
-            second.stop(BAND - 1, 2 * QUARTER - 1 - tread + 0.5f, top);
-        }
+    foreach (tread; 0 .. treads) {
+        stopAlong(first, second, STAIR_START + TREAD_DEPTH * tread + 1, tread + 1);
     }
-    float gallery = cast(float) made.gallery;
-    immutable float[3] back = [5.5f, 3.5f, 3];
-    second.stop(BAND - 1, 2 * QUARTER - 1 - last - 0.5f, gallery);
-    foreach (spot; back) {
-        second.stop(BAND - 1, spot, gallery);
+    int ledge = STAIR_START + TREAD_DEPTH * treads;
+    while (ledge < corner) {
+        stopAlong(first, second, ledge + 0.5f, gallery);
+        ledge += TREAD_DEPTH;
+    }
+    if (STAIR_START + TREAD_DEPTH * treads <= corner) {
+        second.stop(BAND - 1, BAND - 1, gallery);
     }
     immutable float[3] onward = [5.5f, 8.5f, 11];
     foreach (spot; onward) {
@@ -622,12 +738,73 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.portRule(api, KindTag.of(VAULT_TAG), tuning.portShare, &portAt, null, 0);
     api.tileReach(api, KindTag.of(VAULT_TAG), TOP + 1, CRYPT_BELOW);
     api.worldLook(api, LOOK);
-    api.fog(api, tuning.fog);
     Turtle(api, site).build("underground");
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, site));
-    Room made = roomOf(corners);
+    Space space = spaceOf(corners[0]);
+    Room made = roomOf(corners, space);
     route(corners, made);
-    upright(corners[0]).entrance(QUARTER + 15.5f, CENTER - 3, 0);
+    Turtle facing = upright(corners[(made.stair + SPAWN_EDGE) % FACE_CORNERS]).rollLeft();
+    Flat door = doorBefore(Flat(facing.gridKlein(SPAWN_FROM_WALL), -space.klein));
+    facing.entrance(cast(float) gridAt(facing, door.x), cast(float) gridAt(facing, door.y), 0);
+}
+
+struct Flat {
+    double x = 0;
+    double y = 0;
+}
+
+Flat hyperboloidOf(Flat klein) {
+    double scale = 1 / sqrt(1 - klein.x * klein.x - klein.y * klein.y);
+    return Flat(klein.x * scale, klein.y * scale);
+}
+
+Flat kleinOf(Flat spatial) {
+    double scale = 1 / sqrt(1 + spatial.x * spatial.x + spatial.y * spatial.y);
+    return Flat(spatial.x * scale, spatial.y * scale);
+}
+
+Flat spawnFrom(Flat door) {
+    double sinhReach = sqrt(door.x * door.x + door.y * door.y);
+    double nx = door.x / sinhReach;
+    double ny = door.y / sinhReach;
+    double coshReach = sqrt(1 + sinhReach * sinhReach);
+    double qx = -sinh(SPAWN_BEFORE);
+    double qt = cosh(SPAWN_BEFORE);
+    double along = qx * nx;
+    double moved = coshReach * along + sinhReach * qt;
+    return Flat(moved * nx + qx - along * nx, moved * ny - along * ny);
+}
+
+Flat doorBefore(Flat spawn) {
+    Flat wanted = hyperboloidOf(spawn);
+    Flat door = wanted;
+    foreach (_; 0 .. DOOR_ROUNDS) {
+        Flat reached = spawnFrom(door);
+        door = Flat(door.x + wanted.x - reached.x, door.y + wanted.y - reached.y);
+    }
+    return kleinOf(door);
+}
+
+double gridAt(Turtle frame, double klein) {
+    double low = -SEARCHED_GRID;
+    double high = SEARCHED_GRID;
+    foreach (_; 0 .. GRID_ROUNDS) {
+        double middle = (low + high) / 2;
+        if (signedKleinOf(frame, middle) < klein) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return (low + high) / 2;
+}
+
+double signedKleinOf(Turtle frame, double grid) {
+    if (grid < 0) {
+        return -frame.gridKlein(-grid);
+    } else {
+        return frame.gridKlein(grid);
+    }
 }
 
 immutable Connection ROUTED = Connection.forced(Style.hidden, Routing.routed);

@@ -15,11 +15,12 @@ worlds-grounds grounds {
 }
 
 worlds-voids voids {
-    everywhere: lattice:colossus
+    world: lattice:regions
     layers -> [
-        { until: 3, world: lattice:hang, region: lattice:branch, look: lattice:look, fog: 3.5, title: "the lattice void" }
-        { until: 5, world: lattice:drift, region: lattice:hang, over: lattice:stars, look: worlds:drift, fog: 3, title: "the drift void" }
-        { until: 100, world: lattice:branch, region: lattice:drift, over: lattice:stars, look: worlds:branch, fog: 2.5, title: "the branch void" }
+        { until: 5, look: worlds:ways, load-radius: 4.023, title: "the hanging ways" }
+        { until: 8, look: worlds:upper, load-radius: 4.023, title: "the upper void" }
+        { until: 10, look: worlds:drift, load-radius: 3.455, title: "the middle void" }
+        { until: 100, look: worlds:branch, load-radius: 2.887, title: "the deep void" }
     ]
 }
 
@@ -27,7 +28,6 @@ worlds-sights sights {
     sights -> [
         { title: "a wild ground", tag: horospheres:wild }
         { title: "a city", tag: horospheres:city }
-        { title: "the backrooms", tag: horospheres:backrooms }
         { title: "a library", tag: library:library }
         { title: "the library's stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
         { title: "a vault", tag: vaults:vaults }
@@ -39,8 +39,23 @@ worlds-sights sights {
     ]
 }
 
-look drift { color: #0a0d29, tint: fog }
-look branch { color: #210a0f, tint: fog }
+look ways { }
+look upper { }
+look drift { }
+look branch { }
+
+area upper-area { title: "upper void", under: worlds:upper }
+area drift-area { title: "middle void", under: worlds:drift }
+area branch-area { title: "deep void", under: worlds:branch }
+area book-void-area { title: "book void", ground: library:library, under: lattice:look }
+area bottom-rock-area { title: "bottom rock" }
+area geode-area { title: "geode" }
+area bunker-area { title: "bunker" }
+area lab-area { title: "lab" }
+area ruin-area { title: "ruin", within -> bottom-rock-area }
+area watchtower-area { title: "watchtower" }
+area crown-area { title: "crown" }
+area palace-area { title: "palace" }
 
 worlds-fixtures worlds:fixtures {
     watch-lamp -> worlds:watch-lamp
@@ -65,6 +80,34 @@ recipe worlds:break-watch-lamp {
     at -> game:workbench-station
     produces -> base:glass { yield: 3 }
     consumes -> worlds:watch-lamp
+}
+
+recipe worlds:unhang-ring-lamp {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:light-panel
+    consumes -> base:ring-lamp
+}
+
+recipe worlds:break-ring-lamp {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:glass { yield: 3 }
+    consumes -> base:ring-lamp
+}
+
+recipe worlds:string-bead-lamps {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:light-panel
+    consumes -> base:bead-lamp { count: 3 }
+}
+
+recipe worlds:break-bead-lamp {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:glass
+    consumes -> base:bead-lamp
 }
 
 material worlds:crystal {
@@ -95,7 +138,7 @@ insight worlds:rumor-geode {
 
 insight worlds:rumor-deep {
     title: "a rumor: the deep"
-    notice: "Under the crust hangs the lattice, and under the lattice the drift and the branches, and their kind changes as you go sideways too. Below all of it a maze hangs on nothing, and below the maze is rock again. Nobody falls forever."
+    notice: "Under the crust the deep is a country of its own: girder works with lanterns, broken gardens hung with glowing fruit, groves of white limbs, drifts of floating islands, fields of rock that glows, and long empty reaches with a lit pole standing in them. From inside one you can see the next. Below all of it a maze hangs on nothing, and below the maze is rock again. Nobody falls forever."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -117,17 +160,81 @@ finds-materials worlds:finds {
     catalog -> pharmacology:catalog
     crystal -> worlds:crystal
     spool -> game:spool
-    temple-stone -> base:marble
-    temple-step -> base:diorite
-    temple-shade -> base:gabbro
-    temple-iron -> worlds:temple-iron
     made-ground -> worlds:made-ground
     bunker-odds: 0.02
     lab-odds: 0.01
     geode-odds: 0.04
     ruin-odds: 0.05
-    temple-odds: 0.02
 }
+
+temples worlds:temples {
+    stones -> [
+        { stone -> base:marble, roof -> base:marble }
+        { stone -> base:limestone, roof -> base:clay }
+        { stone -> base:dolomite, roof -> base:clay }
+    ]
+    frieze -> base:slate
+    iron -> worlds:temple-iron
+    altar -> worlds:altar
+    offering -> worlds:offering-chest
+    flame -> worlds:temple-flame
+    odds: 0.06
+    ruined-odds: 0.12
+}
+
+material worlds:altar {
+    color: #e2d3ae
+    grain: 0.05
+    break-seconds: 8
+    mining-tier: 4
+    title: "altar"
+    about: "The block that makes a place a temple. A votive laid on it carries whoever lays it to a place they marked. It is hard to break: only an iron pickaxe takes it, and it can be set down anywhere."
+    fills -> game:altar-role
+}
+
+material worlds:offering-chest {
+    color: #7a5a34
+    grain: 0.1
+    container
+    signal: container
+    draws: 1
+    finds -> offered-votive
+    title: "offering chest"
+    about: "The chest that stands before a temple's altar. The first to open it finds the votive left there."
+}
+
+found-stack offered-votive { item -> game:votive, count: 1, share: 1 }
+
+recipe worlds:cast-votive {
+    seconds: 9
+    at -> pharmacology:lab-station
+    produces -> game:votive
+    consumes -> worlds:temple-iron { count: 3 }
+    consumes -> base:steel { count: 3 }
+}
+
+material worlds:temple-flame {
+    color: #ffd9a6
+    glows
+    title: "temple flame"
+    about: "A flame kept in a temple: hung between the columns of its colonnade, beside its door and on the walls of its room."
+}
+
+recipe worlds:unhang-temple-flame {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:light-panel
+    consumes -> worlds:temple-flame
+}
+
+recipe worlds:break-temple-flame {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> base:glass { yield: 3 }
+    consumes -> worlds:temple-flame
+}
+
+area temple-area { title: "temple", within -> bottom-rock-area }
 
 material worlds:made-ground {
     color: #866043

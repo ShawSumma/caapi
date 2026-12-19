@@ -1,5 +1,5 @@
 const float LEAST_RISING = 1e-6;
-const float SLOPE_STEP = 1.0 / 16.0;
+const float LEAST_OPEN = 1e-6;
 const uint WARP_COMPONENTS = 3u;
 const uint AXIS_Y_MIX = 0x4B2E6A19u;
 const uint AXIS_Z_MIX = 0x2D9C5F83u;
@@ -12,10 +12,8 @@ const float VALUE_STEP = 1.0 / 16777216.0;
 const float PI = 3.14159265358979;
 const float LOGISTIC_SCALE = PI / sqrt(3.0);
 const float FOOTPRINT_VARIANCE = 1.0 / 12.0;
-const uint FACING_STEPS = 8u;
 const uint SLOPE_SALT = 8192u;
 const uint RELIEF_OCTAVES = 3u;
-const float RELIEF_STEP = 0.25;
 const uint MAZE_SALT = 16384u;
 const uint MAZE_GAP_SALT = 32768u;
 const uint MAZE_HALVES = 4u;
@@ -24,6 +22,9 @@ const uint GARDEN_ODDS = 6u;
 const uint GARDEN_KINDS = 9u;
 const uint LEAST_GARDEN_LEVEL = 3u;
 const uint MOST_GARDEN_LEVEL = 6u;
+const int FINE_LEVELS = int(MOST_GARDEN_LEVEL);
+const float HEDGE_RISE = 2.0;
+const uint GARDEN_TRIANGLE = 1u;
 const uint GARDEN_TURNED = 2u;
 const uint GARDEN_FLIPPED = 3u;
 const uint GARDEN_BACK = 4u;
@@ -40,48 +41,18 @@ const float SPONGE_COVER = 0.7023319615912208;
 const float PYRAMID_COVER = 0.2373046875;
 const uint GRAIN_OCTAVES = 7u;
 const uint GRAIN_SALT = 131072u;
-const float UNSEEN_SHARE = 1.0 / 510.0;
 const float SATURATED_SHARE = 1.0 / 1024.0;
-const float FOG_VISIBILITY_THRESHOLD = 1e-3;
+const uint RELIEF_HIT_STEPS = 2u;
 
 float voxel_radius(float depth, vec2 slope) {
     return depth_scale / (depth + depth_scale) * sqrt(1.0 + dot(slope, slope));
-}
-
-float fog_kept(float apart) {
-    return pow(FOG_VISIBILITY_THRESHOLD, pow(apart * fog_density, fog_sharpness));
 }
 
 bool is_far_shown(float radius, float hit_apart) {
     if (radius >= 1.0) {
         return true;
     }
-    float apart = atanh(radius);
-    return 1.0 - fog_kept(apart) > UNSEEN_SHARE || apart > hit_apart - far_relief;
-}
-
-vec3 air_through_haze(vec4 point, vec4 direction) {
-    vec3 made = vec3(0.0);
-    float first = AIR_NO_ENTRY;
-    for (uint index = 0u; index < air_count; index++) {
-        vec4 normal = air_normals[index];
-        float over = minkowski(normal, point);
-        float share = air_share(index, point, over);
-        if (share > 0.0) {
-            float rising = minkowski(normal, direction);
-            float clearing = air_glows[index].w;
-            float path = air_path(over, rising, air_bounds[index].x, air_bounds[index].y);
-            float entry = air_entry(over, rising, air_bounds[index].x, air_bounds[index].y);
-            made += share * air_glows[index].rgb * clearing * (1.0 - exp(-path / clearing)) * fog_kept(entry);
-            first = min(first, entry);
-        }
-    }
-    return made + (1.0 - fog_kept(first)) * air_haze.rgb;
-}
-
-vec3 sky_toward(vec2 slope) {
-    vec3 toward = normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0));
-    return seen_color(air_through_haze(eye, motion_inverse(camera_inverse) * vec4(toward, 0.0)));
+    return atanh(radius) > hit_apart - far_relief;
 }
 
 uint lattice_hash(ivec3 cell, uint salt) {
@@ -169,24 +140,141 @@ float garden_share(uint kind, uvec2 local, uint size, float cells) {
     return 1.0 - pow(0.75, float(coarse));
 }
 
-float strip_share(float within, float wall, float cells) {
-    return clamp((wall - within) / cells + 0.5, 0.0, 1.0);
+float seen_hedge(float covered, float density, float cosine) {
+    float lean = sqrt(max(1.0 - cosine * cosine, 0.0)) / max(cosine, LEAST_RISING);
+    float pieces = -log(max(1.0 - density, LEAST_OPEN));
+    return 1.0 - (1.0 - covered) * exp(-(2.0 / PI) * pieces * far_wall_aspect * lean);
 }
 
-float hedge_share(vec3 toward, float footprint) {
+uint face_axis(vec3 toward) {
     vec3 size = abs(toward);
-    uint axis = 2u;
     if (size.x >= size.y && size.x >= size.z) {
-        axis = 0u;
+        return 0u;
     } else if (size.y >= size.z) {
-        axis = 1u;
+        return 1u;
     }
-    vec3 turned = toward;
+    return 2u;
+}
+
+vec3 face_turned(vec3 toward, uint axis) {
     if (axis == 1u) {
-        turned = toward.yzx;
+        return toward.yzx;
     } else if (axis == 2u) {
-        turned = toward.zxy;
+        return toward.zxy;
     }
+    return toward;
+}
+
+vec2 heading_on_face(vec3 turned, vec3 away) {
+    vec2 made = (abs(turned.x) * away.yz - turned.yz * sign(turned.x) * away.x) / (vec2(turned.x * turned.x) + turned.yz * turned.yz);
+    float size = length(made);
+    if (!(size > LEAST_RISING)) {
+        return vec2(0.0);
+    }
+    return made / size;
+}
+
+float wall_cover(uint face, uint along, uint level, vec2 at, uvec2 cell, float cells, float octave, float shadow, out float mean_cover, out float bare_cover) {
+    float side = float(1u << far_maze_levels);
+    float spacing = side;
+    float closed = 1.0;
+    if (level < far_maze_levels) {
+        spacing = float(2u << level);
+        closed = 1.0 - (1.0 - 1.0 / float(MAZE_HALVES)) / float(1u << level);
+    }
+    float width = far_wall_share + abs(shadow);
+    mean_cover = closed * min(width / spacing, 1.0);
+    bare_cover = closed * min(far_wall_share / spacing, 1.0);
+    float detail = clamp(float(level + 1u) - octave, 0.0, 1.0);
+    if (!(detail > 0.0) || width >= spacing) {
+        return mean_cover;
+    }
+    float low = min(shadow, 0.0);
+    float high = far_wall_share + max(shadow, 0.0);
+    float aim = at[along] - 0.5 * (low + high);
+    float boundary = 0.0;
+    if (level == far_maze_levels) {
+        if (aim > side / 2.0) {
+            boundary = side;
+            low -= far_wall_share;
+            high -= far_wall_share;
+        }
+    } else {
+        float first = float(1u << level);
+        boundary = clamp(floor((aim - first) / spacing + 0.5) * spacing + first, first, side - first);
+    }
+    float overlap = clamp(min(boundary + high, at[along] + cells / 2.0) - max(boundary + low, at[along] - cells / 2.0), 0.0, cells) / cells;
+    float drawn = 0.0;
+    if (overlap > 0.0 && is_wall_at(face, along, uint(boundary), cell[1u - along])) {
+        drawn = overlap;
+    }
+    return mix(mean_cover, drawn, detail);
+}
+
+float feature_share(uint kind, vec2 local, float size, float cells) {
+    float half_side = 0.0;
+    float cover = 0.0;
+    if (kind == GARDEN_SPONGE) {
+        half_side = SPONGE_HALF;
+        cover = SPONGE_COVER;
+    } else if (kind == GARDEN_PYRAMID) {
+        half_side = PYRAMID_HALF;
+        cover = PYRAMID_COVER;
+    } else if (kind == GARDEN_TERRACES) {
+        half_side = TERRACE_HALF;
+        cover = 1.0;
+    }
+    float pitch = HEDGE_CELLS / far_wall_share;
+    vec2 blocks = (local - size / 2.0) * pitch;
+    float window = max(cells * pitch, LEAST_RISING);
+    vec2 overlap = clamp(min(vec2(half_side), blocks + window / 2.0) - max(vec2(-half_side), blocks - window / 2.0), vec2(0.0), vec2(window)) / window;
+    return cover * overlap.x * overlap.y;
+}
+
+float garden_mean_open(uint level, float elevation) {
+    uint size = 1u << level;
+    float triangle = garden_share(GARDEN_TRIANGLE, uvec2(0u), size, float(size));
+    float parity = garden_share(GARDEN_PARITY, uvec2(0u), size, float(size));
+    float hidden = float(GARDEN_PARITY - GARDEN_TRIANGLE) * seen_hedge(triangle, triangle, elevation) + seen_hedge(parity, parity, elevation);
+    return 1.0 - hidden / float(GARDEN_KINDS);
+}
+
+float garden_mean_stone(uint level) {
+    float size = float(1u << level);
+    float made = 0.0;
+    for (uint kind = GARDEN_SPONGE; kind <= GARDEN_TERRACES; kind++) {
+        made += feature_share(kind, vec2(size / 2.0), size, size);
+    }
+    return made / float(GARDEN_KINDS);
+}
+
+float post_open_share(float bare_open) {
+    return clamp((far_wall_share - 1.0 + bare_open) / max(bare_open, LEAST_OPEN), 0.0, 1.0);
+}
+
+vec2 post_corner(vec2 at) {
+    float side = float(1u << far_maze_levels);
+    return clamp(floor(at - 0.5 * far_wall_share + 0.5), vec2(0.0), vec2(side));
+}
+
+float post_overlap(float at, float corner, float cells) {
+    float side = float(1u << far_maze_levels);
+    float low = corner;
+    if (corner == side) {
+        low = side - far_wall_share;
+    }
+    return clamp(min(low + far_wall_share, at + cells / 2.0) - max(low, at - cells / 2.0), 0.0, cells) / cells;
+}
+
+bool is_post_bare(uint face, vec2 corner) {
+    uint last = (1u << far_maze_levels) - 1u;
+    uvec2 row = min(uvec2(corner), uvec2(last));
+    return !is_wall_at(face, 0u, uint(corner.x), row.y) && !is_wall_at(face, 1u, uint(corner.y), row.x);
+}
+
+float hedge_cover(vec3 toward, vec3 away, float footprint, float elevation, out float stone) {
+    uint axis = face_axis(toward);
+    vec3 turned = face_turned(toward, axis);
     uint face = axis * 2u;
     if (turned.x < 0.0) {
         face += 1u;
@@ -195,44 +283,76 @@ float hedge_share(vec3 toward, float footprint) {
     vec2 at = (atan(turned.yz / abs(turned.x)) * 4.0 / PI + 1.0) / 2.0 * side;
     at = clamp(at, vec2(0.0), vec2(side - 0.001));
     uvec2 cell = uvec2(floor(at));
-    vec2 within = at - floor(at);
-    float cells = footprint * side / (PI / 2.0);
-    uint level = MOST_GARDEN_LEVEL;
-    while (level >= LEAST_GARDEN_LEVEL && level < far_maze_levels) {
+    float cells = max(footprint * side / (PI / 2.0), LEAST_RISING);
+    float octave = log2(cells);
+    float lean = sqrt(max(1.0 - elevation * elevation, 0.0)) / max(elevation, LEAST_RISING);
+    vec2 reach = heading_on_face(turned, face_turned(away, axis)) * lean * far_wall_share / HEDGE_CELLS;
+    float hedge_blocks = far_hedge_height;
+    float seen_level[FINE_LEVELS];
+    float mean_level[FINE_LEVELS];
+    for (int level = 0; level < FINE_LEVELS; level++) {
+        seen_level[level] = 1.0;
+        mean_level[level] = 1.0;
+    }
+    float coarse = 1.0;
+    vec2 bare_open = vec2(1.0);
+    for (uint level = 0u; level <= far_maze_levels; level++) {
+        float tall = hedge_blocks + HEDGE_RISE * float(level);
+        for (uint along = 0u; along < 2u; along++) {
+            float mean_cover = 0.0;
+            float bare_cover = 0.0;
+            float cover = wall_cover(face, along, level, at, cell, cells, octave, tall * reach[along], mean_cover, bare_cover);
+            bare_open[along] *= 1.0 - bare_cover;
+            if (level < MOST_GARDEN_LEVEL) {
+                seen_level[int(level)] *= 1.0 - cover;
+                mean_level[int(level)] *= 1.0 - mean_cover;
+            } else {
+                coarse *= 1.0 - cover;
+            }
+        }
+    }
+    float fine = 1.0;
+    float typical = 1.0;
+    for (int level = 0; level < FINE_LEVELS; level++) {
+        fine *= seen_level[level];
+        typical *= mean_level[level];
+    }
+    float post_mean = 1.0 - post_open_share(bare_open.x) * post_open_share(bare_open.y);
+    vec2 corner = post_corner(at);
+    float post_own = 0.0;
+    if (is_post_bare(face, corner)) {
+        post_own = post_overlap(at.x, corner.x, cells) * post_overlap(at.y, corner.y, cells);
+    }
+    typical *= post_mean;
+    fine = mix(fine * post_mean, max(fine - post_own, 0.0), clamp(1.0 - octave, 0.0, 1.0));
+    stone = 0.0;
+    float typical_stone = 0.0;
+    for (uint level = LEAST_GARDEN_LEVEL; level <= MOST_GARDEN_LEVEL && level < far_maze_levels; level++) {
+        uint size = 1u << level;
+        float kept = 1.0;
+        float typical_kept = 1.0;
+        for (uint outline = level; outline < MOST_GARDEN_LEVEL; outline++) {
+            kept *= seen_level[int(outline)];
+            typical_kept *= mean_level[int(outline)];
+        }
         uint hash = lattice_hash(ivec3(cell >> level, face), GARDEN_SALT + level);
-        if (hash % GARDEN_ODDS == 0u && float(1u << level) > cells) {
-            return garden_share(1u + (hash / GARDEN_ODDS) % GARDEN_KINDS, cell & ((1u << level) - 1u), 1u << level, cells);
+        if (hash % GARDEN_ODDS == 0u) {
+            uint kind = 1u + (hash / GARDEN_ODDS) % GARDEN_KINDS;
+            uvec2 local = cell & (size - 1u);
+            float top = garden_share(kind, local, size, cells);
+            float density = garden_share(kind, uvec2(0u), size, float(size));
+            fine = (1.0 - seen_hedge(top, density, elevation)) * kept;
+            stone = feature_share(kind, vec2(local) + (at - floor(at)), float(size), cells);
         }
-        level -= 1u;
-    }
-    float closed = 1.0 - (side * side - 1.0) / (2.0 * side * (side - 1.0));
-    vec2 covered = vec2(0.0);
-    for (uint along = 0u; along < 2u; along++) {
-        uint row = cell[1u - along];
-        if (cells < 1.0) {
-            if (is_wall_at(face, along, cell[along], row)) {
-                covered[along] = strip_share(within[along], far_wall_share, cells);
-            }
-        } else {
-            uint least = uint(ceil(log2(cells)));
-            covered[along] = far_wall_share * closed * (1.0 - pow(0.5, float(least)));
-            for (uint line = least; line < far_maze_levels; line++) {
-                float spacing = float(2u << line);
-                float nearest = floor((at[along] - float(1u << line)) / spacing + 0.5) * spacing + float(1u << line);
-                float overlap = clamp(min(at[along] + cells / 2.0, nearest + far_wall_share) - max(at[along] - cells / 2.0, nearest), 0.0, far_wall_share);
-                if (overlap > 0.0 && is_wall_at(face, along, uint(nearest), row)) {
-                    covered[along] += overlap / cells;
-                }
-            }
+        if (float(size) < cells) {
+            float own = (float(size) / cells) * (float(size) / cells);
+            typical = mix(typical, garden_mean_open(level, elevation) * typical_kept, 1.0 / float(GARDEN_ODDS));
+            typical_stone = mix(typical_stone, garden_mean_stone(level), 1.0 / float(GARDEN_ODDS));
+            fine = mix(typical, fine, own);
+            stone = mix(typical_stone, stone, own);
         }
     }
-    float posts = 0.0;
-    if (cells < 1.0) {
-        posts = strip_share(within.x, far_wall_share, cells) * strip_share(within.y, far_wall_share, cells);
-    } else {
-        posts = far_wall_share * far_wall_share * clamp(1.0 - covered.x / far_wall_share, 0.0, 1.0) * clamp(1.0 - covered.y / far_wall_share, 0.0, 1.0);
-    }
-    return clamp(1.0 - (1.0 - covered.x) * (1.0 - covered.y) * (1.0 - posts), 0.0, 1.0);
+    return 1.0 - coarse * fine;
 }
 
 float value_noise(vec3 at, uint salt) {
@@ -254,105 +374,45 @@ float kept_share(float frequency, float footprint) {
     return clamp(log2(1.0 / (frequency * footprint)), 0.0, 1.0);
 }
 
-float relief_at(vec3 toward, float footprint) {
-    float made = 0.0;
+vec4 sloped_noise(vec3 at, uint salt) {
+    vec3 low = floor(at);
+    ivec3 cell = ivec3(low);
+    vec3 t = at - low;
+    vec3 s = t * t * (3.0 - 2.0 * t);
+    vec3 rate = 6.0 * t * (1.0 - t);
+    vec4 sum = vec4(0.0);
+    for (int corner = 0; corner < 8; corner++) {
+        ivec3 offset = ivec3(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+        vec3 side = vec3(offset);
+        vec3 weights = side * s + (1.0 - side) * (1.0 - s);
+        vec3 slopes = (2.0 * side - 1.0) * rate;
+        float value = lattice_value(cell + offset, salt);
+        sum.xyz += vec3(slopes.x * weights.y * weights.z, weights.x * slopes.y * weights.z, weights.x * weights.y * slopes.z) * value;
+        sum.w += weights.x * weights.y * weights.z * value;
+    }
+    return sum;
+}
+
+struct Relief {
+    float height;
+    vec3 gradient;
+};
+
+Relief relief_of(vec3 toward, float footprint) {
+    Relief made = Relief(0.0, vec3(0.0));
     float amplitude = far_relief_amplitude;
     float frequency = far_relief_frequency;
     for (uint octave = 0u; octave < RELIEF_OCTAVES; octave++) {
-        made += amplitude * kept_share(frequency, footprint) * value_noise(toward * frequency, SLOPE_SALT + octave);
+        float kept = kept_share(frequency, footprint);
+        if (kept > 0.0) {
+            vec4 noise = sloped_noise(toward * frequency, SLOPE_SALT + octave);
+            made.height += amplitude * kept * noise.w;
+            made.gradient += amplitude * kept * frequency * noise.xyz;
+        }
         amplitude /= 2.0;
         frequency *= 2.0;
     }
     return made;
-}
-
-float relief_cosine(vec3 toward, float footprint) {
-    vec3 helper = vec3(1.0, 0.0, 0.0);
-    if (abs(toward.x) > 0.5) {
-        helper = vec3(0.0, 1.0, 0.0);
-    }
-    vec3 first = normalize(cross(toward, helper));
-    vec3 second = cross(toward, first);
-    float nudge = RELIEF_STEP / far_relief_frequency;
-    float across = (relief_at(normalize(toward + nudge * first), footprint) - relief_at(normalize(toward - nudge * first), footprint)) / (2.0 * nudge);
-    float along = (relief_at(normalize(toward + nudge * second), footprint) - relief_at(normalize(toward - nudge * second), footprint)) / (2.0 * nudge);
-    float spread = sqrt(far_cosh_radius * far_cosh_radius - 1.0);
-    vec2 tilt = vec2(across, along) / spread;
-    return 1.0 / sqrt(1.0 + dot(tilt, tilt));
-}
-
-vec3 far_air(float cosine) {
-    float tilt = acos(clamp(cosine, -1.0, 1.0)) / PI * float(AIR_FACING_SAMPLES - 1u);
-    uint below = min(uint(tilt), AIR_FACING_SAMPLES - 2u);
-    uint first = AIR_SURFACE_LEVEL * AIR_FACING_SAMPLES + below;
-    return mix(air_facing[first].rgb, air_facing[first + 1u].rgb, tilt - float(below)) * air_white.rgb;
-}
-
-float level_cosine(float normal, float view, float relief, float elevation) {
-    float size = sqrt(max(normal * normal + view * view + 2.0 * normal * view * elevation, 0.0));
-    return (normal * relief + view * elevation) / max(size, LEAST_RISING);
-}
-
-vec3 class_light(vec4 facing, float relief, float elevation) {
-    return facing.z * far_air(level_cosine(facing.x, facing.y, relief, elevation)) + vec3(air_floor);
-}
-
-vec3 facing_spread(vec4 facing, float relief, float elevation) {
-    float flat_mean = facing.x + facing.y * elevation;
-    float mean = facing.x * relief + facing.y * elevation;
-    vec3 slope = (far_air(min(mean + SLOPE_STEP, 1.0)) - far_air(max(mean - SLOPE_STEP, -1.0))) / (min(mean + SLOPE_STEP, 1.0) - max(mean - SLOPE_STEP, -1.0));
-    return facing.z * facing.z * slope * slope * max(facing.w - flat_mean * flat_mean, 0.0);
-}
-
-float seen_hedge(float covered, float cosine) {
-    float lean = sqrt(max(1.0 - cosine * cosine, 0.0)) / max(cosine, LEAST_RISING);
-    return 1.0 - (1.0 - covered) * exp(-(2.0 / PI) * covered * far_wall_aspect * lean);
-}
-
-float stone_share(vec3 toward, float footprint) {
-    vec3 size = abs(toward);
-    uint axis = 2u;
-    if (size.x >= size.y && size.x >= size.z) {
-        axis = 0u;
-    } else if (size.y >= size.z) {
-        axis = 1u;
-    }
-    vec3 turned = toward;
-    if (axis == 1u) {
-        turned = toward.yzx;
-    } else if (axis == 2u) {
-        turned = toward.zxy;
-    }
-    uint face = axis * 2u;
-    if (turned.x < 0.0) {
-        face += 1u;
-    }
-    float side = float(1u << far_maze_levels);
-    vec2 at = (atan(turned.yz / abs(turned.x)) * 4.0 / PI + 1.0) / 2.0 * side;
-    at = clamp(at, vec2(0.0), vec2(side - 0.001));
-    uvec2 cell = uvec2(floor(at));
-    float cells = footprint * side / (PI / 2.0);
-    float pitch = HEDGE_CELLS / far_wall_share;
-    uint level = MOST_GARDEN_LEVEL;
-    while (level >= LEAST_GARDEN_LEVEL && level < far_maze_levels) {
-        uint hash = lattice_hash(ivec3(cell >> level, face), GARDEN_SALT + level);
-        if (hash % GARDEN_ODDS == 0u && float(1u << level) > cells) {
-            uint kind = 1u + (hash / GARDEN_ODDS) % GARDEN_KINDS;
-            float garden = float(1u << level);
-            vec2 local = vec2(cell & ((1u << level) - 1u)) + (at - floor(at));
-            vec2 blocks = abs((local - garden / 2.0) * pitch);
-            if (kind == GARDEN_TERRACES && max(blocks.x, blocks.y) < TERRACE_HALF) {
-                return 1.0;
-            } else if (kind == GARDEN_SPONGE && max(blocks.x, blocks.y) < SPONGE_HALF) {
-                return SPONGE_COVER;
-            } else if (kind == GARDEN_PYRAMID && max(blocks.x, blocks.y) < PYRAMID_HALF) {
-                return PYRAMID_COVER;
-            }
-            return 0.0;
-        }
-        level -= 1u;
-    }
-    return 0.0;
 }
 
 float grain_at(vec3 toward, float footprint) {
@@ -438,54 +498,65 @@ vec3 hedge_color(vec3 toward, float footprint, out vec3 spread) {
     return mix(far_colors[second].rgb, far_colors[first].rgb, share);
 }
 
+float sphere_apart(vec4 start, vec4 along, float cosh_radius) {
+    float rising = start.w + along.w;
+    float discriminant = cosh_radius * cosh_radius - rising * (start.w - along.w);
+    if (!(rising > 0.0) || discriminant < 0.0) {
+        return 0.0;
+    }
+    return log(max((cosh_radius + sqrt(discriminant)) / rising, 1.0));
+}
+
 vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
     vec4 toward_camera = vec4(normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0)), 0.0);
     vec4 start = far_from_world * eye;
     vec4 along = far_from_world * (motion_inverse(camera_inverse) * toward_camera);
-    float rising = start.w + along.w;
-    float discriminant = far_cosh_radius * far_cosh_radius - rising * (start.w - along.w);
-    float grown = (far_cosh_radius + sqrt(max(discriminant, 0.0))) / max(rising, LEAST_RISING);
-    float apart = log(max(grown, 1.0));
+    float apart = sphere_apart(start, along, far_cosh_radius);
     hit_apart = apart;
-    vec4 hit = cosh(apart) * start + sinh(apart) * along;
-    vec3 direction = normalize(hit.xyz);
+    vec3 direction = normalize((cosh(apart) * start + sinh(apart) * along).xyz);
     float footprint = max(far_render_scale * max(length(dFdx(direction)), length(dFdy(direction))), LEAST_RISING);
     float seen = 0.0;
     vec3 lit = vec3(0.0);
-    if (far_cosh_radius > 0.0 && discriminant >= 0.0 && rising > 0.0 && grown > 1.0 && is_far_shown(farthest, apart)) {
-        float relief = relief_cosine(direction, footprint);
-        float sinh_radius = sqrt(far_cosh_radius * far_cosh_radius - 1.0);
-        float elevation = clamp((far_cosh_radius * cosh(apart) - start.w) / max(sinh_radius * sinh(apart), LEAST_RISING), 0.0, 1.0);
-        float place = elevation * float(FACING_STEPS - 1u);
-        uint below = min(uint(place), FACING_STEPS - 2u);
-        float between = place - float(below);
-        vec4 floor_facing = mix(far_floor_facings[below], far_floor_facings[below + 1u], between);
-        vec4 hedge_facing = mix(far_hedge_facings[below], far_hedge_facings[below + 1u], between);
-        vec3 floor_light = class_light(floor_facing, relief, elevation);
-        vec3 hedge_light = class_light(hedge_facing, relief, elevation);
-        vec3 floor_facing_spread = facing_spread(floor_facing, relief, elevation);
-        vec3 hedge_facing_spread = facing_spread(hedge_facing, relief, elevation);
-        float covered = hedge_share(direction, footprint);
-        float shown = seen_hedge(covered, elevation);
+    if (far_cosh_radius > 0.0 && apart > 0.0 && is_far_shown(farthest, apart)) {
+        Relief ground_relief = relief_of(direction, footprint);
+        float radius = acosh(far_cosh_radius);
+        float sphere_sinh = sinh(apart);
+        float sphere_height = ground_relief.height;
+        vec3 sphere_direction = direction;
+        for (uint attempt = 0u; attempt < RELIEF_HIT_STEPS; attempt++) {
+            float lifted = sphere_apart(start, along, cosh(radius + ground_relief.height));
+            if (lifted > 0.0) {
+                apart = lifted;
+                direction = normalize((cosh(apart) * start + sinh(apart) * along).xyz);
+                ground_relief.height = sphere_height + dot(ground_relief.gradient, direction - sphere_direction);
+            }
+        }
+        hit_apart = apart;
+        float ground_radius = radius + ground_relief.height;
+        footprint *= sinh(apart) / sphere_sinh * sinh(radius) / sinh(ground_radius);
+        float elevation = clamp((cosh(ground_radius) * cosh(apart) - start.w) / max(sinh(ground_radius) * sinh(apart), LEAST_RISING), 0.0, 1.0);
+        float stone = 0.0;
+        float shown = hedge_cover(direction, direction * dot(direction, start.xyz) - start.xyz, footprint, elevation, stone);
         vec3 hedge_spread;
-        vec3 hedge_base = hedge_color(direction, footprint, hedge_spread);
-        vec3 hedge = hedge_base * hedge_light;
-        vec3 ground = far_floor_color.rgb * floor_light;
-        vec3 apart_classes = hedge - ground;
-        vec3 variance = (1.0 - shown) * pow(far_floor_spread.rgb * floor_light, vec3(2.0)) + shown * pow(hedge_spread * hedge_light, vec3(2.0)) + shown * (1.0 - shown) * apart_classes * apart_classes + (1.0 - shown) * far_floor_color.rgb * far_floor_color.rgb * floor_facing_spread + shown * hedge_base * hedge_base * hedge_facing_spread;
-        vec3 surface = mix(mix(ground, hedge, shown), far_stone_color.rgb * hedge_light, stone_share(direction, footprint)) + sqrt(variance) * grain_at(direction, footprint);
+        vec3 hedge = hedge_color(direction, footprint, hedge_spread);
+        vec3 variance = (1.0 - shown) * pow(far_floor_spread.rgb, vec3(2.0)) + shown * pow(hedge_spread, vec3(2.0));
+        vec3 surface = mix(mix(far_floor_color.rgb, hedge, shown), far_stone_color.rgb, stone) + sqrt(variance) * grain_at(direction, footprint);
         lit = seen_color(max(surface, vec3(0.0)));
-        seen = fog_kept(apart);
+        seen = 1.0;
     }
     return vec4(lit, seen);
 }
 
-vec4 far_behind(vec2 slope, float farthest) {
+vec4 far_behind(vec2 slope, float farthest, vec4 cover) {
     float hit_apart = 0.0;
     vec4 far = far_toward(slope, farthest, hit_apart);
     float shown_apart = 0.0;
     if (far.a > 0.0) {
         shown_apart = hit_apart;
     }
-    return vec4(mix(sky_toward(slope), far.rgb, far.a), shown_apart);
+    vec3 shown = cover.rgb;
+    if (!(cover.a > 0.0)) {
+        shown = far.rgb * far.a;
+    }
+    return vec4(shown, shown_apart);
 }

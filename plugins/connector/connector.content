@@ -15,7 +15,6 @@ connector-materials materials {
 connector-ground wild {
     tag: horospheres:wild
     dress: trunk
-    relief: rough
 }
 
 table connector-pair [lower: upper: straight: spiral: hall: tower: paired:] {

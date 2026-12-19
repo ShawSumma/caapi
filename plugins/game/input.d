@@ -9,11 +9,17 @@ import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, ext
 import plugins.game.clones : toggleRecording;
 import plugins.game.dropping : DropAmount, dropHeld;
 import plugins.game.game : Game, Key, KeyStroke, Naming, Screen;
+import plugins.game.screens : toggleInventory;
+import plugins.game.visited : choiceStepOf, confirmChosen, isMapShown, markHere, removeChosen, renameChosen, stepChoice;
 
 enum string ESCAPE_KEY = "Escape";
 enum string ENTER_KEY = "Return";
 enum string ERASE_KEY = "BackSpace";
+enum string MARK_HERE_KEY = "space";
+enum string RENAME_KEY = "n";
+enum string REMOVE_KEY = ERASE_KEY;
 enum size_t BUTTON_NAME_CAPACITY = 12;
+enum string BUTTON_PREFIX = "button";
 
 enum Request : ubyte {
     nothing,
@@ -44,6 +50,7 @@ immutable KeyLabel[] KEY_LABELS = [
     KeyLabel("Up", "up arrow"),
     KeyLabel("Down", "down arrow"),
     KeyLabel("Return", "enter"),
+    KeyLabel("BackSpace", "backspace"),
 ];
 
 const(char)[] keyLabel(const(char)[] name) {
@@ -94,6 +101,13 @@ struct Controls {
         return Controls(Bindings.defaults());
     }
 
+    Request keyPressed(ref Game game, const(char)[] name, KeyStroke press, Maybe!char typed) {
+        if (typed.exists) {
+            typeText(game, typed.value);
+        }
+        return keyDown(game, name, press);
+    }
+
     Request keyDown(ref Game game, const(char)[] name, KeyStroke press) {
         if (game.naming.exists) {
             typeName(game, name);
@@ -109,9 +123,24 @@ struct Controls {
             return Request.nothing;
         } else if (isSameKey(name, ESCAPE_KEY)) {
             return Request.menu;
+        } else if (isMapShown(game) && isSameKey(name, ENTER_KEY)) {
+            confirmChosen(game);
+            return Request.nothing;
         } else {
             Maybe!Bound bound = bindings.boundOf(name, game.rules);
-            if (!bound.exists) {
+            if (isMapShown(game) && bound.exists && choiceStepOf(bound.value).exists) {
+                stepChoice(game, choiceStepOf(bound.value).value);
+                return Request.nothing;
+            } else if (isMapShown(game) && isSameKey(name, MARK_HERE_KEY)) {
+                markHere(game, 0);
+                return Request.nothing;
+            } else if (isMapShown(game) && isSameKey(name, RENAME_KEY)) {
+                renameChosen(game);
+                return Request.nothing;
+            } else if (isMapShown(game) && isSameKey(name, REMOVE_KEY)) {
+                removeChosen(game);
+                return Request.nothing;
+            } else if (!bound.exists) {
                 return Request.nothing;
             } else if (isExtra(bound.value)) {
                 if (press == KeyStroke.first) {
@@ -187,7 +216,10 @@ struct Controls {
                 }
                 return Request.nothing;
             case Action.inventory:
-                game.toggle(Screen.character);
+                toggleInventory(game);
+                return Request.nothing;
+            case Action.catalog:
+                game.toggle(Screen.catalog);
                 return Request.nothing;
             case Action.journal:
                 game.toggle(Screen.journal);
@@ -211,9 +243,6 @@ struct Controls {
                 return Request.previousWorld;
             case Action.nextWorld:
                 return Request.nextWorld;
-            case Action.throwBlock:
-                game.throwBlock();
-                return Request.nothing;
             case Action.nextPreset:
                 game.nextPreset();
                 return Request.nothing;
@@ -269,5 +298,9 @@ void typeText(ref Game game, char typed) {
 }
 
 const(char)[] buttonName(uint button, char[] buffer) {
-    return printed(buffer, "button%u", button);
+    return printed(buffer, "%s%u", BUTTON_PREFIX.ptr, button);
+}
+
+bool isButtonName(const(char)[] name) {
+    return name.length > BUTTON_PREFIX.length && name[0 .. BUTTON_PREFIX.length] == BUTTON_PREFIX;
 }

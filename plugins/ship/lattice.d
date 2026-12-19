@@ -1,10 +1,10 @@
 module plugins.ship.lattice;
 
-import plugins.api.api : Api, Down, KindId, Material, Rhythm, Site, SitePart, Span, Weight;
+import plugins.api.api : Api, Down, KindId, Material, Rhythm, RoomTag, Site, SitePart, Span, Weight;
 import plugins.ship.materials : materials, trimOf;
 import plugins.ship.rooms : GARDENED_ROOMS, Layout, Placed, ROOMS, Room, furnishRoom, layoutOf, roomAt;
 import plugins.ship.tether : Annex, tetherAnnex, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
-import plugins.ship.trunk : DOOR_HEIGHT, Descent, FootDress, LANDINGS, Weights, descentStructure, treadOfHeight;
+import plugins.ship.trunk : CABIN_AREA, DOOR_HEIGHT, Descent, FootDress, LANDINGS, PIVOT_AREA, Weights, descentStructure, treadOfHeight;
 import plugins.turtle.turtle : Turtle, boxOf, higherOf, negated;
 
 enum int LINK_EDGES = 28;
@@ -313,6 +313,7 @@ void pivotRoom(Turtle arm) {
     arm.paint(Material.none, boxOf(inside, Span(HUB_FLOOR + 1, HUB_CEILING - 1), Span(0, edge - 1)));
     arm.paint(materials.lamp, boxOf(Span(-1, 0), Span(HUB_CEILING, HUB_CEILING), Span(edge / 2 - 1, edge / 2)));
     arm.spinZone(boxOf(column, Span(HUB_FLOOR, column.high), Span(0, edge - 1)), Down.yLow, Weight(PIVOT_WEIGHT, PIVOT_WEIGHT));
+    arm.room(boxOf(column, Span(HUB_FLOOR, HUB_CEILING), Span(0, edge - 1)), RoomTag.of(PIVOT_AREA));
 }
 
 void pivotEnd(Turtle arm) {
@@ -460,6 +461,7 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
     }
     furnishCabin(site, within, kind, spin, keel);
     site.spinZone(boxOf(column, column, along), Down.yLow, steadyWeight(spunWeight(CABIN_WEIGHTS[kind], spin)));
+    site.room(boxOf(column, column, along), RoomTag.of(CABIN_AREA));
 }
 
 void bulkhead(Turtle site, int at, Span door) {
@@ -525,7 +527,7 @@ FootDress footDressOf(CabinKind kind) {
 }
 
 void growTrunkDown(Turtle keel, Link link) {
-    Descent descent = Descent(link.ends.grounds[link.kind], trunkWeights(link.kind, link.spin), 0, footDressOf(link.kind));
+    Descent descent = Descent(link.ends.grounds[link.kind], trunkWeights(link.kind, link.spin), footDressOf(link.kind));
     if (!keel.pitchDown().grow(&descentStructure, &descent, Descent.sizeof)) {
         keel.fail("a ship's trunk starts behind its keel");
     }

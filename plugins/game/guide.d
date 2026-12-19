@@ -13,11 +13,11 @@ import plugins.crafting.inventory : isAmong;
 import plugins.crafting.items : Item, ItemKind, itemOf, itemOfNode, placedBlock;
 import plugins.game.bindings : Bound, Rules, boundNamed;
 import plugins.game.game : Game, Screen, UiAction, UiKind, requiredTierOf, tierOf, toolFor;
-import plugins.game.hud : Anchor, Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, WHITE, displayName, itemName, rewardTitle, stationName, toolName;
+import plugins.game.hud : Anchor, Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, WHITE, displayName, itemName, rewardTitle, stationName, toolName;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.mining : breakSeconds, unbreakable;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
-import plugins.game.screens : Mark, actOn, heading, markOf, progressRow, titled;
+import plugins.game.screens : Mark, actOn, heading, markOf, titled;
 import plugins.game.signals : restingForm;
 
 enum string GUIDE_PAGE_KIND = "guide-page";
@@ -390,76 +390,12 @@ void orderPages() {
     }
 }
 
-bool isFirstOfTopic(uint goal) {
-    uint index = 0;
-    while (index < goal && guide.goals.ptr[index].topic != guide.goals.ptr[goal].topic) {
-        index += 1;
-    }
-    return index == goal;
-}
-
-void buildQuests(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
-    MaybeIndex!uint current = currentGoal(game);
-    foreach (first; 0 .. cast(uint) guide.goals.length) {
-        if (isFirstOfTopic(first)) {
-            const(char)[] topic = guide.goals.ptr[first].topic;
-            uint done = 0;
-            uint total = 0;
-            foreach (index, ref goal; guide.goals.slice()) {
-                if (goal.topic == topic) {
-                    total += 1;
-                    if (game.goalsDone.has(cast(uint) index)) {
-                        done += 1;
-                    }
-                }
-            }
-            heading(hud, panel, topic);
-            progressRow(hud, panel, "done", done, total, GOLD);
-            foreach (index, ref goal; guide.goals.slice()) {
-                if (goal.topic == topic) {
-                    goalRows(hud, game, controls, panel, cast(uint) index, current);
-                }
-            }
-        }
-    }
-}
-
-void goalRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel, uint index, MaybeIndex!uint current) {
-    char[TEXT_CAPACITY] buffer;
-    char[LINE_CAPACITY] line;
-    const(Goal)* goal = &guide.goals.ptr[index];
-    if (game.goalsDone.has(index)) {
-        hud.row(panel, printed(line[], "done: %.*s", cast(int) goal.title.length, goal.title.ptr), DIM);
-    } else {
-        if (current == MaybeIndex!uint.of(index)) {
-            hud.row(panel, goal.title, CYAN);
-            hud.row(panel, withKeys(goal.text, controls, buffer[]), DIM);
-        } else {
-            hud.row(panel, goal.title, WHITE);
-        }
-    }
-}
-
-void buildGoalRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
-    heading(hud, panel, "first things to do");
-    MaybeIndex!uint current = currentGoal(game);
-    foreach (index, ref goal; guide.goals.slice()) {
-        if (goal.topic == guide.goals.ptr[0].topic) {
-            goalRows(hud, game, controls, panel, cast(uint) index, current);
-        }
-    }
-    space(panel);
-}
-
 void buildPage(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
     if (game.guidePage < guide.pages.length) {
         char[TEXT_CAPACITY] buffer;
         const(GuidePage)* page = &guide.pages.ptr[game.guidePage];
         heading(hud, panel, page.title);
         paragraphs(hud, panel, withKeys(page.text, controls, buffer[]), WHITE);
-        if (game.guidePage == FIRST_PAGE) {
-            buildGoalRows(hud, game, controls, panel);
-        }
     }
 }
 

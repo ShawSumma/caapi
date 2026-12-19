@@ -1,10 +1,10 @@
 module plugins.worlds.finds;
 
 import core.stdc.math : floor, sqrt;
-import plugins.api.api : Material, SitePart, Span;
+import plugins.api.api : Material, RoomTag, SitePart, Span, Spot, tagNamed;
 import plugins.api.binding : bound;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, lowerOf, roll;
+import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll;
 
 enum ulong FIND_SALT = 0x4649_4E44;
 enum ulong DEPTH_SALT = 0x4445_5054;
@@ -22,6 +22,10 @@ enum int ROOM_HEIGHT = 5;
 enum int PANE_HALF = 1;
 enum int GEODE_RADIUS = 4;
 enum int BACKFILL = 2;
+enum uint GEODE_AREA = tagNamed("worlds:geode-area");
+enum uint BUNKER_AREA = tagNamed("worlds:bunker-area");
+enum uint LAB_AREA = tagNamed("worlds:lab-area");
+enum uint RUIN_AREA = tagNamed("worlds:ruin-area");
 
 struct FindsMaterials {
     Material wall;
@@ -35,16 +39,11 @@ struct FindsMaterials {
     Material catalog;
     Material crystal;
     Material spool;
-    Material templeStone;
-    Material templeStep;
-    Material templeShade;
-    Material templeIron;
     Material madeGround;
     double bunkerOdds;
     double labOdds;
     double geodeOdds;
     double ruinOdds;
-    double templeOdds;
 }
 
 __gshared FindsMaterials materials;
@@ -196,74 +195,6 @@ void ruins(Turtle at, Turtle edge, int depth) {
     }
 }
 
-enum int TEMPLE_BASE = 8;
-enum int TEMPLE_STEPS = 2;
-enum int TEMPLE_COLONNADE = TEMPLE_BASE - TEMPLE_STEPS;
-enum int COLUMN_EVERY = 3;
-enum int CELLA_HALF = 3;
-enum int TEMPLE_COLUMNS = 5;
-enum int GABLE_STEPS = 2;
-enum int TEMPLE_RISE = TEMPLE_COLUMNS + 1 + GABLE_STEPS;
-enum int DOOR_WIDE = 1;
-enum int DOOR_HIGH = 3;
-
-Ruin templeUnder(Turtle at) {
-    ulong hash = at.probeHash(SitePart.vertex);
-    double bottom = at.probeBottom();
-    double rolled = roll(hash, RUIN_SALT);
-    if (rolled >= materials.ruinOdds && rolled < materials.ruinOdds + materials.templeOdds && bottom < double.infinity && !at.probePort() && !at.probeRising().exists) {
-        int cells = at.edgeCells();
-        int ground = cast(int) floor(-bottom * cells);
-        int level = floorDiv(-ground - 1, cells);
-        int sunk = lowerOf(ground, -level * cells - 1 - TEMPLE_RISE);
-        if (sunk - TEMPLE_STEPS >= -(level + 1) * cells) {
-            return Ruin(sunk, level, Found.some);
-        } else {
-            return Ruin(sunk, level, Found.none);
-        }
-    } else {
-        return Ruin(0, 0, Found.none);
-    }
-}
-
-bool isColumnSpot(int along) {
-    return (along + TEMPLE_COLONNADE) % COLUMN_EVERY == 0;
-}
-
-void temple(Turtle up, int ground) {
-    foreach (step; 0 .. TEMPLE_STEPS) {
-        int half = TEMPLE_BASE - step;
-        up.fill(materials.templeStep, boxOf(across(half), across(half), Span(ground - TEMPLE_STEPS, ground - TEMPLE_STEPS + step)));
-    }
-    int top = ground + TEMPLE_COLUMNS;
-    Span shafts = Span(ground + 1, top);
-    int edge = TEMPLE_COLONNADE - 1;
-    foreach (along; -TEMPLE_COLONNADE .. TEMPLE_COLONNADE) {
-        if (isColumnSpot(along)) {
-            foreach (side; [-TEMPLE_COLONNADE, edge]) {
-                up.paint(materials.templeStone, boxOf(Span(along, along), Span(side, side), shafts));
-                up.paint(materials.templeStone, boxOf(Span(side, side), Span(along, along), shafts));
-            }
-        }
-    }
-    up.paint(materials.templeStone, boxOf(across(CELLA_HALF), across(CELLA_HALF), shafts));
-    up.paint(Material.none, boxOf(across(CELLA_HALF - 1), across(CELLA_HALF - 1), Span(ground + 1, top - 1)));
-    up.paint(Material.none, boxOf(Span(-CELLA_HALF, -CELLA_HALF), across(DOOR_WIDE), Span(ground + 1, ground + DOOR_HIGH)));
-    up.paint(materials.templeShade, boxOf(across(TEMPLE_COLONNADE), across(TEMPLE_COLONNADE), Span(top + 1, top + 1)));
-    foreach (step; 1 .. GABLE_STEPS + 1) {
-        up.paint(materials.templeStone, boxOf(across(TEMPLE_COLONNADE), across(TEMPLE_COLONNADE - 2 * step + 1), Span(top + 1 + step, top + 1 + step)));
-    }
-    up.paint(materials.templeIron, boxOf(across(1), across(1), Span(ground + 1, ground + 1)));
-    up.paint(materials.lamp, boxOf(Span(CELLA_HALF - 2, CELLA_HALF - 2), Span(CELLA_HALF - 2, CELLA_HALF - 2), Span(top - 1, top - 1)));
-}
-
-void temples(Turtle at, Turtle edge, int depth) {
-    Ruin under = templeUnder(at);
-    if (under.found == Found.some && under.level == depth) {
-        temple(edge.pitchUp(), under.ground + depth * at.edgeCells());
-    }
-}
-
 struct Housed {
     Find find;
     Level placed;
@@ -275,7 +206,7 @@ Housed rolledUnder(Turtle at) {
     if (find != Find.none && !at.probePort() && !at.probeRising().exists) {
         int cells = at.edgeCells();
         double cover = LEAST_COVER + COVER_CHOICES * roll(hash, DEPTH_SALT);
-        double topEdges = higherOf(at.probeRelief(), -HIGHEST) - cover;
+        double topEdges = higherOf(at.probeRelief() / cells, -HIGHEST) - cover;
         return Housed(find, levelled(cast(int) floor(topEdges * cells), cells));
     } else {
         return Housed(Find.none, Level(0, 0, Found.none));
@@ -292,6 +223,45 @@ Housed housedUnder(Turtle at) {
         return rolled;
     } else {
         return Housed(Find.none, rolled.placed);
+    }
+}
+
+bool isWithin(double at, double low, double high) {
+    return !(at < low) && at < high;
+}
+
+bool isInGeode(Spot at, int top) {
+    double dz = floor(at.z) - (top + FIND_ABOVE - GEODE_RADIUS);
+    if (!isWithin(dz, -GEODE_RADIUS, GEODE_RADIUS + 1)) {
+        return false;
+    } else {
+        int half = higherOf(cast(int) floor(sqrt(cast(double)(GEODE_RADIUS * GEODE_RADIUS - dz * dz))), 1) - 1;
+        return isWithin(at.x, -half, half) && isWithin(at.y, -half, half);
+    }
+}
+
+RoomTag findRoomOf(Turtle ground, Turtle edge, int depth) {
+    int cells = ground.edgeCells();
+    Spot at = edge.pitchUp().probeSpot();
+    Housed housed = rolledUnder(ground);
+    Ruin under = ruinUnder(ground);
+    Find find = Find.none;
+    if (housed.placed.level == depth && isRoomed(ground, housed.placed)) {
+        find = housed.find;
+    }
+    int top = housed.placed.top + depth * cells;
+    bool roomed = isWithin(at.x, -(ROOM_HALF - 1), ROOM_HALF - 1) && isWithin(at.y, -(ROOM_HALF - 1), ROOM_HALF - 1) && isWithin(at.z, top - ROOM_HEIGHT, top + 1);
+    int ruinFloor = under.ground + depth * cells;
+    if (find == Find.geode && isInGeode(at, top)) {
+        return RoomTag.of(GEODE_AREA);
+    } else if (find == Find.bunker && roomed) {
+        return RoomTag.of(BUNKER_AREA);
+    } else if (find == Find.lab && roomed) {
+        return RoomTag.of(LAB_AREA);
+    } else if (under.found == Found.some && under.level == depth && isWithin(at.x, -ROOM_HALF, ROOM_HALF) && isWithin(at.y, -ROOM_HALF, ROOM_HALF) && isWithin(at.z, ruinFloor + 1, ruinFloor + RUIN_HEIGHT)) {
+        return RoomTag.of(RUIN_AREA);
+    } else {
+        return RoomTag.init;
     }
 }
 

@@ -1,6 +1,6 @@
 module common.perception;
 
-import core.stdc.math : cosf, expf, fabsf, log2f, powf;
+import core.stdc.math : cosf, expf, fabsf, log2f, logf, powf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf, lowerOf;
@@ -17,10 +17,12 @@ import plugins.api.content : ContentRef, Holder;
 
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
-enum float PLAIN_FOG_SHARPNESS = 1;
 enum float LIGHT_FLOOR = 0.0225f;
 enum float DAYLIGHT_LEVEL = 0.1f;
 enum float PLAIN_MOST_GAIN = DAYLIGHT_LEVEL / LIGHT_FLOOR;
+enum float COLORLESS_LIGHT = LIGHT_FLOOR / 50;
+enum float DARK_LOOK_BAND = 2.5f;
+enum float DARK_LOOK_BANDS_WIDE = 2;
 enum float PLAIN_WARP_FREQUENCY = 6;
 enum float PLAIN_WARP_RATE_UP = 1.3f;
 enum float PLAIN_WARP_RATE_ACROSS = 0.9f;
@@ -56,8 +58,6 @@ enum Channel : ubyte {
     gravity,
     jumpHeight,
     fieldOfView,
-    fog,
-    fogSharpness,
     eyeOffset,
     warp,
     warpFrequency,
@@ -107,6 +107,7 @@ enum Channel : ubyte {
     soughtHueRate,
     markRim,
     nightSight,
+    darkColor,
 }
 
 static assert(Channel.thirdEyeFifth - Channel.firstEyeRed + 1 == SEEN_CHANNELS * COLOR_CHANNELS);
@@ -177,8 +178,6 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.gravity: Dial(DialGroup.body, "weight", -2, 2, 0.2f),
     Channel.jumpHeight: Dial(DialGroup.body, "jump height", -2, 2, 0.2f),
     Channel.fieldOfView: Dial(DialGroup.view, "field of view", -1, 1, 0.1f),
-    Channel.fog: Dial(DialGroup.view, "haze", -1, 3, 0.2f),
-    Channel.fogSharpness: Dial(DialGroup.view, "haze edge", -1.5f, 1.5f, 0.2f),
     Channel.eyeOffset: Dial(DialGroup.view, "eye behind", 0, 2, 0.1f),
     Channel.warp: Dial(DialGroup.warp, "strength", 0, 0.15f, 0.015f),
     Channel.warpFrequency: Dial(DialGroup.warp, "frequency", -2, 2, 0.2f),
@@ -228,6 +227,7 @@ immutable Dial[CHANNEL_COUNT] DIALS = [
     Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "hue turning", -1, 3, 0.25f, Reading.huesPerSecond),
     Channel.markRim: Dial(DialGroup.soughtMarks, "width of outlines", -0.75f, 3, 0.25f, Reading.strength),
     Channel.nightSight: Dial(DialGroup.view, "night sight", -2, 2, 0.2f),
+    Channel.darkColor: Dial(DialGroup.view, "color in the dark", -2, 2, 0.2f),
 ];
 
 float plainOf(Channel channel) {
@@ -454,9 +454,8 @@ struct SoughtHues {
 
 struct ViewEffects {
     Ratio fieldTangentScale = Ratio(1);
-    Ratio fogShare = Ratio(1);
-    float fogSharpness = PLAIN_FOG_SHARPNESS;
     float mostGain = PLAIN_MOST_GAIN;
+    float colorlessLight = COLORLESS_LIGHT;
     Length eyeBack;
     Warp warp;
     Time warpSeconds;
@@ -709,6 +708,24 @@ Eye eyeOf(ref const Perception perception) {
     return eye;
 }
 
+Spectrum darkLook() {
+    Spectrum made = 0;
+    float whole = 0;
+    foreach (band; 0 .. COLOR_CHANNELS) {
+        made[band] = bandWeight(band + 1 - DARK_LOOK_BAND, DARK_LOOK_BANDS_WIDE);
+        whole += made[band];
+    }
+    foreach (ref weight; made) {
+        weight /= whole;
+    }
+    return made;
+}
+
+float contractionAt(float light, float colorless) {
+    float deep = clamped(logf(DAYLIGHT_LEVEL / light) / logf(DAYLIGHT_LEVEL / colorless), 0.0f, 1.0f);
+    return deep * deep * (3 - 2 * deep);
+}
+
 OreSightLook oreSightOf(ref const Perception perception) {
     return OreSightLook(
         perception.dialOf(Channel.oreSight),
@@ -721,9 +738,8 @@ OreSightLook oreSightOf(ref const Perception perception) {
 ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revealed, Ratio comfort) {
     ViewEffects made;
     made.fieldTangentScale = Ratio(expf(perception.dialOf(Channel.fieldOfView)));
-    made.fogShare = Ratio(lowerOf(1.0f, expf(-perception.dialOf(Channel.fog))));
-    made.fogSharpness = PLAIN_FOG_SHARPNESS * expf(perception.dialOf(Channel.fogSharpness));
     made.mostGain = PLAIN_MOST_GAIN * expf(perception.dialOf(Channel.nightSight));
+    made.colorlessLight = COLORLESS_LIGHT * expf(-perception.dialOf(Channel.darkColor));
     made.eyeBack = EYE_BACK_PER_LEVEL * perception.dialOf(Channel.eyeOffset);
     made.warp = perception.warpOf(comfort);
     made.warpSeconds = time;

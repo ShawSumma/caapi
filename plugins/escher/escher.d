@@ -1,12 +1,14 @@
 module plugins.escher.escher;
 
 import core.stdc.math : fabs, floor;
-import plugins.api.api : Api, KindTag, Material, Risen, Site, SitePart, Span, Spot, dataOf, tagNamed;
+import plugins.api.api : Api, KindTag, Material, Risen, RoomTag, Site, SitePart, Span, Spot, dataOf, tagNamed;
 import plugins.api.binding : bound, settingsOf;
 import plugins.api.content : Content;
-import plugins.turtle.turtle : Axis, CROSS, Found, Turtle, along, boxOf, higherOf, lowerOf, mixed, near, riseOf, roll, upwardFrom, verticalOf;
+import plugins.turtle.turtle : Axis, CROSS, Found, Turtle, along, boxOf, higherOf, lowerOf, mixed, near, nearEndOf, riseOf, roll, upwardFrom, verticalOf;
 
 enum uint ESCHER_TAG = tagNamed("escher:escher");
+enum uint ROOM_AREA = tagNamed("escher:room-area");
+enum uint BOX_AREA = tagNamed("escher:box-area");
 immutable Spot ARRIVAL = Spot(4.5, 0.5, -3);
 immutable Spot ARRIVAL_TOWARD = Spot(8, 0.5, -3);
 enum double UPRIGHT_RISE = 0.999;
@@ -275,6 +277,34 @@ void paintHalf(Turtle frame, ref const Root root) {
                 carve(half);
                 paintRoom(half, root, materials.plaster, vertex.cube);
                 break;
+        }
+    }
+}
+
+RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
+    if (risen.tag != KindTag.of(ESCHER_TAG)) {
+        return RoomTag.init;
+    } else {
+        Root root = given;
+        if (risen.hasRisen) {
+            root = Root(Turtle(edge.api, risen.foot).probeHash(SitePart.vertex));
+        }
+        Turtle frame = nearEndOf(edge);
+        if (verticalOf(frame) != Axis.z || frame.probeSown()) {
+            return RoomTag.init;
+        } else {
+            Cube cube = vertexAt(frame, root).cube;
+            Spot at = frame.probeSpot();
+            int side = sideOf(frame.probeHash(SitePart.vertex));
+            double height = at.z * halfOf(frame).up;
+            bool inside = !(at.x < -side) && at.x < side && !(at.y < -side) && at.y < side && !(height < FLOOR + 1) && height < CEILING;
+            if (inside && cube == Cube.room) {
+                return RoomTag.of(ROOM_AREA);
+            } else if (inside && cube == Cube.box) {
+                return RoomTag.of(BOX_AREA);
+            } else {
+                return RoomTag.init;
+            }
         }
     }
 }

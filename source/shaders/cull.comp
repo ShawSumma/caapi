@@ -1,6 +1,8 @@
 #version 450
 
 #include "common.h"
+#include "scene.h"
+#include "pick.h"
 #include "draw.h"
 
 const uint VERTICES_PER_FACE = 6;
@@ -36,10 +38,6 @@ layout(set = 0, binding = 6) writeonly restrict buffer ClearCommands {
 layout(push_constant) uniform PushConstants {
     uint drawable_count;
 };
-
-float minkowski(vec4 a, vec4 b) {
-    return dot(a.xyz, b.xyz) - a.w * b.w;
-}
 
 bool is_in_frustum(vec4 center) {
     for (uint plane = 0; plane < FRUSTUM_PLANES; plane++) {

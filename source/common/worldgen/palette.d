@@ -122,6 +122,9 @@ struct Shape {
     float swellMountainHeight = 0;
     float lapseRate = 0;
     float coverDepth = 0;
+    float coverRoughness = 0;
+    float groundRoughness = 0;
+    float roughnessSpacing = 0;
     float soilDepth = 0;
     float waterLevel = 0;
     float warmthClassLimit = 0;
@@ -620,6 +623,9 @@ kind terrain {
     swell-mountain-height: number 0..
     lapse-rate: number
     cover-depth: number 0..
+    cover-roughness: number 0.. = 0 "how far a cell's heat, wetness and relief may lie from its climate's when the cover laid on it is chosen, each a smooth noise of the place that changes over roughness-spacing; where two covers meet, the border wanders in patches across the band this spans, and 0 lays the climate's own cover"
+    ground-roughness: number 0.. = 0 "how far the ground's surface may lie above or below the land's smooth shape, a smooth noise of the place that changes over roughness-spacing, so contour lines wander; 0 leaves the smooth shape"
+    roughness-spacing: number 0.. "the distance over which the ground's roughness and the cover's patches change, between neighbouring points of their noise; above 0"
     soil-depth: number 0..
     water-level: number
     warmth-class-limit: number
@@ -792,6 +798,9 @@ Shape shapeOf(ref const ContentGraph graph, ContentRef at) {
     shape.swellMountainHeight = numberAt(graph, at, "swell-mountain-height");
     shape.lapseRate = numberAt(graph, at, "lapse-rate");
     shape.coverDepth = numberAt(graph, at, "cover-depth");
+    shape.coverRoughness = numberAt(graph, at, "cover-roughness");
+    shape.groundRoughness = numberAt(graph, at, "ground-roughness");
+    shape.roughnessSpacing = numberAt(graph, at, "roughness-spacing");
     shape.soilDepth = numberAt(graph, at, "soil-depth");
     shape.waterLevel = numberAt(graph, at, "water-level");
     shape.warmthClassLimit = numberAt(graph, at, "warmth-class-limit");
@@ -863,6 +872,9 @@ uint addTerrain(ref ContentGraph graph, uint node, uint terrains) {
     palette.standIn = materialAlong(graph, node, "stand-in");
     palette.world = graph.textAt(at, "world");
     palette.shape = shapeOf(graph, at);
+    if (!(palette.shape.roughnessSpacing > 0)) {
+        graph.report(graph.nodes.ptr[node].owner, "the terrain's roughness-spacing must be above 0");
+    }
     return terrains + 1;
 }
 

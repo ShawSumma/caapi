@@ -123,15 +123,19 @@ struct PlaneMeasure {
     }
 
     float distanceTo(Point!float point) const {
-        double value = normal.minkowski(point.v.as!double());
+        return cast(float) distanceAt(point.v.as!double());
+    }
+
+    double distanceAt(Vec4!double point) const {
+        double value = normal.minkowski(point);
         if (logScale < LARGEST_DIRECT_SCALE) {
-            return cast(float) asinh(value * scale);
+            return asinh(value * scale);
         } else {
             double magnitude = logScale + log(2 * fabs(value));
             if (value < 0) {
-                return cast(float) -magnitude;
+                return -magnitude;
             } else {
-                return cast(float) magnitude;
+                return magnitude;
             }
         }
     }

@@ -11,6 +11,7 @@ enum float SRGB_LINEAR_LIMIT = 0.04045f;
 enum float SRGB_LINEAR_SLOPE = 12.92f;
 enum float SRGB_OFFSET = 0.055f;
 enum float SRGB_GAMMA = 2.4f;
+immutable float[3] LUMA = [0.2126f, 0.7152f, 0.0722f];
 
 alias Spectrum = float[COLOR_CHANNELS];
 alias Seen = float[SEEN_CHANNELS];
@@ -119,6 +120,20 @@ struct ColorMatrix {
         }
         return made;
     }
+}
+
+Eye contracted(ref const Eye eye, Spectrum toward, float contraction) {
+    Eye made;
+    foreach (receptor, ref look; made.looks) {
+        float white = 0;
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            white += eye.looks[receptor][band];
+        }
+        foreach (band; 0 .. COLOR_CHANNELS) {
+            look[band] = (1 - contraction) * eye.looks[receptor][band] + contraction * white * toward[band];
+        }
+    }
+    return made;
 }
 
 float dotOf(Spectrum a, Spectrum b) {

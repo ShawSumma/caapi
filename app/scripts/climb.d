@@ -2,6 +2,7 @@ module app.scripts.climb;
 
 import base.maybe : Maybe;
 import base.vector3 : magnitude;
+import common.character.controller : Grip;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.horospheres : Hold;
@@ -29,9 +30,13 @@ bool isFloating(ref const Script world) {
     return world.game.characterState.hold == Hold.declared && world.game.characterState.pull.magnitude < world.game.character.floatingBelow.value;
 }
 
+bool isHolding(ref const Script world) {
+    return world.game.grip() == Grip.holding;
+}
+
 Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref uint steps) {
     float rise = waypoint.rise.value;
-    if ((world.isOnGround() || isFloating(world)) && waypoint.horizontal.value < REACHED_DISTANCE && rise < REACHED_RISE && -rise < REACHED_RISE) {
+    if ((world.isOnGround() || isFloating(world) || isHolding(world)) && waypoint.horizontal.value < REACHED_DISTANCE && rise < REACHED_RISE && -rise < REACHED_RISE) {
         steps = 0;
         return Approach.reached;
     } else {
@@ -45,6 +50,10 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
         world.release(Key.up, Key.down);
         if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED && rise > REACHED_RISE) {
             world.hold(Key.up);
+        } else if (isHolding(world) && rise > REACHED_RISE) {
+            world.hold(Key.up);
+        } else if (!world.isOnGround() && isHolding(world) && rise < -REACHED_RISE) {
+            world.hold(Key.down);
         } else if (!world.isOnGround() && isFloating(world) && rise < -REACHED_RISE) {
             world.hold(Key.down);
         } else if (!world.isOnGround() && isFloating(world) && rise > REACHED_RISE) {

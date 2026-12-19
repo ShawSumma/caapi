@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_74";
+enum string ENTRY = "caapi_plugin_83";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -193,6 +193,12 @@ ref const(T) dataOf(T)(const(void)* data) {
 alias Structure = void function(const(Api)* api, Site site, const(void)* data);
 alias Tile = void function(const(Api)* api, Site face, const(Risen)* risen, const(void)* data);
 
+struct Traced {
+    Site site;
+    Tile tile;
+    const(void)* data;
+}
+
 void typedTile(alias paint, T)(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
     paint(api, face, *risen, dataOf!T(data));
 }
@@ -229,6 +235,12 @@ struct Sighting {
 }
 
 alias SightRule = bool function(const(Api)* api, Site vertex, Sighting* seen, const(void)* data);
+
+struct Roomed;
+
+alias RoomTag = MaybeIndex!Roomed;
+alias RoomRule = RoomTag function(const(Api)* api, Site segment, const(Risen)* risen, Spot at);
+alias RoomEdge = RoomTag function(const(Api)* api, Site edge, const(Risen)* risen, const(void)* data);
 
 enum SightKind : ubyte {
     place,
@@ -309,7 +321,7 @@ struct Api {
     void function(const(Api)* api, Site site) flatten;
     void function(const(Api)* api, KindId kind) rooted;
     void function(const(Api)* api) invertGravity;
-    void function(const(Api)* api, double units) fog;
+    void function(const(Api)* api, double units) loadRadius;
     KindTag function(const(Api)* api, Site site) probeRising;
     int function(const(Api)* api, Site site, int most) probeBalance;
     Pen function(const(Api)* api, Site site) openPen;
@@ -326,13 +338,13 @@ struct Api {
     void function(const(Api)* api, const(char)[] look) worldLook;
     void function(const(Api)* api, double odds) risingKinds;
     bool function(const(Api)* api, uint index, Site site) landmark;
-    void function(const(Api)* api, KindTag ground, const(char)[] look, double depth, double fog) under;
+    void function(const(Api)* api, KindTag ground, const(char)[] look, double depth, double loadRadius) under;
     void function(const(Api)* api, KindTag ground, double edges) crust;
     void function(const(Api)* api, double odds) ports;
     bool function(const(Api)* api, Site site) probePort;
     void function(const(Api)* api, KindTag ground, double edges) thinCrust;
     double function(const(Api)* api, Site site) probeCrust;
-    void function(const(Api)* api, KindTag ground, const(char)[] look, double edges, double fog) underCrust;
+    void function(const(Api)* api, KindTag ground, const(char)[] look, double edges, double loadRadius) underCrust;
     void function(const(Api)* api, KindTag ground, double edges) abyss;
     void function(const(Api)* api, double cells) edgeCeiling;
     double function(const(Api)* api, Site site) probeRelief;
@@ -365,6 +377,31 @@ struct Api {
     bool function(const(Api)* api, uint world, Site edge, double near, double far, double abyss) emitVoid;
     void function(const(Api)* api, Tile tile, const(void)* data, size_t size) lampEdges;
     void function(const(Api)* api, KindId kind, Tile tile, const(void)* data, size_t size) lampKind;
+    double function(const(Api)* api, double grid) gridKlein;
+    double function(const(Api)* api, Pen pen) penCrust;
+    Spot function(const(Api)* api, Site site) probeSpot;
+    void function(const(Api)* api, RoomEdge rule, const(void)* data, size_t size) roomEdges;
+    void function(const(Api)* api, Site site, Box box, RoomTag room) room;
+    Traced function(const(Api)* api, Site site) retrace;
+    double function(const(Api)* api, Pen pen) penRelief;
+    void function(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) limbFilled;
+    Surface function(const(Api)* api, Pen pen) penSurface;
+    void function(const(Api)* api, Site site, Box area, Down down, Down held, Span ramp, Weight weight) turningZone;
+    double function(const(Api)* api, Pen pen) penOverLand;
+    void function(const(Api)* api, Pen pen, Material material, double cells, Section section) limbBoxed;
+    bool function(const(Api)* api, Pen pen, double cells, Section section) penKnown;
+}
+
+struct Section {
+    double acrossLow;
+    double acrossHigh;
+    double upLow;
+    double upHigh;
+}
+
+struct Surface {
+    Material cover;
+    Material soil;
 }
 
 struct ShellRegion {
@@ -431,6 +468,7 @@ struct Registry {
     void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) addParametric;
     void function(const(Registry)* registry, const(char)* name, Structure structure) addRefused;
     void function(const(Registry)* registry, const(char)* name, VoidEdge lamps) addVoidLamps;
+    void function(const(Registry)* registry, const(char)* ground, RoomRule rule) addRooms;
 }
 
 alias Entry = void function(const(Registry)* registry);

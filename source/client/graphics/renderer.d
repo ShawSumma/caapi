@@ -13,13 +13,11 @@ import client.graphics.base : SwapchainState;
 import client.graphics.core : SurfaceSource, VulkanCore;
 import client.graphics.crosshair : CrosshairPipeline;
 import client.graphics.fog : FogPipeline;
-import client.graphics.farmesh : FarMeshPipeline;
+import client.graphics.landmap : LandMapBuffer;
 import client.graphics.farlamps : FarLampPipeline;
 import client.farlamps : FarLamps, isInBlocks;
-import client.airlight : AirTables, LitAirs, airUniformsOf, lightAtEye, shadeHaze, upShare;
-import geometry.lorentz : Motion, Vec4;
-import client.farview : FAR_VIEW_SURFACES, FarView, farMillisecondsFor, meshToWorld;
-import common.worldgen.farmap : FarMesh;
+import client.farview : FAR_MILLISECONDS, FarView, GroundLands, PlacedLands;
+import client.farlands : FarLands, LandPlanes;
 import client.graphics.highlight : HighlightPipeline;
 import client.graphics.overlay : HudPipeline, MarkerPipeline;
 import client.graphics.post : PostChain;
@@ -27,14 +25,15 @@ import client.drawing : HudVertex, Marker;
 import client.text : GlyphAtlas;
 import client.graphics.pipeline : GpuBuffer, QUEUE_FAMILY_IGNORED, VULKAN_TRUE, expectSuccess;
 import client.graphics.uniforms : HALF_VERTICAL_FOV;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, LinearColor, PostSettings, adaptEye, commonUniforms, findHighlightTarget, perceivedFog, postSettings, unseenMaterials;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, commonUniforms, findHighlightTarget, postSettings, unseenMaterials, waterUniforms;
 import common.material : MaterialSet, glowing, seeThrough;
 import client.graphics.voxels.cull : CullPipeline;
 import client.graphics.voxels.meshes : ChunkMeshes, Replaced;
+import client.graphics.voxels.drawlist : ClearPass, PLANES_MILLISECONDS;
 import client.graphics.voxels.surface : DETAILS_BINDING, FACES_BINDING, LayoutPush, SurfacePipeline, TRANSFORMS_BINDING;
 import client.images : PixelOrder;
 import client.farfield : ShellColors;
-import client.meshing : MeshStage, Mesher;
+import client.meshing : MeshStage;
 import client.world : Ahead, Arrival, LocalWorld, Rider;
 import common.graph : Graph, NodeId;
 import common.node : ChunkLayout, ChunkSlot, ChunkState;
@@ -49,7 +48,7 @@ enum double MESH_BUDGET_MILLISECONDS = 2.0;
 enum double MESH_PASS_MILLISECONDS = 1000.0 / 60;
 enum uint PIXEL_BYTES = 4;
 enum uint OFFSCREEN_IMAGE = 0;
-enum uint TIMESTAMP_COUNT = 9;
+enum uint TIMESTAMP_COUNT = 7;
 enum uint FRAME_START_STAMP = 0;
 enum uint CULL_END_STAMP = 1;
 enum uint SCENE_END_STAMP = 2;
@@ -57,8 +56,6 @@ enum uint FAR_END_STAMP = 3;
 enum uint FOG_END_STAMP = 4;
 enum uint POST_END_STAMP = 5;
 enum uint FRAME_END_STAMP = 6;
-enum uint FAR_MESH_START_STAMP = 7;
-enum uint FAR_MESH_END_STAMP = 8;
 enum ulong PRESENTS_AHEAD = 1;
 enum ulong PRESENT_WAIT_NANOSECONDS = 100_000_000;
 
@@ -83,6 +80,11 @@ enum RenderPace : ubyte {
     whole,
 }
 
+enum AheadTurn : ubyte {
+    paint,
+    lamps,
+}
+
 struct GpuTimes {
     double frameMs = 0;
     double cullMs = 0;
@@ -91,16 +93,34 @@ struct GpuTimes {
     double fogMs = 0;
     double postMs = 0;
     double readbackMs = 0;
-    double farMeshMs = 0;
+}
+
+enum UpdatePart : ubyte {
+    forget,
+    list,
+    zones,
+    meshes,
+    farView,
+    farLamps,
+    planes,
+    lands,
+}
+
+enum Listing : ubyte {
+    kept,
+    changed,
 }
 
 struct FrameTimes {
     GpuTimes gpu;
     double fenceWaitMs = 0;
     double chunkUpdateMs = 0;
-    double farViewMs = 0;
+    double[UpdatePart.max + 1] updateMs = 0;
     double acquireMs = 0;
     double presentMs = 0;
+    uint unloadedNodes;
+    uint drawnChunks;
+    Listing listing;
 }
 
 struct GpuTimer {
@@ -144,7 +164,7 @@ struct GpuTimer {
             result = vkGetQueryPoolResults(device, pool, 0, TIMESTAMP_COUNT, stamps.sizeof, stamps.ptr, ulong.sizeof, VK_QUERY_RESULT_64_BIT);
         }
         if (result == VK_SUCCESS) {
-            return GpuTimes((stamps[FRAME_END_STAMP] - stamps[FRAME_START_STAMP]) * millisecondsPerTick, (stamps[CULL_END_STAMP] - stamps[FRAME_START_STAMP]) * millisecondsPerTick, (stamps[SCENE_END_STAMP] - stamps[CULL_END_STAMP]) * millisecondsPerTick, (stamps[FAR_END_STAMP] - stamps[SCENE_END_STAMP]) * millisecondsPerTick, (stamps[FOG_END_STAMP] - stamps[FAR_END_STAMP]) * millisecondsPerTick, (stamps[POST_END_STAMP] - stamps[FOG_END_STAMP]) * millisecondsPerTick, (stamps[FRAME_END_STAMP] - stamps[POST_END_STAMP]) * millisecondsPerTick, (stamps[FAR_MESH_END_STAMP] - stamps[FAR_MESH_START_STAMP]) * millisecondsPerTick);
+            return GpuTimes((stamps[FRAME_END_STAMP] - stamps[FRAME_START_STAMP]) * millisecondsPerTick, (stamps[CULL_END_STAMP] - stamps[FRAME_START_STAMP]) * millisecondsPerTick, (stamps[SCENE_END_STAMP] - stamps[CULL_END_STAMP]) * millisecondsPerTick, (stamps[FAR_END_STAMP] - stamps[SCENE_END_STAMP]) * millisecondsPerTick, (stamps[FOG_END_STAMP] - stamps[FAR_END_STAMP]) * millisecondsPerTick, (stamps[POST_END_STAMP] - stamps[FOG_END_STAMP]) * millisecondsPerTick, (stamps[FRAME_END_STAMP] - stamps[POST_END_STAMP]) * millisecondsPerTick);
         } else {
             return previous;
         }
@@ -162,15 +182,16 @@ struct Renderer {
     ChunkMeshes meshes;
     CullPipeline cull;
     FogPipeline fog;
-    FarMeshPipeline farMesh;
+    LandMapBuffer landMap;
+    PlacedLands placedLands;
+    GroundLands groundLands;
     FarView farView;
+    FarLands farLands;
     FarLampPipeline farLampPipeline;
     FarLamps farLamps;
-    Mesher eyeMesher;
-    AirTables airTables;
-    float hazeOpen = 0;
     Maybe!uint farEpoch;
     RenderPace pace;
+    AheadTurn aheadTurn;
     HighlightPipeline highlight;
     CrosshairPipeline crosshair;
     HudPipeline hud;
@@ -184,7 +205,6 @@ struct Renderer {
     Array!ubyte captured;
     VkExtent2D capturedExtent;
     VkExtent2D copiedExtent;
-    LinearColor fogLinear = LinearColor(0, 0, 0, 1);
     ChunkLayout layout;
     MaterialSet unseen;
     PostChain post;
@@ -244,7 +264,6 @@ struct Renderer {
 
     void prepare(ubyte chunkDimension) {
         dimension = chunkDimension;
-        eyeMesher.setup(chunkDimension);
         farLamps = FarLamps.make();
     }
 
@@ -253,8 +272,8 @@ struct Renderer {
         voxels.setup(core.physicalDevice, core.device, swapchain.renderPass, core.graphicsQueue, swapchain.commandPool, swapchain.depthView, swapchain.glowView, swapchain.farView);
         cull.setup(core.device, voxels.commonUbo.buffer);
         bindMeshBuffers();
-        fog.setup(core.device, swapchain.renderPass, voxels.commonLayout);
-        farMesh.setup(core.device, swapchain.renderPass, voxels.commonLayout);
+        landMap.setup(core.physicalDevice, core.device);
+        fog.setup(core.device, swapchain.renderPass, voxels.commonLayout, landMap.layout);
         farLampPipeline.setup(core.physicalDevice, core.device, swapchain.renderPass, voxels.commonLayout);
         highlight.setup(core.device, swapchain.renderPass, voxels.commonLayout);
         post.setup(core.physicalDevice, core.device, swapchain);
@@ -320,7 +339,6 @@ struct Renderer {
     void renderFrame(ref LocalWorld world, Speed walkSpeed, Time elapsed) {
         layout = world.graph.layout;
         world.lenses.refresh(world.graph.edits);
-        fogLinear = perceivedFog(world);
         double updateStart = nowMilliseconds();
         frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
         if (captureMarks.has(CaptureMark.copying)) {
@@ -328,60 +346,89 @@ struct Renderer {
         }
         hud.upload(hudVertices);
         size_t unloadedCount = world.unloaded.length;
+        frameTimes.unloadedNodes = cast(uint) unloadedCount;
         updateChunks(world);
-        double farStart = nowMilliseconds();
+        double since = nowMilliseconds();
         if (farEpoch != Maybe!uint.of(world.epoch)) {
             world.evictor.releaseHeld();
             farView.release();
             farView = FarView.init;
             farView.begin(world, swapchain.extent.height, HALF_VERTICAL_FOV.value, farLamps.surfaces);
-            farMesh.clear();
+            placedLands.release();
+            placedLands = PlacedLands.init;
+            groundLands.release();
+            groundLands = GroundLands.init;
+            farLands.forget();
             farEpoch = Maybe!uint.of(world.epoch);
         }
-        farView.advance(world, farDeadline(world));
-        if (farView.hasMesh()) {
-            FarMesh built = farView.takeMesh();
-            farMesh.upload(core.physicalDevice, core.device, built, FAR_VIEW_SURFACES);
-            built.release();
-        }
-        farMesh.place(meshToWorld(world, farMesh.node));
-        frameTimes.farViewMs = nowMilliseconds() - farStart;
         float halfTangent = tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value;
         farLamps.advance(world, halfTangent, swapchain.extent.height, walkSpeed);
+        double lampsAdvanced = nowMilliseconds() - since;
+        if (world.graph.structures.blueprint.shell.exists) {
+            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
+        }
+        CommonUniforms uniforms = commonUniforms(world, swapchain.extent.width, swapchain.extent.height, swapchain.renderedScale(), meshes.detailFill.stage, shellColors);
+        since = nowMilliseconds();
+        LandPlanes planes = meshes.settlePlanes(world, planesDeadline());
+        since = timePart(UpdatePart.planes, since);
+        uint placedBefore = placedLands.version_;
+        farView.advance(world, farDeadline(), planes, placedLands);
+        groundLands.advance(world, farDeadline(), planes, farLamps.surfaces, placedLands);
+        if (placedLands.version_ != placedBefore) {
+            landMap.upload(core.physicalDevice, core.device, placedLands.texels.slice());
+        }
+        since = timePart(UpdatePart.farView, since);
+        uniforms.lands = farLands.uniformsOf(world, planes, farLamps.surfaces);
+        placedLands.place(uniforms.lands, world, planes);
+        timePart(UpdatePart.lands, since);
+        uniforms.water = waterUniforms(world);
+        voxels.updateCommonUbo(uniforms);
+        unseen = unseenMaterials(world, uniforms);
+        frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
+        startAhead(world);
+        settleFarLamps(world, unloadedCount, halfTangent, lampsAdvanced);
+        farLamps.rideAhead(world);
+        passMeshes(world);
+        Maybe!HighlightTarget target = findHighlightTarget(world);
+        submitFrame(target, postSettings(world, elapsed), Scene.world);
+        world.frameWork = nowMilliseconds() - world.frameBegan - frameTimes.fenceWaitMs - frameTimes.acquireMs;
+    }
+
+    void settleFarLamps(ref LocalWorld world, size_t unloadedCount, float halfTangent, double advanced) {
+        double start = nowMilliseconds();
         if (unloadedCount > 0 || world.listVersion != farLamps.shownVersion) {
             farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
         }
         farLamps.settleShown((NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
         farLampPipeline.upload(farLamps, halfTangent, swapchain.sceneExtent.height);
-        if (world.graph.structures.blueprint.shell.exists) {
-            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
-        }
-        CommonUniforms uniforms = commonUniforms(world, fogLinear, swapchain.extent.width, swapchain.extent.height, swapchain.renderedScale(), meshes.detailFill.stage, shellColors);
-        LitAirs lit = meshes.settleAirs(world);
-        uniforms.airs = airUniformsOf(airTables, lit);
-        Maybe!float open = upShare(world, world.cameraPosition, eyeMesher);
-        if (open.exists) {
-            hazeOpen = open.value;
-            world.adaptEye(lightAtEye(lit, uniforms.airs, uniforms.eye.v.as!double(), hazeOpen), elapsed);
-        }
-        shadeHaze(uniforms.airs, hazeOpen, world.fogColor);
-        voxels.updateCommonUbo(uniforms);
-        unseen = unseenMaterials(world, uniforms);
-        frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
-        world.planAhead();
-        if (world.ahead == Ahead.started) {
-            meshes.batch.tally.paintOpen += 1;
-        }
-        farLamps.rideAhead(world);
-        passMeshes(world);
-        Maybe!HighlightTarget target = findHighlightTarget(world);
-        submitFrame(target, postSettings(world, elapsed), Scene.world);
+        frameTimes.updateMs[UpdatePart.farLamps] = advanced + nowMilliseconds() - start;
     }
 
-    Deadline farDeadline(ref const LocalWorld world) const {
+    void startAhead(ref LocalWorld world) {
+        if (world.arrival == Arrival.loading && aheadTurn == AheadTurn.lamps && farLamps.isDue()) {
+            aheadTurn = AheadTurn.paint;
+        } else {
+            world.planAhead();
+            if (world.ahead == Ahead.started) {
+                meshes.batch.tally.paintOpen += 1;
+            }
+            aheadTurn = AheadTurn.lamps;
+        }
+    }
+
+    Deadline farDeadline() const {
         final switch (pace) {
             case RenderPace.paced:
-                return Deadline.at(nowMilliseconds() + farMillisecondsFor(world));
+                return Deadline.at(nowMilliseconds() + FAR_MILLISECONDS);
+            case RenderPace.whole:
+                return Deadline.init;
+        }
+    }
+
+    Deadline planesDeadline() const {
+        final switch (pace) {
+            case RenderPace.paced:
+                return Deadline.at(nowMilliseconds() + PLANES_MILLISECONDS);
             case RenderPace.whole:
                 return Deadline.init;
         }
@@ -407,16 +454,33 @@ struct Renderer {
             meshes.forgetWorld();
             worldEpoch = Maybe!uint.of(world.epoch);
         }
+        double since = nowMilliseconds();
         meshes.beginFrame();
         meshes.forget(world.unloaded.slice());
         world.unloaded.clear();
+        since = timePart(UpdatePart.forget, since);
+        Maybe!uint listedBefore = meshes.listedVersion;
         meshes.list(world.nearby[world.published], world.listVersion);
+        frameTimes.listing = Listing.kept;
+        if (meshes.listedVersion != listedBefore) {
+            frameTimes.listing = Listing.changed;
+        }
+        since = timePart(UpdatePart.list, since);
         meshes.settleDetail(world);
-        meshes.settleLight(world, swapchain.extent.height);
+        meshes.settleFine(world, swapchain.extent.height);
+        since = timePart(UpdatePart.zones, since);
         meshChanged(world);
         if (meshes.replaced.has(Replaced.faces) || meshes.replaced.has(Replaced.drawBuffers)) {
             bindMeshBuffers();
         }
+        timePart(UpdatePart.meshes, since);
+        frameTimes.drawnChunks = meshes.drawableCount;
+    }
+
+    double timePart(UpdatePart part, double since) {
+        double now = nowMilliseconds();
+        frameTimes.updateMs[part] = now - since;
+        return now;
     }
 
     void meshChanged(ref LocalWorld world) {
@@ -424,7 +488,7 @@ struct Renderer {
         bool backlogged = meshes.batch.stage == MeshStage.joined || world.graph.chunks.hasChanges();
         applyMeshes(world);
         if (world.graph.chunks.hasChanges() && !isMeshedAcross(world)) {
-            meshes.batch.begin(world, world.streamer.workerCount + 1, meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(MESH_BUDGET_MILLISECONDS)), Help.given);
+            meshes.batch.begin(world, world.streamer.workerCount + 1, meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(inFrameMeshMilliseconds())), Help.given);
             world.streamer.runParallel(&meshes.batch.job);
             meshes.batch.tally.join.add(nowMilliseconds() - meshes.batch.began);
             meshes.batch.settle(world.graph, world.streamer, world.listVersion);
@@ -453,7 +517,16 @@ struct Renderer {
     }
 
     bool isMeshedAcross(ref const LocalWorld world) const {
-        return pace == RenderPace.paced && world.meshing == Arrival.settled && world.streamer.workerCount > 0;
+        return pace == RenderPace.paced && world.streamer.workerCount > 0;
+    }
+
+    double inFrameMeshMilliseconds() const {
+        final switch (pace) {
+            case RenderPace.paced:
+                return MESH_BUDGET_MILLISECONDS;
+            case RenderPace.whole:
+                return MESH_PASS_MILLISECONDS;
+        }
     }
 
     void passMeshes(ref LocalWorld world) {
@@ -472,6 +545,8 @@ struct Renderer {
         timer.begin(commands);
         if (scene == Scene.world) {
             meshes.recordUploads(commands);
+        }
+        if (scene == Scene.world) {
             cull.record(commands, meshes.drawableCount);
         }
         timer.markCullEnd(commands);
@@ -479,7 +554,7 @@ struct Renderer {
             hud.recordAtlasUpload(commands, *atlas);
         }
         VkClearValue[3] clears;
-        clears[0].color.float32 = [fogLinear.red, fogLinear.green, fogLinear.blue, CLEAR_GLOW];
+        clears[0].color.float32 = [0, 0, 0, CLEAR_GLOW];
         clears[1].depthStencil.depth = CLEAR_DEPTH;
         VkRenderPassBeginInfo passInfo;
         passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -496,19 +571,16 @@ struct Renderer {
         vkCmdSetScissor(commands, 0, 1, &scissor);
         if (scene == Scene.world) {
             recordScene(commands, target);
-        } else {
-            timer.mark(commands, FAR_MESH_START_STAMP);
-            timer.mark(commands, FAR_MESH_END_STAMP);
         }
         timer.mark(commands, SCENE_END_STAMP);
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
         if (scene == Scene.world) {
-            fog.drawFar(commands, voxels.commonSet);
+            fog.drawFar(commands, voxels.commonSet, landMap.set);
         }
         timer.mark(commands, FAR_END_STAMP);
         vkCmdNextSubpass(commands, VK_SUBPASS_CONTENTS_INLINE);
         if (scene == Scene.world) {
-            fog.draw(commands, voxels.commonSet);
+            fog.draw(commands, voxels.commonSet, landMap.set);
         }
         timer.mark(commands, FOG_END_STAMP);
         vkCmdEndRenderPass(commands);
@@ -533,7 +605,7 @@ struct Renderer {
         vkEndCommandBuffer(commands);
     }
 
-    void recordVoxels(VkCommandBuffer commands, VkPipeline pipeline, uint clearPass, VkBuffer draws) {
+    void recordVoxels(VkCommandBuffer commands, VkPipeline pipeline, ClearPass clearPass, VkBuffer draws) {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         VkDescriptorSet[2] sets = [
             voxels.commonSet,
@@ -551,16 +623,14 @@ struct Renderer {
     }
 
     void recordScene(VkCommandBuffer commands, Maybe!HighlightTarget target) {
-        recordVoxels(commands, voxels.pipeline, 0, meshes.commands.buffer);
-        timer.mark(commands, FAR_MESH_START_STAMP);
-        farMesh.draw(commands, voxels.commonSet);
-        timer.mark(commands, FAR_MESH_END_STAMP);
+        recordVoxels(commands, voxels.pipeline, ClearPass.solid, meshes.commands.buffer);
         farLampPipeline.draw(commands, voxels.commonSet);
+        recordVoxels(commands, voxels.absorbPipeline, ClearPass.absorbing, meshes.clearCommands.buffer);
+        recordVoxels(commands, voxels.sheenPipeline, ClearPass.reflecting, meshes.clearCommands.buffer);
         if (target.exists) {
             highlight.draw(commands, voxels.commonSet, target.value.model, target.value.low, target.value.high);
         }
         marker.draw(commands, voxels.commonSet, markers);
-        recordVoxels(commands, voxels.clearPipeline, 1, meshes.clearCommands.buffer);
     }
 
     void takeCopy() {
@@ -669,11 +739,13 @@ struct Renderer {
         post.cleanup(core.device);
         highlight.cleanup(core.device);
         fog.cleanup(core.device);
-        farMesh.cleanup(core.device);
+        landMap.cleanup(core.device);
+        placedLands.release();
+        groundLands.release();
         farLampPipeline.cleanup(core.device);
         farLamps.release();
         farView.release();
-        eyeMesher.release();
+        farLands.release();
         cull.cleanup(core.device);
         voxels.cleanup(core.device);
         meshes.cleanup();

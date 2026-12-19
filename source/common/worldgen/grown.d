@@ -10,8 +10,8 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.view : GraphView;
-import common.worldgen.climate : Climate, CubeClimate, reliefSlack;
-import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, chunkPointOf, ensureGrounds, reliefShareAmong;
+import common.worldgen.climate : Climate, CubeClimate, ensureCubeClimate, reliefSlack;
+import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, chunkPointOf, ensureGrounds;
 import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, highestBy, lowestBy, palette;
 import common.worldgen.plane : Plane, cubePoint;
 import common.worldgen.strokes : Stroke, StrokeForm;
@@ -42,7 +42,6 @@ enum double CAP_DROOP = 1.75;
 enum uint FRONDS = 6;
 enum double FROND_TILT = 0.7;
 enum double FROND_GIRTH = 1.6;
-enum float UNFLATTENED = 0.999f;
 
 struct Grown {
     Stroke[MOST_GROWN_STROKES] strokes;
@@ -202,7 +201,7 @@ bool mayRootIn(ref GraphView view, uint slot, ref const Ground ground, double ov
     return over - NODE_RADIUS < relief + STEEPEST_ROOTED && over + NODE_RADIUS > relief - STEEPEST_ROOTED;
 }
 
-void tryRoot(ref NodeTrees trees, ref GraphView view, uint home, ref const Visit visit, ref const Ground ground, Vec4!double normal, Vec4!double centerFoot, double within, double cell, uint attempt) {
+void tryRoot(ref NodeTrees trees, ref GraphView view, ref const Visit visit, ref const Ground ground, Vec4!double normal, Vec4!double centerFoot, double within, double cell, uint attempt) {
     const(GroundDress)* dress = &palette.dresses.ptr[ground.dress.value];
     ulong plant = view.idAt(visit.slot).spice() ^ GROWN_SALT ^ ((attempt + 1) * FIBONACCI_MULTIPLIER) ^ ground.dress.value;
     SplitMix draw = SplitMix(plant);
@@ -214,19 +213,15 @@ void tryRoot(ref NodeTrees trees, ref GraphView view, uint home, ref const Visit
     if (-centerFoot.minkowski(visit.motion * foot) <= cosh(within)) {
         Vec4!double at = seed;
         Climate here;
-        float unshaped = 0;
         foreach (pass; 0 .. SURFACE_PASSES + 1) {
             ChunkPoint spotted = chunkPointOf(Point!float(at.as!float()));
-            Climate plain = CubeClimate.ensureAround(view, visit.slot, spotted.corner).at(spotted.coords);
-            unshaped = plain.relief;
-            here = plain.shaped(ground.dress);
+            here = view.ensureCubeClimate(visit.slot, spotted.corner).roughAt(spotted.coords).shaped(ground.dress);
             if (pass < SURFACE_PASSES) {
                 at = pointAlong(foot, normal, here.relief);
             }
         }
         double settled = fabs(asinh(normal.minkowski(at)) - here.relief);
-        float share = view.horospheres.reliefShareAmong(view.horospheresAt(home), Point!float((visit.motion * at).as!float()), unshaped, edgeLength(view.layout).value);
-        if (settled < SETTLED_CELLS * cell && share > UNFLATTENED && here.relief > dress.seaLevel && !farthestFaceBeyond(Point!float(at.as!float()), ALL_FACES).exists) {
+        if (settled < SETTLED_CELLS * cell && here.relief > dress.seaLevel && !farthestFaceBeyond(Point!float(at.as!float()), ALL_FACES).exists) {
             MaybeIndex!uint tree = dress.grownAt(here.wetness, here.relief, draw.next());
             if (tree.exists) {
                 Rooted root = rootedAt(at, normal);
@@ -264,7 +259,7 @@ void rootAround(ref NodeTrees trees, ref GraphView view, uint slot, ref const Gr
         if (mayRootIn(view, visit.slot, ground, asinh(normal.minkowski(visit.motion * Vec4!double.origin())))) {
             Vec4!double normalThere = visit.motion.inverse() * normal;
             foreach (attempt; 0 .. dress.grownTries) {
-                tryRoot(trees, view, slot, visit, ground, normalThere, centerFoot, within, cell, attempt);
+                tryRoot(trees, view, visit, ground, normalThere, centerFoot, within, cell, attempt);
             }
         }
         foreach (index; 0 .. FACE_COUNT) {

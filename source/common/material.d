@@ -13,6 +13,7 @@ enum string MATERIAL_KIND = "material";
 enum string FAMILY_KIND = "hidden-family";
 enum uint MOST_FAMILIES = 8;
 enum uint MOST_LETTERS = 4;
+enum uint MOST_CLEAR_MATERIALS = 7;
 enum char FIRST_LETTER = ' ';
 enum char LAST_LETTER = '~';
 
@@ -26,10 +27,13 @@ kind material {
     grain: number 0.. = 0 "how much its color varies from texel to texel"
     see-through: flag "light passes it, and what is behind it is drawn"
     hazy: flag "it is see-through as a mist: part of what is behind it shows through it and the rest takes its color"
-    clear: flag "it is see-through as water: what is behind it shows through its color"
+    clear: flag "it is see-through as water: light crosses it and is absorbed along the way, and its surface reflects"
+    transmits: color light "for a clear material, the share of each colour of light left after crossing one block of it"
+    refraction: number 1.. = 1 "for a clear material, its refractive index, which sets how much its surface reflects"
     glows: flag "it is lit by itself"
     fluid: flag "its surface ripples"
     passable: flag "a body goes through it"
+    climbable: flag "a body touching it holds on instead of falling, and climbs it with the keys that jump and sink"
     lettering: text = "" "at most four characters, shown on its faces"
     mark: "none" | "thin" | "thick" | "double" | "dotted" | "cored" = "none" "a line on its faces that runs on to the blocks beside it"
     ink: color "the color of its lettering or its mark"
@@ -91,11 +95,15 @@ __gshared Array!Family families;
 __gshared MaterialSet seeThrough;
 __gshared MaterialSet hazy;
 __gshared MaterialSet clear;
+__gshared Array!Material clearList;
+__gshared Array!(float[3]) blockTransmits;
+__gshared Array!float refractions;
 __gshared MaterialSet glowing;
 __gshared MaterialSet hidden;
 __gshared MaterialSet plainSolid;
 __gshared MaterialSet fluids;
 __gshared MaterialSet passable;
+__gshared MaterialSet climbable;
 __gshared MaterialSet lettered;
 __gshared Array!(const(char)[]) letterings;
 __gshared Array!ByteColor inks;
@@ -202,14 +210,50 @@ void addMaterial(ref ContentGraph graph, uint node) {
     seeThrough = seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");
     hazy = hazy.withTrait(graph, at, material, "hazy");
     clear = clear.withTrait(graph, at, material, "clear");
+    blockTransmits.append(transmitsOf(graph, at));
+    refractions.append(cast(float) graph.number(at, "refraction"));
+    if (clear.has(material)) {
+        addClear(graph, node, material);
+    }
     glowing = glowing.withTrait(graph, at, material, "glows");
     fluids = fluids.withTrait(graph, at, material, "fluid");
     passable = passable.withTrait(graph, at, material, "passable");
+    climbable = climbable.withTrait(graph, at, material, "climbable");
     addLettering(graph, node, material);
     Mark mark = markNamed(graph.textAt(at, "mark"));
     marks.append(mark);
     if (mark != Mark.none) {
         marked = marked.including(material);
+    }
+}
+
+float[3] transmitsOf(ref const ContentGraph graph, ContentRef at) {
+    if (graph.numberOf(at, "transmits-red").exists) {
+        return [cast(float) graph.number(at, "transmits-red"), cast(float) graph.number(at, "transmits-green"), cast(float) graph.number(at, "transmits-blue")];
+    } else {
+        return [1.0f, 1.0f, 1.0f];
+    }
+}
+
+void addClear(ref ContentGraph graph, uint node, Material material) {
+    if (clearList.length == MOST_CLEAR_MATERIALS) {
+        char[PROBLEM_CAPACITY] buffer;
+        const(char)[] name = graph.nameOf(node);
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the clear material '%.*s' is one more than the %u the renderer tells apart", cast(int) name.length, name.ptr, MOST_CLEAR_MATERIALS));
+    } else {
+        clearList.append(material);
+    }
+}
+
+uint clearSlotOf(Material material) {
+    uint index = 0;
+    while (index < clearList.length && clearList.ptr[index] != material) {
+        index += 1;
+    }
+    if (index < clearList.length) {
+        return index + 1;
+    } else {
+        return 0;
     }
 }
 

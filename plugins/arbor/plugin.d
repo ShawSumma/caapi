@@ -1,13 +1,13 @@
 module plugins.arbor.plugin;
 
-import core.stdc.math : floor, tanh;
-import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, Site, Span, Spot, entryOf, typedTile;
+import core.stdc.math : atanh, cosh, floor, sinh, sqrt, tanh;
+import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, RoomTag, Site, Span, Spot, Traced, entryOf, tagNamed, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.horospheres.horospheres : TREE_HEIGHTS, TREE_TAG;
 import plugins.horospheres.tree : treeMaterials = materials;
-import plugins.horospheres.tree : Growth, TIP_LEAVES, TRUNK_RADIUS, Trunk, branch, growthOf, isGrownAt, resolveTree, segment;
-import plugins.turtle.turtle : Drawing, FULL_TURN, PI, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, lawn, onWedge, ringRows, treadSpan, wedgeRows;
+import plugins.horospheres.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, Trunk, branch, coshApart, growthOf, isGrownAt, planned, resolveTree, segment, siteDistance;
+import plugins.turtle.turtle : Drawing, FULL_TURN, PI, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, onWedge, ringRows, treadSpan, wedgeRows;
 
 enum string LOOK = "arbor:look";
 
@@ -184,7 +184,7 @@ void island(Drawing end) {
     }
     Drawing trunk = end.forward(ISLAND_STEP * (ISLAND_LUMPS - 1)).turn(0, -QUARTER_TURN).forward(BRIDGE_RADIUS);
     Drawing crownFoot = trunk.limb(treeMaterials.bark, ISLAND_BOLE, ISLAND_TREE_RADIUS, ISLAND_TREE_RADIUS);
-    branch(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0);
+    branch!(Mode.paint)(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0, null, Bough.limb);
 }
 
 double levelBend(Turtle tower, int segment) {
@@ -269,21 +269,35 @@ void balcony(Turtle tower, Growth growth, int segment) {
     }
 }
 
+size_t keptRollsAt(Growth growth, int segment, int cells, ref double[3] kept) {
+    size_t count = 0;
+    foreach (deckSegment; [segment, segment + 1, segment + 2]) {
+        if (isBalconyDeck(growth, deckSegment, growth.ground, cells)) {
+            kept[count] = balconyTurn(growth, deckSegment);
+            count += 1;
+        }
+    }
+    return count;
+}
+
+bool isClimbedAt(Growth growth, int segment, int cells) {
+    return segment * cells + cells > growth.ground - BURIED_TREADS && isGrownAt(growth, segment, cells);
+}
+
+bool isDeckAt(Growth growth, int segment, int cells) {
+    return isClimbedAt(growth, segment, cells) && floorMod(segment, DECK_EVERY) == 0 && segment * cells > growth.ground;
+}
+
 void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     Turtle tower = Turtle(api, base);
     Growth growth = growthOf(api, *risen);
+    int cells = tower.edgeCells();
     double[3] kept;
-    size_t keptCount = 0;
-    foreach (deckSegment; [risen.segment, risen.segment + 1, risen.segment + 2]) {
-        if (isBalconyDeck(growth, deckSegment, risen.ground, tower.edgeCells())) {
-            kept[keptCount] = balconyTurn(growth, deckSegment);
-            keptCount += 1;
-        }
-    }
-    segment(tower, risen.segment, growth, Trunk.climbed, DECK_OUT + TIP_LEAVES.largest, kept[0 .. keptCount]);
-    int bottom = risen.segment * tower.edgeCells();
-    if (bottom + tower.edgeCells() > risen.ground - BURIED_TREADS && isGrownAt(growth, risen.segment, tower.edgeCells())) {
-        if (floorMod(risen.segment, DECK_EVERY) == 0 && bottom > risen.ground) {
+    size_t keptCount = keptRollsAt(growth, risen.segment, cells, kept);
+    segment!(Mode.paint)(tower, risen.segment, growth, Trunk.climbed, CLEARED, kept[0 .. keptCount], null);
+    int bottom = risen.segment * cells;
+    if (isClimbedAt(growth, risen.segment, cells)) {
+        if (isDeckAt(growth, risen.segment, cells)) {
             deck(tower);
             vines(tower, growth, risen.segment);
             if (isHutAt(growth, risen.segment)) {
@@ -295,6 +309,213 @@ void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
         }
         climb(tower, bottom, risen.ground);
     }
+}
+
+enum double CLEARED = DECK_OUT + TIP_LEAVES.largest;
+enum uint GREAT_TREE_AREA = tagNamed("horospheres:great-tree-area");
+enum uint CROWN_AREA = tagNamed("horospheres:tree-crown-area");
+enum uint DECK_AREA = tagNamed("arbor:deck-area");
+enum uint STAIR_AREA = tagNamed("arbor:stair-area");
+enum int DECK_HEADROOM = HUT_WALLS + 1;
+enum double ON_LIMB_CELLS = 2.5;
+enum uint KEPT_PLANS = 4;
+
+enum Among : ubyte {
+    none,
+    limb,
+    crown,
+}
+
+struct Near {
+    double reach;
+    double around;
+}
+
+struct KeptPlan {
+    ulong tree;
+    int segment;
+    Trunk trunk;
+    Plan plan;
+    Near[MOST_TRACED] near;
+    double whole;
+}
+
+struct KeptPlans {
+    KeptPlan[KEPT_PLANS] items;
+    uint count;
+    uint next;
+}
+
+__gshared KeptPlans keptPlans;
+
+Trunk trunkOf(ref const Traced traced) {
+    if (traced.tile is &tile) {
+        return Trunk.climbed;
+    } else {
+        return Trunk.bare;
+    }
+}
+
+bool isKept(ref const KeptPlan kept, Growth growth, int segment, Trunk trunk) {
+    return kept.tree == growth.tree && kept.segment == segment && kept.trunk == trunk;
+}
+
+double nearOf(ref const Reach reach, double cell) {
+    final switch (reach.bough) {
+        case Bough.crown:
+            return (reach.length * ORDERS[0].length + TIP_LEAVES.largest) * cell;
+        case Bough.limb:
+            return (reach.radius + ON_LIMB_CELLS) * cell;
+    }
+}
+
+void measureNear(ref KeptPlan kept, double cell) {
+    double outer = 0;
+    foreach (index, ref reach; kept.plan.slice()) {
+        double near = nearOf(reach, cell);
+        kept.near[index] = Near(cosh(near), cosh(reach.spread + near));
+        outer = higherOf(outer, siteDistance(reach.points[reach.middle]) + reach.spread + near);
+    }
+    kept.whole = cosh(outer);
+}
+
+const(KeptPlan)* planOf(Turtle tower, Growth growth, int segment, Trunk trunk, double cell) {
+    uint index = 0;
+    while (index < keptPlans.count && !isKept(keptPlans.items[index], growth, segment, trunk)) {
+        index += 1;
+    }
+    if (index < keptPlans.count) {
+        return &keptPlans.items[index];
+    } else {
+        KeptPlan* made = &keptPlans.items[keptPlans.next];
+        made.tree = growth.tree;
+        made.segment = segment;
+        made.trunk = trunk;
+        double[3] kept;
+        final switch (trunk) {
+            case Trunk.bare:
+                planned(tower, segment, growth, trunk, 0, null, &made.plan);
+                break;
+            case Trunk.climbed:
+                size_t count = keptRollsAt(growth, segment, tower.edgeCells(), kept);
+                planned(tower, segment, growth, trunk, CLEARED, kept[0 .. count], &made.plan);
+                break;
+        }
+        measureNear(*made, cell);
+        keptPlans.next = (keptPlans.next + 1) % KEPT_PLANS;
+        if (keptPlans.count < KEPT_PLANS) {
+            keptPlans.count += 1;
+        }
+        return made;
+    }
+}
+
+double kleinOf(Turtle site, double grid) {
+    if (grid < 0) {
+        return -site.gridKlein(-grid);
+    } else {
+        return site.gridKlein(grid);
+    }
+}
+
+double edgeOf(Turtle site) {
+    return 2 * atanh(site.gridKlein(site.edgeCells() / 2.0));
+}
+
+double[4] pointAt(Turtle site, Spot spot, double edge) {
+    int cells = site.edgeCells();
+    double level = floor(spot.z / cells);
+    double local = spot.z - level * cells;
+    double rise = site.gridKlein(local);
+    if (local > cells / 2.0) {
+        rise = -site.gridKlein(cells - local);
+        level += 1;
+    }
+    double x = kleinOf(site, spot.x);
+    double y = kleinOf(site, spot.y);
+    double scale = 1 / sqrt(1 - x * x - y * y - rise * rise);
+    double shift = level * edge;
+    double[4] at = [x * scale, y * scale, rise * scale * cosh(shift) + scale * sinh(shift), rise * scale * sinh(shift) + scale * cosh(shift)];
+    return at;
+}
+
+bool isNear(ref const Reach reach, Near near, ref const double[4] body) {
+    if (!(coshApart(reach.points[reach.middle], body) < near.around)) {
+        return false;
+    } else {
+        uint index = 0;
+        while (index < reach.count && !(coshApart(reach.points[index], body) < near.reach)) {
+            index += 1;
+        }
+        return index < reach.count;
+    }
+}
+
+Among amongReach(ref const Reach reach, Near near, ref const double[4] body) {
+    if (!isNear(reach, near, body)) {
+        return Among.none;
+    } else {
+        final switch (reach.bough) {
+            case Bough.crown:
+                return Among.crown;
+            case Bough.limb:
+                return Among.limb;
+        }
+    }
+}
+
+Among amongOf(ref const KeptPlan kept, ref const double[4] body) {
+    Among found = Among.none;
+    if (body[3] < kept.whole) {
+        foreach (index, ref reach; kept.plan.slice()) {
+            found = higherOf(found, amongReach(reach, kept.near[index], body));
+        }
+    }
+    return found;
+}
+
+RoomTag builtRoomAt(Growth growth, int segment, int cells, Trunk trunk, Spot at) {
+    double across = sqrt(at.x * at.x + at.y * at.y);
+    if (trunk != Trunk.climbed || !isClimbedAt(growth, segment, cells) || across < TREAD_IN) {
+        return RoomTag.init;
+    } else if (isDeckAt(growth, segment, cells) && across < DECK_OUT && !(at.z < 1) && at.z < 1 + DECK_HEADROOM) {
+        return RoomTag.of(DECK_AREA);
+    } else if (across < TREAD_OUT && segment * cells + at.z > growth.ground) {
+        return RoomTag.of(STAIR_AREA);
+    } else {
+        return RoomTag.init;
+    }
+}
+
+RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at) {
+    Traced here = api.retrace(api, site);
+    Turtle tower = Turtle(api, here.site);
+    Growth growth = growthOf(api, *risen);
+    int cells = tower.edgeCells();
+    RoomTag found = builtRoomAt(growth, risen.segment, cells, trunkOf(here), at);
+    if (!found.exists) {
+        double edge = edgeOf(tower);
+        double cell = edge / cells;
+        double[4] body = pointAt(tower, at, edge);
+        Among among = amongOf(*planOf(tower, growth, risen.segment, trunkOf(here), cell), body);
+        if (among != Among.crown) {
+            Traced lower = api.retrace(api, tower.forward(-1).site);
+            Turtle below = Turtle(api, lower.site);
+            double[4] beneath = pointAt(below, below.probeSpot(), edge);
+            among = higherOf(among, amongOf(*planOf(below, growth, risen.segment - 1, trunkOf(lower), cell), beneath));
+        }
+        final switch (among) {
+            case Among.none:
+                break;
+            case Among.limb:
+                found = RoomTag.of(GREAT_TREE_AREA);
+                break;
+            case Among.crown:
+                found = RoomTag.of(CROWN_AREA);
+                break;
+        }
+    }
+    return found;
 }
 
 void plant(const(Api)* api, Site at) {
@@ -334,4 +555,5 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     rising.heights = TREE_HEIGHTS;
     registry.addKind(registry, "arbor", &rising);
     registry.addLandmark(registry, "arbor", &landmark);
+    registry.addRooms(registry, "horospheres:tree", &treeRoom);
 }

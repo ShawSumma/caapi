@@ -1,11 +1,11 @@
 module plugins.caves.caves;
 
 import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
-import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot;
+import plugins.api.api : Api, HorosphereForm, KindTag, Material, MaybeIndex, Pen, Rhythm, Risen, Rising, Site, SitePart, Span, Spot, Surface;
 import plugins.api.binding : List, Named, bound, onEdge, settingsOf;
 import plugins.api.content : Content;
-import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, squared, triadAt, upOf;
-import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, PI, PORT, TURN_TREADS, Tread, Turtle, WELL_TREADS, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, lieOf, lowerOf, middle, settled, treadAround, unitOf, wellTreadAt, wound;
+import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, degreesOf, dot, edgeHash, emit, fromAlong, isOwnedBy, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, slabAt, smoothed, squared, triadAt, upOf;
+import plugins.turtle.turtle : Drawing, Flight, Found, Hashes, Lie, MOST_WELL_EDGES, MouthAbove, PI, PORT, TURN_TREADS, Tread, Turtle, VERTICAL_SLACK, WELL_EDGES, WELL_HIGHEST, WELL_SLACK, WELL_TREADS, WellSegment, Winding, between, boxOf, clamped, flightAt, floorMod, higherOf, isLandingCrust, isOnPlane, isTrunkLevel, isTrunkMouth, isWellGround, landingEdges, lieOf, lowerOf, middle, mouthAbove, negated, settled, treadAround, unitOf, wellSegmentOf, wellTreadAt, wound;
 
 enum string NAME = "caves";
 enum string LOOK = "caves:look";
@@ -17,11 +17,7 @@ enum double SEALED_TOP = 1.9;
 enum double RISEN_DEPTH = 3;
 enum double OPEN_UNDER = 0.5;
 enum double SEALED_UNDER = 1.5;
-enum int WELL_EDGES = 2;
-enum int MOST_WELL_EDGES = 5;
 enum int LANDING_HALF = 6;
-enum double WELL_SLACK = 0.02;
-enum double VERTICAL_SLACK = 0.5;
 enum double LEAST_CLIMB = 1.37;
 enum double WALKABLE_RISE = 47.3;
 enum double STEEP_RISE = 65;
@@ -48,7 +44,7 @@ struct Tuning {
     double[BAND_COUNT] keepOdds;
     double[BAND_COUNT] tubeRadii;
     double[BAND_COUNT] domeSizes;
-    double fog;
+    double loadRadius;
     double rootOdds;
     double drainOdds;
     double breachOdds;
@@ -257,8 +253,38 @@ enum double ADIT_DOORSTEP = 2.5;
 enum double ADIT_LEAD = 1.2;
 immutable int[3] ADIT_STOPS = [20, 15, 10];
 enum double ADIT_DROP = -2;
-enum Span ADIT_WIDE = Span(-3, 2);
-enum Span ADIT_HIGH = Span(0, 5);
+enum double ADIT_PATH = 3;
+enum double ROOF_KEEP = 1.5;
+enum double CUT_WALL = 1;
+enum double CUT_SPREAD = 1;
+enum double CUT_DEEPEST = ADIT_TALL + ROOF_KEEP;
+enum double CUT_SWAY = 0.75;
+enum double CUT_WAVE = 14;
+enum ulong CUT_SALT = 0x43_5554;
+enum double GULLY_MIDDLE = GULLY_WIDE / 2;
+enum double GULLY_HEADROOM = ADIT_TALL;
+enum double OPEN_DEEPEST = (MOST_ROW / 2 - GULLY_WIDE) / CUT_SPREAD + CUT_WALL;
+enum double SINK_THROAT = SHAFT_RADIUS;
+enum double SMOOTH_STEEPEST = 1.5;
+enum double WALKED_GRADE = 1;
+enum double GATE_BEFORE = 1;
+enum double GATE_AFTER = 2;
+enum int SINK_DIP = 3;
+enum int NECK_LIP = 2;
+enum int NECK_MOST = MOST_ROW / 2 - 1;
+enum double RIM_MEAN = 10.3;
+enum uint RIM_WAVES = 3;
+immutable double[RIM_WAVES] RIM_LOBES = [2, 3, 5];
+immutable double[RIM_WAVES] RIM_SWAYS = [0.6, 0.4, 0.25];
+enum ulong RIM_SALT = 0x52_494D;
+enum double LOWERED = 0.5;
+enum double SOIL_DEPTH = 4;
+enum double RUBBLE_PATCH = 0.5;
+enum double MOUTH_WIDE = 18;
+enum int RELIEF_SPACING = 4;
+enum int RELIEF_REACH = 3;
+enum int RELIEF_ROW = 2 * RELIEF_REACH + 1;
+immutable Way[3] PLUS_WAYS = [Way.xPlus, Way.yPlus, Way.zPlus];
 enum ulong MOUTH_SALT = 0x4D_4F55_5448;
 enum double GALLERY_GRADE = 0.5;
 enum Span GALLERY_WIDE = Span(-3, 2);
@@ -275,8 +301,6 @@ enum ulong FORM_SALT = 0x46_4F52_4D;
 enum ulong CELL_SALT = 0x43_454C_4C;
 enum ulong FLOOR_SALT = 0x46_4C4F_52;
 enum ulong WELL_SALT = 0x57_454C_4C;
-enum double WELL_LOWEST = -1;
-enum double WELL_HIGHEST = MOUTH_HIGH;
 enum int WELL_ROOM = 3;
 enum int SQUARE_INNER = 2;
 enum int SQUARE_SIDES = 2;
@@ -286,6 +310,7 @@ immutable int[5] LINK_STOPS = [3, 8, 13, 17, 21];
 immutable Vec[9] GULLY_STOPS = [Vec(-9.5, 3.5, 0), Vec(-4.5, 3.5, 0), Vec(0.5, 3.5, 0), Vec(5.5, 3.5, 0), Vec(10.5, 3.5, 0), Vec(10.5, -3.5, 0), Vec(4.5, -3.5, 0), Vec(-1.5, -3.5, 0), Vec(-8.5, -3.5, 0)];
 immutable int[2] LINING_SIDES = [-PORT - 1, PORT];
 static assert(MOST_WELL_EDGES == cast(int) MOST_DEPTH);
+static assert(WELL_HIGHEST == MOUTH_HIGH);
 
 enum Form : ubyte {
     passage,
@@ -574,6 +599,23 @@ struct Formation {
     Shape shape;
 }
 
+struct Relief {
+    double[RELIEF_ROW * RELIEF_ROW] lift = 0;
+    Vec origin;
+    Vec u;
+    Vec v;
+    Vec up;
+}
+
+struct Cut {
+    Vec up;
+    Vec outward;
+    Vec lift;
+    ulong hash;
+    double daylight = 0;
+    double edge = 0;
+}
+
 struct Scene {
     Vertex at;
     Triad triad;
@@ -581,12 +623,20 @@ struct Scene {
     Bends[WAY_COUNT] bends;
     Formation[MOST_FORMATIONS] formations;
     WellPass well;
+    Relief relief;
+    Cut cut;
+    Surface ground;
+    double[RIM_WAVES] sways = 0;
+    double[RIM_WAVES] phases = 0;
     ulong seed;
     double dome = 0;
     double domeHeight = 0;
     double bowl = 0;
     double edge = 0;
-    double mouth = 0;
+    double top = 0;
+    int entry;
+    int path;
+    int neck;
     double low = 0;
     double high = 0;
     double wide = 0;
@@ -823,10 +873,6 @@ Entrance entranceOf(ref const Vertex at, ref Bed bed) {
     }
 }
 
-double mouthOf(ref const Vertex at) {
-    return clamped(at.frame.probeRelief(), MOUTH_LOW, MOUTH_HIGH);
-}
-
 bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
     return depth <= bed.bottom && depth >= bed.top && unitOf(hash, KEEP_SALT) < tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
@@ -881,23 +927,17 @@ bool isWellMouth(Turtle vertex, ref Bed bed) {
     } else if (bed.mouth == Mouth.sealed) {
         return true;
     } else {
-        double relief = vertex.probeRelief();
-        return relief > WELL_LOWEST && relief < WELL_HIGHEST;
+        return isWellGround(vertex.probeRelief());
     }
 }
 
 WellDepth wellDepthOf(Turtle mouth, ref Bed bed) {
-    int deepest = cast(int) floor(bed.bottom);
     double crust = mouth.probeCrust();
-    if (crust <= deepest) {
-        return WellDepth(higherOf(WELL_EDGES, cast(int) ceil(crust)), Bottom.landing);
+    if (isLandingCrust(crust)) {
+        return WellDepth(landingEdges(crust), Bottom.landing);
     } else {
-        return WellDepth(deepest, Bottom.chamber);
+        return WellDepth(cast(int) floor(bed.bottom), Bottom.chamber);
     }
-}
-
-bool isOnPlane(Turtle vertex) {
-    return fabs(vertex.openPen().height()) < WELL_SLACK * vertex.edgeCells();
 }
 
 WellPass probeWell(ref const Vertex at, ref Bed bed) {
@@ -916,7 +956,7 @@ WellPass probeWell(ref const Vertex at, ref Bed bed) {
         if (up.found == Found.none) {
             return WellPass.init;
         } else {
-            Turtle mouth = along(at.frame, up.way).forward(level);
+            Turtle mouth = along(at.frame, up.way).forward(level).rebased();
             if (!isOnPlane(mouth) || !isWellMouth(mouth, bed)) {
                 return WellPass.init;
             } else {
@@ -1224,10 +1264,140 @@ void shapeVertical(ref Tube tube, ref const Vertex at, Way way, Form form) {
 
 void shapeEntrance(ref Tube tube, ref const Vertex at, Way way, ref const Vertex surface, ref Bed bed) {
     Entrance entrance = entranceOf(surface, bed);
-    tube.rim = mouthOf(surface);
     shapeVertical(tube, at, way, formOf(entrance));
     if (entrance == Entrance.adit) {
         aimAtDaylight(tube, surface);
+    } else if (entrance == Entrance.gully) {
+        tube.rim = gullyRimOf(surface);
+    }
+}
+
+Way wayOf(Vec direction) {
+    uint index = 0;
+    while (index < WAY_COUNT && axisOf(WAYS[index]).dot(direction) < 0.5) {
+        index += 1;
+    }
+    return WAYS[index];
+}
+
+Drawing stepped(Drawing pen, Way way, double cells) {
+    if (cells < 0) {
+        return penCarried(pen, opposite(way), -cells);
+    } else {
+        return penCarried(pen, way, cells);
+    }
+}
+
+double gullyRimOf(ref const Vertex surface) {
+    Way down = downOf(surface);
+    Helix helix = helixOf(along(surface.frame, down));
+    Drawing start = stepped(surface.pen, wayOf(fromAlong(down, helix.start)), -GULLY_LONG);
+    Drawing lane = stepped(start, wayOf(fromAlong(down, helix.turn)), GULLY_MIDDLE);
+    return clamped(lane.relief() - lane.height(), MOUTH_LOW, MOUTH_HIGH);
+}
+
+Relief reliefAround(Drawing pen, Vec up, Way u, Way v, Vec origin) {
+    Relief made;
+    made.origin = origin;
+    made.u = axisOf(u);
+    made.v = axisOf(v);
+    made.up = up;
+    foreach (i; 0 .. RELIEF_ROW) {
+        Drawing row = stepped(pen, u, (i - RELIEF_REACH) * RELIEF_SPACING);
+        foreach (j; 0 .. RELIEF_ROW) {
+            Drawing at = stepped(row, v, (j - RELIEF_REACH) * RELIEF_SPACING);
+            made.lift[i * RELIEF_ROW + j] = at.relief() - at.height();
+        }
+    }
+    return made;
+}
+
+double surfaceAt(ref const Relief relief, Vec point) {
+    Vec local = point.minus(relief.origin);
+    double a = clamped(local.dot(relief.u) / RELIEF_SPACING + RELIEF_REACH, 0.0, RELIEF_ROW - 1.0);
+    double b = clamped(local.dot(relief.v) / RELIEF_SPACING + RELIEF_REACH, 0.0, RELIEF_ROW - 1.0);
+    int i = lowerOf(cast(int) floor(a), RELIEF_ROW - 2);
+    int j = lowerOf(cast(int) floor(b), RELIEF_ROW - 2);
+    double across = a - i;
+    double along = b - j;
+    double nearLow = relief.lift[i * RELIEF_ROW + j];
+    double nearHigh = relief.lift[i * RELIEF_ROW + j + 1];
+    double farLow = relief.lift[(i + 1) * RELIEF_ROW + j];
+    double farHigh = relief.lift[(i + 1) * RELIEF_ROW + j + 1];
+    double near = nearLow + (nearHigh - nearLow) * along;
+    double far = farLow + (farHigh - farLow) * along;
+    Vec column = relief.origin.plus(relief.u.scaled((a - RELIEF_REACH) * RELIEF_SPACING)).plus(relief.v.scaled((b - RELIEF_REACH) * RELIEF_SPACING));
+    return column.dot(relief.up) + near + (far - near) * across;
+}
+
+Way levelAcross(Vec up) {
+    if (fabs(up.x) < fabs(up.y)) {
+        return Way.xPlus;
+    } else {
+        return Way.yPlus;
+    }
+}
+
+Cut cutOf(Vec up, Way outward, ulong hash, double daylight, double edge) {
+    Vec axis = axisOf(outward);
+    return Cut(up, axis, up.rejected(axis).normalized, hash, daylight, edge);
+}
+
+double cutFloor(ref const Cut cut, double along) {
+    double flat = ADIT_STOPS[0];
+    return cut.daylight * smoothed(clamped((along - flat) / (cut.edge - flat), 0.0, 1.0));
+}
+
+double cutSway(ref const Cut cut, double along) {
+    return CUT_SWAY * sin(2 * PI * (along / CUT_WAVE + unitOf(cut.hash, CUT_SALT)));
+}
+
+Space cutSpaceOf(ref const Cut cut, ref const Relief relief, Vec point) {
+    double along = point.dot(cut.outward);
+    double height = point.dot(cut.up);
+    double surface = surfaceAt(relief, point);
+    double floor = cutFloor(cut, along);
+    if (!(along > 0) || !(height > floor) || !(height < surface + MOUTH_ROOM)) {
+        return Space.rock;
+    } else {
+        double side = point.rejected(cut.outward).rejected(cut.lift).length;
+        double half = ADIT_PATH + cutSway(cut, along);
+        if (surface - floor > CUT_DEEPEST) {
+            double share = side / half;
+            if (share < 1 && height < floor + ADIT_TALL * sqrt(1 - share * share)) {
+                return Space.air;
+            } else {
+                return Space.rock;
+            }
+        } else {
+            double ground = floor;
+            if (side > half) {
+                ground = floor + CUT_WALL + (side - half) / CUT_SPREAD;
+            }
+            if (height > ground && ground < surface - LOWERED) {
+                return Space.air;
+            } else {
+                return Space.rock;
+            }
+        }
+    }
+}
+
+Choice floorDressed(ref const Surface ground, double depth, double patch) {
+    if (depth < SOIL_DEPTH) {
+        return Choice.dress(ground.cover);
+    } else if (patch > RUBBLE_PATCH) {
+        return Choice.dress(materials.rubble);
+    } else {
+        return Choice.keep();
+    }
+}
+
+Choice underDressed(ref const Surface ground, double depth) {
+    if (depth < SOIL_DEPTH) {
+        return Choice.dress(ground.soil);
+    } else {
+        return Choice.keep();
     }
 }
 
@@ -1324,7 +1494,6 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
     scene.at = at;
     scene.edge = at.frame.edgeCells();
     if (isSurface(at)) {
-        scene.mouth = mouthOf(at);
         scene.entrance = entranceOf(at, bed);
     } else {
         scene.bowl = bowlOf(at);
@@ -1392,9 +1561,93 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
     } else {
         scene.low = MOUTH_LOW - STONE_FOOT - SKIN;
         scene.high = STONE_TOP + SKIN;
-        scene.wide = (STONE_RING + STONE_REACH + SKIN) * (STONE_RING + STONE_REACH + SKIN);
+        scene.wide = MOUTH_WIDE * MOUTH_WIDE;
+        shapeMouth(scene);
     }
     return scene;
+}
+
+Way[2] levelWaysOf(Way down) {
+    Way[2] level;
+    uint count = 0;
+    foreach (way; PLUS_WAYS) {
+        if (isLevelWay(way, down)) {
+            level[count] = way;
+            count += 1;
+        }
+    }
+    return level;
+}
+
+void shapeMouth(ref Scene scene) {
+    Way[2] level = levelWaysOf(downOf(scene.at));
+    scene.relief = reliefAround(scene.at.pen, scene.at.up, level[0], level[1], Vec(0, 0, 0));
+    scene.ground = scene.at.pen.surface();
+    foreach (index; 0 .. RIM_WAVES) {
+        scene.sways[index] = RIM_SWAYS[index] * unitOf(scene.seed, RIM_SALT + index);
+        scene.phases[index] = 2 * PI * unitOf(scene.seed, RIM_SALT + RIM_WAVES + index);
+    }
+    double centre = clamped(surfaceAt(scene.relief, Vec(0, 0, 0)), MOUTH_LOW, MOUTH_HIGH);
+    if (centre < 0) {
+        scene.entry = cast(int) ceil(-centre);
+    } else {
+        scene.path = cast(int) floor(centre);
+    }
+    scene.top = -scene.entry;
+    scene.neck = lowerOf(scene.entry + SINK_DIP + NECK_LIP, NECK_MOST);
+    if (scene.entrance == Entrance.adit) {
+        Way outward = daylightOf(scene.at).way;
+        scene.cut = cutOf(scene.at.up, outward, edgeHash(scene.at.frame, outward), along(scene.at.frame, outward).forward(1).probeRelief(), scene.edge);
+    }
+}
+
+double rimAt(ref const Scene scene, double turn) {
+    double angle = turn * 2 * PI / TURN_TREADS;
+    double rim = RIM_MEAN;
+    foreach (index; 0 .. RIM_WAVES) {
+        rim += scene.sways[index] * sin(RIM_LOBES[index] * angle + scene.phases[index]);
+    }
+    return rim;
+}
+
+double wallFloorAt(ref const Scene scene, double turn) {
+    double past = turn - scene.entry;
+    if (past < 0) {
+        past += TURN_TREADS;
+    }
+    double end = TURN_TREADS - scene.path;
+    if (past < SINK_DIP) {
+        return scene.top - floor(past);
+    } else if (past < end) {
+        return scene.top - SINK_DIP + (scene.path + SINK_DIP) * (past - SINK_DIP) / (end - SINK_DIP);
+    } else {
+        return scene.top + TURN_TREADS - floor(past);
+    }
+}
+
+bool isInGate(double turn) {
+    return turn < GATE_AFTER || turn >= TURN_TREADS - GATE_BEFORE;
+}
+
+double gateRimOf(double turn, double drop) {
+    if (isInGate(turn)) {
+        return SINK_THROAT + SMOOTH_STEEPEST * drop / WALKED_GRADE;
+    } else {
+        return 0;
+    }
+}
+
+double sinkFloorAt(ref const Scene scene, ref const Tube tube, Vec side, double surface) {
+    double turn = turnOf(tube, side);
+    double wall = lowerOf(wallFloorAt(scene, turn), surface);
+    double rim = higherOf(rimAt(scene, turn), gateRimOf(turn, surface - wall));
+    double reach = side.length;
+    if (!(reach < rim)) {
+        return surface;
+    } else {
+        double share = clamped((reach - SINK_THROAT) / (rim - SINK_THROAT), 0.0, 1.0);
+        return wall + (surface - wall) * smoothed(share);
+    }
 }
 
 enum uint ROOF_VERTICES = 1 + 4 + 4 * 3;
@@ -1818,7 +2071,9 @@ Space gullySpace(ref const Tube tube, Vec across, double down) {
         return Space.rock;
     } else {
         double floorDown = gullyFloor(tube.rim, x, y);
-        if (down < floorDown) {
+        if (!(down > floorDown - GULLY_HEADROOM)) {
+            return Space.rock;
+        } else if (down < floorDown) {
             return Space.air;
         } else if (down < floorDown + RAMP_THICKNESS) {
             return Space.ramp;
@@ -1836,58 +2091,126 @@ uint entranceTubeOf(ref const Scene scene) {
     return index;
 }
 
-Space openAbove(ref const Scene scene, Vec point, double height, double across) {
-    uint found = entranceTubeOf(scene);
-    if (found == scene.count) {
-        return Space.rock;
+double helixDown(ref const Tube tube, Vec point, double height) {
+    if (height > 0) {
+        return TURN_TREADS - height;
     } else {
-        Tube tube = scene.tubes[found];
-        Vec side = acrossOf(tube, point);
-        final switch (scene.entrance) {
-            case Entrance.stair:
-                if (!(across < SHAFT_RADIUS * SHAFT_RADIUS)) {
-                    return Space.rock;
-                } else if (across < WELL_RADIUS * WELL_RADIUS || height > scene.mouth) {
-                    return Space.air;
-                } else {
-                    return treadSpace(tube, side, TURN_TREADS - height);
-                }
-            case Entrance.pit:
-                if (!(across < PIT_RADIUS * PIT_RADIUS)) {
-                    return Space.rock;
-                } else if (across < PIT_CORE * PIT_CORE || height > scene.mouth) {
-                    return Space.air;
-                } else {
-                    return rampSpace(tube, side, TURN_TREADS - height);
-                }
-            case Entrance.gully:
-                return gullySpace(tube, side, -height);
-            case Entrance.adit:
-                return Space.rock;
-            case Entrance.none:
-                return Space.rock;
-        }
+        return higherOf(0.0, point.dot(tube.axis));
     }
 }
 
-Space mouthSpace(ref const Scene scene, Vec point, double height, double across) {
-    if (!(height > 0)) {
-        return Space.rock;
-    } else if (scene.entrance == Entrance.adit) {
-        if (across / (ADIT_HALL * ADIT_HALL) + height * height / (ADIT_TALL * ADIT_TALL) < 1) {
+Space sinkAt(ref const Scene scene, ref const Tube tube, Vec point, double height, double surface) {
+    Vec side = acrossOf(tube, point);
+    double throat = SINK_THROAT;
+    if (scene.entrance == Entrance.pit && height < -scene.neck) {
+        throat = PIT_RADIUS;
+    }
+    if (side.squared < throat * throat) {
+        if (height > surface) {
+            return Space.air;
+        } else {
+            return shaftSpace(tube, side, helixDown(tube, point, height));
+        }
+    } else {
+        double floor = sinkFloorAt(scene, tube, side, surface);
+        if (floor < surface - LOWERED && height > floor) {
             return Space.air;
         } else {
             return Space.rock;
         }
-    } else if (height < scene.mouth + MOUTH_ROOM) {
-        return openAbove(scene, point, height, across);
-    } else {
-        return Space.rock;
     }
 }
 
-bool isOverMouth(ref const Scene scene, double height) {
-    return scene.place == Place.mouth && height > scene.mouth;
+Space laneAt(ref const Tube tube, double x, double y, double height, double surface) {
+    if (!isOverGully(x, y)) {
+        return Space.rock;
+    } else {
+        double floor = -gullyFloor(tube.rim, x, y);
+        if (!(height > floor)) {
+            if (height > floor - RAMP_THICKNESS && !(height > surface)) {
+                return Space.ramp;
+            } else {
+                return Space.rock;
+            }
+        } else if (surface - floor < OPEN_DEEPEST || height < lowerOf(floor + GULLY_HEADROOM, surface - ROOF_KEEP)) {
+            return Space.air;
+        } else {
+            return Space.rock;
+        }
+    }
+}
+
+Space bankAt(ref const Scene scene, ref const Tube tube, double x, double y, double height, double surface) {
+    double lane = -gullyFloor(tube.rim, clamped(x, -GULLY_LONG, GULLY_LONG), GULLY_MIDDLE);
+    if (!(surface - lane < OPEN_DEEPEST)) {
+        return Space.rock;
+    } else {
+        double off = higherOf(0.0, fabs(y - GULLY_MIDDLE) - GULLY_MIDDLE) + higherOf(0.0, x - GULLY_LONG);
+        double sway = rimAt(scene, (x + GULLY_LONG) * TURN_TREADS / (2 * GULLY_LONG)) - RIM_MEAN;
+        double ground = lane + higherOf(0.0, CUT_WALL + sway) + off / CUT_SPREAD;
+        if (height > ground && ground < surface - LOWERED) {
+            return Space.air;
+        } else {
+            return Space.rock;
+        }
+    }
+}
+
+Space gullyAt(ref const Scene scene, ref const Tube tube, Vec point, double height, double surface) {
+    Vec side = acrossOf(tube, point);
+    double x = side.dot(tube.start);
+    double y = side.dot(tube.turn);
+    Space lane = laneAt(tube, x, y, height, surface);
+    if (lane != Space.rock) {
+        return lane;
+    } else {
+        return bankAt(scene, tube, x, y, height, surface);
+    }
+}
+
+Space aditAt(ref const Scene scene, ref const Tube tube, Vec point, double height, double surface) {
+    Vec side = acrossOf(tube, point);
+    double along = point.dot(tube.axis);
+    if (!(height > 0) && !(along < 0)) {
+        Space shaft = shaftSpace(tube, side, along);
+        if (shaft == Space.rock) {
+            return cutSpaceOf(scene.cut, scene.relief, point);
+        } else if (isBuilt(shaft) && height > surface) {
+            return Space.air;
+        } else {
+            return shaft;
+        }
+    } else {
+        double hall = ADIT_HALL + higherOf(0.0, rimAt(scene, turnOf(tube, side)) - RIM_MEAN);
+        double tall = lowerOf(ADIT_TALL, surface - ROOF_KEEP);
+        if (height > 0 && tall > 0 && side.squared / (hall * hall) + height * height / (tall * tall) < 1) {
+            return Space.air;
+        } else {
+            return cutSpaceOf(scene.cut, scene.relief, point);
+        }
+    }
+}
+
+Space mouthAt(ref const Scene scene, Vec point) {
+    uint index = entranceTubeOf(scene);
+    double height = point.dot(scene.at.up);
+    double surface = surfaceAt(scene.relief, point);
+    if (index == scene.count || !(height < surface + MOUTH_ROOM)) {
+        return Space.rock;
+    } else {
+        const(Tube)* tube = &scene.tubes[index];
+        final switch (scene.entrance) {
+            case Entrance.stair:
+            case Entrance.pit:
+                return sinkAt(scene, *tube, point, height, surface);
+            case Entrance.gully:
+                return gullyAt(scene, *tube, point, height, surface);
+            case Entrance.adit:
+                return aditAt(scene, *tube, point, height, surface);
+            case Entrance.none:
+                return Space.rock;
+        }
+    }
 }
 
 bool isOnFootPad(ref const Scene scene, Vec point, double height) {
@@ -1912,17 +2235,21 @@ bool isBuilt(Space space) {
 }
 
 Space spaceAt(ref const Scene scene, Vec point) {
+    final switch (scene.place) {
+        case Place.mouth:
+            return mouthAt(scene, point);
+        case Place.chamber:
+            return chamberAt(scene, point);
+    }
+}
+
+Space chamberAt(ref const Scene scene, Vec point) {
     double raw = point.dot(scene.at.up);
     double across = point.squared - raw * raw;
     double height = raw - scene.bowl * across;
     Space found = Space.rock;
-    if (scene.place == Place.mouth) {
-        found = mouthSpace(scene, point, height, across);
-    } else if (height >= 0 && across / (scene.dome * scene.dome) + height * height / (scene.domeHeight * scene.domeHeight) < 1) {
+    if (height >= 0 && across / (scene.dome * scene.dome) + height * height / (scene.domeHeight * scene.domeHeight) < 1) {
         found = Space.air;
-    }
-    if (isBuilt(found)) {
-        return found;
     }
     Found ramped = Found.none;
     bool padded = isOnFootPad(scene, point, height);
@@ -1932,7 +2259,7 @@ Space spaceAt(ref const Scene scene, Vec point) {
         if (padded && isWalking(tube.form)) {
             inside = Space.rock;
         }
-        if (isBuilt(inside) && !isOverMouth(scene, height)) {
+        if (isBuilt(inside)) {
             return inside;
         } else if (inside != Space.rock) {
             found = Space.air;
@@ -2079,19 +2406,22 @@ Choice stoneAt(ref const Scene scene, Vec point) {
     if (shaft == scene.count || !hasStones(scene.entrance) || point.squared - raw * raw < inner * inner) {
         return Choice.keep();
     } else {
-        Vec gate = scene.tubes[shaft].start;
+        const(Tube)* tube = &scene.tubes[shaft];
+        Vec gate = tube.start;
         uint stones = LEAST_STONES + cast(uint)(unitOf(scene.seed, STONE_SALT) * STONE_CHOICES);
         foreach (index; 0 .. stones) {
             ulong salt = STONE_SALT + 1 + index * SALT_STRIDE;
             Vec side = horizontalOf(scene, salt);
-            Vec offset = point.minus(side.scaled(STONE_RING));
+            Vec centre = side.scaled(STONE_RING);
+            Vec offset = point.minus(centre);
             double height = offset.dot(scene.at.up);
+            double ground = sinkFloorAt(scene, *tube, acrossOf(*tube, centre), surfaceAt(scene.relief, centre));
             Spread tall = STONE_HEIGHT;
             if (index == 0) {
                 tall = MARKER_HEIGHT;
             }
-            double top = clamped(scene.mouth + pickIn(scene.seed, salt + 3, tall), scene.mouth, STONE_TOP);
-            if (side.dot(gate) < STONE_GATE && offset.squared - height * height < STONE_REACH * STONE_REACH && height > scene.mouth - STONE_FOOT && height < top) {
+            double top = clamped(ground + pickIn(scene.seed, salt + 3, tall), ground, STONE_TOP);
+            if (side.dot(gate) < STONE_GATE && offset.squared - height * height < STONE_REACH * STONE_REACH && height > ground - STONE_FOOT && height < top) {
                 if (height >= top - 1 || (index == 0 && height >= top - MARKER_LIT)) {
                     return Choice.of(materials.opening.lit);
                 } else {
@@ -2226,10 +2556,27 @@ Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
                     return Choice.dress(scene.formations[index].material);
                 }
             }
-            if (grid.isCaveAir(scene, cell.offset(grid.up, 1))) {
+            return rockAt(scene, grid, cell, point);
+    }
+}
+
+Choice rockAt(ref const Scene scene, ref SpaceGrid grid, Cell3 cell, Vec point) {
+    Cell3 above = cell.offset(grid.up, 1);
+    final switch (scene.place) {
+        case Place.chamber:
+            if (grid.isCaveAir(scene, above)) {
                 return floorChoice(scene, point);
             } else if (grid.isCaveAir(scene, cell.offset(grid.up, -1))) {
                 return ceilingChoice(scene, point);
+            } else {
+                return Choice.keep();
+            }
+        case Place.mouth:
+            double depth = surfaceAt(scene.relief, point) - point.dot(scene.at.up) - 0.5;
+            if (grid.isCaveAir(scene, above)) {
+                return floorDressed(scene.ground, depth, patchAt(scene, point));
+            } else if (grid.spaceOf(scene, above) == Space.rock && grid.isCaveAir(scene, above.offset(grid.up, 1))) {
+                return underDressed(scene.ground, depth);
             } else {
                 return Choice.keep();
             }
@@ -2274,7 +2621,7 @@ void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
             if (sunk == Found.none) {
                 drain(start, lie, bed, materials.drain);
             }
-            gallery(start, lie);
+            gallery(start, lie, bed);
             mouth(start, lie, bed);
             adits(start, lie, bed);
             wellMouth(start, lie, kind, bed);
@@ -2287,10 +2634,10 @@ void adits(Turtle start, Lie lie, ref Bed bed) {
     if (fabs(lie.near) < WELL_SLACK * edge && fabs(lie.far) < WELL_SLACK * edge) {
         Turtle back = start.forward(1).pitchUp().pitchUp();
         if (isAditToward(start, back, bed)) {
-            adit(start);
+            adit(start, back.probeRelief());
         }
         if (isAditToward(back, start, bed)) {
-            adit(back);
+            adit(back, start.probeRelief());
         }
     }
 }
@@ -2309,21 +2656,34 @@ bool isAditToward(Turtle from, Turtle outward, ref Bed bed) {
     }
 }
 
-Span signedSpan(Span span, double sign) {
-    if (sign > 0) {
-        return span;
-    } else {
-        return Span(-span.high - 1, -span.low - 1);
+void adit(Turtle from, double daylight) {
+    Drawing pen = from.openPen();
+    int edge = from.edgeCells();
+    Vec up = upOf(pen);
+    Cut cut = cutOf(up, Way.zPlus, from.probeHash(SitePart.edge), daylight, edge);
+    Relief relief = reliefAround(pen.forward(edge), up, Way.zPlus, levelAcross(up), Vec(0, 0, edge));
+    Surface ground = pen.forward(edge).surface();
+    Cell3 step = nearestStep(up);
+    Span column = from.column();
+    Slab slab = Slab(from, column, column, Span(edge / 2, edge - 1));
+    Choice choose(Vec point) {
+        return approachAt(cut, relief, ground, step, point);
     }
+    emit!choose(slab);
 }
 
-void adit(Turtle from) {
-    Vec up = upOf(from.openPen());
-    Span length = Span(0, from.edgeCells() - 1);
-    if (fabs(up.x) > fabs(up.y)) {
-        from.paint(Material.none, boxOf(signedSpan(ADIT_HIGH, up.x), ADIT_WIDE, length));
+Choice approachAt(ref const Cut cut, ref const Relief relief, ref const Surface ground, Cell3 step, Vec point) {
+    Vec rise = Vec(step.x, step.y, step.z);
+    Vec above = point.plus(rise);
+    double depth = surfaceAt(relief, point) - point.dot(cut.up) - 0.5;
+    if (cutSpaceOf(cut, relief, point) == Space.air) {
+        return Choice.of(Material.none);
+    } else if (cutSpaceOf(cut, relief, above) == Space.air) {
+        return floorDressed(ground, depth, noiseAt(cut.hash ^ FLOOR_SALT, point, NOISE_SCALE));
+    } else if (cutSpaceOf(cut, relief, above.plus(rise)) == Space.air) {
+        return underDressed(ground, depth);
     } else {
-        from.paint(Material.none, boxOf(ADIT_WIDE, signedSpan(ADIT_HIGH, up.y), length));
+        return Choice.keep();
     }
 }
 
@@ -2334,10 +2694,10 @@ bool isGalleryEnd(Turtle vertex, double height) {
     return crust < double.infinity && depth >= GALLERY_DEPTH && depth <= crust - ROCK_MARGIN;
 }
 
-void gallery(Turtle start, Lie lie) {
+void gallery(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
     if (unitOf(start.probeHash(SitePart.line), GALLERY_SALT) < tuning.galleryOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && isGalleryEnd(start, lie.near) && isGalleryEnd(start.forward(1), lie.far)) {
-        tunnel(start);
+        tunnel(start, bed);
     }
 }
 
@@ -2345,8 +2705,13 @@ void mouth(Turtle start, Lie lie, ref Bed bed) {
     double edge = start.edgeCells();
     Turtle end = start.forward(1);
     if (unitOf(start.probeHash(SitePart.edge), MOUTH_SALT) < tuning.mouthOdds && fabs(lie.far - lie.near) < GALLERY_GRADE * edge && (isMouthFrom(start, end, lie.far, bed) || isMouthFrom(end, start, lie.near, bed))) {
-        tunnel(start);
+        tunnel(start, bed);
     }
+}
+
+bool isWellAt(Turtle vertex, ref Bed bed) {
+    Vertex at = vertexAt(vertex, vertex.openPen());
+    return probeWell(at, bed).found == Found.some;
 }
 
 bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref Bed bed) {
@@ -2358,8 +2723,14 @@ bool isMouthFrom(Turtle chamber, Turtle open, double openHeight, ref Bed bed) {
     }
 }
 
-void tunnel(Turtle start) {
+void tunnel(Turtle start, ref Bed bed) {
     Span along = Span(0, start.edgeCells() - 1);
+    if (isWellAt(start, bed)) {
+        along.low = PORT;
+    }
+    if (isWellAt(start.forward(1).rebased(), bed)) {
+        along.high -= PORT;
+    }
     start.replace(Material.none, boxOf(GALLERY_WIDE, GALLERY_NARROW, along));
     start.replace(Material.none, boxOf(GALLERY_NARROW, GALLERY_WIDE, along));
 }
@@ -2394,42 +2765,42 @@ void drain(Turtle start, Lie lie, ref Bed bed, Material stair) {
                     Span chute = Span(-CHUTE_HALF, CHUTE_HALF - 1);
                     top.paint(Material.none, boxOf(chute, chute, Span(0, cast(int) edge - DRAIN_SHORT)));
                 }
-                landing(top, stair);
+                landing(top, stair, Onward.ends);
             }
         }
     }
 }
 
 Found well(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
-    double edge = start.edgeCells();
-    double near = lie.near;
-    double far = lie.far;
-    if (!(fabs(fabs(far - near) - edge) < VERTICAL_SLACK)) {
+    WellSegment segment = wellSegmentOf(start, lie);
+    if (segment.found == Found.none || !isOnPlane(segment.mouth) || !isWellMouth(segment.mouth, bed)) {
         return Found.none;
     } else {
-        Turtle down = start;
-        double top = near;
-        if (far > near) {
-            down = start.forward(1).pitchUp().pitchUp();
-            top = far;
-        }
-        int above = cast(int) floor(-top / edge + 0.5);
-        if (above < 0 || above >= MOST_WELL_EDGES || fabs(top + above * edge) > WELL_SLACK * edge) {
-            return Found.none;
+        WellDepth depth = wellDepthOf(segment.mouth, bed);
+        if (segment.above < depth.edges) {
+            sink(segment.mouth, segment.above, depth, kind, bed);
+            return Found.some;
+        } else if (isTrunkMouth(segment.mouth) && isTrunkLevel(segment.mouth, segment.above + 1)) {
+            trunk(segment.mouth, segment.above, kind, bed);
+            return Found.some;
         } else {
-            Turtle mouth = down.forward(-above);
-            if (!isOnPlane(mouth) || !isWellMouth(mouth, bed)) {
-                return Found.none;
-            } else {
-                WellDepth depth = wellDepthOf(mouth, bed);
-                if (above >= depth.edges) {
-                    return Found.none;
-                } else {
-                    sink(mouth, above, depth, kind, bed);
-                    return Found.some;
-                }
-            }
+            return Found.none;
         }
+    }
+}
+
+enum Onward : ubyte {
+    ends,
+    continues,
+}
+
+Onward onwardBelow(Turtle mouth, int level) {
+    Turtle below = flightAt(mouth).frame.forward(level).rebased();
+    WellSegment next = wellSegmentOf(below, lieOf(below));
+    if (next.found == Found.some && next.above == level && isTrunkMouth(next.mouth) && isTrunkLevel(next.mouth, level + 1)) {
+        return Onward.continues;
+    } else {
+        return Onward.ends;
     }
 }
 
@@ -2441,34 +2812,68 @@ void sink(Turtle mouth, int above, WellDepth depth, ref const Well kind, ref Bed
     stairDown(flight, above, stair, shape);
     lining(top, kind, liningOf(kind, bed, above, top.edgeCells()));
     if (above == depth.edges - 1 && depth.bottom == Bottom.landing) {
-        landing(top, stair);
+        landing(top, stair, onwardBelow(mouth, depth.edges));
     }
 }
 
-void landing(Turtle top, Material stair) {
+void trunk(Turtle mouth, int above, ref const Well kind, ref Bed bed) {
+    Flight flight = flightAt(mouth);
+    WellShape shape = shapeOf(mouth, bed);
+    Material stair = stairOf(kind, shape);
+    stairDown(flight, above, stair, shape);
+    landing(flight.frame.forward(above), stair, onwardBelow(mouth, above + 1));
+}
+
+void landing(Turtle top, Material stair, Onward onward) {
     int last = top.edgeCells() - 1;
+    Span level = Span(last, last);
     Span deck = Span(-LANDING_HALF, LANDING_HALF - 1);
-    top.paint(stair, boxOf(deck, deck, Span(last, last)));
+    final switch (onward) {
+        case Onward.ends:
+            top.paint(stair, boxOf(deck, deck, level));
+            break;
+        case Onward.continues:
+            Span port = Span(-PORT, PORT - 1);
+            top.paint(stair, boxOf(Span(-LANDING_HALF, -PORT - 1), deck, level));
+            top.paint(stair, boxOf(Span(PORT, LANDING_HALF - 1), deck, level));
+            top.paint(stair, boxOf(port, Span(-LANDING_HALF, -PORT - 1), level));
+            top.paint(stair, boxOf(port, Span(PORT, LANDING_HALF - 1), level));
+            break;
+    }
 }
 
 void wellMouth(Turtle start, Lie lie, ref const Well kind, ref Bed bed) {
-    double edge = start.edgeCells();
-    double near = lie.near;
-    double far = lie.far;
-    if (fabs(fabs(far - near) - edge) < VERTICAL_SLACK) {
-        Turtle up = start;
-        double low = near;
-        if (far < near) {
-            up = start.forward(1).pitchUp().pitchUp();
-            low = far;
-        }
-        if (fabs(low) < WELL_SLACK * edge && isWellMouth(up, bed)) {
-            int ground = cast(int) ceil(up.probeRelief());
-            Turtle column = settled(up);
-            Span port = Span(-PORT, PORT - 1);
-            column.paint(Material.none, boxOf(port, port, Span(0, ground + WELL_ROOM)));
-            lining(column, kind, Span(0, ground - 1));
-        }
+    MouthAbove mouth = mouthAbove(start, lie);
+    if (mouth.found == Found.some && isWellMouth(mouth.up, bed)) {
+        Turtle up = mouth.up;
+        int ground = cast(int) ceil(up.probeRelief());
+        Turtle column = settled(up);
+        Span port = Span(-PORT, PORT - 1);
+        column.paint(Material.none, boxOf(port, port, Span(0, ground + WELL_ROOM)));
+        lining(column, kind, Span(0, ground - 1));
+        stairUp(up, ground, kind, bed);
+    }
+}
+
+void stairUp(Turtle up, int ground, ref const Well kind, ref Bed bed) {
+    Turtle mouth = up.pitchUp().pitchUp();
+    Flight flight = flightAt(mouth);
+    WellShape shape = shapeOf(mouth, bed);
+    Material stair = stairOf(kind, shape);
+    Turtle turned = flight.frame.pitchUp().pitchUp();
+    foreach (height; 1 .. ground + 1) {
+        Tread tread = wound(treadOf(shape, -height), flight.winding);
+        turned.paint(stair, boxOf(tread.x, negated(tread.y), Span(height - 1, height - 1)));
+    }
+    final switch (shape) {
+        case WellShape.spiral:
+            if (ground > 0) {
+                Span newel = Span(-1, 0);
+                turned.paint(stair, boxOf(newel, newel, Span(0, ground - 1)));
+            }
+            break;
+        case WellShape.square:
+            break;
     }
 }
 
@@ -2562,14 +2967,14 @@ void carve(const(Api)* api) {
     api.edgeCeiling(api, SURFACE_BAND);
 }
 
-void darken(const(Api)* api, KindTag ground, double depth) {
-    api.under(api, ground, LOOK, depth, tuning.fog);
+void layCaves(const(Api)* api, KindTag ground, double depth) {
+    api.under(api, ground, LOOK, depth, tuning.loadRadius);
 }
 
 void underlie(const(Api)* api) {
     carve(api);
     api.ports(api, tuning.portOdds);
-    darken(api, KindTag.init, SEALED_UNDER);
+    layCaves(api, KindTag.init, SEALED_UNDER);
 }
 
 struct Entry {

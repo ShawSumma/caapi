@@ -1,4 +1,4 @@
-look look { color: #d1bd94, tint: fog }
+look look { }
 
 babel-materials materials {
     wall -> base:sandstone

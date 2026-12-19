@@ -1,41 +1,41 @@
 module plugins.game.screens;
 
-import core.stdc.math : ceilf, fabsf, floorf;
+import core.stdc.math : ceilf, floorf;
 import core.stdc.string : strlen;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : ENUM_NAMES, textFor;
+import base.names : ENUM_NAMES;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
-import base.units : Length, Time;
-import client.drawing : ScreenPoint;
+import base.units : Time;
 import client.sights : Arrival, arrivalsOf, sightAt, sightCount;
 import common.material : isHidden;
 import client.plugins : sceneCount,sceneParametersAt, sceneTitleAt, worldCount, worldTitleAt;
 import common.character.controller : MovementMode;
 import common.color : SpectralFilter, Spectrum;
 import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialOf, dialText, presets;
-import common.position : Position;
 import common.worldgen.climate : Climate;
-import common.worldgen.structure : edgeCells, edgeLength;
 import plugins.api.api : Parameter;
-import plugins.crafting.crafting : HAND, Insight, Product, Recipe, Reward, Station, Taken, canCraft, insights, recipes, upgrades;
+import plugins.crafting.crafting : HAND, Insight, Product, Recipe, Station, Taken, canCraft, insights, recipes, upgrades;
 import plugins.crafting.inventory : ALL_SLOTS, EQUIPMENT_SLOTS, HOTBAR_SLOTS, Inventory, PACK_ROWS, SLOT_COUNT, Stack, Wears, wearsOf;
 import plugins.crafting.items : Item, ItemKind, itemCount;
 import plugins.api.flags : Flags;
 import plugins.game.finding : SightVisit, goToSight, visitOf;
 import plugins.game.equipment : slotTitle;
 import plugins.game.craftable : CRAFTABLE_COUNT, Craftable, Listing, headingOf, listingsAt;
-import plugins.game.guide : aboutOf, buildGuideScreen, buildQuests;
-import plugins.game.landing : Earning, earningOf, isFirstEarning, isReached, placeCount;
-import plugins.api.api : Sight, SightKind;
+import plugins.game.guide : aboutOf, buildGuideScreen;
+import plugins.game.journal : buildJournal;
+import plugins.api.api : SightKind;
 import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, hasAirCell, isUnlit;
-import plugins.game.bindings : Bound, Rules, boundCount, infoOf, isAllowed;
+import plugins.game.areas : pathText;
+import plugins.game.bindings : Action, Bound, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
 import plugins.game.clones : Clone, LEAST_LOOP_SECONDS, NO_SPOOL_HELD, Tape, canTradeWith, cloneIndexOf, copySpool, deleteClone, heldTape, retimeHeld;
 import plugins.game.roles : spoolItem;
-import plugins.game.game : Act, BeaconSighting, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, JournalTab, Note, MARK_REACH, MOST_CHOICES, MOST_MARKS, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, Unfolded, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
-import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, describe, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, ROUTE_COLOR, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, placeTitle, riseOf, shownName, craftWait, rewardTitle, stackName, stationName, strainColor, toolName;
+import plugins.game.clockworks : openClockwork;
+import plugins.game.game : Act, Crafting, Deleting, DialTurn, FEW_CRAFTS, Game, MOST_CHOICES, MenuStage, NameOwner,PickKind, RecipePlan, SaveEntry, SaveState, Saving, Screen, UiAction, UiKind, Unfolded, WorldPick, craftStationOf, extensions, isCatalogued, isSameCraft, timeOf, toolFor;
+import plugins.game.visited : buildPlaces;
+import plugins.game.hud :BAR_SHARE, Box, CYAN, Column, DIM, FrameMeter, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, RAISED, RED, RIM, SOLID, STRIP_CELLS, TRASH, WHITE, cloneTitle, craftIcon, craftLabel, displayName, displays, faded, geneStrip, itemName, shownName, craftWait, stackName, stationName, strainColor, toolName;
 import plugins.game.icons : TRASH_DRAWING;
 import plugins.game.input : Controls, keyLabel;
 
@@ -43,9 +43,6 @@ enum float LEAST_CELL_LINES = 1.4f;
 immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "landmarks", SightKind.ground: "kinds of ground", SightKind.sought: "things to find"];
 enum string FOLDED_SIGN = "+";
 enum string UNFOLDED_SIGN = "-";
-enum float PROGRESS_LABEL_SHARE = 0.4f;
-enum float PROGRESS_FILL = 0.6f;
-enum uint SECONDS_PER_MINUTE_WHOLE = 60;
 enum uint SLIDER_NOTCHES = 40;
 enum uint CRAFT_COLUMNS = 34;
 enum uint WINDOW_COLUMNS = 80;
@@ -64,31 +61,30 @@ enum float SECONDS_PER_HOUR = 3600;
 enum uint CHEAT_LABEL_COLUMNS = 7;
 enum uint SENSE_COLUMNS = 44;
 enum Time FINISHING_TIME = Time(1e6f);
-enum string INVENTORY_SHEET = "inventory";
-enum string SURROUNDINGS_SHEET = "surroundings";
-enum string CATALOG_SHEET = "catalog";
-enum uint SHEETS_AFTER_EXTRA = 2;
 enum uint STRAIN_COLUMNS = 22;
+enum uint MOST_LINKED = 4;
 enum string WORLD_START = "where the world starts";
 enum string TRASH_HINT = "trash: what is in it is destroyed when this closes";
 enum string CANCEL_HINT = "click cancels one, right click three, crouch click every one like it";
 
-alias SheetBuild = void function(ref Hud hud, ref const Game game, Box content);
-alias MachineBuild = void function(ref Hud hud, ref const Game game, Box area);
+alias ScreenBuild = void function(ref Hud hud, ref const Game game, Box area);
 alias NameAt = const(char)[] function(ref const Game game, uint index, char[] buffer);
-
-struct Sheet {
-    string name;
-    SheetBuild build;
-}
 
 struct Cheat {
     NameAt label;
     void function(ref Game game) act;
 }
 
-__gshared Array!Sheet extraSheets;
-__gshared Array!MachineBuild machineScreens;
+struct Linked {
+    string title;
+    string name;
+    uint screen;
+    Bound key;
+    uint columns;
+}
+
+__gshared Array!ScreenBuild addedScreens;
+__gshared Array!Linked linkedScreens;
 __gshared Array!Cheat cheats;
 
 const(char)[] fixedName(string text)(ref const Game game, uint index, char[] buffer) {
@@ -157,29 +153,6 @@ void choosePreset(ref Game game, uint index) {
     game.toggleSense(index);
 }
 
-void goToPlace(ref Game game, uint index) {
-    Maybe!Position target = game.placeOf(index);
-    if (target.exists) {
-        game.placeAt(target.value, Length(0));
-    }
-}
-
-void chooseLead(ref Game game, uint index) {
-    if (game.led == MaybeIndex!uint.of(index)) {
-        game.leadTo(MaybeIndex!uint.init);
-    } else {
-        game.leadTo(MaybeIndex!uint.of(index));
-    }
-}
-
-void removePlace(ref Game game, uint index) {
-    game.removeMark(index - 1);
-}
-
-void renameMark(ref Game game, uint index) {
-    game.startNaming(NameOwner.mark, index - 1, game.marks.ptr[index - 1].name);
-}
-
 void renameClone(ref Game game, uint id) {
     MaybeIndex!uint found = cloneIndexOf(game, id);
     if (found.exists) {
@@ -206,12 +179,8 @@ const(char)[] typedName(ref const Game game, char[] buffer) {
     return printed(buffer, "name: %.*s_  (Enter keeps it, Esc cancels)", cast(int) game.naming.value.text.length, game.naming.value.text.text.ptr);
 }
 
-void markHere(ref Game game, uint index) {
-    game.toggleMark();
-}
-
 struct RowButton {
-    string label;
+    const(char)[] label;
     UiAction action;
 }
 
@@ -241,74 +210,32 @@ void labelledButtons(ref Hud hud, ref Panel panel, const(char)[] label, uint col
     }
 }
 
-void placeRow(ref Hud hud, ref const Game game, ref Panel panel, uint index, Position target) {
+void buildMap(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
     char[LINE_CAPACITY] buffer;
-    char[LINE_CAPACITY] named;
-    BeaconSighting seen = game.sightingOfPlace(target);
-    float rise = riseOf(game, seen);
-    const(char)[] name = placeTitle(game, index, named[]);
-    const(char)[] label = printed(buffer[], "%.*s  %.1f away, %.1f %s", cast(int) name.length, name.ptr, cast(double) seen.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up".ptr, "down".ptr));
-    char[LINE_CAPACITY] typing;
-    if (index > 0 && isNaming(game, NameOwner.mark, index - 1)) {
-        label = typedName(game, typing[]);
+    char[LINE_CAPACITY] path;
+    UiAction closing = {kind: UiKind.close};
+    const(char)[] key = keyLabel(controls.bindings.keys[Action.mark].slice());
+    const(char)[] here = "no named place";
+    if (game.areas.current.count > 0) {
+        here = pathText(game.areas.current, path[]);
     }
-    uint color = WHITE;
-    string leading = "lead";
-    if (game.led == MaybeIndex!uint.of(index)) {
-        color = ROUTE_COLOR;
-        leading = "stop";
+    const(char)[] title = printed(buffer[], "map: you are in %.*s  (%.*s or Esc closes)", cast(int) here.length, here.ptr, cast(int) key.length, key.ptr);
+    if (game.offering.exists) {
+        title = "the altar: choose a mark to go to (Esc keeps the votive)";
     }
-    RowButton[4] buttons;
-    uint count = 0;
-    if (game.rules == Rules.creative) {
-        buttons[count] = RowButton("go to", actOn(&goToPlace, index));
-        count += 1;
-    }
-    buttons[count] = RowButton(leading, actOn(&chooseLead, index));
-    count += 1;
-    if (index > 0) {
-        buttons[count] = RowButton("rename", actOn(&renameMark, index));
-        buttons[count + 1] = RowButton("remove", actOn(&removePlace, index));
-        count += 2;
-    }
-    labelledButtons(hud, panel, label, color, buttons[0 .. count]);
+    frame(hud, area);
+    Box content = titledIn(hud, area, title, "close", closing);
+    buildPlaces(hud, game, content);
 }
 
-void buildMap(ref Hud hud, ref const Game game, Box area) {
-    char[LINE_CAPACITY] buffer;
-    float pad = hud.padding();
-    UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "map and marks  (M or Esc closes)", "close", closing);
-    float side = lowerOf(content.h, content.w / 3);
-    float radius = side / 2;
-    hud.drawDisk(game, ScreenPoint(content.x + radius, content.y + radius), radius);
-    Box list = Box(content.x + side + pad, content.y, content.w - side - pad, content.h);
-    Panel panel = hud.scrollPanel(list, Column.first);
-    MaybeIndex!uint near = game.markWithin(MARK_REACH);
-    if (near.exists) {
-        char[LINE_CAPACITY] named;
-        const(char)[] name = placeTitle(game, near.value + 1, named[]);
-        buttonRow(hud, panel, printed(buffer[], "unmark %.*s, where you stand", cast(int) name.length, name.ptr), Maybe!UiAction.of(actOn(&markHere, 0)));
-    } else if (game.marks.length < MOST_MARKS) {
-        buttonRow(hud, panel, "mark this place", Maybe!UiAction.of(actOn(&markHere, 0)));
-    } else {
-        buttonRow(hud, panel, printed(buffer[], "%u marks is all you can keep", MOST_MARKS), Maybe!UiAction.init);
-    }
-    heading(hud, panel, "places; green has the route");
-    foreach (index; 0 .. cast(uint) game.marks.length + 1) {
-        Maybe!Position target = game.placeOf(index);
-        if (target.exists) {
-            placeRow(hud, game, panel, index, target.value);
-        }
-    }
-    if (game.rules == Rules.creative && sightCount(game.world.graph) > 0) {
-        heading(hud, panel, "everything in this world");
+void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
+    if (sightCount(game.world.graph) > 0) {
+        heading(hud, panel, "go to anything in this world");
         hud.row(panel, "each goes to the one nearest the start", DIM);
         foreach (index; 0 .. sightCount(game.world.graph)) {
             sightRow(hud, game, panel, index);
         }
     }
-    hud.closeScroll(panel, list, Column.first);
 }
 
 uint sightAction(uint sight, Arrival arrival) {
@@ -556,10 +483,11 @@ void buildCheats(ref Hud hud, ref const Game game, Box area) {
     choiceRows(hud, game, panel, "move", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
     choiceRows(hud, game, panel, "see", cast(uint) presets.length, &presetName, &isSenseChosen, &choosePreset);
     choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + cheats.length), &cheatName, &isNeverChosen, &runCheat);
-    UiAction travelling = {kind: UiKind.open, index: Screen.map};
-    buttonRow(hud, panel, "go to anything in this world", Maybe!UiAction.of(travelling));
+    UiAction cataloguing = {kind: UiKind.open, index: Screen.catalog};
+    buttonRow(hud, panel, "take any block or ware from the catalog", Maybe!UiAction.of(cataloguing));
     UiAction dialling = {kind: UiKind.open, index: Screen.senses};
     buttonRow(hud, panel, "dial each sense by itself", Maybe!UiAction.of(dialling));
+    buildSights(hud, game, panel);
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -672,41 +600,83 @@ void buildSenses(ref Hud hud, ref const Game game, Box area) {
     hud.closeScroll(panel, content, Column.first);
 }
 
-uint addMachineScreen(MachineBuild build) {
-    machineScreens.append(build);
-    return cast(uint) machineScreens.length - 1;
+uint addScreen(ScreenBuild build) {
+    addedScreens.append(build);
+    return cast(uint) addedScreens.length - 1;
 }
 
-uint sheetCount(Rules rules) {
-    uint always = cast(uint) extraSheets.length + SHEETS_AFTER_EXTRA;
-    final switch (rules) {
-        case Rules.survival:
-            return always;
-        case Rules.creative:
-            return always + 1;
+void linkScreen(Linked linked) {
+    assert(linkedScreens.length < MOST_LINKED);
+    linkedScreens.append(linked);
+}
+
+MaybeIndex!uint linkOf(uint screen) {
+    uint index = 0;
+    while (index < linkedScreens.length && linkedScreens.ptr[index].screen != screen) {
+        index += 1;
     }
-}
-
-string sheetName(uint sheet) {
-    uint extra = cast(uint) extraSheets.length;
-    if (sheet == 0) {
-        return INVENTORY_SHEET;
-    } else if (sheet <= extra) {
-        return extraSheets.ptr[sheet - 1].name;
-    } else if (sheet == extra + 1) {
-        return SURROUNDINGS_SHEET;
+    if (index < linkedScreens.length) {
+        return MaybeIndex!uint.of(index);
     } else {
-        return CATALOG_SHEET;
+        return MaybeIndex!uint.init;
     }
 }
 
-uint sheetNamed(const(char)[] name) {
-    uint last = cast(uint) extraSheets.length + SHEETS_AFTER_EXTRA;
-    uint sheet = 0;
-    while (sheet < last && sheetName(sheet) != name) {
-        sheet += 1;
+bool isBesideInventory(ref const Game game) {
+    return game.screen == Screen.inventory || (game.screen == Screen.added && linkOf(game.addedScreen).exists);
+}
+
+void toggleInventory(ref Game game) {
+    if (game.screen != Screen.inventory && (game.screen == Screen.none || isBesideInventory(game))) {
+        game.openScreen(Screen.inventory);
+    } else {
+        game.leaveScreen();
     }
-    return sheet;
+}
+
+bool isAddedShown(ref const Game game, uint screen) {
+    return game.screen == Screen.added && game.addedScreen == screen;
+}
+
+void toggleLinked(ref Game game, uint screen) {
+    if (!isAddedShown(game, screen) && (game.screen == Screen.none || isBesideInventory(game))) {
+        game.openAdded(screen);
+    } else {
+        game.leaveScreen();
+    }
+}
+
+void openLinked(ref Game game, uint screen) {
+    game.openAdded(screen);
+}
+
+const(char)[] linkLabel(ref const Controls controls, ref const Linked linked, char[] buffer) {
+    const(char)[] key = keyLabel(controls.bindings.keys[linked.key.id].slice());
+    return printed(buffer, "%.*s (%.*s)", cast(int) linked.name.length, linked.name.ptr, cast(int) key.length, key.ptr);
+}
+
+const(char)[] closingTitle(const(char)[] title, const(char)[] key, char[] buffer) {
+    return printed(buffer, "%.*s  (%.*s or Esc closes)", cast(int) title.length, title.ptr, cast(int) key.length, key.ptr);
+}
+
+void buildAdded(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
+    MaybeIndex!uint link = linkOf(game.addedScreen);
+    if (!link.exists) {
+        addedScreens.ptr[game.addedScreen](hud, game, area);
+    } else {
+        const(Linked)* linked = &linkedScreens.ptr[link.value];
+        char[LINE_CAPACITY] titleBuffer;
+        char[LINE_CAPACITY] back;
+        const(char)[] key = keyLabel(controls.bindings.keys[linked.key.id].slice());
+        const(char)[] inventoryKey = keyLabel(controls.bindings.keys[Action.inventory].slice());
+        UiAction inventory = {kind: UiKind.open, index: Screen.inventory};
+        UiAction closing = {kind: UiKind.close};
+        RowButton[2] buttons = [RowButton(printed(back[], "inventory (%.*s)", cast(int) inventoryKey.length, inventoryKey.ptr), inventory), RowButton("close", closing)];
+        Box box = centered(area, lowerOf(area.w, hud.columns(linked.columns) + 2 * hud.padding()), area.h);
+        frame(hud, box);
+        Box content = titledAmong(hud, box, closingTitle(linked.title, key, titleBuffer[]), buttons[]);
+        addedScreens.ptr[game.addedScreen](hud, game, content);
+    }
 }
 
 void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
@@ -716,8 +686,11 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
         case Screen.settings:
             buildSettings(hud, area);
             break;
-        case Screen.character:
-            buildCharacter(hud, game, area);
+        case Screen.inventory:
+            buildInventory(hud, game, controls, area);
+            break;
+        case Screen.catalog:
+            buildCatalogScreen(hud, game, controls, area);
             break;
         case Screen.guide:
             buildGuideScreen(hud, game, controls, area);
@@ -738,7 +711,7 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             buildCheats(hud, game, area);
             break;
         case Screen.map:
-            buildMap(hud, game, area);
+            buildMap(hud, game, controls, area);
             break;
         case Screen.clones:
             buildClones(hud, game, area);
@@ -749,8 +722,8 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
         case Screen.senses:
             buildSenses(hud, game, area);
             break;
-        case Screen.machine:
-            machineScreens.ptr[game.machineScreen](hud, game, area);
+        case Screen.added:
+            buildAdded(hud, game, controls, area);
             break;
         case Screen.station:
             buildStation(hud, game, area);
@@ -923,12 +896,25 @@ float titleButton(ref const Hud hud, const(char)[] label, float room) {
 }
 
 Box titled(ref Hud hud, Box area, const(char)[] title, const(char)[] label, UiAction action) {
+    return titledIn(hud, window(hud, area), title, label, action);
+}
+
+Box titledIn(ref Hud hud, Box box, const(char)[] title, const(char)[] label, UiAction action) {
+    RowButton[1] buttons = [RowButton(label, action)];
+    return titledAmong(hud, box, title, buttons[]);
+}
+
+Box titledAmong(ref Hud hud, Box box, const(char)[] title, const(RowButton)[] buttons) {
     float pad = hud.padding();
     float row = hud.rowHeight();
-    Box box = window(hud, area);
-    float wide = titleButton(hud, label, box.w);
-    hud.clippedText(box.x + pad, box.y + pad, box.w - wide - 3 * pad, title, GOLD);
-    hud.button(Box(box.x + box.w - pad - wide, box.y + pad, wide, row), label, Maybe!UiAction.of(action));
+    float right = box.x + box.w - pad;
+    foreach_reverse (ref button; buttons) {
+        float wide = lowerOf(hud.columns(cast(uint) button.label.length + 2), box.w / (buttons.length + 2));
+        right -= wide;
+        hud.button(Box(right, box.y + pad, wide, row), button.label, Maybe!UiAction.of(button.action));
+        right -= pad;
+    }
+    hud.clippedText(box.x + pad, box.y + pad, right - box.x - pad, title, GOLD);
     return Box(box.x + pad, box.y + row + 3 * pad, box.w - 2 * pad, box.h - row - 4 * pad);
 }
 
@@ -1320,146 +1306,29 @@ void buildNewWorld(ref Hud hud, ref const Game game, Box area) {
     hud.button(Box(content.x, content.y + content.h - row, content.w, row - hud.scale), startLabel, start);
 }
 
-void buildCharacter(ref Hud hud, ref const Game game, Box area) {
-    float pad = hud.padding();
-    float row = hud.rowHeight();
-    Box box = window(hud, area);
-    uint sheets = sheetCount(game.rules);
-    uint extra = cast(uint) extraSheets.length;
-    Panel tabs = Panel(box.x + pad, box.y + pad, row, box.w - 2 * pad, sheets);
-    Choice tabAt(uint index, char[] buffer) {
-        UiAction choose = {kind: UiKind.sheet, index: index};
-        return Choice(sheetName(index), choose, markOf(index == game.sheet));
+void buildInventory(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
+    char[LINE_CAPACITY] titleBuffer;
+    char[LINE_CAPACITY][MOST_LINKED] labels;
+    RowButton[MOST_LINKED + 1] buttons;
+    uint count = 0;
+    foreach (index, ref linked; linkedScreens.slice()) {
+        buttons[count] = RowButton(linkLabel(controls, linked, labels[index][]), actOn(&openLinked, linked.screen));
+        count += 1;
     }
-    choiceGrid(hud, tabs, 0, "", sheets, &tabAt);
-    float top = tabs.y + 2 * pad;
-    Box content = Box(box.x + pad, top, box.w - 2 * pad, box.y + box.h - pad - top);
-    if (game.sheet == 0) {
-        buildItems(hud, game, content, HAND);
-    } else if (game.sheet <= extra) {
-        extraSheets.ptr[game.sheet - 1].build(hud, game, content);
-    } else if (game.sheet == extra + 1) {
-        buildSurroundings(hud, game, content);
-    } else {
-        buildCatalog(hud, game, content);
-    }
-}
-
-immutable string[JournalTab.max + 1] JOURNAL_TABS = ["achievements", "quests", "messages"];
-
-void chooseJournalTab(ref Game game, uint index) {
-    game.journalTab = cast(JournalTab) index;
-}
-
-void buildJournal(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "journal", "close", closing);
-    float pad = hud.padding();
-    float row = hud.rowHeight();
-    Panel tabs = Panel(content.x, content.y, row, content.w, 1);
-    Choice tabAt(uint index, char[] buffer) {
-        return Choice(JOURNAL_TABS[index], actOn(&chooseJournalTab, index), markOf(index == game.journalTab));
-    }
-    choiceGrid(hud, tabs, 0, "", JournalTab.max + 1, &tabAt);
-    Box body = Box(content.x, content.y + row + pad, content.w, content.h - row - pad);
-    Panel panel = hud.scrollPanel(body, Column.first);
-    final switch (game.journalTab) {
-        case JournalTab.achievements:
-            buildAchievements(hud, game, panel);
-            break;
-        case JournalTab.quests:
-            buildQuests(hud, game, controls, panel);
-            break;
-        case JournalTab.messages:
-            buildMessages(hud, game, panel);
-            break;
-    }
-    hud.closeScroll(panel, body, Column.first);
+    buttons[count] = RowButton("close", closing);
+    count += 1;
+    const(char)[] key = keyLabel(controls.bindings.keys[Action.inventory].slice());
+    Box content = titledAmong(hud, window(hud, area), closingTitle("inventory", key, titleBuffer[]), buttons[0 .. count]);
+    buildItems(hud, game, content, HAND);
 }
 
-void progressRow(ref Hud hud, ref Panel panel, const(char)[] label, uint done, uint needed, uint color) {
-    if (panel.takes(1)) {
-        char[LINE_CAPACITY] buffer;
-        float pad = hud.padding();
-        float labelled = floorf(panel.width * PROGRESS_LABEL_SHARE);
-        float wide = panel.width - labelled;
-        float high = panel.row - hud.scale;
-        float share = 1;
-        if (needed > 0) {
-            share = cast(float) done / needed;
-        }
-        hud.clippedText(panel.x, panel.y, labelled - pad, label, color);
-        hud.rect(panel.x + labelled, panel.y, wide, high, RAISED);
-        hud.rect(panel.x + labelled, panel.y, floorf(wide * share), high, faded(color, PROGRESS_FILL));
-        const(char)[] count = printed(buffer[], "%u of %u", done, needed);
-        hud.clippedText(panel.x + labelled + pad, panel.y, wide - pad, count, WHITE);
-        panel.advance();
-    }
-}
-
-void buildAchievements(ref Hud hud, ref const Game game, ref Panel panel) {
-    uint noticed = 0;
-    foreach (index; 0 .. cast(uint) insights().length) {
-        if (game.noticed.has(index)) {
-            noticed += 1;
-        }
-    }
-    progressRow(hud, panel, "noticed", noticed, cast(uint) insights().length, CYAN);
-    uint rewards = 0;
-    foreach (index, ref rule; insights()) {
-        if (rule.earns.exists && isFirstEarning(cast(uint) index)) {
-            if (rewards == 0) {
-                heading(hud, panel, "earned by noticing");
-            }
-            Earning earning = earningOf(game, rule.earns.value);
-            char[NAME_CAPACITY] named;
-            uint color = WHITE;
-            if (earning.done == earning.needed) {
-                color = GOLD;
-            }
-            progressRow(hud, panel, rewardTitle(rule.earns.value, named[]), earning.done, earning.needed, color);
-            rewards += 1;
-        }
-    }
-    if (placeCount(game) > 0) {
-        heading(hud, panel, "places of this world");
-        progressRow(hud, panel, "reached on foot", cast(uint) game.reached.length, placeCount(game), GOLD);
-        foreach (index; 0 .. sightCount(game.world.graph)) {
-            const(Sight)* sight = &sightAt(game.world.graph, index);
-            if (sight.kind == SightKind.ground && isReached(game, sight.ground)) {
-                hud.row(panel, sight.title, GOLD);
-            }
-        }
-        if (game.reached.length < placeCount(game)) {
-            hud.row(panel, "the rest are out there; stand on one to have reached it", DIM);
-        }
-    }
-    heading(hud, panel, "what you have noticed");
-    if (noticed == 0) {
-        hud.row(panel, "nothing yet; look closely at what you mine and make, and where you stand", WHITE);
-    }
-    foreach (index, ref rule; insights()) {
-        if (game.noticed.has(cast(uint) index)) {
-            hud.row(panel, rule.title, CYAN);
-            hud.row(panel, rule.notice, WHITE);
-        }
-    }
-}
-
-void buildMessages(ref Hud hud, ref const Game game, ref Panel panel) {
-    if (game.chat.length == 0) {
-        hud.row(panel, "nothing has been said yet", DIM);
-    }
-    size_t index = game.chat.length;
-    while (index > 0) {
-        index -= 1;
-        char[LINE_CAPACITY] said;
-        char[LINE_CAPACITY] buffer;
-        const(Note)* note = &game.chat.ptr[index];
-        uint seconds = cast(uint) note.at.value;
-        const(char)[] text = describe(*note, said[]);
-        hud.row(panel, printed(buffer[], "%u:%02u  %.*s", seconds / SECONDS_PER_MINUTE_WHOLE, seconds % SECONDS_PER_MINUTE_WHOLE, cast(int) text.length, text.ptr), WHITE);
-    }
+void buildCatalogScreen(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
+    char[LINE_CAPACITY] titleBuffer;
+    UiAction closing = {kind: UiKind.close};
+    const(char)[] key = keyLabel(controls.bindings.keys[Action.catalog].slice());
+    Box content = titled(hud, area, closingTitle("catalog: every block and ware", key, titleBuffer[]), "close", closing);
+    buildCatalog(hud, game, content);
 }
 
 uint columnsFor(ref const Hud hud, Box content, float cell) {
@@ -1533,7 +1402,8 @@ void catalogTooltip(ref Hud hud, Item item, const(char)[] name) {
 void buildStation(ref Hud hud, ref const Game game, Box area) {
     char[NAME_CAPACITY] place;
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, stationName(game.workstation, place[]), "close", closing);
+    RowButton[2] buttons = [RowButton("clockwork", actOn(&openClockwork, 0)), RowButton("close", closing)];
+    Box content = titledAmong(hud, window(hud, area), stationName(game.workstation, place[]), buttons[]);
     uint built = 0;
     foreach (ref display; displays.slice()) {
         if (built == 0 && display.station(hud, game, content, game.workstation)) {
@@ -1637,12 +1507,7 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     char[LINE_CAPACITY] buffer;
     float gridWidth = HOTBAR_SLOTS * (cell + pad);
     hud.clippedText(content.x, content.y, gridWidth, "inventory", GOLD);
-    char[NAME_CAPACITY] named;
-    const(char)[] tool = "bare hands";
-    if (game.miningTier() > 0) {
-        tool = toolName(toolFor(game.miningTier()), named[]);
-    }
-    hud.clippedText(content.x, content.y + row, gridWidth, printed(buffer[], "mining with %.*s", cast(int) tool.length, tool.ptr), DIM);
+    hud.clippedText(content.x, content.y + row, gridWidth, miningLine(game, buffer[]), DIM);
     Maybe!Stack hovered;
     slotGrid(hud, game.inventory, UiKind.slot, content.x, content.y + 2 * row, cell, hovered);
     float worn = content.y + 2 * row + gridRows * (cell + pad) + 2 * pad;
@@ -1661,6 +1526,15 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     } else if (recipe.exists) {
         recipeTooltip(hud, game, recipe.value);
     }
+}
+
+const(char)[] miningLine(ref const Game game, char[] buffer) {
+    char[NAME_CAPACITY] named;
+    const(char)[] tool = "bare hands";
+    if (game.miningTier() > 0) {
+        tool = toolName(toolFor(game.miningTier()), named[]);
+    }
+    return printed(buffer, "mining with %.*s", cast(int) tool.length, tool.ptr);
 }
 
 void recipeTooltip(ref Hud hud, ref const Game game, uint recipe) {
@@ -1907,29 +1781,24 @@ void airRows(ref Hud hud, ref const Game game, ref Panel panel) {
     if (air.burn < LEAST_BURN_THAT_LIGHTS) {
         hud.row(panel, "a furnace will not light here", RED);
     } else {
-        hud.row(panel, printed(buffer[], "a furnace works at %g times its usual pace here", cast(double) air.burn), DIM);
+        hud.row(panel, printed(buffer[], "furnace pace here: x%g", cast(double) air.burn), DIM);
     }
 }
 
-void buildSurroundings(ref Hud hud, ref const Game game, Box content) {
-    Panel panel = hud.scrollPanel(content, Column.first);
+void surroundingRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
-    heading(hud, panel, "here");
-    if (!game.world.graph.nodeAt(slot).hasState) {
-        hud.row(panel, "still being explored", WHITE);
-    } else {
+    if (game.world.graph.nodeAt(slot).hasState) {
         Climate climate = game.world.graph.stateAt(slot).climate.climate();
         string warmth = warmthWord(climate.warmth());
         string wetness = wetnessWord(climate.wetness);
-        double cell = edgeLength(game.world.graph.layout).value / edgeCells(game.world.graph.layout.dimension);
-        hud.row(panel, printed(buffer[], "%.*s and %.*s, %.0f blocks above the ground", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
+        double cell = game.blockLength().value;
+        hud.row(panel, printed(buffer[], "%.*s and %.*s, %.0f blocks up", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
         airRows(hud, game, panel);
         foreach (ref display; displays.slice()) {
             display.surroundings(hud, game, panel, slot);
         }
     }
-    hud.closeScroll(panel, content, Column.first);
 }
 
 const(char)[] keyShown(ref const Controls controls, Bound bound) {

@@ -1,6 +1,6 @@
 module plugins.buildings.brownstone;
 
-import plugins.buildings.building : Lots, Parts, Spec, Traits, chimney, crown, enter, makeParts, masonry, pick, roof, shell, tiers;
+import plugins.buildings.building : Form, Lots, Parts, Spec, Traits, chimney, crown, enter, makeParts, masonry, pickCrown, roof, shell, tiers;
 
 void build(ref const Lots lots, Spec spec, ref const Traits traits) {
     Parts parts;
@@ -14,7 +14,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         }
     }
     enter(parts, spec);
-    uint choice = pick(parts, 2);
+    uint choice = pickCrown(parts.items[0].site, Form.brownstone);
     if (choice == 0) {
         crown(parts, spec.palette, &chimney);
     }

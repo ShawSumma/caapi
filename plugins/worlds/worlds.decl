@@ -1,10 +1,7 @@
 kind worlds-void {
     until: number
-    world: name void
-    over: name void?
-    region: name void?
     look: name look?
-    fog: number 0.. = 3.5
+    load-radius: number 0.. = 3.313 "how far around a body in this layer the world is loaded, in units of the curvature radius"
     title: text?
 }
 
@@ -20,8 +17,8 @@ kind worlds-sights {
 }
 
 kind worlds-voids {
+    world: name void "the void world that fills the open under the crust"
     layers: some -> worlds-void
-    everywhere: name void?
 }
 
 kind worlds-ground {
@@ -52,14 +49,25 @@ kind finds-materials {
     catalog: one -> material
     crystal: one -> material
     spool: one -> material
-    temple-stone: one -> material
-    temple-step: one -> material
-    temple-shade: one -> material
-    temple-iron: one -> material
     made-ground: one -> material
     bunker-odds: odds
     lab-odds: odds
     geode-odds: odds
     ruin-odds: odds
-    temple-odds: odds
+}
+
+kind temple-stone {
+    stone: one -> material "what the steps, columns, walls and entablature are built of"
+    roof: one -> material "what the roof is laid with"
+}
+
+kind temples {
+    stones: some -> temple-stone
+    frieze: one -> material "the blocks of the frieze over every column"
+    iron: one -> material "the altar's plinth"
+    altar: one -> material "the block that makes the place a temple"
+    offering: one -> material "the chest before the altar"
+    flame: one -> material "the flames between the columns, by the door and on the walls of the room"
+    odds: odds "the share of ground vertices over a bottom that hold a temple, rolled after the ruins; a temple stands only where the rock under its court lies within its footing"
+    ruined-odds: odds "the share of temples that are ruined: columns broken and part of the roof fallen"
 }

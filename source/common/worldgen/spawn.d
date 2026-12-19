@@ -1,6 +1,6 @@
 module common.worldgen.spawn;
 
-import core.stdc.math : coshf;
+import core.stdc.math : coshf, fabsf;
 import base.array : Array;
 import base.vector3 : Vec3, scaled;
 import common.graph : Graph, ROOT_NODE;
@@ -16,6 +16,8 @@ Array!ChunkSlot collectChunksNear(ref Graph graph, Position position, float dist
     float nodeThreshold = coshf(distance + NODE_RADIUS + CUBE_RADIUS);
     float chunkThreshold = coshf(distance + CUBE_RADIUS);
     Vec4!float point = (position.local * Point!float.origin()).v;
+    assert(isFinitePoint(point));
+    assert(nodeThreshold < float.infinity);
     Array!ChunkSlot chunks;
     Array!NodeVisit visits;
     visits.append(NodeVisit(graph.slotOf(position.node).value, Motion!float.identity()));
@@ -43,6 +45,14 @@ Array!ChunkSlot collectChunksNear(ref Graph graph, Position position, float dist
     }
     visits.release();
     return chunks;
+}
+
+bool isFinitePoint(Vec4!float point) {
+    size_t index = 0;
+    while (index < point.c.length && fabsf(point.c[index]) < float.infinity) {
+        index += 1;
+    }
+    return index == point.c.length;
 }
 
 bool probeEveryChunkClear(ref Graph graph, const(ChunkSlot)[] chunks) {

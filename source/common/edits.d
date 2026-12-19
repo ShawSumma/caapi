@@ -44,6 +44,17 @@ struct ChunkEdits {
         }
     }
 
+    void unset(uint cell) {
+        size_t index = 0;
+        while (index < cells.length && cells.ptr[index].cell != cell) {
+            index += 1;
+        }
+        if (index < cells.length) {
+            cells.ptr[index] = cells.ptr[cells.length - 1];
+            cells.length -= 1;
+        }
+    }
+
     void set(uint cell, Material material) {
         size_t index = 0;
         while (index < cells.length && cells.ptr[index].cell != cell) {
@@ -77,6 +88,16 @@ struct EditStore {
         found.set(cell, material);
         cellCount += found.cells.length - before;
         revision += 1;
+    }
+
+    void unrecord(ChunkId chunk, uint cell) {
+        ChunkEdits* found = chunks.find(chunk);
+        if (found !is null) {
+            size_t before = found.cells.length;
+            found.unset(cell);
+            cellCount -= before - found.cells.length;
+            revision += 1;
+        }
     }
 
     void keepRecord(ChunkId chunk, BlockRecord record) {

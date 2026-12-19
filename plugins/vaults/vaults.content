@@ -1,4 +1,6 @@
-look look { color: #998566, tint: fog }
+look look { }
+
+area vaults-area { title: "vaults", ground: vaults:vaults }
 
 connector-ground ground {
     tag: vaults:vaults
@@ -37,7 +39,7 @@ vaults-palette vaults:dolomite {
 
 vaults-palette vaults:sandstone {
     floor -> base:sandstone
-    inlay -> base:red-sandstone
+    inlay -> base:marble
     wall -> base:red-sandstone
     vault -> base:sandstone
     rib -> base:plaster

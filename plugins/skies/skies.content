@@ -1,6 +1,10 @@
-look terraces { color: #dbcce6, tint: fog, air -> terraces-air }
-look garden { color: #292b3d, tint: fog, air -> garden-air }
-look trellis { color: #9ed6db, tint: fog, air -> trellis-air }
+look terraces { air -> terraces-air }
+look garden { air -> garden-air }
+look trellis { air -> trellis-air }
+
+area terraces-area { title: "terraces", ground: skies:terraces }
+area garden-area { title: "sky garden", ground: skies:garden }
+area trellis-area { title: "trellis", ground: skies:trellis }
 
 table upper-air [color: from: depth: brightness: clearing:] {
     terraces-air [#dbcce6 8 2 1 4]

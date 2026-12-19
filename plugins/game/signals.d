@@ -17,6 +17,7 @@ import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : Item, contentNameOf, itemCount, itemOf, placedBlock;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
+import plugins.game.clockworks : clockworkAt;
 import plugins.game.game : Game, Held, Label, NameOwner, UiAction, UiKind;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, WHITE, itemName, materialName;
 import plugins.game.pipes : parcelAt;
@@ -48,6 +49,7 @@ enum SignalPart : ubyte {
     spool,
     container,
     pipe,
+    works,
 }
 
 enum Reads : ubyte {
@@ -296,6 +298,16 @@ bool isSignalBlock(Material material) {
     return partOf(material) != SignalPart.none;
 }
 
+SignalPart partAt(ref const Game game, BlockSpot at, Material material) {
+    if (isSignalBlock(material)) {
+        return partOf(material);
+    } else if (clockworkAt(game, at).exists) {
+        return SignalPart.works;
+    } else {
+        return SignalPart.none;
+    }
+}
+
 bool opensSignals(Material material) {
     return isSignalBlock(material) && partOf(material) != SignalPart.lever && partOf(material) != SignalPart.container;
 }
@@ -330,6 +342,7 @@ bool conducts(SignalPart part) {
         case SignalPart.spool:
         case SignalPart.container:
         case SignalPart.pipe:
+        case SignalPart.works:
             return false;
     }
 }
@@ -560,10 +573,11 @@ int resultOf(ref const Line line, ref const Readings readings) {
 }
 
 void keepSignalBlock(ref Game game, BlockSpot at, Material placed) {
-    if (isSignalBlock(placed) && game.signals.blockAt.find(at) is null && game.signals.blocks.length < MOST_SIGNAL_BLOCKS) {
+    SignalPart part = partAt(game, at, placed);
+    if (part != SignalPart.none && game.signals.blockAt.find(at) is null && game.signals.blocks.length < MOST_SIGNAL_BLOCKS) {
         SignalBlock made;
         made.at = at;
-        made.part = partOf(placed);
+        made.part = part;
         game.signals.blockAt.insert(at, cast(uint) game.signals.blocks.length);
         game.signals.blocks.append(made);
     }
@@ -596,7 +610,7 @@ void checkParts(ref Game game) {
     while (index < game.signals.blocks.length) {
         SignalBlock* block = &game.signals.blocks.ptr[index];
         Maybe!Material shown = game.materialAt(block.at.chunk, block.at.cell);
-        if (shown.exists && !isSignalBlock(shown.value)) {
+        if (shown.exists && partAt(game, block.at, shown.value) == SignalPart.none) {
             dropSignalBlock(game, index);
         } else {
             Presence presence = Presence.missing;
@@ -609,7 +623,7 @@ void checkParts(ref Game game) {
             }
             if (shown.exists && restingForm(shown.value) != block.shown) {
                 block.shown = restingForm(shown.value);
-                block.part = partOf(shown.value);
+                block.part = partAt(game, block.at, shown.value);
                 readLines(*block);
                 game.signals.wired = false;
             }
@@ -755,6 +769,7 @@ bool isNetworkRead(SignalPart reader) {
         case SignalPart.spool:
         case SignalPart.container:
         case SignalPart.pipe:
+        case SignalPart.works:
             return true;
     }
 }
@@ -874,6 +889,7 @@ void emit(ref Game game, ref SignalBlock block) {
         case SignalPart.reactor:
         case SignalPart.display:
         case SignalPart.spool:
+        case SignalPart.works:
             break;
         case SignalPart.conveyor:
         case SignalPart.container:
@@ -1155,6 +1171,7 @@ uint linesOf(SignalPart part) {
             return PROGRAM_LINES;
         case SignalPart.reactor:
         case SignalPart.spool:
+        case SignalPart.works:
             return 1;
         case SignalPart.conveyor:
         case SignalPart.display:
@@ -1291,7 +1308,7 @@ void openSignals(ref Game game) {
     if (shown.exists) {
         keepSignalBlock(game, BlockSpot(game.machine, game.machineCell), shown.value);
     }
-    game.openMachine(signalScreen);
+    game.openAdded(signalScreen);
 }
 
 void buildSignalScreen(ref Hud hud, ref const Game game, Box area) {
@@ -1380,6 +1397,10 @@ void hintRows(ref Hud hud, ref Panel panel, SignalPart part) {
         case SignalPart.conveyor:
             hud.row(panel, "when: a condition; with no signal block beside it, it always works", DIM);
             hud.row(panel, "only: the item it moves, as iron-ore; left empty, any", DIM);
+            break;
+        case SignalPart.works:
+            hud.row(panel, "when: its clockwork works while this holds, as a > 0; left empty, any signal above nothing holds", DIM);
+            hud.row(panel, "with no wire, lever or tally touching the station, it always works", DIM);
             break;
     }
 }

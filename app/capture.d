@@ -16,12 +16,12 @@ import plugins.game.clones : cloneIndexOf;
 import plugins.game.clicks : HudClick, clickHud;
 import plugins.game.game : Click, FrameInput, Game, Key, KeyStroke, MenuStage, NoteKind, SaveEntry, Saving, Screen, UiAction, UiKind, WorldMenu;
 import plugins.game.hud : Hud;
-import plugins.game.input : Controls, typeText;
+import plugins.game.input : Controls, isButtonName, typeText;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : ENTRY_CAPACITY, Reader, SAVE_FORMAT, SaveData, WORLDGEN_VERSION, Writer, applyEdits, applyState, entryField, putName, readGame, takeName, writeGame;
 
 enum uint CAPTURE_MAGIC = 0x63617074;
-enum uint CAPTURE_FORMAT = 6;
+enum uint CAPTURE_FORMAT = 7;
 enum size_t PROBLEM_CAPACITY = 1280;
 
 enum Captured : ubyte {
@@ -268,6 +268,7 @@ struct Replay {
                 case Captured.keyUp:
                     return readKeyUp();
                 case Captured.letGo:
+                    hud.letGo();
                     controls.letGoAll(*game);
                     return Advance.read;
                 case Captured.pointer:
@@ -397,6 +398,9 @@ struct Replay {
         if (!reader.takeName(name)) {
             return fail("is cut short in a key release");
         } else {
+            if (isButtonName(name)) {
+                hud.letGo();
+            }
             controls.keyUp(*game, name);
             return Advance.read;
         }

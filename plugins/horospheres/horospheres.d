@@ -4,7 +4,7 @@ import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Risen, Si
 import plugins.api.content : Content;
 import blocks = plugins.blocks.blocks;
 import plugins.connector.connector : Connection, footSpread, footTile, spreadFor;
-import plugins.horospheres.tree : Trunk, growthOf, resolveTree, segment;
+import plugins.horospheres.tree : Mode, Trunk, growthOf, resolveTree, segment;
 import layout = plugins.rooms.layout;
 import plugins.turtle.turtle : Turtle;
 
@@ -58,7 +58,7 @@ void backroomsTile(const(Api)* api, Site face, ref const Risen risen, ref const 
 }
 
 void treeTile(const(Api)* api, Site base, ref const Risen risen, ref const Connection how) {
-    segment(Turtle(api, base), risen.segment, growthOf(api, risen), Trunk.bare, 0, null);
+    segment!(Mode.paint)(Turtle(api, base), risen.segment, growthOf(api, risen), Trunk.bare, 0, null, null);
 }
 
 Kinds addKinds(const(Api)* api, double odds, double treeOdds, const(Connection)* how, layout.Shaft backroomsShaft) {

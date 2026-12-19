@@ -1,5 +1,6 @@
 module base.clock;
 
+import core.atomic : atomicLoad, cas;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 
@@ -101,14 +102,14 @@ version (WebAssembly) {
 
 struct Deadline {
     Maybe!double milliseconds;
-    uint* checksLeft;
+    shared(uint)* checksLeft;
 
     static Deadline at(double chosen) {
         return Deadline(Maybe!double.of(chosen));
     }
 
     static Deadline counted(uint* left) {
-        return Deadline(Maybe!double.init, left);
+        return Deadline(Maybe!double.init, cast(shared(uint)*) left);
     }
 
     bool isBounded() const {
@@ -123,14 +124,17 @@ struct Deadline {
         }
     }
 
+    bool isOverdue(double now) const {
+        return milliseconds.exists && now >= milliseconds.value;
+    }
+
     bool hasPassed(double now) {
         if (checksLeft !is null) {
-            if (*checksLeft == 0) {
-                return true;
-            } else {
-                *checksLeft -= 1;
-                return false;
+            uint left = atomicLoad(*checksLeft);
+            while (left > 0 && !cas(checksLeft, left, left - 1)) {
+                left = atomicLoad(*checksLeft);
             }
+            return left == 0;
         } else {
             return milliseconds.exists && now >= milliseconds.value;
         }

@@ -5,7 +5,7 @@ import plugins.ship.moons : Moon, monuSteps, ochreHeights, toxicVents;
 import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, deckFloor, layLattice, stairStart, trunkWeights;
 import plugins.ship.tether : tetherRoute;
 import plugins.ship.trunk : FootDress, LANDINGS, paintTrunk, treadOfHeight, trunkRoute, trunkTop;
-import plugins.turtle.turtle : Turtle, lowerOf, middle;
+import plugins.turtle.turtle : Turtle, middle;
 
 enum uint OCHRE_TAG = tagNamed("ship:ochre");
 enum uint MONU_TAG = tagNamed("ship:monu");
@@ -44,30 +44,16 @@ Turtle homePivotOver(Turtle ground) {
 struct HomeTrunk {
     TrunkEnds ends;
     ulong foot;
-    int walked;
 }
 
 void seedShip(const(Api)* api, Site site, const(void)* data) {
     Turtle ground = Turtle(api, site);
-    HomeTrunk trunk = HomeTrunk(dataOf!TrunkEnds(data), ground.probeHash(SitePart.vertex), 0);
-    homeTrunkStructure(api, trunkOf(ground).site, &trunk);
-}
-
-void homeTrunkStructure(const(Api)* api, Site at, const(void)* data) {
-    HomeTrunk trunk = *cast(const(HomeTrunk)*) data;
-    Turtle site = Turtle(api, at);
-    int edge = site.edgeCells();
-    Turtle up = site.forward(-trunk.walked);
-    int low = trunk.walked * edge;
-    paintTrunk(up, Span(low, lowerOf(low + edge, trunkTop(up)) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground);
-    trunk.walked += 1;
-    if (trunk.walked < LANDINGS) {
-        if (!site.forward(1).grow(&homeTrunkStructure, &trunk, HomeTrunk.sizeof)) {
-            site.fail("a ship's trunk ran back behind itself");
-        }
-    } else if (!site.forward(1).pitchDown().grow(&keelStructure, &trunk, HomeTrunk.sizeof)) {
-        site.fail("a ship's keel lies behind its trunk");
+    HomeTrunk trunk = HomeTrunk(dataOf!TrunkEnds(data), ground.probeHash(SitePart.vertex));
+    Turtle up = trunkOf(ground);
+    if (!latticeOver(ground).grow(&keelStructure, &trunk, HomeTrunk.sizeof)) {
+        up.fail("a ship's keel lies behind its trunk");
     }
+    paintTrunk(up, Span(0, trunkTop(up) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground);
 }
 
 void keelStructure(const(Api)* api, Site at, const(void)* data) {

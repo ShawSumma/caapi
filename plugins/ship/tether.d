@@ -1,9 +1,9 @@
 module plugins.ship.tether;
 
-import plugins.api.api : Down, Material, Rhythm, SitePart, Span, Weight;
+import plugins.api.api : Down, Material, Rhythm, RoomTag, SitePart, Span, Weight;
 import plugins.ship.lattice : HUB_FLOOR;
 import plugins.ship.materials : materials;
-import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TURN_RISE, paintWithin, treadOfHeight;
+import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TETHER_AREA, TURN_RISE, paintWithin, treadOfHeight;
 import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, middle;
 
 enum int SHAFT_CENTER = SHELL;
@@ -58,6 +58,7 @@ void tetherShaft(Turtle up, Span heights) {
 }
 
 void tetherZone(Turtle up, Span heights, Weight weight) {
+    up.room(boxOf(across(), within(across()), heights), RoomTag.of(TETHER_AREA));
     up.spinZone(boxOf(across(), within(across()), heights), Down.zLow, weight);
     up.spinZone(boxOf(Span(CAR_ACROSS - CAR_ROOM, -SHELL - 1), within(Span(CAR_ALONG - CAR_ROOM, CAR_ALONG + CAR_ROOM)), heights), Down.zLow, weight);
 }
@@ -141,6 +142,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
     double slope = (weight.atHigh - weight.atLow) / up.edgeCells();
     Weight here = Weight(weight.atLow + slope * ANNEX_FLOOR, weight.atLow + slope * (ANNEX_FLOOR + ANNEX_HEIGHT + 1));
     up.spinZone(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), Down.zLow, here);
+    up.room(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), RoomTag.of(TETHER_AREA));
 }
 
 void farmRacks(Turtle up, int floor) {

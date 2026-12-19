@@ -1,9 +1,16 @@
 module base.array;
 
-import core.stdc.stdlib : free, realloc;
+import core.atomic : MemoryOrder, atomicLoad, atomicStore;
+import core.stdc.stdlib : free, malloc, realloc;
 import core.stdc.string : memcpy, memset;
+import base.limbo : limbo;
 
 enum size_t LEAST_CAPACITY = 8;
+
+enum Readers : ubyte {
+    owner,
+    concurrent,
+}
 
 size_t grownCapacity(size_t current, size_t needed) {
     if (current * 2 > needed) {
@@ -19,25 +26,59 @@ struct Array(T) {
     T* ptr;
     size_t length;
     size_t capacity;
+    Readers readers;
+
+    void admitReaders() {
+        readers = Readers.concurrent;
+    }
 
     void reserve(size_t wanted) {
         if (wanted > capacity) {
-            capacity = grownCapacity(capacity, wanted);
-            ptr = cast(T*) realloc(ptr, capacity * T.sizeof);
-            assert(ptr !is null);
+            moveTo(grownCapacity(capacity, wanted));
+        }
+    }
+
+    void moveTo(size_t count) {
+        final switch (readers) {
+            case Readers.owner:
+                ptr = cast(T*) realloc(ptr, count * T.sizeof);
+                assert(ptr !is null);
+                break;
+            case Readers.concurrent:
+                T* moved = cast(T*) malloc(count * T.sizeof);
+                assert(moved !is null);
+                if (length > 0) {
+                    memcpy(moved, ptr, length * T.sizeof);
+                }
+                T* old = ptr;
+                atomicStore!(MemoryOrder.rel)(*cast(size_t*) &ptr, cast(size_t) moved);
+                limbo.retire(old, capacity * T.sizeof);
+                break;
+        }
+        capacity = count;
+    }
+
+    void publishLength(size_t count) {
+        final switch (readers) {
+            case Readers.owner:
+                length = count;
+                break;
+            case Readers.concurrent:
+                atomicStore!(MemoryOrder.rel)(length, count);
+                break;
         }
     }
 
     void append(T value) {
         reserve(length + 1);
         ptr[length] = value;
-        length += 1;
+        publishLength(length + 1);
     }
 
     void appendAll(const(T)[] values) {
         reserve(length + values.length);
         memcpy(ptr + length, values.ptr, values.length * T.sizeof);
-        length += values.length;
+        publishLength(length + values.length);
     }
 
     void resize(size_t newLength) {
@@ -45,7 +86,7 @@ struct Array(T) {
         if (newLength > length) {
             memset(ptr + length, 0, (newLength - length) * T.sizeof);
         }
-        length = newLength;
+        publishLength(newLength);
     }
 
     void clear() {
@@ -56,17 +97,30 @@ struct Array(T) {
         if (length == 0) {
             release();
         } else if (length < capacity) {
-            capacity = length;
-            ptr = cast(T*) realloc(ptr, capacity * T.sizeof);
+            moveTo(length);
         }
     }
 
     inout(T)[] slice() inout {
-        return ptr[0 .. length];
+        final switch (readers) {
+            case Readers.owner:
+                return ptr[0 .. length];
+            case Readers.concurrent:
+                size_t count = atomicLoad!(MemoryOrder.acq)(*cast(const(size_t)*) &length);
+                inout(T)* at = cast(inout(T)*) atomicLoad!(MemoryOrder.acq)(*cast(const(size_t)*) &ptr);
+                return at[0 .. count];
+        }
     }
 
     void release() {
-        free(ptr);
+        final switch (readers) {
+            case Readers.owner:
+                free(ptr);
+                break;
+            case Readers.concurrent:
+                limbo.retire(ptr, capacity * T.sizeof);
+                break;
+        }
         ptr = null;
         length = 0;
         capacity = 0;

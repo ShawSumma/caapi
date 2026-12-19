@@ -2,7 +2,7 @@ module plugins.buildings.civic;
 
 import core.stdc.math : floor, sqrt;
 import plugins.api.api : Box, Material, Span;
-import plugins.buildings.building : Bound, Lots, Palette, Part, Parts, SIDES, STORY, Spec, Split, Tier, Traits, along, crown, enter, faceOf, footprint, makeParts, masonry, materials, middle, movedOut, narrowestOf, pick, pyramid, roof, setbacks, shell, strips, tiers, withAlong, xSpan, ySpan;
+import plugins.buildings.building : Bound, Form, Lots, Palette, Part, Parts, SIDES, STORY, Spec, Split, Tier, Traits, along, crown, enter, faceOf, footprint, makeParts, masonry, materials, middle, movedOut, narrowestOf, pickCrown, pyramid, roof, setbacks, shell, strips, tiers, withAlong, xSpan, ySpan;
 import plugins.turtle.turtle : boxOf, floorDiv;
 
 enum int SETBACKS = 1;
@@ -50,7 +50,7 @@ void build(ref const Lots lots, Spec spec, ref const Traits traits) {
         arcade(part, spec.palette);
     }
     enter(parts, spec);
-    uint choice = pick(parts, 3);
+    uint choice = pickCrown(parts.items[0].site, Form.civic);
     if (choice < 2) {
         crown(parts, spec.palette, &dome);
     } else {

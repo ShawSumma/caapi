@@ -84,7 +84,6 @@ struct Materials {
 __gshared Materials materials;
 
 struct Tuning {
-    double fog;
     double plazaShare;
     double pitShare;
     double beaconOdds;
@@ -372,7 +371,6 @@ void world(alias tile, uint tag, string look)(const(Api)* api, Site site, const(
     api.abyss(api, KindTag.init, tuning.abyss);
     api.look(api, kind, look);
     api.worldLook(api, look);
-    api.fog(api, tuning.fog);
     upright(at).entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 

@@ -1,7 +1,7 @@
 module plugins.library.plugin;
 
-import core.stdc.math : ceil;
-import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, MaybeIndex, Registry, Rhythm, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed;
+import core.stdc.math : ceil, sqrt;
+import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, MaybeIndex, Registry, Rhythm, Risen, RisingKind, RoomTag, Site, SitePart, Span, Spot, entryOf, tagNamed;
 import plugins.api.binding : List, bound, onEdge, settingsOf;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import blocks = plugins.blocks.blocks;
@@ -53,6 +53,10 @@ enum ulong FLOOR_SALT = 0x7F4A7C15;
 enum ulong WALL_SALT = 0x1B873593;
 enum uint LIBRARY_TAG = tagNamed("library:library");
 enum uint STACKS_TAG = tagNamed("library:stacks");
+enum uint STACKS_AREA = tagNamed("library:stacks-area");
+enum uint COPY_ROOM_AREA = tagNamed("library:copy-room-area");
+enum uint HALL_AREA = tagNamed("library:hall-area");
+enum uint ATRIUM_AREA = tagNamed("library:atrium-area");
 enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * STORY, 2, 2), Rhythm(2 * STORY, STORY + 2, 2)];
 immutable Connection ROLLED = Connection.rolled();
@@ -192,7 +196,6 @@ struct Tuning {
     double pressLots;
     double labLots;
     double benchLots;
-    double fog;
     int spiralBelow;
     double roomOdds;
     double basementRoomOdds;
@@ -778,6 +781,40 @@ void shaft(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     }
 }
 
+RoomTag hallOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at) {
+    Turtle quarter = Turtle(api, corner);
+    if (at.z < BOTTOM || !(at.z < ROOF + 1) || quarter.probeRising() == KindTag.of(STACKS_TAG)) {
+        return RoomTag.init;
+    } else {
+        final switch (kindOf(quarter.probeHash(SitePart.face))) {
+            case Kind.hall:
+                return RoomTag.of(HALL_AREA);
+            case Kind.atrium:
+                return RoomTag.of(ATRIUM_AREA);
+            case Kind.gallery:
+            case Kind.stair:
+            case Kind.studies:
+            case Kind.lounge:
+            case Kind.staff:
+                return RoomTag.init;
+        }
+    }
+}
+
+RoomTag roomOf(const(Api)* api, Site segment, const(Risen)* risen, Spot at) {
+    int length = Turtle(api, segment).edgeCells();
+    Ends ends = endsOf(Turtle(api, risen.foot), length);
+    int bottom = risen.segment * length;
+    double across = sqrt(at.x * at.x + at.y * at.y);
+    if (bottom == ends.landing && at.z >= 1 && at.z < ROOM_ROOF && across < SHELF) {
+        return RoomTag.of(COPY_ROOM_AREA);
+    } else if (bottom + at.z >= ends.landing && bottom + at.z < BOTTOM && across < RIM) {
+        return RoomTag.of(STACKS_AREA);
+    } else {
+        return RoomTag.init;
+    }
+}
+
 void stacksDown(Turtle tower, int segment, int length, Ends ends, Material floor) {
     int bottom = segment * length;
     int top = lowerOf(ROOF, bottom + length - 1);
@@ -825,7 +862,6 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.tileReach(api, KindTag.of(LIBRARY_TAG), ROOF + 1, -BOTTOM);
     KindId stacks = api.sunken(api, tuning.shaftOdds, LIBRARY_TAG, STACKS_TAG, &shaft, null, 0);
     api.openHorosphere(api, site, stacks, 2);
-    api.fog(api, tuning.fog);
     Turtle tower = at.columnSite();
     route(tower, ROUTE_TREADS);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
@@ -841,7 +877,6 @@ void copyRoomScene(const(Api)* api, Site site, const(void)* data) {
     api.crust(api, KindTag.init, SCENE_CRUST);
     api.crust(api, KindTag.of(STACKS_TAG), SCENE_CRUST);
     api.openHorosphere(api, site, stacks, 2);
-    api.fog(api, tuning.fog);
     Turtle tower = at.columnSite();
     int length = tower.edgeCells();
     int landing = endsOf(at, length).landing;
@@ -874,4 +909,6 @@ pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.addKind(registry, "library", &rising);
     RisingKind stacks = RisingKind(SHAFT_SHARE, HorosphereForm.sunken, STACKS_TAG, &shaft, null, 0, LOOK, LIBRARY_TAG);
     registry.addKind(registry, "librarystacks", &stacks);
+    registry.addRooms(registry, "library:stacks", &roomOf);
+    registry.addRooms(registry, "library:library", &hallOf);
 }

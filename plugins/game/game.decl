@@ -48,7 +48,7 @@ kind found-tape {
     share: number 0.. = 1 "how often a found spool holds it, against the others"
 }
 
-extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:glider-role game:air-board-role game:stack-console-role game:tag-reader-role game:air-cell-role]
+extern role [game:beacon-role game:lens-role game:spool-role game:spool-editor-role game:motion-strip-role game:collating-desk-role game:chisel-role game:glider-role game:air-board-role game:stack-console-role game:tag-reader-role game:air-cell-role game:altar-role game:votive-role game:clockwork-role]
 
 kind air-layer {
     from: number?
@@ -102,6 +102,13 @@ extend material {
 
 extend ware {
     icon: "none" | "part" | "tool" | "frame" | "instrument" | "vial" = "none" "the mark over it in a slot, worked out from what it is if none is given"
+}
+
+kind area {
+    title: text "what the place is called where it is shown"
+    ground: name ground? "the kind of ground it is, or for a layer the kind of ground it lies under, any if left out"
+    under: name look? "a layer of a ground: where the air under the ground has this look"
+    within: optional -> area "the place it lies in, for a room a rule names"
 }
 
 kind guide-page {
