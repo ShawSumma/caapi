@@ -100,9 +100,8 @@ struct ShellColors {
     Maybe!uint epoch;
     size_t regions;
 
-    void settle(ref const WorldShell shell, uint worldEpoch) {
+    void settle(ref const WorldShell shell, uint worldEpoch, ref const SurfaceColors surfaces) {
         if (!epoch.exists || epoch.value != worldEpoch || regions != shell.regions.length) {
-            SurfaceColors surfaces = SurfaceColors.make();
             floor = surfaces.colors.ptr[shell.floorMaterial.id];
             stone = surfaces.colors.ptr[shell.stone.id];
             floorSpread = spreadOf(floor, surfaces.colors.ptr[shell.flower.id], FLOWER_SHARE);
@@ -110,7 +109,6 @@ struct ShellColors {
                 colors[index] = regionColor(shell, surfaces, cast(uint) index);
                 spreads[index] = regionSpread(shell, surfaces, cast(uint) index);
             }
-            surfaces.release();
             epoch = Maybe!uint.of(worldEpoch);
             regions = shell.regions.length;
         }

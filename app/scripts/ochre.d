@@ -33,14 +33,14 @@ import plugins.pharmacology.breeding : mixtureOf;
 import plugins.pharmacology.player : wildGenesAt;
 import walk = app.scripts.walk;
 
-enum uint MOST_WAY_CELLS = 8192;
+enum uint MOST_WAY_CELLS = 16384;
 enum uint WAY_DROP_CELLS = 3;
 enum uint WAY_STRIDES = 60;
 enum uint WAY_STALE_STRIDES = 5;
 enum float WAY_NEAR_BLOCKS = 0.45f;
 enum double WAY_STRIDE_SECONDS = 0.1;
 enum double WAY_HOP_SECONDS = 0.5;
-enum float WAY_LOADED = 1.5f;
+enum float WAY_LOADED = 2.3f;
 enum float WAY_ARRIVED_BLOCKS = 2;
 
 struct WayCell {
@@ -187,7 +187,7 @@ uint hopsAlong(ref Script world, Placement toward) {
     return hops;
 }
 
-enum float TOWER_SEARCH_CELLS = 40;
+enum float TOWER_SEARCH_CELLS = 5;
 enum uint TOWER_SEARCH_PLACES = 24;
 enum int TOWER_TOP_BLOCKS = 7;
 enum int TOWER_ROOF_BLOCKS = 5;

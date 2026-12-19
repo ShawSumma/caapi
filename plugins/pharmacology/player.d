@@ -1546,21 +1546,10 @@ bool spliceChosen(ref Game game) {
     } else {
         Lineage source = genesOfPick(game, own.chosen[0].value);
         spendPick(game, own.chosen[0].value);
-        Genome genome = own.organism.genome;
         Enzyme enzyme = enzymeFromSeed(source.seeds[FIRST_ENZYME_GENE]);
-        genome.add(enzymeGene(enzyme, Ratio(1)));
+        own.organism.splice(enzyme);
         string operation = ENUM_NAMES!Operation[enzyme.operation];
         game.write(Told.spliced, printed(buffer[], "spliced in a %.*s enzyme", cast(int) operation.length, operation.ptr));
-        Body body = own.organism.body;
-        Signaling signaling = own.organism.signaling;
-        Ratio harm = own.organism.harm;
-        Time hydrated = own.organism.hydrated;
-        own.organism.release();
-        own.organism = Organism.make(genome);
-        own.organism.body = body;
-        own.organism.signaling = signaling;
-        own.organism.harm = harm;
-        own.organism.hydrated = hydrated;
         assayAll(game);
         return true;
     }

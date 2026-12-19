@@ -8,7 +8,7 @@
 
 STAGE_LINK(0) in vec2 screen;
 
-layout(location = 0) out vec4 fog;
+layout(location = 0) out vec4 composed;
 
 #if defined(GL_ES)
     uniform sampler2D depth_input;
@@ -33,5 +33,5 @@ void main() {
             kept = 0.0;
         }
     }
-    fog = vec4(behind.rgb, kept);
+    composed = vec4(behind.rgb, kept);
 }

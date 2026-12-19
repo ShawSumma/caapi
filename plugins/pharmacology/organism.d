@@ -451,6 +451,11 @@ struct Organism {
         return organism;
     }
 
+    void splice(Enzyme enzyme) {
+        genome.add(enzymeGene(enzyme, Ratio(1)));
+        enzymesOf(genome, enzymes);
+    }
+
     void dose(Dose given) {
         if (body.hasRoomFor(given.molecule)) {
             body.dose(given.molecule, given.amount, given.route);

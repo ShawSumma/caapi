@@ -2,7 +2,7 @@ module plugins.lattice.crust;
 
 import core.stdc.math : asinh, fabs;
 import plugins.api.api : Box, Pen, SitePart, Span;
-import plugins.lattice.boulders : MOST_TIED_SHARE, QUARTERS, Rising, Room, applied, backOf, boostTo, cellPointOf, groundIn, isBoulderAt, isPainter, minkowski, risingAt, roomOf;
+import plugins.lattice.boulders : QUARTERS, Rising, Room, applied, backOf, boostTo, cellPointOf, groundIn, isBoulderAt, isPainter, minkowski, risingAt, roomOf;
 import plugins.lattice.lattice : LEAST_STRAND, MOST_STRAND, Rule, isFruitAt, materials, tuning;
 import plugins.turtle.turtle : Drawing, Turtle, boxOf, higherOf, isWellVertex, lowerOf, mixed, roll;
 
@@ -16,6 +16,7 @@ enum int VERTEX_CLEAR = 2;
 enum int ROCK_OVER = 2;
 enum int ROOT_WINDOW = 4;
 enum double FRUIT_CLEAR = 1;
+enum double MOST_STRAND_TIE = 0.9;
 enum uint AXES = 3;
 
 struct Column {
@@ -68,7 +69,7 @@ bool isStrandCell(ref const Room room, double[4] ground, Column column, int alon
         return false;
     } else {
         Rising rising = risingAt(room, ground, cellOf(column, along));
-        return rising.axis == column.axis && rising.sign == column.sign && rising.runnerUp < MOST_TIED_SHARE;
+        return rising.axis == column.axis && rising.sign == column.sign && rising.runnerUp < MOST_STRAND_TIE;
     }
 }
 
@@ -154,7 +155,7 @@ void hangOctant(alias layVine, alias layFruit)(Turtle chunk, ulong seed) {
     Drawing pen = chunk.openPen();
     int middle = room.across / 2;
     Rising rising = risingAt(room, ground, [middle, middle, middle]);
-    if (rising.runnerUp < MOST_TIED_SHARE) {
+    if (rising.runnerUp < MOST_STRAND_TIE) {
         foreach (u; 0 .. room.across) {
             foreach (v; 0 .. room.across) {
                 ulong strand = mixed(seed, CRUST_COLUMN_SALT + cast(ulong)(u * room.across + v));

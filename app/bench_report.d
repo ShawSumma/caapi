@@ -9,7 +9,7 @@ import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf;
 import client.graphics.renderer : FrameTimes, Listing, UpdatePart;
 import client.graphics.voxels.drawlist : MeshKind, MeshTally;
-import client.meshing : PassTally;
+import client.meshpass : PassTally;
 import client.streaming : DriveTimes;
 import client.structures : TileCounts, tileCounts;
 import client.world : LocalWorld, NearbyStats, StepPhases, StepTimes;

@@ -15,6 +15,7 @@ enum size_t QUEUE_CAPACITY = 1 << 14;
 enum GenKind : ubyte {
     fresh,
     restoring,
+    resolving,
 }
 
 struct GenRequest {

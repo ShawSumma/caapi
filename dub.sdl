@@ -57,7 +57,7 @@ configuration "application" {
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.vert -o source/shaders/spv/voxels.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/voxels.frag -o source/shaders/spv/voxels.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/fullscreen.vert -o source/shaders/spv/fullscreen.vert.spv"
-	preBuildCommands "glslc -I source/shaders source/shaders/fog.frag -o source/shaders/spv/fog.frag.spv"
+	preBuildCommands "glslc -I source/shaders source/shaders/compose.frag -o source/shaders/spv/compose.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/far.frag -o source/shaders/spv/far.frag.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/farlamp.vert -o source/shaders/spv/farlamp.vert.spv"
 	preBuildCommands "glslc -I source/shaders source/shaders/farlamp.frag -o source/shaders/spv/farlamp.frag.spv"

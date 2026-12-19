@@ -212,13 +212,15 @@ struct StructureStore {
         }
     }
 
+    bool holdsPending(NodeId id, LineEdge edge) const {
+        const(LineTouch)[] touched = pendingAt(id);
+        return pendingIndex(touched, edge) < touched.length;
+    }
+
     void removePending(NodeId id, LineEdge edge) {
         Run* found = pending.find(id);
         LineTouch[] touched = pendingTouches.slice(*found);
-        size_t index = 0;
-        while (touched[index].line != edge.line || touched[index].level != edge.level) {
-            index += 1;
-        }
+        size_t index = pendingIndex(touched, edge);
         if (touched.length == 1) {
             pendingTouches.release(*found);
             pending.remove(id);
@@ -319,6 +321,14 @@ struct StructureStore {
         strokes.release();
         buildingCount = 0;
     }
+}
+
+size_t pendingIndex(const(LineTouch)[] touched, LineEdge edge) {
+    size_t index = 0;
+    while (index < touched.length && (touched[index].line != edge.line || touched[index].level != edge.level)) {
+        index += 1;
+    }
+    return index;
 }
 
 void pin(ref Graph graph, uint slot) {
@@ -439,7 +449,7 @@ void forgetTile(ref Graph graph, uint tile) {
         bool unused = blueprint.releaseEdge(edge);
         if (unused) {
             foreach (node; blueprint.touchedEdges.find(edge).nodes) {
-                if (structures.pending.find(node) !is null) {
+                if (structures.holdsPending(node, edge)) {
                     structures.removePending(node, edge);
                     MaybeIndex!uint slot = graph.slotOf(node);
                     if (slot.exists && !structures.at(slot.value).isFinished) {

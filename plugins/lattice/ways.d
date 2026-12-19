@@ -5,7 +5,7 @@ import plugins.api.api : Box, Material, Rhythm, SitePart, Span;
 import plugins.lattice.lattice : HANG_CLEAR, POLE_TREADS, Region, Rule, WELL, materials, placeAt, wayRules;
 import plugins.lattice.regions : unitRoll;
 import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, isWalkway, keep, recalled, runThrough, walkwaysAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, boxAcross, boxOf, downOf, flightAt, floorMod, isWellVertex, mixed, near, riseOf, treadAround, upOf, verticalOf, wound;
+import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, Winding, boxAcross, boxOf, downOf, flightAt, floorMod, isWellVertex, mixed, near, riseOf, treadAround, upOf, verticalOf, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -202,17 +202,23 @@ bool isHungVine(Climb climb) {
     return climb == Climb.vine || climb == Climb.drop;
 }
 
+Box woundBox(Span x, Span y, Span z, Winding winding) {
+    Tread across = wound(Tread(x, y), winding);
+    return boxOf(across.x, across.y, z);
+}
+
 void vineTop(ref TileWalker walker, Turtle up, ref const Run!Turtle run, Material floor) {
-    Turtle top = flightAt(run.bottom).frame.forward(gapOf(walker.ways));
+    Flight flight = flightAt(run.bottom);
+    Turtle top = flight.frame.forward(gapOf(walker.ways));
     if (top.probeHash(SitePart.edge) == up.probeHash(SitePart.edge)) {
         Span column = Span(VINE_LANDING, VINE_LANDING);
         Span post = Span(-VINE_LANDING, -VINE_LANDING);
         Span arm = Span(VINE_RISE, VINE_RISE);
         Span side = Span(VINE_LANDING - 1, VINE_LANDING - 1);
-        top.fill(materials.vine, boxOf(column, column, Span(0, VINE_RISE - 1)));
-        top.paint(materials.tie, boxOf(column, column, arm));
-        top.paint(floor, boxOf(post, side, Span(1, VINE_RISE)));
-        top.paint(floor, boxOf(Span(-VINE_LANDING + 1, VINE_LANDING), side, arm));
+        top.fill(materials.vine, woundBox(column, column, Span(0, VINE_RISE - 1), flight.winding));
+        top.paint(materials.tie, woundBox(column, column, arm, flight.winding));
+        top.paint(floor, woundBox(post, side, Span(1, VINE_RISE), flight.winding));
+        top.paint(floor, woundBox(Span(-VINE_LANDING + 1, VINE_LANDING), side, arm, flight.winding));
     }
 }
 
@@ -253,8 +259,8 @@ bool isShootAt(ulong seed, int z, int top) {
     return z >= WANDER_EVERY && z < top - WANDER_EVERY && !isBendAt(seed, z, top) && !isBendAt(seed, z + 1, top) && !isBendAt(seed, z + 2, top) && unitRoll(seed ^ cast(ulong) z, SHOOT_SALT) < SHOOT_ODDS;
 }
 
-Box vineCellAt(int x, int y, int z) {
-    return boxOf(Span(x, x), Span(y, y), Span(z, z));
+Box vineCellAt(int x, int y, int z, Winding winding) {
+    return woundBox(Span(x, x), Span(y, y), Span(z, z), winding);
 }
 
 int wanderAt(ulong seed, int z, int top) {
@@ -274,7 +280,7 @@ int vineFootOf(ref const Run!Turtle run, int cells, int gap) {
     }
 }
 
-void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cells, int gap) {
+void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cells, int gap, Winding winding) {
     int top = gap * cells;
     int foot = vineFootOf(run, cells, gap);
     int base = (from / cells) * cells;
@@ -282,11 +288,11 @@ void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cel
         int at = z - base;
         if (z >= foot && z < top) {
             int x = VINE_LANDING + wanderAt(run.seed, z, top);
-            lay(materials.vine, vineCellAt(x, VINE_LANDING, at));
+            lay(materials.vine, vineCellAt(x, VINE_LANDING, at, winding));
             if (z > foot && isBendAt(run.seed, z, top)) {
-                lay(materials.vine, vineCellAt(VINE_LANDING + wanderAt(run.seed, z - 1, top), VINE_LANDING, at));
+                lay(materials.vine, vineCellAt(VINE_LANDING + wanderAt(run.seed, z - 1, top), VINE_LANDING, at, winding));
             } else if (isShootAt(run.seed, z, top)) {
-                lay(materials.vine, vineCellAt(x, VINE_LANDING + 1, at));
+                lay(materials.vine, vineCellAt(x, VINE_LANDING + 1, at, winding));
             }
         }
     }
@@ -312,7 +318,7 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
                 frame.fill(material, box);
             }
             int from = cast(int) run.index * length;
-            eachVineCell!lay(run, from, from + length, length, gapOf(walker.ways));
+            eachVineCell!lay(run, from, from + length, length, gapOf(walker.ways), flight.winding);
             break;
     }
 }

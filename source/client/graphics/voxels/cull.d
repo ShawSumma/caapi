@@ -1,7 +1,7 @@
 module client.graphics.voxels.cull;
 
-import bindings.platform : VK_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_PIPELINE_BIND_POINT_COMPUTE, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VkBuffer, VkCommandBuffer, VkDescriptorBufferInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkMemoryBarrier, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkShaderModule, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDispatch, vkCmdPipelineBarrier, vkCmdPushConstants, vkCreateDescriptorPool, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyShaderModule, vkUpdateDescriptorSets;
-import client.graphics.pipeline : WHOLE_SIZE, bufferWrite, createComputePipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, layoutBinding;
+import bindings.platform : VK_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_PIPELINE_BIND_POINT_COMPUTE, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VkBuffer, VkCommandBuffer, VkDescriptorBufferInfo, VkDescriptorPool, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkMemoryBarrier, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkShaderModule, VkWriteDescriptorSet, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDispatch, vkCmdPipelineBarrier, vkCmdPushConstants, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyShaderModule, vkUpdateDescriptorSets;
+import client.graphics.pipeline : WHOLE_SIZE, allocateSet, bufferWrite, createComputePipeline, createDescriptorPool, createPipelineLayout, createSetLayout, createShader, layoutBinding;
 import client.graphics.voxels.meshes : ChunkMeshes;
 
 enum string CULL_COMP_SPV = import("cull.comp.spv");
@@ -31,18 +31,8 @@ struct CullPipeline {
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1),
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, CULL_STORAGE_BINDINGS),
         ];
-        VkDescriptorPoolCreateInfo poolInfo;
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = 1;
-        poolInfo.poolSizeCount = sizes.length;
-        poolInfo.pPoolSizes = sizes.ptr;
-        expectSuccess(vkCreateDescriptorPool(device, &poolInfo, null, &pool));
-        VkDescriptorSetAllocateInfo allocateInfo;
-        allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocateInfo.descriptorPool = pool;
-        allocateInfo.descriptorSetCount = 1;
-        allocateInfo.pSetLayouts = &setLayout;
-        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, &set));
+        pool = createDescriptorPool(device, sizes[], 1);
+        set = allocateSet(device, pool, setLayout);
         VkDescriptorBufferInfo commonInfo = VkDescriptorBufferInfo(commonUbo, 0, WHOLE_SIZE);
         VkWriteDescriptorSet write = bufferWrite(set, COMMON_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &commonInfo);
         vkUpdateDescriptorSets(device, 1, &write, 0, null);

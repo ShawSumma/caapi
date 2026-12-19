@@ -32,6 +32,7 @@ enum uint FLAT_DEPTH_SPAN = 8;
 enum float CALM_SLACK = 0.05f;
 enum uint SEEDED_PARTS = 3;
 enum ulong LINE_SALT = 0x4C494E45;
+enum size_t NEAR_PATH = 512;
 
 struct LineTouch {
     int level;
@@ -672,55 +673,76 @@ Motion!float nodeToNode(ref const GraphView view, uint from, uint to) {
 }
 
 Motion!double preciseNodeToNode(ref const GraphView view, uint from, uint to) {
-    Array!Face path = view.pathBetween(from, to);
+    Face[NEAR_PATH] near;
+    Array!Face far;
+    Face[] room = near[];
+    size_t most = view.mostPathBetween(from, to);
+    if (most > NEAR_PATH) {
+        far.reserve(most);
+        room = far.ptr[0 .. most];
+    }
+    size_t length = view.walkedPath(from, to, room);
     Motion!double transform = Motion!double.identity();
-    foreach (side; path.slice()) {
+    foreach (side; room[0 .. length]) {
         transform = transform * side.mirror.as!double();
     }
-    path.release();
+    far.release();
     return transform;
 }
 
+size_t mostPathBetween(ref const GraphView view, uint from, uint to) {
+    return view.depthOf(from) + view.depthOf(to);
+}
+
 Array!Face pathBetween(ref const GraphView view, uint from, uint to) {
-    Array!Face toPath;
-    Array!Face fromPath;
+    Array!Face path;
+    size_t most = view.mostPathBetween(from, to);
+    path.reserve(most);
+    path.length = view.walkedPath(from, to, path.ptr[0 .. most]);
+    return path;
+}
+
+size_t walkedPath(ref const GraphView view, uint from, uint to, Face[] room) {
+    size_t ahead = 0;
+    size_t behind = room.length;
     uint toward = to;
     uint away = from;
     while (toward != away) {
         if (view.depthOf(toward) >= view.depthOf(away)) {
             ParentEntry parent = view.parents(toward).links[0];
-            toPath.append(parent.side);
+            room[ahead] = parent.side;
+            ahead += 1;
             toward = parent.slot;
         } else {
             ParentEntry parent = view.parents(away).links[0];
-            fromPath.append(parent.side);
+            behind -= 1;
+            room[behind] = parent.side;
             away = parent.slot;
         }
     }
-    Array!Face path;
-    foreach (side; toPath.slice()) {
-        path.appendReduced(side);
+    size_t length = 0;
+    foreach (index; 0 .. ahead) {
+        length = reducedWith(room, length, room[index]);
     }
-    foreach_reverse (side; fromPath.slice()) {
-        path.appendReduced(side);
+    foreach (index; behind .. room.length) {
+        length = reducedWith(room, length, room[index]);
     }
-    toPath.release();
-    fromPath.release();
-    return path;
+    return length;
 }
 
-void appendReduced(ref Array!Face path, Face side) {
-    size_t index = path.length;
-    while (index > 0 && path.ptr[index - 1] != side && path.ptr[index - 1].isAdjacentTo(side)) {
+size_t reducedWith(Face[] path, size_t length, Face side) {
+    size_t index = length;
+    while (index > 0 && path[index - 1] != side && path[index - 1].isAdjacentTo(side)) {
         index -= 1;
     }
-    if (index > 0 && path.ptr[index - 1] == side) {
-        foreach (moved; index .. path.length) {
-            path.ptr[moved - 1] = path.ptr[moved];
+    if (index > 0 && path[index - 1] == side) {
+        foreach (moved; index .. length) {
+            path[moved - 1] = path[moved];
         }
-        path.length -= 1;
+        return length - 1;
     } else {
-        path.append(side);
+        path[length] = side;
+        return length + 1;
     }
 }
 

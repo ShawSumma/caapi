@@ -49,6 +49,7 @@ enum int STAIR_LOWEST = -8;
 enum int HEADROOM = 3;
 enum int VINE_FOOT = 2;
 enum int VINE_TOP_BELOW = 2;
+enum int VINE_OVER_LANDING = 1;
 enum int VINE_STEP = 4;
 enum int VINE_LOOK_BACK = 3;
 enum int VINE_LOOK_UP = 8;
@@ -947,14 +948,16 @@ void vineStops(ref Script world, Vine vine, ref Array!Position stops) {
     stops.append(standing(world, vine.up, landing.x + 0.5f, landing.y + 0.5f, 0));
     Maybe!Square at = Maybe!Square.of(vine.at);
     int z = VINE_FOOT;
-    while (at.exists && z < rope.total() - VINE_TOP_BELOW) {
-        if (z % VINE_STEP == 0) {
+    int over = rope.total() + VINE_OVER_LANDING;
+    while (at.exists && z < over) {
+        if (z % VINE_STEP == 0 && z < rope.total() - VINE_TOP_BELOW) {
             stops.append(standingOnClimb(world, rope, at.value, z));
         }
         z += 1;
         at = vineNear(world, rope, at.value, z);
     }
     if (at.exists) {
+        stops.append(standingOnClimb(world, rope, at.value, over));
         Square onto = besideVine(at.value, 1);
         stops.append(standing(world, rope.high(), onto.x + 0.5f, onto.y + 0.5f, 0));
     }

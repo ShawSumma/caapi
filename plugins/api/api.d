@@ -2,7 +2,7 @@ module plugins.api.api;
 
 import plugins.api.content : Manifest;
 
-enum string ENTRY = "caapi_plugin_83";
+enum string ENTRY = "caapi_plugin_84";
 
 version (WebAssembly) {
     enum string entryOf(string unit) = ENTRY ~ "_" ~ unit;
@@ -390,6 +390,7 @@ struct Api {
     double function(const(Api)* api, Pen pen) penOverLand;
     void function(const(Api)* api, Pen pen, Material material, double cells, Section section) limbBoxed;
     bool function(const(Api)* api, Pen pen, double cells, Section section) penKnown;
+    Pen function(const(Api)* api, Pen pen) penLevel;
 }
 
 struct Section {

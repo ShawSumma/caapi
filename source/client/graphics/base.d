@@ -6,7 +6,7 @@ import base.maybe : Maybe;
 import base.numbers : clamped;
 import client.graphics.core : SCENE_SAMPLES;
 import client.drawing : sceneScaleFor;
-import client.graphics.pipeline : SUBPASS_EXTERNAL, VULKAN_TRUE, bindDeviceLocalImage, expectSuccess;
+import client.graphics.pipeline : GpuImage, SUBPASS_EXTERNAL, VULKAN_TRUE, bindDeviceLocalImage, createImage, createImageView, expectSuccess, framebufferOf, singleRange;
 import plugins.api.flags : Flags;
 
 enum uint MAX_SWAPCHAIN_IMAGES = 8;
@@ -30,21 +30,11 @@ struct SwapchainState {
     VkSwapchainKHR swapchain;
     VkImage offscreenImage;
     VkDeviceMemory offscreenMemory;
-    VkImage sceneImage;
-    VkDeviceMemory sceneMemory;
-    VkImageView sceneView;
-    VkImage sampledImage;
-    VkDeviceMemory sampledMemory;
-    VkImageView sampledView;
-    VkImage depthImage;
-    VkDeviceMemory depthMemory;
-    VkImageView depthView;
-    VkImage glowImage;
-    VkDeviceMemory glowMemory;
-    VkImageView glowView;
-    VkImage farImage;
-    VkDeviceMemory farMemory;
-    VkImageView farView;
+    GpuImage scene;
+    GpuImage sampled;
+    GpuImage depth;
+    GpuImage glow;
+    GpuImage far;
     VkFramebuffer sceneFramebuffer;
     VkRenderPass renderPass;
     VkCommandPool commandPool;
@@ -79,10 +69,10 @@ struct SwapchainState {
         marks.set(SwapchainMark.offscreen);
         extent = size;
         format = VK_FORMAT_R8G8B8A8_SRGB;
-        offscreenImage = createImage(device, format, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_SAMPLE_COUNT_1_BIT);
+        offscreenImage = createImage(device, format, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_SAMPLE_COUNT_1_BIT, 1, 1);
         offscreenMemory = bindDeviceLocalImage(physicalDevice, device, offscreenImage);
         images[0] = offscreenImage;
-        imageViews[0] = createImageView(device, offscreenImage, format, VK_IMAGE_ASPECT_COLOR_BIT);
+        imageViews[0] = createImageView(device, offscreenImage, format, VK_IMAGE_VIEW_TYPE_2D, singleRange(VK_IMAGE_ASPECT_COLOR_BIT));
         imageCount = 1;
         createSceneResources(device);
         createRenderPass(device);
@@ -158,40 +148,22 @@ struct SwapchainState {
     void createSceneResources(VkDevice device) {
         float scale = sceneScaleFor(scaleSetting, extent.width, extent.height);
         sceneExtent = VkExtent2D(cast(uint)(extent.width * scale + 0.5f), cast(uint)(extent.height * scale + 0.5f));
-        sceneImage = createImage(device, SCENE_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT);
-        sceneMemory = bindDeviceLocalImage(physicalDevice, device, sceneImage);
-        sceneView = createImageView(device, sceneImage, SCENE_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
-        sampledImage = createImage(device, SCENE_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, SCENE_SAMPLES);
-        sampledMemory = bindDeviceLocalImage(physicalDevice, device, sampledImage);
-        sampledView = createImageView(device, sampledImage, SCENE_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
-        depthImage = createImage(device, VK_FORMAT_D32_SFLOAT, sceneExtent, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, SCENE_SAMPLES);
-        depthMemory = bindDeviceLocalImage(physicalDevice, device, depthImage);
-        depthView = createImageView(device, depthImage, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
-        glowImage = createImage(device, VK_FORMAT_R8_UNORM, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, SCENE_SAMPLES);
-        glowMemory = bindDeviceLocalImage(physicalDevice, device, glowImage);
-        glowView = createImageView(device, glowImage, VK_FORMAT_R8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT);
-        farImage = createImage(device, FAR_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_SAMPLE_COUNT_1_BIT);
-        farMemory = bindDeviceLocalImage(physicalDevice, device, farImage);
-        farView = createImageView(device, farImage, FAR_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
+        scene = GpuImage.make(physicalDevice, device, SCENE_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        sampled = GpuImage.make(physicalDevice, device, SCENE_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, SCENE_SAMPLES, VK_IMAGE_ASPECT_COLOR_BIT);
+        depth = GpuImage.make(physicalDevice, device, VK_FORMAT_D32_SFLOAT, sceneExtent, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, SCENE_SAMPLES, VK_IMAGE_ASPECT_DEPTH_BIT);
+        glow = GpuImage.make(physicalDevice, device, VK_FORMAT_R8_UNORM, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, SCENE_SAMPLES, VK_IMAGE_ASPECT_COLOR_BIT);
+        far = GpuImage.make(physicalDevice, device, FAR_FORMAT, sceneExtent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
     void createFramebuffer(VkDevice device) {
         VkImageView[5] attachments = [
-            sampledView,
-            depthView,
-            glowView,
-            sceneView,
-            farView,
+            sampled.view,
+            depth.view,
+            glow.view,
+            scene.view,
+            far.view,
         ];
-        VkFramebufferCreateInfo framebufferInfo;
-        framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-        framebufferInfo.renderPass = renderPass;
-        framebufferInfo.attachmentCount = attachments.length;
-        framebufferInfo.pAttachments = attachments.ptr;
-        framebufferInfo.width = sceneExtent.width;
-        framebufferInfo.height = sceneExtent.height;
-        framebufferInfo.layers = 1;
-        expectSuccess(vkCreateFramebuffer(device, &framebufferInfo, null, &sceneFramebuffer));
+        sceneFramebuffer = framebufferOf(device, renderPass, attachments[], sceneExtent);
     }
 
     void createSwapchain(VkDevice device, VkSurfaceCapabilitiesKHR capabilities) {
@@ -221,7 +193,7 @@ struct SwapchainState {
         imageCount = MAX_SWAPCHAIN_IMAGES;
         expectSuccess(vkGetSwapchainImagesKHR(device, swapchain, &imageCount, images.ptr));
         foreach (i; 0 .. imageCount) {
-            imageViews[i] = createImageView(device, images[i], format, VK_IMAGE_ASPECT_COLOR_BIT);
+            imageViews[i] = createImageView(device, images[i], format, VK_IMAGE_VIEW_TYPE_2D, singleRange(VK_IMAGE_ASPECT_COLOR_BIT));
         }
     }
 
@@ -349,42 +321,17 @@ struct SwapchainState {
         }
         imageCount = 0;
         vkDestroyFramebuffer(device, sceneFramebuffer, null);
-        vkDestroyImageView(device, sceneView, null);
-        vkDestroyImage(device, sceneImage, null);
-        vkFreeMemory(device, sceneMemory, null);
-        vkDestroyImageView(device, sampledView, null);
-        vkDestroyImage(device, sampledImage, null);
-        vkFreeMemory(device, sampledMemory, null);
-        vkDestroyImageView(device, depthView, null);
-        vkDestroyImage(device, depthImage, null);
-        vkFreeMemory(device, depthMemory, null);
-        vkDestroyImageView(device, glowView, null);
-        vkDestroyImage(device, glowImage, null);
-        vkFreeMemory(device, glowMemory, null);
-        vkDestroyImageView(device, farView, null);
-        vkDestroyImage(device, farImage, null);
-        vkFreeMemory(device, farMemory, null);
+        scene.destroy(device);
+        sampled.destroy(device);
+        depth.destroy(device);
+        glow.destroy(device);
+        far.destroy(device);
         if (!isOffscreen) {
             vkDestroySwapchainKHR(device, swapchain, null);
         }
         vkDestroyImage(device, offscreenImage, null);
         vkFreeMemory(device, offscreenMemory, null);
         sceneFramebuffer = null;
-        sceneView = null;
-        sceneImage = null;
-        sceneMemory = null;
-        sampledView = null;
-        sampledImage = null;
-        sampledMemory = null;
-        depthView = null;
-        depthImage = null;
-        depthMemory = null;
-        glowView = null;
-        glowImage = null;
-        glowMemory = null;
-        farView = null;
-        farImage = null;
-        farMemory = null;
         swapchain = null;
         offscreenImage = null;
         offscreenMemory = null;
@@ -397,24 +344,6 @@ struct SwapchainState {
         destroySwapchainResources(device);
         vkDestroyRenderPass(device, renderPass, null);
     }
-}
-
-VkImage createImage(VkDevice device, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkSampleCountFlagBits samples) {
-    VkImageCreateInfo imageInfo;
-    imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
-    imageInfo.format = format;
-    imageInfo.extent = VkExtent3D(extent.width, extent.height, 1);
-    imageInfo.mipLevels = 1;
-    imageInfo.arrayLayers = 1;
-    imageInfo.samples = samples;
-    imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
-    imageInfo.usage = usage;
-    imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    VkImage image;
-    expectSuccess(vkCreateImage(device, &imageInfo, null, &image));
-    return image;
 }
 
 VkExtent2D surfaceExtent(VkSurfaceCapabilitiesKHR capabilities, VkExtent2D previous) {
@@ -431,20 +360,6 @@ uint wantedImageCount(VkSurfaceCapabilitiesKHR capabilities) {
     } else {
         return capabilities.minImageCount + 1;
     }
-}
-
-VkImageView createImageView(VkDevice device, VkImage image, VkFormat format, VkImageAspectFlags aspect) {
-    VkImageViewCreateInfo info;
-    info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    info.image = image;
-    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    info.format = format;
-    info.subresourceRange.aspectMask = aspect;
-    info.subresourceRange.levelCount = 1;
-    info.subresourceRange.layerCount = 1;
-    VkImageView result;
-    expectSuccess(vkCreateImageView(device, &info, null, &result));
-    return result;
 }
 
 bool isSrgbSurfaceFormat(VkSurfaceFormatKHR candidate) {

@@ -3,7 +3,7 @@ module plugins.tilt.tilt;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.names : ENUM_NAMES;
+import base.names : enumNamed;
 import base.units : Time;
 import base.vector3 : Vec3, magnitude, negated, rejectAlong, scaled;
 import common.character.controller : CharacterState, Footing, GravityShift, Shift;
@@ -63,12 +63,9 @@ void defineTilt(const(Content)* content) {
 }
 
 Tilt tiltNamed(const(char)[] name) {
-    uint index = 0;
-    while (index <= Tilt.max && ENUM_NAMES!Tilt[index] != name) {
-        index += 1;
-    }
-    if (index <= Tilt.max) {
-        return cast(Tilt) index;
+    Maybe!Tilt found = enumNamed!Tilt(name);
+    if (found.exists) {
+        return found.value;
     } else {
         return Tilt.none;
     }

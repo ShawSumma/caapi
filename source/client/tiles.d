@@ -12,7 +12,7 @@ import base.splitmix : SplitMix;
 import base.stdio : snprintf;
 import client.structures : ONLY_LAMPS_EMIT, ONLY_ROOMS_RETRACE, apiEmitVoid;
 import common.position : Position;
-import client.structures : BAD_BOX_DRAW, apiLimbBoxed, apiPenKnown, boxSectionOf;
+import client.structures : BAD_BOX_DRAW, apiLimbBoxed, apiPenKnown, apiPenLevel, boxSectionOf;
 import client.structures : BAD_PEN_DRAW, MESSAGE_CAPACITY, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_LOAD_RADIUS, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES,ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, apiLimbBuilt, apiLimbFilled, apiPenStop, apiPenSurface, siteSpotOf, UNBOUNDED_PAINT, apiBottom, apiBuild, apiColumn, apiCrust, apiEdgeCells, apiFail, apiFailure, apiFill, apiForward, apiGridKlein, apiHash, apiLeaves, apiLimb, apiOwns, apiPaint, apiPenCrust, apiVoid, isLeastAround, apiPen, apiPenClearance, apiPenForward, apiPenHeight, apiPenRelief, apiPenOverLand, apiPenLift, apiPenRise, apiPenRoll, apiPenTurn, apiPick, apiPort, apiRandom, apiRelief, apiReplace, apiRising, apiSown, apiTurned, boxRefusal, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, penCrust, probeBottom, probeCrust, probePort, probeRelief, unitNormal;
 import client.sowing : SowCall, probeSown;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
@@ -35,7 +35,7 @@ import client.structures : ONLY_WORLD_SHELLS;
 import plugins.api.api : Api, Box, Down, Heights, HorosphereForm, KindId, KindTag, Material, Pen, PortRule, Risen, Rising, RoomEdge, RoomRule, RoomTag, Section, Sight, Site, SitePart, Sowing, Span, Spot, Structure, Tile, Traced, Turn, Weight;
 import plugins.api.api : ApiRhythm = Rhythm;
 import plugins.api.api : Repeat;
-import client.structures : BOUNDED_ZONE;
+import client.structures : BOUNDED_ZONE, isComplete;
 import common.worldgen.blueprint : Spin, Turning, Zone, ZoneTurn, canonicalDown, canonicalTurn;
 
 enum double INITIAL_MS_PER_TASK = PAINT_MILLISECONDS / 256;
@@ -1207,13 +1207,34 @@ struct TileHost {
         return Traced(siteOf(site), call.tile, call.data.ptr);
     }
 
+    const(char)* drawRefusal() const {
+        final switch (mode) {
+            case TileMode.painting:
+                return null;
+            case TileMode.emitting:
+                return "a lamp tile emits its lamps and draws nothing";
+            case TileMode.asking:
+                return ROOM_RULE_PAINTS;
+        }
+    }
+
     void stop(Site site, Spot spot, StopKind kind) {
-        painter.stop(*view, frameOf(site), ColumnSpot(spot.x, spot.y, spot.z), kind);
+        const(char)* wrong = drawRefusal();
+        if (wrong !is null) {
+            refuse(wrong);
+        } else {
+            painter.stop(*view, frameOf(site), ColumnSpot(spot.x, spot.y, spot.z), kind);
+        }
     }
 
     void penStop(Pen pen) {
-        SiteSpot at = siteSpotOf(*view, PenFrame.fromPen(pen));
-        painter.stop(*view, at.site, at.spot, StopKind.route);
+        const(char)* wrong = drawRefusal();
+        if (wrong !is null) {
+            refuse(wrong);
+        } else {
+            SiteSpot at = siteSpotOf(*view, PenFrame.fromPen(pen));
+            painter.stop(*view, at.site, at.spot, StopKind.route);
+        }
     }
 
     PenFrame ensurePen(Site site) {
@@ -1230,7 +1251,10 @@ struct TileHost {
     }
 
     void draw(Pen pen, double cells, double fromRadius, double toRadius, Material material, StrokeForm form) {
-        if (!(cells >= 0) || !(fromRadius > 0) || !(toRadius > 0)) {
+        const(char)* wrong = drawRefusal();
+        if (wrong !is null) {
+            refuse(wrong);
+        } else if (!(cells >= 0) || !(fromRadius > 0) || !(toRadius > 0)) {
             refuse(BAD_PEN_DRAW);
         } else {
             double cell = cellLength();
@@ -1240,7 +1264,10 @@ struct TileHost {
     }
 
     void drawBox(Pen pen, double cells, Section section, Material material) {
-        if (!(cells >= 0) || !(section.acrossLow < section.acrossHigh) || !(section.upLow < section.upHigh)) {
+        const(char)* wrong = drawRefusal();
+        if (wrong !is null) {
+            refuse(wrong);
+        } else if (!(cells >= 0) || !(section.acrossLow < section.acrossHigh) || !(section.upLow < section.upHigh)) {
             refuse(BAD_BOX_DRAW);
         } else {
             PenFrame frame = PenFrame.fromPen(pen);
@@ -1498,6 +1525,9 @@ Api tileApi(TileHost* host) {
     api.sight = &tileSight;
     api.sow = &tileSow;
     api.probeSown = &apiSown!tileHost;
+    api.bears = &tileBears;
+    api.spinZone = &tileSpinZone;
+    api.dropUnder = &tileDropUnder;
     api.penClearance = &apiPenClearance!tileHost;
     api.shell = &tileShell;
     api.emit = &tileEmit;
@@ -1517,8 +1547,11 @@ Api tileApi(TileHost* host) {
     api.penOverLand = &apiPenOverLand!tileHost;
     api.limbBoxed = &apiLimbBoxed!tileHost;
     api.penKnown = &apiPenKnown!tileHost;
+    api.penLevel = &apiPenLevel!tileHost;
     return api;
 }
+
+static assert(isComplete(tileApi(null)));
 
 Traced tileRetrace(const(Api)* api, Site site) {
     return tileHost(api).retrace(site);
@@ -1534,6 +1567,18 @@ void tileLampKind(const(Api)* api, KindId kind, Tile tile, const(void)* data, si
 
 void tileShell(const(Api)* api, const(Shell)* shell) {
     tileHost(api).refuse(ONLY_WORLD_SHELLS);
+}
+
+void tileBears(const(Api)* api, KindId kind, double share, uint leastEdges) {
+    tileHost(api).refuse(ONLY_WORLD_SHAPES_GROUND);
+}
+
+void tileSpinZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
+    tileHost(api).refuse("only a structure lays a spinning zone, not a tile");
+}
+
+void tileDropUnder(const(Api)* api, KindId ground, KindId dropped, uint edges) {
+    tileHost(api).refuse(ONLY_WORLD_OPENS);
 }
 
 void tileSow(const(Api)* api, const(Sowing)* sowing) {

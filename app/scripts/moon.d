@@ -741,7 +741,8 @@ void moonHaze(ref Script world) {
     world.claim(Topic.structures, "Haze lies in banks low over an Ochre's ground, a mist a body walks through and sees through: found near the ground, it is passable and see-through.", haze.exists && !world.game.character.solid.has(made) && isSeeThrough(made), Measure.of("hops searched", HAZE_SEARCH_RINGS), Measure.of("haze found", haze.exists), Measure.of("cells over its ground", over));
 }
 
-enum uint VENT_SEARCH_RINGS = 6;
+enum uint VENT_SEARCH_RINGS = 2;
+enum uint VENT_SEARCH_PLACES = 24;
 enum float OVER_THROAT_BLOCKS = 2;
 
 void toxicVapor(ref Script world) {
@@ -751,9 +752,14 @@ void toxicVapor(ref Script world) {
     float near = 0;
     float away = 0;
     float vented = 0;
+    uint places = 0;
     if (!world.isFailed) {
         walkMoon(world, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
-        throat = walk.ensureNearest(world, walker.at, materialNamed("ship:vent-throat"), VENT_SEARCH_RINGS);
+        while (!throat.exists && places < VENT_SEARCH_PLACES) {
+            walkMoon(world, walker, TEMPLE_SEARCH_APART, MOON_SOUNDING_STRIDES);
+            throat = walk.ensureNearest(world, walker.at, materialNamed("ship:vent-throat"), VENT_SEARCH_RINGS);
+            places += 1;
+        }
     }
     if (throat.exists) {
         Graph* graph = &world.game.world.graph;
@@ -765,7 +771,7 @@ void toxicVapor(ref Script world) {
         vented = ventedAt(world.game, over);
         away = airAt(world.game, walker.at).vapor - ventedAt(world.game, walker.at);
     }
-    world.claim(Topic.structures, "The toxic moon's vapor is strongest at its live vents: two blocks over a vent's molten throat the air carries several times the vapor of the moon's air away from any vent.", throat.exists && near > 3 * away && away > 0, Measure.of("given by vents there", vented), Measure.of("hops searched", VENT_SEARCH_RINGS), Measure.of("throat found", throat.exists), Measure.of("vapor two blocks over it", near), Measure.of("of the air away from vents", away), Measure.of("reach of a vent in blocks", VAPOR_REACH_BLOCKS));
+    world.claim(Topic.structures, "The toxic moon's vapor is strongest at its live vents: two blocks over a vent's molten throat the air carries several times the vapor of the moon's air away from any vent.", throat.exists && near > 3 * away && away > 0, Measure.of("given by vents there", vented), Measure.of("hops searched", VENT_SEARCH_RINGS), Measure.of("places searched from, two units apart", places), Measure.of("throat found", throat.exists), Measure.of("vapor two blocks over it", near), Measure.of("of the air away from vents", away), Measure.of("reach of a vent in blocks", VAPOR_REACH_BLOCKS));
 }
 
 enum float TOXIC_CAVE_EDGES = -1.5f;

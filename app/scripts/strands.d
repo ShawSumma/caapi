@@ -17,7 +17,7 @@ import common.character.features : visitCells;
 import common.edits : BlockRecord;
 import common.node : ChunkId, ChunkSlot, cellCount, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : ROOT, ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.horospheres : ROOT, edgeOf, ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.lineage : Heft, Lineage;
 import geometry.cube : DIRECTIONS, Direction;
 import plugins.api.api : Material;
@@ -212,6 +212,33 @@ Maybe!Strand crustStrand(ref Script world, Wanted wanted) {
     return chosen;
 }
 
+enum uint CRUST_PLACES = 16;
+enum float CRUST_PLACE_APART = 1.5f;
+
+void levelUnderCrust(ref Script world) {
+    Position here = world.game.characterState.position;
+    float depth = -world.game.world.graph.view.ensurePlaneHeight(ROOT, here);
+    float wanted = world.game.world.graph.view.ensureUndersideAt(ROOT, here) + CRUST_UNDER_EDGES * world.game.world.graph.view.edgeOf();
+    if (depth > wanted) {
+        noclip(world, depth - wanted, Key.up);
+    } else {
+        noclip(world, wanted - depth, Key.down);
+    }
+}
+
+Maybe!Strand lengthyStrand(ref Script world) {
+    Maybe!Strand chosen = crustStrand(world, Wanted.lengthy);
+    uint places = 1;
+    while (!chosen.exists && places < CRUST_PLACES && !world.isFailed) {
+        noclip(world, CRUST_PLACE_APART, Key.forward);
+        levelUnderCrust(world);
+        settleWild(world);
+        chosen = crustStrand(world, Wanted.lengthy);
+        places += 1;
+    }
+    return chosen;
+}
+
 void breakCell(ref Script world, Placement at) {
     Material broken = heldAt(world, at);
     world.game.world.setVoxel(at.chunk, at.coords, Material.none);
@@ -341,7 +368,7 @@ void fruitRegrows(ref Script world) {
 
 void cutRegrows(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = crustStrand(world, Wanted.lengthy);
+    Maybe!Strand strand = lengthyStrand(world);
     world.check(strand.exists, "no whole crust strand of %u cells or more with two growing times of life left hangs near the body", LEAST_CUT_STRAND);
     if (!world.isFailed) {
         Array!Placement cells;
@@ -497,7 +524,7 @@ enum string EDIT_BLOCK = "base:wood-planks";
 
 void strandEdits(ref Script world) {
     underCrust(world);
-    Maybe!Strand strand = crustStrand(world, Wanted.lengthy);
+    Maybe!Strand strand = lengthyStrand(world);
     world.check(strand.exists, "no whole crust strand of %u cells or more with two growing times of life left hangs near the body", LEAST_CUT_STRAND);
     if (!world.isFailed) {
         Array!Placement cells;

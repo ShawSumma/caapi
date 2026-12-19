@@ -21,10 +21,10 @@ import bindings.platform : VkExtent2D;
 import client.arguments : ExitStatus, REPORT_UNOPENED, StartupError, closeReport, exitStatus, openReport;
 import client.camera : CAMERA_FORWARD;
 import client.farfield : FarColor;
-import client.farlamps : Blocks, CONE_COUNT, CUBE_MEAN_SHADOW, CellKey, FarLamp, FarLamps, LampAgreement, agreementWithin, cellKeyOf, isInBlocks, lampSeen;
+import client.farlamps : Blocks, CONE_COUNT, CUBE_MEAN_SHADOW, CellKey, FarLamp, FarLamps, LampAgreement, agreementWithin, blocksOf, cellKeyOf, lampSeen;
 import client.graphics.renderer : RenderPace, Renderer;
 import client.graphics.uniforms : HALF_VERTICAL_FOV, PostSettings, materialAtEye, postSettings;
-import client.graphics.voxels.drawlist : ChunkMark, RenderChunk, fineReachOf, lampReach;
+import client.graphics.voxels.drawlist : ChunkMark, RenderChunk, fineReachOf, subPixelReach;
 import client.png : writePng;
 import client.streaming : Pacing;
 import client.structures : StructureProblem, cellLengthOf, growthProblem;
@@ -156,7 +156,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
     fprintf(report, "screenshot: rays meeting one of the camera node's %u ground planes: %u of %u pixels, nearest at %.2f, farthest at %.2f\n", rays.grounds, rays.hit, rays.pixels, rays.nearest, rays.farthest);
     bool matching = true;
     if (game.world.graph.structures.blueprint.shell.exists) {
-        double switchAt = lampReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
+        double switchAt = subPixelReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
         FarMatch match = farMatch(game.world, renderer.shellColors, renderer.capture(), width, height, switchAt);
         matching = match.edgesSeen >= FAR_LEAST_MATCH * match.edges;
         fprintf(report, "screenshot: far field against the CPU's regions: %u of %u predicted borders seen, %u of %u predicted insides even, from %.2f out of the centre\n", match.edgesSeen, match.edges, match.flatsSeen, match.flats, acosh((eyeToAnchorOf(game.world) * Vec4!double.origin()).c[3]));
@@ -196,7 +196,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
         sight.release();
     }
     if (settled == ExitStatus.ok) {
-        double switchAt = lampReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
+        double switchAt = subPixelReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
         size_t pixels = cast(size_t) width * height;
         ubyte[] zones = (cast(ubyte*) malloc(pixels))[0 .. pixels];
         if (game.world.graph.structures.blueprint.shell.exists) {
@@ -305,7 +305,7 @@ void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, c
     double pixelAngle = 2 * shape.halfTall / height;
     foreach (node; far.nodes.slice()) {
         foreach (lamp; node.lampStart .. node.lampStart + node.lampCount) {
-            bool isBlock = isInBlocks(world.graph, renderer.meshes, node.id, far.corners.ptr[lamp]) == Blocks.shown;
+            bool isBlock = blocksOf(world.graph, renderer.meshes, node.id, far.corners.ptr[lamp]) == Blocks.shown;
             Vec4!float seen = (toEye * far.lamps.ptr[lamp].point).v;
             double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
             if (apart >= world.loadRadius() && isBlock) {

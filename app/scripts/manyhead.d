@@ -13,24 +13,22 @@ import base.clock : nowMilliseconds;
 import base.maybe : Maybe;
 import base.numbers : RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
-import base.vector3 : Vec3;
 import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.edits : BlockRecord;
 import common.graph : Graph;
-import common.neighbors : isInside;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellCount, cellIndex;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.palette : isGroundForPlant;
 import common.worldgen.structure : SiteFrame;
-import geometry.cube : Cell;
 import geometry.honeycomb : Face;
 import plugins.api.api : Material;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.clones : Clone, deleteClone, toggleRecording;
-import plugins.game.game : Key;
+import plugins.game.game : Key, RouteWaypoint;
+import climb = app.scripts.climb;
 import plugins.game.tags : Placer;
 import plugins.pharmacology.branching : Body, BodyCell, MOST_LIMBS, Tissue, absolute, bodyOf, depthOf, eachCell, endOf, hasChildren, isLaidTip, planOf, stirred, tipsAtBound, tipsAtFirst;
 import plugins.pharmacology.breeding : budOf, isBodyOf;
@@ -515,33 +513,31 @@ void rootCut(ref Script world) {
 }
 
 Maybe!Placement plantingSpot(ref Script world, ref const Branched organism, int room) {
-    ubyte dimension = world.game.world.graph.layout.dimension;
-    uint up = organism.frame.axes[0];
-    int rise = organism.frame.rise;
+    int reach = world.game.world.graph.layout.dimension;
     Maybe!Placement found;
-    foreach (cell; 0 .. cellCount(dimension)) {
-        Vec3!int at = Vec3!int(cast(int)(cell % dimension), cast(int)(cell / dimension % dimension), cast(int)(cell / (dimension * dimension)));
-        Vec3!int below = at;
-        below[up] -= rise;
-        if (!found.exists && isInside(dimension, below) && isGroundForPlant(organism.species, world.game.materialAt(organism.chunk, cast(uint) cellIndex(dimension, below.x, below.y, below.z)).value) && isOpenColumn(world, organism.chunk, at, up, rise, room) && isAway(at, organism, PLANTED_APART)) {
-            found = Maybe!Placement.of(Placement(organism.chunk, Cell(cast(ubyte) at.x, cast(ubyte) at.y, cast(ubyte) at.z)));
+    foreach (above; -reach .. reach) {
+        foreach (a; -reach .. reach) {
+            foreach (b; -reach .. reach) {
+                int[3] at = [above, a, b];
+                if (!found.exists && absolute(above) + absolute(a) + absolute(b) >= PLANTED_APART && isGroundUnder(world, organism, at) && isOpenColumn(world, organism, at, room)) {
+                    BodyAt spot = bodyCellAt(world, organism, at).value;
+                    found = Maybe!Placement.of(Placement(spot.chunk, coordsOfBlock(world.game, BlockSpot(spot.chunk, spot.cell))));
+                }
+            }
         }
     }
     return found;
 }
 
-bool isAway(Vec3!int at, ref const Branched organism, int apart) {
-    int[3] root = organism.frame.root;
-    return absolute(at.x - root[0]) + absolute(at.y - root[1]) + absolute(at.z - root[2]) >= apart;
+bool isGroundUnder(ref Script world, ref const Branched organism, int[3] at) {
+    Maybe!BodyAt below = bodyCellAt(world, organism, [at[0] - 1, at[1], at[2]]);
+    return below.exists && isGroundForPlant(organism.species, heldAtBody(world, below.value));
 }
 
-bool isOpenColumn(ref Script world, ChunkId chunk, Vec3!int from, uint up, int rise, int room) {
-    ubyte dimension = world.game.world.graph.layout.dimension;
+bool isOpenColumn(ref Script world, ref const Branched organism, int[3] from, int room) {
     int open = 0;
-    Vec3!int at = from;
-    while (open < room && isInside(dimension, at) && world.game.materialAt(chunk, cast(uint) cellIndex(dimension, at.x, at.y, at.z)).value == Material.none) {
+    while (open < room && isOpenAt(world, organism, [from[0] + open, from[1], from[2]])) {
         open += 1;
-        at[up] += rise;
     }
     return open == room;
 }
@@ -657,10 +653,17 @@ bool isFacingFrom(ref Script world, BodyAt at, Position bud, Material wanted) {
     world.mode(MovementMode.walk);
     world.game.placeAt(blockPosition(world.game, at.chunk, at.cell), world.game.bodyExtent() + world.game.character.skin);
     world.wait(STAND_SECONDS);
-    faceToward(world, bud);
+    RouteWaypoint toward = climb.waypointTo(world, bud);
+    double pitch = atan2(-cast(double)(toward.rise.value - world.game.character.eyeHeight.value), cast(double) toward.horizontal.value) / RADIANS_PER_DEGREE;
+    world.look(toward.yaw, degrees(pitch));
     world.step();
     Maybe!Material seen = world.targetMaterial();
-    return seen.exists && seen.value == wanted;
+    if (seen.exists && seen.value == wanted) {
+        return true;
+    } else {
+        world.look(degrees(0), degrees(-pitch));
+        return false;
+    }
 }
 
 bool standFacing(ref Script world, ref const Branched organism, int budHeight, Position bud, Material wanted) {

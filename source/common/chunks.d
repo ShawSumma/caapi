@@ -204,6 +204,7 @@ struct ChunkStore {
     FreeIndices freeBlocks;
     Array!ChunkSlot changed;
     Array!ChunkSlot restores;
+    Array!ChunkSlot resolves;
     Waits waits;
     size_t changedHead;
     uint blockCount;
@@ -316,6 +317,7 @@ struct ChunkStore {
         freeBlocks.release();
         changed.release();
         restores.release();
+        resolves.release();
         waits.release();
         changedHead = 0;
         blockCount = 0;

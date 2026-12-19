@@ -46,14 +46,21 @@ struct IntegrationJob {
     IntegrationOutput* outputs;
 }
 
+enum Resolving : ubyte {
+    atOnce,
+    queued,
+}
+
 struct Integrator {
     Array!GenResult arrivals;
     IntegrationOutput* outputs;
     uint participants;
+    Resolving resolving;
 
-    static Integrator make(uint participants) {
+    static Integrator make(uint participants, Resolving resolving) {
         Integrator integrator;
         integrator.participants = participants;
+        integrator.resolving = resolving;
         integrator.outputs = cast(IntegrationOutput*) calloc(participants, IntegrationOutput.sizeof);
         return integrator;
     }
@@ -80,11 +87,13 @@ struct Integrator {
                 graph.markChanged(holder);
             }
             foreach (exposed; outputs[worker].exposed.slice()) {
-                graph.resolveIfExposed(exposed);
+                if (graph.chunks.at(exposed).hasDeferredMaterials && graph.isBorderingVoid(exposed)) {
+                    resolve(graph, exposed);
+                }
             }
             foreach (edited; outputs[worker].editedDeferred.slice()) {
                 if (graph.chunks.at(edited).hasDeferredMaterials) {
-                    graph.resolveMaterials(edited);
+                    resolve(graph, edited);
                 }
             }
             outputs[worker].clear();
@@ -93,6 +102,20 @@ struct Integrator {
             graph.wakeWaiters(awaitedChunk(arrival.chunk));
         }
         arrivals.clear();
+    }
+
+    void resolve(ref Graph graph, ChunkSlot chunk) {
+        final switch (resolving) {
+            case Resolving.atOnce:
+                graph.resolveMaterials(chunk);
+                break;
+            case Resolving.queued:
+                if (!graph.chunks.at(chunk).isResolving) {
+                    graph.chunks.existing(chunk).markResolving();
+                    graph.chunks.resolves.append(chunk);
+                }
+                break;
+        }
     }
 
     void release() {
@@ -117,6 +140,10 @@ void storeArrival(void* context, size_t item, uint worker) {
     IntegrationJob* job = cast(IntegrationJob*) context;
     GenResult arrival = job.arrivals[item];
     Chunk* chunk = job.graph.chunks.existing(arrival.chunk);
+    if (arrival.kind == GenKind.resolving) {
+        chunk.releaseVoxels();
+        chunk.unmarkResolving();
+    }
     chunk.voxels = arrival.generated.voxels;
     chunk.materials = arrival.generated.materials;
     if (chunk.isLayered) {
@@ -145,7 +172,7 @@ void settleArrival(void* context, size_t item, uint worker) {
 
 void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
     const(Chunk)* chunk = graph.chunks.at(arrival.chunk);
-    if (arrival.kind == GenKind.fresh || graph.chunks.existing(arrival.chunk).takeRemesh()) {
+    if (arrival.kind == GenKind.fresh || arrival.kind == GenKind.resolving || graph.chunks.existing(arrival.chunk).takeRemesh()) {
         queueMesh(graph, arrival.chunk, output);
     }
     if (arrival.kind == GenKind.fresh) {
@@ -170,7 +197,7 @@ void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
             } else {
                 ChunkState state = other.loadState();
                 if (state == ChunkState.populated) {
-                    if ((other.voxels.isUniform() && other.drawn != Drawn.partial && other.drawn != Drawn.whole) || (arrival.kind == GenKind.fresh && other.drawn == Drawn.none)) {
+                    if ((other.voxels.isUniform() && other.drawn != Drawn.partial && other.drawn != Drawn.whole) || (arrival.kind == GenKind.fresh && other.drawn == Drawn.none) || arrival.kind == GenKind.resolving) {
                         queueMesh(graph, neighbor.value, output);
                     }
                     if (other.hasDeferredMaterials && graph.isBorderingVoid(neighbor.value)) {
@@ -200,7 +227,7 @@ void generateNow(ref Graph graph, ChunkSlot chunk) {
 }
 
 void populateChunk(ref Graph graph, ChunkSlot chunk, GeneratedVoxels generated, GenKind kind) {
-    Integrator integrator = Integrator.make(1);
+    Integrator integrator = Integrator.make(1, Resolving.atOnce);
     integrator.arrivals.append(GenResult(generated, chunk, kind));
     integrator.run(graph, Executor(null));
     integrator.release();
@@ -225,6 +252,7 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
     if (edits !is null) {
         applyEdits(*edits, target, graph.layout.dimension);
     }
+    target.glow = glowOf(target.voxels, graph.layout.dimension);
     graph.markChanged(chunk);
     foreach (direction; DIRECTIONS) {
         Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);

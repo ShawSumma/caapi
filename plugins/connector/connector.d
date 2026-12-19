@@ -1,6 +1,6 @@
 module plugins.connector.connector;
 
-import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, sin, sinh, sqrt, tanh;
+import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, fmod, sin, sinh, sqrt, tanh;
 import plugins.api.api : Api, Box, KindTag, Material, Rhythm, Risen, Section, Site, SitePart, Span, dataOf;
 import plugins.api.binding : List, Named, bound;
 import plugins.api.content : Content;
@@ -103,6 +103,7 @@ enum int ROOT_STEPS = 3;
 enum double ROOT_RADIUS = 1.9;
 enum double ROOT_TAPER = 0.4;
 enum double ROOT_WANDER = 30;
+enum double ROOT_DOOR_CLEAR = 45;
 enum Span KNOT = Span(-1, 0);
 enum size_t YAW_COLUMN = 0;
 enum size_t PITCH_COLUMN = TIME_ROW + 1;
@@ -1109,10 +1110,20 @@ void roots(Turtle tower, Material bark, Half half) {
     double first = tower.rollUnit() * FULL_TURN;
     foreach (root; 0 .. ROOT_COUNT) {
         double around = first + root * FULL_TURN / ROOT_COUNT + (tower.rollUnit() - 0.5) * ROOT_WANDER;
-        foreach (step; 0 .. ROOT_STEPS) {
-            disc(tower, bark, half, asideAt(around, ROOT_OUT + step * ROOT_STEP), ROOT_RADIUS - step * ROOT_TAPER, 0, ROOT_HEIGHT - step);
+        if (!isRootAtDoor(half, around)) {
+            foreach (step; 0 .. ROOT_STEPS) {
+                disc(tower, bark, half, asideAt(around, ROOT_OUT + step * ROOT_STEP), ROOT_RADIUS - step * ROOT_TAPER, 0, ROOT_HEIGHT - step);
+            }
         }
     }
+}
+
+bool isRootAtDoor(Half half, double around) {
+    double apart = fmod(fabs(around - HALF_TURN), FULL_TURN);
+    if (apart > HALF_TURN) {
+        apart = FULL_TURN - apart;
+    }
+    return half.end == End.lower && apart < ROOT_DOOR_CLEAR;
 }
 
 void bough(Turtle tower, Palette palette, Half half, double around, int away) {

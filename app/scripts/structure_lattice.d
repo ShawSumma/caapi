@@ -12,9 +12,10 @@ import base.units : Length;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.horospheres : HorosphereId, edgeOf, ensurePlaneHeight;
-import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
+import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
+import app.voids : isSeen;
 import core.stdc.math : ceil, fabs, fmod;
-import plugins.api.api : Material, Turn;
+import plugins.api.api : Material, SitePart, Turn;
 import plugins.game.game : Key;
 import walk = app.scripts.walk : Motion;
 import climb = app.scripts.climb;
@@ -212,11 +213,17 @@ void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wa
     size_t count = 1;
     size_t next = 0;
     uint flights = 0;
+    Array!ulong seen;
     while (flights < wanted && next < count && !world.isFailed) {
         SiteFrame site = graph.view.moveToLevel(sites[next], 0);
         next += 1;
         Position vertex = walk.ensureVertex(*graph, site);
-        if (!isNearAny(world, vertex, lines[0 .. flights])) {
+        ulong hash = graph.view.ensureSiteHash(site, SitePart.vertex);
+        bool fresh = !isSeen(seen.slice(), hash);
+        if (fresh) {
+            seen.append(hash);
+        }
+        if (fresh && !isNearAny(world, vertex, lines[0 .. flights])) {
             SiteFrame line = graph.view.turnSite(site, along);
             Maybe!int pair = walk.stairPairOn(world, line, step, cells, first, last);
             if (pair.exists) {
@@ -227,7 +234,7 @@ void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wa
                 flights += 1;
             }
         }
-        if (count + 3 <= MOST_POLE_VERTICES) {
+        if (fresh && count + 3 <= MOST_POLE_VERTICES) {
             SiteFrame ahead = forwarded(site, 1);
             sites[count] = ahead;
             sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
@@ -235,7 +242,8 @@ void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wa
             count += 3;
         }
     }
-    world.check(flights == wanted, "found %u pole stairs of two edges along the lines through the ground's vertices, not %u", flights, wanted);
+    world.check(flights == wanted, "found %u pole stairs of two edges along the lines through %zu of the ground's vertices, not %u", flights, seen.length, wanted);
+    seen.release();
 }
 
 void structureLatticeFlight(ref Script world) {

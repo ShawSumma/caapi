@@ -193,14 +193,6 @@ struct ChunkMeshes {
         applyRecords(nearby);
     }
 
-    uint faceCountOf(MaybeIndex!uint block, Corner corner) const {
-        if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists) {
-            return chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner).faceCount;
-        } else {
-            return 0;
-        }
-    }
-
     void uploadFaces(const(Quad)[] meshed, uint deviceOffset) {
         memcpy(cast(Quad*) staging.mapped + stagedFaces, meshed.ptr, meshed.length * Quad.sizeof);
         uploads.append(VkBufferCopy(cast(VkDeviceSize) stagedFaces * Quad.sizeof, cast(VkDeviceSize) deviceOffset * Quad.sizeof, meshed.length * Quad.sizeof));
@@ -229,7 +221,7 @@ struct ChunkMeshes {
         if (detailUploads.length > 0) {
             vkCmdCopyBuffer(commandBuffer, detailStaging.buffer, details.buffer, cast(uint) detailUploads.length, detailUploads.ptr);
         }
-        if (uploads.length > 0 || growthCopies.length > 0) {
+        if (uploads.length > 0 || detailUploads.length > 0 || growthCopies.length > 0) {
             transferBarrier(commandBuffer, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
     }

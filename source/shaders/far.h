@@ -33,6 +33,8 @@ const float HALVING_DISTANCE = log(2.0);
 const uint GARDEN_SPONGE = 6u;
 const uint GARDEN_PYRAMID = 7u;
 const uint GARDEN_TERRACES = 8u;
+const uint GARDEN_HTREE = 9u;
+const float HTREE_BRANCHES = 0.75;
 const float HEDGE_CELLS = 2.0;
 const float SPONGE_HALF = 13.5;
 const float PYRAMID_HALF = 16.0;
@@ -109,7 +111,14 @@ bool is_wall_at(uint face, uint along, uint boundary, uint row) {
     return row % (size / 2u) != gap;
 }
 
+float htree_share(uint size) {
+    return HTREE_BRANCHES * far_wall_share * (1.0 - 2.0 / float(size));
+}
+
 float garden_share(uint kind, uvec2 local, uint size, float cells) {
+    if (kind == GARDEN_HTREE) {
+        return htree_share(size);
+    }
     if (kind > GARDEN_PARITY) {
         return 0.0;
     }
@@ -235,7 +244,8 @@ float garden_mean_open(uint level, float elevation) {
     uint size = 1u << level;
     float triangle = garden_share(GARDEN_TRIANGLE, uvec2(0u), size, float(size));
     float parity = garden_share(GARDEN_PARITY, uvec2(0u), size, float(size));
-    float hidden = float(GARDEN_PARITY - GARDEN_TRIANGLE) * seen_hedge(triangle, triangle, elevation) + seen_hedge(parity, parity, elevation);
+    float htree = htree_share(size);
+    float hidden = float(GARDEN_PARITY - GARDEN_TRIANGLE) * seen_hedge(triangle, triangle, elevation) + seen_hedge(parity, parity, elevation) + seen_hedge(htree, htree, elevation);
     return 1.0 - hidden / float(GARDEN_KINDS);
 }
 

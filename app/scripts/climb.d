@@ -109,7 +109,21 @@ bool isPassed(RouteWaypoint waypoint) {
     return waypoint.horizontal.value < PASSED_DISTANCE && rise < PASSED_RISE && -rise < PASSED_RISE;
 }
 
-size_t followPath(ref Script world, const(Position)[] path) {
+enum Ledges : ubyte {
+    hopped,
+    walked,
+}
+
+bool isJumpDue(ref Script world, RouteWaypoint waypoint, Ledges ledges) {
+    final switch (ledges) {
+        case Ledges.hopped:
+            return world.horizontalSpeed().value < BLOCKED_SPEED || isLedgeAhead(waypoint);
+        case Ledges.walked:
+            return world.speed().value < BLOCKED_SPEED;
+    }
+}
+
+size_t followPath(ref Script world, const(Position)[] path, Ledges ledges = Ledges.hopped) {
     size_t index = 0;
     uint steps = 0;
     world.hold(Key.forward);
@@ -121,7 +135,7 @@ size_t followPath(ref Script world, const(Position)[] path) {
         } else {
             world.look(waypoint.yaw, degrees(0));
             world.release(Key.up);
-            if (world.isOnGround() && (world.horizontalSpeed().value < BLOCKED_SPEED || isLedgeAhead(waypoint))) {
+            if (world.isOnGround() && isJumpDue(world, waypoint, ledges)) {
                 world.hold(Key.up);
             }
             world.step();

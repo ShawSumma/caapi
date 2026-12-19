@@ -236,7 +236,7 @@ bool walkToStop(ref Script world, Position stop, uint number, double began, ref 
             world.look(waypoint.yaw, degrees(0));
             world.step();
             world.release(Key.up);
-            if (world.isOnGround() && world.horizontalSpeed().value < walk.BLOCKED_SPEED && !isSpeedingUp(world, began)) {
+            if (world.isOnGround() && world.speed().value < walk.BLOCKED_SPEED && !isSpeedingUp(world, began)) {
                 world.hold(Key.up);
                 made.jumps += 1;
                 if (made.jumpedAt == 0) {

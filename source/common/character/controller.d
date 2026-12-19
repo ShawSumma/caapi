@@ -1,6 +1,6 @@
 module common.character.controller;
 
-import core.stdc.math : acosf, atanhf, ceilf, cosf, expf, fabsf, sinf;
+import core.stdc.math : acosf, atanhf, ceilf, cosf, expf, fabsf, sinf, sqrtf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf;
 import base.units : Length, Ratio, Speed, Time;
@@ -148,6 +148,7 @@ struct CharacterState {
     Spin spin;
     GravityShift shift;
     Grip grip;
+    Length climbed;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
@@ -271,6 +272,9 @@ struct CharacterState {
 
     Vec3!float walkStep(ref const Mover mover, Vec3!float at, CharacterInput input, Time dt, Maybe!(Vec3!float) vine, ref Stepped stepped) {
         Vec3!float wish = input.movement.cappedTo(MOST_INPUT_LENGTH).rejectAlong(mover.up);
+        if (!isOnGround) {
+            climbed = Length(0);
+        }
         if (isFloating(mover.character) && (!isOnGround || input.rise > 0)) {
             grip = Grip.free;
             return floatMove(mover, at, wish.plus(mover.up.scaled(input.rise)).cappedTo(MOST_INPUT_LENGTH), dt);
@@ -365,11 +369,13 @@ struct CharacterState {
         Vec3!float displacement = walking.scaled(dt.value).plus(lag.scaled((Ratio(1.0f - decay) / mover.character.walkResponse).value));
         PlaneSet ground;
         ground.add(ContactPlane(groundNormal, 0));
-        Slide moved = mover.steppedOver(at, displacement, reached, mover.slide(at, displacement, reached, SlideKind.move, ground));
+        Slide moved = mover.steppedOver(at, displacement, reached, mover.slide(at, displacement, reached, SlideKind.move, ground), climbed);
         velocity = moved.velocity;
         if (moved.isClimbing) {
+            climbed = climbed + Length(higherOf(moved.position.minus(at).dot(mover.up), mover.character.skin.value));
             return moved.position;
         } else {
+            climbed = Length(0);
             Slide probe = mover.settle(moved.position, mover.character.skin);
             if (probe.hasLanded) {
                 footing = Footing.grounded;
@@ -532,9 +538,17 @@ struct Mover {
         return slide(start, up.negated.scaled(distance.value), ZERO_VECTOR, SlideKind.settle, PlaneSet.init);
     }
 
-    Slide steppedOver(Vec3!float start, Vec3!float displacement, Vec3!float velocity, Slide walked) const {
+    bool isClimbOpen(Vec3!float start, Vec3!float displacement, ref const Slide walked, Length climbed) const {
+        if (climbed.value > 0) {
+            return climbed.value < stepRise.value;
+        } else {
+            return isStepClear(start, displacement, walked);
+        }
+    }
+
+    Slide steppedOver(Vec3!float start, Vec3!float displacement, Vec3!float velocity, Slide walked, Length climbed) const {
         float length = displacement.magnitude;
-        if (!walked.isObstructed || stepRise.value == 0 || length == 0 || !isStepClear(start, displacement, walked)) {
+        if (!walked.isObstructed || stepRise.value == 0 || length == 0 || !isClimbOpen(start, displacement, walked, climbed)) {
             return walked;
         } else {
             Slide raised = slide(start, up.scaled(length), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
@@ -550,7 +564,8 @@ struct Mover {
 
     bool isStepClear(Vec3!float start, Vec3!float displacement, ref const Slide walked) const {
         float length = displacement.magnitude;
-        float stride = higherOf(length, (character.radius + character.skin).value);
+        float lean = higherOf(walked.wallNormal.dot(up), 0.0f);
+        float stride = higherOf(length, (character.radius + character.skin).value + stepRise.value * lean / sqrtf(1.0f - lean * lean));
         Slide raised = slide(start, up.scaled(stepRise.value), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
         Length lift = Length(raised.position.minus(start).dot(up)) + character.skin;
         Vec3!float reach = displacement.scaled(stride / length);

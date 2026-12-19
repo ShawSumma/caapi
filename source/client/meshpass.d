@@ -1,0 +1,478 @@
+module client.meshpass;
+
+import core.atomic : atomicLoad;
+import base.array : Array;
+import base.clock : Deadline, PhaseTimes, nowMilliseconds;
+import base.flags : Bits;
+import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf;
+import base.parallel : Help, Pace, ParallelJob;
+import base.splitmix : SplitMix;
+import client.detail : DetailSampler, DetailZone, FaceDetail;
+import client.meshing : Blended, Meshed, Mesher, Quad;
+import client.streaming : Streamer;
+import client.world : LocalWorld;
+import common.chunks : Registration;
+import common.eviction : Unloaded;
+import common.graph : Graph;
+import common.neighbors : Neighbourhood, chunkNeighborSlot;
+import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Drawn, Glow, Level;
+import common.traversal : NearbyScratch;
+import geometry.cube : DIRECTIONS;
+import geometry.honeycomb : CORNER_COUNT, Corner;
+
+enum uint MOST_DEFERRED = 1 << 16;
+
+struct MeshRecord {
+    ChunkSlot slot;
+    MaybeIndex!uint block;
+    uint offset;
+    uint count;
+    uint detailOffset;
+    uint detailCount;
+    Glow glow;
+    Blended blended;
+    Level level;
+    Neighbourhood read;
+    ulong facesDigest;
+    ulong detailsDigest;
+}
+
+static assert(Quad.sizeof % uint.sizeof == 0);
+static assert(FaceDetail.sizeof % uint.sizeof == 0);
+
+ulong wordsDigestOf(const(uint)[] words) {
+    ulong made = words.length;
+    foreach (word; words) {
+        made = SplitMix(made ^ word).next();
+    }
+    return made;
+}
+
+ulong facesDigestOf(const(Quad)[] quads) {
+    return wordsDigestOf((cast(const(uint)*) quads.ptr)[0 .. quads.length * Quad.sizeof / uint.sizeof]);
+}
+
+ulong detailsDigestOf(const(FaceDetail)[] details) {
+    return wordsDigestOf((cast(const(uint)*) details.ptr)[0 .. details.length * FaceDetail.sizeof / uint.sizeof]);
+}
+
+struct Awaiting {
+    ChunkSlot waiter;
+    uint offset;
+    uint count;
+    Registration registration;
+}
+
+struct PutOff {
+    ChunkSlot waiter;
+    ChunkSlot coming;
+}
+
+struct MeshCost {
+    double milliseconds = 0;
+    uint faces;
+    Level level;
+}
+
+enum MeshStage : ubyte {
+    idle,
+    open,
+    joined,
+}
+
+struct PassTally {
+    PhaseTimes join;
+    PhaseTimes tail;
+    PhaseTimes applying;
+    double workerMilliseconds = 0;
+    double openMilliseconds = 0;
+    ulong calls;
+    uint frames;
+    uint paintOpen;
+    uint backlogged;
+    ulong appliedBacklogged;
+}
+
+struct WorkerMeshes {
+    MeshCost slowest;
+    double busyMilliseconds = 0;
+    double ended = 0;
+    uint meshed;
+    Mesher mesher;
+    DetailSampler sampler;
+    Array!Quad faces;
+    Array!FaceDetail details;
+    Array!MeshRecord records;
+    Array!ChunkSlot waiting;
+    Array!ChunkSlot dropped;
+    Array!Awaited awaited;
+    Array!Awaiting awaiting;
+    Array!PutOff deferred;
+    Array!ChunkSlot unapplied;
+
+    void clear() {
+        slowest = MeshCost.init;
+        busyMilliseconds = 0;
+        meshed = 0;
+        faces.clear();
+        details.clear();
+        records.clear();
+        waiting.clear();
+        dropped.clear();
+        awaited.clear();
+        awaiting.clear();
+        deferred.clear();
+        unapplied.clear();
+    }
+
+    void release() {
+        mesher.release();
+        sampler.release();
+        faces.release();
+        details.release();
+        records.release();
+        waiting.release();
+        dropped.release();
+        awaited.release();
+        awaiting.release();
+        deferred.release();
+        unapplied.release();
+    }
+}
+
+struct MeshBatch {
+    Array!WorkerMeshes workers;
+    const(Graph)* graph;
+    const(Streamer)* streamer;
+    const(NearbyScratch)* nearby;
+    Array!PutOff held;
+    Bits gone;
+    Deadline deadline;
+    uint heldVersion;
+    DetailZone zone;
+    DetailZone fine;
+    DetailZone keptFine;
+    PassTally tally;
+    MeshCost slowest;
+    ParallelJob job;
+    double began = 0;
+    double settling = 0;
+    MeshStage stage;
+
+    void begin(ref const LocalWorld world, uint workerCount, ubyte dimension, Deadline until, Help help) {
+        prepare(world, workerCount, dimension);
+        deadline = until;
+        job = ParallelJob(&meshJob, &this, until, world.graph.chunks.pending().length);
+        job.help = help;
+        began = nowMilliseconds();
+        stage = MeshStage.open;
+    }
+
+    void settle(ref Graph target, ref Streamer scanner, uint listVersion) {
+        settling = nowMilliseconds();
+        foreach (_; 0 .. job.count) {
+            target.chunks.takeChanged();
+        }
+        tallyPass(nowMilliseconds() - began);
+        settleWaits(target, scanner);
+        settleDeferred(target, listVersion);
+        settleGlow(target);
+        requeueWaiting(target);
+        settling = nowMilliseconds() - settling;
+        stage = MeshStage.joined;
+    }
+
+    void tallyTail(double stopped) {
+        double last = stopped;
+        foreach (ref worker; workers.slice()) {
+            last = higherOf(last, worker.ended);
+        }
+        tally.tail.add(last - stopped);
+    }
+
+    bool isStopped() const {
+        return atomicLoad(job.pace) == Pace.late;
+    }
+
+    bool isLate(double now) {
+        return deadline.hasPassed(now) || isStopped();
+    }
+
+    void tallyPass(double openMilliseconds) {
+        tally.openMilliseconds += openMilliseconds;
+        foreach (ref worker; workers.slice()) {
+            tally.calls += worker.meshed;
+            tally.workerMilliseconds += worker.busyMilliseconds;
+            if (worker.slowest.milliseconds > slowest.milliseconds) {
+                slowest = worker.slowest;
+            }
+        }
+    }
+
+    void prepare(ref const LocalWorld world, uint workerCount, ubyte dimension) {
+        graph = &world.graph;
+        streamer = &world.streamer;
+        nearby = &world.nearby[world.published];
+        while (workers.length < workerCount) {
+            workers.append(WorkerMeshes.init);
+            workers.ptr[workers.length - 1].mesher.setup(dimension);
+        }
+        foreach (ref worker; workers.slice()) {
+            worker.clear();
+            if (zone.nearby !is null && worker.sampler.scratch is null) {
+                worker.sampler.setup();
+            }
+        }
+    }
+
+    void settleDeferred(ref Graph target, uint listVersion) {
+        if (listVersion != heldVersion) {
+            size_t kept = 0;
+            foreach (entry; held.slice()) {
+                if (isComing(entry.coming)) {
+                    held.ptr[kept] = entry;
+                    kept += 1;
+                } else if (target.chunks.at(entry.coming).state != ChunkState.populated) {
+                    target.markChanged(entry.waiter);
+                }
+            }
+            held.length = kept;
+            heldVersion = listVersion;
+        }
+        foreach (ref worker; workers.slice()) {
+            foreach (entry; worker.deferred.slice()) {
+                if (held.length < MOST_DEFERRED) {
+                    held.append(entry);
+                }
+            }
+        }
+    }
+
+    bool isComing(ChunkSlot chunk) const {
+        return isComingIn(*graph, *streamer, *nearby, chunk);
+    }
+
+    void settleWaits(ref Graph target, ref Streamer scanner) {
+        foreach (ref worker; workers.slice()) {
+            foreach (ref record; worker.records.slice()) {
+                target.chunks.waits.forget(record.slot);
+            }
+        }
+        foreach (ref worker; workers.slice()) {
+            foreach (ref record; worker.records.slice()) {
+                if (target.chunks.has(record.slot.slot)) {
+                    Drawn drawn = Drawn.whole;
+                    if (record.read == Neighbourhood.partial) {
+                        drawn = Drawn.partial;
+                    }
+                    target.chunks.existing(record.slot).drawn = drawn;
+                    target.chunks.existing(record.slot).drawnLevel = record.level;
+                    target.chunks.existing(record.slot).unmarkFineWaiting();
+                }
+            }
+            foreach (slot; worker.unapplied.slice()) {
+                if (target.chunks.has(slot.slot)) {
+                    target.chunks.existing(slot).markFineWaiting();
+                }
+            }
+            foreach (entry; worker.awaiting.slice()) {
+                foreach (awaited; worker.awaited.ptr[entry.offset .. entry.offset + entry.count]) {
+                    Registration registration = Registration.meshed;
+                    if (entry.registration == Registration.deferred && awaited.part < CORNER_COUNT && isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
+                        registration = Registration.deferred;
+                    }
+                    target.chunks.waits.await(awaited, entry.waiter, registration);
+                    if (awaited.part < CORNER_COUNT && isAwaitingScan(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
+                        scanner.awaitScan(awaited.slot);
+                    }
+                }
+            }
+        }
+    }
+
+    bool isAwaitingScan(ChunkSlot chunk) const {
+        return graph.chunks.at(chunk).state == ChunkState.fresh && isComing(chunk);
+    }
+
+    void requeueWaiting(ref Graph target) {
+        foreach (ref worker; workers.slice()) {
+            foreach (slot; worker.waiting.slice()) {
+                target.chunks.queue(slot);
+            }
+            foreach (slot; worker.dropped.slice()) {
+                Chunk* chunk = target.chunks.existing(slot);
+                if (chunk.state == ChunkState.dropped) {
+                    chunk.state = ChunkState.generating;
+                    target.chunks.restores.append(slot);
+                }
+            }
+        }
+    }
+
+    void forgetUnloaded(const(Unloaded)[] unloaded) {
+        if (unloaded.length > 0) {
+            foreach (released; unloaded) {
+                gone.cover(released.slot + 1);
+                gone.set(released.slot);
+            }
+            size_t kept = 0;
+            foreach (entry; held.slice()) {
+                if (!isGone(entry.waiter.slot) && !isGone(entry.coming.slot)) {
+                    held.ptr[kept] = entry;
+                    kept += 1;
+                }
+            }
+            held.length = kept;
+            foreach (released; unloaded) {
+                gone.clear(released.slot);
+            }
+        }
+    }
+
+    bool isGone(uint slot) const {
+        return slot < gone.count() && gone.has(slot);
+    }
+
+    void forgetWorld() {
+        held.clear();
+    }
+
+    void settleGlow(ref Graph target) {
+        foreach (ref worker; workers.slice()) {
+            foreach (ref record; worker.records.slice()) {
+                if (target.chunks.has(record.slot.slot)) {
+                    target.chunks.existing(record.slot).glow = record.glow;
+                }
+            }
+        }
+    }
+
+    void release() {
+        foreach (ref worker; workers.slice()) {
+            worker.release();
+        }
+        workers.release();
+        held.release();
+        gone.release();
+    }
+}
+
+bool isComingIn(ref const Graph graph, ref const Streamer streamer, ref const NearbyScratch nearby, ChunkSlot chunk) {
+    ChunkState state = graph.chunks.at(chunk).state;
+    if (state == ChunkState.generating) {
+        return true;
+    } else if (state == ChunkState.fresh && streamer.isScanPending(chunk.slot)) {
+        MaybeIndex!uint index = nearby.indexOf(chunk.slot);
+        return index.exists && streamer.isInRange(graph, nearby.nodes.ptr[index.value], chunk.corner);
+    } else {
+        return false;
+    }
+}
+
+bool isBesideUnsettled(ref const Graph graph, ChunkSlot slot) {
+    foreach (direction; DIRECTIONS) {
+        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(slot, direction);
+        if (neighbor.exists && (graph.chunks.at(neighbor.value).state == ChunkState.generating || graph.chunks.at(neighbor.value).state == ChunkState.dropped || graph.chunks.at(neighbor.value).isResolving)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Maybe!ChunkSlot comingAmong(const(MeshBatch)* batch, const(Awaited)[] lacked) {
+    foreach (awaited; lacked) {
+        if (awaited.part < CORNER_COUNT && batch.isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
+            return Maybe!ChunkSlot.of(ChunkSlot(awaited.slot, cast(Corner) awaited.part));
+        }
+    }
+    return Maybe!ChunkSlot.init;
+}
+
+void meshJob(void* context, size_t index, uint worker) {
+    MeshBatch* batch = cast(MeshBatch*) context;
+    meshSlot(batch, batch.graph.chunks.pending()[index], worker);
+}
+
+void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
+    const(Graph)* graph = batch.graph;
+    const(Chunk)* chunk = graph.chunks.at(slot);
+    WorkerMeshes* output = &batch.workers.ptr[worker];
+    if (chunk.state == ChunkState.populated && !chunk.voxels.isOpaqueFill() && output.meshed > 0 && batch.isLate(nowMilliseconds())) {
+        output.waiting.append(slot);
+    } else if (chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill()) {
+        output.records.append(MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, 0, cast(uint) output.details.length, 0, Glow.none, Blended.none, Level.fine));
+    } else if (chunk.state == ChunkState.populated) {
+        foreach (direction; DIRECTIONS) {
+            Maybe!ChunkSlot neighbor = (*graph).chunkNeighborSlot(slot, direction);
+            if (neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.dropped) {
+                output.dropped.append(neighbor.value);
+            }
+        }
+        if (chunk.isResolving || (*graph).isBesideUnsettled(slot)) {
+            output.waiting.append(slot);
+        } else {
+            meshChunk(batch, *output, chunk, slot);
+        }
+    }
+}
+
+void meshChunk(MeshBatch* batch, ref WorkerMeshes output, const(Chunk)* chunk, ChunkSlot slot) {
+    const(Graph)* graph = batch.graph;
+    Level level = Level.coarse;
+    if (batch.fine.nearby is null || batch.fine.holds(slot) || (chunk.drawn != Drawn.none && chunk.drawnLevel == Level.fine && batch.keptFine.holds(slot)) || batch.zone.holds(slot) || graph.layout.dimension % COARSE_SCALE != 0) {
+        level = Level.fine;
+    }
+    double began = nowMilliseconds();
+    Meshed made = output.mesher.mesh(*graph, slot, level);
+    output.meshed += 1;
+    output.ended = nowMilliseconds();
+    double took = output.ended - began;
+    output.busyMilliseconds += took;
+    if (took > output.slowest.milliseconds) {
+        output.slowest = MeshCost(took, cast(uint) made.quads.length, level);
+    }
+    settleMeshed(batch, output, slot, made, level);
+}
+
+void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, ref const Meshed made, Level level) {
+    const(Graph)* graph = batch.graph;
+    const(Chunk)* chunk = graph.chunks.at(slot);
+    const(Awaited)[] lacked = output.mesher.awaited.slice();
+    Maybe!ChunkSlot awaitedComing;
+    if (made.read != Neighbourhood.whole && chunk.drawn != Drawn.whole) {
+        awaitedComing = comingAmong(batch, lacked);
+    }
+    bool applied = made.read == Neighbourhood.whole || (chunk.drawn != Drawn.whole && !awaitedComing.exists);
+    if (lacked.length > 0) {
+        Registration registration = Registration.meshed;
+        if (!applied && chunk.drawn != Drawn.whole) {
+            registration = Registration.deferred;
+        }
+        output.awaiting.append(Awaiting(slot, cast(uint) output.awaited.length, cast(uint) lacked.length, registration));
+        output.awaited.appendAll(lacked);
+    }
+    if (applied) {
+        const(Quad)[] meshed = made.quads;
+        MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended, level, made.read, facesDigestOf(meshed), 0);
+        output.faces.appendAll(meshed);
+        if (batch.zone.holds(slot)) {
+            sampleDetails(*graph, slot, meshed, output);
+            record.detailCount = record.count;
+            record.detailsDigest = detailsDigestOf(output.details.slice()[record.detailOffset .. $]);
+        }
+        output.records.append(record);
+    } else if (chunk.drawn != Drawn.whole) {
+        output.deferred.append(PutOff(slot, awaitedComing.value));
+        output.unapplied.append(slot);
+    } else {
+        output.unapplied.append(slot);
+    }
+}
+
+void sampleDetails(ref const Graph graph, ChunkSlot slot, const(Quad)[] meshed, ref WorkerMeshes output) {
+    output.sampler.begin(graph, slot);
+    foreach (ref quad; meshed) {
+        output.details.append(output.sampler.faceAt(quad.voxel(), quad.axis(), quad.material()));
+    }
+}

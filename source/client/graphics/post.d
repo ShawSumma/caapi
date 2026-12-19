@@ -1,12 +1,10 @@
 module client.graphics.post;
 
 import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_DEPENDENCY_BY_REGION_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_SUBPASS_CONTENTS_INLINE, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkExtent2D, VkFramebuffer, VkFramebufferCreateInfo, VkImage, VkImageView, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkRenderPassCreateInfo, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubpassDependency, VkSubpassDescription, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdEndRenderPass, vkCmdPushConstants, vkCmdSetScissor, vkCmdSetViewport, vkCreateDescriptorPool, vkCreateFramebuffer, vkCreateRenderPass, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyFramebuffer, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyRenderPass, vkDestroySampler, vkDestroyShaderModule, vkFreeMemory, vkUpdateDescriptorSets;
-import bindings.platform : VkFormat;
+import bindings.platform : VK_SAMPLER_MIPMAP_MODE_NEAREST, VkFormat;
 import base.numbers : higherOf;
-import client.graphics.base : FAR_FORMAT, MAX_SWAPCHAIN_IMAGES, SwapchainState, createImage, createImageView;
-import client.graphics.fog : FULLSCREEN_TRIANGLE_VERTICES, FULLSCREEN_VERT_SPV;
-import client.graphics.pipeline : Blend, Culling, Depth, Outputs, PipelineSettings, SUBPASS_EXTERNAL, bindDeviceLocalImage, createGraphicsPipeline, createPipelineLayout, createSetLayout, createShader, expectSuccess, imageWrite, layoutBinding;
-import client.graphics.renderer : imageBarrier;
+import client.graphics.base : FAR_FORMAT, MAX_SWAPCHAIN_IMAGES, SwapchainState;
+import client.graphics.pipeline : Blend, FULLSCREEN_TRIANGLE_VERTICES, GpuImage, Outputs, SUBPASS_EXTERNAL, Shading, allocateSets, beginPass, createDescriptorPool, createPipelineLayout, createSampler, createSetLayout, expectSuccess, framebufferOf, fullscreenPipeline, imageBarrier, imageWrite, layoutBinding, singleRange;
 import client.graphics.uniforms : PostSettings;
 
 enum string POST_FRAG_SPV = import("post.frag.spv");
@@ -44,31 +42,12 @@ struct GlarePush {
     int cell;
 }
 
-struct Target {
-    VkImage image;
-    VkDeviceMemory memory;
-    VkImageView view;
-    VkExtent2D extent;
-
-    static Target make(VkPhysicalDevice physicalDevice, VkDevice device, VkExtent2D extent) {
-        Target made;
-        made.extent = extent;
-        made.image = createImage(device, HISTORY_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT);
-        made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
-        made.view = createImageView(device, made.image, HISTORY_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
-        return made;
-    }
-
-    void destroy(VkDevice device) {
-        vkDestroyImageView(device, view, null);
-        vkDestroyImage(device, image, null);
-        vkFreeMemory(device, memory, null);
-        this = Target.init;
-    }
+GpuImage sampledTargetOf(VkPhysicalDevice physicalDevice, VkDevice device, VkExtent2D extent) {
+    return GpuImage.make(physicalDevice, device, HISTORY_FORMAT, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
 struct PostChain {
-    Target[HISTORY_COUNT] histories;
+    GpuImage[HISTORY_COUNT] histories;
     VkFramebuffer[MAX_SWAPCHAIN_IMAGES * HISTORY_COUNT] compositeFramebuffers;
     VkDescriptorSet[HISTORY_COUNT] postSets;
     VkRenderPass compositePass;
@@ -77,7 +56,7 @@ struct PostChain {
     VkPipelineLayout postPipelineLayout;
     VkPipeline postPipeline;
     VkSampler sampler;
-    Target[GLARE_STAGES] glares;
+    GpuImage[GLARE_STAGES] glares;
     VkFramebuffer[GLARE_STAGES] glareFramebuffers;
     VkDescriptorSet[GLARE_STAGES] glareSets;
     VkExtent2D glareExtent;
@@ -90,7 +69,7 @@ struct PostChain {
     History history;
 
     void setup(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
-        createSampler(device);
+        sampler = createSampler(device, VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0);
         VkDescriptorSetLayoutBinding[POST_SAMPLERS] postBindings;
         foreach (binding; 0 .. POST_SAMPLERS) {
             postBindings[binding] = layoutBinding(binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -100,7 +79,7 @@ struct PostChain {
             layoutBinding(GLARE_INPUT_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT),
         ];
         glareLayout = createSetLayout(device, glareBindings[]);
-        allocateSets(device);
+        makeSets(device);
         glarePass = createGlarePass(device);
         VkDescriptorSetLayout[1] glareLayouts = [
             glareLayout,
@@ -109,7 +88,7 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, GlarePush.sizeof),
         ];
         glarePipelineLayout = createPipelineLayout(device, glareLayouts[], glarePushes[]);
-        glarePipeline = fullscreenPipeline(device, glarePipelineLayout, glarePass, GLARE_FRAG_SPV, Outputs.color);
+        glarePipeline = fullscreenPipeline(device, glarePipelineLayout, glarePass, GLARE_FRAG_SPV, 0, Blend.opaque, Outputs.color, VK_SAMPLE_COUNT_1_BIT, Shading.perPixel);
         compositePass = createCompositePass(device, swapchain);
         VkDescriptorSetLayout[1] postLayouts = [
             postLayout,
@@ -118,42 +97,19 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof),
         ];
         postPipelineLayout = createPipelineLayout(device, postLayouts[], pushConstants[]);
-        postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, Outputs.colorAndHistory);
+        postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorAndHistory, VK_SAMPLE_COUNT_1_BIT, Shading.perPixel);
         rebuild(physicalDevice, device, swapchain);
     }
 
-    void createSampler(VkDevice device) {
-        VkSamplerCreateInfo info;
-        info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-        info.magFilter = VK_FILTER_LINEAR;
-        info.minFilter = VK_FILTER_LINEAR;
-        info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        expectSuccess(vkCreateSampler(device, &info, null, &sampler));
-    }
-
-    void allocateSets(VkDevice device) {
+    void makeSets(VkDevice device) {
         VkDescriptorPoolSize[1] sizes = [
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SAMPLER_DESCRIPTORS + GLARE_STAGES),
         ];
-        VkDescriptorPoolCreateInfo poolInfo;
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = POST_SETS + GLARE_STAGES;
-        poolInfo.poolSizeCount = sizes.length;
-        poolInfo.pPoolSizes = sizes.ptr;
-        expectSuccess(vkCreateDescriptorPool(device, &poolInfo, null, &pool));
+        pool = createDescriptorPool(device, sizes[], POST_SETS + GLARE_STAGES);
         VkDescriptorSetLayout[POST_SETS] setLayouts = postLayout;
-        VkDescriptorSetAllocateInfo allocateInfo;
-        allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocateInfo.descriptorPool = pool;
-        allocateInfo.descriptorSetCount = setLayouts.length;
-        allocateInfo.pSetLayouts = setLayouts.ptr;
-        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, postSets.ptr));
+        allocateSets(device, pool, setLayouts[], postSets[]);
         VkDescriptorSetLayout[GLARE_STAGES] glareLayouts = glareLayout;
-        allocateInfo.descriptorSetCount = glareLayouts.length;
-        allocateInfo.pSetLayouts = glareLayouts.ptr;
-        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, glareSets.ptr));
+        allocateSets(device, pool, glareLayouts[], glareSets[]);
     }
 
     void rebuild(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
@@ -165,7 +121,7 @@ struct PostChain {
 
     void createSized(VkPhysicalDevice physicalDevice, VkDevice device, ref SwapchainState swapchain) {
         foreach (index; 0 .. HISTORY_COUNT) {
-            histories[index] = Target.make(physicalDevice, device, swapchain.extent);
+            histories[index] = sampledTargetOf(physicalDevice, device, swapchain.extent);
         }
         foreach (image; 0 .. swapchain.imageCount) {
             foreach (index; 0 .. HISTORY_COUNT) {
@@ -179,13 +135,13 @@ struct PostChain {
         glareCell = higherOf(1u, swapchain.sceneExtent.height / GLARE_ROWS);
         glareExtent = VkExtent2D((swapchain.sceneExtent.width + glareCell - 1) / glareCell, (swapchain.sceneExtent.height + glareCell - 1) / glareCell);
         foreach (stage; 0 .. GLARE_STAGES) {
-            glares[stage] = Target.make(physicalDevice, device, glareExtent);
+            glares[stage] = sampledTargetOf(physicalDevice, device, glareExtent);
             VkImageView[1] attachments = [
                 glares[stage].view,
             ];
             glareFramebuffers[stage] = framebufferOf(device, glarePass, attachments[], glareExtent);
         }
-        writeSets(device, swapchain.sceneView);
+        writeSets(device, swapchain.scene.view);
         current = 0;
         history = History.fresh;
     }
@@ -230,7 +186,7 @@ struct PostChain {
 
     void recordGlare(VkCommandBuffer commands) {
         foreach (stage; 0 .. GLARE_STAGES) {
-            beginPass(commands, glarePass, glareFramebuffers[stage], glareExtent);
+            beginPass(commands, glarePass, glareFramebuffers[stage], glareExtent, null);
             vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, glarePipeline);
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, glarePipelineLayout, 0, 1, &glareSets[stage], 0, null);
             GlarePush push = GlarePush(cast(GlareStage) stage, cast(int) glareCell);
@@ -255,10 +211,10 @@ struct PostChain {
     void beginComposite(VkCommandBuffer commands, uint imageIndex, VkExtent2D extent, PostSettings settings) {
         PostSettings pushed = settings;
         if (history == History.fresh) {
-            imageBarrier(commands, histories[(current + 1) % HISTORY_COUNT].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            imageBarrier(commands, histories[(current + 1) % HISTORY_COUNT].image, singleRange(VK_IMAGE_ASPECT_COLOR_BIT), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             pushed.afterimage = 0;
         }
-        beginPass(commands, compositePass, compositeFramebuffers[imageIndex * HISTORY_COUNT + current], extent);
+        beginPass(commands, compositePass, compositeFramebuffers[imageIndex * HISTORY_COUNT + current], extent, null);
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipeline);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipelineLayout, 0, 1, &postSets[current], 0, null);
         vkCmdPushConstants(commands, postPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof, &pushed);
@@ -300,55 +256,6 @@ struct PostChain {
         vkDestroyRenderPass(device, compositePass, null);
         vkDestroySampler(device, sampler, null);
     }
-}
-
-void beginPass(VkCommandBuffer commands, VkRenderPass pass, VkFramebuffer framebuffer, VkExtent2D extent) {
-    VkRenderPassBeginInfo info;
-    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    info.renderPass = pass;
-    info.framebuffer = framebuffer;
-    info.renderArea.extent = extent;
-    vkCmdBeginRenderPass(commands, &info, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport viewport = VkViewport(0, 0, cast(float) extent.width, cast(float) extent.height, 0, 1);
-    vkCmdSetViewport(commands, 0, 1, &viewport);
-    VkRect2D scissor;
-    scissor.extent = extent;
-    vkCmdSetScissor(commands, 0, 1, &scissor);
-}
-
-VkFramebuffer framebufferOf(VkDevice device, VkRenderPass pass, VkImageView[] attachments, VkExtent2D extent) {
-    VkFramebufferCreateInfo info;
-    info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    info.renderPass = pass;
-    info.attachmentCount = cast(uint) attachments.length;
-    info.pAttachments = attachments.ptr;
-    info.width = extent.width;
-    info.height = extent.height;
-    info.layers = 1;
-    VkFramebuffer made;
-    expectSuccess(vkCreateFramebuffer(device, &info, null, &made));
-    return made;
-}
-
-VkPipeline fullscreenPipeline(VkDevice device, VkPipelineLayout layout, VkRenderPass pass, const(char)[] fragment, Outputs outputs) {
-    VkShaderModule vertexShader = createShader(device, FULLSCREEN_VERT_SPV);
-    VkShaderModule fragmentShader = createShader(device, fragment);
-    PipelineSettings settings = PipelineSettings(
-        layout,
-        pass,
-        vertexShader,
-        fragmentShader,
-        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-        0,
-        Blend.opaque,
-        Depth.ignored,
-        Culling.none,
-        outputs,
-    );
-    VkPipeline made = createGraphicsPipeline(device, settings);
-    vkDestroyShaderModule(device, vertexShader, null);
-    vkDestroyShaderModule(device, fragmentShader, null);
-    return made;
 }
 
 VkAttachmentDescription sampledTarget(VkAttachmentDescription described) {

@@ -13,7 +13,7 @@ import client.camera : CAMERA_FORWARD;
 import client.lenses : PlacedLens;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
 import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
-import client.graphics.voxels.drawlist : DetailStage, lampReach;
+import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
 import client.structures : cellLengthOf;
 import client.texels : OCTAVES;
 import client.world : Adapting, LocalWorld, eyeGain, seenEye;
@@ -219,7 +219,7 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
         made.floorSpread[0] = colors.floorSpread.red;
         made.floorSpread[1] = colors.floorSpread.green;
         made.floorSpread[2] = colors.floorSpread.blue;
-        made.subPixel = lampReach(made.cell, pixelsTall, HALF_VERTICAL_FOV.value);
+        made.subPixel = subPixelReach(made.cell, pixelsTall, HALF_VERTICAL_FOV.value);
         foreach (index, ref region; shell.regions.slice()) {
             foreach (axis; 0 .. 3) {
                 made.directions[index][axis] = cast(float) region.direction[axis];
@@ -568,7 +568,6 @@ float parityOf(float value) {
         return 1.0f;
     }
 }
-
 
 MaterialSet unseenMaterials(ref const LocalWorld world, ref const CommonUniforms uniforms) {
     return hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);

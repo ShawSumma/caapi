@@ -20,7 +20,8 @@ import client.arguments : ExitStatus;
 import client.farview : farEyeOf;
 import client.graphics.renderer : FrameTimes, GpuTimes, Renderer;
 import client.graphics.voxels.drawlist : ChunkMark, MeshTally, RenderChunk;
-import client.meshing : MeshCost, Mesher, PassTally, signOf;
+import client.meshing : Mesher, signOf;
+import client.meshpass : MeshCost, PassTally;
 import client.png : writePng;
 import client.sampler : Sampler;
 import client.streaming : AwaitedTally;
@@ -76,7 +77,7 @@ struct RenderBreakdown {
     PhaseTimes gpuCull;
     PhaseTimes gpuScene;
     PhaseTimes gpuFar;
-    PhaseTimes gpuFog;
+    PhaseTimes gpuCompose;
     PhaseTimes gpuPost;
 
     void add(FrameTimes times) {
@@ -86,13 +87,13 @@ struct RenderBreakdown {
         gpuCull.add(times.gpu.cullMs);
         gpuScene.add(times.gpu.sceneMs);
         gpuFar.add(times.gpu.farMs);
-        gpuFog.add(times.gpu.fogMs);
+        gpuCompose.add(times.gpu.composeMs);
         gpuPost.add(times.gpu.postMs);
     }
 
     void print(FILE* report) const {
         fprintf(report, "  fence wait avg=%.2fms worst=%.2fms, chunk update avg=%.2fms worst=%.2fms\n", fenceWait.averageMs(), fenceWait.worstMs, chunkUpdate.averageMs(), chunkUpdate.worstMs);
-        fprintf(report, "  gpu frame avg=%.2fms worst=%.2fms, gpu cull avg=%.3fms worst=%.3fms, scene %.2f/%.2f, far field %.2f/%.2f, fog %.2f/%.2f, post %.2f/%.2f\n", gpuFrame.averageMs(), gpuFrame.worstMs, gpuCull.averageMs(), gpuCull.worstMs, gpuScene.averageMs(), gpuScene.worstMs, gpuFar.averageMs(), gpuFar.worstMs, gpuFog.averageMs(), gpuFog.worstMs, gpuPost.averageMs(), gpuPost.worstMs);
+        fprintf(report, "  gpu frame avg=%.2fms worst=%.2fms, gpu cull avg=%.3fms worst=%.3fms, scene %.2f/%.2f, far field %.2f/%.2f, compose %.2f/%.2f, post %.2f/%.2f\n", gpuFrame.averageMs(), gpuFrame.worstMs, gpuCull.averageMs(), gpuCull.worstMs, gpuScene.averageMs(), gpuScene.worstMs, gpuFar.averageMs(), gpuFar.worstMs, gpuCompose.averageMs(), gpuCompose.worstMs, gpuPost.averageMs(), gpuPost.worstMs);
     }
 
     void printGpu(FILE* report) const {
@@ -307,8 +308,8 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     game.world.phases = StepPhases.init;
     PhaseTimes stepCpu;
     SlowFrames slow = SlowFrames(LOAD_SLOW_MS);
-    SlowestMesh sky;
-    SlowestMesh*[1] tallies = [&sky];
+    SlowestMesh slowest;
+    SlowestMesh*[1] tallies = [&slowest];
     renderer.meshes.batch.tally = PassTally.init;
     double start = nowSeconds();
     do {
@@ -352,7 +353,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     fprintf(checks, "bench-load frames=%u wall=%.2fs nodes=%u dense_chunks=%u meshed=%u faces=%u\n", frames, elapsed, game.world.graph.slotCount, dense, renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
     fprintf(report, "nearby set complete at frame %u, worldgen settled at frame %u, meshing done at frame %u\n", reachedBy(nearbyFrame, frames), reachedBy(generatedFrame, frames), frames);
     nearest.print(checks, frames);
-    sky.printSlowest(checks, "load");
+    slowest.printSlowest(checks, "load");
     printPassTally(checks, "load", renderer.meshes.batch.tally);
     summary.loadFrames = frames;
     summary.loadSeconds = elapsed;
@@ -427,8 +428,7 @@ Maybe!EditTarget editTargetNear(ref Renderer renderer, ref Game game) {
 
 uint framesUntilDrawn(ref Renderer renderer, ref Game game, ChunkSlot slot) {
     MaybeIndex!uint block = game.world.graph.chunks.blockOf(slot.slot);
-    uint chunkIndex = renderer.meshes.renderBlocks.ptr[block.value].value * CORNER_COUNT + slot.corner;
-    uint meshings = renderer.meshes.chunks.at(chunkIndex).meshings;
+    uint meshings = renderer.meshes.meshingsOf(block, slot.corner);
     FrameInput input;
     double last = nowSeconds();
     uint drawn = 0;
@@ -442,7 +442,7 @@ uint framesUntilDrawn(ref Renderer renderer, ref Game game, ChunkSlot slot) {
         renderer.beginFrame();
         renderer.render(game.world, game.character.walkSpeed, dt);
         frame += 1;
-        if (drawn == 0 && renderer.meshes.chunks.at(chunkIndex).meshings != meshings) {
+        if (drawn == 0 && renderer.meshes.meshingsOf(block, slot.corner) != meshings) {
             drawn = frame;
         }
         sleepUntilFrameEnd(frameStart);
@@ -474,7 +474,7 @@ struct PlayTimes {
     PhaseTimes cull;
     PhaseTimes scene;
     PhaseTimes far;
-    PhaseTimes fog;
+    PhaseTimes compose;
     PhaseTimes post;
     PhaseTimes readback;
 
@@ -484,7 +484,7 @@ struct PlayTimes {
         cull.add(times.cullMs);
         scene.add(times.sceneMs);
         far.add(times.farMs);
-        fog.add(times.fogMs);
+        compose.add(times.composeMs);
         post.add(times.postMs);
     }
 }
@@ -496,8 +496,8 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     PlayTimes times;
     PhaseTimes stepCpu;
     SlowFrames slow;
-    SlowestMesh sky;
-    SlowestMesh*[1] tallies = [&sky];
+    SlowestMesh slowest;
+    SlowestMesh*[1] tallies = [&slowest];
     double last = nowSeconds();
     double began = last;
     uint meshedBefore = renderer.meshes.meshedChunks;
@@ -540,11 +540,11 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     printPassTally(checks, name, renderer.meshes.batch.tally);
     summary = PhaseSummary.of(slow.count, applied, renderer.meshes.batch.tally);
     summary.gpu = times.gpu.averageMs();
-    sky.printSlowest(checks, name);
+    slowest.printSlowest(checks, name);
     const(StepPhases)* phases = &game.world.phases;
     fprintf(checks, "%.*s: step phases avg/worst paint ahead %.2f/%.2fms, nearby %.2f/%.2fms, streamer %.2f/%.2fms, evict %.2f/%.2fms\n", cast(int) name.length, name.ptr, phases.paint.averageMs(), phases.paint.worstMs, phases.nearby.averageMs(), phases.nearby.worstMs, phases.streamer.averageMs(), phases.streamer.worstMs, phases.evict.averageMs(), phases.evict.worstMs);
     fprintf(checks, "%.*s: frame avg=%.2fms worst=%.2fms (%.0f frames a second), fence wait %.2fms, step %.2fms (main thread cpu %.2f) worst %.2fms, render cpu %.2fms (chunk update %.2f) worst %.2fms\n", cast(int) name.length, name.ptr, times.frame.averageMs(), times.frame.worstMs, MILLISECONDS_PER_SECOND / times.frame.averageMs(), times.fenceWait.averageMs(), times.step.averageMs(), stepCpu.averageMs(), times.step.worstMs, times.render.averageMs(), times.chunkUpdate.averageMs(), times.render.worstMs);
-    fprintf(report, "%.*s: gpu frame avg=%.2fms worst=%.2fms: cull %.2f, scene %.2f, far field %.2f, fog %.2f, post %.2f, readback %.2f\n", cast(int) name.length, name.ptr, times.gpu.averageMs(), times.gpu.worstMs, times.cull.averageMs(), times.scene.averageMs(), times.far.averageMs(), times.fog.averageMs(), times.post.averageMs(), times.readback.averageMs());
+    fprintf(report, "%.*s: gpu frame avg=%.2fms worst=%.2fms: cull %.2f, scene %.2f, far field %.2f, compose %.2f, post %.2f, readback %.2f\n", cast(int) name.length, name.ptr, times.gpu.averageMs(), times.gpu.worstMs, times.cull.averageMs(), times.scene.averageMs(), times.far.averageMs(), times.compose.averageMs(), times.post.averageMs(), times.readback.averageMs());
 }
 
 void measureFlight(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, Detail detail, uint legs, ref BenchSummary summary, ref BenchFrames shots) {
@@ -585,8 +585,8 @@ void settleFrame(ref Renderer renderer, ref Game game, SlowestMesh*[] tallies) {
 }
 
 void measureSettle(FILE* report, FILE* checks, ref Renderer renderer, ref Game game, Detail detail, ref BenchSummary summary) {
-    SlowestMesh sky;
-    SlowestMesh*[1] tallies = [&sky];
+    SlowestMesh slowest;
+    SlowestMesh*[1] tallies = [&slowest];
     AwaitedTally awaitedBefore = game.world.streamer.awaitedTally;
     float cutBefore = game.world.radiusCut;
     NearbyStats statsBefore = game.world.nearbyStats;
@@ -609,7 +609,7 @@ void measureSettle(FILE* report, FILE* checks, ref Renderer renderer, ref Game g
     printPassTally(checks, "settle", renderer.meshes.batch.tally);
     summary.settle = PhaseSummary.of(0, 0, renderer.meshes.batch.tally);
     summary.settleFrames = frames;
-    sky.printSlowest(checks, "settle");
+    slowest.printSlowest(checks, "settle");
     LoadedAround around;
     around.count(game.world);
     fprintf(checks, "stopped after the flight for %u frames (at most %u): %s, nearby %zu nodes reaching %.2f\n", frames, BENCH_SETTLE_FRAMES, textFor(game.world.isWorldgenSettled(), "settled", "still loading"), game.world.cachedNodes.length, cast(double)(game.world.loadRadius() - game.world.radiusCut));
@@ -683,8 +683,7 @@ struct BenchSummary {
 }
 
 uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detail, ref SlowestMesh flight, ref double within, ref LateParts late, ref StageTimes stages, ref BenchFrames shots, uint flown) {
-    SlowestMesh sky;
-    SlowestMesh*[2] tallies = [&sky, &flight];
+    SlowestMesh*[1] tallies = [&flight];
     PhaseTimes moving;
     PhaseTimes movingStep;
     PhaseTimes movingRender;

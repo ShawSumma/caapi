@@ -2,8 +2,7 @@ module client.graphics.pipeline;
 
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, memset;
-import bindings.platform : VkSampleCountFlagBits;
-import bindings.platform : VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_COMPARE_OP_GREATER, VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_NONE, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_VIEWPORT, VK_FRONT_FACE_CLOCKWISE, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_POLYGON_MODE_FILL, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, VK_SUCCESS, VkBlendFactor, VkBuffer, VkBufferCreateInfo, VkBufferUsageFlags, VkComputePipelineCreateInfo, VkCullModeFlags, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorSet, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDescriptorSetLayoutCreateInfo, VkDescriptorType, VkDevice, VkDeviceMemory, VkDeviceSize, VkDynamicState, VkGraphicsPipelineCreateInfo, VkImage, VkMemoryAllocateInfo, VkMemoryPropertyFlags, VkMemoryRequirements, VkPhysicalDevice, VkPhysicalDeviceMemoryProperties, VkPipeline, VkPipelineColorBlendAttachmentState, VkPipelineColorBlendStateCreateInfo, VkPipelineDepthStencilStateCreateInfo, VkPipelineDynamicStateCreateInfo, VkPipelineInputAssemblyStateCreateInfo, VkPipelineLayout, VkPipelineLayoutCreateInfo, VkPipelineMultisampleStateCreateInfo, VkPipelineRasterizationStateCreateInfo, VkPipelineShaderStageCreateInfo, VkPipelineVertexInputStateCreateInfo, VkPipelineViewportStateCreateInfo, VkPrimitiveTopology, VkPushConstantRange, VkRenderPass, VkResult, VkShaderModule, VkShaderModuleCreateInfo, VkShaderStageFlagBits, VkShaderStageFlags, VkWriteDescriptorSet, vkAllocateMemory, vkBindBufferMemory, vkBindImageMemory, vkCreateBuffer, vkCreateComputePipelines, vkCreateDescriptorSetLayout, vkCreateGraphicsPipelines, vkCreatePipelineLayout, vkCreateShaderModule, vkDestroyBuffer, vkFreeMemory, vkGetBufferMemoryRequirements, vkGetImageMemoryRequirements, vkGetPhysicalDeviceMemoryProperties, vkMapMemory;
+import bindings.platform : VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_COMPARE_OP_GREATER, VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_NONE, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_VIEWPORT, VK_FRONT_FACE_CLOCKWISE, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D_ARRAY,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_POLYGON_MODE_FILL, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, VK_SUBPASS_CONTENTS_INLINE, VK_SUCCESS,VkBlendFactor, VkBuffer, VkBufferCreateInfo, VkBufferUsageFlags, VkClearValue, VkCommandBuffer, VkComputePipelineCreateInfo, VkCullModeFlags, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout,VkDescriptorSetLayoutBinding, VkDescriptorSetLayoutCreateInfo, VkDescriptorType, VkDevice, VkDeviceMemory, VkDeviceSize, VkDynamicState, VkExtent2D, VkExtent3D, VkFilter, VkFormat, VkFramebuffer, VkFramebufferCreateInfo, VkGraphicsPipelineCreateInfo, VkImage, VkImageAspectFlags, VkImageCreateInfo, VkImageLayout, VkImageMemoryBarrier, VkImageSubresourceRange, VkImageUsageFlags, VkImageView, VkImageViewCreateInfo, VkImageViewType,VkMemoryAllocateInfo, VkMemoryPropertyFlags, VkMemoryRequirements, VkPhysicalDevice, VkPhysicalDeviceMemoryProperties, VkPipeline, VkPipelineColorBlendAttachmentState, VkPipelineColorBlendStateCreateInfo, VkPipelineDepthStencilStateCreateInfo, VkPipelineDynamicStateCreateInfo, VkPipelineInputAssemblyStateCreateInfo, VkPipelineLayout, VkPipelineLayoutCreateInfo, VkPipelineMultisampleStateCreateInfo, VkPipelineRasterizationStateCreateInfo, VkPipelineShaderStageCreateInfo, VkPipelineVertexInputStateCreateInfo, VkPipelineViewportStateCreateInfo, VkPrimitiveTopology, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkResult, VkSampleCountFlagBits, VkSampler, VkSamplerAddressMode, VkSamplerCreateInfo, VkSamplerMipmapMode, VkShaderModule, VkShaderModuleCreateInfo, VkShaderStageFlagBits, VkShaderStageFlags, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkAllocateMemory, vkBindBufferMemory, vkBindImageMemory, vkCmdBeginRenderPass, vkCmdPipelineBarrier, vkCmdSetScissor, vkCmdSetViewport, vkCreateBuffer, vkCreateComputePipelines, vkCreateDescriptorPool, vkCreateDescriptorSetLayout, vkCreateFramebuffer, vkCreateGraphicsPipelines, vkCreateImage, vkCreateImageView, vkCreatePipelineLayout, vkCreateSampler, vkCreateShaderModule, vkDestroyBuffer, vkDestroyImage, vkDestroyImageView, vkDestroyShaderModule, vkFreeMemory,vkGetBufferMemoryRequirements, vkGetImageMemoryRequirements, vkGetPhysicalDeviceMemoryProperties, vkMapMemory;
 
 enum uint COLOR_WRITE_RED = 0x1;
 enum uint COLOR_WRITE_RGB = 0x7;
@@ -13,6 +12,8 @@ enum ulong WHOLE_SIZE = ulong.max;
 enum uint QUEUE_FAMILY_IGNORED = uint.max;
 enum uint SUBPASS_EXTERNAL = uint.max;
 enum uint VULKAN_TRUE = 1;
+enum string FULLSCREEN_VERT_SPV = import("fullscreen.vert.spv");
+enum uint FULLSCREEN_TRIANGLE_VERTICES = 3;
 
 void expectSuccess(VkResult result) {
     if (result != VK_SUCCESS) {
@@ -365,4 +366,176 @@ VkPipelineLayout createPipelineLayout(VkDevice device, VkDescriptorSetLayout[] s
     VkPipelineLayout result;
     expectSuccess(vkCreatePipelineLayout(device, &info, null, &result));
     return result;
+}
+
+VkDescriptorPool createDescriptorPool(VkDevice device, VkDescriptorPoolSize[] sizes, uint sets) {
+    VkDescriptorPoolCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    info.maxSets = sets;
+    info.poolSizeCount = cast(uint) sizes.length;
+    info.pPoolSizes = sizes.ptr;
+    VkDescriptorPool result;
+    expectSuccess(vkCreateDescriptorPool(device, &info, null, &result));
+    return result;
+}
+
+void allocateSets(VkDevice device, VkDescriptorPool pool, VkDescriptorSetLayout[] layouts, VkDescriptorSet[] sets) {
+    assert(layouts.length == sets.length);
+    VkDescriptorSetAllocateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    info.descriptorPool = pool;
+    info.descriptorSetCount = cast(uint) layouts.length;
+    info.pSetLayouts = layouts.ptr;
+    expectSuccess(vkAllocateDescriptorSets(device, &info, sets.ptr));
+}
+
+VkDescriptorSet allocateSet(VkDevice device, VkDescriptorPool pool, VkDescriptorSetLayout layout) {
+    VkDescriptorSet result;
+    allocateSets(device, pool, (&layout)[0 .. 1], (&result)[0 .. 1]);
+    return result;
+}
+
+VkSampler createSampler(VkDevice device, VkFilter filter, VkSamplerMipmapMode between, VkSamplerAddressMode edges, uint mips) {
+    VkSamplerCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = filter;
+    info.minFilter = filter;
+    info.mipmapMode = between;
+    info.addressModeU = edges;
+    info.addressModeV = edges;
+    info.addressModeW = edges;
+    info.maxLod = mips;
+    VkSampler result;
+    expectSuccess(vkCreateSampler(device, &info, null, &result));
+    return result;
+}
+
+VkImage createImage(VkDevice device, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkSampleCountFlagBits samples, uint mips, uint layers) {
+    VkImageCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = format;
+    info.extent = VkExtent3D(extent.width, extent.height, 1);
+    info.mipLevels = mips;
+    info.arrayLayers = layers;
+    info.samples = samples;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImage result;
+    expectSuccess(vkCreateImage(device, &info, null, &result));
+    return result;
+}
+
+VkImageView createImageView(VkDevice device, VkImage image, VkFormat format, VkImageViewType type, VkImageSubresourceRange range) {
+    VkImageViewCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    info.image = image;
+    info.viewType = type;
+    info.format = format;
+    info.subresourceRange = range;
+    VkImageView result;
+    expectSuccess(vkCreateImageView(device, &info, null, &result));
+    return result;
+}
+
+VkImageSubresourceRange singleRange(VkImageAspectFlags aspect) {
+    return VkImageSubresourceRange(aspect, 0, 1, 0, 1);
+}
+
+struct GpuImage {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+
+    static GpuImage make(VkPhysicalDevice physicalDevice, VkDevice device, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkSampleCountFlagBits samples, VkImageAspectFlags aspect) {
+        GpuImage made;
+        made.image = createImage(device, format, extent, usage, samples, 1, 1);
+        made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
+        made.view = createImageView(device, made.image, format, VK_IMAGE_VIEW_TYPE_2D, singleRange(aspect));
+        return made;
+    }
+
+    static GpuImage makeArray(VkPhysicalDevice physicalDevice, VkDevice device, VkFormat format, VkExtent2D extent, VkImageUsageFlags usage, VkImageSubresourceRange range) {
+        GpuImage made;
+        made.image = createImage(device, format, extent, usage, VK_SAMPLE_COUNT_1_BIT, range.levelCount, range.layerCount);
+        made.memory = bindDeviceLocalImage(physicalDevice, device, made.image);
+        made.view = createImageView(device, made.image, format, VK_IMAGE_VIEW_TYPE_2D_ARRAY, range);
+        return made;
+    }
+
+    void destroy(VkDevice device) {
+        vkDestroyImageView(device, view, null);
+        vkDestroyImage(device, image, null);
+        vkFreeMemory(device, memory, null);
+        this = GpuImage.init;
+    }
+}
+
+void imageBarrier(VkCommandBuffer commands, VkImage image, VkImageSubresourceRange range, VkImageLayout from, VkImageLayout to, uint sourceAccess, uint destinationAccess, uint sourceStage, uint destinationStage) {
+    VkImageMemoryBarrier barrier;
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = sourceAccess;
+    barrier.dstAccessMask = destinationAccess;
+    barrier.oldLayout = from;
+    barrier.newLayout = to;
+    barrier.srcQueueFamilyIndex = QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange = range;
+    vkCmdPipelineBarrier(commands, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);
+}
+
+VkFramebuffer framebufferOf(VkDevice device, VkRenderPass pass, VkImageView[] attachments, VkExtent2D extent) {
+    VkFramebufferCreateInfo info;
+    info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    info.renderPass = pass;
+    info.attachmentCount = cast(uint) attachments.length;
+    info.pAttachments = attachments.ptr;
+    info.width = extent.width;
+    info.height = extent.height;
+    info.layers = 1;
+    VkFramebuffer made;
+    expectSuccess(vkCreateFramebuffer(device, &info, null, &made));
+    return made;
+}
+
+void beginPass(VkCommandBuffer commands, VkRenderPass pass, VkFramebuffer framebuffer, VkExtent2D extent, VkClearValue[] clears) {
+    VkRenderPassBeginInfo info;
+    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    info.renderPass = pass;
+    info.framebuffer = framebuffer;
+    info.renderArea.extent = extent;
+    info.clearValueCount = cast(uint) clears.length;
+    info.pClearValues = clears.ptr;
+    vkCmdBeginRenderPass(commands, &info, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport viewport = VkViewport(0, 0, cast(float) extent.width, cast(float) extent.height, 0, 1);
+    vkCmdSetViewport(commands, 0, 1, &viewport);
+    VkRect2D scissor;
+    scissor.extent = extent;
+    vkCmdSetScissor(commands, 0, 1, &scissor);
+}
+
+VkPipeline fullscreenPipeline(VkDevice device, VkPipelineLayout layout, VkRenderPass pass, const(char)[] fragment, uint subpass, Blend blend, Outputs outputs, VkSampleCountFlagBits samples, Shading shading) {
+    VkShaderModule vertexShader = createShader(device, FULLSCREEN_VERT_SPV);
+    VkShaderModule fragmentShader = createShader(device, fragment);
+    PipelineSettings settings = PipelineSettings(
+        layout,
+        pass,
+        vertexShader,
+        fragmentShader,
+        VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        subpass,
+        blend,
+        Depth.ignored,
+        Culling.none,
+        outputs,
+        samples,
+        shading,
+    );
+    VkPipeline made = createGraphicsPipeline(device, settings);
+    vkDestroyShaderModule(device, vertexShader, null);
+    vkDestroyShaderModule(device, fragmentShader, null);
+    return made;
 }

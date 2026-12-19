@@ -937,6 +937,10 @@ struct Drawing {
         return Drawing(api, api.penLift(api, pen, degrees));
     }
 
+    Drawing level() const {
+        return Drawing(api, api.penLevel(api, pen));
+    }
+
     double rise() const {
         return api.penRise(api, pen);
     }

@@ -437,11 +437,9 @@ struct ChunkParams {
                     break;
                 case Fill.flat:
                     generator.generateFlat(index);
-                    generator.generateVeins();
                     break;
                 case Fill.terrain:
                     generator.generateTerrain(index);
-                    generator.generateVeins();
                     if (!ground(index).dress.exists) {
                         generator.generateTrees(index);
                         generator.generatePlants(index);
@@ -451,6 +449,7 @@ struct ChunkParams {
                     break;
             }
         }
+        generator.generateVeins();
         generator.generateShell();
         generator.generateGrown();
         generator.generateStrokes(StrokeLayer.underStructure);

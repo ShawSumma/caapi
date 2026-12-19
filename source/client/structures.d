@@ -24,7 +24,7 @@ import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.blueprint : Below, BlueprintBuilder, BuilderPhase, CellBox, Cover, PLACER, PaintOwner, PaintResult, Rhythm, SiteLine, Under;
 import common.worldgen.generation : StructureWorld, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, Grounds, ensureGrounds, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf, Fill, GravityPull, Grounds, ensureGrounds, HorosphereId, HorosphereKind, Horospheres, LOWEST_RISE_EDGES, ROOT, Rise, Thickness, TileReach, columnGravityShare, columnUp, dropGround, edgeOf, ensureClimateHere, ensureBottomAt, ensureColumnSite, ensureHorospheresAt, ensurePlaneIn, ensureRise, ensureUndersideAt, openHorosphere;
 import common.worldgen.palette : dressNamed;
 import common.worldgen.plane : Plane;
 import common.worldgen.store : AheadPass, AheadStart, Grower, NodeMark, TileKey;
@@ -147,7 +147,10 @@ struct PenFrame {
     }
 
     PenFrame lifted(double degrees) const {
-        Vec3!double rising = up();
+        return liftedAgainst(up(), degrees);
+    }
+
+    PenFrame liftedAgainst(Vec3!double rising, double degrees) const {
         double side = sqrt(rising.x * rising.x + rising.y * rising.y);
         if (side < VERTICAL_TOLERANCE) {
             return this;
@@ -426,6 +429,7 @@ KindTag ensureRisingTag(ref GraphView view, Site site, HorosphereId over) {
 struct KeptSight {
     Sight declared;
     Array!ubyte data;
+    Array!ubyte title;
 }
 
 struct UncoveredTile {
@@ -1026,6 +1030,8 @@ struct StructureHost {
     void tileEdges(Tile tile, const(void)* data, size_t size) {
         if (builder.isGrowing) {
             refuse(ONLY_WORLD_TILES_EDGES);
+        } else if (tile is null) {
+            refuse("an edge tile is a function");
         } else {
             calls.edges.append(TileCall(tile, copied(data, size)));
         }
@@ -1034,6 +1040,8 @@ struct StructureHost {
     void lampEdges(Tile tile, const(void)* data, size_t size) {
         if (builder.isGrowing) {
             refuse(ONLY_WORLD_TILES_EDGES);
+        } else if (tile is null) {
+            refuse("a lamp tile is a function");
         } else {
             lamps.edges.append(TileCall(tile, copied(data, size)));
         }
@@ -1046,6 +1054,8 @@ struct StructureHost {
             refuse(UNKNOWN_KIND);
         } else if (lamps.kinds.ptr[kind.value].tile !is null) {
             refuse("a kind of ground has one lamp tile");
+        } else if (tile is null) {
+            refuse("a lamp tile is a function");
         } else {
             lamps.kinds.ptr[kind.value] = TileCall(tile, copied(data, size));
         }
@@ -1308,6 +1318,8 @@ struct StructureHost {
             refuse("a port rule takes at most a share of the vertices from 0 to 1");
         } else if (calls.portCallOf(ground).exists) {
             refuse("a ground has one rule for its ports");
+        } else if (rule is null) {
+            refuse("a port rule is a function");
         } else {
             calls.ports.append(PortCall(ground, most, rule, copied(data, size)));
         }
@@ -1395,7 +1407,9 @@ struct StructureHost {
             if (declared.kind == SightKind.place) {
                 builder.graph.reference(declared.at.site.node);
             }
-            sights.append(KeptSight(*declared, copied(declared.data, declared.size)));
+            KeptSight kept = KeptSight(*declared, copied(declared.data, declared.size), copied(declared.title.ptr, declared.title.length));
+            kept.declared.title = cast(const(char)[]) kept.title.slice();
+            sights.append(kept);
         }
     }
 
@@ -1501,6 +1515,7 @@ struct StructureHost {
         sprouts.release();
         foreach (ref kept; sights.slice()) {
             kept.data.release();
+            kept.title.release();
         }
         sights.release();
         foreach (ref sown; seeded.slice()) {
@@ -1616,8 +1631,21 @@ Api mainApi(StructureHost* host) {
     api.penOverLand = &apiPenOverLand!mainHost;
     api.limbBoxed = &apiLimbBoxed!mainHost;
     api.penKnown = &apiPenKnown!mainHost;
+    api.penLevel = &apiPenLevel!mainHost;
     return api;
 }
+
+bool isComplete(const Api api) {
+    bool complete = true;
+    foreach (member; api.tupleof) {
+        static if (is(typeof(member) == F*, F) && is(F == function)) {
+            complete = complete && member !is null;
+        }
+    }
+    return complete;
+}
+
+static assert(isComplete(mainApi(null)));
 
 Spot mainSpot(const(Api)* api, Site site) {
     mainHost(api).refuse("only a room rule asks where a body is");
@@ -1834,6 +1862,9 @@ uint apiPick(alias hostOf)(const(Api)* api, uint count) {
     if (refused !is null) {
         hostOf(api).refuse(refused);
         return 0;
+    } else if (count == 0) {
+        hostOf(api).refuse("a pick is among at least one");
+        return 0;
     } else {
         return cast(uint)(hostOf(api).random.next() % count);
     }
@@ -1887,6 +1918,28 @@ Pen apiPenLift(const(Api)* api, Pen pen, double degrees) {
 
 double apiPenRise(const(Api)* api, Pen pen) {
     return asin(PenFrame.fromPen(pen).up().z) / RADIANS_PER_DEGREE;
+}
+
+Vec3!double feltUp(ref GraphView view, PenFrame pen) {
+    Position at = view.ensureNormalized(Position(view.idAt(pen.node), pen.frame.as!float()));
+    uint slot = view.slotOf(at.node).value;
+    Point!float point = at.local * Point!float.origin();
+    Vec3!double up = pen.up();
+    foreach (ref near; view.ensureHorospheresAt(slot)) {
+        double share = view.horospheres.columnGravityShare(near, point);
+        if (share > 0) {
+            Vec3!float column = columnUp(near, at.local);
+            up = Vec3!double(up.x * (1 - share) + column.x * share, up.y * (1 - share) + column.y * share, up.z * (1 - share) + column.z * share);
+        }
+    }
+    double length = sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+    return Vec3!double(up.x / length, up.y / length, up.z / length);
+}
+
+Pen apiPenLevel(alias hostOf)(const(Api)* api, Pen pen) {
+    PenFrame frame = PenFrame.fromPen(pen);
+    Vec3!double up = feltUp(hostOf(api).groundView(), frame);
+    return frame.liftedAgainst(up, -asin(up.z) / RADIANS_PER_DEGREE).toPen();
 }
 
 double apiPenClearance(alias hostOf)(const(Api)* api, Pen pen) {

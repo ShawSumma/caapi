@@ -216,7 +216,7 @@ uint dropFarChunks(ref Graph graph, NearbyNode node, Point!float camera, float t
         Corner corner = cast(Corner) index;
         ChunkSlot chunk = ChunkSlot(node.slot, corner);
         const(Chunk)* current = graph.chunks.at(chunk);
-        if (current.state == ChunkState.populated && !current.voxels.isUniform() && !current.isQueued && camera.coshDistance(node.transform * corner.cubeCenter) > threshold && graph.areFaceNeighborsSettled(chunk)) {
+        if (current.state == ChunkState.populated && !current.voxels.isUniform() && !current.isQueued && !current.isResolving && camera.coshDistance(node.transform * corner.cubeCenter) > threshold && graph.areFaceNeighborsSettled(chunk)) {
             Chunk* target = graph.chunks.existing(chunk);
             target.releaseVoxels();
             target.state = ChunkState.dropped;
@@ -259,7 +259,7 @@ bool hasPinnedChunk(ref const Graph graph, uint slot) {
 }
 
 bool isPinnedChunk(const(Chunk)* chunk) {
-    return chunk.state == ChunkState.generating;
+    return chunk.state == ChunkState.generating || chunk.isResolving;
 }
 
 struct Unloaded {

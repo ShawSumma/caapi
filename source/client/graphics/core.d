@@ -222,9 +222,9 @@ struct VulkanCore {
         }
         VkApplicationInfo applicationInfo;
         applicationInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-        applicationInfo.pApplicationName = "mined";
+        applicationInfo.pApplicationName = "caapi";
         applicationInfo.applicationVersion = APPLICATION_VERSION;
-        applicationInfo.pEngineName = "mined";
+        applicationInfo.pEngineName = "caapi";
         applicationInfo.engineVersion = APPLICATION_VERSION;
         applicationInfo.apiVersion = VULKAN_API_1_1;
         VkInstanceCreateInfo info;

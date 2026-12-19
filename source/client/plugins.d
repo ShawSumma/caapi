@@ -140,18 +140,21 @@ version (WebAssembly) {
     }
 }
 
-void sortByName(T)(string[] names, T[] items) {
+void sortByName(T)(string[] names, T[] items, uint[] owners) {
     foreach (index; 1 .. names.length) {
         string name = names[index];
         T item = items[index];
+        uint owner = owners[index];
         size_t at = index;
         while (at > 0 && isOrderedAfter(names[at - 1], name)) {
             names[at] = names[at - 1];
             items[at] = items[at - 1];
+            owners[at] = owners[at - 1];
             at -= 1;
         }
         names[at] = name;
         items[at] = item;
+        owners[at] = owner;
     }
 }
 
@@ -167,7 +170,7 @@ bool isOrderedAfter(const(char)[] a, const(char)[] b) {
     }
 }
 
-void moveToFront(T)(const(char)[] name, string[] names, T[] items) {
+void moveToFront(T)(const(char)[] name, string[] names, T[] items, uint[] owners) {
     size_t at = 0;
     while (at < names.length && names[at] != name) {
         at += 1;
@@ -175,13 +178,16 @@ void moveToFront(T)(const(char)[] name, string[] names, T[] items) {
     if (at < names.length) {
         string found = names[at];
         T item = items[at];
+        uint owner = owners[at];
         while (at > 0) {
             names[at] = names[at - 1];
             items[at] = items[at - 1];
+            owners[at] = owners[at - 1];
             at -= 1;
         }
         names[0] = found;
         items[0] = item;
+        owners[0] = owner;
     }
 }
 
@@ -255,11 +261,11 @@ struct Worlds {
     }
 
     void sort() {
-        sortByName(names[0 .. count], structures[0 .. count]);
-        moveToFront(palette.world, names[0 .. count], structures[0 .. count]);
-        sortByName(debugNames[0 .. debugCount], debugStructures[0 .. debugCount]);
-        sortByName(kindNames[0 .. kindCount], risingKinds[0 .. kindCount]);
-        sortByName(landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount]);
+        sortByName(names[0 .. count], structures[0 .. count], structureOwners[0 .. count]);
+        moveToFront(palette.world, names[0 .. count], structures[0 .. count], structureOwners[0 .. count]);
+        sortByName(debugNames[0 .. debugCount], debugStructures[0 .. debugCount], debugOwners[0 .. debugCount]);
+        sortByName(kindNames[0 .. kindCount], risingKinds[0 .. kindCount], kindOwners[0 .. kindCount]);
+        sortByName(landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount], landmarkOwners[0 .. landmarkCount]);
     }
 
     void enterLinked(const(Linked)[] linked) {
@@ -490,9 +496,10 @@ void addDebug(const(Registry)* registry, const(char)* name, const(char)* title, 
 }
 
 void addParametric(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) {
-    assert(parameters.length <= MOST_PARAMETERS);
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.debugCount == MAX_STRUCTURES) {
+    if (parameters.length > MOST_PARAMETERS) {
+        fprintf(stderr, "the debug structure '%s' has too many parameters, so it is left out (at most %zu)\n", name, cast(size_t) MOST_PARAMETERS);
+    } else if (worlds.debugCount == MAX_STRUCTURES) {
         fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
     } else {
         worlds.debugNames[worlds.debugCount] = cast(string) name[0 .. strlen(name)];
@@ -504,11 +511,14 @@ void addParametric(const(Registry)* registry, const(char)* name, const(char)* ti
 
 void addRefused(const(Registry)* registry, const(char)* name, Structure structure) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    assert(worlds.refusedCount < MAX_REFUSED);
-    worlds.refusedNames[worlds.refusedCount] = cast(string) name[0 .. strlen(name)];
-    worlds.refused[worlds.refusedCount] = Listed(structure);
-    worlds.refusedOwners[worlds.refusedCount] = worlds.current();
-    worlds.refusedCount += 1;
+    if (worlds.refusedCount == MAX_REFUSED) {
+        fprintf(stderr, "too many refused structures, '%s' is left out (at most %zu)\n", name, MAX_REFUSED);
+    } else {
+        worlds.refusedNames[worlds.refusedCount] = cast(string) name[0 .. strlen(name)];
+        worlds.refused[worlds.refusedCount] = Listed(structure);
+        worlds.refusedOwners[worlds.refusedCount] = worlds.current();
+        worlds.refusedCount += 1;
+    }
 }
 
 void addKind(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) {

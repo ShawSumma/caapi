@@ -34,17 +34,21 @@ enum DetailStage : ubyte {
     shown,
 }
 
-struct DetailFill {
-    double scannedTravel = 0;
-    size_t unfilled;
-    uint scannedList;
-    uint idleFrames;
-    float scannedRange = 0;
-    DetailStage stage;
+struct ScanMark {
+    double travel = 0;
+    uint list;
+    float watched = 0;
 
-    bool isScanDue(double travel, uint listVersion, float range) const {
-        return fabsf(cast(float)(travel - scannedTravel)) > DETAIL_MARGIN / 2 || listVersion != scannedList || range != scannedRange;
+    bool isDue(double travelNow, uint listVersion, float watchedNow) const {
+        return fabsf(cast(float)(travelNow - travel)) > DETAIL_MARGIN / 2 || listVersion != list || watchedNow != watched;
     }
+}
+
+struct DetailFill {
+    ScanMark scanned;
+    size_t unfilled;
+    uint idleFrames;
+    DetailStage stage;
 
     void filled(size_t taken) {
         if (stage == DetailStage.filling) {
@@ -92,22 +96,12 @@ enum ChunkMark : ubyte {
     partial,
 }
 
-struct FineFill {
-    double scannedTravel = 0;
-    uint scannedList;
-    float scannedReach = 0;
-
-    bool isScanDue(double travel, uint listVersion, float reach) const {
-        return fabsf(cast(float)(travel - scannedTravel)) > DETAIL_MARGIN / 2 || listVersion != scannedList || reach != scannedReach;
-    }
-}
-
-float lampReach(float cellLength, uint pixelsTall, float halfVerticalFov) {
+float subPixelReach(float cellLength, uint pixelsTall, float halfVerticalFov) {
     return asinhf(cellLength * pixelsTall / (2 * tanf(halfVerticalFov)));
 }
 
 float fineReachOf(float cellLength, uint pixelsTall, float halfVerticalFov) {
-    return lampReach(cellLength * COARSE_SCALE, pixelsTall, halfVerticalFov) + CUBE_RADIUS + DETAIL_MARGIN;
+    return subPixelReach(cellLength * COARSE_SCALE, pixelsTall, halfVerticalFov) + CUBE_RADIUS + DETAIL_MARGIN;
 }
 
 enum MeshKind : ubyte {
@@ -177,12 +171,11 @@ mixin template DrawList() {
     import client.graphics.matrices : flatten;
     import client.farlands : LandPlanes, addGroundPlanes, addKnownGroundPlanes, eyeIn, landPlanesAt, sortGrounds;
     import common.worldgen.horospheres : ensureGrounds;
-    import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, RenderChunk, recordedNode;
+    import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, PLANES_CHECKED_EVERY, RenderChunk, ScanMark, fineReachOf, recordedNode, subPixelReach;
     import base.clock : Deadline, nowMilliseconds;
-    import client.graphics.voxels.drawlist : PLANES_CHECKED_EVERY;
-    import client.meshing : Blended, MeshBatch, MeshRecord, MeshStage, Quad;
+    import client.meshing : Blended, Quad;
+    import client.meshpass : MeshBatch, MeshRecord, MeshStage;
     import common.node : COARSE_SCALE, Level;
-    import client.graphics.voxels.drawlist : FineFill, fineReachOf, lampReach;
     import client.graphics.uniforms : HALF_VERTICAL_FOV;
     import client.structures : cellLengthOf;
     import client.world : LocalWorld;
@@ -191,13 +184,14 @@ mixin template DrawList() {
     import common.graph : Graph, MeshReach, NodeContent, NodeId;
     import common.node : Awaited, Chunk, ChunkSlot, ChunkState, GROUND_PART;
     import common.traversal : NearbyScratch;
-    import core.stdc.math : coshf, logf;
+    import base.numbers : LN_TWO;
+    import core.stdc.math : coshf;
     import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
     import geometry.lorentz : Point;
     import plugins.api.flags : Flags;
 
     Slab!RenderChunk chunks;
-    FineFill fineFill;
+    ScanMark fineScanned;
     Array!(MaybeIndex!uint) renderBlocks;
     Array!uint freeRenderBlocks;
     Array!uint drawableChunks;
@@ -439,7 +433,7 @@ mixin template DrawList() {
                 detailFill.stage = DetailStage.filling;
                 prepareDetails();
             }
-            if (starting || detailFill.isScanDue(world.streamer.travel, world.listVersion, world.view.detailRange())) {
+            if (starting || detailFill.scanned.isDue(world.streamer.travel, world.listVersion, world.view.detailRange())) {
                 scanDetails(world);
             }
             if (starting) {
@@ -465,13 +459,13 @@ mixin template DrawList() {
 
     void settleFine(ref LocalWorld world, uint pixelsTall) {
         float cell = cast(float) cellLengthOf(world.graph.layout);
-        float reach = lampReach(cell, pixelsTall, HALF_VERTICAL_FOV.value);
+        float reach = subPixelReach(cell, pixelsTall, HALF_VERTICAL_FOV.value);
         float fineReach = fineReachOf(cell, pixelsTall, HALF_VERTICAL_FOV.value);
         Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
         batch.fine = DetailZone(&world.nearby[world.published], camera, coshf(fineReach));
         batch.keptFine = DetailZone(&world.nearby[world.published], camera, coshf(fineReach + DETAIL_MARGIN));
-        world.shellReach = reach + logf(2.0f);
-        if (fineFill.isScanDue(world.streamer.travel, world.listVersion, reach)) {
+        world.shellReach = reach + LN_TWO;
+        if (fineScanned.isDue(world.streamer.travel, world.listVersion, reach)) {
             foreach (drawable, chunkIndex; drawableChunks.slice()) {
                 RenderChunk* entry = chunks.at(chunkIndex);
                 ChunkSlot slot = ChunkSlot(entry.slot, cast(Corner)(chunkIndex % CORNER_COUNT));
@@ -486,7 +480,7 @@ mixin template DrawList() {
                     }
                 }
             }
-            fineFill = FineFill(world.streamer.travel, world.listVersion, reach);
+            fineScanned = ScanMark(world.streamer.travel, world.listVersion, reach);
         }
     }
 
@@ -508,9 +502,7 @@ mixin template DrawList() {
                 }
             }
         }
-        detailFill.scannedTravel = world.streamer.travel;
-        detailFill.scannedList = world.listVersion;
-        detailFill.scannedRange = range;
+        detailFill.scanned = ScanMark(world.streamer.travel, world.listVersion, range);
     }
 
     void releaseDetail(uint chunkIndex) {
@@ -701,16 +693,21 @@ mixin template DrawList() {
         if (slot.exists) {
             block = graph.chunks.blockOf(slot.value);
         }
+        const(RenderChunk)* entry = renderChunkOf(block, corner);
+        return entry !is null && entry.marks.has(ChunkMark.drawable) && !entry.marks.has(ChunkMark.nodeMissing);
+    }
+
+    const(RenderChunk)* renderChunkOf(MaybeIndex!uint block, Corner corner) const {
         if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists) {
-            const(RenderChunk)* entry = chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner);
-            return entry.marks.has(ChunkMark.drawable) && !entry.marks.has(ChunkMark.nodeMissing);
+            return chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner);
         } else {
-            return false;
+            return null;
         }
     }
 
     Level levelOf(MaybeIndex!uint block, Corner corner) const {
-        if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists && chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner).marks.has(ChunkMark.coarse)) {
+        const(RenderChunk)* entry = renderChunkOf(block, corner);
+        if (entry !is null && entry.marks.has(ChunkMark.coarse)) {
             return Level.coarse;
         } else {
             return Level.fine;
@@ -718,7 +715,8 @@ mixin template DrawList() {
     }
 
     Neighbourhood readOf(MaybeIndex!uint block, Corner corner) const {
-        if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists && chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner).marks.has(ChunkMark.partial)) {
+        const(RenderChunk)* entry = renderChunkOf(block, corner);
+        if (entry !is null && entry.marks.has(ChunkMark.partial)) {
             return Neighbourhood.partial;
         } else {
             return Neighbourhood.whole;
@@ -726,8 +724,18 @@ mixin template DrawList() {
     }
 
     uint meshingsOf(MaybeIndex!uint block, Corner corner) const {
-        if (block.exists && block.value < renderBlocks.length && renderBlocks.ptr[block.value].exists) {
-            return chunks.at(renderBlocks.ptr[block.value].value * CORNER_COUNT + corner).meshings;
+        const(RenderChunk)* entry = renderChunkOf(block, corner);
+        if (entry !is null) {
+            return entry.meshings;
+        } else {
+            return 0;
+        }
+    }
+
+    uint faceCountOf(MaybeIndex!uint block, Corner corner) const {
+        const(RenderChunk)* entry = renderChunkOf(block, corner);
+        if (entry !is null) {
+            return entry.faceCount;
         } else {
             return 0;
         }

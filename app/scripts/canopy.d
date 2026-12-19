@@ -35,7 +35,7 @@ import common.worldgen.blueprint : RouteStop;
 import common.worldgen.structure : columnPoint, siteToNode;
 import plugins.game.game : RouteWaypoint;
 import common.character.controller : movedBy;
-import base.vector3 : magnitude, scaled;
+import base.vector3 : magnitude, minus, scaled;
 
 enum int LOWEST_CELL = 0;
 enum int HIGHEST_CELL = 48;
@@ -296,7 +296,9 @@ BridgeWalk walkBridgeTo(ref Script world, Position goal, Material plankMaterial)
         Position aim = goal;
         Maybe!(Vec3!float) way = world.game.world.graph.wayTo(body, goal);
         if (way.exists) {
-            Position ahead = world.game.world.graph.movedBy(body, way.value.scaled(LOOK_AHEAD_BLOCKS * block));
+            Vec3!float up = gravityAt(world.game.world.graph, body).up;
+            Vec3!float level = way.value.minus(up.scaled(way.value.dot(up)));
+            Position ahead = world.game.world.graph.movedBy(body, level.scaled(LOOK_AHEAD_BLOCKS * block / magnitude(level)));
             Maybe!Position plank = nearestBlock(world.game.world.graph, ahead, plankMaterial, Length(LOOK_AHEAD_BLOCKS * block));
             if (plank.exists && climb.waypointTo(world, plank.value).horizontal.value > STILL_AHEAD * block) {
                 aim = world.game.world.graph.movedBy(plank.value, gravityAt(world.game.world.graph, plank.value).up.scaled(STAND_OVER * block));
@@ -324,15 +326,17 @@ enum int DECK_SEGMENTS = 3;
 enum float BALCONY_RADIUS = 14;
 enum uint BALCONY_ANGLES = 72;
 enum float ON_DECK = 7;
-enum float ISLAND_OUT = 33;
+enum float ISLAND_OUT = 24;
 enum float ISLAND_TOP = 4;
 enum float BRIDGE_SIGHT = 20;
-enum float BRIDGE_PROBE_FAR = 23;
+enum float BRIDGE_PROBE_NEAR = 17;
+enum float BRIDGE_PROBE_FAR = 20;
+enum int LOWEST_BRIDGE_PLANK = -24;
 
 Maybe!Position plankOut(ref Script world, SiteFrame site, Balcony at, float radius) {
     foreach (turn; -3 .. 4) {
         float angle = at.angle + turn * 0.02f;
-        foreach_reverse (dz; -12 .. 13) {
+        foreach_reverse (dz; LOWEST_BRIDGE_PLANK .. 13) {
             Position spot = towerSpot(world, site, radius * cosf(angle), radius * sinf(angle), at.z + dz + 0.5f);
             if (isPlankAt(world, spot)) {
                 return Maybe!Position.of(spot);
@@ -342,7 +346,7 @@ Maybe!Position plankOut(ref Script world, SiteFrame site, Balcony at, float radi
     return Maybe!Position.init;
 }
 
-immutable int[3] ISLAND_PROBES = [8, 10, 12];
+immutable int[3] ISLAND_PROBES = [3, 5, 7];
 
 double groundClearance(ref Script world, Position at) {
     import client.structures : PenFrame, clearanceBelow;
@@ -354,7 +358,7 @@ double groundClearance(ref Script world, Position at) {
 enum float GOAL_PAST_PLANK = 10;
 
 uint grassPastBridge(ref Script world, SiteFrame site, Balcony at) {
-    Maybe!Position near = plankOut(world, site, at, BALCONY_RADIUS + 1);
+    Maybe!Position near = plankOut(world, site, at, BRIDGE_PROBE_NEAR);
     Maybe!Position far = plankOut(world, site, at, BRIDGE_PROBE_FAR);
     uint grass = 0;
     if (near.exists && far.exists) {
@@ -378,7 +382,7 @@ uint grassPastBridge(ref Script world, SiteFrame site, Balcony at) {
 }
 
 float bridgeSlope(ref Script world, SiteFrame site, Balcony at) {
-    Maybe!Position near = plankOut(world, site, at, BALCONY_RADIUS + 1);
+    Maybe!Position near = plankOut(world, site, at, BRIDGE_PROBE_NEAR);
     Maybe!Position far = plankOut(world, site, at, BRIDGE_PROBE_FAR);
     if (near.exists && far.exists) {
         Maybe!(Vec3!float) way = world.game.world.graph.wayTo(near.value, far.value);
@@ -405,15 +409,22 @@ struct Balcony {
 }
 
 Maybe!Balcony findBalcony(ref Script world, SiteFrame site) {
-    float cells = edgeCells(world.game.world.graph.layout.dimension);
     foreach (deck; 1 .. MOST_DECKS + 1) {
-        float z = deck * DECK_SEGMENTS * cells;
-        foreach (turn; 0 .. BALCONY_ANGLES) {
-            float angle = turn * 2 * PI / BALCONY_ANGLES;
-            foreach_reverse (dz; -4 .. 5) {
-                if (isPlankAt(world, towerSpot(world, site, BALCONY_RADIUS * cosf(angle), BALCONY_RADIUS * sinf(angle), z + dz + 0.5f))) {
-                    return Maybe!Balcony.of(Balcony(z + dz, angle, deck));
-                }
+        Maybe!Balcony found = balconyOn(world, site, deck);
+        if (found.exists) {
+            return found;
+        }
+    }
+    return Maybe!Balcony.init;
+}
+
+Maybe!Balcony balconyOn(ref Script world, SiteFrame site, uint deck) {
+    float z = deck * DECK_SEGMENTS * edgeCells(world.game.world.graph.layout.dimension);
+    foreach (turn; 0 .. BALCONY_ANGLES) {
+        float angle = turn * 2 * PI / BALCONY_ANGLES;
+        foreach_reverse (dz; -4 .. 5) {
+            if (isPlankAt(world, towerSpot(world, site, BALCONY_RADIUS * cosf(angle), BALCONY_RADIUS * sinf(angle), z + dz + 0.5f))) {
+                return Maybe!Balcony.of(Balcony(z + dz, angle, deck));
             }
         }
     }
@@ -546,41 +557,98 @@ void balconySideView(ref Script view) {
         float side = at.angle + SIDE_AWAY;
         view.mode(MovementMode.noclip);
         view.game.placeAt(towerSpot(view, search.site, SIDE_OUT * cosf(side), SIDE_OUT * sinf(side), at.z + SIDE_RISE), Length(0));
-        view.look(climb.waypointTo(view, towerSpot(view, search.site, SIDE_LOOK_AT * cosf(at.angle), SIDE_LOOK_AT * sinf(at.angle), at.z)).yaw, degrees(-20));
+        view.look(climb.waypointTo(view, towerSpot(view, search.site, SIDE_LOOK_AT * cosf(at.angle), SIDE_LOOK_AT * sinf(at.angle), at.z)).yaw, degrees(25));
         loadAround(view);
         view.step();
     }
 }
 
-enum float LADDER_PROBE_AHEAD = 3.5f;
+enum float LADDER_PAST_PLANK = 13;
+enum float LADDER_REACH = 8;
+enum int LADDER_MOST_DROP = 40;
+enum float LADDER_UNDER_GRASS = 6;
 
-enum float LADDER_SEEN_BELOW = 12;
+enum float LADDER_SEEN_BELOW = 6;
 enum float LADDER_SEEN_ASIDE = 8;
+
+struct Ladder {
+    Position vine;
+    Vec3!float along;
+}
+
+Maybe!Ladder ladderPast(ref Script world, SiteFrame site, Balcony at) {
+    Maybe!Position nearPlank = plankOut(world, site, at, BRIDGE_PROBE_NEAR);
+    Maybe!Position farPlank = plankOut(world, site, at, BRIDGE_PROBE_FAR);
+    if (nearPlank.exists && farPlank.exists) {
+        Maybe!(Vec3!float) chord = world.game.world.graph.wayTo(nearPlank.value, farPlank.value);
+        if (chord.exists) {
+            float block = world.game.blockLength().value;
+            Vec3!float unit = chord.value.scaled(1 / magnitude(chord.value));
+            Position past = world.game.world.graph.movedBy(farPlank.value, unit.scaled(LADDER_PAST_PLANK * block));
+            Position spot = world.game.world.graph.view.ensureNormalized(past);
+            foreach (drop; 0 .. LADDER_MOST_DROP) {
+                Maybe!Material held = materialAt(world, spot);
+                Vec3!float up = gravityAt(world.game.world.graph, spot).up;
+                spot = world.game.world.graph.view.ensureNormalized(world.game.world.graph.movedBy(spot, up.scaled(-block)));
+                if (held.exists && held.value == materialNamed("base:grass")) {
+                    Position under = world.game.world.graph.movedBy(spot, up.scaled(-LADDER_UNDER_GRASS * block));
+                    world.game.generateWithin(under, Length(LADDER_REACH * block));
+                    Maybe!Position vine = nearestBlock(world.game.world.graph, under, materialNamed("base:willow-leaves"), Length(LADDER_REACH * block));
+                    if (vine.exists) {
+                        return Maybe!Ladder.of(Ladder(vine.value, unit));
+                    } else {
+                        return Maybe!Ladder.init;
+                    }
+                }
+            }
+        }
+    }
+    return Maybe!Ladder.init;
+}
+
+Maybe!Ladder findLadder(ref Script world) {
+    import plugins.horospheres.horospheres : TREE_TAG;
+    import common.worldgen.horospheres : Horosphere, HorosphereStage;
+    import plugins.horospheres.tree : Growth;
+    import plugins.arbor.plugin : isBalconyAt, isLadderAt;
+    Maybe!Ladder found;
+    uint tried = 0;
+    size_t index = 0;
+    while (!found.exists && tried < MOST_TREES && index < world.game.world.graph.horospheres.horospheres.length) {
+        Horosphere risen = world.game.world.graph.horospheres.horospheres.ptr[index];
+        if (risen.stage != HorosphereStage.free && world.game.world.graph.horospheres.kinds.ptr[risen.kind].tag == TREE_TAG) {
+            Growth growth = Growth(world.game.world.graph.view.ensureSiteHash(risen.foot, SitePart.vertex), 0);
+            foreach (deck; 1 .. MOST_DECKS + 1) {
+                if (!found.exists && tried < MOST_TREES && isBalconyAt(growth, deck * DECK_SEGMENTS) && isLadderAt(growth, deck * DECK_SEGMENTS)) {
+                    tried += 1;
+                    Maybe!Balcony balcony = balconyOn(world, risen.foot, deck);
+                    if (balcony.exists) {
+                        found = ladderPast(world, risen.foot, balcony.value);
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    return found;
+}
 
 void ladderView(ref Script view) {
     view.defaultWorld();
     walk.spawn(view);
-    TreeSearch search = searchBalconies(view);
-    view.check(search.balcony.exists, "no balcony bridge on %u climbed trees", search.trees);
+    Maybe!Ladder found = findLadder(view);
+    view.check(found.exists, "no ladder hangs under the first %u balconies whose roll gives one", MOST_TREES);
     if (!view.isFailed) {
-        Balcony at = search.balcony.value;
-        Maybe!Position nearPlank = plankOut(view, search.site, at, BALCONY_RADIUS + 1);
-        Maybe!Position farPlank = plankOut(view, search.site, at, BRIDGE_PROBE_FAR);
-        view.check(nearPlank.exists && farPlank.exists, "the balcony bridge's planks were not found");
-        if (!view.isFailed) {
-            float block = view.game.blockLength().value;
-            Maybe!(Vec3!float) chord = view.game.world.graph.wayTo(nearPlank.value, farPlank.value);
-            Vec3!float unit = chord.value.scaled(1 / magnitude(chord.value));
-            Position over = view.game.world.graph.movedBy(farPlank.value, unit.scaled((ISLAND_OUT - BRIDGE_PROBE_FAR + LADDER_PROBE_AHEAD) * block));
-            Vec3!float up = gravityAt(view.game.world.graph, over).up;
-            Position axis = view.game.world.graph.movedBy(over, up.scaled(-LADDER_SEEN_BELOW * block));
-            Vec3!float aside = Vec3!float(unit.y * up.z - unit.z * up.y, unit.z * up.x - unit.x * up.z, unit.x * up.y - unit.y * up.x);
-            view.mode(MovementMode.noclip);
-            view.game.placeAt(view.game.world.graph.movedBy(axis, aside.scaled(LADDER_SEEN_ASIDE * block / magnitude(aside))), Length(0));
-            view.look(climb.waypointTo(view, axis).yaw, degrees(0));
-            loadAround(view);
-            view.step();
-        }
+        float block = view.game.blockLength().value;
+        Vec3!float unit = found.value.along;
+        Vec3!float up = gravityAt(view.game.world.graph, found.value.vine).up;
+        Position axis = view.game.world.graph.movedBy(found.value.vine, up.scaled(-LADDER_SEEN_BELOW * block));
+        Vec3!float aside = Vec3!float(unit.y * up.z - unit.z * up.y, unit.z * up.x - unit.x * up.z, unit.x * up.y - unit.y * up.x);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(view.game.world.graph.movedBy(axis, aside.scaled(LADDER_SEEN_ASIDE * block / magnitude(aside))), Length(0));
+        view.look(climb.waypointTo(view, axis).yaw, degrees(0));
+        loadAround(view);
+        view.step();
     }
 }
 
@@ -597,7 +665,7 @@ void balconyStandView(ref Script view) {
         view.wait(walk.SETTLE_SECONDS);
         Maybe!Position ahead = plankOut(view, search.site, at, BRIDGE_PROBE_FAR);
         if (ahead.exists) {
-            view.look(climb.waypointTo(view, ahead.value).yaw, degrees(-10));
+            view.look(climb.waypointTo(view, ahead.value).yaw, degrees(10));
         }
         loadAround(view);
         view.step();
@@ -615,7 +683,7 @@ void balconyView(ref Script view) {
         float y = sinf(at.angle);
         view.mode(MovementMode.noclip);
         view.game.placeAt(towerSpot(view, search.site, BALCONY_RADIUS * x, BALCONY_RADIUS * y, at.z + HUT_EYE), Length(0));
-        view.look(climb.waypointTo(view, towerSpot(view, search.site, BRIDGE_SIGHT * x, BRIDGE_SIGHT * y, at.z + HUT_EYE)).yaw, degrees(-15));
+        view.look(climb.waypointTo(view, towerSpot(view, search.site, BRIDGE_SIGHT * x, BRIDGE_SIGHT * y, at.z + HUT_EYE)).yaw, degrees(15));
         loadAround(view);
         view.step();
     }
@@ -782,7 +850,7 @@ void crossBalcony(ref Script world) {
         Position goal = world.game.world.graph.movedBy(plankStart, unit.scaled((ISLAND_OUT - BALCONY_RADIUS) * world.game.blockLength().value));
         float slope = bridgeSlope(world, site, at);
         uint grassAhead = grassPastBridge(world, site, at);
-        Maybe!Position nearPlank = plankOut(world, site, at, BALCONY_RADIUS + 1);
+        Maybe!Position nearPlank = plankOut(world, site, at, BRIDGE_PROBE_NEAR);
         Maybe!Position farPlank = plankOut(world, site, at, BRIDGE_PROBE_FAR);
         if (nearPlank.exists && farPlank.exists) {
             Maybe!(Vec3!float) chord = world.game.world.graph.wayTo(nearPlank.value, farPlank.value);
@@ -797,7 +865,7 @@ void crossBalcony(ref Script world) {
         BridgeWalk crossing = walkBridgeTo(world, goal, plank);
         Maybe!Material below = walk.lookBelow(world);
         bool onGrass = below.exists && below.value == materialNamed("base:grass");
-        world.claim(Topic.blocks, "Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.", started && world.isOnGround() && onGrass, Measure.of("bridge's rise along it against the local up, 15 to 23 out", slope), Measure.of("cells from the island to the ground below it", clearance), Measure.of("grass cells 8 to 12 blocks past the plank 23 out", grassAhead), Measure.of("highest over the start", crossing.highest), Measure.of("lowest under the start", crossing.lowest), Measure.of("first block below at the end", walk.nameOf(below)), Measure.of("standing at the end", cast(int) world.isOnGround()), Measure.of("blocks walked", crossing.crossed), Measure.of("blocks from the trunk's axis at the end", world.game.sightingOfPlace(towerSpot(world, site, 0, 0, at.z + STAND_OVER)).distance.value / world.game.blockLength().value), Measure.of("standing at the start", cast(int) started));
+        world.claim(Topic.blocks, "Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.", started && world.isOnGround() && onGrass, Measure.of("bridge's rise along it against the local up, 17 to 20 out", slope), Measure.of("cells from the island to the ground below it", clearance), Measure.of("grass cells 3 to 7 blocks past the plank 20 out", grassAhead), Measure.of("highest over the start", crossing.highest), Measure.of("lowest under the start", crossing.lowest), Measure.of("first block below at the end", walk.nameOf(below)), Measure.of("standing at the end", cast(int) world.isOnGround()), Measure.of("blocks walked", crossing.crossed), Measure.of("blocks from the trunk's axis at the end", world.game.sightingOfPlace(towerSpot(world, site, 0, 0, at.z + STAND_OVER)).distance.value / world.game.blockLength().value), Measure.of("standing at the start", cast(int) started));
     }
 }
 
@@ -854,7 +922,7 @@ Maybe!Onward findOnward(ref Script world) {
     world.check(search.balcony.exists, "no balcony bridge on %u climbed trees", search.trees);
     if (!world.isFailed) {
         Balcony at = search.balcony.value;
-        Maybe!Position nearPlank = plankOut(world, search.site, at, BALCONY_RADIUS + 1);
+        Maybe!Position nearPlank = plankOut(world, search.site, at, BRIDGE_PROBE_NEAR);
         Maybe!Position farPlank = plankOut(world, search.site, at, BRIDGE_PROBE_FAR);
         world.check(nearPlank.exists && farPlank.exists, "the balcony bridge's planks were not found");
         if (!world.isFailed) {

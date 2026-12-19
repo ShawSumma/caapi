@@ -15,8 +15,8 @@ void world(const(Api)* api, Site site, const(void)* data) {
     api.tileReach(api, KindTag.of(BACKROOMS_TAG), layout.reachAbove(), layout.reachBelow());
     api.worldLook(api, BACKROOMS_LOOK);
     at.build("underground");
-    Spot spawn = layout.onFloor(layout.ARRIVAL);
-    upright(at).entrance(spawn.x, spawn.y, spawn.z);
+    Spot door = layout.onFloor(layout.DOOR);
+    upright(at).entrance(door.x, door.y, door.z);
 }
 
 immutable Dependency[6] NEEDS = [dependencyOn(BASE), dependencyOn("connector"), dependencyOn("blocks"), dependencyOn("rooms"), dependencyOn("horospheres"), dependencyOn("caves")];

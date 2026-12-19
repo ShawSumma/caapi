@@ -767,6 +767,7 @@ struct Quickened {
     double gained = 0;
     double bornGain = 0;
     double bornFelt = 0;
+    double mostGain = 0;
     uint lives;
     double seen = 0;
     double predicted = 0;
@@ -811,7 +812,9 @@ void gainQuickening(ref Script world, ref Array!Tracked cells, ref Array!Quicken
     foreach (index, ref tracked; cells.slice()) {
         if (tracked.origin == Origin.generated) {
             Position at = blockPosition(world.game, tracked.chunk, tracked.cell);
-            plants.ptr[index].gained += airAt(world.game, at).pressure * exhaledFrom(world.game, blocksAwayOfTracked(world, tracked, chunks)) * WILD_STEP.value;
+            double gain = airAt(world.game, at).pressure * exhaledFrom(world.game, blocksAwayOfTracked(world, tracked, chunks)) * WILD_STEP.value;
+            plants.ptr[index].gained += gain;
+            plants.ptr[index].mostGain = higherOf(plants.ptr[index].mostGain, gain);
         }
     }
 }
@@ -847,7 +850,7 @@ void watchQuickened(ref Script world, ref Array!Tracked cells, ref Array!Quicken
                 advances.seen += seen;
                 advances.predicted += predicted;
                 advances.mostApart = higherOf(advances.mostApart, apart);
-                if (apart > 2 * tracked.pace * WILD_STEP.value + QUICKENED_AGREES * predicted) {
+                if (apart > 2 * tracked.pace * WILD_STEP.value + plant.mostGain + QUICKENED_AGREES * predicted) {
                     advances.outside += 1;
                 }
                 plant.lives += 1;

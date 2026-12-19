@@ -48,7 +48,6 @@ enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
 enum float LEAD_FRAMES = 30.0f;
 enum float MOST_LEAD = CAMERA_REACH;
-enum double STEP_BUDGET_MILLISECONDS = 8.0;
 enum double LEAST_STEP_BUDGET = 4.0;
 enum double MOST_STEP_BUDGET = 8.0;
 enum double LOADING_MOST_STEP_BUDGET = 10.0;
@@ -155,7 +154,7 @@ struct LocalWorld {
     Array!uint candidates;
     double rebuildTravel = 0;
     double startTravel = 0;
-    double stepBudget = STEP_BUDGET_MILLISECONDS;
+    double stepBudget = MOST_STEP_BUDGET;
     uint nearbyChecks;
     uint streamerChecks;
     Pacing pacing;
@@ -299,7 +298,7 @@ struct LocalWorld {
     void planAhead() {
         if (ahead == Ahead.idle) {
             candidates.clear();
-            const(NearbyScratch)* next = &nearby[1 - published];
+            const(NearbyScratch)* next = pending();
             if (nearby[published].isBuilding()) {
                 nearby[published].collectUnpainted(graph, candidates, paintBatch());
             } else if (next.isBuilding() && !next.isKeeping()) {
@@ -353,30 +352,29 @@ struct LocalWorld {
         } else if (ahead == Ahead.planned) {
             ahead = Ahead.idle;
         }
-        joinRider();
-        joinMeshes();
+        joinRiding(rider);
+        joinRiding(meshPass);
     }
 
-    void joinMeshes() {
-        if (meshPass.exists) {
+    void joinRiding(ref Maybe!Rider riding) {
+        if (riding.exists) {
             double start = nowMilliseconds();
-            Rider done = meshPass.value;
-            meshPass = Maybe!Rider.init;
+            Rider done = riding.value;
+            riding = Maybe!Rider.init;
             streamer.executor().joinClaimed(done.job);
             done.settle(done.context, this);
             aheadMilliseconds += nowMilliseconds() - start;
         }
     }
 
-    void joinRider() {
-        if (rider.exists) {
-            double start = nowMilliseconds();
-            Rider done = rider.value;
-            rider = Maybe!Rider.init;
-            streamer.executor().joinClaimed(done.job);
-            done.settle(done.context, this);
-            aheadMilliseconds += nowMilliseconds() - start;
-        }
+    NearbyScratch* pending() {
+        return &nearby[1 - published];
+    }
+
+    void beginPendingAtCamera() {
+        pending().begin(graph, cameraPosition, rebuildDistance(), FULL_RADIUS);
+        pendingPoint = cameraPosition.local * Point!float.origin();
+        pendingCut = radiusCut;
     }
 
     void update(Pacing chosen) {
@@ -497,7 +495,7 @@ struct LocalWorld {
         if (graph.isAheadSettled()) {
             graph.quiet = Quiet.flowing;
             size_t first = unloaded.length;
-            NearbyScratch* next = &nearby[1 - published];
+            NearbyScratch* next = pending();
             const(NearbyScratch)* building = null;
             if (next.isBuilding()) {
                 building = next;
@@ -510,7 +508,7 @@ struct LocalWorld {
     void keepCameraCollected() {
         uint cameraSlot = graph.slotOf(cameraPosition.node).value;
         nearby[published].collectAround(graph, cameraSlot, cameraInNearbyFrame() * Point!float.origin(), CAMERA_REACH);
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         MaybeIndex!uint index = next.indexOf(cameraSlot);
         if (next.isBuilding() && !next.isKeeping() && index.exists) {
             next.collectAround(graph, cameraSlot, next.nodes.ptr[index.value].transform * cameraPosition.local * Point!float.origin(), CAMERA_REACH);
@@ -554,11 +552,9 @@ struct LocalWorld {
 
     void recoverNearby() {
         double start = nowMilliseconds();
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         if (!next.isBuilding() || next.isKeeping() || !next.indexOf(graph.slotOf(cameraPosition.node).value).exists) {
-            next.begin(graph, cameraPosition, rebuildDistance(), FULL_RADIUS);
-            pendingPoint = cameraPosition.local * Point!float.origin();
-            pendingCut = radiusCut;
+            beginPendingAtCamera();
             next.advance(graph, Deadline.at(start + RECOVERY_BUDGET_MILLISECONDS), streamer.executor(), paintAllowance(), paintBatch());
         }
         nearbyStats.recoveries += 1;
@@ -571,7 +567,7 @@ struct LocalWorld {
     void refreshNearby(Deadline deadline) {
         double start = nowMilliseconds();
         NearbyScratch* current = &nearby[published];
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         Point!float camera = cameraInNearbyFrame() * Point!float.origin();
         if ((current.isBuilding() || nearbyStage == NearbyStage.rebuilding) && streamer.travel - startTravel > REBUILD_ABANDON_TRAVEL) {
             abandonRebuild(deadline);
@@ -615,11 +611,9 @@ struct LocalWorld {
     }
 
     void abandonRebuild(Deadline deadline) {
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         cutRadius(streamer.travel - rebuildTravel);
-        next.begin(graph, cameraPosition, rebuildDistance(), FULL_RADIUS);
-        pendingPoint = cameraPosition.local * Point!float.origin();
-        pendingCut = radiusCut;
+        beginPendingAtCamera();
         rebuildTravel = streamer.travel;
         startTravel = streamer.travel;
         next.advance(graph, deadline, streamer.executor(), paintAllowance(), paintBatch());
@@ -642,7 +636,7 @@ struct LocalWorld {
 
     void startNext(Point!float camera) {
         NearbyScratch* current = &nearby[published];
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         next.beginFrom(*current, graph, camera, rebuildDistance(), FULL_RADIUS);
         pendingPoint = camera;
         pendingCut = radiusCut;
@@ -653,15 +647,13 @@ struct LocalWorld {
     }
 
     void publishOrRestart() {
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         if (next.indexOf(graph.slotOf(cameraPosition.node).value).exists) {
             cutRadius(streamer.travel - rebuildTravel);
             nearbyStats.pendingTravel += streamer.travel - startTravel;
             publish(pendingPoint);
         } else {
-            next.begin(graph, cameraPosition, rebuildDistance(), FULL_RADIUS);
-            pendingPoint = cameraPosition.local * Point!float.origin();
-            pendingCut = radiusCut;
+            beginPendingAtCamera();
             startTravel = streamer.travel;
         }
     }
@@ -681,7 +673,7 @@ struct LocalWorld {
     void followCamera() {
         uint cameraSlot = graph.slotOf(cameraPosition.node).value;
         NearbyScratch* current = &nearby[published];
-        NearbyScratch* next = &nearby[1 - published];
+        NearbyScratch* next = pending();
         Motion!float toCamera = current.nodes.ptr[current.indexOf(cameraSlot).value].transform;
         if (!next.isKeeping() && isFarFromOrigin(toCamera * cameraPosition.local)) {
             Motion!float toFrame = toCamera.inverse();
@@ -712,8 +704,7 @@ struct LocalWorld {
     }
 
     Maybe!GraphCastHit castRayFrom(Position eye, float tanhDistance) const {
-        Ray ray = Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
-        return graph.rayCast(eye, ray, tanhDistance, view.visible);
+        return graph.rayCast(eye, forwardRay(), tanhDistance, view.visible);
     }
 
     bool isEmptyAt(Placement placement) const {
@@ -747,8 +738,7 @@ struct LocalWorld {
         } else {
             Material lens = materialAtHit(first.value);
             MaterialSet through = view.visible.joined(perception.lenses.ptr[lens.id].reveals).without(MaterialSet.init.including(lens));
-            Ray ray = Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
-            Maybe!GraphCastHit behind = graph.rayCast(cameraPosition, ray, tanhReach, through);
+            Maybe!GraphCastHit behind = graph.rayCast(cameraPosition, forwardRay(), tanhReach, through);
             if (behind.exists && perception.lenses.ptr[lens.id].reveals.has(materialAtHit(behind.value))) {
                 return Maybe!Material.of(materialAtHit(behind.value));
             } else {
@@ -833,6 +823,10 @@ struct LocalWorld {
         }
         holders.release();
     }
+}
+
+Ray forwardRay() {
+    return Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
 }
 
 float eyeGain(float light, float mostGain) {

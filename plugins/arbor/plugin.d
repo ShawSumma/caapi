@@ -1,13 +1,13 @@
 module plugins.arbor.plugin;
 
-import core.stdc.math : atanh, cosh, floor, sinh, sqrt, tanh;
+import core.stdc.math : atanh, cosh, floor, sinh, sqrt;
 import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, RoomTag, Site, Span, Spot, Traced, entryOf, tagNamed, typedTile;
 import plugins.api.binding : bound;
 import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
 import plugins.horospheres.horospheres : TREE_HEIGHTS, TREE_TAG;
 import plugins.horospheres.tree : treeMaterials = materials;
 import plugins.horospheres.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, Trunk, branch, coshApart, growthOf, isGrownAt, planned, resolveTree, segment, siteDistance;
-import plugins.turtle.turtle : Drawing, FULL_TURN, PI, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, onWedge, ringRows, treadSpan, wedgeRows;
+import plugins.turtle.turtle : Drawing, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, onWedge, ringRows, treadSpan, wedgeRows;
 
 enum string LOOK = "arbor:look";
 
@@ -164,7 +164,7 @@ enum double ISLAND_TREE = 10;
 enum double ISLAND_TREE_RADIUS = 1.2;
 enum double ISLAND_BOLE = TIP_LEAVES.largest + STAIR_HEADROOM;
 
-bool isBalconyAt(Growth growth, int segment) {
+bool isBalconyAt()(Growth growth, int segment) {
     return roll(mixed(growth.tree, segment), BALCONY_SALT) < BALCONY_ODDS;
 }
 
@@ -187,15 +187,10 @@ void island(Drawing end) {
     branch!(Mode.paint)(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0, null, Bough.limb);
 }
 
-double levelBend(Turtle tower, int segment) {
-    double cell = tower.edgeLength() / tower.edgeCells();
-    return BRIDGE_STEP * cell * tanh(segment * tower.edgeCells() * cell) * FULL_TURN / (2 * PI);
-}
-
-Drawing bridgeFrom(Drawing start, double bend) {
-    Drawing pen = start;
+Drawing bridgeFrom(Drawing start) {
+    Drawing pen = start.level();
     foreach (step; 0 .. cast(int)(BRIDGE_REACH / BRIDGE_STEP)) {
-        pen = pen.limbBuilt(materials.deck, BRIDGE_STEP, BRIDGE_RADIUS, BRIDGE_RADIUS).turn(0, bend);
+        pen = pen.limbBuilt(materials.deck, BRIDGE_STEP, BRIDGE_RADIUS, BRIDGE_RADIUS).level();
     }
     return pen;
 }
@@ -254,10 +249,9 @@ void ladder(Drawing islandEnd, double most) {
 
 void balcony(Turtle tower, Growth growth, int segment) {
     double turn = balconyTurn(growth, segment);
-    double bend = levelBend(tower, segment);
     ulong deckHash = mixed(growth.tree, segment);
     Drawing leaving = tower.openPen().roll(turn).turn(0, QUARTER_TURN).forward(DECK_OUT - 1);
-    Drawing end = bridgeFrom(leaving, bend);
+    Drawing end = bridgeFrom(leaving);
     island(end);
     if (isLadderAt(growth, segment)) {
         ladder(end, (DECK_EVERY + 1) * tower.edgeCells());
@@ -265,7 +259,7 @@ void balcony(Turtle tower, Growth growth, int segment) {
     Drawing middle = end.forward(ISLAND_STEP);
     foreach (index; 0 .. onwardCount(deckHash)) {
         Drawing onward = turnedLevel(middle, onwardTurn(deckHash, index)).forward(ISLAND_LUMP - BRIDGE_RADIUS);
-        island(bridgeFrom(onward, bend));
+        island(bridgeFrom(onward));
     }
 }
 

@@ -2450,6 +2450,7 @@ struct Game {
         worlds.starts.clear();
         worlds.startAt = MaybeIndex!uint.init;
         Graph scratch = Graph.make(this.world.graph.layout.dimension, worldgenAt(world));
+        scratch.bindView();
         StructureProblem problem = placeWorldStructure(scratch);
         if (!problem.isPresent) {
             foreach (index; 0 .. sightCount(scratch)) {

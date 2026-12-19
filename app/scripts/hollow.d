@@ -157,7 +157,6 @@ enum double TERRACE_LOOK_PITCH = 10;
 enum double TERRACE_LEAST_RISE = 4;
 enum double TERRACE_WALK_SHARE = 4;
 enum double TERRACE_PRESS_SECONDS = 0.25;
-enum double TERRACE_STALLED_BLOCKS = 0.25;
 
 double blocksAboveFloor(ref Script world) {
     Graph* graph = &world.game.world.graph;
@@ -183,11 +182,7 @@ void hollowTerraceClimb(ref Script world) {
         float before = world.traveled().value;
         while (walking < TERRACE_WALK_SHARE * distance / world.game.character.walkSpeed.value) {
             world.look(climb.waypointTo(world, terraceCentre).yaw, degrees(0));
-            float pressedFrom = world.traveled().value;
-            world.press(TERRACE_PRESS_SECONDS, Key.forward);
-            if (world.traveled().value - pressedFrom < TERRACE_STALLED_BLOCKS * shell.cell) {
-                world.press(TERRACE_PRESS_SECONDS, Key.forward, Key.up);
-            }
+            walk.climbForward(world, TERRACE_PRESS_SECONDS, world.timestep, walk.ClimbGoal.timed, 0);
             walking += TERRACE_PRESS_SECONDS;
             if (world.isOnGround()) {
                 highest = higherOf(highest, blocksAboveFloor(world));

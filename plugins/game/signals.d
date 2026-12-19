@@ -905,13 +905,17 @@ void emit(ref Game game, ref SignalBlock block) {
             if (shown.exists && restingOf.ptr[shown.value.id] != Material.none) {
                 block.output.set(Signal(1), 1);
             }
-            game.signals.networks.ptr[block.network.value].addAll(block.output);
+            if (block.network.exists) {
+                game.signals.networks.ptr[block.network.value].addAll(block.output);
+            }
             send(game, block);
             break;
         case SignalPart.tally:
             block.output.items.clear();
             countChests(game, block);
-            game.signals.networks.ptr[block.network.value].addAll(block.output);
+            if (block.network.exists) {
+                game.signals.networks.ptr[block.network.value].addAll(block.output);
+            }
             send(game, block);
             break;
     }

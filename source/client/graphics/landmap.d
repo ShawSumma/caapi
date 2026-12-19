@@ -1,8 +1,8 @@
 module client.graphics.landmap;
 
 import core.stdc.string : memcpy;
-import bindings.platform : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VkDescriptorBufferInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceSize, VkPhysicalDevice, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCreateDescriptorPool, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkUpdateDescriptorSets;
-import client.graphics.pipeline : GpuBuffer, WHOLE_SIZE, bufferWrite, createSetLayout, expectSuccess, layoutBinding;
+import bindings.platform : VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_FRAGMENT_BIT, VkDescriptorBufferInfo, VkDescriptorPool, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceSize, VkPhysicalDevice, VkWriteDescriptorSet, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkUpdateDescriptorSets;
+import client.graphics.pipeline : GpuBuffer, WHOLE_SIZE, allocateSet, bufferWrite, createDescriptorPool, createSetLayout, layoutBinding;
 
 enum uint LAND_TEXELS_BINDING = 0;
 enum uint LAND_TEXEL_BYTES = 4 * float.sizeof;
@@ -21,18 +21,8 @@ struct LandMapBuffer {
         VkDescriptorPoolSize[1] sizes = [
             VkDescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1),
         ];
-        VkDescriptorPoolCreateInfo poolInfo;
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.maxSets = 1;
-        poolInfo.poolSizeCount = sizes.length;
-        poolInfo.pPoolSizes = sizes.ptr;
-        expectSuccess(vkCreateDescriptorPool(device, &poolInfo, null, &pool));
-        VkDescriptorSetAllocateInfo allocateInfo;
-        allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        allocateInfo.descriptorPool = pool;
-        allocateInfo.descriptorSetCount = 1;
-        allocateInfo.pSetLayouts = &layout;
-        expectSuccess(vkAllocateDescriptorSets(device, &allocateInfo, &set));
+        pool = createDescriptorPool(device, sizes[], 1);
+        set = allocateSet(device, pool, layout);
         ensureRoom(physicalDevice, device, LAND_TEXEL_BYTES);
     }
 

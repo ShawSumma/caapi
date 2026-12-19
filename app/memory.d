@@ -3,7 +3,7 @@ module app.memory;
 import core.stdc.math : asinf, floorf, sinhf, tanf;
 import core.stdc.stdio : FILE, fprintf;
 import app.bench_check : isSettledSolid;
-import app.session : HeapBytes, WINDOW_HEIGHT, heapBytes, peakResidentBytes, residentBytes;
+import app.session : HeapBytes, heapBytes, peakResidentBytes, residentBytes;
 import base.array : Array;
 import base.hashmap : HashMap, HashSlot;
 import base.heap : WorkHeap;
@@ -351,7 +351,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
         }
     }
     size_t nodeBytes = Node.sizeof + NodeState.sizeof + NodeStructure.sizeof + NodeHorospheres.sizeof + NodeRises.sizeof + uint.sizeof + 2 * (NearbyNode.sizeof + Collected.sizeof);
-    float pixelAngle = 2 * tanf(HALF_VERTICAL_FOV.value) / WINDOW_HEIGHT;
+    float pixelAngle = 2 * tanf(HALF_VERTICAL_FOV.value) / renderer.swapchain.extent.height;
     fprintf(report, "world by distance from the camera (node bytes count slot records and both nearby sets; tiles by their face node, outside the set or gone at the end):\n");
     foreach (index, ref shell; shells) {
         size_t bytes = shell.nodes * nodeBytes + shell.holding * CORNER_COUNT * Chunk.sizeof + shell.dense * cellCount(graph.layout.dimension) + shell.buildingBytes + shell.brushes * Brush.sizeof;

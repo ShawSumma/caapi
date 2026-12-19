@@ -14,6 +14,7 @@ import client.structures : cellLengthOf, lampCallsOf, tileCallsOf;
 import client.texels : CHANNEL_MOST;
 import client.tiles : TaskEnd, TileHost, TileMode, tileApi;
 import client.world : LocalWorld, Rider;
+import common.color : SRGB_LINEAR_SLOPE;
 import common.graph : Graph, NodeId;
 import common.material : glowing, has, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
@@ -41,7 +42,6 @@ enum float REBASE_DISTANCE = NODE_RADIUS;
 enum float WINDOW_SECONDS = 2;
 enum float LAMP_SPAN = 1;
 enum double LAMP_DEPTH = 0.85;
-enum double SRGB_LINEAR_SLOPE = 12.92;
 enum double HALF_STEP = 0.5;
 enum double CUBE_MEAN_SHADOW = 1.5;
 enum uint REACH_HALVINGS = 40;
@@ -62,11 +62,10 @@ enum Blocks : ubyte {
     shown,
 }
 
-Blocks isInBlocks(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
+Blocks blocksOf(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
     MaybeIndex!uint slot = graph.slotOf(id);
     if (meshes.isDrawn(graph, id, corner)) {
-        uint chunkIndex = meshes.renderBlocks.ptr[graph.chunks.blockOf(slot.value).value].value * CORNER_COUNT + corner;
-        if (meshes.drawableRecords.ptr[meshes.chunks.at(chunkIndex).drawable].faceCount > 0) {
+        if (meshes.faceCountOf(graph.chunks.blockOf(slot.value), corner) > 0) {
             return Blocks.shown;
         } else {
             return Blocks.coming;
@@ -423,7 +422,7 @@ struct FarLamps {
     }
 
     void advance(ref LocalWorld world, float halfTangent, uint pixelsTall, Speed walkSpeed) {
-        world.joinRider();
+        world.joinRiding(world.rider);
         if (!epoch.exists || epoch.value != world.epoch) {
             forget();
             epoch = Maybe!uint.of(world.epoch);

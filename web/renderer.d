@@ -4,7 +4,7 @@ import core.stdc.math : lround, tanf;
 import core.stdc.stdlib : free;
 import base.numbers : higherOf;
 import base.units : Speed;
-import client.farlamps : FarLamp, FarLampPush, FarLamps, isInBlocks;
+import client.farlamps : FarLamp, FarLampPush, FarLamps, blocksOf;
 import client.graphics.uniforms : HALF_VERTICAL_FOV;
 import common.graph : NodeId;
 import geometry.honeycomb : Corner;
@@ -108,7 +108,7 @@ enum Program : uint {
     voxels,
     highlight,
     marker,
-    fog,
+    compose,
     crosshair,
     hud,
     present,
@@ -126,7 +126,7 @@ immutable ProgramSource[Program.max + 1] PROGRAM_SOURCES = [
     Program.voxels: ProgramSource(webShader(import("voxels.vert")), webShader(import("voxels.frag"))),
     Program.highlight: ProgramSource(webShader(import("highlight.vert")), webShader(import("highlight.frag"))),
     Program.marker: ProgramSource(webShader(import("marker.vert")), webShader(import("marker.frag"))),
-    Program.fog: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("fog.frag"))),
+    Program.compose: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("compose.frag"))),
     Program.crosshair: ProgramSource(webShader(import("crosshair.vert")), webShader(import("crosshair.frag"))),
     Program.hud: ProgramSource(webShader(import("hud.vert")), webShader(import("hud.frag"))),
     Program.present: ProgramSource(webShader(import("fullscreen.vert")), webShader(import("present.frag"))),
@@ -349,7 +349,7 @@ struct WebRenderer {
             meshes.applyJoined(world.nearby[world.published]);
             foreach (worker; meshes.batch.workers.slice()) {
                 foreach (record; worker.records.slice()) {
-                    farLamps.hideIfDrawn(world.graph.idAt(record.slot.slot), record.slot.corner, (NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+                    farLamps.hideIfDrawn(world.graph.idAt(record.slot.slot), record.slot.corner, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
                 }
             }
         }
@@ -381,9 +381,9 @@ struct WebRenderer {
         float halfTangent = tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value;
         farLamps.advance(world, halfTangent, height, walkSpeed);
         if (unloadedCount > 0 || world.listVersion != farLamps.shownVersion) {
-            farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+            farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
         }
-        farLamps.settleShown((NodeId id, Corner corner) => isInBlocks(world.graph, meshes, id, corner));
+        farLamps.settleShown((NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
         if (farLamps.changedFrom < farLamps.lamps.length) {
             web_gl_far_lamps(farLamps.lamps.ptr, cast(uint) farLamps.changedFrom, cast(uint) farLamps.lamps.length);
         }
@@ -391,7 +391,7 @@ struct WebRenderer {
         uint sceneTall = higherOf(cast(uint) lround(height * scale), 1u);
         FarLampPush lampPush = farLamps.pushFor(halfTangent, sceneTall);
         if (world.graph.structures.blueprint.shell.exists) {
-            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch);
+            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch, farLamps.surfaces);
         }
         CommonUniforms uniforms = commonUniforms(world, width, height, scale, meshes.detailFill.stage, shellColors);
         LandPlanes planes = meshes.settlePlanes(world, Deadline.at(nowMilliseconds() + PLANES_MILLISECONDS));

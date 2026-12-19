@@ -136,7 +136,7 @@ struct Deadline {
             }
             return left == 0;
         } else {
-            return milliseconds.exists && now >= milliseconds.value;
+            return isOverdue(now);
         }
     }
 }

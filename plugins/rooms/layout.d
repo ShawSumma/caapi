@@ -49,7 +49,8 @@ enum uint WEDGES = FACE_CORNERS * WEDGE_SLABS;
 immutable Span[WEDGE_SLABS] WEDGE_X = [Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(-QUARTER, -1)];
 immutable Span[WEDGE_SLABS] WEDGE_Y = [Span(0, QUARTER - 1), Span(-QUARTER, -1), Span(0, QUARTER - 1)];
 enum Span WEDGE_Z = Span(0, WEDGE_DEPTH - 1);
-immutable Spot ARRIVAL = Spot(14, 4.5, 0);
+immutable Spot DOOR = Spot(14, 4.5, 0);
+immutable Spot ARRIVAL = Spot(10, 4.5, 0);
 immutable Spot ARRIVAL_TOWARD = Spot(0, 0, 0);
 
 Spot onFloor(Spot at) {

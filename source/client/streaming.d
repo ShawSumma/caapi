@@ -10,7 +10,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, MAIN_WORKER, ParallelJob, TaskSource, WorkerPool;
 import base.units : Length;
-import client.arrivals : Integrator;
+import client.arrivals : Integrator, Resolving;
 import client.tasks : BuildingRequest, BuildingResult, GenKind, GenRequest, GenResult, TaskQueues, takeTask, workerThreadCount;
 import common.character.features : RequiredChunks, visitCells;
 import common.eviction : KEEP_RADIUS, Unloaded;
@@ -21,7 +21,7 @@ import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS, ensureDepthAt;
 import common.view : Foresight, GraphView;
 import common.worldgen.building : BuildingPlan;
-import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, anchorMotionOf;
+import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, MaterialPass, anchorMotionOf;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.horospheres : probeBuried, probeClear;
 import common.worldgen.store : NodeMark, NodeStructure, unpin;
@@ -230,6 +230,7 @@ void computeParams(void* context, size_t index, uint worker) {
     ChunkStructure structure = view.ensureChunkStructure(chunk.slot);
     if (structure.isKnown) {
         made.params = ChunkParams.make(*view, chunk.slot, chunk.corner);
+        made.params.materials = materialPassOf(made.params.materials, job.chunks[index].kind);
         if (view.isBlocked) {
             view.forget();
             made.end = ParamsEnd.blocked;
@@ -243,6 +244,14 @@ void computeParams(void* context, size_t index, uint worker) {
                 }
             }
         }
+    }
+}
+
+MaterialPass materialPassOf(MaterialPass made, GenKind kind) {
+    if (kind == GenKind.resolving) {
+        return MaterialPass.resolving;
+    } else {
+        return made;
     }
 }
 
@@ -439,7 +448,7 @@ struct Streamer {
             streamer.pool = WorkerPool.make(streamer.workerCount, TaskSource(&takeTask, streamer.queues));
         }
         streamer.queues.pool = streamer.pool;
-        streamer.integrator = Integrator.make(streamer.pool.participants());
+        streamer.integrator = Integrator.make(streamer.pool.participants(), Resolving.queued);
         streamer.bands = cast(NearBands*) calloc(streamer.pool.participants(), NearBands.sizeof);
         return streamer;
     }
@@ -465,6 +474,7 @@ struct Streamer {
                     if (result.end != ParamsEnd.made) {
                         madeHere += 1;
                         result.params = ChunkParams.make(graph.view, plan.chunk.slot, plan.chunk.corner);
+                        result.params.materials = materialPassOf(result.params.materials, plan.kind);
                         result.predicted = result.params.predictOccupancy();
                         if (plan.kind == GenKind.fresh) {
                             graph.chunks.existing(plan.chunk).predicted = result.predicted;
@@ -541,10 +551,7 @@ struct Streamer {
         double started = nowMilliseconds();
         integrate(graph, deadline);
         times.integrate = nowMilliseconds() - started;
-        foreach (chunk; graph.chunks.restores.slice()) {
-            planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.restoring));
-        }
-        graph.chunks.restores.clear();
+        takeRequested(graph);
         ScanRange range = ScanRange.make(cameraLocal * Point!float.origin(), distance + CUBE_RADIUS, KEEP_RADIUS + CUBE_RADIUS, lowerOf(distance, deepDistance) + CUBE_RADIUS, lowerOf(distance, shellDistance) + CUBE_RADIUS);
         if (ahead.exists) {
             range.lead = ahead.value;
@@ -589,6 +596,17 @@ struct Streamer {
         } else {
             scanAndPlan(graph, set, range, pacing, deadline);
         }
+    }
+
+    void takeRequested(ref Graph graph) {
+        foreach (chunk; graph.chunks.restores.slice()) {
+            planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.restoring));
+        }
+        graph.chunks.restores.clear();
+        foreach (chunk; graph.chunks.resolves.slice()) {
+            planned.append(PlannedChunk(chunk, NEAREST_KEY, GenKind.resolving));
+        }
+        graph.chunks.resolves.clear();
     }
 
     size_t scanAndPlan(ref Graph graph, ref const NearbyScratch set, ScanRange range, Pacing pacing, Deadline deadline) {
@@ -1151,7 +1169,7 @@ struct Streamer {
                 product = range.camera.coshDistance(center);
                 key = range.lead.coshDistance(center);
             }
-            if (request.kind == GenKind.restoring) {
+            if (request.kind != GenKind.fresh) {
                 return Maybe!float.of(key);
             } else if (product > coshf(reachOf(request.chunk.slot, index))) {
                 graph.chunks.existing(request.chunk).state = ChunkState.fresh;
@@ -1225,6 +1243,7 @@ struct Streamer {
     }
 
     void settle(ref Graph graph) {
+        takeRequested(graph);
         while (!isIdle()) {
             planParams(graph, Deadline.init);
             submitRequests(graph, Deadline.init);
@@ -1233,6 +1252,7 @@ struct Streamer {
             if (integrated == 0) {
                 queues.await(seen);
             }
+            takeRequested(graph);
         }
     }
 

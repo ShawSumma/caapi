@@ -186,12 +186,12 @@ void structureNearStart(ref Script world) {
 enum size_t LEAST_SWEEP_STOPS = 5;
 
 bool walksThrough(ref Script world, const(Position)[] stops) {
-    size_t reached = climb.followPath(world, stops);
+    size_t reached = climb.followPath(world, stops, climb.Ledges.walked);
     if (reached < stops.length) {
         world.wait(walk.SETTLE_SECONDS);
         RouteWaypoint over = climb.waypointTo(world, stops[reached]);
         if (world.isOnGround() && over.horizontal.value < climb.PASSED_DISTANCE && fabs(over.rise.value) < world.game.character.height.value) {
-            reached += 1 + climb.followPath(world, stops[reached + 1 .. $]);
+            reached += 1 + climb.followPath(world, stops[reached + 1 .. $], climb.Ledges.walked);
         }
     }
     return reached >= stops.length;

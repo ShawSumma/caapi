@@ -23,6 +23,7 @@ enum ulong LAYERED_BIT = 1UL << (POINTER_BITS + 1);
 enum uint DRAWN_SHIFT = POINTER_BITS + 2;
 enum ulong COARSE_DRAWN_BIT = 1UL << (POINTER_BITS + 4);
 enum ulong FINE_WAITING_BIT = 1UL << (POINTER_BITS + 5);
+enum ulong RESOLVING_BIT = 1UL << (POINTER_BITS + 6);
 enum uint STATE_SHIFT = FLAG_SHIFT;
 enum uint PREDICTED_SHIFT = FLAG_SHIFT + 2;
 enum ulong FIELD_MASK = 3;
@@ -295,6 +296,18 @@ struct Chunk {
         } else {
             word &= ~DEFERRED_BIT;
         }
+    }
+
+    bool isResolving() const {
+        return (word & RESOLVING_BIT) != 0;
+    }
+
+    void markResolving() {
+        word |= RESOLVING_BIT;
+    }
+
+    void unmarkResolving() {
+        word &= ~RESOLVING_BIT;
     }
 
     bool isQueued() const {
