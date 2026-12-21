@@ -1,8 +1,8 @@
 module plugins.buildings.modern;
 
-import plugins.api.api : Box, Rhythm, Span;
-import plugins.buildings.building : Bound, FLOORS, Form, Lots, Palette, Part, Parts, SIDES, STORY, Spec, Split, Tier, Traits, WINDOW_ROWS, along, banded, crown, enter, faceOf, footprint, helipad, isEmpty, makeParts, masts, materials, middle, movedOut, pickCrown, roof, setbacks, shell, storefront, tiers, width, withAlong, xSpan, ySpan;
-import plugins.turtle.turtle : boxOf, higherOf;
+import contract.site : Box, Rhythm, Span;
+import plugins.buildings.building : Bound, FLOORS, Form, Lots, Palette, Part, Parts, SIDES, Spec, Split, Tier, Traits, WINDOW_ROWS, along, banded, crown, enter, faceOf, footprint, helipad, isEmpty, makeParts, masts, middleCell, movedOut, pickCrown, roof, setbacks, shell, storefront, tiers, width, withAlong, xSpan, ySpan;
+import plugins.turtle.turtle : STORY, boxOf, higherOf;
 
 enum int SETBACKS = 1;
 enum Rhythm RAILS = Rhythm(STORY, 1, 1);
@@ -29,14 +29,14 @@ void balconied(ref const Part part, Palette palette, Box box, Tier tier) {
 void garden(ref const Part part, Tier tier) {
     Box lawn = footprint(part, tier.shrink + 1, Split.above, tier.high, tier.high);
     if (!isEmpty(lawn)) {
-        part.tower.paint(materials.lawn, lawn);
+        part.tower.paint(part.materials.lawn, lawn);
         if (width(xSpan(lawn)) >= LEAST_GARDEN && width(ySpan(lawn)) >= LEAST_GARDEN) {
-            int x = middle(xSpan(lawn));
-            int y = middle(ySpan(lawn));
+            int x = middleCell(xSpan(lawn));
+            int y = middleCell(ySpan(lawn));
             int z = tier.high;
-            part.tower.paint(materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 1, y + 1), Span(z + 3, z + 4)));
-            part.tower.paint(materials.leaves, boxOf(Span(x, x), Span(y, y), Span(z + 5, z + 5)));
-            part.tower.paint(materials.trunk, boxOf(Span(x, x), Span(y, y), Span(z + 1, z + 3)));
+            part.tower.paint(part.materials.leaves, boxOf(Span(x - 1, x + 1), Span(y - 1, y + 1), Span(z + 3, z + 4)));
+            part.tower.paint(part.materials.leaves, boxOf(Span(x, x), Span(y, y), Span(z + 5, z + 5)));
+            part.tower.paint(part.materials.trunk,boxOf(Span(x, x), Span(y, y), Span(z + 1, z + 3)));
         }
     }
 }

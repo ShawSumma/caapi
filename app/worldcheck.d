@@ -8,18 +8,21 @@ import base.clock : nowMilliseconds;
 import base.murmur : Hash128, murmurHash3;
 import client.arguments : ExitStatus, exitStatus;
 import client.arrivals : populateChunk, resolveMaterials;
-import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure;
+import client.growing : collectWaitingGrowth, growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import client.tasks : GenKind;
 import common.graph : Graph, NodeId;
-import common.material : materialCount, materialNames, nameHashOf;
+import common.material : MaterialTable = Materials, materialCount, nameHashOf;
 import common.node : Chunk, ChunkSlot, ChunkState, Materials, Voxels, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, Worldgen;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, sitePlacement, turnSite;
+import contract.material : MOST_MATERIALS, Material;
+import contract.site : Turn;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
 import geometry.lorentz : Point;
-import plugins.api.api : MOST_MATERIALS, Material, Turn;
 
 enum uint DRIVE_NEARBY_VERSION = 1;
 enum double DRIVE_BUDGET_MILLISECONDS = 5.0;
@@ -32,7 +35,7 @@ struct ContentHashes {
     Hash128 materials;
     Hash128 occupancy;
 
-    static ContentHashes fromVoxels(Corner corner, const Voxels voxels, ubyte dimension) {
+    static ContentHashes fromVoxels(ref const MaterialTable table, Corner corner, const Voxels voxels, ubyte dimension) {
         size_t cells = cast(size_t) dimension * dimension * dimension;
         ubyte* materialBytes = cast(ubyte*) malloc(HASH_HEADER_BYTES + cells * ulong.sizeof);
         ubyte* occupancy = cast(ubyte*) malloc(HASH_HEADER_BYTES + cells);
@@ -46,7 +49,7 @@ struct ContentHashes {
             foreach (y; 0 .. dimension) {
                 foreach (z; 0 .. dimension) {
                     Material material = voxels.at(cellIndex(dimension, x, y, z));
-                    materials[cell] = nameHashOf(material);
+                    materials[cell] = table.nameHashOf(material);
                     occupancy[HASH_HEADER_BYTES + cell] = 0;
                     if (material != Material.none) {
                         occupancy[HASH_HEADER_BYTES + cell] = 1;
@@ -73,7 +76,7 @@ struct WorldDigest {
             ChunkSlot slot = ChunkSlot.fromIndex(index);
             const(Chunk)* chunk = graph.chunks.at(slot);
             if (chunk.state == ChunkState.populated) {
-                digest.add(ContentHashes.fromVoxels(slot.corner, chunk.voxels, graph.layout.dimension));
+                digest.add(ContentHashes.fromVoxels(graph.materials, slot.corner, chunk.voxels, graph.layout.dimension));
             }
         }
         return digest;
@@ -204,23 +207,23 @@ ExitStatus finishWorld(FILE* output, ref Graph graph) {
     return exitStatus(!problem.isPresent);
 }
 
-ExitStatus dumpWorld(FILE* output, float radius, ubyte dimension) {
-    Graph graph = defaultGraph(dimension);
+ExitStatus dumpWorld(ref const Worlds worlds, FILE* output, float radius, ubyte dimension) {
+    Graph graph = defaultGraph(worlds, dimension);
     graph.generateWorld(radius);
     foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
         ChunkSlot slot = ChunkSlot.fromIndex(index);
         const(Chunk)* chunk = graph.chunks.at(slot);
         if (chunk.state == ChunkState.populated) {
-            printChunkLine(output, graph.idAt(slot.slot), slot.corner, ContentHashes.fromVoxels(slot.corner, chunk.voxels, dimension));
+            printChunkLine(output, graph.idAt(slot.slot), slot.corner, ContentHashes.fromVoxels(worlds.loaded.materials, slot.corner, chunk.voxels, dimension));
         }
     }
     WorldDigest.fromGraph(graph).print(output, "digest");
     return finishWorld(output, graph);
 }
 
-ExitStatus printMaterialCensus(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printMaterialCensus(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
         size_t[MOST_MATERIALS] counts;
@@ -232,7 +235,7 @@ ExitStatus printMaterialCensus(FILE* output, float radius, ubyte dimension, Worl
                 }
             }
         }
-        printCounts(output, counts[1 .. materialCount()], 1);
+        printCounts(output, worlds.loaded.materials.names.slice(), counts[1 .. worlds.loaded.materials.materialCount()], 1);
         problem = growthProblem(graph);
     }
     printProblem(output, problem);
@@ -240,10 +243,10 @@ ExitStatus printMaterialCensus(FILE* output, float radius, ubyte dimension, Worl
     return exitStatus(!problem.isPresent);
 }
 
-void printCounts(FILE* output, const(size_t)[] counts, uint first) {
+void printCounts(FILE* output, const(const(char)[])[] names, const(size_t)[] counts, uint first) {
     foreach (index, count; counts) {
         if (count > 0) {
-            const(char)[] name = materialNames.ptr[first + index];
+            const(char)[] name = names[first + index];
             fprintf(output, "%.*s %zu\n", cast(int) name.length, name.ptr, count);
         }
     }
@@ -255,9 +258,9 @@ void printProblem(FILE* output, ref const StructureProblem problem) {
     }
 }
 
-ExitStatus printWorldDigest(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printWorldDigest(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
         WorldDigest.fromGraph(graph).print(output, "digest");
@@ -268,13 +271,13 @@ ExitStatus printWorldDigest(FILE* output, float radius, ubyte dimension, Worldge
     if (problem.isPresent) {
         return ExitStatus.failed;
     } else {
-        return printDeepDigest(output, dimension, worldgen);
+        return printDeepDigest(worlds, output, dimension, worldgen);
     }
 }
 
-ExitStatus printDeepDigest(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printDeepDigest(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent && graph.structures.blueprint.entrance.exists) {
         graph.generateDeep();
         WorldDigest.fromGraph(graph).print(output, "deep");
@@ -305,9 +308,9 @@ double averageOf(double total, size_t count) {
     }
 }
 
-Graph defaultGraph(ubyte dimension) {
-    Graph graph = Graph.make(dimension, Worldgen.makeDefault());
-    StructureProblem problem = graph.placeWorldStructure();
+Graph defaultGraph(ref const Worlds worlds, ubyte dimension) {
+    Graph graph = Graph.make(dimension, Worldgen.makeDefault(worlds.loaded.palette), &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     assert(!problem.isPresent);
     return graph;
 }

@@ -5,7 +5,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.names : enumNamed;
 import base.units : Time;
 import common.content.graph : ContentGraph, targetOf;
-import plugins.api.content : ContentRef;
+import contract.content : ContentRef;
 import plugins.crafting.crafting : HAND, Station, edgeRef, nodeRef;
 import plugins.crafting.items : Item, itemOfNode;
 import plugins.pharmacology.kinetics : Route;
@@ -48,15 +48,9 @@ struct DoseRoute {
     Route route;
 }
 
-__gshared Array!SynthesisRule synthesisTable;
-__gshared Array!DoseRoute routeTable;
-
-const(SynthesisRule)[] syntheses() {
-    return synthesisTable.slice();
-}
-
-const(DoseRoute)[] doseRoutes() {
-    return routeTable.slice();
+struct Syntheses {
+    Array!SynthesisRule rules;
+    Array!DoseRoute routes;
 }
 
 Fragment fragmentNamed(const(char)[] name) {
@@ -68,7 +62,7 @@ Fragment fragmentNamed(const(char)[] name) {
     }
 }
 
-void buildSyntheses(ref ContentGraph graph) {
+void buildSyntheses(ref ContentGraph graph, ref Syntheses made) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, SYNTHESIS_KIND)) {
             ContentRef at = nodeRef(cast(uint) node);
@@ -80,25 +74,25 @@ void buildSyntheses(ref ContentGraph graph) {
                 rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
             }
             if (reagent.exists) {
-                rule.reagent = itemOfNode(reagent.value).value;
+                rule.reagent = itemOfNode(graph, reagent.value).value;
             }
-            synthesisTable.append(rule);
+            made.rules.append(rule);
         }
     }
 }
 
-void buildRoutes(ref ContentGraph graph) {
+void buildRoutes(ref ContentGraph graph, ref Syntheses made) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, ROUTE_KIND)) {
             ContentRef at = nodeRef(cast(uint) node);
-            DoseRoute made = DoseRoute(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), Item.init, 0, enumNamed!Route(graph.textAt(at, "route")).value);
+            DoseRoute route = DoseRoute(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), Item.init, 0, enumNamed!Route(graph.textAt(at, "route")).value);
             foreach (edge; graph.edgesFrom(cast(uint) node)) {
                 if (graph.isEdgeKind(edge, "needs-device")) {
-                    made.device = itemOfNode(graph.edges.ptr[edge].to).value;
-                    made.uses = cast(uint) graph.number(edgeRef(edge), "uses");
+                    route.device = itemOfNode(graph, graph.edges.ptr[edge].to).value;
+                    route.uses = cast(uint) graph.number(edgeRef(edge), "uses");
                 }
             }
-            routeTable.append(made);
+            made.routes.append(route);
         }
     }
 }
@@ -129,8 +123,8 @@ Enzyme reactionOf(ref const SynthesisRule rule) {
     return enzyme;
 }
 
-Maybe!Molecule synthesized(Molecule molecule, Synthesis synthesis) {
-    const(SynthesisRule)* rule = &synthesisTable.ptr[synthesis.id];
+Maybe!Molecule synthesized(ref const Syntheses syntheses, Molecule molecule, Synthesis synthesis) {
+    const(SynthesisRule)* rule = &syntheses.rules.ptr[synthesis.id];
     if (rule.reaction == Reaction.press || takesLiving(*rule)) {
         return Maybe!Molecule.of(molecule);
     } else {
@@ -150,11 +144,11 @@ Enzyme climbing() {
     return enzyme;
 }
 
-Maybe!Molecule synthesizedWith(Molecule molecule, Synthesis synthesis, Oxidant oxidant) {
-    if (synthesisTable.ptr[synthesis.id].reaction == Reaction.oxidize && oxidant == Oxidant.sea) {
+Maybe!Molecule synthesizedWith(ref const Syntheses syntheses, Molecule molecule, Synthesis synthesis, Oxidant oxidant) {
+    if (syntheses.rules.ptr[synthesis.id].reaction == Reaction.oxidize && oxidant == Oxidant.sea) {
         return climbing().productOf(molecule);
     } else {
-        return synthesized(molecule, synthesis);
+        return syntheses.synthesized(molecule, synthesis);
     }
 }
 
@@ -193,12 +187,13 @@ bool actsOnCompounds(ref const SynthesisRule rule) {
     return !takesLiving(rule);
 }
 
-MaybeIndex!uint synthesisBy(Reaction reaction) {
+MaybeIndex!uint synthesisBy(ref const Syntheses syntheses, Reaction reaction) {
+    const(SynthesisRule)[] rules = syntheses.rules.slice();
     uint index = 0;
-    while (index < synthesisTable.length && synthesisTable.ptr[index].reaction != reaction) {
+    while (index < rules.length && rules[index].reaction != reaction) {
         index += 1;
     }
-    if (index < synthesisTable.length) {
+    if (index < rules.length) {
         return MaybeIndex!uint.of(index);
     } else {
         return MaybeIndex!uint.init;

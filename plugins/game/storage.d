@@ -10,15 +10,17 @@ import plugins.crafting.items : Item, itemOfNode;
 import plugins.game.found : FOUND_CORNER_SHIFT;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Click, Game, Screen, UiAction, UiKind;
+import plugins.game.game : Game;
 import plugins.game.hud : Box, DIM, GOLD, Hud;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : actOn, slotGrid, stackTooltip, titled;
-import plugins.game.signals : openSignals;
+import plugins.game.signalscreen : openSignals;
+import plugins.game.slots : clickStack, moveStack;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.game.widgets : actOn, slotGrid, stackTooltip, titled;
 
 enum uint CIRCUIT_COLUMNS = 9;
 enum string CHESTS_SECTION = "game:chests";
@@ -42,22 +44,19 @@ struct ChestFinds {
     Array!Find finds;
 }
 
-__gshared MaterialSet containers;
-__gshared Array!ChestFinds chestFinds;
-__gshared uint chestScreen;
-
-bool isContainer(Material material) {
-    return containers.has(material);
+struct Storage {
+    MaterialSet containers;
+    Array!ChestFinds chestFinds;
 }
 
-void buildStorage(ref ContentGraph graph) {
-    foreach (ref listed; chestFinds.slice()) {
-        listed.finds.release();
-    }
-    chestFinds.clear();
+bool isContainer(ref const Storage storage, Material material) {
+    return storage.containers.has(material);
+}
+
+void buildStorage(ref ContentGraph graph, ref Storage made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "container") != 0) {
-            containers = containers.including(graph.materialOfNode(node));
+            made.containers = made.containers.including(graph.materialOfNode(node));
             ChestFinds listed = ChestFinds(graph.materialOfNode(node), cast(uint) graph.number(ContentRef(node, Holder.node), "draws"));
             foreach (edge; graph.edgesFrom(node)) {
                 if (graph.isEdgeKind(edge, "finds")) {
@@ -65,7 +64,7 @@ void buildStorage(ref ContentGraph graph) {
                 }
             }
             if (listed.draws > 0 && listed.finds.length > 0) {
-                chestFinds.append(listed);
+                made.chestFinds.append(listed);
             } else {
                 listed.finds.release();
             }
@@ -78,7 +77,7 @@ Find findOf(ref ContentGraph graph, uint node) {
     Find made = Find(Item.init, cast(uint) graph.number(at, "count"), cast(float) graph.number(at, "share"));
     foreach (edge; graph.edgesFrom(node)) {
         if (graph.isEdgeKind(edge, "item")) {
-            made.item = itemOfNode(graph.edges.ptr[edge].to).value;
+            made.item = itemOfNode(graph, graph.edges.ptr[edge].to).value;
         }
     }
     return made;
@@ -89,13 +88,14 @@ Material blockAt(ref const Game game, BlockSpot spot) {
     return game.world.graph.chunks.at(ChunkSlot(slot, spot.chunk.corner)).voxels.at(spot.cell);
 }
 
-void stockFound(ref Inventory held, BlockSpot spot, Material chest) {
+void stockFound(ref const Storage storage, ref Inventory held, BlockSpot spot, Material chest) {
+    const(ChestFinds)[] chestFinds = storage.chestFinds.slice();
     size_t index = 0;
-    while (index < chestFinds.length && chestFinds.ptr[index].chest != chest) {
+    while (index < chestFinds.length && chestFinds[index].chest != chest) {
         index += 1;
     }
     if (index < chestFinds.length) {
-        const(ChestFinds)* listed = &chestFinds.ptr[index];
+        const(ChestFinds)* listed = &chestFinds[index];
         float total = 0;
         foreach (ref find; listed.finds.slice()) {
             total += find.share;
@@ -131,15 +131,15 @@ void openChest(ref Game game) {
     if (!chestAt(game, spot).exists) {
         Chest made = Chest(spot);
         if (game.placingOf.find(spot) is null) {
-            stockFound(made.held, spot, blockAt(game, spot));
+            game.tables.storage.stockFound(made.held, spot, blockAt(game, spot));
         }
         game.chests.append(made);
     }
-    game.openAdded(chestScreen);
+    game.openAdded(&buildChest);
 }
 
 MaybeIndex!uint openedChest(ref const Game game) {
-    if (game.screen == Screen.added && game.addedScreen == chestScreen) {
+    if (game.screen == Screen.added && game.addedScreen is &buildChest) {
         return chestAt(game, BlockSpot(game.machine, game.machineCell));
     } else {
         return MaybeIndex!uint.init;
@@ -149,7 +149,7 @@ MaybeIndex!uint openedChest(ref const Game game) {
 void clickChestSlot(ref Game game, uint slot, Click click) {
     MaybeIndex!uint chest = openedChest(game);
     if (chest.exists && click == Click.quick) {
-        game.moveStack(game.chests.ptr[chest.value].held.slots[slot], game.inventory);
+        moveStack(game.chests.ptr[chest.value].held.slots[slot], game.inventory, game.tables.worn());
     } else if (chest.exists) {
         game.clickStack(game.chests.ptr[chest.value].held.slots[slot], slot, click);
     }
@@ -193,7 +193,7 @@ void buildChest(ref Hud hud, ref const Game game, Box area) {
         float wide = (content.w - 4 * pad) / 2;
         float cell = lowerOf(hud.hotbarSide(), wide / HOTBAR_SLOTS - pad);
         float circuit = hud.columns(CIRCUIT_COLUMNS);
-        hud.clippedText(content.x, content.y, content.w, "click moves stacks as in your inventory; crouch click sends a stack across", DIM);
+        hud.clippedText(content.x, content.y, content.w, "click moves stacks as in your inventory. Crouch click sends a stack across", DIM);
         Maybe!Stack hovered;
         float top = content.y + 2 * row;
         float right = content.x + wide + 4 * pad;

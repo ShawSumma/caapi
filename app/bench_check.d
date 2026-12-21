@@ -5,7 +5,7 @@ import core.stdc.math : coshf;
 import core.stdc.stdio : FILE, fprintf;
 import base.array : Array;
 import base.clock : Deadline, nowSeconds;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.hashmap : HashSlot;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
@@ -18,13 +18,14 @@ import client.world : LocalWorld, NearbyStats;
 import common.chunks : WaitLink, Waits;
 import common.eviction : isResident;
 import common.graph : Exposure, Graph, NodeContent, childParentFaces;
-import common.neighbors : Neighbourhood, chunkNeighborSlot, needsMesh;
+import common.neighbors : Neighborhood, chunkNeighborSlot, needsMesh;
 import common.node : Awaited, Chunk, ChunkSlot, ChunkState, Drawn, GROUND_PART, RELIEF_PART;
 import common.traversal : NearbyNode, NearbyScratch;
 import geometry.cube : DIRECTIONS;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, mirror;
 import geometry.lorentz : Motion, Point;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
+import common.material : Materials;
 
 enum uint STALE_MESHES_SHOWN = 8;
 enum uint FACE_CHANGES_SHOWN = 6;
@@ -110,10 +111,10 @@ MeshChecks checkMeshes(FILE* report, ref const Renderer renderer, ref LocalWorld
     MeshCheck check = MeshCheck(&world.graph, &renderer);
     foreach (worker; 0 .. world.streamer.executor().workers()) {
         check.workers.append(CheckWorker.init);
-        check.workers.ptr[worker].mesher.setup(world.graph.layout.dimension);
+        check.workers.ptr[worker].mesher.setup(world.graph.layout.dimension, world.graph.materials());
     }
     Mesher mesher;
-    mesher.setup(world.graph.layout.dimension);
+    mesher.setup(world.graph.layout.dimension, world.graph.materials());
     CheckCounts counts;
     foreach (slot; 0 .. world.graph.slotCount) {
         if (world.graph.isLive(slot) && world.graph.chunks.has(slot)) {
@@ -150,14 +151,14 @@ void tallyChecked(FILE* report, ref const Renderer renderer, ref const Graph gra
         CheckedMesh made = check.results.ptr[at];
         size_t expected = made.faces;
         const(Awaited)[] lacked = check.lackedOf(made);
-        Neighbourhood read = renderer.meshes.readOf(graph.chunks.blockOf(slot), chunk.corner);
-        if (read == Neighbourhood.partial) {
+        Neighborhood read = renderer.meshes.readOf(graph.chunks.blockOf(slot), chunk.corner);
+        if (read == Neighborhood.partial) {
             counts.partial += 1;
         }
         uint drawn = renderer.meshes.faceCountOf(graph.chunks.blockOf(slot), chunk.corner);
         counts.mostMeshings = higherOf(counts.mostMeshings, renderer.meshes.meshingsOf(graph.chunks.blockOf(slot), chunk.corner));
         counts.checked += 1;
-        if (read == Neighbourhood.partial) {
+        if (read == Neighborhood.partial) {
             counts.partials.add(graph, lacked);
         }
         if (!graph.isComparable(chunk, read, lacked) || graph.chunks.at(chunk).drawn == Drawn.lost) {
@@ -310,8 +311,8 @@ struct LackTally {
     }
 }
 
-bool isComparable(ref const Graph graph, ChunkSlot chunk, Neighbourhood drawn, const(Awaited)[] lacked) {
-    if (drawn == Neighbourhood.whole) {
+bool isComparable(ref const Graph graph, ChunkSlot chunk, Neighborhood drawn, const(Awaited)[] lacked) {
+    if (drawn == Neighborhood.whole) {
         return lacked.length == 0;
     } else {
         foreach (awaited; lacked) {
@@ -323,8 +324,8 @@ bool isComparable(ref const Graph graph, ChunkSlot chunk, Neighbourhood drawn, c
     }
 }
 
-bool isSettledSolid(const(Chunk)* chunk) {
-    return chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill() && !chunk.isEdited && !chunk.isQueued;
+bool isSettledSolid(ref const Materials materials, const(Chunk)* chunk) {
+    return chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill(materials) && !chunk.isEdited && !chunk.isQueued;
 }
 
 bool isBesideDropped(ref const Graph graph, ChunkSlot chunk) {

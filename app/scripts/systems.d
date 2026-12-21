@@ -11,30 +11,35 @@ import common.material : isEmpty, materialCount, nameHashOf, within;
 import common.perception : Perception, levelOf;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
-import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Point;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, placedBlock;
-import plugins.game.air : Air, airLayers;
+import plugins.game.air : Air;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
+import plugins.game.beacons : sightingOfPlace;
 import plugins.game.clones : Clone, Tape, slotHolding, startCloneOnSpool, toggleRecording;
-import plugins.game.found : foundAt, foundTapes;
-import plugins.game.game : Held, Key, ZOOM_REACH, useStation;
+import plugins.game.found : FoundTape, foundAt;
+import plugins.game.game : Held;
+import plugins.game.gliding : ZOOM_REACH;
+import plugins.game.keys : Key;
 import plugins.game.ranging : baselineOf, flatRange;
-import plugins.game.roles : spoolItem;
 import plugins.game.stacking : FRAMES_THAT_FIND, REFERENCES, Reference, addExposure, chooseReference, plateSeed, trueReference;
-import plugins.game.tags : Origin, Placer, Tag, layings, tagOf;
-import plugins.pharmacology.assay : Screening, reagentTests, screeningOf;
+import plugins.game.tags : Origin, Placer, Tag, tagOf;
+import plugins.game.usables : useStation;
+import plugins.pharmacology.assay : Screening, screeningOf;
 import plugins.pharmacology.breeding : mixtureOf;
+import plugins.pharmacology.compounds : breathedIn, chooseCompound, compoundIndexOf, keepCompound, pressLiving, testCompound;
 import plugins.pharmacology.drips : loadDrip;
-import plugins.pharmacology.drives : lingering, receptorDrives;
+import plugins.pharmacology.drives : Drives, lingering;
 import plugins.pharmacology.kinetics : Route, clearanceOf;
 import plugins.pharmacology.molecule : Fragment, Molecule, Property, propertyBit, withFragment;
-import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome, vaporMolecule;
-import plugins.pharmacology.player : Compound, breathedIn, chooseCompound, clearingAt, compoundIndexOf, compounds, keepCompound, organism, pressLiving, testCompound;
+import plugins.pharmacology.organism : Dose, Organism;
+import plugins.pharmacology.player : clearingAt;
+import plugins.pharmacology.state : Compound, compounds, organism, pharmacy;
 import plugins.pharmacology.synthesis : Reaction, Synthesis, synthesisBy, synthesized;
 import plugins.pharmacology.wild : Mixture, cellGenes, speciesGenes;
 import app.script : Script, degrees, extractOf, materialNamed, named, stationNamed;
@@ -48,9 +53,9 @@ enum uint MIXTURE_TRIES = 64;
 enum double COLUMN_SECONDS = 8;
 immutable string[8] MIXED_SPECIES = ["base:fern", "base:flower", "base:thornbush", "base:moss", "base:cactus", "base:mushroom-cap", "base:petals", "base:oak-leaves"];
 
-uint testIndex(const(char)[] name) {
+uint testIndex(ref const Script world, const(char)[] name) {
     uint index = 0;
-    while (index < reagentTests().length && reagentTests()[index].name != name) {
+    while (index < world.game.pharmacy.tests.slice().length && world.game.pharmacy.tests.slice()[index].name != name) {
         index += 1;
     }
     return index;
@@ -58,7 +63,7 @@ uint testIndex(const(char)[] name) {
 
 Screening screeningOfHeld(ref Script world, Molecule molecule) {
     Compound held = compounds(world.game).ptr[compoundIndexOf(world.game, molecule).value];
-    return screeningOf(held.tested, held.turned);
+    return world.game.pharmacy.screeningOf(held.tested, held.turned);
 }
 
 struct Mixed {
@@ -71,12 +76,12 @@ Mixed mixedPlant(ref Script world) {
     uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
     Lineage here = world.game.world.graph.stateAt(slot).lineage;
     foreach (name; MIXED_SPECIES) {
-        Material species = materialNamed(name);
+        Material species = world.game.materialNamed(name);
         foreach (place; 0 .. MIXTURE_TRIES) {
-            Lineage genes = cellGenes(speciesGenes(here, nameHashOf(species)), place);
-            Mixture made = mixtureOf(species, genes);
+            Lineage genes = cellGenes(speciesGenes(here, world.game.loaded.materials.nameHashOf(species)), place);
+            Mixture made = world.game.pharmacy.habits.mixtureOf(species, genes);
             if (found.mixture.count < 2 && made.count > 1) {
-                found = Mixed(Stack.ofLiving(named(name), 1, genes, Heft.of(1.0f)), made);
+                found = Mixed(Stack.ofLiving(world.game.named(name), 1, genes, Heft.of(1.0f)), made);
             }
         }
     }
@@ -86,12 +91,12 @@ Mixed mixedPlant(ref Script world) {
 void assay(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    uint chargeTest = testIndex("pharmacology:charge-test");
-    uint bulkTest = testIndex("pharmacology:bulk-test");
-    world.check(chargeTest < reagentTests().length && bulkTest < reagentTests().length, "the charge and bulk reagent tests are not in the content");
+    uint chargeTest = testIndex(world, "pharmacology:charge-test");
+    uint bulkTest = testIndex(world, "pharmacology:bulk-test");
+    world.check(chargeTest < world.game.pharmacy.tests.slice().length && bulkTest < world.game.pharmacy.tests.slice().length, "the charge and bulk reagent tests are not in the content");
     if (!world.isFailed) {
-        Item chargeReagent = named("pharmacology:charge-reagent");
-        Item bulkReagent = named("pharmacology:bulk-reagent");
+        Item chargeReagent = world.game.named("pharmacology:charge-reagent");
+        Item bulkReagent = world.game.named("pharmacology:bulk-reagent");
         Molecule harmless = Molecule.init.withFragment(0, Fragment.of(propertyBit(Property.charged)));
         world.game.inventory = Inventory.init;
         world.game.inventory.slots[0] = Stack(chargeReagent, 2);
@@ -106,9 +111,9 @@ void assay(ref Script world) {
         Screening second = screeningOfHeld(world, harmless);
         uint left = world.game.inventory.countOf(chargeReagent) + world.game.inventory.countOf(bulkReagent);
         world.claim(Topic.chemistry, "A second reagent that stays clear on the same compound clears it, and each test spends one reagent.", crossed && second == Screening.cleared && left == 2, Measure.of("reagents left of four", left));
-        world.check(vaporMolecule.exists, "no mod defines a vital site to test a harmful compound against");
+        world.check(world.game.pharmacy.starter.vapor.exists, "no mod defines a vital site to test a harmful compound against");
         if (!world.isFailed) {
-            Molecule harmful = vaporMolecule.value;
+            Molecule harmful = world.game.pharmacy.starter.vapor.value;
             keepCompound(world.game, harmful, 0, 1);
             chooseCompound(world.game, compoundIndexOf(world.game, harmful).value);
             testCompound(world.game, chargeTest);
@@ -142,8 +147,8 @@ void assay(ref Script world) {
             least = lowerOf(least, raw);
             leastShare = lowerOf(leastShare, plant.mixture.shares[index]);
         }
-        float whole = extractOf("pharmacology:run-column");
-        world.claim(Topic.chemistry, "A column gives every compound of a plant's mixture whole, the scarce ones as much as the main one, where a press gives each its share.", queued && fabs(least - whole) < SYSTEMS_SLACK && leastShare < 1, Measure.of("compounds in the plant", plant.mixture.count), Measure.of("least extract of one from the column", least), Measure.of("that compound's share at a press", leastShare * extractOf("pharmacology:press-extract")));
+        float whole = world.game.extractOf("pharmacology:run-column");
+        world.claim(Topic.chemistry, "A column gives every compound of a plant's mixture whole, the scarce ones as much as the main one, where a press gives each its share.", queued && fabs(least - whole) < SYSTEMS_SLACK && leastShare < 1, Measure.of("compounds in the plant", plant.mixture.count), Measure.of("least extract of one from the column", least), Measure.of("that compound's share at a press", leastShare * world.game.extractOf("pharmacology:press-extract")));
     }
 }
 
@@ -166,7 +171,7 @@ float leastReserve(ref Script world) {
 void drip(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.check(starterDoses.length > 0, "no mod defines a test dose to load a drip with");
+    world.check(world.game.pharmacy.starter.doses.length > 0, "no mod defines a test dose to load a drip with");
     world.look(degrees(0), degrees(SYSTEMS_PITCH));
     world.step();
     Maybe!Placement spot = world.game.world.placementTarget();
@@ -174,7 +179,7 @@ void drip(ref Script world) {
     if (!world.isFailed) {
         Maybe!Placement beside = openBeside(world, spot.value);
         world.check(beside.exists && put(world, beside.value, "game:lever"), "there is no room for a lever beside the drip");
-        Molecule fed = starterDoses.ptr[0].molecule;
+        Molecule fed = world.game.pharmacy.starter.doses.ptr[0].molecule;
         keepCompound(world.game, fed, 0, DRIP_DOSES);
         chooseCompound(world.game, compoundIndexOf(world.game, fed).value);
         uint loaded = 0;
@@ -211,8 +216,8 @@ void drip(ref Script world) {
 enum double CLEARING_SECONDS = 20;
 enum float LIGHT_PLACE = 0.5f;
 
-float bloodAfter(Molecule molecule, float clearing, double seconds) {
-    Organism body = Organism.make(starterGenome());
+float bloodAfter(ref const Script world, Molecule molecule,float clearing, double seconds) {
+    Organism body = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
     body.clearing = Ratio(clearing);
     body.body.dose(molecule, Ratio(1), Route.injected);
     body.body.advance(Time(cast(float) seconds), body.clearing);
@@ -225,12 +230,12 @@ void placeDose(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.step();
-    world.check(starterDoses.length > 0, "no mod defines a test dose to breathe");
+    world.check(world.game.pharmacy.starter.doses.length > 0, "no mod defines a test dose to breathe");
     if (!world.isFailed) {
-        Molecule breathed = starterDoses.ptr[0].molecule;
+        Molecule breathed = world.game.pharmacy.starter.doses.ptr[0].molecule;
         Air dense;
         Air reactive;
-        foreach (ref layer; airLayers.slice()) {
+        foreach (ref layer; world.game.tables.atmosphere.layers.slice()) {
             if (layer.air.pressure > dense.pressure) {
                 dense = layer.air;
             }
@@ -238,19 +243,19 @@ void placeDose(ref Script world) {
                 reactive = layer.air;
             }
         }
-        Dose thick = breathedIn(dense, breathed, Ratio(1));
+        Dose thick = world.game.pharmacy.syntheses.breathedIn(dense, breathed, Ratio(1));
         world.link(Topic.air, Topic.body, "A breath of a dose in dense air puts in the body as many times the dose as the air's pressure is of plain air's.", dense.pressure > 1 && fabs(thick.amount.value - dense.pressure) < SYSTEMS_SLACK && thick.route == Route.inhaled, Measure.of("pressure of the densest air there is", dense.pressure), Measure.of("doses a breath of one dose delivers there", thick.amount.value));
-        MaybeIndex!uint oxidizing = synthesisBy(Reaction.oxidize);
+        MaybeIndex!uint oxidizing = world.game.pharmacy.syntheses.synthesisBy(Reaction.oxidize);
         world.check(oxidizing.exists, "no lab reaction oxidizes");
         if (!world.isFailed) {
-            Maybe!Molecule oxidized = synthesized(breathed, Synthesis(cast(ubyte) oxidizing.value));
-            Dose altered = breathedIn(reactive, breathed, Ratio(1));
-            Dose plain = breathedIn(Air.init, breathed, Ratio(1));
+            Maybe!Molecule oxidized = world.game.pharmacy.syntheses.synthesized(breathed,Synthesis(cast(ubyte) oxidizing.value));
+            Dose altered = world.game.pharmacy.syntheses.breathedIn(reactive, breathed, Ratio(1));
+            Dose plain = world.game.pharmacy.syntheses.breathedIn(Air.init, breathed, Ratio(1));
             world.link(Topic.air, Topic.chemistry, "Air that reacts oxidizes a compound as it is breathed in: what reaches the lungs is what a lab's oxidizer would make of it, and plain air leaves it as it was.", reactive.catalysis >= 1 && oxidized.exists && oxidized.value != breathed && altered.molecule == oxidized.value && plain.molecule == breathed, Measure.of("catalysis of the most reactive air there is", reactive.catalysis));
         }
         float rate = clearanceOf(breathed).value;
-        float home = bloodAfter(breathed, 1, CLEARING_SECONDS);
-        float light = bloodAfter(breathed, LIGHT_PLACE, CLEARING_SECONDS);
+        float home = bloodAfter(world, breathed, 1, CLEARING_SECONDS);
+        float light = bloodAfter(world, breathed, LIGHT_PLACE, CLEARING_SECONDS);
         float homePredicted = cast(float) exp(-rate * CLEARING_SECONDS);
         float lightPredicted = cast(float) exp(-rate * LIGHT_PLACE * CLEARING_SECONDS);
         world.link(Topic.gravity, Topic.body, "The blood clears a compound in proportion to the body's weight: at half the weight a dose has fallen as far in twice the time.", fabs(home - homePredicted) < SYSTEMS_SLACK && fabs(light - lightPredicted) < SYSTEMS_SLACK && light > home, Measure.of("share of a dose left at full weight", home), Measure.of("share left at half weight", light), Measure.of("predicted at half weight", lightPredicted));
@@ -271,11 +276,11 @@ float mostLasting(ref const Organism body) {
     return most;
 }
 
-float offsetFelt(ref const Organism body) {
+float offsetFelt(ref const Drives drives, ref const Organism body) {
     Perception rest;
-    Perception shifted = lingering(rest, body.receptors.slice(), body.lasting.slice());
+    Perception shifted = drives.lingering(rest, body.receptors.slice(), body.lasting.slice());
     float most = 0;
-    foreach (ref drive; receptorDrives.slice()) {
+    foreach (ref drive; drives.receptors.slice()) {
         most = higherOf(most, cast(float) fabs(shifted.levelOf(drive.sense).value - rest.levelOf(drive.sense).value));
     }
     return most;
@@ -284,12 +289,12 @@ float offsetFelt(ref const Organism body) {
 void lasting(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.check(starterDoses.length > 0, "no mod defines a test dose to use heavily");
+    world.check(world.game.pharmacy.starter.doses.length > 0, "no mod defines a test dose to use heavily");
     if (!world.isFailed) {
-        Molecule used = starterDoses.ptr[0].molecule;
-        Organism resting = Organism.make(starterGenome());
-        Organism using = Organism.make(starterGenome());
-        Organism once = Organism.make(starterGenome());
+        Molecule used = world.game.pharmacy.starter.doses.ptr[0].molecule;
+        Organism resting = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
+        Organism using = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
+        Organism once = Organism.make(world.game.pharmacy.starter.genome, world.game.pharmacy.starter.vital);
         once.dose(Dose(used, Ratio(HEAVY_DOSE), Route.injected));
         once.advance(BETWEEN_DOSES);
         foreach (_; 0 .. HEAVY_DOSES) {
@@ -309,7 +314,7 @@ void lasting(ref Script world) {
         float rested = mostLasting(resting);
         float kept = mostLasting(using);
         world.claim(Topic.body, "The offset fades only with time off: five minutes with nothing in the body lower it, and five more minutes of use do not.", rested < built && !(kept < built), Measure.of("after five minutes off", rested), Measure.of("after five more minutes of use", kept));
-        world.link(Topic.body, Topic.perception, "With the body empty again the offset is still felt: what the worn receptor moves stands off from rest.", resting.body.count == 0 && offsetFelt(resting) > 0, Measure.of("largest offset of a sense with nothing in the body", offsetFelt(resting)));
+        world.link(Topic.body, Topic.perception, "With the body empty again the offset is still felt: what the worn receptor moves stands off from rest.", resting.body.count == 0 && world.game.pharmacy.drives.offsetFelt(resting) > 0, Measure.of("largest offset of a sense with nothing in the body", world.game.pharmacy.drives.offsetFelt(resting)));
         resting.release();
         using.release();
         once.release();
@@ -322,18 +327,18 @@ enum double BODY_RECORD_SECONDS = 1;
 void cloneBody(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.check(starterDoses.length > 0, "no mod defines a test dose to record with");
+    world.check(world.game.pharmacy.starter.doses.length > 0, "no mod defines a test dose to record with");
     if (!world.isFailed) {
-        Molecule taken = starterDoses.ptr[0].molecule;
+        Molecule taken = world.game.pharmacy.starter.doses.ptr[0].molecule;
         organism(world.game).dose(Dose(taken, Ratio(HEAVY_DOSE), Route.injected));
         world.wait(BODY_SECONDS);
         world.check(!world.game.reveal.touchable.isEmpty, "the test dose showed the body no hidden blocks to stand on");
         world.game.inventory = Inventory.init;
-        world.game.inventory.slots[0] = Stack(spoolItem, 1);
+        world.game.inventory.slots[0] = Stack(world.game.tables.roles.spoolItem, 1);
         toggleRecording(world.game);
         world.press(BODY_RECORD_SECONDS, Key.forward);
         toggleRecording(world.game);
-        MaybeIndex!uint written = slotHolding(world.game.inventory, spoolItem);
+        MaybeIndex!uint written = slotHolding(world.game.inventory, world.game.tables.roles.spoolItem);
         world.check(written.exists && world.game.inventory.slots[written.value].tape.exists, "recording with a blank spool wrote none");
         if (!world.isFailed) {
             uint index = world.game.inventory.slots[written.value].tape.value;
@@ -370,9 +375,10 @@ enum double FOUND_WALK_SECONDS = 2;
 enum double FOUND_JUMP_SECONDS = 4;
 
 MaybeIndex!uint brokenFound(ref Script world, GraphCastHit under, uint wanted) {
-    Material spool = placedBlock(spoolItem);
+    Material spool = placedBlock(world.game.tables.roles.spoolItem);
     uint cell = 0;
-    while (cell < FOUND_CELLS && !(foundAt(BlockSpot(under.chunk, cell)).exists && foundAt(BlockSpot(under.chunk, cell)).value == wanted)) {
+    const(FoundTape)[] found = world.game.tables.foundTapes.slice();
+    while (cell < FOUND_CELLS && !(foundAt(found, BlockSpot(under.chunk, cell)).exists && foundAt(found, BlockSpot(under.chunk, cell)).value == wanted)) {
         cell += 1;
     }
     if (cell == FOUND_CELLS) {
@@ -386,9 +392,9 @@ MaybeIndex!uint brokenFound(ref Script world, GraphCastHit under, uint wanted) {
     }
 }
 
-uint foundNamed(const(char)[] title) {
+uint foundNamed(ref const Script world, const(char)[] title) {
     uint index = 0;
-    while (index < foundTapes.length && foundTapes.ptr[index].title != title) {
+    while (index < world.game.tables.foundTapes.length && world.game.tables.foundTapes.ptr[index].title != title) {
         index += 1;
     }
     return index;
@@ -401,13 +407,13 @@ void foundSpools(ref Script world) {
     world.step();
     Maybe!GraphCastHit under = world.game.world.castCenterRay();
     Maybe!Placement spot = world.game.world.placementTarget();
-    world.check(under.exists && spot.exists && foundTapes.length == 3, "no ground lies ahead, or the content does not define three found tapes");
+    world.check(under.exists && spot.exists && world.game.tables.foundTapes.length == 3, "no ground lies ahead, or the content does not define three found tapes");
     if (!world.isFailed) {
         world.game.inventory = Inventory.init;
         uint free = 0;
         uint bound = 0;
         uint worn = 0;
-        foreach (index, ref found; foundTapes.slice()) {
+        foreach (index, ref found; world.game.tables.foundTapes.slice()) {
             if (found.weight > 0) {
                 bound = cast(uint) index;
             } else if (found.copies > 0) {
@@ -471,9 +477,9 @@ void tagArchaeology(ref Script world) {
     world.game.generateWithin(body, TAG_REACH);
     Maybe!BlockSpot first;
     Material built;
-    foreach (id; 1 .. materialCount()) {
+    foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
         Material material = Material(cast(ubyte) id);
-        if (!first.exists && layings.ptr[id].who.length > 0) {
+        if (!first.exists && world.game.tables.layings.ptr[id].who.length > 0) {
             Maybe!Position found = nearestBlock(world.game.world.graph, body, material, TAG_REACH);
             if (found.exists) {
                 first = spotAt(world.game, found.value);
@@ -484,8 +490,8 @@ void tagArchaeology(ref Script world) {
     world.check(first.exists, "nothing built stands within reach of the city's start");
     if (!world.isFailed) {
         Tag tag = tagOf(world.game, first.value);
-        float oldest = layings.ptr[built.id].years;
-        float span = layings.ptr[built.id].over;
+        float oldest = world.game.tables.layings.ptr[built.id].years;
+        float span = world.game.tables.layings.ptr[built.id].over;
         float other = tag.years;
         Placement at = Placement(first.value.chunk, coordsOfBlock(world.game, first.value));
         uint dated = 1;
@@ -501,8 +507,8 @@ void tagArchaeology(ref Script world) {
         }
         world.claim(Topic.learning, "A block of a built place as it was made carries a tag: who set it down and how many years ago, within the years its builders worked.", tag.origin == Origin.laid && tag.who.length > 0 && tag.years <= oldest && tag.years >= oldest - span, Measure.of("years ago", tag.years), Measure.of("oldest its material was laid", oldest));
         world.claim(Topic.learning, "The reader dates a built place block by block: two blocks of one wall were set down in different years.", dated > 1 && other != tag.years, Measure.of("blocks dated", dated), Measure.of("years between two of them", cast(float) fabs(other - tag.years)));
-        Material ground = materialNamed("worlds:made-ground");
-        world.claim(Topic.learning, "Some ground was set down by someone: the fill the bunkers and ruins stand on is tagged, and older than what the builders built.", layings.ptr[ground.id].who.length > 0 && layings.ptr[ground.id].years - layings.ptr[ground.id].over > oldest, Measure.of("years ago the fill was laid", layings.ptr[ground.id].years));
+        Material ground = world.game.materialNamed("worlds:made-ground");
+        world.claim(Topic.learning, "Some ground was set down by someone: the fill the bunkers and ruins stand on is tagged, and older than what the builders built.", world.game.tables.layings.ptr[ground.id].who.length > 0 && world.game.tables.layings.ptr[ground.id].years - world.game.tables.layings.ptr[ground.id].over > oldest, Measure.of("years ago the fill was laid", world.game.tables.layings.ptr[ground.id].years));
     }
 }
 
@@ -513,8 +519,8 @@ enum float FARTHER_AWAY = 24;
 void sky(ref Script world) {
     world.defaultWorld();
     world.step();
-    Item rangefinder = named("game:rangefinder");
-    Maybe!Length baseline = baselineOf(rangefinder);
+    Item rangefinder = world.game.named("game:rangefinder");
+    Maybe!Length baseline = world.game.tables.rangefinders.slice().baselineOf(rangefinder);
     world.check(baseline.exists, "the rangefinder has no baseline");
     if (!world.isFailed) {
         float between = baseline.value.value;

@@ -1,8 +1,8 @@
 module plugins.buildings.types;
 
-import plugins.api.binding : bound;
-import plugins.api.content : Content;
-import plugins.buildings.building : Form, Lots, Materials, Spec, Traits, materials;
+import contract.binding : bound;
+import contract.content : Content;
+import plugins.buildings.building : Form, Lots, Materials, Spec, Traits;
 import brownstone = plugins.buildings.brownstone;
 import civic = plugins.buildings.civic;
 import deco = plugins.buildings.deco;
@@ -12,8 +12,8 @@ import rowhouse = plugins.buildings.rowhouse;
 import tenement = plugins.buildings.tenement;
 import warehouse = plugins.buildings.warehouse;
 
-void resolveBuildings(const(Content)* content) {
-    materials = content.bound!Materials("buildings:materials");
+Materials buildingsOf(const(Content)* content) {
+    return content.bound!Materials("buildings:materials");
 }
 
 void build(ref const Traits traits, ref const Lots lots, Spec spec) {

@@ -1,12 +1,16 @@
 module plugins.arbor.plugin;
 
 import core.stdc.math : atanh, cosh, floor, sinh, sqrt;
-import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Risen, RisingKind, RoomTag, Site, Span, Spot, Traced, entryOf, tagNamed, typedTile;
-import plugins.api.binding : bound;
-import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.api : Api, dataOf, entryOf;
+import contract.binding : bound;
+import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
+import contract.grounds : HorosphereForm, KindId, Risen, RisingKind, Traced, typedTile;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Site, Span, Spot;
+import contract.tags : RoomTag, tagNamed;
 import plugins.horospheres.horospheres : TREE_HEIGHTS, TREE_TAG;
-import plugins.horospheres.tree : treeMaterials = materials;
-import plugins.horospheres.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, Trunk, branch, coshApart, growthOf, isGrownAt, planned, resolveTree, segment, siteDistance;
+import plugins.horospheres.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, TreeMaterials = Materials, Trunk, branch, coshApart, growthOf, isGrownAt, planned, segment, siteDistance, treeOf;
 import plugins.turtle.turtle : Drawing, QUARTER_TURN, mixed, roll, Offset, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, onWedge, ringRows, treadSpan, wedgeRows;
 
 enum string LOOK = "arbor:look";
@@ -39,14 +43,23 @@ struct Materials {
     Material roof;
 }
 
-__gshared Materials materials;
-
-void resolve(const(Content)* content) {
-    resolveTree(content);
-    materials = content.bound!Materials("arbor:materials");
+struct Arbor {
+    Materials materials;
+    TreeMaterials tree;
+    KeptPlans kept;
 }
 
-void climb(Turtle tower, int bottom, int ground) {
+void resolve(const(Content)* content, void* state) {
+    Arbor* arbor = &stateOf!Arbor(state);
+    arbor.tree = treeOf(content);
+    arbor.materials = content.bound!Materials("arbor:materials");
+}
+
+const(Arbor)* arborIn(const(void)* data) {
+    return dataOf!(const(Arbor)*)(data);
+}
+
+void climb(Turtle tower, int bottom, int ground, ref const Materials materials) {
     Rows[TURN_TREADS] treads = wedgeRows(tower.column(), TREAD_IN, TREAD_OUT);
     Rows[TURN_TREADS] rooms = wedgeRows(tower.column(), ROOM_IN, TREAD_OUT);
     foreach (tread; -STAIR_HEADROOM .. TURN_TREADS) {
@@ -65,7 +78,7 @@ void climb(Turtle tower, int bottom, int ground) {
     }
 }
 
-void deck(Turtle tower) {
+void deck(Turtle tower, ref const Materials materials) {
     Rows floor = ringRows(tower.column(), TREAD_IN, DECK_OUT);
     Rows rail = ringRows(tower.column(), RAIL_IN, DECK_OUT);
     tower.fillRows(materials.deck, floor, Span(0, 0));
@@ -120,7 +133,7 @@ Hut hutOnDeck()() {
     return made;
 }
 
-void hut(Turtle tower) {
+void hut(Turtle tower, ref const Materials materials) {
     Hut at = hutOnDeck();
     Span xs = Span(at.x - HUT_HALF, at.x + HUT_HALF);
     Span ys = Span(at.y - HUT_HALF, at.y + HUT_HALF);
@@ -139,7 +152,7 @@ enum int LEAST_VINE = 2;
 enum int MOST_VINE = 6;
 enum double VINE_OUT = DECK_OUT - 0.5;
 
-void vines(Turtle tower, Growth growth, int segment) {
+void vines(Turtle tower, Growth growth, int segment, Material stem) {
     ulong deckHash = mixed(growth.tree, segment);
     foreach (vine; 0 .. DECK_VINES) {
         int tread = cast(int)(mixed(deckHash, VINE_SALT + vine) % TURN_TREADS);
@@ -147,7 +160,7 @@ void vines(Turtle tower, Growth growth, int segment) {
         Offset at = onWedge(tread, VINE_OUT);
         int x = cast(int) at.x;
         int y = cast(int) at.y;
-        tower.fill(materials.vine, boxOf(Span(x, x), Span(y, y), Span(-length, -1)));
+        tower.fill(stem, boxOf(Span(x, x), Span(y, y), Span(-length, -1)));
     }
 }
 
@@ -176,18 +189,18 @@ bool isBalconyDeck(Growth growth, int segment, int ground, double edge) {
     return floorMod(segment, DECK_EVERY) == 0 && segment * edge > ground && isBalconyAt(growth, segment);
 }
 
-void island(Drawing end) {
+void island(Drawing end, ref const Arbor arbor) {
     Drawing lump = end.turn(0, QUARTER_TURN).forward(ISLAND_LUMP - BRIDGE_RADIUS).turn(0, -QUARTER_TURN);
     foreach (index; 0 .. ISLAND_LUMPS) {
-        lump.leaves(materials.lawn, ISLAND_LUMP);
+        lump.leaves(arbor.materials.lawn, ISLAND_LUMP);
         lump = lump.forward(ISLAND_STEP);
     }
     Drawing trunk = end.forward(ISLAND_STEP * (ISLAND_LUMPS - 1)).turn(0, -QUARTER_TURN).forward(BRIDGE_RADIUS);
-    Drawing crownFoot = trunk.limb(treeMaterials.bark, ISLAND_BOLE, ISLAND_TREE_RADIUS, ISLAND_TREE_RADIUS);
-    branch!(Mode.paint)(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0, null, Bough.limb);
+    Drawing crownFoot = trunk.limb(arbor.tree.bark, ISLAND_BOLE, ISLAND_TREE_RADIUS, ISLAND_TREE_RADIUS);
+    branch!(Mode.paint)(crownFoot, ISLAND_TREE, ISLAND_TREE_RADIUS, 0, null, Bough.limb, arbor.tree);
 }
 
-Drawing bridgeFrom(Drawing start) {
+Drawing bridgeFrom(Drawing start, ref const Materials materials) {
     Drawing pen = start.level();
     foreach (step; 0 .. cast(int)(BRIDGE_REACH / BRIDGE_STEP)) {
         pen = pen.limbBuilt(materials.deck, BRIDGE_STEP, BRIDGE_RADIUS, BRIDGE_RADIUS).level();
@@ -235,7 +248,7 @@ bool isLadderAt()(Growth growth, int segment) {
     return roll(mixed(growth.tree, segment), LADDER_SALT) < LADDER_ODDS;
 }
 
-void ladder(Drawing islandEnd, double most) {
+void ladder(Drawing islandEnd, double most, ref const Materials materials) {
     Drawing top = islandEnd.forward(ISLAND_STEP).turn(0, QUARTER_TURN).forward(2 * ISLAND_LUMP - BRIDGE_RADIUS);
     double depth = top.clearance();
     if (depth > LADDER_PAD_LENGTH && depth <= most) {
@@ -247,19 +260,19 @@ void ladder(Drawing islandEnd, double most) {
     }
 }
 
-void balcony(Turtle tower, Growth growth, int segment) {
+void balcony(Turtle tower, Growth growth, int segment, ref const Arbor arbor) {
     double turn = balconyTurn(growth, segment);
     ulong deckHash = mixed(growth.tree, segment);
     Drawing leaving = tower.openPen().roll(turn).turn(0, QUARTER_TURN).forward(DECK_OUT - 1);
-    Drawing end = bridgeFrom(leaving);
-    island(end);
+    Drawing end = bridgeFrom(leaving, arbor.materials);
+    island(end, arbor);
     if (isLadderAt(growth, segment)) {
-        ladder(end, (DECK_EVERY + 1) * tower.edgeCells());
+        ladder(end, (DECK_EVERY + 1) * tower.edgeCells(), arbor.materials);
     }
     Drawing middle = end.forward(ISLAND_STEP);
     foreach (index; 0 .. onwardCount(deckHash)) {
         Drawing onward = turnedLevel(middle, onwardTurn(deckHash, index)).forward(ISLAND_LUMP - BRIDGE_RADIUS);
-        island(bridgeFrom(onward));
+        island(bridgeFrom(onward, arbor.materials), arbor);
     }
 }
 
@@ -283,8 +296,9 @@ bool isDeckAt(Growth growth, int segment, int cells) {
 }
 
 void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
+    const(Arbor)* arbor = arborIn(data);
     Turtle tower = Turtle(api, base);
-    Growth growth = growthOf(api, *risen);
+    Growth growth = growthOf(api, *risen, arbor.tree);
     int cells = tower.edgeCells();
     double[3] kept;
     size_t keptCount = keptRollsAt(growth, risen.segment, cells, kept);
@@ -292,16 +306,16 @@ void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     int bottom = risen.segment * cells;
     if (isClimbedAt(growth, risen.segment, cells)) {
         if (isDeckAt(growth, risen.segment, cells)) {
-            deck(tower);
-            vines(tower, growth, risen.segment);
+            deck(tower, arbor.materials);
+            vines(tower, growth, risen.segment, arbor.materials.vine);
             if (isHutAt(growth, risen.segment)) {
-                hut(tower);
+                hut(tower, arbor.materials);
             }
             if (isBalconyDeck(growth, risen.segment, risen.ground, tower.edgeCells())) {
-                balcony(tower, growth, risen.segment);
+                balcony(tower, growth, risen.segment, *arbor);
             }
         }
-        climb(tower, bottom, risen.ground);
+        climb(tower, bottom, risen.ground, arbor.materials);
     }
 }
 
@@ -340,8 +354,6 @@ struct KeptPlans {
     uint next;
 }
 
-__gshared KeptPlans keptPlans;
-
 Trunk trunkOf(ref const Traced traced) {
     if (traced.tile is &tile) {
         return Trunk.climbed;
@@ -373,7 +385,7 @@ void measureNear(ref KeptPlan kept, double cell) {
     kept.whole = cosh(outer);
 }
 
-const(KeptPlan)* planOf(Turtle tower, Growth growth, int segment, Trunk trunk, double cell) {
+const(KeptPlan)* planOf(Turtle tower, Growth growth, int segment, Trunk trunk, double cell, ref KeptPlans keptPlans) {
     uint index = 0;
     while (index < keptPlans.count && !isKept(keptPlans.items[index], growth, segment, trunk)) {
         index += 1;
@@ -481,22 +493,23 @@ RoomTag builtRoomAt(Growth growth, int segment, int cells, Trunk trunk, Spot at)
     }
 }
 
-RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at) {
+RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at, void* state) {
+    Arbor* arbor = &stateOf!Arbor(state);
     Traced here = api.retrace(api, site);
     Turtle tower = Turtle(api, here.site);
-    Growth growth = growthOf(api, *risen);
+    Growth growth = growthOf(api, *risen, arbor.tree);
     int cells = tower.edgeCells();
     RoomTag found = builtRoomAt(growth, risen.segment, cells, trunkOf(here), at);
     if (!found.exists) {
         double edge = edgeOf(tower);
         double cell = edge / cells;
         double[4] body = pointAt(tower, at, edge);
-        Among among = amongOf(*planOf(tower, growth, risen.segment, trunkOf(here), cell), body);
+        Among among = amongOf(*planOf(tower, growth, risen.segment, trunkOf(here), cell, arbor.kept), body);
         if (among != Among.crown) {
             Traced lower = api.retrace(api, tower.forward(-1).site);
             Turtle below = Turtle(api, lower.site);
             double[4] beneath = pointAt(below, below.probeSpot(), edge);
-            among = higherOf(among, amongOf(*planOf(below, growth, risen.segment - 1, trunkOf(lower), cell), beneath));
+            among = higherOf(among, amongOf(*planOf(below, growth, risen.segment - 1, trunkOf(lower), cell, arbor.kept), beneath));
         }
         final switch (among) {
             case Among.none:
@@ -512,9 +525,13 @@ RoomTag treeRoom(const(Api)* api, Site site, const(Risen)* risen, Spot at) {
     return found;
 }
 
-void plant(const(Api)* api, Site at) {
-    KindId kind = api.horosphere(api, 0, HorosphereForm.upright, TREE_TAG, &tile, null, 0);
+void plant(const(Api)* api, Site at, const(Arbor)* arbor) {
+    KindId kind = api.horosphere(api, 0, HorosphereForm.upright, TREE_TAG, &tile, &arbor, arbor.sizeof);
     api.openHorosphere(api, at, kind, TREE_EDGES);
+}
+
+const(Arbor)* enteredArbor(const(void)* data) {
+    return cast(const(Arbor)*) dataOf!Entered(data).state;
 }
 
 void route(Turtle tower) {
@@ -527,12 +544,13 @@ void route(Turtle tower) {
 }
 
 void landmark(const(Api)* api, Site at, const(void)* data) {
-    plant(api, at);
+    plant(api, at, enteredArbor(data));
 }
 
 void world(const(Api)* api, Site at, const(void)* data) {
-    plant(api, at);
-    api.tile(api, &typedTile!(lawn, Material), &materials.lawn, Material.sizeof);
+    const(Arbor)* arbor = enteredArbor(data);
+    plant(api, at, arbor);
+    api.tile(api, &typedTile!(lawn, Material), &arbor.materials.lawn, Material.sizeof);
     api.worldLook(api, LOOK);
     Turtle tower = Turtle(api, at).columnSite();
     route(tower);
@@ -540,12 +558,12 @@ void world(const(Api)* api, Site at, const(void)* data) {
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("horospheres")];
-immutable Manifest MANIFEST = Manifest("arbor", FIRST_VERSION, NEEDS[], null, &resolve, null, null, import("plugins/arbor/arbor.decl"), import("plugins/arbor/arbor.content"));
+immutable Manifest MANIFEST = Manifest("arbor", FIRST_VERSION, NEEDS[], null, &resolve, null, null, import("plugins/arbor/arbor.decl"), import("plugins/arbor/arbor.content"), Arbor.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.addDebug(registry, "arbor", "Arbor", &world);
-    RisingKind rising = RisingKind(ROOT_SHARE, HorosphereForm.upright, TREE_TAG, &tile, null, 0, LOOK);
+    RisingKind rising = RisingKind(ROOT_SHARE, HorosphereForm.upright, TREE_TAG, &tile, LOOK);
     rising.heights = TREE_HEIGHTS;
     registry.addKind(registry, "arbor", &rising);
     registry.addLandmark(registry, "arbor", &landmark);

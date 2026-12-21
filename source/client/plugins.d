@@ -1,58 +1,31 @@
 module client.plugins;
 
-import core.stdc.string : strlen;
-import base.flags : Readiness;
-import base.stdio : fprintf, snprintf, stderr;
-import core.stdc.stdlib : malloc;
-import core.stdc.string : memcpy;
+import core.stdc.stdlib : calloc, malloc;
+import core.stdc.string : memcpy, strlen;
 import base.array : Array;
+import base.stdio : fprintf, snprintf, stderr;
 import common.content.content : USER_SETTINGS;
-import common.content.load : loadContent;
+import common.content.load : Loaded, loadContent;
 import common.content.mods : ModOrder, describe, orderMods;
-import common.worldgen.palette : NamedForm, palette;
-import plugins.api.api : ENTRY, Entry, Form, MOST_PARAMETERS, Parameter, Registry, RisingKind, RoomRule, Structure, VoidEdge, tagNamed;
-import plugins.api.content : Manifest;
+import common.worldgen.palette : NamedForm;
+import contract.api : ENTRY, Structure;
+import contract.content : Manifest;
+import contract.grounds : RisingKind, RoomRule, VoidEdge;
+import contract.registry : Choices, Entered, Entry, Form, MOST_PARAMETERS, Parameter, Registry;
+import contract.tags : tagNamed;
 
-enum size_t MAX_PLUGINS = 64;
+enum size_t MOST_PLUGINS = 64;
 enum size_t MESSAGE_CAPACITY = 256;
-enum size_t MAX_STRUCTURES = 64;
-enum size_t MAX_REFUSED = 16;
-enum size_t MAX_KINDS = 32;
-enum size_t MAX_LANDMARKS = 32;
-enum size_t MAX_FORMS = 32;
-enum size_t MAX_VOIDS = 32;
-enum size_t MAX_ROOM_RULES = 16;
+enum size_t MOST_STRUCTURES = 64;
+enum size_t MOST_REFUSED = 16;
+enum size_t MOST_KINDS = 32;
+enum size_t MOST_LANDMARKS = 32;
+enum size_t MOST_FORMS = 32;
+enum size_t MOST_VOIDS = 32;
+enum size_t MOST_ROOM_RULES = 16;
 enum size_t PATH_CAPACITY = 4096;
 enum string PLUGIN_DIRECTORY = "lib";
 enum size_t READ_CHUNK = 4096;
-
-uint worldCount() {
-    return cast(uint) registry().allNames().length;
-}
-
-const(char)[] worldNameAt(uint index) {
-    return registry().allNames()[index];
-}
-
-const(char)[] worldTitleAt(uint index) {
-    return registry().structures[index].title;
-}
-
-uint sceneCount() {
-    return cast(uint) registry().allDebugNames().length;
-}
-
-const(char)[] sceneNameAt(uint index) {
-    return registry().allDebugNames()[index];
-}
-
-const(char)[] sceneTitleAt(uint index) {
-    return registry().debugStructures[index].title;
-}
-
-const(Parameter)[] sceneParametersAt(uint index) {
-    return registry().debugStructures[index].parameters;
-}
 
 struct Listed {
     Structure structure;
@@ -64,11 +37,18 @@ struct NamedVoid {
     uint tag;
     VoidEdge edge;
     VoidEdge lamps;
+    const(void)* state;
 }
 
 struct NamedRooms {
     uint ground;
     RoomRule rule;
+    void* state;
+}
+
+struct Found {
+    Structure structure;
+    const(void)* state;
 }
 
 struct Linked {
@@ -140,24 +120,6 @@ version (WebAssembly) {
     }
 }
 
-void sortByName(T)(string[] names, T[] items, uint[] owners) {
-    foreach (index; 1 .. names.length) {
-        string name = names[index];
-        T item = items[index];
-        uint owner = owners[index];
-        size_t at = index;
-        while (at > 0 && isOrderedAfter(names[at - 1], name)) {
-            names[at] = names[at - 1];
-            items[at] = items[at - 1];
-            owners[at] = owners[at - 1];
-            at -= 1;
-        }
-        names[at] = name;
-        items[at] = item;
-        owners[at] = owner;
-    }
-}
-
 bool isOrderedAfter(const(char)[] a, const(char)[] b) {
     size_t index = 0;
     while (index < a.length && index < b.length && a[index] == b[index]) {
@@ -170,65 +132,143 @@ bool isOrderedAfter(const(char)[] a, const(char)[] b) {
     }
 }
 
-void moveToFront(T)(const(char)[] name, string[] names, T[] items, uint[] owners) {
-    size_t at = 0;
-    while (at < names.length && names[at] != name) {
-        at += 1;
+struct Registered(T, size_t capacity) {
+    string[capacity] names;
+    T[capacity] items;
+    uint[capacity] owners;
+    size_t count;
+
+    bool isFull() const {
+        return count == capacity;
     }
-    if (at < names.length) {
-        string found = names[at];
-        T item = items[at];
-        uint owner = owners[at];
-        while (at > 0) {
-            names[at] = names[at - 1];
-            items[at] = items[at - 1];
-            owners[at] = owners[at - 1];
-            at -= 1;
+
+    bool has(const(char)[] name) const {
+        size_t index = 0;
+        while (index < count && names[index] != name) {
+            index += 1;
         }
-        names[0] = found;
-        items[0] = item;
-        owners[0] = owner;
+        return index < count;
+    }
+
+    void add(string name, T item, uint owner) {
+        names[count] = name;
+        items[count] = item;
+        owners[count] = owner;
+        count += 1;
+    }
+
+    const(string)[] allNames() const return {
+        return names[0 .. count];
+    }
+
+    const(T)[] all() const return {
+        return items[0 .. count];
+    }
+
+    void dropRefused(ref ModOrder order) {
+        size_t kept = 0;
+        foreach (index; 0 .. count) {
+            if (!order.isRefused(owners[index])) {
+                names[kept] = names[index];
+                items[kept] = items[index];
+                owners[kept] = owners[index];
+                kept += 1;
+            }
+        }
+        count = kept;
+    }
+
+    void sortByName() {
+        foreach (index; 1 .. count) {
+            string name = names[index];
+            T item = items[index];
+            uint owner = owners[index];
+            size_t at = index;
+            while (at > 0 && isOrderedAfter(names[at - 1], name)) {
+                names[at] = names[at - 1];
+                items[at] = items[at - 1];
+                owners[at] = owners[at - 1];
+                at -= 1;
+            }
+            names[at] = name;
+            items[at] = item;
+            owners[at] = owner;
+        }
+    }
+
+    void moveToFront(const(char)[] name) {
+        size_t at = 0;
+        while (at < count && names[at] != name) {
+            at += 1;
+        }
+        if (at < count) {
+            string found = names[at];
+            T item = items[at];
+            uint owner = owners[at];
+            while (at > 0) {
+                names[at] = names[at - 1];
+                items[at] = items[at - 1];
+                owners[at] = owners[at - 1];
+                at -= 1;
+            }
+            names[0] = found;
+            items[0] = item;
+            owners[0] = owner;
+        }
     }
 }
 
 struct Worlds {
-    string[MAX_STRUCTURES] names;
-    Listed[MAX_STRUCTURES] structures;
-    uint[MAX_STRUCTURES] structureOwners;
-    size_t count;
-    string[MAX_STRUCTURES] debugNames;
-    Listed[MAX_STRUCTURES] debugStructures;
-    uint[MAX_STRUCTURES] debugOwners;
-    size_t debugCount;
-    string[MAX_KINDS] kindNames;
-    RisingKind[MAX_KINDS] risingKinds;
-    uint[MAX_KINDS] kindOwners;
-    size_t kindCount;
-    string[MAX_LANDMARKS] landmarkNames;
-    Structure[MAX_LANDMARKS] landmarks;
-    uint[MAX_LANDMARKS] landmarkOwners;
-    size_t landmarkCount;
-    string[MAX_REFUSED] refusedNames;
-    Listed[MAX_REFUSED] refused;
-    uint[MAX_REFUSED] refusedOwners;
-    size_t refusedCount;
-    NamedForm[MAX_FORMS] forms;
+    Registered!(Listed, MOST_STRUCTURES) structures;
+    Registered!(Listed, MOST_STRUCTURES) scenes;
+    Registered!(RisingKind, MOST_KINDS) kinds;
+    Registered!(Structure, MOST_LANDMARKS) landmarks;
+    Registered!(Listed, MOST_REFUSED) refused;
+    Registered!(NamedVoid, MOST_VOIDS) voids;
+    Registered!(NamedRooms, MOST_ROOM_RULES) rooms;
+    NamedForm[MOST_FORMS] forms;
     size_t formCount;
-    string[MAX_VOIDS] voidNames;
-    NamedVoid[MAX_VOIDS] voids;
-    uint[MAX_VOIDS] voidOwners;
-    size_t voidCount;
-    string[MAX_ROOM_RULES] roomNames;
-    NamedRooms[MAX_ROOM_RULES] rooms;
-    uint[MAX_ROOM_RULES] roomOwners;
-    size_t roomCount;
-    Manifest[MAX_PLUGINS] manifests;
-    const(char)[][MAX_PLUGINS] files;
+    Manifest[MOST_PLUGINS] manifests;
+    const(char)[][MOST_PLUGINS] files;
+    void*[MOST_PLUGINS] states;
     size_t pluginCount;
     ModOrder order;
+    Loaded loaded;
+
+    uint worldCount() const {
+        return cast(uint) structures.count;
+    }
+
+    const(char)[] worldNameAt(uint index) const {
+        return structures.names[index];
+    }
+
+    const(char)[] worldTitleAt(uint index) const {
+        return structures.items[index].title;
+    }
+
+    uint sceneCount() const {
+        return cast(uint) scenes.count;
+    }
+
+    const(char)[] sceneNameAt(uint index) const {
+        return scenes.names[index];
+    }
+
+    const(char)[] sceneTitleAt(uint index) const {
+        return scenes.items[index].title;
+    }
+
+    const(Parameter)[] sceneParametersAt(uint index) const {
+        return scenes.items[index].parameters;
+    }
+
+    const(void)* stateOf(uint owner) const {
+        return states[owner];
+    }
 
     void enter(const(char)[] file) {
-        assert(pluginCount < MAX_PLUGINS);
+        assert(pluginCount < MOST_PLUGINS);
         manifests[pluginCount] = Manifest.init;
         files[pluginCount] = file;
         pluginCount += 1;
@@ -238,19 +278,36 @@ struct Worlds {
         return cast(uint) pluginCount - 1;
     }
 
+    bool hasForm(const(char)[] name) const {
+        size_t index = 0;
+        while (index < formCount && forms[index].name != name) {
+            index += 1;
+        }
+        return index < formCount;
+    }
+
     void dropRefused() {
-        count = keptOf(order, names[0 .. count], structures[0 .. count], structureOwners[0 .. count]);
-        debugCount = keptOf(order, debugNames[0 .. debugCount], debugStructures[0 .. debugCount], debugOwners[0 .. debugCount]);
-        kindCount = keptOf(order, kindNames[0 .. kindCount], risingKinds[0 .. kindCount], kindOwners[0 .. kindCount]);
-        landmarkCount = keptOf(order, landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount], landmarkOwners[0 .. landmarkCount]);
-        voidCount = keptOf(order, voidNames[0 .. voidCount], voids[0 .. voidCount], voidOwners[0 .. voidCount]);
-        roomCount = keptOf(order, roomNames[0 .. roomCount], rooms[0 .. roomCount], roomOwners[0 .. roomCount]);
-        refusedCount = keptOf(order, refusedNames[0 .. refusedCount], refused[0 .. refusedCount], refusedOwners[0 .. refusedCount]);
+        structures.dropRefused(order);
+        scenes.dropRefused(order);
+        kinds.dropRefused(order);
+        landmarks.dropRefused(order);
+        voids.dropRefused(order);
+        rooms.dropRefused(order);
+        refused.dropRefused(order);
+    }
+
+    Registry registryOf() {
+        return Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
     }
 
     void settle(const(char)[] overrides) {
         order = orderMods(manifests[0 .. pluginCount]);
-        loadContent(manifests[0 .. pluginCount], order, overrides, forms[0 .. formCount]);
+        foreach (index; 0 .. pluginCount) {
+            if (manifests[index].stateBytes > 0) {
+                states[index] = calloc(1, manifests[index].stateBytes);
+            }
+        }
+        loadContent(loaded, manifests[0 .. pluginCount], order, overrides, forms[0 .. formCount], states[0 .. pluginCount]);
         foreach (refusal; order.refused.slice()) {
             char[MESSAGE_CAPACITY] buffer;
             const(char)[] message = describe(manifests[0 .. pluginCount], refusal, buffer[]);
@@ -261,15 +318,15 @@ struct Worlds {
     }
 
     void sort() {
-        sortByName(names[0 .. count], structures[0 .. count], structureOwners[0 .. count]);
-        moveToFront(palette.world, names[0 .. count], structures[0 .. count], structureOwners[0 .. count]);
-        sortByName(debugNames[0 .. debugCount], debugStructures[0 .. debugCount], debugOwners[0 .. debugCount]);
-        sortByName(kindNames[0 .. kindCount], risingKinds[0 .. kindCount], kindOwners[0 .. kindCount]);
-        sortByName(landmarkNames[0 .. landmarkCount], landmarks[0 .. landmarkCount], landmarkOwners[0 .. landmarkCount]);
+        structures.sortByName();
+        structures.moveToFront(loaded.palette.world);
+        scenes.sortByName();
+        kinds.sortByName();
+        landmarks.sortByName();
     }
 
     void enterLinked(const(Linked)[] linked) {
-        Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
+        Registry registry = registryOf();
         foreach (ref plugin; linked) {
             enter(plugin.name);
             plugin.entry(&registry);
@@ -380,7 +437,7 @@ struct Worlds {
             if (plugin is null) {
                 fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path, ENTRY.ptr);
             } else {
-                Registry registry = Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
+                Registry registry = registryOf();
                 enter(keptName(file));
                 plugin(&registry);
             }
@@ -388,65 +445,87 @@ struct Worlds {
     }
 
     const(string)[] allNames() const return {
-        return names[0 .. count];
+        return structures.allNames();
     }
 
     const(string)[] allDebugNames() const return {
-        return debugNames[0 .. debugCount];
+        return scenes.allNames();
     }
 
-    Structure findWorld(const(char)[] name) const {
-        return structureNamed(names[0 .. count], structures[0 .. count], name);
+    Found findWorld(const(char)[] name) const {
+        return foundIn(structures, name);
     }
 
-    Structure findDebug(const(char)[] name) const {
-        Structure scene = structureNamed(debugNames[0 .. debugCount], debugStructures[0 .. debugCount], name);
-        if (scene !is null) {
+    Found findDebug(const(char)[] name) const {
+        Found scene = foundIn(scenes, name);
+        if (scene.structure !is null) {
             return scene;
         } else {
-            return structureNamed(refusedNames[0 .. refusedCount], refused[0 .. refusedCount], name);
+            return foundIn(refused, name);
         }
+    }
+
+    Found foundIn(size_t capacity)(ref const Registered!(Listed, capacity) listed, const(char)[] name) const {
+        size_t index = 0;
+        while (index < listed.count && listed.names[index] != name) {
+            index += 1;
+        }
+        if (index < listed.count) {
+            return Found(listed.items[index].structure, states[listed.owners[index]]);
+        } else {
+            return Found.init;
+        }
+    }
+
+    Found landmarkAt(uint index) const {
+        return Found(landmarks.items[index], states[landmarks.owners[index]]);
+    }
+
+    const(void)* kindStateOf(uint index) const {
+        return states[kinds.owners[index]];
     }
 
     const(Parameter)[] parametersOf(const(char)[] name) const return {
         size_t index = 0;
-        while (index < debugCount && debugNames[index] != name) {
+        while (index < scenes.count && scenes.names[index] != name) {
             index += 1;
         }
-        if (index < debugCount) {
-            return debugStructures[index].parameters;
+        if (index < scenes.count) {
+            return scenes.items[index].parameters;
         } else {
             return null;
         }
     }
 
-    const(NamedVoid)* findVoid(uint tag) const return {
+    NamedVoid findVoid(uint tag) const {
         size_t index = 0;
-        while (index < voidCount && voids[index].tag != tag) {
+        while (index < voids.count && voids.items[index].tag != tag) {
             index += 1;
         }
-        if (index < voidCount) {
-            return &voids[index];
+        if (index < voids.count) {
+            NamedVoid found = voids.items[index];
+            found.state = states[voids.owners[index]];
+            return found;
         } else {
-            return null;
+            return NamedVoid.init;
         }
     }
 
-    RoomRule roomsOf(uint ground) const {
+    NamedRooms roomsOf(uint ground) const {
         size_t index = 0;
-        while (index < roomCount && rooms[index].ground != ground) {
+        while (index < rooms.count && rooms.items[index].ground != ground) {
             index += 1;
         }
-        if (index < roomCount) {
-            return rooms[index].rule;
+        if (index < rooms.count) {
+            return NamedRooms(rooms.items[index].ground, rooms.items[index].rule, cast(void*) states[rooms.owners[index]]);
         } else {
-            return null;
+            return NamedRooms.init;
         }
     }
 
-    Structure find(const(char)[] name) const {
-        Structure world = findWorld(name);
-        if (world !is null) {
+    Found find(const(char)[] name) const {
+        Found world = findWorld(name);
+        if (world.structure !is null) {
             return world;
         } else {
             return findDebug(name);
@@ -454,40 +533,14 @@ struct Worlds {
     }
 }
 
-Structure structureNamed(const(string)[] names, const(Listed)[] structures, const(char)[] name) {
-    size_t index = 0;
-    while (index < names.length && names[index] != name) {
-        index += 1;
-    }
-    if (index < names.length) {
-        return structures[index].structure;
-    } else {
-        return null;
-    }
-}
-
-size_t keptOf(T)(ref ModOrder order, string[] names, T[] items, uint[] owners) {
-    size_t kept = 0;
-    foreach (index; 0 .. names.length) {
-        if (!order.isRefused(owners[index])) {
-            names[kept] = names[index];
-            items[kept] = items[index];
-            owners[kept] = owners[index];
-            kept += 1;
-        }
-    }
-    return kept;
-}
-
 void add(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.count == MAX_STRUCTURES) {
-        fprintf(stderr, "too many worlds, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
+    if (worlds.structures.isFull()) {
+        fprintf(stderr, "too many worlds, '%s' is left out (at most %zu)\n", name, MOST_STRUCTURES);
+    } else if (worlds.structures.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a world named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.names[worlds.count] = cast(string) name[0 .. strlen(name)];
-        worlds.structures[worlds.count] = Listed(world, cast(string) title[0 .. strlen(title)]);
-        worlds.structureOwners[worlds.count] = worlds.current();
-        worlds.count += 1;
+        worlds.structures.add(cast(string) name[0 .. strlen(name)], Listed(world, cast(string) title[0 .. strlen(title)]), worlds.current());
     }
 }
 
@@ -499,56 +552,54 @@ void addParametric(const(Registry)* registry, const(char)* name, const(char)* ti
     Worlds* worlds = cast(Worlds*) registry.host;
     if (parameters.length > MOST_PARAMETERS) {
         fprintf(stderr, "the debug structure '%s' has too many parameters, so it is left out (at most %zu)\n", name, cast(size_t) MOST_PARAMETERS);
-    } else if (worlds.debugCount == MAX_STRUCTURES) {
-        fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MAX_STRUCTURES);
+    } else if (worlds.scenes.isFull()) {
+        fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MOST_STRUCTURES);
+    } else if (worlds.scenes.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a debug structure named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.debugNames[worlds.debugCount] = cast(string) name[0 .. strlen(name)];
-        worlds.debugStructures[worlds.debugCount] = Listed(structure, cast(string) title[0 .. strlen(title)], parameters);
-        worlds.debugOwners[worlds.debugCount] = worlds.current();
-        worlds.debugCount += 1;
+        worlds.scenes.add(cast(string) name[0 .. strlen(name)], Listed(structure, cast(string) title[0 .. strlen(title)], parameters), worlds.current());
     }
 }
 
 void addRefused(const(Registry)* registry, const(char)* name, Structure structure) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.refusedCount == MAX_REFUSED) {
-        fprintf(stderr, "too many refused structures, '%s' is left out (at most %zu)\n", name, MAX_REFUSED);
+    if (worlds.refused.isFull()) {
+        fprintf(stderr, "too many refused structures, '%s' is left out (at most %zu)\n", name, MOST_REFUSED);
+    } else if (worlds.refused.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a refused structure named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.refusedNames[worlds.refusedCount] = cast(string) name[0 .. strlen(name)];
-        worlds.refused[worlds.refusedCount] = Listed(structure);
-        worlds.refusedOwners[worlds.refusedCount] = worlds.current();
-        worlds.refusedCount += 1;
+        worlds.refused.add(cast(string) name[0 .. strlen(name)], Listed(structure), worlds.current());
     }
 }
 
 void addKind(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.kindCount == MAX_KINDS) {
-        fprintf(stderr, "too many rising kinds, '%s' is left out (at most %zu)\n", name, MAX_KINDS);
+    if (worlds.kinds.isFull()) {
+        fprintf(stderr, "too many rising kinds, '%s' is left out (at most %zu)\n", name, MOST_KINDS);
+    } else if (worlds.kinds.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a rising kind named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.kindNames[worlds.kindCount] = cast(string) name[0 .. strlen(name)];
-        worlds.risingKinds[worlds.kindCount] = *kind;
-        worlds.kindOwners[worlds.kindCount] = worlds.current();
-        worlds.kindCount += 1;
+        worlds.kinds.add(cast(string) name[0 .. strlen(name)], *kind, worlds.current());
     }
 }
 
 void addLandmark(const(Registry)* registry, const(char)* name, Structure landmark) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.landmarkCount == MAX_LANDMARKS) {
-        fprintf(stderr, "too many landmarks, '%s' is left out (at most %zu)\n", name, MAX_LANDMARKS);
+    if (worlds.landmarks.isFull()) {
+        fprintf(stderr, "too many landmarks, '%s' is left out (at most %zu)\n", name, MOST_LANDMARKS);
+    } else if (worlds.landmarks.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a landmark named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.landmarkNames[worlds.landmarkCount] = cast(string) name[0 .. strlen(name)];
-        worlds.landmarks[worlds.landmarkCount] = landmark;
-        worlds.landmarkOwners[worlds.landmarkCount] = worlds.current();
-        worlds.landmarkCount += 1;
+        worlds.landmarks.add(cast(string) name[0 .. strlen(name)], landmark, worlds.current());
     }
 }
 
 void addForm(const(Registry)* registry, const(char)* name, const(Form)* form) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.formCount == MAX_FORMS) {
-        fprintf(stderr, "too many tree forms, '%s' is left out (at most %zu)\n", name, MAX_FORMS);
+    if (worlds.formCount == MOST_FORMS) {
+        fprintf(stderr, "too many tree forms, '%s' is left out (at most %zu)\n", name, MOST_FORMS);
+    } else if (worlds.hasForm(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a tree form named '%s' is added already, so a second is left out\n", name);
     } else {
         worlds.forms[worlds.formCount] = NamedForm(name[0 .. strlen(name)], *form);
         worlds.formCount += 1;
@@ -557,13 +608,12 @@ void addForm(const(Registry)* registry, const(char)* name, const(Form)* form) {
 
 void addVoid(const(Registry)* registry, const(char)* name, VoidEdge edge) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.voidCount == MAX_VOIDS) {
-        fprintf(stderr, "too many void worlds, '%s' is left out (at most %zu)\n", name, MAX_VOIDS);
+    if (worlds.voids.isFull()) {
+        fprintf(stderr, "too many void worlds, '%s' is left out (at most %zu)\n", name, MOST_VOIDS);
+    } else if (worlds.voids.has(name[0 .. strlen(name)])) {
+        fprintf(stderr, "a void world named '%s' is added already, so a second is left out\n", name);
     } else {
-        worlds.voidNames[worlds.voidCount] = cast(string) name[0 .. strlen(name)];
-        worlds.voids[worlds.voidCount] = NamedVoid(tagNamed(name[0 .. strlen(name)]), edge, null);
-        worlds.voidOwners[worlds.voidCount] = worlds.current();
-        worlds.voidCount += 1;
+        worlds.voids.add(cast(string) name[0 .. strlen(name)], NamedVoid(tagNamed(name[0 .. strlen(name)]), edge, null, null), worlds.current());
     }
 }
 
@@ -571,28 +621,25 @@ void addVoidLamps(const(Registry)* registry, const(char)* name, VoidEdge lamps) 
     Worlds* worlds = cast(Worlds*) registry.host;
     uint tag = tagNamed(name[0 .. strlen(name)]);
     size_t index = 0;
-    while (index < worlds.voidCount && !(worlds.voids[index].tag == tag && worlds.voidOwners[index] == worlds.current())) {
+    while (index < worlds.voids.count && !(worlds.voids.items[index].tag == tag && worlds.voids.owners[index] == worlds.current())) {
         index += 1;
     }
-    if (index == worlds.voidCount) {
+    if (index == worlds.voids.count) {
         fprintf(stderr, "the lamps of '%s' are left out: the same plugin adds the void world first\n", name);
     } else {
-        worlds.voids[index].lamps = lamps;
+        worlds.voids.items[index].lamps = lamps;
     }
 }
 
 void addRooms(const(Registry)* registry, const(char)* ground, RoomRule rule) {
     Worlds* worlds = cast(Worlds*) registry.host;
     const(char)[] name = ground[0 .. strlen(ground)];
-    if (worlds.roomCount == MAX_ROOM_RULES) {
-        fprintf(stderr, "too many room rules, the one for '%s' is left out (at most %zu)\n", ground, MAX_ROOM_RULES);
-    } else if (worlds.roomsOf(tagNamed(name)) !is null) {
+    if (worlds.rooms.isFull()) {
+        fprintf(stderr, "too many room rules, the one for '%s' is left out (at most %zu)\n", ground, MOST_ROOM_RULES);
+    } else if (worlds.roomsOf(tagNamed(name)).rule !is null) {
         fprintf(stderr, "the rooms of '%s' have a rule already, so a second is left out\n", ground);
     } else {
-        worlds.roomNames[worlds.roomCount] = cast(string) name;
-        worlds.rooms[worlds.roomCount] = NamedRooms(tagNamed(name), rule);
-        worlds.roomOwners[worlds.roomCount] = worlds.current();
-        worlds.roomCount += 1;
+        worlds.rooms.add(cast(string) name, NamedRooms(tagNamed(name), rule, null), worlds.current());
     }
 }
 
@@ -608,15 +655,8 @@ const(char)[] keptName(const(char)[] file) {
     return copy[0 .. file.length];
 }
 
-__gshared Worlds gathered;
-__gshared Readiness gatheredState;
-
-void gatherWorlds(const(Linked)[] linked) {
-    gathered.gather(linked);
-    gatheredState = Readiness.ready;
-}
-
-ref const(Worlds) registry() {
-    assert(gatheredState == Readiness.ready);
-    return gathered;
+Worlds* gatherWorlds(const(Linked)[] linked) {
+    Worlds* worlds = cast(Worlds*) calloc(1, Worlds.sizeof);
+    worlds.gather(linked);
+    return worlds;
 }

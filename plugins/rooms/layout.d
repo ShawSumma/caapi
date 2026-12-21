@@ -1,17 +1,19 @@
 module plugins.rooms.layout;
 
-import core.atomic : MemoryOrder, atomicLoad, atomicStore, cas;
 import core.stdc.math : floor;
-import plugins.api.api : Api, MaybeIndex, Risen, RoomTag, Site, SitePart, Span, Spot, tagNamed;
-import plugins.api.binding : Weighted, bound, settingsOf;
-import plugins.api.content : Content;
+import contract.api : Api, dataOf;
+import contract.binding : Weighted, bound, settingsOf;
+import contract.content : Content, stateOf;
+import contract.grounds : Risen;
+import contract.site : Site, SitePart, Span, Spot;
+import contract.tags : MaybeIndex, RoomTag, tagNamed;
 import blocks = plugins.blocks.blocks;
 import plugins.buildings.building : SIDES, Side;
 import plugins.carve.carve : Choice, Slab, Vec, emit;
-import plugins.connector.connector : Routing;
+import plugins.connector.settings : Routing;
 import plugins.rooms.geometry : Folded, Point, QUARTER, Space, columnPlaceOf, columnPointOf, foldedOf, fromLower, lowerColumn, spaceOf;
-import plugins.rooms.levels : Biome, Bounds, FIELD_COUNT, Field, HallLayout, Level, MOST_BIOMES, MOST_LEVELS, Opening, PlanRow, Rare, Rarity, Rooms, Tuning, rooms, tuning;
-import plugins.rooms.rooms : Axis, Canvas, Doors, Floor, Frame, Halls, Laid, MAZE_CELLS, MaybeLayer, Owns, PlaceBox, Plan, Quarter, QuarterKind, ROOF, SEPARATION, Stair, WallForm, WellDoor, chapelTop, courtCeiling, frameOf, origin, paintFloor, stairs;
+import plugins.rooms.levels : Biome, Bounds, FIELD_COUNT, Field, HallLayout, Level, MOST_BIOMES, MOST_LEVELS, Opening, PlanRow, Rare, Rarity, Rooms, Tuning;
+import plugins.rooms.rooms : Axis, Backrooms, Canvas, Doors, Floor, Frame, Halls, Laid, MAZE_CELLS, MaybeLayer, Owns, Plan, Quarter, QuarterKind, ROOF, SEPARATION, Stair, WallForm, WellDoor, chapelTop, courtCeiling, frameOf, origin, paintFloor, stairs;
 import plugins.turtle.turtle : FACE_CORNERS, Turtle, cornersOf, higherOf, lowerOf, mixed, ownerAround, roll, upright;
 
 enum int DOOR_LOW = 3;
@@ -44,8 +46,6 @@ enum ulong FORM_SALT = 0x243F6A88;
 enum uint NO_AREA = tagNamed("");
 enum uint WEDGE_SLABS = 3;
 enum int WEDGE_DEPTH = 2 * QUARTER;
-enum size_t WEDGE_SLAB_CELLS = WEDGE_DEPTH * QUARTER * QUARTER;
-enum uint WEDGES = FACE_CORNERS * WEDGE_SLABS;
 immutable Span[WEDGE_SLABS] WEDGE_X = [Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(-QUARTER, -1)];
 immutable Span[WEDGE_SLABS] WEDGE_Y = [Span(0, QUARTER - 1), Span(-QUARTER, -1), Span(0, QUARTER - 1)];
 enum Span WEDGE_Z = Span(0, WEDGE_DEPTH - 1);
@@ -53,14 +53,8 @@ immutable Spot DOOR = Spot(14, 4.5, 0);
 immutable Spot ARRIVAL = Spot(10, 4.5, 0);
 immutable Spot ARRIVAL_TOWARD = Spot(0, 0, 0);
 
-Spot onFloor(Spot at) {
-    return Spot(at.x, at.y, at.z + rooms.ground.level);
-}
-
-enum WedgeStage : uint {
-    absent,
-    filling,
-    ready,
+Spot onFloor(Spot at, ref const Backrooms tables) {
+    return Spot(at.x, at.y, at.z + tables.rooms.ground.level);
 }
 
 struct WedgePlace {
@@ -69,15 +63,6 @@ struct WedgePlace {
     int z;
     uint canvas;
 }
-
-struct WedgeSlab {
-    double klein = 0;
-    WedgePlace[WEDGE_SLAB_CELLS] places;
-    PlaceBox[FACE_CORNERS] boxes;
-}
-
-__gshared WedgeSlab[WEDGES] wedgeSlabs;
-shared WedgeStage[WEDGES] wedgeStages;
 
 enum Shaft : ubyte {
     none,
@@ -101,6 +86,7 @@ struct Root {
     Shaft shaft;
     Routing routing;
     ForcedStair forced;
+    const(Backrooms)* tables;
 }
 
 struct Line {
@@ -108,56 +94,50 @@ struct Line {
     ulong beyond;
 }
 
-__gshared Floor[MOST_LEVELS] floors;
-
-void resolveRooms(const(Content)* content) {
-    blocks.resolveStreets(content);
-    rooms = content.bound!Rooms("rooms:materials");
-    tuning = content.settingsOf!Tuning("rooms");
-    int base = rooms.ground.level - 1;
-    foreach (index; 0 .. rooms.levels.count) {
+void resolveRooms(const(Content)* content, ref Backrooms tables) {
+    tables.streets = content.settingsOf!(blocks.Tuning)("blocks");
+    tables.rooms = content.bound!Rooms("rooms:materials");
+    tables.tuning = content.settingsOf!Tuning("rooms");
+    int base = tables.rooms.ground.level - 1;
+    foreach (index; 0 .. tables.rooms.levels.count) {
         if (index > 0) {
-            base = base - rooms.levels.items[index].room - SEPARATION - 2;
+            base = base - tables.rooms.levels.items[index].room - SEPARATION - 2;
         }
-        floors[index] = Floor(index, base);
+        tables.floors[index] = Floor(index, base, &tables.rooms.levels.items[index]);
     }
 }
 
-uint floorCount() {
-    return rooms.levels.count;
-}
-
-double reachAbove() {
-    int base = floors[0].base;
-    int room = floors[0].level().room;
+double reachAbove(ref const Backrooms tables) {
+    int base = tables.floors[0].base;
+    int room = tables.floors[0].level().room;
     return higherOf(chapelTop(base, room) + 2 * ROOF, courtCeiling(base, room) + ROOF) + 1;
 }
 
-double reachBelow() {
-    return SEPARATION - floors[floorCount() - 1].base;
+double reachBelow(ref const Backrooms tables) {
+    return SEPARATION - tables.floors[tables.floorCount() - 1].base;
 }
 
-RoomTag levelRoomAt(Spot at) {
+RoomTag levelRoomAt(Spot at, ref const Backrooms tables) {
     uint index = 0;
-    while (index < floorCount() && at.z < floors[index].base) {
+    while (index < tables.floorCount() && at.z < tables.floors[index].base) {
         index += 1;
     }
-    if (index == floorCount() || !(at.z < reachAbove()) || floors[index].level().area.tag == NO_AREA) {
+    if (index == tables.floorCount() || !(at.z < reachAbove(tables)) || tables.floors[index].level().area.tag == NO_AREA) {
         return RoomTag.init;
     } else {
-        return RoomTag.of(floors[index].level().area.tag);
+        return RoomTag.of(tables.floors[index].level().area.tag);
     }
 }
 
-RoomTag roomOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at) {
-    return levelRoomAt(at);
+RoomTag roomOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, void* state) {
+    return levelRoomAt(at, stateOf!Backrooms(state));
 }
 
 bool probeHall(Turtle turtle, ref const Root root, ref const Level level, size_t index) {
     if (level.halls == HallLayout.none) {
         return false;
     } else if (level.halls == HallLayout.streets) {
-        blocks.Root streets = blocks.Root(root.vertex);
+        blocks.Root streets = blocks.streetsAt(root.vertex, &root.tables.streets);
         return blocks.probeStreet(turtle, streets);
     } else {
         ulong start = turtle.probeHash(SitePart.vertex);
@@ -168,7 +148,7 @@ bool probeHall(Turtle turtle, ref const Root root, ref const Level level, size_t
         }
         if (!rooted) {
             double rolled = roll(turtle.probeHash(SitePart.edge), HALL_SALT + index);
-            rooted = rolled >= tuning.gridDropped;
+            rooted = rolled >= root.tables.tuning.gridDropped;
         }
         return rooted;
     }
@@ -178,7 +158,7 @@ bool isSolid(ulong face, ref const Level level, size_t index) {
     return roll(face, SOLID_SALT + index) < level.solid;
 }
 
-Doors lineDoors(ulong hash, size_t index, ref const Level level, Passage passage) {
+Doors lineDoors(ulong hash, size_t index, ref const Level level, Passage passage, ref const Tuning tuning) {
     if (level.isMaze()) {
         int first = cast(int)(mixed(hash, SLOT_SALT + index) % MAZE_CELLS);
         Doors slots = Doors.one(first);
@@ -220,8 +200,9 @@ bool probeForcedStair(Turtle corner, ref const Root root) {
 }
 
 Stair stairOf(Turtle corner, ref const Root root, ref const Halls[MOST_LEVELS] halls, ref const Quarter q) {
+    const(Floor)[] floors = root.tables.floors[];
     ulong hash = corner.probeHash(SitePart.vertex) ^ corner.probeHash(SitePart.face);
-    uint upper = cast(uint)(mixed(hash, STAIR_SALT) % (floorCount() - 1));
+    uint upper = cast(uint)(mixed(hash, STAIR_SALT) % (root.tables.floorCount() - 1));
     bool forced = probeForcedStair(corner, root);
     if (forced) {
         upper = root.forced.upper.value;
@@ -345,6 +326,7 @@ Laid planOf(Turtle corner, ref const Quarter q, ref const Stair stair, ref const
 }
 
 void quarter(Turtle corner, ref const Root root, ref const(Biome)*[MOST_LEVELS] biomes, ref const Besides besides, ref Canvas canvas) {
+    const(Backrooms)* tables = root.tables;
     ulong vertex = corner.probeHash(SitePart.vertex);
     ulong face = corner.probeHash(SitePart.face);
     QuarterKind kind = QuarterKind.plain;
@@ -375,21 +357,21 @@ void quarter(Turtle corner, ref const Root root, ref const(Biome)*[MOST_LEVELS] 
     owns.put(Side.xHigh, vertex > corner.forward(1).probeHash(SitePart.vertex));
     owns.put(Side.yHigh, vertex > corner.right().forward(1).probeHash(SitePart.vertex));
     Halls[MOST_LEVELS] halls;
-    foreach (index; 0 .. floorCount()) {
-        bool hallX = probeHall(corner.right(), root, floors[index].level, index + 1);
-        bool hallY = probeHall(corner, root, floors[index].level, index + 1);
+    foreach (index; 0 .. tables.floorCount()) {
+        bool hallX = probeHall(corner.right(), root, tables.floors[index].level, index + 1);
+        bool hallY = probeHall(corner, root, tables.floors[index].level, index + 1);
         halls[index].put(Axis.x, hallX);
         halls[index].put(Axis.y, hallY);
     }
     Line[4] lines = linesOf(corner);
     Stair stair = stairOf(corner, root, halls, q);
     bool forced = probeForcedStair(corner, root);
-    if (stair.isPresent() && !forced && (isSolid(face, floors[stair.upper.value].level, stair.upper.value + 1) || isSolid(face, floors[stair.lower].level, stair.lower + 1))) {
+    if (stair.isPresent() && !forced && (isSolid(face, tables.floors[stair.upper.value].level, stair.upper.value + 1) || isSolid(face, tables.floors[stair.lower].level, stair.lower + 1))) {
         stair = Stair.init;
     }
     Frame[MOST_LEVELS] frames;
-    foreach_reverse (index; 0 .. floorCount()) {
-        Floor floor = floors[index];
+    foreach_reverse (index; 0 .. tables.floorCount()) {
+        Floor floor = tables.floors[index];
         const(Level)* level = &floor.level();
         Doors[4] doors;
         foreach (side; SIDES) {
@@ -397,10 +379,10 @@ void quarter(Turtle corner, ref const Root root, ref const(Biome)*[MOST_LEVELS] 
             if (isSolid(face, *level, index + 1) || isSolid(lines[side].beyond, *level, index + 1)) {
                 passage = Passage.closed;
             }
-            doors[side] = lineDoors(lines[side].hash, index + 1, *level, passage);
+            doors[side] = lineDoors(lines[side].hash, index + 1, *level, passage, tables.tuning);
         }
         Laid plan = planOf(corner, q, stair, floor, index + 1, halls[index], *biomes[index]);
-        frames[index] = frameOf(q, halls[index], floor, biomes[index], stair, plan, owns, &canvas);
+        frames[index] = frameOf(q, halls[index], floor, biomes[index], stair, plan, owns, &canvas, tables);
         Owns borders;
         foreach (side; OUTER_SIDES) {
             borders.put(side, isBorder(besides, lines[side].beyond, index, biomes[index]));
@@ -486,8 +468,8 @@ double distanceTo(ref const Biome biome, ref const Mood mood) {
     return far;
 }
 
-const(Biome)* biomeIn(ref const Mood mood, size_t index) {
-    const(Biome)[] biomes = floors[index].level().biomes.slice();
+const(Biome)* biomeIn(ref const Mood mood, size_t index, ref const Backrooms tables) {
+    const(Biome)[] biomes = tables.floors[index].level().biomes.slice();
     double[MOST_BIOMES] far;
     double least = double.infinity;
     foreach (at, ref biome; biomes) {
@@ -500,32 +482,33 @@ const(Biome)* biomeIn(ref const Mood mood, size_t index) {
             weights += biome.weight;
         }
     }
-    double roll = (mixed(mood.key, PICK_SALT + index) % FIELD_STEPS) / cast(double) FIELD_STEPS * weights;
+    double left = (mixed(mood.key, PICK_SALT + index) % FIELD_STEPS) / cast(double) FIELD_STEPS * weights;
     size_t picked = 0;
     foreach (at, ref biome; biomes) {
         if (far[at] == least) {
-            if (!(roll < 0)) {
+            if (!(left < 0)) {
                 picked = at;
             }
-            roll -= biome.weight;
+            left -= biome.weight;
         }
     }
     return &biomes[picked];
 }
 
-double mostWellShare() {
-    const(Level)* level = &floors[floorCount() - 1].level();
+double mostWellShare(ref const Backrooms tables) {
+    const(Level)* level = &tables.floors[tables.floorCount() - 1].level();
     double most = 0;
-    foreach (ref biome; level.biomes.items[0 .. level.biomes.count]) {
+    foreach (ref biome; level.biomes.slice()) {
         most = higherOf(most, biome.well);
     }
     return most;
 }
 
 bool portAt(const(Api)* api, Site vertex, double rolled, const(void)* data) {
+    const(Backrooms)* tables = dataOf!(const(Backrooms)*)(data);
     Neighborhood near = neighborhoodOf(ownerAround(Turtle(api, vertex)));
     Mood mood = moodOf(near);
-    return rolled < biomeIn(mood, floorCount() - 1).well;
+    return rolled < biomeIn(mood, tables.floorCount() - 1, *tables).well;
 }
 
 struct Beside {
@@ -535,13 +518,13 @@ struct Beside {
 
 alias Besides = Beside[FACE_CORNERS];
 
-Beside besideOf(Turtle other) {
+Beside besideOf(Turtle other, ref const Backrooms tables) {
     Neighborhood near = neighborhoodOf(other);
     Mood mood = moodOf(near);
     Beside beside;
     beside.face = near.faces[0];
-    foreach (index; 0 .. floorCount()) {
-        beside.biomes[index] = biomeIn(mood, index);
+    foreach (index; 0 .. tables.floorCount()) {
+        beside.biomes[index] = biomeIn(mood, index, tables);
     }
     return beside;
 }
@@ -555,16 +538,17 @@ bool isBorder(ref const Besides besides, ulong face, size_t index, const(Biome)*
 }
 
 void tileAt(Turtle face, ref const Root root) {
+    const(Backrooms)* tables = root.tables;
     Turtle[FACE_CORNERS] corners = cornersOf(face);
     Neighborhood near = neighborhoodOf(face);
     Mood mood = moodOf(near);
     const(Biome)*[MOST_LEVELS] biomes;
-    foreach (index; 0 .. floorCount()) {
-        biomes[index] = biomeIn(mood, index);
+    foreach (index; 0 .. tables.floorCount()) {
+        biomes[index] = biomeIn(mood, index, *tables);
     }
     Besides besides;
     foreach (index, corner; corners) {
-        besides[index] = besideOf(corner.left());
+        besides[index] = besideOf(corner.left(), *tables);
     }
     Canvas[FACE_CORNERS] canvases;
     foreach (index, corner; corners) {
@@ -601,69 +585,12 @@ WedgePlace wedgePlaceOf(ref const Space space, uint quarter, int x, int y, int z
     }
 }
 
-size_t wedgeIndex(uint slab, int x, int y, int z) {
-    return (cast(size_t)(z - WEDGE_Z.low) * QUARTER + (y - WEDGE_Y[slab].low)) * QUARTER + (x - WEDGE_X[slab].low);
-}
-
-void fillWedge(ref WedgeSlab made, ref const Space space, uint quarter, uint slab) {
-    made.klein = space.klein;
-    foreach (z; WEDGE_Z.low .. WEDGE_Z.high + 1) {
-        foreach (y; WEDGE_Y[slab].low .. WEDGE_Y[slab].high + 1) {
-            foreach (x; WEDGE_X[slab].low .. WEDGE_X[slab].high + 1) {
-                WedgePlace place = wedgePlaceOf(space, quarter, x, y, z);
-                made.places[wedgeIndex(slab, x, y, z)] = place;
-                made.boxes[place.canvas].include(place.x, place.y, place.z);
-            }
-        }
-    }
-}
-
-const(WedgeSlab)* wedgeSlabFor(ref const Space space, uint quarter, uint slab) {
-    uint wedge = quarter * WEDGE_SLABS + slab;
-    if (atomicLoad!(MemoryOrder.acq)(wedgeStages[wedge]) == WedgeStage.ready) {
-        if (wedgeSlabs[wedge].klein == space.klein) {
-            return &wedgeSlabs[wedge];
-        } else {
-            return null;
-        }
-    } else if (cas(&wedgeStages[wedge], WedgeStage.absent, WedgeStage.filling)) {
-        fillWedge(wedgeSlabs[wedge], space, quarter, slab);
-        atomicStore!(MemoryOrder.rel)(wedgeStages[wedge], WedgeStage.ready);
-        return &wedgeSlabs[wedge];
-    } else {
-        return null;
-    }
-}
-
-WedgePlace wedgePlaceIn(const(WedgeSlab)* kept, ref const Space space, uint quarter, uint slab, int x, int y, int z) {
-    if (kept is null) {
-        return wedgePlaceOf(space, quarter, x, y, z);
-    } else {
-        return kept.places[wedgeIndex(slab, x, y, z)];
-    }
-}
-
-bool isWedgeReached(const(WedgeSlab)* kept, ref const Canvas[FACE_CORNERS] canvases) {
-    if (kept is null) {
-        return true;
-    } else {
-        uint canvas = 0;
-        while (canvas < FACE_CORNERS && !canvases[canvas].isReachedBy(kept.boxes[canvas])) {
-            canvas += 1;
-        }
-        return canvas < FACE_CORNERS;
-    }
-}
-
 void emitWedge(Turtle lower, ref const Space space, uint quarter, uint slab, ref const Canvas[FACE_CORNERS] canvases) {
-    const(WedgeSlab)* kept = wedgeSlabFor(space, quarter, slab);
     Choice choose(Vec cell) {
-        WedgePlace place = wedgePlaceIn(kept, space, quarter, slab, cast(int) floor(cell.x), cast(int) floor(cell.y), cast(int) floor(cell.z));
+        WedgePlace place = wedgePlaceOf(space, quarter, cast(int) floor(cell.x), cast(int) floor(cell.y), cast(int) floor(cell.z));
         return canvases[place.canvas].choiceAtCell(place.x, place.y, place.z);
     }
-    if (isWedgeReached(kept, canvases)) {
-        emit!choose(Slab(lower, WEDGE_X[slab], WEDGE_Y[slab], WEDGE_Z));
-    }
+    emit!choose(Slab(lower, WEDGE_X[slab], WEDGE_Y[slab], WEDGE_Z));
 }
 
 void wedgesOf(Turtle corner, uint quarter, ref const Space space, ref const Canvas[FACE_CORNERS] canvases) {

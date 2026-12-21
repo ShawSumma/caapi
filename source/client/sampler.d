@@ -25,7 +25,7 @@ import core.sys.posix.pthread : pthread_equal, pthread_self, pthread_t;
 import core.sys.posix.signal : SA_RESTART, SIGPROF, sigaction, sigaction_t, sigemptyset;
 import core.sys.posix.sys.time : itimerval, setitimer, timeval;
 import base.array : Array;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
@@ -305,7 +305,8 @@ void readableName(const(char)* symbol, size_t start, ref char[NAME_CAPACITY] nam
     } else if (symbol[0] == '_' && symbol[1] == 'D' && symbol[2] >= '0' && symbol[2] <= '9') {
         size_t written = 0;
         const(char)* cursor = symbol + 2;
-        while (written + 1 < NAME_CAPACITY && (isDigit(*cursor) || isTemplateMark(cursor) || isBackReference(cursor))) {
+        char joined = '.';
+        while (joined != '!' && written + 1 < NAME_CAPACITY && (isDigit(*cursor) || isTemplateMark(cursor) || isBackReference(cursor))) {
             char joiner = '.';
             if (isTemplateMark(cursor)) {
                 joiner = '!';
@@ -345,9 +346,7 @@ void readableName(const(char)* symbol, size_t start, ref char[NAME_CAPACITY] nam
             if (cursor < named) {
                 cursor = named;
             }
-            if (joiner == '!') {
-                break;
-            }
+            joined = joiner;
         }
         name[written] = 0;
     } else {

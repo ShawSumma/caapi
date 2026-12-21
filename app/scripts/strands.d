@@ -3,8 +3,8 @@ module app.scripts.strands;
 import core.stdc.math : fabs;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
-import app.scripts.caves : descendBelowUnderside, faceToward;
-import app.scripts.views : noclip;
+import app.scripts.caves : descendBelowUnderside;
+import app.scripts.views : aimAt, noclip;
 import app.scripts.wilds : WILD_SETTLE_SECONDS, WILD_STEP, downAt, regenerate, settleWild;
 import base.array : Array;
 import base.clock : nowMilliseconds;
@@ -17,20 +17,25 @@ import common.character.features : visitCells;
 import common.edits : BlockRecord;
 import common.node : ChunkId, ChunkSlot, cellCount, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : ROOT, edgeOf, ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.lineage : Heft, Lineage;
 import geometry.cube : DIRECTIONS, Direction;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : itemOf;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.game.game : Held, Key;
+import plugins.game.game : Held;
+import plugins.game.keys : Key;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
 import plugins.game.tags : Placer;
 import plugins.pharmacology.breeding : isHanging, strandOf;
-import plugins.pharmacology.life : Growing, LIFE_REACH_BLOCKS, Life, NearChunk, NearChunks, WildPlant, cycleTimeOf, hangingGrowingOf, lifeTimeOf, tendWild;
-import plugins.pharmacology.player : GROWN_SECONDS, PLANTED_RECORD, blockPosition, growthPaceAt, opposite, pharma;
+import plugins.pharmacology.cycles : Growing, Life, WildPlant, cycleTimeOf, hangingGrowingOf, lifeTimeOf;
+import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, tendWild;
+import plugins.game.records : PLANTED_RECORD;
+import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, growthPaceAt, opposite;
+import plugins.pharmacology.state : pharma, pharmacy;
 
 enum string VINE = "base:hangvine";
 enum string FRUIT = "base:hangfruit";
@@ -85,7 +90,7 @@ void columnOf(ref Script world, Placement root, uint count, ref Array!Placement 
 }
 
 bool isStrandMaterial(ref Script world, Material material) {
-    return material == materialNamed(VINE) || material == materialNamed(FRUIT);
+    return material == world.game.materialNamed(VINE) || material == world.game.materialNamed(FRUIT);
 }
 
 uint presentOf(ref Script world, ref const Array!Placement cells) {
@@ -99,7 +104,7 @@ uint presentOf(ref Script world, ref const Array!Placement cells) {
 uint fruitsOf(ref Script world, ref const Array!Placement cells) {
     uint fruits = 0;
     foreach (at; cells.slice()) {
-        if (heldAt(world, at) == materialNamed(FRUIT)) {
+        if (heldAt(world, at) == world.game.materialNamed(FRUIT)) {
             fruits += 1;
         }
     }
@@ -144,15 +149,15 @@ bool isColumnNear(ref Script world, ref const Array!Placement cells) {
 void gatherCrustStrands(ref Script world, ref Array!Strand found) {
     foreach (ref const chunk, ref wild; pharma(world.game).wilds) {
         foreach (ref plant; wild.plants.slice()) {
-            if (isHanging(plant.species) && isUnderCrust(world, chunk, plant.cell) && isNearBody(world, chunk)) {
+            if (isHanging(world.game.pharmacy.habits,plant.species) && isUnderCrust(world, chunk, plant.cell) && isNearBody(world, chunk)) {
                 found.append(Strand(chunk, plant.cell, plant, wild.pace, hangingGrowingOf(world.game, wild, chunk, plant)));
             }
         }
     }
 }
 
-bool hasLifeLeft(ref const Strand strand, double growings) {
-    return strand.growing.life == Life.alive && !(strand.growing.age < GROWN_SECONDS) && lifeTimeOf(strand.plant.species).value - strand.growing.age.value > growings * GROWN_SECONDS.value;
+bool hasLifeLeft(ref const Script world, ref const Strand strand, double growings) {
+    return strand.growing.life == Life.alive && !(strand.growing.age < GROWN_SECONDS) && world.game.pharmacy.habits.lifeTimeOf(strand.plant.species).value - strand.growing.age.value > growings * GROWN_SECONDS.value;
 }
 
 enum Wanted : ubyte {
@@ -177,11 +182,11 @@ bool isWanted(ref Script world, ref const Strand strand, Wanted wanted) {
     cells.release();
     final switch (wanted) {
         case Wanted.fruiting:
-            return hasLifeLeft(strand, 2) && whole && fruits > 0;
+            return hasLifeLeft(world, strand, 2) && whole && fruits > 0;
         case Wanted.lengthy:
-            return hasLifeLeft(strand, 2) && whole && strand.plant.shape.cells >= LEAST_CUT_STRAND;
+            return hasLifeLeft(world, strand, 2) && whole && strand.plant.shape.cells >= LEAST_CUT_STRAND;
         case Wanted.alone:
-            return hasLifeLeft(strand, 0.5) && whole && strand.plant.parentCount == 0 && strand.plant.shape.cells >= LEAST_ALONE_STRAND;
+            return hasLifeLeft(world, strand, 0.5) && whole && strand.plant.parentCount == 0 && strand.plant.shape.cells >= LEAST_ALONE_STRAND;
     }
 }
 
@@ -205,7 +210,7 @@ enum double AWAIT_EVERY = 30;
 Maybe!Strand crustStrand(ref Script world, Wanted wanted) {
     Maybe!Strand chosen = wantedNow(world, wanted);
     Time start = world.time();
-    while (!chosen.exists && (world.time() - start).value < cycleTimeOf(materialNamed(VINE)).value && !world.isFailed) {
+    while (!chosen.exists && (world.time() - start).value < world.game.pharmacy.habits.cycleTimeOf(world.game.materialNamed(VINE)).value && !world.isFailed) {
         world.wait(AWAIT_EVERY, WILD_STEP);
         chosen = wantedNow(world, wanted);
     }
@@ -247,7 +252,7 @@ void breakCell(ref Script world, Placement at) {
 
 uint vineFrom(ref Script world, ref const Array!Placement cells, uint from) {
     uint at = from;
-    while (at + 1 < cells.length && heldAt(world, cells.ptr[at]) != materialNamed(VINE)) {
+    while (at + 1 < cells.length && heldAt(world, cells.ptr[at]) != world.game.materialNamed(VINE)) {
         at += 1;
     }
     return at;
@@ -255,7 +260,7 @@ uint vineFrom(ref Script world, ref const Array!Placement cells, uint from) {
 
 Placement fruitCellOf(ref Script world, ref const Array!Placement cells) {
     size_t index = 0;
-    while (index < cells.length && heldAt(world, cells.ptr[index]) != materialNamed(FRUIT)) {
+    while (index < cells.length && heldAt(world, cells.ptr[index]) != world.game.materialNamed(FRUIT)) {
         index += 1;
     }
     return cells.ptr[index];
@@ -345,7 +350,7 @@ void fruitRegrows(ref Script world) {
         world.material(1);
         breakCell(world, fruit);
         Stack held = world.game.inventory.slots[0];
-        bool gained = !held.isEmpty && held.item == itemOf(materialNamed(FRUIT)) && held.genes.exists;
+        bool gained = !held.isEmpty && held.item == itemOf(world.game.materialNamed(FRUIT)) && held.genes.exists;
         Material left = heldAt(world, fruit);
         uint below = presentOf(world, cells);
         Time picked = world.time();
@@ -355,13 +360,13 @@ void fruitRegrows(ref Script world) {
         while (!back.exists && (world.time() - picked).value < growing + REGROW_SLACK) {
             world.step(WILD_STEP);
             Material now = heldAt(world, fruit);
-            if (now == materialNamed(FRUIT)) {
+            if (now == world.game.materialNamed(FRUIT)) {
                 back = Maybe!double.of((world.time() - picked).value);
-            } else if (now != materialNamed(VINE)) {
+            } else if (now != world.game.materialNamed(VINE)) {
                 other += 1;
             }
         }
-        world.claim(Topic.plants, "A picked fruit grows back: picked from a strand under the crust it goes into the inventory with genes, the cell stays vine with the strand below it whole, and the fruit is there again one growing time later at the place's pace, not before.", gained && left == materialNamed(VINE) && below == cells.length && other == 0 && back.exists && fabs(back.value - growing) <= REGROW_SLACK, Measure.of("strand cells", cells.length), Measure.of("cells standing just after the pick", below), Measure.of("growing time at the place's pace (seconds)", growing), Measure.of("seconds until the fruit was back", secondsOr(back)),Measure.of("seconds the cell was neither vine nor fruit", other));
+        world.claim(Topic.plants, "A picked fruit grows back: picked from a strand under the crust it goes into the inventory with genes, the cell stays vine with the strand below it whole, and the fruit is there again one growing time later at the place's pace, not before.", gained && left == world.game.materialNamed(VINE) && below == cells.length && other == 0 && back.exists && fabs(back.value - growing) <= REGROW_SLACK, Measure.of("strand cells", cells.length), Measure.of("cells standing just after the pick", below), Measure.of("growing time at the place's pace (seconds)", growing), Measure.of("seconds until the fruit was back", secondsOr(back)),Measure.of("seconds the cell was neither vine nor fruit", other));
         cells.release();
     }
 }
@@ -412,7 +417,7 @@ void ceilingCut(ref Script world) {
         columnOf(world, placementAt(world, strand.value.chunk, strand.value.cell), strand.value.plant.shape.cells, cells);
         breakCell(world, cells.ptr[0]);
         uint after = presentOf(world, cells);
-        double cycle = cycleTimeOf(strand.value.plant.species).value / strand.value.pace;
+        double cycle = world.game.pharmacy.habits.cycleTimeOf(strand.value.plant.species).value / strand.value.pace;
         uint seen = 0;
         uint samples = 0;
         Time start = world.time();
@@ -432,13 +437,13 @@ Maybe!Placement plantingSpot(ref Script world, uint room) {
     Maybe!Placement found;
     foreach (ref const chunk, ref wild; pharma(world.game).wilds) {
         foreach (ref plant; wild.plants.slice()) {
-            if (!found.exists && isHanging(plant.species) && isUnderCrust(world, chunk, plant.cell)) {
+            if (!found.exists && isHanging(world.game.pharmacy.habits,plant.species) && isUnderCrust(world, chunk, plant.cell)) {
                 found = besideRoot(world, placementAt(world, chunk, plant.cell), plant.support, room);
             }
         }
         foreach (ref bed; wild.beds.slice()) {
             Placement at = placementAt(world, chunk, bed.cell);
-            if (!found.exists && isHanging(bed.species) && isUnderCrust(world, chunk, bed.cell) && heldAt(world, at) == Material.none && isCrossingRoom(world, at, bed.support, room)) {
+            if (!found.exists && isHanging(world.game.pharmacy.habits,bed.species) && isUnderCrust(world, chunk, bed.cell) && heldAt(world, at) == Material.none && isCrossingRoom(world, at, bed.support, room)) {
                 found = Maybe!Placement.of(at);
             }
         }
@@ -467,7 +472,7 @@ bool isCrossingRoom(ref Script world, Placement at, Direction support, uint room
         if (heldAt(world, cell) == Material.none) {
             open += 1;
         }
-        if (cell.chunk != at.chunk && index < strandOf(materialNamed(VINE)).leastCells) {
+        if (cell.chunk != at.chunk && index < strandOf(world.game.pharmacy.habits,world.game.materialNamed(VINE)).leastCells) {
             crossed += 1;
         }
     }
@@ -485,7 +490,7 @@ void plantedGrows(ref Script world) {
     Maybe!Placement spot = plantingSpot(world, PLANTED_ROOM);
     world.check(spot.exists, "no free cell beside a crust strand's root has %u open cells under it crossing into another chunk", PLANTED_ROOM);
     if (!world.isFailed) {
-        Material vine = materialNamed(VINE);
+        Material vine = world.game.materialNamed(VINE);
         world.game.world.setVoxel(spot.value.chunk, spot.value.coords, vine);
         world.game.settlePlaced(Stack.ofLiving(itemOf(vine), 1, PLANTED_GENES, PLANTED_BRED), vine, spot.value, Placer.init);
         BlockRecord* record = world.game.world.graph.edits.recordAt(spot.value.chunk, cellOf(world, spot.value));
@@ -508,9 +513,9 @@ void plantedGrows(ref Script world) {
         if (grown > 0) {
             tip = heldAt(world, cells.ptr[grown - 1]);
         }
-        uint least = strandOf(vine).leastCells;
-        uint most = strandOf(vine).mostCells;
-        world.claim(Topic.plants, "A vine planted under the crust grows down by the wild strands' rules: half a growing time after planting it hangs part of its length with no fruit, and a growing time after it hangs its whole length, ripe fruit at its tip, on down across the border into the next chunk.", planted && half > 1 && half < grown && halfFruits == 0 && grown >= least && grown <= most && tip == materialNamed(FRUIT) && crossed > 0, Measure.of("cells hanging half a growing time after planting", half), Measure.of("fruit then", halfFruits), Measure.of("cells a growing time after", grown), Measure.of("of them in the next chunk", crossed), Measure.of("fewest cells a strand grows", least), Measure.of("most", most));
+        uint least = strandOf(world.game.pharmacy.habits,vine).leastCells;
+        uint most = strandOf(world.game.pharmacy.habits,vine).mostCells;
+        world.claim(Topic.plants, "A vine planted under the crust grows down by the wild strands' rules: half a growing time after planting it hangs part of its length with no fruit, and a growing time after it hangs its whole length, ripe fruit at its tip, on down across the border into the next chunk.", planted && half > 1 && half < grown && halfFruits == 0 && grown >= least && grown <= most && tip == world.game.materialNamed(FRUIT) && crossed > 0, Measure.of("cells hanging half a growing time after planting", half), Measure.of("fruit then", halfFruits), Measure.of("cells a growing time after", grown), Measure.of("of them in the next chunk", crossed), Measure.of("fewest cells a strand grows", least), Measure.of("most", most));
         cells.release();
     }
 }
@@ -534,7 +539,7 @@ void strandEdits(ref Script world) {
         world.check(block < cells.length, "the crust strand has no vine high enough to cut with room under it for a block");
         if (!world.isFailed) {
             breakCell(world, cells.ptr[cut]);
-            Material planks = materialNamed(EDIT_BLOCK);
+            Material planks = world.game.materialNamed(EDIT_BLOCK);
             world.game.world.setVoxel(cells.ptr[block].chunk, cells.ptr[block].coords, planks);
             world.wait(GROWN_SECONDS.value / strand.value.pace + REGROW_SLACK, WILD_STEP);
             uint below = 0;
@@ -693,7 +698,7 @@ void strandsKept(ref Script world) {
         }
         breakCell(world, fruitCellOf(world, cells));
         breakCell(world, cells.ptr[vineFrom(world, cells, 1)]);
-        Material vine = materialNamed(VINE);
+        Material vine = world.game.materialNamed(VINE);
         world.game.world.setVoxel(spot.value.chunk, spot.value.coords, vine);
         world.game.settlePlaced(Stack.ofLiving(itemOf(vine), 1, PLANTED_GENES, PLANTED_BRED), vine, spot.value, Placer.init);
         columnOf(world, spot.value, PLANTED_ROOM, cells);
@@ -737,7 +742,7 @@ void crustView(ref Script view) {
 
 void strandView(bool regrown)(ref Script view) {
     underCrust(view);
-    Maybe!Strand strand = crustStrand(view, Wanted.lengthy);
+    Maybe!Strand strand = lengthyStrand(view);
     view.check(strand.exists, "no whole crust strand of %u cells or more hangs near the body", LEAST_CUT_STRAND);
     if (!view.isFailed) {
         Array!Placement cells;
@@ -749,7 +754,7 @@ void strandView(bool regrown)(ref Script view) {
         }
         Position above = blockPosition(view.game, cells.ptr[cut - 1].chunk, cellOf(view, cells.ptr[cut - 1]));
         uint turn = 0;
-        while (turn < STRAND_VIEW_TURNS && !isSeenFrom(view, above, turn)) {
+        while (turn < STRAND_VIEW_TURNS && !isSeenFrom(view, above, turn, STRAND_VIEW_BACK)) {
             turn += 1;
         }
         view.check(turn < STRAND_VIEW_TURNS, "no side of the crust strand has open air from which it is seen");
@@ -759,11 +764,30 @@ void strandView(bool regrown)(ref Script view) {
     view.step();
 }
 
-bool isSeenFrom(ref Script view, Position focus, uint turn) {
+void fruitView(float back)(ref Script view) {
+    underCrust(view);
+    Maybe!Strand strand = crustStrand(view, Wanted.fruiting);
+    view.check(strand.exists, "no whole crust strand bearing fruit hangs near the body");
+    if (!view.isFailed) {
+        Array!Placement cells;
+        columnOf(view, placementAt(view, strand.value.chunk, strand.value.cell), strand.value.plant.shape.cells, cells);
+        Placement fruit = fruitCellOf(view, cells);
+        Position focus = blockPosition(view.game, fruit.chunk, cellOf(view, fruit));
+        uint turn = 0;
+        while (turn < STRAND_VIEW_TURNS && !isSeenFrom(view, focus, turn, back)) {
+            turn += 1;
+        }
+        view.check(turn < STRAND_VIEW_TURNS, "no side of the fruiting strand has open air from which its fruit is seen");
+        cells.release();
+    }
+    view.step();
+}
+
+bool isSeenFrom(ref Script view, Position focus, uint turn, float back) {
     view.game.placeAt(focus, Length(0));
     view.look(degrees(turn * 360.0 / STRAND_VIEW_TURNS), degrees(0));
-    noclip(view, STRAND_VIEW_BACK, Key.back);
-    faceToward(view, focus);
+    noclip(view, back, Key.back);
+    aimAt(view, focus);
     view.step();
     Maybe!Material seen = view.targetMaterial();
     return heldAtEye(view) == Material.none && seen.exists && isStrandMaterial(view, seen.value);

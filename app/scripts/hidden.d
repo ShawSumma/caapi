@@ -8,7 +8,7 @@ import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import common.character.controller : MovementMode;
 import common.material : has;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 
 enum size_t INSIDE_STOP = 7;
 enum float SINK_INTO_TREAD = 0.03f;
@@ -45,9 +45,9 @@ void hiddenRevealInside(ref Script world) {
     world.mode(MovementMode.noclip);
     world.press(SINK_INTO_TREAD / walk.NOCLIP_SPEED, Key.down);
     world.perceive("base:mist-sight");
-    world.link(Topic.perception, Topic.movement, "Hidden blocks that are revealed while the body is inside them stay passable.", !world.game.reveal.touchable.has(materialNamed("base:mist-stone")));
+    world.link(Topic.perception, Topic.movement, "Hidden blocks that are revealed while the body is inside them stay passable.", !world.game.reveal.touchable.has(world.game.materialNamed("base:mist-stone")));
     world.mode(MovementMode.walk);
     world.wait(walk.LANDING_SECONDS);
     world.check(world.isOnGround(), "did not land after falling out of the stair");
-    world.link(Topic.perception, Topic.movement, "Revealed hidden blocks turn solid once the body is no longer inside them.", world.game.reveal.touchable.has(materialNamed("base:mist-stone")));
+    world.link(Topic.perception, Topic.movement, "Revealed hidden blocks turn solid once the body is no longer inside them.", world.game.reveal.touchable.has(world.game.materialNamed("base:mist-stone")));
 }

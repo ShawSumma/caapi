@@ -1,6 +1,8 @@
 module base.splitmix;
 
-enum ulong SPLITMIX_INCREMENT = 0x9e3779b97f4a7c15;
+import base.numbers : GOLDEN_RATIO_BITS;
+
+enum ulong SPLITMIX_INCREMENT = GOLDEN_RATIO_BITS;
 enum ulong SPLITMIX_MULTIPLIER_1 = 0xbf58476d1ce4e5b9;
 enum ulong SPLITMIX_MULTIPLIER_2 = 0x94d049bb133111eb;
 enum uint ROLL_DISCARDED_BITS = 40;

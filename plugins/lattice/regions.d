@@ -3,10 +3,11 @@ module plugins.lattice.regions;
 import plugins.turtle.turtle : Found, mixed;
 
 enum int REGION_REACH = 3;
-enum size_t REGION_MEMO = 1 << 12;
+enum size_t REGION_MEMO = 1 << 9;
 enum ulong SEED_SALT = 0x53454544;
 enum ulong KIND_SALT = 0x4B494E44;
 enum ulong MEMO_SALT = 0x4D454D4F;
+enum ulong RICH_SALT = 0x52494348;
 enum ulong FINE_STEPS = 1 << 20;
 
 struct Nearest {
@@ -63,6 +64,32 @@ Nearest nearestOf(alias besideEach, Walker)(ref Memo memo, Walker at, ulong vert
         memo.entries[slot].within[reach] = best;
         memo.entries[slot].known |= 1u << reach;
         return best;
+    }
+}
+
+double fadedShare()(uint distance, uint core, double fade) {
+    double share = 1;
+    uint step = core;
+    while (step < distance) {
+        share *= fade;
+        step += 1;
+    }
+    return share;
+}
+
+double shareFrom()(Nearest nearest, uint core, double fade) {
+    if (nearest.found == Found.some) {
+        return fadedShare(nearest.distance, core, fade);
+    } else {
+        return fadedShare(REGION_REACH + 1, core, fade);
+    }
+}
+
+double richnessOf()(Nearest nearest, double least) {
+    if (nearest.found == Found.some) {
+        return least + (1 - least) * unitRoll(nearest.seed, RICH_SALT);
+    } else {
+        return least;
     }
 }
 

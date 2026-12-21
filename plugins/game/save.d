@@ -4,8 +4,8 @@ import core.stdc.string : memcpy;
 import base.array : Array;
 import base.clock : wallSeconds;
 import base.maybe : Maybe, MaybeIndex;
-import base.flags : Readiness;
 import base.numbers : lowerOf;
+import base.readiness : Readiness;
 import base.stdio : printed;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR;
@@ -14,19 +14,23 @@ import common.edits : BlockRecord, CellEdit, ChunkEdits;
 import common.graph : Graph, NodeId, ParentList, ROOT_NODE;
 import common.node : ChunkId;
 import common.position : Position;
+import contract.api : ENTRY;
+import contract.material : Material;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Motion;
-import plugins.api.api : ENTRY, Material;
-import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken, insights, recipes, upgrades;
+import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
-import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemNamed;
+import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Clone, CloneFrame, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
-import plugins.game.game : Beacon, CraftKind, Crafting, Game, Label, MOST_MARKS, Mark, SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
-import plugins.game.hud : worldNameOf;
+import plugins.game.crafts : CraftKind, Crafting, requeue;
+import plugins.game.game : Beacon, Game, Label;
+import plugins.game.marks : MOST_MARKS, Mark;
+import plugins.game.names : worldNameOf;
+import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 40;
+enum uint SAVE_FORMAT = 41;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 7;
@@ -201,8 +205,6 @@ struct Section {
     void function(ref Game game, const(ubyte)[] bytes, ref const Remap remap) read;
 }
 
-__gshared Array!Section sections;
-
 struct Remap {
     Array!ushort items;
     Array!(MaybeIndex!uint) upgrades;
@@ -276,15 +278,17 @@ void putNames(T)(ref Writer writer, const(T)[] rows) {
     }
 }
 
-void putNameTables(ref Writer writer) {
-    uint count = itemCount();
+void putNameTables(ref Writer writer, ref const Game game) {
+    uint count = game.crafting.items.itemCount();
     writer.put(count);
-    foreach (id; 0 .. count) {
-        writer.putName(contentNameOf(Item(cast(ushort) id)));
+    foreach (index; 0 .. count) {
+        Item item = game.crafting.items.itemAt(index);
+        writer.put(item);
+        writer.putName(game.crafting.items.contentNameOf(item));
     }
-    writer.putNames(upgrades());
-    writer.putNames(insights());
-    writer.putNames(recipes());
+    writer.putNames(game.crafting.upgrades.slice());
+    writer.putNames(game.crafting.insights.slice());
+    writer.putNames(game.crafting.recipes.slice());
 }
 
 bool takeName(ref Reader reader, ref const(char)[] name) {
@@ -322,24 +326,26 @@ bool takeRows(T)(ref Reader reader, const(T)[] rows, ref Array!(MaybeIndex!uint)
     }
 }
 
-bool takeNameTables(ref Reader reader, ref Remap remap) {
+bool takeNameTables(ref Reader reader, ref Remap remap, ref const Game game) {
     uint count;
     if (!reader.take(count) || count > MOST_SAVED_NAMES) {
         return false;
     } else {
         foreach (_; 0 .. count) {
+            Item saved;
             const(char)[] name;
-            if (!reader.takeName(name)) {
+            if (!reader.take(saved) || !reader.takeName(name)) {
                 return false;
             }
-            Maybe!Item found = itemNamed(name);
-            if (found.exists) {
-                remap.items.append(found.value.id);
-            } else {
+            while (remap.items.length <= saved.id) {
                 remap.items.append(Item.init.id);
             }
+            Maybe!Item found = game.crafting.items.itemNamed(name);
+            if (found.exists) {
+                remap.items.ptr[saved.id] = found.value.id;
+            }
         }
-        return reader.takeRows(upgrades(), remap.upgrades) && reader.takeRows(insights(), remap.insights) && reader.takeRows(recipes(), remap.recipes);
+        return reader.takeRows(game.crafting.upgrades.slice(), remap.upgrades) && reader.takeRows(game.crafting.insights.slice(), remap.insights) && reader.takeRows(game.crafting.recipes.slice(), remap.recipes);
     }
 }
 
@@ -443,7 +449,7 @@ struct SaveData {
 
 SaveHeader headerFor(ref const Game game) {
     SaveHeader header = SaveHeader(SAVE_MAGIC, SAVE_FORMAT, WORLDGEN_VERSION, entryField());
-    const(char)[] world = worldNameOf(game.world.graph.worldgen);
+    const(char)[] world = worldNameOf(game.world.graph.worldgen, game.loaded.palette);
     memcpy(header.world.ptr, world.ptr, lowerOf(world.length, WORLD_NAME_CAPACITY - 1));
     header.rules = game.rules;
     header.time = game.time;
@@ -486,8 +492,8 @@ void putJobs(ref Writer writer, ref const Game game) {
     }
 }
 
-void putStep(ref Writer writer, ref const Crafting crafting) {
-    const(Recipe)* recipe = &recipes()[crafting.index];
+void putStep(ref Writer writer, const(Recipe)[] recipes, ref const Crafting crafting) {
+    const(Recipe)* recipe = &recipes[crafting.index];
     Array!SavedTaken taken;
     foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
         foreach (option, item; ingredient.accepted) {
@@ -513,15 +519,15 @@ void putSteps(ref Writer writer, ref const Game game) {
     writer.put(count);
     foreach (ref crafting; game.crafts.slice()) {
         if (crafting.kind == CraftKind.recipe) {
-            writer.putStep(crafting);
+            writer.putStep(game.crafting.recipes.slice(), crafting);
         }
     }
 }
 
 void putSections(ref Writer writer, ref const Game game) {
-    uint count = cast(uint) sections.length;
+    uint count = cast(uint) game.linkage.sections.length;
     writer.put(count);
-    foreach (ref section; sections.slice()) {
+    foreach (ref section; game.linkage.sections) {
         Writer part;
         section.write(game, part);
         uint length = cast(uint) part.bytes.length;
@@ -568,7 +574,7 @@ void applySections(ref Game game, ref const SaveData data) {
         const(char)[] name;
         const(ubyte)[] bytes;
         reader.takeSection(name, bytes);
-        foreach (ref section; sections.slice()) {
+        foreach (ref section; game.linkage.sections) {
             if (section.name == name) {
                 section.read(game, bytes, data.remap);
             }
@@ -701,7 +707,7 @@ Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap)
 void writeGame(ref const Game game, ref Writer writer) {
     SaveHeader header = headerFor(game);
     writer.put(header);
-    writer.putNameTables();
+    writer.putNameTables(game);
     Array!Face path;
     Position body = game.characterState.position;
     pathFromRoot(game.world.graph, game.world.graph.slotOf(body.node).value, path);
@@ -784,7 +790,7 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
         return "was played in the other mode";
     } else {
         const(char)* problem = "is cut short in its names";
-        if (reader.takeNameTables(data.remap)) {
+        if (reader.takeNameTables(data.remap, game)) {
             problem = readBody(reader, data);
         }
         if (problem is null) {
@@ -962,13 +968,13 @@ bool isTakenBy(ref const Recipe recipe, SavedTaken taken) {
     return taken.need < recipe.needed && taken.item.isAmong(recipe.needs[taken.need].accepted);
 }
 
-bool isReadBack(ref const SaveData data, ref const SavedStep saved, size_t first) {
+bool isReadBack(const(Recipe)[] recipes, ref const SaveData data, ref const SavedStep saved, size_t first) {
     MaybeIndex!uint index = data.remap.recipe(saved.recipe);
     if (!index.exists) {
         return false;
     } else {
         size_t part = first;
-        while (part < first + saved.taken && isTakenBy(recipes()[index.value], data.taken.ptr[part])) {
+        while (part < first + saved.taken && isTakenBy(recipes[index.value], data.taken.ptr[part])) {
             part += 1;
         }
         return part == first + saved.taken;
@@ -996,9 +1002,10 @@ Taken takenOf(ref const Recipe recipe, const(SavedTaken)[] parts) {
 }
 
 void restoreQueue(ref Game game, ref const SaveData data, ref Array!uint lost) {
+    const(Recipe)[] recipes = game.crafting.recipes.slice();
     size_t first = 0;
     foreach (ref saved; data.steps.slice()) {
-        if (!isReadBack(data, saved, first)) {
+        if (!isReadBack(recipes, data, saved, first)) {
             lost.append(saved.job);
         }
         first += saved.taken;
@@ -1012,7 +1019,7 @@ void restoreQueue(ref Game game, ref const SaveData data, ref Array!uint lost) {
     foreach (ref saved; data.steps.slice()) {
         if (!isLost(saved.job, lost.slice())) {
             uint index = data.remap.recipe(saved.recipe).value;
-            Crafting crafting = Crafting(takenOf(recipes()[index], data.taken.slice()[first .. first + saved.taken]), saved.left, index, CraftKind.recipe, saved.started, saved.job, saved.step);
+            Crafting crafting = Crafting(takenOf(recipes[index], data.taken.slice()[first .. first + saved.taken]), saved.left, index, CraftKind.recipe, saved.started, saved.job, saved.step);
             crafting.order = saved.order;
             game.requeue(crafting);
         }

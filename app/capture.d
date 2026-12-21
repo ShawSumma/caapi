@@ -8,17 +8,22 @@ import client.camera : Camera;
 import client.structures : StructureProblem;
 import common.character.controller : CharacterState, MovementMode;
 import common.worldgen.generation : Worldgen;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 import plugins.crafting.crafting : IdSet;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.clones : cloneIndexOf;
 import plugins.game.clicks : HudClick, clickHud;
-import plugins.game.game : Click, FrameInput, Game, Key, KeyStroke, MenuStage, NoteKind, SaveEntry, Saving, Screen, UiAction, UiKind, WorldMenu;
+import plugins.game.game : Game;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls, isButtonName, typeText;
+import plugins.game.keys : FrameInput, Key, KeyStroke;
+import plugins.game.notes : NoteKind;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : ENTRY_CAPACITY, Reader, SAVE_FORMAT, SaveData, WORLDGEN_VERSION, Writer, applyEdits, applyState, entryField, putName, readGame, takeName, writeGame;
+import plugins.game.senses : sensed;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.game.worldmenu : MenuStage, SaveEntry, Saving, WorldMenu;
 
 enum uint CAPTURE_MAGIC = 0x63617074;
 enum uint CAPTURE_FORMAT = 8;
@@ -234,7 +239,7 @@ struct Replay {
         Replay made;
         made.game = game;
         made.reader = Reader(bytes, CaptureHeader.sizeof);
-        made.controls = Controls.make();
+        made.controls = Controls.make(game.linkage.extras);
         return made;
     }
 
@@ -330,8 +335,8 @@ struct Replay {
         game.characterState = kept.body;
         game.camera = kept.camera;
         game.altitude = game.ensureAltitude();
-        game.perception = game.sensed();
-        game.reveal.update(game.perception);
+        game.perception = sensed(*game);
+        game.reveal.update(game.perception, game.loaded.materials);
         game.updateView();
     }
 

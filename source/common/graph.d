@@ -3,15 +3,19 @@ module common.graph;
 import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.bitop : bsf;
 import base.array : Array;
-import base.limbo : limbo;
+import core.stdc.stdlib : calloc, free;
+import base.limbo : Limbo;
 import base.clock : Allowance, Deadline;
-import base.flags : Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : Hash128, murmurHash3;
 import base.parallel : Executor;
+import base.readiness : Readiness;
 import base.slab : FreeIndices, Slab;
 import common.chunks : ChunkStore, Registration, Wake, wakeOf;
+import common.content.load : Loaded;
+import common.material : Materials;
+import common.worldgen.palette : Palette;
 import common.edits : EditStore;
 import common.neighbors : needsMesh;
 import common.node : Awaited, ChunkLayout, ChunkSlot, ChunkState, Drawn, GROUND_PART, Glow, RELIEF_PART;
@@ -20,7 +24,7 @@ import common.view : GraphView, SlotKey, ThreadViews, VIRTUAL;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : NodeState, Worldgen;
-import common.worldgen.horospheres : Fill, Horospheres;
+import common.worldgen.horospheres : Fill, Horospheres, plainKind;
 import common.worldgen.store : AheadPass, AheadStart, NodeMark, StructureStore, unpin;
 import common.worldgen.structure : PAINT_REACH, ensureAnchorSlot, finalizeStructure;
 import geometry.honeycomb : BEYOND_TOLERANCE, CORNER_COUNT, Corner, FACE_COUNT, Face, adjacentFaces, faceBit, faces, mirror, normal;
@@ -44,13 +48,6 @@ enum NodeId ROOT_NODE = NodeId(Hash128(1, 1));
 enum uint MOST_PARENTS = 3;
 enum ushort ALL_FACES = (1u << FACE_COUNT) - 1;
 enum uint DISCARDS_PER_FRAME = 256;
-
-__gshared uint climateErasMade;
-
-uint nextClimateEra() {
-    climateErasMade += 1;
-    return climateErasMade;
-}
 
 enum NodeContent : ubyte {
     unknown,
@@ -157,6 +154,15 @@ Maybe!Face farthestFaceBeyond(Point!float point, ushort allowed) {
     return farthest;
 }
 
+void eachSlotStore(alias act)(ref Graph graph) {
+    act(graph.nodes);
+    act(graph.states);
+    act(graph.chunks.blocks);
+    act(graph.structures.nodes);
+    act(graph.horospheres.nodes);
+    act(graph.horospheres.rises);
+}
+
 struct Graph {
     Slab!Node nodes;
     Slab!NodeState states;
@@ -178,24 +184,23 @@ struct Graph {
     MeshReach meshReach;
     Overlap overlap;
     Quiet quiet;
+    Limbo* limbo;
+    const(Loaded)* loaded;
 
-    static Graph make(ubyte dimension, Worldgen chosen) {
+    static Graph make(ubyte dimension, Worldgen chosen, const(Loaded)* loaded) {
         Graph graph;
-        graph.climateEra = nextClimateEra();
+        graph.climateEra = 1;
+        graph.loaded = loaded;
+        graph.limbo = cast(Limbo*) calloc(1, Limbo.sizeof);
         graph.bindView();
         graph.layout = ChunkLayout.make(dimension);
         graph.worldgen = chosen;
-        graph.nodes.reserveFor(VIRTUAL);
-        graph.states.reserveFor(VIRTUAL);
-        graph.chunks.blocks.reserveFor(VIRTUAL);
-        graph.structures.nodes.reserveFor(VIRTUAL);
-        graph.horospheres.nodes.reserveFor(VIRTUAL);
-        graph.horospheres.rises.reserveFor(VIRTUAL);
-        graph.slots.admitSteppedReaders();
-        graph.structures.admitReaders();
-        graph.horospheres.admitReaders();
-        graph.horospheres.rootFill = Fill.flat;
-        graph.structures.blueprint = Blueprint.make(dimension);
+        eachSlotStore!((ref store) { store.reserveFor(VIRTUAL); })(graph);
+        graph.slots.admitSteppedReaders(graph.limbo);
+        graph.structures.admitReaders(graph.limbo);
+        graph.horospheres.admitReaders(graph.limbo);
+        graph.horospheres.plainRoot = plainKind(Fill.flat);
+        graph.structures.blueprint = Blueprint.make(dimension, graph.limbo);
         uint root = graph.addNode(ROOT_NODE, 0, 0);
         graph.anchorSlot = root;
         if (chosen.hasStructure()) {
@@ -209,6 +214,14 @@ struct Graph {
     void bindView() {
         ownView.graph = &this;
         ownView.owner = &this;
+    }
+
+    ref const(Palette) palette() const return {
+        return loaded.palette;
+    }
+
+    ref const(Materials) materials() const return {
+        return loaded.materials;
     }
 
     ref GraphView view() return {
@@ -240,6 +253,7 @@ struct Graph {
     uint depthOf(uint slot) const {
         return nodeAt(slot).depth;
     }
+
     MaybeIndex!uint neighborSlot(uint slot, Face face) const {
         return MaybeIndex!uint(atomicLoad!(MemoryOrder.acq)(nodeAt(slot).neighbors[face].bits));
     }
@@ -281,11 +295,7 @@ struct Graph {
             slot = freeSlots.takeLowest();
         } else {
             slotCount += 1;
-            nodes.ensure(slotCount);
-            states.ensure(slotCount);
-            chunks.ensureSlots(slotCount);
-            structures.ensureSlots(slotCount);
-            horospheres.ensureSlots(slotCount);
+            eachSlotStore!((ref store) { store.ensure(slotCount); })(this);
         }
         Node* added = nodeAt(slot);
         *added = Node.init;
@@ -317,24 +327,14 @@ struct Graph {
         slots.remove(idAt(slot));
         *nodeAt(slot) = Node.init;
         freeSlots.add(slot);
-        nodes.note(slot, 1);
-        states.note(slot, 1);
-        chunks.blocks.note(slot, 1);
-        structures.nodes.note(slot, 1);
-        horospheres.nodes.note(slot, 1);
-        horospheres.rises.note(slot, 1);
+        eachSlotStore!((ref store) { store.note(slot, 1); })(this);
         liveCount -= 1;
     }
 
     void discardFreed() {
         uint calls = DISCARDS_PER_FRAME;
         chunks.discardFreed(calls);
-        nodes.discardNoted(freeSlots, slotCount, 1, calls);
-        states.discardNoted(freeSlots, slotCount, 1, calls);
-        chunks.blocks.discardNoted(freeSlots, slotCount, 1, calls);
-        structures.nodes.discardNoted(freeSlots, slotCount, 1, calls);
-        horospheres.nodes.discardNoted(freeSlots, slotCount, 1, calls);
-        horospheres.rises.discardNoted(freeSlots, slotCount, 1, calls);
+        eachSlotStore!((ref store) { store.discardNoted(freeSlots, slotCount, 1, calls); })(this);
     }
 
     uint ensureNeighborSlot(uint slot, Face face) {
@@ -655,7 +655,9 @@ struct Graph {
         freeSlots.release();
         ownView.release();
         threadViews.release();
-        limbo.empty();
+        limbo.release();
+        free(limbo);
+        limbo = null;
         slotCount = 0;
         liveCount = 0;
     }

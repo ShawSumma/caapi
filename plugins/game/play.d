@@ -1,6 +1,6 @@
 module plugins.game.play;
 
-import plugins.api.content : Content;
+import contract.content : Content;
 
 enum string BROKE = "broke";
 enum string PLACED = "placed";

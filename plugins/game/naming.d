@@ -1,0 +1,40 @@
+module plugins.game.naming;
+
+enum size_t LABEL_CAPACITY = 48;
+
+struct Label {
+    char[LABEL_CAPACITY] text = 0;
+    ubyte length;
+
+    const(char)[] slice() const return {
+        return text[0 .. length];
+    }
+
+    void append(char added) {
+        if (length < LABEL_CAPACITY) {
+            text[length] = added;
+            length += 1;
+        }
+    }
+
+    void erase() {
+        if (length > 0) {
+            length -= 1;
+            text[length] = 0;
+        }
+    }
+}
+
+enum NameOwner : ubyte {
+    mark,
+    clone,
+    cardMark,
+    search,
+    program,
+}
+
+struct Naming {
+    Label text;
+    uint id;
+    NameOwner owner;
+}

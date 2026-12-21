@@ -1,0 +1,606 @@
+module plugins.connector.flight;
+
+import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, sin, sinh, sqrt, tanh;
+import contract.material : Material;
+import contract.site : Section;
+import plugins.connector.settings : Materials, Palette, Routing;
+import plugins.turtle.turtle : Drawing, HALF_TURN, PI, QUARTER_TURN, TIME_COLUMN, TIME_ROW, TREAD_DEPTH, Turtle, clamped, higherOf, lorentzOf, lowerOf, smoothed;
+
+enum double FLIGHT_STEP = 2;
+enum double FLIGHT_SPREAD = 2.5;
+enum double FLOOR_DOWN = 3;
+enum double FLOOR_RADIUS = 1;
+immutable double[6] FLOOR_LANES = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5];
+enum double FLOOR_LEVEL = FLOOR_DOWN - FLOOR_RADIUS;
+enum double INSIDE_HALF = 3.5;
+enum double HEADROOM = 6;
+enum double WALL_OUT = INSIDE_HALF + FLOOR_RADIUS;
+enum double CEILING_UP = HEADROOM - FLOOR_LEVEL + FLOOR_RADIUS;
+enum double BOX_OVERLAP = FLOOR_RADIUS;
+enum double EDGE_LANE = INSIDE_HALF - FLOOR_RADIUS;
+enum double LAMP_UP = HEADROOM - FLOOR_LEVEL;
+enum double LAMP_RADIUS = 0.75;
+enum double CUT_HEADROOM = 1;
+enum double OUTSIDE_RUN = 2 * TREAD_DEPTH;
+enum double LANDING_GAP = 1.5;
+enum double LANDING_LOOK = BEND + DOOR_RUN;
+enum double DOOR_RUN = 8;
+enum double LONGEST_LANDING = 16;
+enum double STEP_REACH = 32;
+enum double BEND = 8;
+enum double RAMP_RUN = 2;
+enum double DOOR_APART = 1;
+enum double BLOCK_SLACK = 1;
+enum double FILL_EVERY = 1;
+enum uint MOST_PIECES = 128;
+enum uint MOST_STEPS = cast(uint)(STEP_REACH / TREAD_DEPTH);
+enum uint LAMP_PIECES = 4;
+enum size_t YAW_COLUMN = 0;
+enum size_t PITCH_COLUMN = TIME_ROW + 1;
+enum size_t AHEAD_COLUMN = 2 * (TIME_ROW + 1);
+
+enum Pass : ubyte {
+    shell,
+    bore,
+    floors,
+    lamps,
+}
+
+double footSpread() {
+    return FLIGHT_SPREAD;
+}
+
+Drawing besideAxis(Drawing axis, double sign, double away) {
+    return axis.turn(-sign * QUARTER_TURN, 0).forward(away).turn(sign * QUARTER_TURN, 0);
+}
+
+enum Marking : ubyte {
+    drawn,
+    probed,
+}
+
+enum Knowing : ubyte {
+    known,
+    unknown,
+}
+
+Section around(double radius) {
+    return Section(-radius, radius, -radius, radius);
+}
+
+struct Marker {
+    Marking marking;
+    Knowing knowing;
+    Material landing;
+    Material light;
+
+    void built(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbBuilt(material, cells, fromRadius, toRadius);
+                break;
+            case Marking.probed:
+                note(pen, cells, around(higherOf(fromRadius, toRadius)));
+                break;
+        }
+    }
+
+    void filled(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbFilled(material, cells, fromRadius, toRadius);
+                break;
+            case Marking.probed:
+                note(pen, cells, around(higherOf(fromRadius, toRadius)));
+                break;
+        }
+    }
+
+    void boxed(Drawing pen, Material material, double cells, Section section) {
+        final switch (marking) {
+            case Marking.drawn:
+                pen.limbBoxed(material, cells, section);
+                break;
+            case Marking.probed:
+                note(pen, cells, section);
+                break;
+        }
+    }
+
+    void note(Drawing pen, double cells, Section section) {
+        if (knowing == Knowing.known && !pen.isKnown(cells, section)) {
+            knowing = Knowing.unknown;
+        }
+    }
+}
+
+void lanes(Drawing axis, double sign, Material floor, double length, ref Marker marker) {
+    Drawing under = besideAxis(axis, sign, FLOOR_DOWN);
+    foreach (lane; FLOOR_LANES) {
+        marker.built(under.turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN), floor, length, FLOOR_RADIUS, FLOOR_RADIUS);
+    }
+}
+
+Drawing tiltedAside(Drawing axis, double tilt, double away) {
+    return axis.turn(-QUARTER_TURN, 0).turn(0, tilt).forward(away).turn(0, -tilt).turn(QUARTER_TURN, 0);
+}
+
+Drawing laneAt(Drawing centre, double aside, double down) {
+    return tiltedAside(besideAxis(centre, 1, down), QUARTER_TURN, aside);
+}
+
+Drawing towardOf(Drawing from, Drawing to) {
+    double across = lorentzOf(from, YAW_COLUMN, to, TIME_COLUMN);
+    double up = lorentzOf(from, PITCH_COLUMN, to, TIME_COLUMN);
+    double ahead = lorentzOf(from, AHEAD_COLUMN, to, TIME_COLUMN);
+    return from.turn(degreesOf(atan2(across, ahead)), degreesOf(atan2(up, sqrt(across * across + ahead * ahead))));
+}
+
+double cellsBetween(Drawing from, Drawing to, double cell) {
+    return acosh(higherOf(1.0, -lorentzOf(from, TIME_COLUMN, to, TIME_COLUMN))) / cell;
+}
+
+void segmentTo(Drawing from, Drawing to, Material material, double radius, double cell, ref Marker marker) {
+    marker.built(towardOf(from, to), material, cellsBetween(from, to, cell), radius, radius);
+}
+
+void laneBetween(Drawing from, Drawing to, double aside, double down, Material material, double radius, double cell, ref Marker marker) {
+    segmentTo(laneAt(from, aside, down), laneAt(to, aside, down), material, radius, cell, marker);
+}
+
+Section sectionOf(double asideLow, double asideHigh, double downLow, double downHigh) {
+    return Section(-downHigh, -downLow, asideLow, asideHigh);
+}
+
+struct Overlap {
+    double back = 0;
+    double ahead = 0;
+}
+
+enum Overlap BOTH_ENDS = Overlap(BOX_OVERLAP, BOX_OVERLAP);
+
+void boxBetween(Drawing from, Drawing to, Material material, Section section, double cell, Overlap overlap, ref Marker marker) {
+    marker.boxed(towardOf(from, to).forward(-overlap.back), material, cellsBetween(from, to, cell) + overlap.back + overlap.ahead, section);
+}
+
+double floorOverlapAt(Drawing before, Drawing joint, Drawing after) {
+    if (lorentzOf(towardOf(before, joint), YAW_COLUMN, after, TIME_COLUMN) < 0) {
+        return BOX_OVERLAP;
+    } else {
+        return 0;
+    }
+}
+
+void floorBetween(Drawing from, Drawing to, Material floor, Material edge, double cell, Overlap overlap, ref Marker marker) {
+    boxBetween(from, to, floor, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+    boxBetween(from, to, edge, sectionOf(-INSIDE_HALF, -EDGE_LANE, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+    boxBetween(from, to, edge, sectionOf(EDGE_LANE, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
+}
+
+void shellBetween(Drawing from, Drawing to, Material wall, double cell, ref Marker marker) {
+    boxBetween(from, to, wall, sectionOf(-WALL_OUT - FLOOR_RADIUS, WALL_OUT + FLOOR_RADIUS, -CEILING_UP - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, BOTH_ENDS, marker);
+}
+
+double outerReach() {
+    return sqrt(WALL_OUT * WALL_OUT + CEILING_UP * CEILING_UP) + FLOOR_RADIUS;
+}
+
+void boreBetween(Drawing from, Drawing to, double cell, ref Marker marker) {
+    boxBetween(from, to, Material.none, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_LEVEL - HEADROOM, FLOOR_LEVEL), cell, BOTH_ENDS, marker);
+}
+
+double heightOver(Drawing ground, Drawing at, double cell) {
+    return asinh(lorentzOf(ground, AHEAD_COLUMN, at, TIME_COLUMN)) / cell;
+}
+
+double axisDistance(Drawing foot, Drawing at) {
+    double along = lorentzOf(foot, TIME_COLUMN, at, TIME_COLUMN);
+    double aside = lorentzOf(foot, AHEAD_COLUMN, at, TIME_COLUMN);
+    return acosh(sqrt(higherOf(1.0, along * along - aside * aside)));
+}
+
+double eased(double share) {
+    return smoothed(clamped(share, 0.0, 1.0));
+}
+
+double degreesOf(double radians) {
+    return radians * HALF_TURN / PI;
+}
+
+double levellingSlope(double slope, uint piece) {
+    return slope * (1 - eased((piece + 0.5) * FLIGHT_STEP / BEND));
+}
+
+double levelDrop(double slope) {
+    double drop = 0;
+    foreach (piece; 0 .. LEVELLING_PIECES) {
+        drop += FLIGHT_STEP * sin(levellingSlope(slope, piece));
+    }
+    return drop;
+}
+
+enum Lay : ubyte {
+    flight,
+    landing,
+}
+
+enum Phase : ubyte {
+    easing,
+    landed,
+    blocked,
+}
+
+struct Piece {
+    Drawing at;
+    Lay lay;
+}
+
+struct Station {
+    double height = 0;
+    double away = 0;
+    double slope = 0;
+}
+
+Station onward(Station from, double slope, double run) {
+    double fall = sin(slope) * run;
+    return Station(from.height - fall, from.away + cos(slope) * run / cosh(from.height - fall / 2), slope);
+}
+
+double steepest() {
+    return atan(1 / RAMP_RUN);
+}
+
+Station crestOver(double half) {
+    double across = RAMP_RUN / tanh(half);
+    double height = asinh(sqrt(1 + across * across) * sinh(half));
+    return Station(height, asinh(across / cosh(height)), steepest());
+}
+
+enum Footing : ubyte {
+    near,
+    far,
+}
+
+struct Steps {
+    uint count;
+    double fall = 1;
+    Footing footing;
+}
+
+double floorOverLand(Drawing axis) {
+    return besideAxis(axis, 1, FLOOR_LEVEL).overLand();
+}
+
+Steps stepsFrom(Drawing end) {
+    double off = lowerOf(floorOverLand(end), floorOverLand(end.forward(OUTSIDE_RUN)));
+    if (!(fabs(off) <= MOST_STEPS)) {
+        return Steps(0, 1, Footing.far);
+    } else if (!(fabs(off) > 1)) {
+        return Steps.init;
+    } else if (off > 0) {
+        return Steps(cast(uint) floor(off + 0.5), 1);
+    } else {
+        return Steps(cast(uint) floor(-off + 0.5), -1);
+    }
+}
+
+bool isSteppedOff(Drawing end, Steps steps) {
+    Drawing last = besideAxis(end, 1, steps.count * steps.fall);
+    uint beyond = 1;
+    while (beyond <= OUTSIDE_RUN / TREAD_DEPTH && fabs(floorOverLand(last.forward((steps.count + beyond) * TREAD_DEPTH))) <= beyond) {
+        beyond += 1;
+    }
+    return beyond > OUTSIDE_RUN / TREAD_DEPTH;
+}
+
+void fillUnder(Drawing axis, Material material, double length, double most, ref Marker marker) {
+    Drawing under = besideAxis(axis, 1, FLOOR_DOWN);
+    double along = FILL_EVERY / 2;
+    while (along < length) {
+        foreach (lane; FLOOR_LANES) {
+            Drawing top = under.forward(along).turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN);
+            double gap = top.clearance();
+            if (gap < most) {
+                marker.filled(top.turn(-QUARTER_TURN, 0), material, gap + FLOOR_RADIUS, FLOOR_RADIUS, FLOOR_RADIUS);
+            }
+        }
+        along += FILL_EVERY;
+    }
+}
+
+void cutOver(Drawing tread, ref Marker marker) {
+    Drawing middle = tread.forward(TREAD_DEPTH / 2.0);
+    double over = middle.overLand();
+    if (over < CUT_HEADROOM) {
+        marker.built(middle.turn(QUARTER_TURN, 0), Material.none, CUT_HEADROOM - over, INSIDE_HALF, INSIDE_HALF);
+    }
+}
+
+void drawSteps(ref const Sweep sweep, Palette palette, Pass pass, double most, ref Marker marker) {
+    Drawing end = sweep.end();
+    Steps steps = sweep.steps;
+    foreach (step; 0 .. steps.count + 1) {
+        Drawing tread = besideAxis(end.forward(step * TREAD_DEPTH), 1, step * steps.fall);
+        final switch (pass) {
+            case Pass.bore:
+                marker.built(tread, Material.none, TREAD_DEPTH, FLOOR_LEVEL, FLOOR_LEVEL);
+                cutOver(tread, marker);
+                break;
+            case Pass.shell:
+                fillUnder(tread, palette.wall, TREAD_DEPTH, most, marker);
+                break;
+            case Pass.floors:
+                lanes(tread, 1, marker.landing, TREAD_DEPTH, marker);
+                break;
+            case Pass.lamps:
+                break;
+        }
+    }
+}
+
+enum Stepping : ubyte {
+    open,
+    blocked,
+}
+
+enum Recording : ubyte {
+    kept,
+    probed,
+}
+
+enum uint LEVELLING_PIECES = cast(uint)(BEND / FLIGHT_STEP);
+enum uint LANDING_PIECES = cast(uint)(DOOR_RUN / FLIGHT_STEP);
+enum uint MOST_LANDING_PIECES = cast(uint)(LONGEST_LANDING / FLIGHT_STEP);
+
+struct Grounding {
+    Drawing foot;
+    Drawing other;
+    double outward = 0;
+    double cell = 0;
+    double edge = 0;
+    double reach = 0;
+
+    Drawing pointAt(double height, double away) const {
+        return foot.turn(outward, 0).forward(away / cell).turn(-outward, 0).forward(height / cell);
+    }
+
+    Drawing floorAt(Station station) const {
+        Drawing level = pointAt(station.height, station.away);
+        if (outward > 0) {
+            return level.turn(QUARTER_TURN + degreesOf(station.slope), 0).roll(HALF_TURN);
+        } else {
+            return level.turn(-QUARTER_TURN - degreesOf(station.slope), 0);
+        }
+    }
+
+    Drawing centreAt(Station station) const {
+        return besideAxis(floorAt(station), -1, FLOOR_LEVEL);
+    }
+
+    bool isWithinReach(Drawing at) const {
+        return axisDistance(foot, at) + (outerReach() + FLIGHT_STEP) * cell <= reach;
+    }
+
+    bool isBlockedAt(Drawing at) const {
+        return at.clearance() < lowerOf(heightOver(foot, at, cell), heightOver(other, at, cell)) - higherOf(0.0, at.relief()) - BLOCK_SLACK;
+    }
+
+    bool isNearerOwn(Drawing at) const {
+        return heightOver(other, at, cell) - heightOver(foot, at, cell) >= DOOR_APART * edge;
+    }
+}
+
+struct Landing {
+    Station door;
+    Stepping stepping;
+}
+
+struct Sweep {
+    Piece[MOST_PIECES] pieces;
+    uint count;
+    Phase ended;
+    Steps steps;
+    Grounding ground;
+
+    void add(Station station, Lay lay) {
+        pieces[count] = Piece(ground.centreAt(station), lay);
+        count += 1;
+    }
+
+    Stepping steppingTo(Station station) const {
+        Drawing at = ground.centreAt(station);
+        if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < 0) {
+            return Stepping.blocked;
+        } else {
+            return Stepping.open;
+        }
+    }
+
+    Stepping levellingTo(Station station) const {
+        Drawing at = ground.centreAt(station);
+        double most = MOST_STEPS;
+        if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < -most) {
+            return Stepping.blocked;
+        } else {
+            return Stepping.open;
+        }
+    }
+
+    bool isNearLand(Station station) const {
+        return floorOverLand(ground.centreAt(station)) <= levelDrop(station.slope) + LANDING_LOOK;
+    }
+
+    Landing landFrom(Station from, Recording recording) {
+        Station going = from;
+        Stepping stepping = Stepping.open;
+        uint piece = 0;
+        while (piece < LEVELLING_PIECES && stepping == Stepping.open) {
+            if (recording == Recording.kept) {
+                add(going, Lay.flight);
+            }
+            going = onward(going, levellingSlope(from.slope, piece), FLIGHT_STEP * ground.cell);
+            stepping = levellingTo(going);
+            piece += 1;
+        }
+        piece = 0;
+        while (stepping == Stepping.open && (piece < LANDING_PIECES || (piece < MOST_LANDING_PIECES && !isDoorAt(ground.centreAt(going))))) {
+            if (recording == Recording.kept) {
+                add(going, Lay.landing);
+            }
+            going = onward(going, 0, FLIGHT_STEP * ground.cell);
+            stepping = levellingTo(going);
+            piece += 1;
+        }
+        if (recording == Recording.kept) {
+            add(going, Lay.landing);
+        }
+        return Landing(going, stepping);
+    }
+
+    bool isLandingFrom(Station station, double gap) {
+        Landing probe = landFrom(station, Recording.probed);
+        Drawing door = ground.centreAt(probe.door);
+        return probe.stepping == Stepping.open && floorOverLand(door) <= gap && ground.isNearerOwn(door) && isDoorAt(door);
+    }
+
+    bool isDoorAt(Drawing door) const {
+        Steps leaving = stepsFrom(door);
+        return leaving.footing == Footing.near && ground.isWithinReach(door.forward((leaving.count + 1) * TREAD_DEPTH)) && isSteppedOff(door, leaving);
+    }
+
+    void sweepFrom(Grounding chosen, Station crest) {
+        ground = chosen;
+        Station going = crest;
+        ended = Phase.easing;
+        if (steppingTo(going) == Stepping.blocked) {
+            ended = Phase.blocked;
+        }
+        while (ended == Phase.easing) {
+            if (count + LEVELLING_PIECES + MOST_LANDING_PIECES + 1 >= MOST_PIECES) {
+                ended = Phase.blocked;
+            } else if (isNearLand(going) && isLandingFrom(going, LANDING_GAP)) {
+                landFrom(going, Recording.kept);
+                ended = Phase.landed;
+            } else {
+                Station next = onward(going, going.slope, FLIGHT_STEP * ground.cell);
+                if (steppingTo(next) == Stepping.open) {
+                    add(going, Lay.flight);
+                    going = next;
+                } else if (isLandingFrom(going, MOST_STEPS)) {
+                    landFrom(going, Recording.kept);
+                    ended = Phase.landed;
+                } else {
+                    ended = Phase.blocked;
+                }
+            }
+        }
+        if (ended == Phase.landed) {
+            steps = stepsFrom(end());
+        }
+    }
+
+    Drawing end() const {
+        return pieces[count - 1].at;
+    }
+
+    bool isLanded() const {
+        return ended == Phase.landed && steps.footing == Footing.near;
+    }
+}
+
+struct Sweeps {
+    Sweep lower;
+    Sweep upper;
+
+    bool isLanded() const {
+        return lower.isLanded() && upper.isLanded();
+    }
+}
+
+double cellOf(Turtle tower) {
+    return tower.edgeLength() / tower.edgeCells();
+}
+
+void sweepsOf(Turtle tower, int plane, ref Sweeps sweeps) {
+    double cell = cellOf(tower);
+    double reach = footSpread() * plane * cell;
+    Drawing lower = tower.openPen();
+    Drawing upper = tower.openPen().forward(plane).turn(HALF_TURN, 0);
+    Station crest = crestOver(plane * cell / 2);
+    sweeps.lower.sweepFrom(Grounding(lower, upper, QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
+    sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
+}
+
+void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, double most, ref Marker marker) {
+    Piece piece = sweep.pieces[index];
+    Drawing next = sweep.pieces[index + 1].at;
+    double cell = sweep.ground.cell;
+    final switch (pass) {
+        case Pass.bore:
+            boreBetween(piece.at, next, cell, marker);
+            break;
+        case Pass.shell:
+            shellBetween(piece.at, next, palette.wall, cell, marker);
+            if (piece.lay == Lay.landing) {
+                fillUnder(piece.at, palette.wall, FLIGHT_STEP, most, marker);
+            }
+            break;
+        case Pass.floors:
+            Overlap overlap;
+            if (piece.lay == Lay.landing) {
+                floorBetween(piece.at, next, marker.landing, palette.trim, cell, overlap, marker);
+            } else {
+                floorBetween(piece.at, next, palette.floor, palette.trim, cell, overlap, marker);
+            }
+            break;
+        case Pass.lamps:
+            if (index % LAMP_PIECES == 0) {
+                laneBetween(piece.at, next, 0, -LAMP_UP, marker.light, LAMP_RADIUS, cell, marker);
+            }
+            break;
+    }
+}
+
+void standOver(Drawing axis) {
+    besideAxis(axis, 1, FLOOR_LEVEL).stop();
+}
+
+void routeSweeps(ref const Sweep from, ref const Sweep to) {
+    foreach_reverse (index; 0 .. from.count) {
+        standOver(from.pieces[index].at);
+    }
+    foreach (index; 1 .. to.count) {
+        standOver(to.pieces[index].at);
+    }
+}
+
+void mark(Palette palette, ref const Sweeps sweeps, ref Marker marker) {
+    double most = MOST_STEPS;
+    foreach (pass; Pass.min .. Pass.max + 1) {
+        foreach (index; 0 .. sweeps.lower.count - 1) {
+            drawPiece(sweeps.lower, index, cast(Pass) pass, palette, most, marker);
+        }
+        foreach (index; 0 .. sweeps.upper.count - 1) {
+            drawPiece(sweeps.upper, index, cast(Pass) pass, palette, most, marker);
+        }
+        drawSteps(sweeps.lower, palette, cast(Pass) pass, most, marker);
+        drawSteps(sweeps.upper, palette, cast(Pass) pass, most, marker);
+    }
+}
+
+bool isKnownThrough(Palette palette, ref const Sweeps sweeps) {
+    Marker probing = Marker(Marking.probed);
+    mark(palette, sweeps, probing);
+    return probing.knowing == Knowing.known;
+}
+
+void sweep(Palette palette, ref const Sweeps sweeps, Routing routing, ref const Materials materials) {
+    Marker drawing = Marker(Marking.drawn, Knowing.known, materials.landing, materials.light);
+    mark(palette, sweeps, drawing);
+    if (routing != Routing.unrouted) {
+        routeSweeps(sweeps.lower, sweeps.upper);
+    }
+    if (routing == Routing.roundTrip) {
+        routeSweeps(sweeps.upper, sweeps.lower);
+    }
+}

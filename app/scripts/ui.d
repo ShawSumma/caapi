@@ -11,18 +11,19 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import base.units : Ratio;
-import client.plugins : sceneCount, sceneNameAt, sceneParametersAt, worldCount, worldNameAt;
 import client.sights : sightCount;
 import client.structures : StructureProblem;
 import common.character.controller : MovementMode;
 import common.material : materialCount;
-import common.perception : Channel, presetNamed, presets;
+import common.perception : Channel, presetNamed;
 import common.position : Position;
 import geometry.cube : Cell;
-import plugins.api.api : Choices, Material, Parameter;
-import plugins.crafting.crafting : HAND, IdSet, Station, recipes, stations;
+import contract.material : Material;
+import contract.registry : Choices, Parameter;
+import plugins.crafting.crafting : HAND, IdSet, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, STACK_LIMIT, Stack;
-import plugins.crafting.items : Item, ItemKind, itemCount, itemNamed;
+import plugins.crafting.items : Item, ItemKind, itemAt, itemCount;
+import plugins.game.air : buildAirBoard;
 import plugins.game.altars : offerAtAltar;
 import plugins.game.areas : AreaId, AreaPath, Finding, MapPlace = Place, Toast;
 import plugins.game.around : BlockSpot;
@@ -31,28 +32,55 @@ import plugins.game.chat : CHAT;
 import plugins.game.clones : toggleRecording;
 import plugins.game.config : ClientConfig;
 import plugins.game.craftable : CRAFTABLE, Craftable, Listing, listingsAt, standingOf;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, KeyStroke, Label, MOST_CHOICES, MOST_NOTES, MenuStage, NoteKind, PickKind, SaveName, Screen, UiAction, UiKind, Unfolded, WorldPick, highestMiningTier, toolFor;
-import plugins.game.guide : GOALS, TEXT_CAPACITY, currentGoal, guide, showItem, showPage, withKeys;
-import plugins.game.hud : Box, COLUMN_COUNT, Column, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, describe, itemName;
+import plugins.game.game : ChunkSupply, Game, MOST_NOTES;
+import plugins.game.clonescreen : buildSpoolEditor;
+import plugins.game.guide : GOALS, TEXT_CAPACITY, currentGoal, showItem, showPage, withKeys;
+import plugins.game.hud : Box, COLUMN_COUNT, Column, Hud, LINE_CAPACITY, Panel;
 import plugins.game.icons : Icon, iconOf;
 import plugins.game.input : Controls, ESCAPE_KEY, Request;
+import plugins.game.itemscreen : clearTrash, miningLine;
+import plugins.game.keys : FrameInput, Key, KeyStroke;
+import plugins.game.mapabout : aboutArea;
+import plugins.game.mapgraph : markPlace, removeMarkTwice, renameMark, visitHome, visitMark;
+import plugins.game.menuscreen : unfold;
+import plugins.game.markers : buildMarkers;
+import plugins.game.marks : toggleMark;
+import plugins.game.mining : highestMiningTier, toolFor;
+import plugins.game.names : NAME_CAPACITY, itemName;
+import plugins.game.naming : Label;
+import plugins.game.notes : NoteKind, describe;
 import plugins.game.restart : pickWorldName, restartGame, worldgenOf;
-import plugins.game.roles : votiveItem;
+import plugins.game.senses : toggleSense;
 import plugins.game.save : Remap, Writer;
-import plugins.game.screens : BUILT_IN_CHEATS, actOn, addedScreens, cheats, clearTrash, isAddedShown, miningLine, openLinked, surroundingRows, unfold;
+import plugins.game.cheats : BUILT_IN_CHEATS;
+import plugins.game.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
-import plugins.game.signals : keepSignalBlock, restingForm;
-import plugins.game.storage : Chest;
-import plugins.game.visited : ABOUT_COLUMNS, aboutArea, markPlace, removeMarkTwice, renameMark, visitHome, visitMark;
+import plugins.game.signals : keepSignalBlock;
+import plugins.game.signalscreen : buildSignalScreen;
+import plugins.game.spinning : buildSpinControl;
+import plugins.game.stacking : buildStack;
+import plugins.game.storage : Chest, buildChest;
+import plugins.game.surroundings : surroundingRows;
+import plugins.game.switching : buildCard;
+import plugins.game.turning : restingForm;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.game.visited : ABOUT_COLUMNS;
+import plugins.game.widgets : actOn;
+import plugins.game.worldmenu : MOST_CHOICES, MenuStage, PickKind, SaveName, Unfolded, WorldPick;
 import plugins.pharmacology.air : GAS_MOLECULES;
+import plugins.pharmacology.compounds : chooseCompound, compoundIndexOf, keepCompound, moleculeName;
+import plugins.pharmacology.eating : mixtureText;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule, rotated;
-import plugins.pharmacology.organism : Dose, starterDoses;
-import plugins.pharmacology.panels : acting, actTakeDose, actTest;
-import plugins.pharmacology.player : BODY, FoundCompound, ReceptorsShown, ShapeFilter, bodyScreen, chooseCompound, chosenCompound, compoundIndexOf, compounds, gatherCompounds, isFoundBy, isWithinText, keepCompound, mixtureText, moleculeName, organism, pharma, takeFound, toggleReceptors;
+import plugins.pharmacology.organism : Dose;
+import plugins.pharmacology.panels : acting, actTakeDose, actTest, buildBench, buildBody, buildCatalog, buildCollector;
+import plugins.pharmacology.player : BODY, toggleReceptors;
+import plugins.pharmacology.search : FoundCompound, gatherCompounds, isFoundBy, isWithinText, takeFound;
+import plugins.pharmacology.state : ReceptorsShown, ShapeFilter, chosenCompound, compounds, organism, pharma, pharmacy;
 import plugins.pharmacology.wild : Mixture;
 
 enum uint CHAT_POSTED = 10;
+immutable ScreenBuild[11] ADDED_SCREENS = [&buildSpinControl, &buildSignalScreen, &buildSpoolEditor, &buildCard, &buildAirBoard, &buildStack, &buildChest, &buildBench, &buildCollector, &buildCatalog, &buildBody];
 
 void uiChat(ref Script world) {
     world.plane(degrees(0));
@@ -65,7 +93,7 @@ void uiChat(ref Script world) {
     }
     size_t kept = world.game.chat.length;
     char[LINE_CAPACITY] firstBuffer;
-    const(char)[] first = describe(world.game.chat.ptr[0], firstBuffer[]);
+    const(char)[] first = describe(world.game, world.game.chat.ptr[0], firstBuffer[]);
     Writer writer;
     CHAT.write(world.game, writer);
     world.game.chat.clear();
@@ -73,13 +101,13 @@ void uiChat(ref Script world) {
     CHAT.read(world.game, writer.bytes.slice(), remap);
     writer.bytes.release();
     char[LINE_CAPACITY] backBuffer;
-    const(char)[] back = describe(world.game.chat.ptr[0], backBuffer[]);
+    const(char)[] back = describe(world.game, world.game.chat.ptr[0], backBuffer[]);
     world.claim(Topic.screens, "Every message is kept, not only the few shown at once.", kept == CHAT_POSTED && CHAT_POSTED > MOST_NOTES, Measure.of("posted", CHAT_POSTED), Measure.of("kept", kept), Measure.of("shown at once", MOST_NOTES));
     world.link(Topic.saves, Topic.screens, "The messages are in the save: read back, the first says what it said.", world.game.chat.length == kept && back == first, Measure.of("read back", world.game.chat.length));
     longJournal(world);
     world.game.openScreen(Screen.journal);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     uint broken = 0;
     measureFit(world, hud, controls, broken);
     uint pages = measurePages(world, hud, controls, broken);
@@ -88,9 +116,9 @@ void uiChat(ref Script world) {
     world.game.closeScreen();
 }
 
-uint goalNamed(const(char)[] name) {
+uint goalNamed(ref Script world, const(char)[] name) {
     uint goal = 0;
-    while (goal < guide.goals.length && guide.goals.ptr[goal].name != name) {
+    while (goal < world.game.tables.guide.goals.length && world.game.tables.guide.goals.ptr[goal].name != name) {
         goal += 1;
     }
     return goal;
@@ -98,12 +126,12 @@ uint goalNamed(const(char)[] name) {
 
 void questSignals(ref Script world) {
     Bench bench = benchUnder(world);
-    uint lever = goalNamed("game:quest-lever");
-    world.check(lever < guide.goals.length, "no quest asks for a lever");
+    uint lever = goalNamed(world, "game:quest-lever");
+    world.check(lever < world.game.tables.guide.goals.length, "no quest asks for a lever");
     if (!world.isFailed) {
         bool before = world.game.goalsDone.has(lever);
         bench.set(world, Cell(1, 3, 3), "game:lever");
-        world.claim(Topic.learning, "Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.", !before && world.game.goalsDone.has(lever), Measure.of("quest", guide.goals.ptr[lever].topic));
+        world.claim(Topic.learning, "Quests follow the systems of the wiki: setting a lever down meets the signals quest that asks for one.", !before && world.game.goalsDone.has(lever), Measure.of("quest", world.game.tables.guide.goals.ptr[lever].topic));
     }
 }
 
@@ -139,19 +167,19 @@ void uiBody(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     UiAction closing = {kind: UiKind.close};
     UiAction toInventory = {kind: UiKind.open, index: Screen.inventory};
     world.game.openScreen(Screen.inventory);
-    bool linked = clickFor(world, hud, controls, actOn(&openLinked, bodyScreen)) && isAddedShown(world.game, bodyScreen);
+    bool linked = clickFor(world, hud, controls, actOn(&openLinked, linkOf(world.game, &buildBody).value)) && isAddedShown(world.game, &buildBody);
     bool back = clickFor(world, hud, controls, toInventory) && world.game.screen == Screen.inventory;
-    clickFor(world, hud, controls, actOn(&openLinked, bodyScreen));
+    clickFor(world, hud, controls, actOn(&openLinked, linkOf(world.game, &buildBody).value));
     bool closed = clickFor(world, hud, controls, closing) && world.game.screen == Screen.none;
     world.claim(Topic.screens, "The inventory has a button that opens the body screen, the body screen has one that turns back to the inventory, and its close button closes it.", linked && back && closed);
-    Molecule molecule = starterDoses.ptr[0].molecule;
+    Molecule molecule = world.game.pharmacy.starter.doses.ptr[0].molecule;
     world.game.keepCompound(molecule, 0, BODY_TEST_DOSES);
-    world.game.inventory.slots[0] = Stack(named("pharmacology:charge-reagent"), 1);
-    world.game.openAdded(bodyScreen);
+    world.game.inventory.slots[0] = Stack(world.game.named("pharmacology:charge-reagent"), 1);
+    world.game.openAdded(&buildBody);
     uint receptors = cast(uint) world.game.organism.receptors.length;
     bool unfolded = clickFor(world, hud, controls, acting(&toggleReceptors, 0)) && pharma(world.game).receptorsShown == ReceptorsShown.all;
     bool chose = clickFor(world, hud, controls, acting(&chooseCompound, 0)) && world.game.chosenCompound == MaybeIndex!uint.of(0);
@@ -180,7 +208,7 @@ void uiSurroundings(ref Script world) {
     walk.spawn(world);
     world.wait(AREA_SETTLED_SECONDS);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     world.game.openScreen(Screen.map);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     Maybe!AreaId here = world.game.areas.current.leaf();
@@ -202,19 +230,19 @@ void uiSurroundings(ref Script world) {
 void uiKeys(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     string inventory = ACTIONS[Action.inventory].key;
     string body = BODY.info.key;
     controls.keyDown(world.game, inventory, KeyStroke.first);
     bool opened = world.game.screen == Screen.inventory;
     controls.keyDown(world.game, body, KeyStroke.first);
-    bool toBody = isAddedShown(world.game, bodyScreen);
+    bool toBody = isAddedShown(world.game, &buildBody);
     controls.keyDown(world.game, inventory, KeyStroke.first);
     bool backToInventory = world.game.screen == Screen.inventory;
     controls.keyDown(world.game, inventory, KeyStroke.first);
     bool closedByKey = world.game.screen == Screen.none;
     controls.keyDown(world.game, body, KeyStroke.first);
-    bool bodyAlone = isAddedShown(world.game, bodyScreen);
+    bool bodyAlone = isAddedShown(world.game, &buildBody);
     controls.keyDown(world.game, body, KeyStroke.first);
     bool bodyClosed = world.game.screen == Screen.none;
     world.claim(Topic.screens, "The inventory's key opens and closes the inventory, the body's key opens and closes the body screen, and while one of the two is open the other's key turns it into the other.", opened && toBody && backToInventory && closedByKey && bodyAlone && bodyClosed);
@@ -269,7 +297,7 @@ void uiCatalog(ref Script world) {
     world.game.rules = Rules.creative;
     world.game.inventory = Inventory.init;
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     controls.keyDown(world.game, ACTIONS[Action.catalog].key, KeyStroke.first);
     bool byKey = world.game.screen == Screen.catalog;
     controls.keyDown(world.game, ACTIONS[Action.catalog].key, KeyStroke.first);
@@ -282,43 +310,43 @@ void uiCatalog(ref Script world) {
     }
     bool byButton = world.game.screen == Screen.catalog;
     world.claim(Topic.screens, "In creative the catalog is a screen of its own: its key opens and closes it, and a button on the cheats screen opens it.", byKey && closedByKey && byButton);
-    Item lab = named("pharmacology:lab");
+    Item lab = world.game.named("pharmacology:lab");
     UiAction take = {kind: UiKind.takeItem, index: lab.id};
     world.game.apply(take, Click.primary);
     world.check(world.game.screen == Screen.catalog && world.game.carried == Stack(lab, STACK_LIMIT), "the catalog gave %u of item %u, not a stack of labs", world.game.carried.count, world.game.carried.item.id);
     UiAction drop = {kind: UiKind.slot, index: PACK_SLOT};
     world.game.apply(drop, Click.primary);
-    Item syringe = named("pharmacology:syringe");
+    Item syringe = world.game.named("pharmacology:syringe");
     UiAction one = {kind: UiKind.takeItem, index: syringe.id};
     world.game.apply(one, Click.secondary);
     world.check(world.game.inventory.slots[PACK_SLOT] == Stack(lab, STACK_LIMIT) && world.game.carried == Stack(syringe, 1), "dropping the labs and taking one syringe left %u in the slot and %u carried", world.game.inventory.slots[PACK_SLOT].count, world.game.carried.count);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint offered = hotspotsOf(hud, UiKind.takeItem);
-    Item water = named("base:water");
+    Item water = world.game.named("base:water");
     UiAction drink = {kind: UiKind.takeItem, index: water.id};
     world.game.apply(drink, Click.primary);
     uint states = 0;
-    foreach (id; 1 .. materialCount()) {
+    foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
         Material material = Material(cast(ubyte) id);
-        if (restingForm(material) != material) {
+        if (world.game.tables.turning.restingForm(material) != material) {
             states += 1;
         }
     }
-    world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them, and no block that is only a state another block is in, such as a lever that is on.", states > 0 && offered == itemCount() - 1 - states && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", itemCount() - 1), Measure.of("states among them", states), Measure.of("water taken", world.game.carried.count));
+    world.claim(Topic.screens, "The creative catalog offers every block and every ware there is, fluids and hidden blocks among them, and no block that is only a state another block is in, such as a lever that is on.", states > 0 && offered == world.game.crafting.items.itemCount() - 1 - states && world.game.carried == Stack(water, STACK_LIMIT), Measure.of("items offered", offered), Measure.of("items there are", world.game.crafting.items.itemCount() - 1), Measure.of("states among them", states), Measure.of("water taken", world.game.carried.count));
     uint unmarked = 0;
-    foreach (id; 1 .. itemCount()) {
-        if (iconOf(Item(cast(ushort) id)) == Icon.none) {
+    foreach (index; 1 .. world.game.crafting.items.itemCount()) {
+        if (iconOf(*world.game.tables, world.game.crafting.items.itemAt(index)) == Icon.none) {
             unmarked += 1;
         }
     }
-    world.claim(Topic.screens, "Every block and every ware has an icon that tells its kind.", unmarked == 0, Measure.of("items", itemCount() - 1), Measure.of("without one", unmarked));
+    world.claim(Topic.screens, "Every block and every ware has an icon that tells its kind.", unmarked == 0, Measure.of("items", world.game.crafting.items.itemCount() - 1), Measure.of("without one", unmarked));
     hud.release();
 }
 
 void uiTrash(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Item planks = named("base:wood-planks");
+    Item planks = world.game.named("base:wood-planks");
     Stack thrown = Stack(planks, STACK_LIMIT);
     UiAction slot = {kind: UiKind.slot, index: 0};
     UiAction trash = {kind: UiKind.trashSlot};
@@ -375,9 +403,9 @@ uint scenesScrolledThrough(ref Script world, ref Hud hud, ref Controls controls)
     return count;
 }
 
-uint sceneNamed(const(char)[] name) {
+uint sceneNamed(ref Script world, const(char)[] name) {
     uint index = 0;
-    while (index < sceneCount() && sceneNameAt(index) != name) {
+    while (index < world.game.plugins.sceneCount() && world.game.plugins.sceneNameAt(index) != name) {
         index += 1;
     }
     return index;
@@ -389,32 +417,32 @@ void uiScenes(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     world.game.openScreen(Screen.newWorld);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    bool ready = world.game.worlds.picked.exists && pickWorldName(world.game.worlds.picked.value) == DEFAULT_WORLD_NAME && !world.game.worlds.startAt.exists;
+    bool ready = world.game.worlds.picked.exists && pickWorldName(*world.game.plugins, world.game.worlds.picked.value) == DEFAULT_WORLD_NAME && !world.game.worlds.startAt.exists;
     world.claim(Topic.screens, "Opened, the new-world screen already has the default world picked at its normal start, and offers to start it; other worlds are folded away.", ready && hotspotsOf(hud, UiKind.startWorld) == 1 && hotspotsOf(hud, UiKind.pickWorld) == 0, Measure.of("start buttons", hotspotsOf(hud, UiKind.startWorld)), Measure.of("worlds shown before unfolding", hotspotsOf(hud, UiKind.pickWorld)));
     world.game.apply(actOn(&unfold, Unfolded.otherWorlds), Click.primary);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     uint scenesListed = hotspotsOf(hud, UiKind.pickScene);
-    world.claim(Topic.screens, "A new world in survival may be any world and no scene.", worldsListed == worldCount() && scenesListed == 0, Measure.of("worlds listed", worldsListed), Measure.of("worlds registered", worldCount()), Measure.of("scenes listed", scenesListed));
+    world.claim(Topic.screens, "A new world in survival may be any world and no scene.", worldsListed == world.game.plugins.worldCount() && scenesListed == 0, Measure.of("worlds listed", worldsListed), Measure.of("worlds registered", world.game.plugins.worldCount()), Measure.of("scenes listed", scenesListed));
     UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
     world.game.apply(creative, Click.primary);
     world.game.apply(actOn(&unfold, Unfolded.scenes), Click.primary);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     scenesListed = scenesScrolledThrough(world, hud, controls);
-    world.claim(Topic.screens, "A new world in creative may also be any debug structure, as a scene.", worldsListed == worldCount() && scenesListed == sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", sceneCount()));
-    uint scene = sceneNamed(SCENE_PICKED);
-    world.check(scene < sceneCount(), "no debug structure is named %s", SCENE_PICKED.ptr);
+    world.claim(Topic.screens, "A new world in creative may also be any debug structure, as a scene.", worldsListed == world.game.plugins.worldCount() && scenesListed == world.game.plugins.sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", world.game.plugins.sceneCount()));
+    uint scene = sceneNamed(world, SCENE_PICKED);
+    world.check(scene < world.game.plugins.sceneCount(), "no debug structure is named %s", SCENE_PICKED.ptr);
     if (!world.isFailed) {
         UiAction pick = {kind: UiKind.pickScene, index: scene};
         world.game.apply(pick, Click.primary);
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
         uint offered = hotspotsOf(hud, UiKind.startWorld);
-        StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
-        const(char)[] entered = world.game.world.graph.worldgen.structureName();
+        StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins, world.game.worlds.picked.value));
+        const(char)[] entered = world.game.world.graph.worldgen.structureName(world.game.loaded.palette);
         world.claim(Topic.screens, "Picking a scene offers to start it, and starting it puts the player in that structure alone.", offered == 1 && !problem.isPresent && entered == SCENE_PICKED, Measure.of("buttons that start the scene", offered));
         checkSceneChoices(world, hud, controls);
     }
@@ -424,10 +452,10 @@ void uiScenes(ref Script world) {
 enum string SCENE_WITH_CHOICES = "stair";
 
 void checkSceneChoices(ref Script world, ref Hud hud, ref Controls controls) {
-    uint scene = sceneNamed(SCENE_WITH_CHOICES);
-    world.check(scene < sceneCount(), "no debug structure is named %s", SCENE_WITH_CHOICES.ptr);
+    uint scene = sceneNamed(world, SCENE_WITH_CHOICES);
+    world.check(scene < world.game.plugins.sceneCount(), "no debug structure is named %s", SCENE_WITH_CHOICES.ptr);
     if (!world.isFailed) {
-        const(Parameter)[] parameters = sceneParametersAt(scene);
+        const(Parameter)[] parameters = world.game.plugins.sceneParametersAt(scene);
         uint choices = 0;
         foreach (ref parameter; parameters) {
             choices += cast(uint) parameter.choices.length;
@@ -443,7 +471,7 @@ void checkSceneChoices(ref Script world, ref Hud hud, ref Controls controls) {
             UiAction last = {kind: UiKind.pickChoice, index: cast(uint)(index * MOST_CHOICES + parameter.choices.length - 1)};
             world.game.apply(last, Click.primary);
         }
-        StructureProblem problem = restartGame(world.game, worldgenOf(world.game.worlds.picked.value));
+        StructureProblem problem = restartGame(world.game, worldgenOf(*world.game.plugins, world.game.worlds.picked.value));
         Choices started = world.game.world.graph.worldgen.choices();
         uint kept = 0;
         foreach (index, ref parameter; parameters) {
@@ -500,7 +528,7 @@ MenuBuilt buildMenuHud(ref Hud hud, ref const Game game, ref const Controls cont
 }
 
 void uiStartMenu(ref Script world) {
-    Game fresh = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach);
+    Game fresh = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage);
     fresh.supply = ChunkSupply.onDemand;
     WorldFlow flow;
     flow.store = SaveStore(null, &noSaveNames, &noSaveStart, &noSave, &keepNoSave, &removeNoSave);
@@ -509,7 +537,7 @@ void uiStartMenu(ref Script world) {
     flow.listSaves(fresh);
     flow.openMenu(fresh, MenuStage.opening);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     MenuBuilt opening = buildMenuHud(hud, fresh, controls);
     bool outside = !flow.isInWorld() && fresh.isOutsideWorld();
     world.claim(Topic.screens, "A game that has just started shows the start menu before any world has stepped: its controls are built and no markers are drawn, since no world is there to hold them.", outside && opening.screen == Screen.menu && opening.controls > 0 && opening.markers == 0, Measure.of("controls", opening.controls), Measure.of("markers", opening.markers), Measure.of("outside a world", cast(size_t) outside));
@@ -611,7 +639,7 @@ uint measurePages(ref Script world, ref Hud hud, ref Controls controls, ref uint
 enum double BODY_FILL_SECONDS = 3;
 
 void fillBody(ref Script world) {
-    foreach (ref given; starterDoses.slice()) {
+    foreach (ref given; world.game.pharmacy.starter.doses.slice()) {
         world.game.organism.dose(given);
         world.game.keepCompound(given.molecule, 0, BODY_TEST_DOSES);
     }
@@ -636,7 +664,7 @@ void uiFits(ref Script world) {
     areas.longHistory(world.game);
     longJournal(world);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     uint broken = 0;
     uint measured = 0;
     foreach (screen; FITTED_SCREENS) {
@@ -649,7 +677,7 @@ void uiFits(ref Script world) {
         measured += 1;
     }
     fillBody(world);
-    world.game.openAdded(bodyScreen);
+    world.game.openAdded(&buildBody);
     measured += measurePages(world, hud, controls, broken);
     world.game.openScreen(Screen.cheats);
     measured += measurePages(world, hud, controls, broken);
@@ -664,12 +692,12 @@ void uiFits(ref Script world) {
     measureFit(world, hud, controls, broken);
     measured += 3;
     world.game.closeScreen();
-    world.game.store(Stack(votiveItem, 1));
+    world.game.store(Stack(world.game.tables.roles.votiveItem, 1));
     offerAtAltar(world.game);
     measureFit(world, hud, controls, broken);
     measured += 1;
     world.game.closeScreen();
-    world.game.areas.toast = Maybe!Toast.of(Toast(areas.longestAreaPath(), world.game.time, Finding.discovered));
+    world.game.areas.toast = Maybe!Toast.of(Toast(areas.longestAreaPath(world.game), world.game.time, Finding.discovered));
     measureFit(world, hud, controls, broken);
     measured += 1;
     world.game.areas.toast = Maybe!Toast.init;
@@ -680,21 +708,21 @@ void uiFits(ref Script world) {
     measureFit(world, hud, controls, broken);
     measured += 1;
     world.game.chests.append(Chest(BlockSpot(world.game.machine, world.game.machineCell)));
-    world.game.chests.ptr[0].held.gain(Stack(itemNamed("base:dirt").value, STACK_LIMIT));
-    foreach (station; 0 .. stations().length) {
+    world.game.storeInto(world.game.chests.ptr[0].held, Stack(world.game.named("base:dirt"), STACK_LIMIT));
+    foreach (station; 0 .. world.game.crafting.stations.length) {
         world.game.workstation = Station(cast(ubyte) station);
         world.game.openScreen(Screen.station);
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
-    keepSignalBlock(world.game, BlockSpot(world.game.machine, world.game.machineCell), materialNamed("game:logic-block"));
+    keepSignalBlock(world.game, BlockSpot(world.game.machine, world.game.machineCell), world.game.materialNamed("game:logic-block"));
     writeLine(world, BlockSpot(world.game.machine, world.game.machineCell), 0, "sulfur is iron-ore plus 9");
-    foreach (added; 0 .. addedScreens.length) {
-        world.game.openAdded(cast(uint) added);
+    foreach (added; ADDED_SCREENS) {
+        world.game.openAdded(added);
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
-    foreach (scene; 0 .. sceneCount()) {
+    foreach (scene; 0 .. world.game.plugins.sceneCount()) {
         world.game.openScreen(Screen.newWorld);
         UiAction pick = {kind: UiKind.pickScene, index: scene};
         world.game.apply(pick, Click.primary);
@@ -702,13 +730,13 @@ void uiFits(ref Script world) {
         measured += 1;
     }
     world.game.openScreen(Screen.guide);
-    foreach (page; 0 .. cast(uint) guide.pages.length) {
+    foreach (page; 0 .. cast(uint) world.game.tables.guide.pages.length) {
         showPage(world.game, page);
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
-    foreach (id; 1 .. itemCount()) {
-        showItem(world.game, id);
+    foreach (index; 1 .. world.game.crafting.items.itemCount()) {
+        showItem(world.game, world.game.crafting.items.itemAt(index).id);
         measureFit(world, hud, controls, broken);
         measured += 1;
     }
@@ -723,7 +751,7 @@ void uiFitsSights(ref Script world) {
     walk.spawn(world);
     world.game.rules = Rules.creative;
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     uint broken = 0;
     world.game.openScreen(Screen.cheats);
     measureFit(world, hud, controls, broken);
@@ -759,29 +787,29 @@ void uiGuide(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     uint unresolved = 0;
     uint titled = 0;
-    foreach (ref page; guide.pages.slice()) {
+    foreach (ref page; world.game.tables.guide.pages.slice()) {
         char[TEXT_CAPACITY] buffer;
-        if (hasBrace(withKeys(page.text, controls, buffer[])) || (page.topic.length > 0 && !isTopicTitle(page.topic))) {
+        if (hasBrace(withKeys(page.text, controls, world.game.linkage.extras, buffer[])) || (page.topic.length > 0 && !isTopicTitle(page.topic))) {
             unresolved += 1;
         }
         titled += 1;
     }
-    foreach (ref goal; guide.goals.slice()) {
+    foreach (ref goal; world.game.tables.guide.goals.slice()) {
         char[TEXT_CAPACITY] buffer;
-        if (hasBrace(withKeys(goal.text, controls, buffer[]))) {
+        if (hasBrace(withKeys(goal.text, controls, world.game.linkage.extras, buffer[]))) {
             unresolved += 1;
         }
     }
-    world.claim(Topic.screens, "Every page and goal of the guide names keys that exist, and every page that lists laws names a topic that has them.", titled > 0 && unresolved == 0, Measure.of("pages", titled), Measure.of("goals", guide.goals.length), Measure.of("with a name that is nothing", unresolved));
+    world.claim(Topic.screens, "Every page and goal of the guide names keys that exist, and every page that lists laws names a topic that has them.", titled > 0 && unresolved == 0, Measure.of("pages", titled), Measure.of("goals", world.game.tables.guide.goals.length), Measure.of("with a name that is nothing", unresolved));
     controls.keyDown(world.game, "h", KeyStroke.first);
     bool opened = world.game.screen == Screen.guide;
     controls.keyDown(world.game, "h", KeyStroke.first);
     world.claim(Topic.screens, "The guide key opens the guide and closes it.", opened && world.game.screen == Screen.none);
     MaybeIndex!uint first = currentGoal(world.game);
-    world.game.inventory.gain(Stack(named("base:oak-wood"), 1));
+    world.game.store(Stack(world.game.named("base:oak-wood"), 1));
     world.material(1);
     world.look(degrees(0), degrees(AHEAD_DEGREES));
     world.step();
@@ -789,7 +817,7 @@ void uiGuide(ref Script world) {
     world.step();
     world.check(world.breakBlock(), "could not break the wood");
     MaybeIndex!uint second = currentGoal(world.game);
-    world.claim(Topic.learning, "A player who starts is shown one thing to do, and doing it shows the next.", first == MaybeIndex!uint.of(0) && second == MaybeIndex!uint.of(1), Measure.of("goals", guide.goals.length));
+    world.claim(Topic.learning, "A player who starts is shown one thing to do, and doing it shows the next.", first == MaybeIndex!uint.of(0) && second == MaybeIndex!uint.of(1), Measure.of("goals", world.game.tables.guide.goals.length));
     Writer writer;
     GOALS.write(world.game, writer);
     world.game.goalsDone = IdSet.init;
@@ -819,13 +847,13 @@ bool isInOrder(const(Listing)[] listings, Station station, ref const Hud hud) {
 void uiCraftable(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Controls controls = Controls.make();
-    uint planks = recipeNamed("game:planks");
-    uint workbench = recipeNamed("game:make-workbench");
+    Controls controls = Controls.make(world.game.linkage.extras);
+    uint planks = world.game.recipeNamed("game:planks");
+    uint workbench = world.game.recipeNamed("game:make-workbench");
     world.game.startOver();
     Craftable before = standingOf(world.game, planks);
-    world.game.inventory.gain(Stack(named("base:oak-wood"), 1));
-    foreach (_; 0 .. recipes().length) {
+    world.game.store(Stack(world.game.named("base:oak-wood"), 1));
+    foreach (_; 0 .. world.game.crafting.recipes.length) {
         world.step();
     }
     Craftable having = standingOf(world.game, planks);
@@ -879,15 +907,15 @@ void uiToolNames(ref Script world) {
     bool iron = false;
     char[LINE_CAPACITY] wrong = 0;
     size_t wrongLength = 0;
-    foreach (tier; 1 .. highestMiningTier() + 1) {
-        Item tool = toolFor(tier);
+    foreach (tier; 1 .. world.game.tables.mining.highestMiningTier() + 1) {
+        Item tool = world.game.tables.mining.toolFor(tier);
         if (tool.kind != ItemKind.nothing) {
             world.game.inventory.slots[0] = Stack(tool, 1);
             world.game.inventory.selected = 0;
             char[NAME_CAPACITY] named;
             char[LINE_CAPACITY] buffer;
             char[LINE_CAPACITY] wanted;
-            const(char)[] name = itemName(tool, named[]);
+            const(char)[] name = world.game.itemName(tool, named[]);
             string article = "a";
             if (name.length > 0 && isSpokenVowel(name[0])) {
                 article = "an";
@@ -919,10 +947,10 @@ void uiCheats(ref Script world) {
     world.game.toggleMark();
     world.game.openScreen(Screen.cheats);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint offered = hotspotsOf(hud, UiKind.act);
-    uint expected = cast(uint)(MovementMode.max + 1 + presets.length + BUILT_IN_CHEATS.length + cheats.length);
+    uint expected = cast(uint)(MovementMode.max + 1 + world.game.loaded.lenses.presets.length + BUILT_IN_CHEATS.length + world.game.linkage.cheats.length);
     world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
     uint widens = presetIndexOf(world, "base:wide");
     uint lightens = presetIndexOf(world, "base:light");
@@ -959,7 +987,7 @@ void uiCheats(ref Script world) {
 }
 
 uint presetIndexOf(ref Script world, string name) {
-    MaybeIndex!uint found = presetNamed(name);
+    MaybeIndex!uint found = world.game.loaded.lenses.presetNamed(name);
     world.check(found.exists, "no mod defines the perception preset %s", name.ptr);
     if (found.exists) {
         return found.value;

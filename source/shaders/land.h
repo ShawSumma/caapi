@@ -11,8 +11,7 @@ const uint LAND_PLANES = 4u;
 const uint LAND_MAP_STEPS = 64u;
 const uint LAND_MAP_HALVINGS = 8u;
 const float LAND_MAP_SPAN = 1.5;
-const float LAND_TURN = 6.28318530718;
-const float LAND_LEAST_LEAD = 1e-30;
+const float LAND_LEAST_FACING = 1e-6;
 
 #if defined(GL_ES)
     uniform highp sampler2D land_map;
@@ -38,7 +37,7 @@ uint land_crossings(float along, float rising, float level, inout float times[4]
     float trail = along - rising;
     float square = level * level - along * along + rising * rising;
     uint found = count;
-    if (abs(lead) < LAND_LEAST_LEAD) {
+    if (abs(lead) < LEAST_LEAD) {
         if (level != 0.0 && trail / (2.0 * level) > 1.0) {
             times[found] = log(trail / (2.0 * level));
             found += 1u;
@@ -73,6 +72,25 @@ float land_crossing(float along, float rising, float level, float from) {
     return first;
 }
 
+float land_horosphere(float over, float rising) {
+    float inside = 1.0 - (over * over - rising * rising);
+    if (inside < 0.0) {
+        return LAND_NONE;
+    }
+    float first = (over - rising) / (1.0 + sqrt(inside));
+    if (first > 1.0) {
+        return log(first);
+    }
+    if (!(over + rising > LAND_LEAST_FACING * over)) {
+        return LAND_NONE;
+    }
+    float second = (1.0 + sqrt(inside)) / (over + rising);
+    if (!(second > 1.0)) {
+        return LAND_NONE;
+    }
+    return log(second);
+}
+
 float land_floor(uint plane) {
     if (land_bottoms[plane].w > 0.0) {
         return -land_bottoms[plane].w;
@@ -92,7 +110,7 @@ vec4 land_map_at(uint slot, vec4 at) {
     float ring = min(apart / land_map_step, float(land_map_rings - 1u));
     uint inner = min(uint(ring), land_map_rings - 2u);
     float outward = clamp(ring - float(inner), 0.0, 1.0);
-    float around = fract(atan(at.y, at.x) / LAND_TURN) * float(land_map_azimuths);
+    float around = fract(atan(at.y, at.x) / (2.0 * PI)) * float(land_map_azimuths);
     uint first = min(uint(around), land_map_azimuths - 1u);
     uint second = (first + 1u) % land_map_azimuths;
     float aside = clamp(around - float(first), 0.0, 1.0);
@@ -157,7 +175,7 @@ float land_map_time(uint slot, vec4 range, vec4 start, vec4 toward) {
 }
 
 vec4 land_toward(vec2 slope) {
-    vec4 toward = motion_inverse(camera_inverse) * vec4(normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0)), 0.0);
+    vec4 toward = view_ray(slope);
     float nearest = LAND_NONE;
     uint chosen = 0u;
     bool underside = false;
@@ -169,7 +187,9 @@ vec4 land_toward(vec2 slope) {
             vec4 under = land_unders[plane];
             bool below = under.x > 0.0;
             float time = LAND_NONE;
-            if (below) {
+            if (under.w > 0.0) {
+                time = land_horosphere(-along, -rising);
+            } else if (below) {
                 time = land_crossing(along, rising, sinh(-under.x), 0.0);
             } else if (asinh(along) > land_floor(plane)) {
                 time = land_map_time(uint(land_map_ranges[plane].z), land_map_ranges[plane], land_maps[plane] * eye, land_maps[plane] * toward);

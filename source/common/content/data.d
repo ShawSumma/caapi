@@ -8,7 +8,7 @@ import base.stdio : printed;
 import common.content.declarations : RANGE_ABOVE, RANGE_BELOW, ValueType;
 import common.content.graph : Attribute, ContentGraph, PROBLEM_CAPACITY, Standing, ValueKind;
 import common.content.lexer : Lexing, TOKEN_CAPACITY, Token;
-import plugins.api.content : ContentRef, Holder, Need;
+import contract.content : ContentRef, Holder, Need;
 
 enum size_t NAME_CAPACITY = 128;
 enum string BLANK_CELL = "_";

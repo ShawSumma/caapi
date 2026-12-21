@@ -2,8 +2,8 @@ module plugins.pharmacology.machines;
 
 import base.array : Array;
 import common.content.graph : ContentGraph;
-import plugins.api.api : Material;
-import plugins.api.content : Content, ContentRef, Holder;
+import contract.content : Content, ContentRef, Holder;
+import contract.material : Material;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : Item, WARE_KIND, itemOfNode, placedBlock;
 import plugins.crafting.roles : ROLE_KIND, fillerOf;
@@ -13,11 +13,13 @@ enum string BENCH_ROLE = "pharmacology:bench-role";
 enum string MUTAGEN_ROLE = "pharmacology:mutagen";
 enum string CATALOG_ROLE = "pharmacology:catalog-role";
 
-__gshared Material collectorBlock;
-__gshared Material benchBlock;
-__gshared Material catalogBlock;
-__gshared Item mutagenItem;
-__gshared Array!Item assayItems;
+struct Machines {
+    Material collectorBlock;
+    Material benchBlock;
+    Material catalogBlock;
+    Item mutagenItem;
+    Array!Item assayItems;
+}
 
 void defineMachines(const(Content)* content) {
     content.node(content, ROLE_KIND, COLLECTOR_ROLE);
@@ -26,22 +28,22 @@ void defineMachines(const(Content)* content) {
     content.node(content, ROLE_KIND, CATALOG_ROLE);
 }
 
-void buildMachines(ref ContentGraph graph) {
-    collectorBlock = placedBlock(fillerOf(graph, COLLECTOR_ROLE));
-    benchBlock = placedBlock(fillerOf(graph, BENCH_ROLE));
-    catalogBlock = placedBlock(fillerOf(graph, CATALOG_ROLE));
-    mutagenItem = fillerOf(graph, MUTAGEN_ROLE);
-    assayItems.clear();
+void buildMachines(ref ContentGraph graph, ref Machines made) {
+    made.collectorBlock = placedBlock(fillerOf(graph, COLLECTOR_ROLE));
+    made.benchBlock = placedBlock(fillerOf(graph, BENCH_ROLE));
+    made.catalogBlock = placedBlock(fillerOf(graph, CATALOG_ROLE));
+    made.mutagenItem = fillerOf(graph, MUTAGEN_ROLE);
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, WARE_KIND) && graph.number(ContentRef(node, Holder.node), "assays") != 0) {
-            assayItems.append(itemOfNode(node).value);
+            made.assayItems.append(itemOfNode(graph, node).value);
         }
     }
 }
 
-bool grantsAssay(ref const Inventory worn) {
+bool grantsAssay(ref const Machines machines, ref const Inventory worn) {
+    const(Item)[] assayItems = machines.assayItems.slice();
     size_t index = 0;
-    while (index < assayItems.length && !worn.isWearing(assayItems.ptr[index])) {
+    while (index < assayItems.length && !worn.isWearing(assayItems[index])) {
         index += 1;
     }
     return index < assayItems.length;

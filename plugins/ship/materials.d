@@ -1,8 +1,8 @@
 module plugins.ship.materials;
 
-import plugins.api.api : Material;
-import plugins.api.binding : List, bound;
-import plugins.api.content : Content;
+import contract.binding : List, bound;
+import contract.content : Content;
+import contract.material : Material;
 
 struct Materials {
     Material door;
@@ -84,7 +84,7 @@ struct Trim {
     Material paper;
 }
 
-Trim trimOf(uint cabin) {
+Trim trimOf(uint cabin, ref const Materials materials) {
     return Trim(materials.decks.items[cabin], materials.furnitures.items[cabin], materials.seats.items[cabin], materials.metals.items[cabin], materials.papers.items[cabin]);
 }
 
@@ -92,8 +92,6 @@ enum size_t DIGITS = 10;
 enum size_t MOST_CROPS = 8;
 enum size_t MOST_SHOP_PIECES = 4;
 
-__gshared Materials materials;
-
-void resolveMaterials(const(Content)* content) {
-    materials = content.bound!Materials("ship:materials");
+Materials shipOf(const(Content)* content) {
+    return content.bound!Materials("ship:materials");
 }

@@ -6,7 +6,7 @@ import app.scripts.tests : CONTACT_SPEED_FRACTION, HEADINGS, WALL_PUSH_SECONDS;
 import walk = app.scripts.walk : Across, ClimbGoal, Motion;
 import base.numbers : RADIANS_PER_DEGREE, lowerOf;
 import base.units : AngularSpeed;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 
 enum double TILT_DEGREES = 25;
 enum double SLOPE_WALK_SECONDS = 8;

@@ -1,12 +1,13 @@
 module plugins.road.plugin;
 
 import core.stdc.math : fabs, floor, sqrt;
-import plugins.api.api : Api, Material, Registry, Rhythm, Site, Span, entryOf;
-import plugins.api.binding : bound;
-import plugins.api.content : Content, FIRST_VERSION, Manifest, ON_BASE;
-import plugins.turtle.turtle : Turtle, alongLine, boxOf, higherOf;
-
-enum string LOOK = "base:sky";
+import contract.api : Api, dataOf, entryOf;
+import contract.binding : bound;
+import contract.content : Content, FIRST_VERSION, Manifest, ON_BASE, stateOf;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Rhythm, Site, Span;
+import plugins.turtle.turtle : SKY_LOOK, Turtle, alongLine, boxOf, higherOf;
 
 enum int HALF_WIDTH = 6;
 enum int DECK = 2;
@@ -30,10 +31,8 @@ struct Materials {
     Material ring;
 }
 
-__gshared Materials materials;
-
-void resolve(const(Content)* content) {
-    materials = content.bound!Materials("road:materials");
+void resolve(const(Content)* content, void* state) {
+    stateOf!Materials(state) = content.bound!Materials("road:materials");
 }
 
 struct ArchRow {
@@ -81,7 +80,7 @@ ArchRows archRows(int edge, int below) {
     return found;
 }
 
-void arches(Turtle road, int below) {
+void arches(Turtle road, int below, ref const Materials materials) {
     int edge = road.edgeCells();
     Span width = Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1);
     ArchRows found = archRows(edge, below);
@@ -95,14 +94,15 @@ void arches(Turtle road, int below) {
 void pier(const(Api)* api, Site at, const(void)* data) {
     Turtle site = Turtle(api, at);
     int depth = PIER_EDGES * site.edgeCells();
-    site.pitchDown().fill(materials.masonry, boxOf(Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1), Span(-PIER_HALF_WIDTH, PIER_HALF_WIDTH - 1), Span(0, depth - 1)));
-    bool placed = site.forward(1).place(&pier, null, 0);
+    site.pitchDown().fill(dataOf!Material(data), boxOf(Span(-INNER_HALF_WIDTH, INNER_HALF_WIDTH - 1), Span(-PIER_HALF_WIDTH, PIER_HALF_WIDTH - 1), Span(0, depth - 1)));
+    bool placed = site.forward(1).place(&pier, data, Material.sizeof);
     if (!placed) {
         site.fail("the next pier is behind the road's piers");
     }
 }
 
 void world(const(Api)* api, Site at, const(void)* data) {
+    const(Materials)* materials = cast(const(Materials)*) dataOf!Entered(data).state;
     Turtle road = Turtle(api, at);
     Span column = road.column();
     Span width = Span(-HALF_WIDTH, HALF_WIDTH - 1);
@@ -113,20 +113,20 @@ void world(const(Api)* api, Site at, const(void)* data) {
     road.paint(materials.stripe, alongLine(Span(-1, 0), Span(DECK - 1, DECK - 1)), DASHES);
     road.paint(materials.parapet, alongLine(Span(-HALF_WIDTH, -HALF_WIDTH), Span(DECK - 1, DECK + PARAPET - 1)));
     road.paint(materials.parapet, alongLine(Span(HALF_WIDTH - 1, HALF_WIDTH - 1), Span(DECK - 1, DECK + PARAPET - 1)));
-    arches(road, column.low);
-    road.place(&pier, null, 0);
-    road.left().left().forward(1).place(&pier, null, 0);
+    arches(road, column.low, *materials);
+    road.place(&pier, &materials.masonry, Material.sizeof);
+    road.left().left().forward(1).place(&pier, &materials.masonry, Material.sizeof);
     foreach (stop; 0 .. ROUTE_STOPS) {
         road.stop(ROUTE_LANE, DECK, 0.5f + stop * ROUTE_STOP_CELLS);
     }
 }
 
 void lookedWorld(const(Api)* api, Site at, const(void)* data) {
-    api.worldLook(api, LOOK);
+    api.worldLook(api, SKY_LOOK);
     world(api, at, data);
 }
 
-immutable Manifest MANIFEST = Manifest("road", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/road/road.decl"), import("plugins/road/road.content"));
+immutable Manifest MANIFEST = Manifest("road", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/road/road.decl"), import("plugins/road/road.content"), Materials.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);

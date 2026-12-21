@@ -1,21 +1,30 @@
 module client.graphics.base;
 
-import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_FORMAT_R8_UNORM, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, VK_COMMAND_BUFFER_LEVEL_PRIMARY, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_DEPENDENCY_BY_REGION_BIT, VK_FENCE_CREATE_SIGNALED_BIT, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_D32_SFLOAT, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TYPE_2D, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PRESENT_MODE_FIFO_KHR,VK_SAMPLE_COUNT_1_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkCommandBufferAllocateInfo, VkCommandPool, VkCommandPoolCreateInfo, VkDevice, VkDeviceMemory, VkExtent2D, VkExtent3D, VkFence, VkFenceCreateInfo, VkFormat, VkFramebuffer, VkFramebufferCreateInfo, VkImage, VkImageAspectFlags, VkImageCreateInfo, VkImageLayout, VkImageUsageFlags, VkImageView, VkImageViewCreateInfo, VkPhysicalDevice, VkRenderPass, VkRenderPassCreateInfo, VkSemaphore, VkSemaphoreCreateInfo, VkSubpassDependency, VkSubpassDescription, VkSurfaceCapabilitiesKHR, VkSurfaceFormatKHR, VkSurfaceKHR, VkSwapchainCreateInfoKHR, VkSwapchainKHR, vkAllocateCommandBuffers, vkCreateCommandPool, vkCreateFence, vkCreateFramebuffer, vkCreateImage, vkCreateImageView, vkCreateRenderPass, vkCreateSemaphore, vkCreateSwapchainKHR, vkDestroyCommandPool, vkDestroyFence, vkDestroyFramebuffer, vkDestroyImage, vkDestroyImageView, vkDestroyRenderPass, vkDestroySemaphore, vkDestroySwapchainKHR, vkDeviceWaitIdle, vkFreeMemory, vkGetPhysicalDeviceSurfaceCapabilitiesKHR, vkGetPhysicalDeviceSurfaceFormatsKHR,vkGetSwapchainImagesKHR;
-import bindings.platform : VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_FORMAT_R16G16B16A16_SFLOAT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VkSampleCountFlagBits;
+import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_INPUT_ATTACHMENT_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, VK_COMMAND_BUFFER_LEVEL_PRIMARY, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_DEPENDENCY_BY_REGION_BIT, VK_FENCE_CREATE_SIGNALED_BIT, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_D32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PRESENT_MODE_FIFO_KHR, VK_SAMPLE_COUNT_1_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkCommandBufferAllocateInfo, VkCommandPool, VkCommandPoolCreateInfo, VkDevice, VkExtent2D, VkFence, VkFenceCreateInfo, VkFormat, VkFramebuffer, VkImage, VkImageLayout, VkImageView, VkPhysicalDevice, VkRenderPass, VkRenderPassCreateInfo, VkSemaphore, VkSemaphoreCreateInfo, VkSubpassDependency, VkSubpassDescription, VkSurfaceCapabilitiesKHR, VkSurfaceFormatKHR, VkSurfaceKHR, VkSwapchainCreateInfoKHR, VkSwapchainKHR, vkAllocateCommandBuffers, vkCreateCommandPool, vkCreateFence, vkCreateRenderPass, vkCreateSemaphore, vkCreateSwapchainKHR, vkDestroyCommandPool, vkDestroyFence, vkDestroyFramebuffer, vkDestroyImageView, vkDestroyRenderPass, vkDestroySemaphore, vkDestroySwapchainKHR, vkDeviceWaitIdle, vkGetPhysicalDeviceSurfaceCapabilitiesKHR, vkGetPhysicalDeviceSurfaceFormatsKHR, vkGetSwapchainImagesKHR;
 import base.maybe : Maybe;
 import base.numbers : clamped;
-import client.graphics.core : SCENE_SAMPLES;
 import client.drawing : sceneScaleFor;
-import client.graphics.pipeline : GpuImage, SUBPASS_EXTERNAL, VULKAN_TRUE, bindDeviceLocalImage, createImage, createImageView, expectSuccess, framebufferOf, singleRange;
-import plugins.api.flags : Flags;
+import client.graphics.core : SCENE_SAMPLES;
+import client.graphics.pipeline : GpuImage, SUBPASS_EXTERNAL, VULKAN_TRUE, createImageView, expectSuccess, framebufferOf, singleRange;
+import contract.flags : Flags;
 
-enum uint MAX_SWAPCHAIN_IMAGES = 8;
-enum uint MAX_SURFACE_FORMATS = 64;
+enum uint MOST_SWAPCHAIN_IMAGES = 8;
+enum uint MOST_SURFACE_FORMATS = 64;
 enum uint UNDEFINED_EXTENT = uint.max;
 enum uint SCENE_DEPENDENCIES = 5;
 enum uint SCENE_SUBPASSES = 3;
 enum VkFormat SCENE_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 enum VkFormat FAR_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
+enum SceneAttachment : uint {
+    sampled,
+    depth,
+    glow,
+    scene,
+    far,
+}
+
+enum uint SCENE_ATTACHMENTS = SceneAttachment.max + 1;
 
 enum SwapchainMark : ubyte {
     offscreen,
@@ -23,13 +32,12 @@ enum SwapchainMark : ubyte {
 }
 
 struct SwapchainState {
-    VkImage[MAX_SWAPCHAIN_IMAGES] images;
-    VkImageView[MAX_SWAPCHAIN_IMAGES] imageViews;
+    VkImage[MOST_SWAPCHAIN_IMAGES] images;
+    VkImageView[MOST_SWAPCHAIN_IMAGES] imageViews;
     VkPhysicalDevice physicalDevice;
     VkSurfaceKHR surface;
     VkSwapchainKHR swapchain;
-    VkImage offscreenImage;
-    VkDeviceMemory offscreenMemory;
+    GpuImage offscreen;
     GpuImage scene;
     GpuImage sampled;
     GpuImage depth;
@@ -40,7 +48,7 @@ struct SwapchainState {
     VkCommandPool commandPool;
     VkCommandBuffer commandBuffer;
     VkSemaphore imageAvailableSemaphore;
-    VkSemaphore[MAX_SWAPCHAIN_IMAGES] renderFinishedSemaphores;
+    VkSemaphore[MOST_SWAPCHAIN_IMAGES] renderFinishedSemaphores;
     VkFence inFlightFence;
     VkExtent2D extent;
     VkExtent2D sceneExtent;
@@ -69,10 +77,9 @@ struct SwapchainState {
         marks.set(SwapchainMark.offscreen);
         extent = size;
         format = VK_FORMAT_R8G8B8A8_SRGB;
-        offscreenImage = createImage(device, format, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_SAMPLE_COUNT_1_BIT, 1, 1);
-        offscreenMemory = bindDeviceLocalImage(physicalDevice, device, offscreenImage);
-        images[0] = offscreenImage;
-        imageViews[0] = createImageView(device, offscreenImage, format, VK_IMAGE_VIEW_TYPE_2D, singleRange(VK_IMAGE_ASPECT_COLOR_BIT));
+        offscreen = GpuImage.make(physicalDevice, device, format, extent, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+        images[0] = offscreen.image;
+        imageViews[0] = offscreen.view;
         imageCount = 1;
         createSceneResources(device);
         createRenderPass(device);
@@ -156,13 +163,12 @@ struct SwapchainState {
     }
 
     void createFramebuffer(VkDevice device) {
-        VkImageView[5] attachments = [
-            sampled.view,
-            depth.view,
-            glow.view,
-            scene.view,
-            far.view,
-        ];
+        VkImageView[SCENE_ATTACHMENTS] attachments;
+        attachments[SceneAttachment.sampled] = sampled.view;
+        attachments[SceneAttachment.depth] = depth.view;
+        attachments[SceneAttachment.glow] = glow.view;
+        attachments[SceneAttachment.scene] = scene.view;
+        attachments[SceneAttachment.far] = far.view;
         sceneFramebuffer = framebufferOf(device, renderPass, attachments[], sceneExtent);
     }
 
@@ -190,7 +196,7 @@ struct SwapchainState {
         info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
         info.clipped = VULKAN_TRUE;
         expectSuccess(vkCreateSwapchainKHR(device, &info, null, &swapchain));
-        imageCount = MAX_SWAPCHAIN_IMAGES;
+        imageCount = MOST_SWAPCHAIN_IMAGES;
         expectSuccess(vkGetSwapchainImagesKHR(device, swapchain, &imageCount, images.ptr));
         foreach (i; 0 .. imageCount) {
             imageViews[i] = createImageView(device, images[i], format, VK_IMAGE_VIEW_TYPE_2D, singleRange(VK_IMAGE_ASPECT_COLOR_BIT));
@@ -206,52 +212,52 @@ struct SwapchainState {
     }
 
     void createRenderPass(VkDevice device) {
-        VkAttachmentDescription[5] attachments;
-        attachments[4].format = FAR_FORMAT;
-        attachments[4].samples = VK_SAMPLE_COUNT_1_BIT;
-        attachments[4].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachments[4].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[4].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[4].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        attachments[0].format = SCENE_FORMAT;
-        attachments[0].samples = SCENE_SAMPLES;
-        attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        attachments[3].format = SCENE_FORMAT;
-        attachments[3].samples = VK_SAMPLE_COUNT_1_BIT;
-        attachments[3].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        attachments[3].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        attachments[3].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[3].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        attachments[1].format = VK_FORMAT_D32_SFLOAT;
-        attachments[1].samples = SCENE_SAMPLES;
-        attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        attachments[2].format = VK_FORMAT_R8_UNORM;
-        attachments[2].samples = SCENE_SAMPLES;
-        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkAttachmentReference colorReference = VkAttachmentReference(0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VkAttachmentReference depthReference = VkAttachmentReference(1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        VkAttachmentReference resolveReference = VkAttachmentReference(3, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkAttachmentDescription[SCENE_ATTACHMENTS] attachments;
+        attachments[SceneAttachment.far].format = FAR_FORMAT;
+        attachments[SceneAttachment.far].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[SceneAttachment.far].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[SceneAttachment.far].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[SceneAttachment.far].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[SceneAttachment.far].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        attachments[SceneAttachment.sampled].format = SCENE_FORMAT;
+        attachments[SceneAttachment.sampled].samples = SCENE_SAMPLES;
+        attachments[SceneAttachment.sampled].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[SceneAttachment.sampled].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[SceneAttachment.sampled].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[SceneAttachment.sampled].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        attachments[SceneAttachment.scene].format = SCENE_FORMAT;
+        attachments[SceneAttachment.scene].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[SceneAttachment.scene].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[SceneAttachment.scene].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        attachments[SceneAttachment.scene].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[SceneAttachment.scene].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        attachments[SceneAttachment.depth].format = VK_FORMAT_D32_SFLOAT;
+        attachments[SceneAttachment.depth].samples = SCENE_SAMPLES;
+        attachments[SceneAttachment.depth].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[SceneAttachment.depth].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[SceneAttachment.depth].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[SceneAttachment.depth].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachments[SceneAttachment.glow].format = VK_FORMAT_R8_UNORM;
+        attachments[SceneAttachment.glow].samples = SCENE_SAMPLES;
+        attachments[SceneAttachment.glow].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[SceneAttachment.glow].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[SceneAttachment.glow].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[SceneAttachment.glow].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkAttachmentReference colorReference = VkAttachmentReference(SceneAttachment.sampled, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkAttachmentReference depthReference = VkAttachmentReference(SceneAttachment.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        VkAttachmentReference resolveReference = VkAttachmentReference(SceneAttachment.scene, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkAttachmentReference[2] geometryColors = [
             colorReference,
-            VkAttachmentReference(2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
+            VkAttachmentReference(SceneAttachment.glow, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL),
         ];
-        VkAttachmentReference farReference = VkAttachmentReference(4, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkAttachmentReference farReference = VkAttachmentReference(SceneAttachment.far, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkAttachmentReference[3] overlayInputs = [
-            VkAttachmentReference(1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL),
-            VkAttachmentReference(2, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
-            VkAttachmentReference(4, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+            VkAttachmentReference(SceneAttachment.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL),
+            VkAttachmentReference(SceneAttachment.glow, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+            VkAttachmentReference(SceneAttachment.far, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
         ];
-        VkAttachmentReference farInput = VkAttachmentReference(1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-        uint[2] keptThroughFar = [0, 2];
+        VkAttachmentReference farInput = VkAttachmentReference(SceneAttachment.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        uint[2] keptThroughFar = [SceneAttachment.sampled, SceneAttachment.glow];
         VkSubpassDescription[SCENE_SUBPASSES] subpasses;
         subpasses[0].pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpasses[0].colorAttachmentCount = geometryColors.length;
@@ -315,9 +321,15 @@ struct SwapchainState {
     }
 
     void destroySwapchainResources(VkDevice device) {
-        foreach (i; 0 .. imageCount) {
-            vkDestroyImageView(device, imageViews[i], null);
-            imageViews[i] = null;
+        if (isOffscreen) {
+            offscreen.destroy(device);
+            imageViews[0] = null;
+        } else {
+            foreach (i; 0 .. imageCount) {
+                vkDestroyImageView(device, imageViews[i], null);
+                imageViews[i] = null;
+            }
+            vkDestroySwapchainKHR(device, swapchain, null);
         }
         imageCount = 0;
         vkDestroyFramebuffer(device, sceneFramebuffer, null);
@@ -326,15 +338,8 @@ struct SwapchainState {
         depth.destroy(device);
         glow.destroy(device);
         far.destroy(device);
-        if (!isOffscreen) {
-            vkDestroySwapchainKHR(device, swapchain, null);
-        }
-        vkDestroyImage(device, offscreenImage, null);
-        vkFreeMemory(device, offscreenMemory, null);
         sceneFramebuffer = null;
         swapchain = null;
-        offscreenImage = null;
-        offscreenMemory = null;
     }
 
     void cleanup(VkDevice device) {
@@ -367,8 +372,8 @@ bool isSrgbSurfaceFormat(VkSurfaceFormatKHR candidate) {
 }
 
 Maybe!VkSurfaceFormatKHR srgbSurfaceFormat(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface) {
-    VkSurfaceFormatKHR[MAX_SURFACE_FORMATS] formats;
-    uint count = MAX_SURFACE_FORMATS;
+    VkSurfaceFormatKHR[MOST_SURFACE_FORMATS] formats;
+    uint count = MOST_SURFACE_FORMATS;
     expectSuccess(vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &count, formats.ptr));
     uint index = 0;
     while (index < count && !isSrgbSurfaceFormat(formats[index])) {

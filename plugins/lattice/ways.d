@@ -1,11 +1,12 @@
 module plugins.lattice.ways;
 
 import core.stdc.math : fabs;
-import plugins.api.api : Box, Material, Rhythm, SitePart, Span;
-import plugins.lattice.lattice : HANG_CLEAR, POLE_TREADS, Region, Rule, WELL, materials, placeAt, wayRules;
+import contract.material : Material;
+import contract.site : Box, SitePart, Span;
 import plugins.lattice.regions : unitRoll;
 import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, isWalkway, keep, recalled, runThrough, walkwaysAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, Winding, boxAcross, boxOf, downOf, flightAt, floorMod, isWellVertex, mixed, near, riseOf, treadAround, upOf, verticalOf, wound;
+import plugins.lattice.weave : HANG_CLEAR, Lattice, POLE_TREADS, Region, Rule, WELL, placeAt, shareOfWaysAt = wayShareAt;
+import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, Winding, boxAcross, boxOf, downOf, flightAt, isWellVertex, mixed, near, riseOf, treadAround, treadRhythm, upOf, verticalOf, waysFrom, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -26,10 +27,10 @@ struct TileWalker {
     int cells;
     HeightMemo memo;
 
-    static TileWalker make(Turtle at, ref const Rule rule) {
+    static TileWalker make(Turtle at, ref Rule rule) {
         TileWalker made;
         made.rule = rule;
-        made.ways = wayRules;
+        made.ways = rule.lattice.wayRules;
         made.cells = at.edgeCells();
         return made;
     }
@@ -46,8 +47,12 @@ struct TileWalker {
         }
     }
 
+    double wayShareAt(Turtle vertex) {
+        return shareOfWaysAt(vertex, rule);
+    }
+
     Turtle[EDGES_AT] edgesAt(Turtle vertex) {
-        return [vertex, vertex.right(), vertex.left(), vertex.pitchUp(), vertex.pitchDown(), vertex.pitchUp().pitchUp()];
+        return waysFrom(vertex);
     }
 
     Turtle onwardOf(Turtle edge) {
@@ -194,7 +199,7 @@ Box landingLampOf(ref const Ends ends) {
 void emitLanding(ref TileWalker walker, Turtle up) {
     Landing landing = landingAt(walker, up);
     if (landing.found == Found.some) {
-        up.emit(materials.wayLamp, landingLampOf(landing.ends));
+        up.emit(walker.rule.lattice.materials.wayLamp, landingLampOf(landing.ends));
     }
 }
 
@@ -215,18 +220,18 @@ void vineTop(ref TileWalker walker, Turtle up, ref const Run!Turtle run, Materia
         Span post = Span(-VINE_LANDING, -VINE_LANDING);
         Span arm = Span(VINE_RISE, VINE_RISE);
         Span side = Span(VINE_LANDING - 1, VINE_LANDING - 1);
-        top.fill(materials.vine, woundBox(column, column, Span(0, VINE_RISE - 1), flight.winding));
-        top.paint(materials.tie, woundBox(column, column, arm, flight.winding));
+        top.fill(walker.rule.lattice.materials.vine, woundBox(column, column, Span(0, VINE_RISE - 1), flight.winding));
+        top.paint(walker.rule.lattice.materials.tie, woundBox(column, column, arm, flight.winding));
         top.paint(floor, woundBox(post, side, Span(1, VINE_RISE), flight.winding));
         top.paint(floor, woundBox(Span(-VINE_LANDING + 1, VINE_LANDING), side, arm, flight.winding));
     }
 }
 
-void layLanding(ref TileWalker walker, Turtle up, ref const Rule rule) {
+void layLanding(ref TileWalker walker, Turtle up, ref Rule rule) {
     Landing landing = landingAt(walker, up);
     if (landing.found == Found.some) {
         Ends ends = landing.ends;
-        up.paint(materials.wayLamp, landingLampOf(ends));
+        up.paint(rule.lattice.materials.wayLamp, landingLampOf(ends));
         const(Region)* kind = placeAt(up, rule).kind;
         Material floor = kind.wayFloor;
         Span layer = Span(0, 0);
@@ -280,7 +285,7 @@ int vineFootOf(ref const Run!Turtle run, int cells, int gap) {
     }
 }
 
-void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cells, int gap, Winding winding) {
+void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cells, int gap, Winding winding, Material vine) {
     int top = gap * cells;
     int foot = vineFootOf(run, cells, gap);
     int base = (from / cells) * cells;
@@ -288,11 +293,11 @@ void eachVineCell(alias lay)(ref const Run!Turtle run, int from, int to, int cel
         int at = z - base;
         if (z >= foot && z < top) {
             int x = VINE_LANDING + wanderAt(run.seed, z, top);
-            lay(materials.vine, vineCellAt(x, VINE_LANDING, at, winding));
+            lay(vine, vineCellAt(x, VINE_LANDING, at, winding));
             if (z > foot && isBendAt(run.seed, z, top)) {
-                lay(materials.vine, vineCellAt(VINE_LANDING + wanderAt(run.seed, z - 1, top), VINE_LANDING, at, winding));
+                lay(vine, vineCellAt(VINE_LANDING + wanderAt(run.seed, z - 1, top), VINE_LANDING, at, winding));
             } else if (isShootAt(run.seed, z, top)) {
-                lay(materials.vine, vineCellAt(x, VINE_LANDING + 1, at, winding));
+                lay(vine, vineCellAt(x, VINE_LANDING + 1, at, winding));
             }
         }
     }
@@ -308,7 +313,7 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
         case Climb.stair:
             foreach (index; 0 .. POLE_TREADS) {
                 Tread tread = wound(treadAround(STAIR_INNER, STAIR_WIDTH, 1, index), flight.winding);
-                frame.fill(floor, boxOf(tread.x, tread.y, Span(0, length - 1)), Rhythm(POLE_TREADS, floorMod(index - cast(int) run.index * length, POLE_TREADS), 1));
+                frame.fill(floor, boxOf(tread.x, tread.y, Span(0, length - 1)), treadRhythm(POLE_TREADS, index, cast(int) run.index * length));
             }
             frame.fill(floor, boxOf(Span(-1, 0), Span(-1, 0), Span(0, length - 1)));
             break;
@@ -318,12 +323,12 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
                 frame.fill(material, box);
             }
             int from = cast(int) run.index * length;
-            eachVineCell!lay(run, from, from + length, length, gapOf(walker.ways), flight.winding);
+            eachVineCell!lay(run, from, from + length, length, gapOf(walker.ways), flight.winding, walker.rule.lattice.materials.vine);
             break;
     }
 }
 
-void layWays(Turtle start, ref const Rule rule) {
+void layWays(Turtle start, ref Rule rule) {
     TileWalker walker = TileWalker.make(start, rule);
     Turtle back = walker.backOf(start);
     if (isUpward(start)) {
@@ -343,7 +348,7 @@ void layWays(Turtle start, ref const Rule rule) {
     }
 }
 
-void emitWays(Turtle start, ref const Rule rule) {
+void emitWays(Turtle start, ref Rule rule) {
     TileWalker walker = TileWalker.make(start, rule);
     Turtle back = walker.backOf(start);
     if (isUpward(start)) {

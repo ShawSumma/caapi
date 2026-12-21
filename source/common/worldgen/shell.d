@@ -1,11 +1,13 @@
 module common.worldgen.shell;
 
-import core.bitop : bsf, bsr, popcnt;
-import base.numbers : higherOf, lowerOf;
+import core.bitop : bsf, bsr;
 import core.stdc.math : atan, exp, fabs, floor, log2, sinh, sqrt, tan;
 import base.array : Array;
 import base.maybe : Maybe;
-import plugins.api.api : Material, ShellRegion;
+import base.numbers : HALF_TURN, higherOf, lowerOf, smoothStep;
+import common.worldgen.gardens : FOUNTAIN_RADIUS, GARDEN_KINDS, GARDEN_ODDS, GARDEN_SALT, Garden, GardenSpot, LEAST_GARDEN_LEVEL, MOST_GARDEN_LEVEL, MazeSpot, PLAZA_RADIUS, TERRACE_SIDE, hTreeLevel, isBenchCell, outward, terraceRise;
+import contract.grounds : ShellRegion;
+import contract.material : Material;
 
 enum ulong SHELL_SALT = 0x5348_454C_4C;
 enum uint WARP_COMPONENTS = 3;
@@ -18,7 +20,6 @@ enum uint MAZE_HALVES = 4;
 enum double HEDGE_CELLS = 2;
 enum double HEDGE_RISE = 2;
 enum uint LAMP_LEVEL = 4;
-enum double FOUNTAIN_RADIUS = 3;
 enum double FLOWER_SHARE = 0.02;
 enum uint RELIEF_OCTAVES = 3;
 static assert(HEDGE_CELLS * HEDGE_CELLS >= 2);
@@ -35,14 +36,13 @@ enum uint VALUE_BITS = 24;
 enum double VALUE_STEP = 1.0 / (1u << VALUE_BITS);
 enum uint SMOOTH_SAMPLES = 4096;
 enum double UNIFORM_VARIANCE = 1.0 / 3;
-enum double PI = 3.14159265358979323846;
 enum double SQUARE_ROOT_THREE = 1.7320508075688772;
 static assert(SQUARE_ROOT_THREE * SQUARE_ROOT_THREE > 3 - 1e-15 && SQUARE_ROOT_THREE * SQUARE_ROOT_THREE < 3 + 1e-15);
-enum double LOGISTIC_SCALE = PI / SQUARE_ROOT_THREE;
+enum double LOGISTIC_SCALE = HALF_TURN / SQUARE_ROOT_THREE;
 enum double SQUARE_ROOT_TWO = 1.4142135623730951;
 static assert(SQUARE_ROOT_TWO * SQUARE_ROOT_TWO > 2 - 1e-15 && SQUARE_ROOT_TWO * SQUARE_ROOT_TWO < 2 + 1e-15);
 enum double FOOTPRINT_VARIANCE = 1.0 / 12;
-enum double MAZE_SIDE_ANGLE = PI / 2;
+enum double MAZE_SIDE_ANGLE = HALF_TURN / 2;
 enum double POST_SILHOUETTE = 2;
 
 double closedShareOf(uint level) {
@@ -53,7 +53,7 @@ double smoothSquareMean() {
     double sum = 0;
     foreach (sample; 0 .. SMOOTH_SAMPLES) {
         double t = (sample + 0.5) / SMOOTH_SAMPLES;
-        double s = t * t * (3 - 2 * t);
+        double s = smoothStep(t);
         sum += s * s + (1 - s) * (1 - s);
     }
     return sum / SMOOTH_SAMPLES;
@@ -75,10 +75,6 @@ double latticeValue(int x, int y, int z, uint salt) {
     return (latticeHash(x, y, z, salt) >> (32 - VALUE_BITS)) * VALUE_STEP * 2 - 1;
 }
 
-double smoothed(double t) {
-    return t * t * (3 - 2 * t);
-}
-
 double valueNoise(double x, double y, double z, uint salt) {
     double lowX = floor(x);
     double lowY = floor(y);
@@ -86,9 +82,9 @@ double valueNoise(double x, double y, double z, uint salt) {
     int cellX = cast(int) lowX;
     int cellY = cast(int) lowY;
     int cellZ = cast(int) lowZ;
-    double sx = smoothed(x - lowX);
-    double sy = smoothed(y - lowY);
-    double sz = smoothed(z - lowZ);
+    double sx = smoothStep(x - lowX);
+    double sy = smoothStep(y - lowY);
+    double sz = smoothStep(z - lowZ);
     double sum = 0;
     foreach (corner; 0 .. 8) {
         int dx = corner & 1;
@@ -104,236 +100,6 @@ struct RegionOdds {
     uint first;
     uint second;
     double share;
-}
-
-enum Garden : ubyte {
-    none,
-    triangle,
-    triangleTurned,
-    triangleFlipped,
-    triangleBack,
-    parity,
-    sponge,
-    pyramid,
-    terraces,
-    htree,
-}
-
-Maybe!uint hTreeLevel(uint size, uint along, uint boundary, uint row) {
-    int x = 2 * cast(int) boundary;
-    int y = 2 * cast(int) row + 1;
-    if (along == 1) {
-        x = 2 * cast(int) row + 1;
-        y = 2 * cast(int) boundary;
-    }
-    int centreX = cast(int) size;
-    int centreY = cast(int) size;
-    int half = cast(int) size / 2;
-    uint level = 0;
-    Maybe!uint found;
-    while (!found.exists && half >= 2) {
-        if (along == 1 && y == centreY && x > centreX - half && x < centreX + half) {
-            found = Maybe!uint.of(level);
-        } else if (along == 0 && (x == centreX - half || x == centreX + half) && y > centreY - half && y < centreY + half) {
-            found = Maybe!uint.of(level);
-        } else {
-            if (x < centreX) {
-                centreX -= half;
-            } else {
-                centreX += half;
-            }
-            if (y < centreY) {
-                centreY -= half;
-            } else {
-                centreY += half;
-            }
-            half = half / 2;
-            level += 1;
-        }
-    }
-    return found;
-}
-
-enum int SPONGE_SIDE = 27;
-enum uint SPONGE_DIGITS = 3;
-enum int PYRAMID_SIDE = 32;
-enum int TERRACE_SIDE = 27;
-enum int TERRACE_TOP_PLACE = 9;
-
-uint cantorSteps(int x) {
-    uint made = 0;
-    int place = TERRACE_TOP_PLACE;
-    bool going = true;
-    while (place > 0) {
-        int digit = (x / place) % 3;
-        made = made * 2;
-        if (going && digit == 1) {
-            made += 1;
-            going = false;
-        } else if (going && digit == 2) {
-            made += 1;
-        }
-        place = place / 3;
-    }
-    return made;
-}
-
-uint terraceRise(int x) {
-    return lowerOf(cantorSteps(x), cantorSteps(TERRACE_SIDE - 1 - x));
-}
-
-bool isTerraceSolid(int x, int y, int z) {
-    return y < 1 + lowerOf(terraceRise(x), terraceRise(z));
-}
-
-bool isSpongeSolid(int x, int y, int z) {
-    int[3] at = [x, y, z];
-    bool solid = true;
-    foreach (digit; 0 .. SPONGE_DIGITS) {
-        uint ones = 0;
-        foreach (axis; 0 .. 3) {
-            if (at[axis] % 3 == 1) {
-                ones += 1;
-            }
-            at[axis] = at[axis] / 3;
-        }
-        if (ones >= 2) {
-            solid = false;
-        }
-    }
-    return solid;
-}
-
-bool isPyramidSolid(int x, int y, int z) {
-    return (x & y) == 0 && (y & z) == 0 && (x & z) == 0;
-}
-
-enum uint GARDEN_KINDS = Garden.max;
-enum uint LEAST_GARDEN_LEVEL = 3;
-enum uint MOST_GARDEN_LEVEL = 6;
-enum uint GARDEN_ODDS = 6;
-enum uint GARDEN_SALT = 65536;
-
-struct GardenSpot {
-    Garden kind;
-    uint size;
-    uint[2] local;
-
-    uint rise() const {
-        uint across = local[0];
-        uint along = local[1];
-        uint last = size - 1;
-        uint common;
-        final switch (kind) {
-            case Garden.none:
-                return 0;
-            case Garden.triangle:
-                common = across & along;
-                break;
-            case Garden.triangleTurned:
-                common = across & (last - along);
-                break;
-            case Garden.triangleFlipped:
-                common = (last - across) & along;
-                break;
-            case Garden.triangleBack:
-                common = (last - across) & (last - along);
-                break;
-            case Garden.parity:
-                return popcnt(across & along);
-            case Garden.sponge:
-            case Garden.pyramid:
-            case Garden.terraces:
-            case Garden.htree:
-                return 0;
-        }
-        if (common == 0) {
-            return 0;
-        } else {
-            return bsr(common) + 1;
-        }
-    }
-
-    bool isFilled() const {
-        uint across = local[0];
-        uint along = local[1];
-        uint last = size - 1;
-        final switch (kind) {
-            case Garden.none:
-                return false;
-            case Garden.triangle:
-                return (across & along) != 0;
-            case Garden.triangleTurned:
-                return (across & (last - along)) != 0;
-            case Garden.triangleFlipped:
-                return ((last - across) & along) != 0;
-            case Garden.triangleBack:
-                return ((last - across) & (last - along)) != 0;
-            case Garden.parity:
-                return popcnt(across & along) % 2 == 1;
-            case Garden.sponge:
-            case Garden.pyramid:
-            case Garden.terraces:
-            case Garden.htree:
-                return false;
-        }
-    }
-
-    bool isFeature() const {
-        return kind == Garden.sponge || kind == Garden.pyramid || kind == Garden.terraces;
-    }
-
-    bool isFeatureSolid(double[2] within, double pitch, double up) const {
-        int side = SPONGE_SIDE;
-        if (kind == Garden.pyramid) {
-            side = PYRAMID_SIDE;
-        } else if (kind == Garden.terraces) {
-            side = TERRACE_SIDE;
-        }
-        double margin = (size * pitch - side) / 2;
-        int x = cast(int) floor((local[0] + within[0]) * pitch - margin);
-        int z = cast(int) floor((local[1] + within[1]) * pitch - margin);
-        int y = cast(int) floor(up);
-        if (x < 0 || z < 0 || y < 0 || x >= side || z >= side || y >= side) {
-            return false;
-        } else if (kind == Garden.sponge) {
-            return isSpongeSolid(x, y, z);
-        } else if (kind == Garden.pyramid) {
-            return isPyramidSolid(x, y, z);
-        } else {
-            return isTerraceSolid(x, y, z);
-        }
-    }
-}
-
-enum int BENCH_SEAT = cast(int) FOUNTAIN_RADIUS + 2;
-enum int BENCH_HALF_LENGTH = 2;
-enum double PLAZA_RADIUS = BENCH_SEAT + 3;
-
-int outward(int cell) {
-    if (cell >= 0) {
-        return cell;
-    } else {
-        return -cell - 1;
-    }
-}
-
-bool isBenchCell(int along, int across, int up) {
-    if (along >= BENCH_HALF_LENGTH) {
-        return false;
-    } else if (across == BENCH_SEAT) {
-        return up == 0;
-    } else if (across == BENCH_SEAT + 1) {
-        return up <= 1;
-    } else {
-        return false;
-    }
-}
-
-struct MazeSpot {
-    uint face;
-    uint[2] cell;
-    double[2] within;
 }
 
 struct WorldShell {
@@ -478,7 +244,7 @@ struct WorldShell {
         }
         uint side = 1u << mazeLevels;
         foreach (along; 0 .. 2) {
-            double across = atan(toward[(axis + 1 + along) % 3] / fabs(toward[axis])) * 4 / PI;
+            double across = atan(toward[(axis + 1 + along) % 3] / fabs(toward[axis])) * 4 / HALF_TURN;
             double scaled = (across + 1) / 2 * side;
             double low = floor(scaled);
             if (low < 0) {
@@ -533,8 +299,11 @@ struct WorldShell {
 
     double hedgeHeightAt(double x, double y, double z, double wall) const {
         MazeSpot spot = spotOf(x, y, z);
+        return hedgeHeightIn(spot, gardenOf(spot), wall);
+    }
+
+    double hedgeHeightIn(ref const MazeSpot spot, GardenSpot garden, double wall) const {
         uint side = 1u << mazeLevels;
-        GardenSpot garden = gardenOf(spot);
         bool[2] low = [spot.within[0] < wall, spot.within[1] < wall];
         bool[2] high = [spot.cell[0] == side - 1 && spot.within[0] > 1 - wall, spot.cell[1] == side - 1 && spot.within[1] > 1 - wall];
         double made = 0;
@@ -581,7 +350,7 @@ struct WorldShell {
             made[axis] = -1;
         }
         foreach (along; 0 .. 2) {
-            made[(axis + 1 + along) % 3] = tan((at[along] / (1u << mazeLevels) * 2 - 1) * PI / 4);
+            made[(axis + 1 + along) % 3] = tan((at[along] / (1u << mazeLevels) * 2 - 1) * HALF_TURN / 4);
         }
         double length = sqrt(made[0] * made[0] + made[1] * made[1] + made[2] * made[2]);
         foreach (index; 0 .. 3) {
@@ -592,10 +361,13 @@ struct WorldShell {
 
     bool isLampAt(ref const double[3] toward) const {
         MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
+        return isLampIn(spot, gardenOf(spot));
+    }
+
+    bool isLampIn(ref const MazeSpot spot, GardenSpot garden) const {
         double wall = wallShare();
         uint side = 1u << mazeLevels;
         bool[2] high = [spot.cell[0] == side - 1 && spot.within[0] > 1 - wall, spot.cell[1] == side - 1 && spot.within[1] > 1 - wall];
-        GardenSpot garden = gardenOf(spot);
         if ((spot.within[0] < wall || high[0]) && (spot.within[1] < wall || high[1]) && isPostStanding(garden, high)) {
             uint across = spot.cell[0];
             uint along = spot.cell[1];
@@ -613,7 +385,10 @@ struct WorldShell {
 
     bool isFountainAt(ref const double[3] toward) const {
         MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
-        GardenSpot garden = gardenOf(spot);
+        return isFountainIn(spot, gardenOf(spot));
+    }
+
+    bool isFountainIn(ref const MazeSpot spot, GardenSpot garden) const {
         if (garden.kind < Garden.triangle || garden.kind > Garden.triangleBack) {
             return false;
         } else {
@@ -639,7 +414,10 @@ struct WorldShell {
 
     bool isChestAt(ref const double[3] toward, double up) const {
         MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
-        GardenSpot garden = gardenOf(spot);
+        return isChestIn(spot, gardenOf(spot), up);
+    }
+
+    bool isChestIn(ref const MazeSpot spot, GardenSpot garden, double up) const {
         if (garden.size != 1u << MOST_GARDEN_LEVEL || garden.kind == Garden.none || (garden.kind >= Garden.triangle && garden.kind <= Garden.triangleBack)) {
             return false;
         } else {
@@ -654,7 +432,10 @@ struct WorldShell {
 
     bool isBenchAt(ref const double[3] toward, double up) const {
         MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
-        GardenSpot garden = gardenOf(spot);
+        return isBenchIn(spot, gardenOf(spot), up);
+    }
+
+    bool isBenchIn(ref const MazeSpot spot, GardenSpot garden, double up) const {
         if (garden.kind < Garden.triangle || garden.kind > Garden.triangleBack) {
             return false;
         } else {
@@ -668,7 +449,10 @@ struct WorldShell {
 
     bool isFeatureAt(ref const double[3] toward, double up) const {
         MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
-        GardenSpot garden = gardenOf(spot);
+        return isFeatureIn(spot, gardenOf(spot), up);
+    }
+
+    bool isFeatureIn(ref const MazeSpot spot, GardenSpot garden, double up) const {
         return garden.isFeature() && garden.isFeatureSolid(spot.within, HEDGE_CELLS / wallShare(), up);
     }
 
@@ -682,20 +466,29 @@ struct WorldShell {
         double ground = floorAt(toward[0], toward[1], toward[2]);
         if (distance >= ground + thickness || distance < ground - tallestHedge() * cell) {
             return Material.none;
-        } else if (distance >= ground) {
-            if (distance < ground + cell && isFountainAt(toward)) {
+        } else if (distance >= ground + cell) {
+            return floorMaterial;
+        } else {
+            MazeSpot spot = spotOf(toward[0], toward[1], toward[2]);
+            return materialIn(spot, gardenOf(spot), toward, ground, distance, roll);
+        }
+    }
+
+    Material materialIn(ref const MazeSpot spot, GardenSpot garden, ref const double[3] toward, double ground, double distance, double roll) const {
+        if (distance >= ground) {
+            if (isFountainIn(spot, garden)) {
                 return water;
             } else {
                 return floorMaterial;
             }
-        } else if (isChestAt(toward, (ground - distance) / cell)) {
+        } else if (isChestIn(spot, garden, (ground - distance) / cell)) {
             return chest;
-        } else if (isFeatureAt(toward, (ground - distance) / cell) || isBenchAt(toward, (ground - distance) / cell)) {
+        } else if (isFeatureIn(spot, garden, (ground - distance) / cell) || isBenchIn(spot, garden, (ground - distance) / cell)) {
             return stone;
         } else {
-            double tall = hedgeHeightAt(toward[0], toward[1], toward[2], wallShare());
+            double tall = hedgeHeightIn(spot, garden, wallShare());
             if (tall > 0 && distance >= ground - tall * cell) {
-                if (distance < ground - (tall - 1) * cell && isLampAt(toward)) {
+                if (distance < ground - (tall - 1) * cell && isLampIn(spot, garden)) {
                     return light;
                 } else {
                     return materialOf(regionOf(toward[0], toward[1], toward[2]), roll);

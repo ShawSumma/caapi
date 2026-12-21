@@ -1,38 +1,33 @@
 module client.graphics.uniforms;
 
 import core.stdc.math : cosh, expf, logf, powf, sinh, sinhf, tanf;
-import base.numbers : clamped;
-import common.worldgen.generation : anchorMotionOf;
-import common.worldgen.shell : GARDEN_KINDS, Garden, HEDGE_CELLS, MOST_SHELL_REGIONS, PYRAMID_SIDE, SPONGE_SIDE, TERRACE_SIDE, NOISE_VARIANCE, WorldShell;
-import client.farfield : ShellColors;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : RADIANS_PER_DEGREE, lowerOf;
-import base.units : Angle, Time;
-import base.vector3 : Vec3, scaled;
+import base.numbers : RADIANS_PER_DEGREE, clamped, lowerOf;
+import base.units : Angle, Length, Time;
+import base.vector3 : Vec3, ZERO_VECTOR, scaled;
 import client.camera : CAMERA_FORWARD;
-import client.lenses : PlacedLens;
+import client.farfield : ShellColors;
+import client.farlands : LandUniforms;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT, Frustum, kleinDepthScale;
-import client.graphics.matrices : MATRIX_FLOATS, determinant, flatten, matrixMultiply;
+import client.graphics.matrices : determinant, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
-import client.structures : cellLengthOf;
+import client.hosting : cellLengthOf;
+import client.lenses : PlacedLens;
 import client.texels : OCTAVES;
 import client.world : Adapting, LocalWorld, eyeGain, seenEye;
-import client.farlands : LandUniforms, MOST_LAND_PLANES;
-import common.worldgen.farmap : LAND_ABSENT;
-import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, Eye, SEEN_CHANNELS, srgbToLinear;
-import base.units : Length;
-import base.vector3 : ZERO_VECTOR;
 import common.character.features : CellRange, LocalFrame, visitCells;
+import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, Eye, SEEN_CHANNELS, srgbToLinear;
 import common.graph : Graph;
-import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, blockTransmits, clear, clearList, clearSlotOf, has, hazy, hidden, joined, lettered, materialColors, refractions, within, without;
+import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, clearSlotOf, has, joined, within, without;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
-import geometry.honeycomb : Face;
-import common.perception : DAYLIGHT_LEVEL, GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, lenses;
+import common.perception : DAYLIGHT_LEVEL, GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects;
 import common.raycast.graph : GraphCastHit;
+import common.worldgen.generation : anchorMotionOf;
+import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
+import contract.material : Material;
 import geometry.cube : Cell;
-import geometry.honeycomb : CUBE_RADIUS, cubeToNode;
-import geometry.lorentz : Mat4, Motion, Normal, Point, Vec4;
-import plugins.api.api : Material;
+import geometry.honeycomb : CUBE_RADIUS, Face, cubeToNode;
+import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
 enum Time BRIGHTENING_TIME = Time(0.25f);
@@ -82,10 +77,6 @@ struct CommonUniforms {
 }
 
 static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
-enum uint SHADER_LAND_PLANES = 4;
-static assert(MOST_LAND_PLANES == SHADER_LAND_PLANES);
-enum float SHADER_LAND_ABSENT = -1024;
-static assert(LAND_ABSENT == SHADER_LAND_ABSENT);
 
 struct WaterUniforms {
     float[4][MOST_CLEAR_MATERIALS] absorptions = 0;
@@ -94,25 +85,24 @@ struct WaterUniforms {
 }
 
 static assert(CommonUniforms.water.offsetof % (4 * float.sizeof) == 0);
-enum uint SHADER_CLEAR_MATERIALS = 7;
 enum float BYTE_MOST = 255;
-static assert(MOST_CLEAR_MATERIALS == SHADER_CLEAR_MATERIALS);
 
 WaterUniforms waterUniforms(ref const LocalWorld world) {
     WaterUniforms made;
     float cell = cast(float) cellLengthOf(world.graph.layout);
-    foreach (index, material; clearList.slice()) {
+    const(Materials)* materials = &world.graph.materials();
+    foreach (index, material; materials.clearList.slice()) {
         foreach (part; 0 .. 3) {
-            made.absorptions[index][part] = -logf(blockTransmits.ptr[material.id][part]) / cell;
+            made.absorptions[index][part] = -logf(materials.blockTransmits.ptr[material.id][part]) / cell;
         }
-        float refraction = refractions.ptr[material.id];
+        float refraction = materials.refractions.ptr[material.id];
         made.absorptions[index][3] = (refraction - 1) * (refraction - 1) / ((refraction + 1) * (refraction + 1));
-        ByteColor color = materialColors.ptr[material.id];
+        ByteColor color = materials.colors.ptr[material.id];
         made.colors[index] = [srgbToLinear(color.red / BYTE_MOST), srgbToLinear(color.green / BYTE_MOST), srgbToLinear(color.blue / BYTE_MOST), refraction];
     }
     Maybe!Material atEye = materialAtEye(world);
     if (atEye.exists) {
-        made.eyeIn = clearSlotOf(atEye.value);
+        made.eyeIn = (*materials).clearSlotOf(atEye.value);
     }
     return made;
 }
@@ -146,10 +136,6 @@ Maybe!Material materialAtEye(ref const LocalWorld world) {
 }
 
 static assert(CommonUniforms.far.offsetof % (4 * float.sizeof) == 0);
-enum uint SHADER_SHELL_REGIONS = 16;
-static assert(MOST_SHELL_REGIONS == SHADER_SHELL_REGIONS);
-enum uint SHADER_GARDEN_KINDS = 9;
-static assert(GARDEN_KINDS == SHADER_GARDEN_KINDS);
 
 struct FarUniforms {
     float[MATRIX_FLOATS] fromWorld = 0;
@@ -179,16 +165,6 @@ struct FarUniforms {
     float hedgeHeight = 0;
 }
 
-enum uint SHADER_GARDEN_SPONGE = 6;
-enum uint SHADER_GARDEN_PYRAMID = 7;
-enum uint SHADER_GARDEN_TERRACES = 8;
-enum double SHADER_HEDGE_CELLS = 2;
-enum double SHADER_SPONGE_HALF = 13.5;
-enum double SHADER_PYRAMID_HALF = 16;
-enum double SHADER_TERRACE_HALF = 13.5;
-static assert(Garden.sponge == SHADER_GARDEN_SPONGE && Garden.pyramid == SHADER_GARDEN_PYRAMID && Garden.terraces == SHADER_GARDEN_TERRACES);
-static assert(HEDGE_CELLS == SHADER_HEDGE_CELLS && SPONGE_SIDE == 2 * SHADER_SPONGE_HALF && PYRAMID_SIDE == 2 * SHADER_PYRAMID_HALF && TERRACE_SIDE == 2 * SHADER_TERRACE_HALF);
-
 static assert(FarUniforms.wallAspect.offsetof == FarUniforms.renderScale.offsetof + float.sizeof);
 static assert(FarUniforms.floorColor.offsetof % (4 * float.sizeof) == 0);
 static assert(FarUniforms.hedgeHeight.offsetof == FarUniforms.loaded.offsetof + float.sizeof);
@@ -210,26 +186,16 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
         made.reliefFrequency = cast(float)(sinh(shell.radius) / (shell.slopeLength * shell.cell));
         made.relief = cast(float)(shell.radius - shell.innermost() + shell.cell);
         made.hedgeHeight = cast(float) shell.hedgeHeight;
-        made.floorColor[0] = colors.floor.red;
-        made.floorColor[1] = colors.floor.green;
-        made.floorColor[2] = colors.floor.blue;
-        made.stoneColor[0] = colors.stone.red;
-        made.stoneColor[1] = colors.stone.green;
-        made.stoneColor[2] = colors.stone.blue;
-        made.floorSpread[0] = colors.floorSpread.red;
-        made.floorSpread[1] = colors.floorSpread.green;
-        made.floorSpread[2] = colors.floorSpread.blue;
+        made.floorColor = colors.floor.vector();
+        made.stoneColor = colors.stone.vector();
+        made.floorSpread = colors.floorSpread.vector();
         made.subPixel = subPixelReach(made.cell, pixelsTall, HALF_VERTICAL_FOV.value);
         foreach (index, ref region; shell.regions.slice()) {
             foreach (axis; 0 .. 3) {
                 made.directions[index][axis] = cast(float) region.direction[axis];
             }
-            made.colors[index][0] = colors.colors[index].red;
-            made.colors[index][1] = colors.colors[index].green;
-            made.colors[index][2] = colors.colors[index].blue;
-            made.spreads[index][0] = colors.spreads[index].red;
-            made.spreads[index][1] = colors.spreads[index].green;
-            made.spreads[index][2] = colors.spreads[index].blue;
+            made.colors[index] = colors.colors[index].vector();
+            made.spreads[index] = colors.spreads[index].vector();
         }
         made.coshRadius = cast(float) cosh(shell.radius);
         made.warp = cast(float) shell.warp;
@@ -252,7 +218,7 @@ enum uint VECTOR_FLOATS = 4;
 enum uint MAP_FLOATS = COLOR_CHANNELS * COLOR_CHANNELS;
 enum uint MAP_VECTORS = (MAP_FLOATS + VECTOR_FLOATS - 1) / VECTOR_FLOATS;
 enum uint CUBE_CORNERS = 8;
-enum uint FACE_CORNERS = 4;
+enum uint CELL_FACE_CORNERS = 4;
 enum float SHARED_CORNER = 1e-4f;
 
 struct LensUniforms {
@@ -276,52 +242,47 @@ Maybe!SeenLens seenLens(ref const LocalWorld world, PlacedLens placed, Point!flo
     MaybeIndex!uint slot = world.graph.slotOf(placed.chunk.node);
     if (!slot.exists) {
         return Maybe!SeenLens.init;
-    }
-    MaybeIndex!uint index = world.nearby[world.published].indexOf(slot.value);
-    if (!index.exists) {
-        return Maybe!SeenLens.init;
-    }
-    ChunkLayout layout = world.graph.layout;
-    uint dimension = layout.dimension;
-    uint[3] cell = [placed.cell % dimension, placed.cell / dimension % dimension, placed.cell / (dimension * dimension)];
-    Mat4!float toWorld = world.cachedNodes[index.value].transform.m * cubeToNode(placed.chunk.corner);
-    SeenLens made;
-    made.material = placed.material;
-    foreach (corner; 0 .. CUBE_CORNERS) {
-        float[3] grid;
-        foreach (axis; 0 .. 3) {
-            grid[axis] = layout.gridToCube(cell[axis] + ((corner >> axis) & 1));
+    } else {
+        MaybeIndex!uint index = world.nearby[world.published].indexOf(slot.value);
+        if (!index.exists) {
+            return Maybe!SeenLens.init;
+        } else {
+            ChunkLayout layout = world.graph.layout;
+            uint dimension = layout.dimension;
+            uint[3] cell = [placed.cell % dimension, placed.cell / dimension % dimension, placed.cell / (dimension * dimension)];
+            Mat4!float toWorld = world.cachedNodes[index.value].transform.m * cubeToNode(placed.chunk.corner);
+            SeenLens made;
+            made.material = placed.material;
+            foreach (corner; 0 .. CUBE_CORNERS) {
+                float[3] grid;
+                foreach (axis; 0 .. 3) {
+                    grid[axis] = layout.gridToCube(cell[axis] + ((corner >> axis) & 1));
+                }
+                made.corners[corner] = toWorld * Vec4!float([grid[0], grid[1], grid[2], 1]);
+            }
+            made.center = toWorld * Vec4!float([layout.cellCenterAlong(cell[0]), layout.cellCenterAlong(cell[1]), layout.cellCenterAlong(cell[2]), 1]);
+            made.coshAway = made.center.toPoint().coshDistance(eye);
+            return Maybe!SeenLens.of(made);
         }
-        made.corners[corner] = toWorld * Vec4!float([grid[0], grid[1], grid[2], 1]);
     }
-    made.center = toWorld * Vec4!float([layout.cellCenterAlong(cell[0]), layout.cellCenterAlong(cell[1]), layout.cellCenterAlong(cell[2]), 1]);
-    made.coshAway = made.center.toPoint().coshDistance(eye);
-    return Maybe!SeenLens.of(made);
 }
 
 Vec4!float spannedBy(Vec4!float a, Vec4!float b, Vec4!float c) {
+    Mat4!float under;
+    foreach (axis; 0 .. 4) {
+        under.c[axis][1] = a.c[axis];
+        under.c[axis][2] = b.c[axis];
+        under.c[axis][3] = c.c[axis];
+    }
     float[4] made;
     foreach (skipped; 0 .. 4) {
-        uint[3] kept;
-        uint count = 0;
-        foreach (axis; 0 .. 4) {
-            if (axis != skipped) {
-                kept[count] = axis;
-                count += 1;
-            }
-        }
-        float minor = a.c[kept[0]] * (b.c[kept[1]] * c.c[kept[2]] - b.c[kept[2]] * c.c[kept[1]]) - a.c[kept[1]] * (b.c[kept[0]] * c.c[kept[2]] - b.c[kept[2]] * c.c[kept[0]]) + a.c[kept[2]] * (b.c[kept[0]] * c.c[kept[1]] - b.c[kept[1]] * c.c[kept[0]]);
         if (skipped % 2 == 0) {
-            made[skipped] = minor;
+            made[skipped] = under.minor(skipped);
         } else {
-            made[skipped] = -minor;
+            made[skipped] = -under.minor(skipped);
         }
     }
     return Vec4!float(made);
-}
-
-float euclidean(Vec4!float a, Vec4!float b) {
-    return a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2] + a.c[3] * b.c[3];
 }
 
 Vec4!float facePlane(ref const SeenLens lens, uint axis, uint side) {
@@ -334,7 +295,7 @@ Vec4!float facePlane(ref const SeenLens lens, uint axis, uint side) {
         }
     }
     Vec4!float plane = spannedBy(on[0], on[1], on[3]);
-    if (euclidean(plane, lens.center) < 0) {
+    if (plane.dot(lens.center) < 0) {
         return -plane;
     } else {
         return plane;
@@ -343,7 +304,7 @@ Vec4!float facePlane(ref const SeenLens lens, uint axis, uint side) {
 
 bool isSameCorner(Vec4!float a, Vec4!float b) {
     Vec4!float apart = a * (1 / a.c[3]) - b * (1 / b.c[3]);
-    return euclidean(apart, apart) < SHARED_CORNER * SHARED_CORNER;
+    return apart.dot(apart) < SHARED_CORNER * SHARED_CORNER;
 }
 
 bool isTouching(ref const SeenLens a, ref const SeenLens b) {
@@ -355,7 +316,7 @@ bool isTouching(ref const SeenLens a, ref const SeenLens b) {
             }
         }
     }
-    return a.material == b.material && met == FACE_CORNERS;
+    return a.material == b.material && met == CELL_FACE_CORNERS;
 }
 
 uint rootOf(ref const uint[LENS_CELLS] elements, uint cell) {
@@ -403,7 +364,7 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
                 made.planes[cell * CELL_FACES + axis * 2 + side] = facePlane(nearest[cell], axis, side).c;
             }
         }
-        const(Lens)* lens = &lenses.ptr[nearest[cell].material.id];
+        const(Lens)* lens = &world.graph.loaded.lenses.lenses.ptr[nearest[cell].material.id];
         foreach (band; 0 .. COLOR_CHANNELS) {
             foreach (row; 0 .. COLOR_CHANNELS) {
                 uint at = band * COLOR_CHANNELS + row;
@@ -413,7 +374,7 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
         made.reveals[cell] = lens.reveals;
         revealed = revealed.joined(lens.reveals);
     }
-    made.lensOnly = hidden.without(world.view.visible).within(revealed);
+    made.lensOnly = world.graph.materials.hidden.without(world.view.visible).within(revealed);
     made.count = count;
     return made;
 }
@@ -490,9 +451,9 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         detail.shown,
         world.view.shapeDistance,
         world.view.sought.rim,
-        lettered,
-        hazy,
-        clear,
+        world.graph.materials.lettered,
+        world.graph.materials.hazy,
+        world.graph.materials.clear,
         lensUniforms(world, camera * Point!float.origin()),
         farUniforms(world, shellColors, pixelsTall, renderScale),
     );
@@ -510,7 +471,7 @@ float[MATRIX_FLOATS] columnsOf(ColorMatrix seeing) {
     float[MATRIX_FLOATS] made = 0;
     foreach (column; 0 .. SEEN_CHANNELS) {
         foreach (row; 0 .. SEEN_CHANNELS) {
-            made[column * 4 + row] = seeing.columns[column][row];
+            made[column * VECTOR_FLOATS + row] = seeing.columns[column][row];
         }
     }
     return made;
@@ -552,7 +513,7 @@ Maybe!HighlightTarget findHighlightTarget(ref const LocalWorld world) {
             return Maybe!HighlightTarget.init;
         } else {
             ChunkLayout layout = world.graph.layout;
-            float[MATRIX_FLOATS] chunkToWorld = matrixMultiply(flatten(world.cachedNodes[index.value].transform.m), flatten(hit.value.chunk.corner.cubeToNode));
+            float[MATRIX_FLOATS] chunkToWorld = flatten(world.cachedNodes[index.value].transform.m * hit.value.chunk.corner.cubeToNode);
             Cell cell = hit.value.voxelCoords;
             Vec3!float low = Vec3!float(layout.gridToCube(cell.x), layout.gridToCube(cell.y), layout.gridToCube(cell.z));
             Vec3!float high = Vec3!float(layout.gridToCube(cell.x + 1), layout.gridToCube(cell.y + 1), layout.gridToCube(cell.z + 1));
@@ -570,5 +531,5 @@ float parityOf(float value) {
 }
 
 MaterialSet unseenMaterials(ref const LocalWorld world, ref const CommonUniforms uniforms) {
-    return hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);
+    return world.graph.materials.hidden.without(world.view.visible).without(uniforms.lenses.lensOnly);
 }

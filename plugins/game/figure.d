@@ -6,7 +6,7 @@ import base.splitmix : SplitMix;
 import base.units : Angle, Length, Speed, Time;
 import base.vector3 : Vec3;
 import client.meshing : CORNERS_PER_FACE;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 
 enum uint OCCLUSION_LEVELS = 3;
 enum uint OCCLUSION_BITS = 2;

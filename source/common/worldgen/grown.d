@@ -1,24 +1,25 @@
 module common.worldgen.grown;
 
-import core.stdc.math : asinh, cos, cosh, fabs, sin, sinh, sqrt, tanh;
+import core.stdc.math : asinh, cos, cosh, fabs, sin, sinh, tanh;
 import base.array : Array;
-import base.flags : Readiness;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : HALF_TURN, higherOf;
+import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.view : GraphView;
 import common.worldgen.climate : Climate, CubeClimate, ensureCubeClimate, reliefSlack;
 import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, chunkPointOf, ensureGrounds;
-import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, highestBy, lowestBy, palette;
-import common.worldgen.plane : Plane, cubePoint;
+import core.stdc.stdlib : calloc;
+import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, Palette, highestBy, lowestBy;
+import common.worldgen.plane : Plane, cubePoint, footOn;
 import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : edgeCells, edgeLength;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, mirror;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
 
 enum uint MOST_GROWN_STROKES = 96;
 enum uint MOST_NODE_STROKES = 384;
@@ -35,7 +36,7 @@ enum double LIMB_TILT = 0.96;
 enum double LOWEST_LIMB_SHARE = 0.55;
 enum double LIMB_CROWN_SHARE = 0.75;
 enum double GOLDEN_TURN = 2.399963;
-enum double FULL_TURN = 6.283185307179586;
+enum double FULL_TURN = 2 * HALF_TURN;
 enum uint CAP_RIBS = 6;
 enum double CAP_RIB_GIRTH = 1.3;
 enum double CAP_DROOP = 1.75;
@@ -72,8 +73,10 @@ struct NodeTrees {
     }
 }
 
-NodeTrees[KEPT_NODES] keptTrees;
-uint nextKept;
+struct KeptTrees {
+    NodeTrees[KEPT_NODES] items;
+    uint next;
+}
 
 struct Visit {
     uint slot;
@@ -88,12 +91,7 @@ struct Rooted {
 }
 
 Stroke strokeBetween(Vec4!double start, Vec4!double heading, double length, double startRadius, double endRadius, Material material, StrokeForm form) {
-    double widest = higherOf(startRadius, endRadius);
-    return Stroke(start.as!float(), heading.as!float(), cast(float) length, cast(float) cosh(length), cast(float) sinh(length), cast(float) tanh(length), cast(float) startRadius, cast(float) endRadius, cast(float) cosh(widest), material, form);
-}
-
-Vec4!double unit(Vec4!double vector) {
-    return vector * (1.0 / sqrt(vector.minkowski(vector)));
+    return Stroke.between(start, heading, length, cast(float) startRadius, cast(float) endRadius, material, form);
 }
 
 Vec4!double pointAlong(Vec4!double from, Vec4!double heading, double distance) {
@@ -117,12 +115,12 @@ Vec4!double levelAxis(Vec4!double at, Vec4!double up, Vec4!double other, uint fi
             best = level;
         }
     }
-    return unit(best);
+    return best.toNormal().v;
 }
 
 Rooted rootedAt(Vec4!double at, Vec4!double normal) {
     double over = normal.minkowski(at);
-    Vec4!double up = unit(normal + at * over);
+    Vec4!double up = (normal + at * over).toNormal().v;
     Vec4!double none = Vec4!double([0, 0, 0, 0]);
     Vec4!double across = levelAxis(at, up, none, 0);
     return Rooted(at, up, across, levelAxis(at, up, across, 1));
@@ -191,17 +189,13 @@ void growTree(ref NodeTrees trees, ref const Rooted root, ref const GreatTree tr
     }
 }
 
-Vec4!double footOn(Vec4!double normal, Vec4!double point) {
-    double over = normal.minkowski(point);
-    return (point - normal * over) * (1.0 / sqrt(1.0 + over * over));
-}
-
 bool mayRootIn(ref GraphView view, uint slot, ref const Ground ground, double over) {
-    float relief = view.ensureState(slot).climate.climate().shaped(ground.dress).relief;
+    float relief = view.ensureState(slot).climate.climate(view.palette).shaped(view.palette, ground.dress).relief;
     return over - NODE_RADIUS < relief + STEEPEST_ROOTED && over + NODE_RADIUS > relief - STEEPEST_ROOTED;
 }
 
 void tryRoot(ref NodeTrees trees, ref GraphView view, ref const Visit visit, ref const Ground ground, Vec4!double normal, Vec4!double centerFoot, double within, double cell, uint attempt) {
+    const(Palette)* palette = &view.palette();
     const(GroundDress)* dress = &palette.dresses.ptr[ground.dress.value];
     ulong plant = view.idAt(visit.slot).spice() ^ GROWN_SALT ^ ((attempt + 1) * FIBONACCI_MULTIPLIER) ^ ground.dress.value;
     SplitMix draw = SplitMix(plant);
@@ -215,7 +209,7 @@ void tryRoot(ref NodeTrees trees, ref GraphView view, ref const Visit visit, ref
         Climate here;
         foreach (pass; 0 .. SURFACE_PASSES + 1) {
             ChunkPoint spotted = chunkPointOf(Point!float(at.as!float()));
-            here = view.ensureCubeClimate(visit.slot, spotted.corner).roughAt(spotted.coords).shaped(ground.dress);
+            here = view.ensureCubeClimate(visit.slot, spotted.corner).roughAt(spotted.coords, *palette).shaped(*palette, ground.dress);
             if (pass < SURFACE_PASSES) {
                 at = pointAlong(foot, normal, here.relief);
             }
@@ -240,10 +234,10 @@ bool isSeen(ref const GraphView view, const(Visit)[] visits, NodeId id) {
 }
 
 void rootAround(ref NodeTrees trees, ref GraphView view, uint slot, ref const Ground ground, double cell) {
-    const(GroundDress)* dress = &palette.dresses.ptr[ground.dress.value];
+    const(GroundDress)* dress = &view.palette.dresses.ptr[ground.dress.value];
     double within = dress.spread * cell + NODE_RADIUS;
     Vec4!double center = Vec4!double.origin();
-    Vec4!double normal = unit(ground.surface.scaledNormal().as!double());
+    Vec4!double normal = ground.surface.unitNormal();
     Vec4!double centerFoot = footOn(normal, center);
     double nodeWithin = cosh(within + NODE_RADIUS);
     double ballWithin = cosh(dress.canopy * cell + 2 * NODE_RADIUS);
@@ -279,6 +273,10 @@ void rootAround(ref NodeTrees trees, ref GraphView view, uint slot, ref const Gr
 }
 
 const(NodeTrees)* ensureNodeTrees(ref GraphView view, uint slot, ref const Ground ground, double cell) {
+    if (view.keptTrees is null) {
+        view.keptTrees = cast(KeptTrees*) calloc(1, KeptTrees.sizeof);
+    }
+    NodeTrees[] keptTrees = view.keptTrees.items[];
     NodeId node = view.idAt(slot);
     const(void)* world = view.graph;
     uint index = 0;
@@ -286,8 +284,8 @@ const(NodeTrees)* ensureNodeTrees(ref GraphView view, uint slot, ref const Groun
         index += 1;
     }
     if (index == KEPT_NODES) {
-        index = nextKept;
-        nextKept = (nextKept + 1) % KEPT_NODES;
+        index = view.keptTrees.next;
+        view.keptTrees.next = (view.keptTrees.next + 1) % KEPT_NODES;
         NodeTrees* made = &keptTrees[index];
         made.node = node;
         made.ground = ground.horosphere;
@@ -303,17 +301,17 @@ const(NodeTrees)* ensureNodeTrees(ref GraphView view, uint slot, ref const Groun
     return &keptTrees[index];
 }
 
-bool hasTrees(ref const Ground ground) {
+bool hasTrees(ref const Ground ground, ref const Palette palette) {
     return ground.fill == Fill.terrain && ground.dress.exists && palette.dresses.ptr[ground.dress.value].canopy > 0;
 }
 
-bool isAmongTrees(ref const Ground ground, Corner chunk, ref const CubeClimate climate, double cell) {
-    if (!hasTrees(ground)) {
+bool isAmongTrees(ref const Ground ground, Corner chunk, ref const CubeClimate climate, double cell, ref const Palette palette) {
+    if (!hasTrees(ground, palette)) {
         return false;
     } else {
         double over = ground.surface.distanceToChunk(chunk, Vec3!float(0.5f, 0.5f, 0.5f));
-        float highest = highestBy(ground.dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata);
-        float lowest = lowestBy(ground.dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata);
+        float highest = palette.highestBy(ground.dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata);
+        float lowest = palette.lowestBy(ground.dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata);
         return over - CUBE_RADIUS < highest + palette.dresses.ptr[ground.dress.value].canopy * cell && over + CUBE_RADIUS > lowest - ROOT_DEPTH * cell;
     }
 }
@@ -325,7 +323,7 @@ double cellLengthOf(ref const GraphView view) {
 Maybe!ulong grownPlantAt(ref GraphView view, uint slot, Vec4!float point) {
     Grounds grounds = view.ensureGrounds(slot);
     foreach (ref ground; grounds.items[0 .. grounds.count]) {
-        if (hasTrees(ground)) {
+        if (hasTrees(ground, view.palette)) {
             const(NodeTrees)* trees = ensureNodeTrees(view, slot, ground, view.cellLengthOf());
             foreach (index, ref stroke; trees.strokes[0 .. trees.count]) {
                 if (stroke.holds(point, 0)) {
@@ -342,7 +340,7 @@ Grown grownNear(ref GraphView view, uint slot, Corner chunk, ref const Grounds g
     double cell = view.cellLengthOf();
     Vec4!float center = cubeCenter(chunk).v;
     foreach (ref ground; grounds.items[0 .. grounds.count]) {
-        if (isAmongTrees(ground, chunk, climate, cell)) {
+        if (isAmongTrees(ground, chunk, climate, cell, view.palette)) {
             const(NodeTrees)* trees = ensureNodeTrees(view, slot, ground, cell);
             foreach (ref stroke; trees.strokes[0 .. trees.count]) {
                 if (grown.count < MOST_GROWN_STROKES && stroke.isWithin(center, CUBE_RADIUS)) {

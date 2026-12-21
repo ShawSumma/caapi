@@ -3,7 +3,7 @@ module client.meshpass;
 import core.atomic : atomicLoad;
 import base.array : Array;
 import base.clock : Deadline, PhaseTimes, nowMilliseconds;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import base.parallel : Help, Pace, ParallelJob;
@@ -15,7 +15,7 @@ import client.world : LocalWorld;
 import common.chunks : Registration;
 import common.eviction : Unloaded;
 import common.graph : Graph;
-import common.neighbors : Neighbourhood, chunkNeighborSlot;
+import common.neighbors : Neighborhood, chunkNeighborSlot;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Drawn, Glow, Level;
 import common.traversal : NearbyScratch;
 import geometry.cube : DIRECTIONS;
@@ -33,7 +33,7 @@ struct MeshRecord {
     Glow glow;
     Blended blended;
     Level level;
-    Neighbourhood read;
+    Neighborhood read;
     ulong facesDigest;
     ulong detailsDigest;
 }
@@ -216,12 +216,12 @@ struct MeshBatch {
         nearby = &world.nearby[world.published];
         while (workers.length < workerCount) {
             workers.append(WorkerMeshes.init);
-            workers.ptr[workers.length - 1].mesher.setup(dimension);
+            workers.ptr[workers.length - 1].mesher.setup(dimension, world.graph.materials());
         }
         foreach (ref worker; workers.slice()) {
             worker.clear();
             if (zone.nearby !is null && worker.sampler.scratch is null) {
-                worker.sampler.setup();
+                worker.sampler.setup(world.graph.materials());
             }
         }
     }
@@ -263,7 +263,7 @@ struct MeshBatch {
             foreach (ref record; worker.records.slice()) {
                 if (target.chunks.has(record.slot.slot)) {
                     Drawn drawn = Drawn.whole;
-                    if (record.read == Neighbourhood.partial) {
+                    if (record.read == Neighborhood.partial) {
                         drawn = Drawn.partial;
                     }
                     target.chunks.existing(record.slot).drawn = drawn;
@@ -398,9 +398,9 @@ void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
     const(Graph)* graph = batch.graph;
     const(Chunk)* chunk = graph.chunks.at(slot);
     WorkerMeshes* output = &batch.workers.ptr[worker];
-    if (chunk.state == ChunkState.populated && !chunk.voxels.isOpaqueFill() && output.meshed > 0 && batch.isLate(nowMilliseconds())) {
+    if (chunk.state == ChunkState.populated && !chunk.voxels.isOpaqueFill(graph.materials()) && output.meshed > 0 && batch.isLate(nowMilliseconds())) {
         output.waiting.append(slot);
-    } else if (chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill()) {
+    } else if (chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill(graph.materials())) {
         output.records.append(MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, 0, cast(uint) output.details.length, 0, Glow.none, Blended.none, Level.fine));
     } else if (chunk.state == ChunkState.populated) {
         foreach (direction; DIRECTIONS) {
@@ -419,10 +419,7 @@ void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
 
 void meshChunk(MeshBatch* batch, ref WorkerMeshes output, const(Chunk)* chunk, ChunkSlot slot) {
     const(Graph)* graph = batch.graph;
-    Level level = Level.coarse;
-    if (batch.fine.nearby is null || batch.fine.holds(slot) || (chunk.drawn != Drawn.none && chunk.drawnLevel == Level.fine && batch.keptFine.holds(slot)) || batch.zone.holds(slot) || graph.layout.dimension % COARSE_SCALE != 0) {
-        level = Level.fine;
-    }
+    Level level = Level.fine;
     double began = nowMilliseconds();
     Meshed made = output.mesher.mesh(*graph, slot, level);
     output.meshed += 1;
@@ -440,10 +437,10 @@ void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, ref
     const(Chunk)* chunk = graph.chunks.at(slot);
     const(Awaited)[] lacked = output.mesher.awaited.slice();
     Maybe!ChunkSlot awaitedComing;
-    if (made.read != Neighbourhood.whole && chunk.drawn != Drawn.whole) {
+    if (made.read != Neighborhood.whole && chunk.drawn != Drawn.whole) {
         awaitedComing = comingAmong(batch, lacked);
     }
-    bool applied = made.read == Neighbourhood.whole || (chunk.drawn != Drawn.whole && !awaitedComing.exists);
+    bool applied = made.read == Neighborhood.whole || (chunk.drawn != Drawn.whole && !awaitedComing.exists);
     if (lacked.length > 0) {
         Registration registration = Registration.meshed;
         if (!applied && chunk.drawn != Drawn.whole) {

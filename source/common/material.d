@@ -6,14 +6,15 @@ import base.murmur : murmurHash3;
 import base.stdio : printed;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, ENGINE_OWNER, PROBLEM_CAPACITY;
-import plugins.api.api : MOST_MATERIALS, Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : MOST_MATERIALS, Material;
 
 enum string MATERIAL_KIND = "material";
 enum string FAMILY_KIND = "hidden-family";
 enum uint MOST_FAMILIES = 8;
 enum uint MOST_LETTERS = 4;
 enum uint MOST_CLEAR_MATERIALS = 7;
+enum uint NOT_CLEAR = 0;
 enum char FIRST_LETTER = ' ';
 enum char LAST_LETTER = '~';
 
@@ -56,8 +57,8 @@ Material materialOfNode(ref const ContentGraph graph, uint node) {
 enum uint BITS_PER_WORD = 32;
 enum uint MATERIAL_WORDS = MOST_MATERIALS / BITS_PER_WORD;
 
-uint materialCount() {
-    return cast(uint) materialNames.length;
+uint materialCount(ref const Materials materials) {
+    return cast(uint) materials.names.length;
 }
 
 struct ByteColor {
@@ -86,30 +87,32 @@ struct Family {
     MaterialSet members;
 }
 
-__gshared Array!(const(char)[]) materialNames;
-__gshared Array!ByteColor materialColors;
-__gshared Array!float grains;
-__gshared Array!ulong nameHashes;
-__gshared Array!(MaybeIndex!uint) familyOfMaterial;
-__gshared Array!Family families;
-__gshared MaterialSet seeThrough;
-__gshared MaterialSet hazy;
-__gshared MaterialSet clear;
-__gshared Array!Material clearList;
-__gshared Array!(float[3]) blockTransmits;
-__gshared Array!float refractions;
-__gshared MaterialSet glowing;
-__gshared MaterialSet hidden;
-__gshared MaterialSet plainSolid;
-__gshared MaterialSet fluids;
-__gshared MaterialSet passable;
-__gshared MaterialSet climbable;
-__gshared MaterialSet lettered;
-__gshared Array!(const(char)[]) letterings;
-__gshared Array!ByteColor inks;
-__gshared Array!Mark marks;
-__gshared MaterialSet marked;
-__gshared MaterialSet meetingMarks;
+struct Materials {
+    Array!(const(char)[]) names;
+    Array!ByteColor colors;
+    Array!float grains;
+    Array!ulong nameHashes;
+    Array!(MaybeIndex!uint) familyOfMaterial;
+    Array!Family families;
+    MaterialSet seeThrough;
+    MaterialSet hazy;
+    MaterialSet clear;
+    Array!Material clearList;
+    Array!(float[3]) blockTransmits;
+    Array!float refractions;
+    MaterialSet glowing;
+    MaterialSet hidden;
+    MaterialSet plainSolid;
+    MaterialSet fluids;
+    MaterialSet passable;
+    MaterialSet climbable;
+    MaterialSet lettered;
+    Array!(const(char)[]) letterings;
+    Array!ByteColor inks;
+    Array!Mark marks;
+    MaterialSet marked;
+    MaterialSet meetingMarks;
+}
 
 bool has(MaterialSet set, Material material) {
     return (set.words[material.id / BITS_PER_WORD] & (1u << (material.id % BITS_PER_WORD))) != 0;
@@ -153,38 +156,38 @@ MaterialSet without(MaterialSet set, MaterialSet other) {
     return made;
 }
 
-ulong nameHashOf(Material material) {
-    return nameHashes.ptr[material.id];
+ulong nameHashOf(ref const Materials materials, Material material) {
+    return materials.nameHashes.ptr[material.id];
 }
 
-MaybeIndex!uint hiddenFamilyOf(Material material) {
-    return familyOfMaterial.ptr[material.id];
+MaybeIndex!uint hiddenFamilyOf(ref const Materials materials, Material material) {
+    return materials.familyOfMaterial.ptr[material.id];
 }
 
-bool isHidden(Material material) {
-    return hidden.has(material);
+bool isHidden(ref const Materials materials, Material material) {
+    return materials.hidden.has(material);
 }
 
-bool isSameHiddenFamily(Material material, Material beside) {
-    MaybeIndex!uint own = hiddenFamilyOf(material);
-    MaybeIndex!uint other = hiddenFamilyOf(beside);
+bool isSameHiddenFamily(ref const Materials materials, Material material, Material beside) {
+    MaybeIndex!uint own = materials.hiddenFamilyOf(material);
+    MaybeIndex!uint other = materials.hiddenFamilyOf(beside);
     return own.exists && other.exists && own.value == other.value;
 }
 
-bool isSeeThrough(Material material) {
-    return material == Material.none || seeThrough.has(material) || hidden.has(material);
+bool isSeeThrough(ref const Materials materials, Material material) {
+    return material == Material.none || materials.seeThrough.has(material) || materials.hidden.has(material);
 }
 
-bool isShownAgainst(Material material, Material beside) {
-    return material != Material.none && isSeeThrough(beside) && !(seeThrough.has(material) && material == beside) && !isSameHiddenFamily(material, beside);
+bool isShownAgainst(ref const Materials materials, Material material, Material beside) {
+    return material != Material.none && materials.isSeeThrough(beside) && !(materials.seeThrough.has(material) && material == beside) && !materials.isSameHiddenFamily(material, beside);
 }
 
-bool isOccluding(Material material) {
-    return material != Material.none && !hidden.has(material);
+bool isOccluding(ref const Materials materials, Material material) {
+    return material != Material.none && !materials.hidden.has(material);
 }
 
-bool isGlowing(Material material) {
-    return glowing.has(material);
+bool isGlowing(ref const Materials materials, Material material) {
+    return materials.glowing.has(material);
 }
 
 MaterialSet withTrait(MaterialSet set, ref const ContentGraph graph, ContentRef at, Material material, string trait) {
@@ -199,31 +202,31 @@ ubyte channelOf(ref const ContentGraph graph, ContentRef at, string key) {
     return cast(ubyte) graph.number(at, key);
 }
 
-void addMaterial(ref ContentGraph graph, uint node) {
+void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     ContentRef at = ContentRef(node, Holder.node);
     Material material = materialOfNode(graph, node);
-    materialNames.append(graph.nameOf(node));
-    materialColors.append(ByteColor(channelOf(graph, at, "red"), channelOf(graph, at, "green"), channelOf(graph, at, "blue")));
-    grains.append(cast(float) graph.number(at, "grain"));
-    nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
-    familyOfMaterial.append(MaybeIndex!uint.init);
-    seeThrough = seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");
-    hazy = hazy.withTrait(graph, at, material, "hazy");
-    clear = clear.withTrait(graph, at, material, "clear");
-    blockTransmits.append(transmitsOf(graph, at));
-    refractions.append(cast(float) graph.number(at, "refraction"));
-    if (clear.has(material)) {
-        addClear(graph, node, material);
+    made.names.append(graph.nameOf(node));
+    made.colors.append(ByteColor(channelOf(graph, at, "red"), channelOf(graph, at, "green"), channelOf(graph, at, "blue")));
+    made.grains.append(cast(float) graph.number(at, "grain"));
+    made.nameHashes.append(murmurHash3(cast(const(ubyte)[]) graph.nameOf(node)).first);
+    made.familyOfMaterial.append(MaybeIndex!uint.init);
+    made.seeThrough = made.seeThrough.withTrait(graph, at, material, "see-through").withTrait(graph, at, material, "hazy").withTrait(graph, at, material, "clear");
+    made.hazy = made.hazy.withTrait(graph, at, material, "hazy");
+    made.clear = made.clear.withTrait(graph, at, material, "clear");
+    made.blockTransmits.append(transmitsOf(graph, at));
+    made.refractions.append(cast(float) graph.number(at, "refraction"));
+    if (made.clear.has(material)) {
+        addClear(graph, node, material, made);
     }
-    glowing = glowing.withTrait(graph, at, material, "glows");
-    fluids = fluids.withTrait(graph, at, material, "fluid");
-    passable = passable.withTrait(graph, at, material, "passable");
-    climbable = climbable.withTrait(graph, at, material, "climbable");
-    addLettering(graph, node, material);
+    made.glowing = made.glowing.withTrait(graph, at, material, "glows");
+    made.fluids = made.fluids.withTrait(graph, at, material, "fluid");
+    made.passable = made.passable.withTrait(graph, at, material, "passable");
+    made.climbable = made.climbable.withTrait(graph, at, material, "climbable");
+    addLettering(graph, node, material, made);
     Mark mark = markNamed(graph.textAt(at, "mark"));
-    marks.append(mark);
+    made.marks.append(mark);
     if (mark != Mark.none) {
-        marked = marked.including(material);
+        made.marked = made.marked.including(material);
     }
 }
 
@@ -235,25 +238,26 @@ float[3] transmitsOf(ref const ContentGraph graph, ContentRef at) {
     }
 }
 
-void addClear(ref ContentGraph graph, uint node, Material material) {
-    if (clearList.length == MOST_CLEAR_MATERIALS) {
+void addClear(ref ContentGraph graph, uint node, Material material, ref Materials made) {
+    if (made.clearList.length == MOST_CLEAR_MATERIALS) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the clear material '%.*s' is one more than the %u the renderer tells apart", cast(int) name.length, name.ptr, MOST_CLEAR_MATERIALS));
     } else {
-        clearList.append(material);
+        made.clearList.append(material);
     }
 }
 
-uint clearSlotOf(Material material) {
+uint clearSlotOf(ref const Materials materials, Material material) {
+    const(Material)[] clearList = materials.clearList.slice();
     uint index = 0;
-    while (index < clearList.length && clearList.ptr[index] != material) {
+    while (index < clearList.length && clearList[index] != material) {
         index += 1;
     }
     if (index < clearList.length) {
         return index + 1;
     } else {
-        return 0;
+        return NOT_CLEAR;
     }
 }
 
@@ -266,8 +270,8 @@ Mark markNamed(const(char)[] word) {
     return cast(Mark) index;
 }
 
-bool isMarkJoined(Material material, Material beside) {
-    return material == beside || meetingMarks.has(beside);
+bool isMarkJoined(ref const Materials materials, Material material, Material beside) {
+    return material == beside || materials.meetingMarks.has(beside);
 }
 
 bool isLettering(const(char)[] text) {
@@ -278,26 +282,40 @@ bool isLettering(const(char)[] text) {
     return index == text.length && text.length <= MOST_LETTERS;
 }
 
-void addLettering(ref ContentGraph graph, uint node, Material material) {
+void addLettering(ref ContentGraph graph, uint node, Material material, ref Materials made) {
     ContentRef at = ContentRef(node, Holder.node);
     const(char)[] text = graph.textAt(at, "lettering");
-    inks.append(ByteColor(channelOf(graph, at, "ink-red"), channelOf(graph, at, "ink-green"), channelOf(graph, at, "ink-blue")));
+    made.inks.append(ByteColor(channelOf(graph, at, "ink-red"), channelOf(graph, at, "ink-green"), channelOf(graph, at, "ink-blue")));
     if (isLettering(text)) {
-        letterings.append(text);
+        made.letterings.append(text);
         if (text.length > 0) {
-            lettered = lettered.including(material);
+            made.lettered = made.lettered.including(material);
         }
     } else {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
-        letterings.append(null);
+        made.letterings.append(null);
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the lettering of '%.*s' is longer than %u characters or is not printable ASCII", cast(int) name.length, name.ptr, MOST_LETTERS));
     }
 }
 
-MaybeIndex!uint familyNamed(const(char)[] name) {
+Maybe!Material materialOfName(ref const Materials materials, const(char)[] name) {
+    const(char[])[] names = materials.names.slice();
     uint index = 0;
-    while (index < families.length && families.ptr[index].name != name) {
+    while (index < names.length && names[index] != name) {
+        index += 1;
+    }
+    if (index < names.length) {
+        return Maybe!Material.of(Material(cast(ubyte) index));
+    } else {
+        return Maybe!Material.init;
+    }
+}
+
+MaybeIndex!uint familyNamed(ref const Materials materials, const(char)[] name) {
+    const(Family)[] families = materials.families.slice();
+    uint index = 0;
+    while (index < families.length && families[index].name != name) {
         index += 1;
     }
     if (index < families.length) {
@@ -307,32 +325,32 @@ MaybeIndex!uint familyNamed(const(char)[] name) {
     }
 }
 
-void addFamily(ref ContentGraph graph, uint node) {
-    if (families.length == MOST_FAMILIES) {
+void addFamily(ref ContentGraph graph, uint node, ref Materials made) {
+    if (made.families.length == MOST_FAMILIES) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
         graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the hidden family '%.*s' is one more than the %u a body can sense", cast(int) name.length, name.ptr, MOST_FAMILIES));
     } else {
-        families.append(Family(graph.nameOf(node), MaterialSet.init));
+        made.families.append(Family(graph.nameOf(node), MaterialSet.init));
     }
 }
 
-void joinFamily(ref ContentGraph graph, uint node) {
+void joinFamily(ref ContentGraph graph, uint node, ref Materials made) {
     foreach (edge; graph.edgesFrom(node)) {
         uint family = graph.edges.ptr[edge].to;
         if (graph.isEdgeKind(edge, "hidden-in") && graph.isKind(family, FAMILY_KIND)) {
-            MaybeIndex!uint index = familyNamed(graph.nameOf(family));
+            MaybeIndex!uint index = made.familyNamed(graph.nameOf(family));
             if (index.exists) {
                 Material material = materialOfNode(graph, node);
-                families.ptr[index.value].members = families.ptr[index.value].members.including(material);
-                familyOfMaterial.ptr[material.id] = index;
-                hidden = hidden.including(material);
+                made.families.ptr[index.value].members = made.families.ptr[index.value].members.including(material);
+                made.familyOfMaterial.ptr[material.id] = index;
+                made.hidden = made.hidden.including(material);
             }
         }
     }
 }
 
-void buildMaterials(ref ContentGraph graph) {
+void buildMaterials(ref ContentGraph graph, ref Materials made) {
     uint count = graph.countOf(MATERIAL_KIND);
     if (count > MOST_MATERIALS) {
         char[PROBLEM_CAPACITY] buffer;
@@ -340,19 +358,19 @@ void buildMaterials(ref ContentGraph graph) {
     } else {
         foreach (index; 0 .. cast(uint) graph.nodes.length) {
             if (graph.isKind(index, MATERIAL_KIND)) {
-                addMaterial(graph, index);
+                addMaterial(graph, index, made);
             } else if (graph.isKind(index, FAMILY_KIND)) {
-                addFamily(graph, index);
+                addFamily(graph, index, made);
             }
         }
         foreach (index; 0 .. cast(uint) graph.nodes.length) {
             if (graph.isKind(index, MATERIAL_KIND)) {
-                joinFamily(graph, index);
+                joinFamily(graph, index, made);
             }
         }
-        foreach (index; 1 .. materialCount()) {
-            if (!hidden.has(Material(cast(ubyte) index))) {
-                plainSolid = plainSolid.including(Material(cast(ubyte) index));
+        foreach (index; 1 .. made.materialCount()) {
+            if (!made.hidden.has(Material(cast(ubyte) index))) {
+                made.plainSolid = made.plainSolid.including(Material(cast(ubyte) index));
             }
         }
     }

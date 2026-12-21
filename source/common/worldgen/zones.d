@@ -3,17 +3,17 @@ module common.worldgen.zones;
 import core.stdc.math : acosf, floorf, sinf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, lowerOf;
-import base.vector3 : Vec3, dot, plus, scaled;
+import base.vector3 : Vec3, dot, plus, scaled, unit;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : LineSpec, Turning, Zone;
 import common.worldgen.climate : smoothRamp;
-import common.worldgen.horospheres : ChunkPoint, Gravity, Hold, chunkPointOf;
-import common.worldgen.plane : unit;
+import common.worldgen.gravity : Gravity, Hold;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.structure : ColumnChunk, isOnTouch, signedIndex;
+import contract.site : Down;
 import geometry.honeycomb : nodeToCorner;
 import geometry.lorentz : Mat4, Point, Vec4;
-import plugins.api.api : Down;
 
 enum float CREASE_CELLS = 4;
 enum float TURN_SLACK = 1e-4f;
@@ -91,27 +91,42 @@ ZoneAt zoneAt(ref const Graph graph, uint slot, Point!float point) {
 
 ZoneAt zoneAtExcept(ref const Graph graph, uint slot, Point!float point, MaybeIndex!uint skipped) {
     ZoneAt found;
-    ChunkPoint at = chunkPointOf(point);
-    ubyte dimension = graph.layout.dimension;
-    Vec3!float grid = void;
-    Vec3!int cell = void;
-    foreach (axis; 0 .. 3) {
-        grid[axis] = graph.layout.cubeToGrid(clamped(at.coords[axis], 0.0f, 1.0f));
-        cell[axis] = clamped(cast(int) floorf(grid[axis]), 0, dimension - 1);
-    }
-    foreach (touch; graph.structures.touchesAt(slot)) {
-        LineSpec spec = graph.structures.blueprint.lines.ptr[touch.line];
-        if (isOnTouch(touch, spec, at.corner)) {
-            ColumnChunk column = ColumnChunk.fromTouch(touch, spec, at.corner, dimension);
-            Vec3!int inColumn = column.columnOf(cell);
-            foreach (index; graph.structures.blueprint.zonesOn.ptr[touch.line].slice()) {
-                if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
-                    found = ZoneAt(MaybeIndex!uint.of(index), column, at, column.bottom + column.zSign * grid[column.zAxis], layeredShare(grid, column, graph.structures.blueprint.zones.ptr[index].down, dimension), touch.line, placeIn(column, grid));
-                }
+    GridSpot spot = graph.gridSpotOf(point);
+    void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
+        foreach (index; graph.structures.blueprint.zonesOn.ptr[line].slice()) {
+            if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
+                found = ZoneAt(MaybeIndex!uint.of(index), column, spot.chunk, column.bottom + column.zSign * spot.grid[column.zAxis], layeredShare(spot.grid, column, graph.structures.blueprint.zones.ptr[index].down, graph.layout.dimension), line, placeIn(column, spot.grid));
             }
         }
     }
+    eachColumnAt!choose(graph, slot, spot);
     return found;
+}
+
+struct GridSpot {
+    ChunkPoint chunk;
+    Vec3!float grid;
+    Vec3!int cell;
+}
+
+GridSpot gridSpotOf(ref const Graph graph, Point!float point) {
+    GridSpot spot;
+    spot.chunk = chunkPointOf(point);
+    foreach (axis; 0 .. 3) {
+        spot.grid[axis] = graph.layout.cubeToGrid(clamped(spot.chunk.coords[axis], 0.0f, 1.0f));
+        spot.cell[axis] = clamped(cast(int) floorf(spot.grid[axis]), 0, graph.layout.dimension - 1);
+    }
+    return spot;
+}
+
+void eachColumnAt(alias visit)(ref const Graph graph, uint slot, GridSpot spot) {
+    foreach (touch; graph.structures.touchesAt(slot)) {
+        LineSpec spec = graph.structures.blueprint.lines.ptr[touch.line];
+        if (isOnTouch(touch, spec, spot.chunk.corner)) {
+            ColumnChunk column = ColumnChunk.fromTouch(touch, spec, spot.chunk.corner, graph.layout.dimension);
+            visit(touch.line, column, column.columnOf(spot.cell));
+        }
+    }
 }
 
 Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point!float point) {
@@ -134,7 +149,7 @@ Vec3!float layerUpAt(ref const ZoneAt found, Down down, Position position, Point
     }
     normal.c[3] = -normal.c[3];
     Vec4!double local = position.local.inverse().as!double() * normal.as!double();
-    return unit(local.spatial());
+    return local.spatial().unit().as!float();
 }
 
 Gravity ownGravity(ref const Graph graph, ref const ZoneAt found, Position position, Point!float point) {

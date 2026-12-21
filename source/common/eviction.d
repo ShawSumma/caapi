@@ -3,7 +3,7 @@ module common.eviction;
 import core.stdc.math : coshf;
 import base.array : Array;
 import base.clock : nowMilliseconds;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import common.chunks : Registration;

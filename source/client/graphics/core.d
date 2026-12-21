@@ -1,7 +1,6 @@
 module client.graphics.core;
 
-import bindings.platform : PFN_vkWaitForPresentKHR, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, VkPhysicalDeviceFeatures2, VkPhysicalDevicePresentIdFeaturesKHR, VkPhysicalDevicePresentWaitFeaturesKHR, vkGetDeviceProcAddr, vkGetPhysicalDeviceFeatures2, VULKAN_API_1_1, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU, VK_QUEUE_GRAPHICS_BIT, VK_STRUCTURE_TYPE_APPLICATION_INFO, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, VK_SUCCESS, VkApplicationInfo, VkBool32, VkDevice, VkDeviceCreateInfo, VkDeviceQueueCreateInfo, VkInstance, VkInstanceCreateFlags, VkInstanceCreateInfo, VkPhysicalDevice, VkPhysicalDeviceFeatures, VkPhysicalDeviceProperties, VkQueue, VkQueueFamilyProperties, VkResult, VkSurfaceKHR, vkCreateDevice, vkCreateInstance, vkDestroyDevice, vkDestroyInstance, vkDestroySurfaceKHR, vkDeviceWaitIdle, vkEnumeratePhysicalDevices, vkGetDeviceQueue, vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceProperties, vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceSurfaceSupportKHR;
-import bindings.platform : VK_SAMPLE_COUNT_4_BIT, VkSampleCountFlagBits;
+import bindings.platform : PFN_vkWaitForPresentKHR, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU, VK_QUEUE_GRAPHICS_BIT, VK_SAMPLE_COUNT_4_BIT, VK_STRUCTURE_TYPE_APPLICATION_INFO, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, VK_SUCCESS, VULKAN_API_1_1, VkApplicationInfo, VkBool32, VkDevice, VkDeviceCreateInfo, VkDeviceQueueCreateInfo, VkInstance, VkInstanceCreateFlags, VkInstanceCreateInfo, VkPhysicalDevice, VkPhysicalDeviceFeatures, VkPhysicalDeviceFeatures2, VkPhysicalDevicePresentIdFeaturesKHR, VkPhysicalDevicePresentWaitFeaturesKHR, VkPhysicalDeviceProperties, VkQueue, VkQueueFamilyProperties, VkResult, VkSampleCountFlagBits, VkSurfaceKHR, vkCreateDevice, vkCreateInstance, vkDestroyDevice, vkDestroyInstance, vkDestroySurfaceKHR, vkDeviceWaitIdle, vkEnumeratePhysicalDevices, vkGetDeviceProcAddr, vkGetDeviceQueue, vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceFeatures2, vkGetPhysicalDeviceProperties, vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceSurfaceSupportKHR;
 import base.maybe : Maybe;
 import client.graphics.base : srgbSurfaceFormat;
 import client.graphics.pipeline : VULKAN_TRUE, expectSuccess;
@@ -9,11 +8,9 @@ import client.graphics.pipeline : VULKAN_TRUE, expectSuccess;
 enum string NO_INSTANCE = "cannot create a Vulkan 1.1 instance with the extensions this needs";
 enum string NO_DEVICE = "no usable Vulkan device: needs multiDrawIndirect, drawIndirectFirstInstance, independentBlend, sampleRateShading, 4 samples for colour and depth and, for a window, an 8-bit sRGB surface format";
 enum VkSampleCountFlagBits SCENE_SAMPLES = VK_SAMPLE_COUNT_4_BIT;
-enum uint SHADER_SCENE_SAMPLES = 4;
-static assert(SCENE_SAMPLES == SHADER_SCENE_SAMPLES);
-enum uint MAX_PHYSICAL_DEVICES = 16;
-enum uint MAX_QUEUE_FAMILIES = 32;
-enum uint MAX_EXTENSIONS = 5;
+enum uint MOST_PHYSICAL_DEVICES = 16;
+enum uint MOST_QUEUE_FAMILIES = 32;
+enum uint MOST_EXTENSIONS = 5;
 enum uint APPLICATION_VERSION = 1;
 immutable string[1] SWAPCHAIN_EXTENSIONS = ["VK_KHR_swapchain"];
 immutable string[2] PRESENT_WAIT_EXTENSIONS = ["VK_KHR_present_id", "VK_KHR_present_wait"];
@@ -85,12 +82,12 @@ version (OSX) {
 }
 
 struct ExtensionList {
-    const(char)*[MAX_EXTENSIONS] names;
+    const(char)*[MOST_EXTENSIONS] names;
     uint count;
 
     void add(const(string)[] added) {
         foreach (name; added) {
-            assert(count < MAX_EXTENSIONS);
+            assert(count < MOST_EXTENSIONS);
             names[count] = name.ptr;
             count += 1;
         }
@@ -147,7 +144,7 @@ struct VulkanCore {
     VkSurfaceKHR surface;
     PFN_vkWaitForPresentKHR waitForPresent;
     uint graphicsQueueFamily;
-    uint maxDrawIndirectCount;
+    uint mostDrawIndirectCount;
     CoreTarget target;
 
     bool isPresenting() const {
@@ -258,8 +255,8 @@ struct VulkanCore {
     }
 
     bool pickPhysicalDevice() {
-        VkPhysicalDevice[MAX_PHYSICAL_DEVICES] devices;
-        uint deviceCount = MAX_PHYSICAL_DEVICES;
+        VkPhysicalDevice[MOST_PHYSICAL_DEVICES] devices;
+        uint deviceCount = MOST_PHYSICAL_DEVICES;
         expectSuccess(vkEnumeratePhysicalDevices(instance, &deviceCount, devices.ptr));
         DeviceRank bestRank = DeviceRank.unusable;
         foreach (candidate; devices[0 .. deviceCount]) {
@@ -275,7 +272,7 @@ struct VulkanCore {
             graphicsQueueFamily = usableGraphicsFamily(physicalDevice).value;
             VkPhysicalDeviceProperties properties;
             vkGetPhysicalDeviceProperties(physicalDevice, &properties);
-            maxDrawIndirectCount = properties.limits.maxDrawIndirectCount;
+            mostDrawIndirectCount = properties.limits.maxDrawIndirectCount;
             return true;
         }
     }
@@ -291,8 +288,8 @@ struct VulkanCore {
     }
 
     Maybe!uint usableGraphicsFamily(VkPhysicalDevice candidate) {
-        VkQueueFamilyProperties[MAX_QUEUE_FAMILIES] families;
-        uint familyCount = MAX_QUEUE_FAMILIES;
+        VkQueueFamilyProperties[MOST_QUEUE_FAMILIES] families;
+        uint familyCount = MOST_QUEUE_FAMILIES;
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.ptr);
         foreach (family; 0 .. familyCount) {
             if ((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {

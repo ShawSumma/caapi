@@ -1,44 +1,37 @@
 module client.graphics.renderer;
 
-import core.stdc.math : tanf;
 import core.stdc.string : memcpy;
-import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_ERROR_OUT_OF_DATE_KHR, VK_FORMAT_B8G8R8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_STRUCTURE_TYPE_PRESENT_ID_KHR, VkPresentIdKHR, VkImage, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_QUERY_RESULT_64_BIT, VK_QUERY_TYPE_TIMESTAMP, VK_SHADER_STAGE_VERTEX_BIT, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_SUBMIT_INFO, VK_NOT_READY, VK_SUBOPTIMAL_KHR, VK_SUBPASS_CONTENTS_INLINE, VK_SUCCESS, VkBuffer, VkBufferImageCopy, VkClearValue, VkCommandBuffer, VkCommandBufferBeginInfo, VkDescriptorSet, VkDevice, VkDeviceSize, VkDrawIndirectCommand, VkExtent2D, VkExtent3D, VkImageSubresourceLayers, VkMemoryBarrier, VkPhysicalDevice, VkPhysicalDeviceProperties, VkPipeline, VkPipelineStageFlags, VkPresentInfoKHR, VkQueryPool, VkQueryPoolCreateInfo, VkRect2D, VkRenderPassBeginInfo, VkResult, VkSubmitInfo, VkViewport, vkAcquireNextImageKHR, vkBeginCommandBuffer, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdCopyImageToBuffer, vkCmdDrawIndirect, vkCmdEndRenderPass, vkCmdNextSubpass, vkCmdPipelineBarrier, vkCmdPushConstants, vkCmdResetQueryPool, vkCmdSetScissor, vkCmdSetViewport, vkCmdWriteTimestamp, vkCreateQueryPool, vkDestroyQueryPool, vkDeviceWaitIdle, vkEndCommandBuffer, vkGetPhysicalDeviceProperties, vkGetQueryPoolResults, vkQueuePresentKHR, vkQueueSubmit, vkResetCommandBuffer, vkResetFences, vkWaitForFences;
+import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_ERROR_OUT_OF_DATE_KHR, VK_FORMAT_B8G8R8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_NOT_READY, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_QUERY_RESULT_64_BIT, VK_QUERY_TYPE_TIMESTAMP, VK_SHADER_STAGE_VERTEX_BIT, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_PRESENT_ID_KHR, VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_SUBMIT_INFO, VK_SUBOPTIMAL_KHR, VK_SUBPASS_CONTENTS_INLINE, VK_SUCCESS, VkBuffer, VkBufferImageCopy, VkClearValue, VkCommandBuffer, VkCommandBufferBeginInfo, VkDescriptorSet, VkDevice, VkDeviceSize, VkDrawIndirectCommand, VkExtent2D, VkExtent3D, VkImage, VkImageSubresourceLayers, VkMemoryBarrier, VkPhysicalDevice, VkPhysicalDeviceProperties, VkPipeline, VkPipelineStageFlags, VkPresentIdKHR, VkPresentInfoKHR, VkQueryPool, VkQueryPoolCreateInfo, VkResult, VkSubmitInfo, vkAcquireNextImageKHR, vkBeginCommandBuffer, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdCopyImageToBuffer, vkCmdDrawIndirect, vkCmdEndRenderPass, vkCmdNextSubpass, vkCmdPipelineBarrier, vkCmdPushConstants, vkCmdResetQueryPool, vkCmdWriteTimestamp, vkCreateQueryPool, vkDestroyQueryPool, vkDeviceWaitIdle, vkEndCommandBuffer, vkGetPhysicalDeviceProperties, vkGetQueryPoolResults, vkQueuePresentKHR, vkQueueSubmit, vkResetCommandBuffer, vkResetFences, vkWaitForFences;
 import base.array : Array;
 import base.clock : Deadline, NANOSECONDS_PER_MILLISECOND, nowMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.parallel : Help;
 import base.units : Speed, Time;
+import client.drawing : HudVertex, Marker;
 import client.graphics.base : SwapchainState;
 import client.graphics.compose : ComposePipeline;
 import client.graphics.core : SurfaceSource, VulkanCore;
 import client.graphics.crosshair : CrosshairPipeline;
-import client.graphics.landmap : LandMapBuffer;
 import client.graphics.farlamps : FarLampPipeline;
-import client.farlamps : FarLamps, blocksOf;
-import client.farview : FAR_MILLISECONDS, FarView, GroundLands, PlacedLands;
-import client.farlands : FarLands, LandPlanes;
+import client.graphics.farscene : FarPart, FarScene, LandMap, RenderPace, halfTangentOf;
 import client.graphics.highlight : HighlightPipeline;
+import client.graphics.landmap : LandMapBuffer;
 import client.graphics.overlay : HudPipeline, MarkerPipeline;
-import client.graphics.post : PostChain;
-import client.drawing : HudVertex, Marker;
-import client.text : GlyphAtlas;
 import client.graphics.pipeline : GpuBuffer, VULKAN_TRUE, beginPass, expectSuccess, imageBarrier, singleRange;
-import client.graphics.uniforms : HALF_VERTICAL_FOV;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, commonUniforms, findHighlightTarget, postSettings, unseenMaterials, waterUniforms;
-import common.material : MaterialSet, glowing, seeThrough;
+import client.graphics.post : PostChain;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
 import client.graphics.voxels.cull : CullPipeline;
+import client.graphics.voxels.drawlist : ClearPass;
 import client.graphics.voxels.meshes : ChunkMeshes, Replaced;
-import client.graphics.voxels.drawlist : ClearPass, PLANES_MILLISECONDS;
 import client.graphics.voxels.surface : DETAILS_BINDING, FACES_BINDING, LayoutPush, SurfacePipeline, TRANSFORMS_BINDING;
 import client.images : PixelOrder;
-import client.farfield : ShellColors;
 import client.meshpass : MeshStage;
+import client.text : GlyphAtlas;
 import client.world : Ahead, Arrival, LocalWorld, Rider;
-import common.graph : NodeId;
+import common.material : MaterialSet, Materials;
 import common.node : ChunkLayout;
-import geometry.honeycomb : Corner;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 
 enum float CLEAR_DEPTH = 0.0f;
 enum float CLEAR_GLOW = 0.0f;
@@ -72,11 +65,6 @@ enum SubmitKind : ubyte {
 enum Scene : ubyte {
     world,
     none,
-}
-
-enum RenderPace : ubyte {
-    paced,
-    whole,
 }
 
 enum AheadTurn : ubyte {
@@ -122,10 +110,15 @@ struct FrameTimes {
     Listing listing;
 }
 
+enum Stamped : ubyte {
+    never,
+    once,
+}
+
 struct GpuTimer {
     VkQueryPool pool;
     double millisecondsPerTick = 0;
-    bool isRecorded;
+    Stamped stamped;
 
     void setup(VkPhysicalDevice physicalDevice, VkDevice device) {
         VkPhysicalDeviceProperties properties;
@@ -153,13 +146,13 @@ struct GpuTimer {
 
     void end(VkCommandBuffer commands) {
         vkCmdWriteTimestamp(commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, FRAME_END_STAMP);
-        isRecorded = true;
+        stamped = Stamped.once;
     }
 
     GpuTimes read(VkDevice device, GpuTimes previous) {
         ulong[TIMESTAMP_COUNT] stamps;
         VkResult result = VK_NOT_READY;
-        if (isRecorded) {
+        if (stamped == Stamped.once) {
             result = vkGetQueryPoolResults(device, pool, 0, TIMESTAMP_COUNT, stamps.sizeof, stamps.ptr, ulong.sizeof, VK_QUERY_RESULT_64_BIT);
         }
         if (result == VK_SUCCESS) {
@@ -182,13 +175,8 @@ struct Renderer {
     CullPipeline cull;
     ComposePipeline compose;
     LandMapBuffer landMap;
-    PlacedLands placedLands;
-    GroundLands groundLands;
-    FarView farView;
-    FarLands farLands;
     FarLampPipeline farLampPipeline;
-    FarLamps farLamps;
-    Maybe!uint farEpoch;
+    FarScene far;
     RenderPace pace;
     AheadTurn aheadTurn;
     HighlightPipeline highlight;
@@ -205,18 +193,18 @@ struct Renderer {
     VkExtent2D capturedExtent;
     VkExtent2D copiedExtent;
     ChunkLayout layout;
+    const(Materials)* materials;
     MaterialSet unseen;
     PostChain post;
     Maybe!uint worldEpoch;
-    ShellColors shellColors;
     MaybeIndex!uint acquiredImage;
     ubyte dimension;
     uint backlog;
     ulong presentCount;
     Flags!CaptureMark captureMarks;
 
-    const(char)* setup(SurfaceSource source, ubyte chunkDimension) {
-        prepare(chunkDimension);
+    const(char)* setup(SurfaceSource source, ubyte chunkDimension, ref const Materials held) {
+        prepare(chunkDimension, held);
         const(char)* problem = core.setup(source);
         if (problem is null) {
             swapchain.setup(core.physicalDevice, core.device, core.surface, core.graphicsQueueFamily);
@@ -250,8 +238,8 @@ struct Renderer {
         }
     }
 
-    const(char)* setupOffscreen(VkExtent2D extent, ubyte chunkDimension) {
-        prepare(chunkDimension);
+    const(char)* setupOffscreen(VkExtent2D extent, ubyte chunkDimension, ref const Materials held) {
+        prepare(chunkDimension, held);
         const(char)* problem = core.setupOffscreen();
         if (problem is null) {
             swapchain.setupOffscreen(core.physicalDevice, core.device, core.graphicsQueueFamily, extent);
@@ -261,14 +249,15 @@ struct Renderer {
         return problem;
     }
 
-    void prepare(ubyte chunkDimension) {
+    void prepare(ubyte chunkDimension, ref const Materials held) {
         dimension = chunkDimension;
-        farLamps = FarLamps.make();
+        materials = &held;
+        far.setup(held);
     }
 
     void setupPipelines() {
         meshes.setup(core.physicalDevice, core.device, dimension);
-        voxels.setup(core.physicalDevice, core.device, swapchain.renderPass, core.graphicsQueue, swapchain.commandPool, swapchain.depth.view, swapchain.glow.view, swapchain.far.view);
+        voxels.setup(*materials, core.physicalDevice, core.device, swapchain.renderPass, core.graphicsQueue, swapchain.commandPool, swapchain.depth.view, swapchain.glow.view, swapchain.far.view);
         cull.setup(core.device, voxels.commonUbo.buffer);
         bindMeshBuffers();
         landMap.setup(core.physicalDevice, core.device);
@@ -283,9 +272,9 @@ struct Renderer {
     }
 
     void bindMeshBuffers() {
-        voxels.bindStorage(core.device, FACES_BINDING, meshes.faces.buffer);
+        voxels.bindStorage(core.device, FACES_BINDING, meshes.faces.device.buffer);
         voxels.bindStorage(core.device, TRANSFORMS_BINDING, meshes.transforms.buffer);
-        voxels.bindStorage(core.device, DETAILS_BINDING, meshes.details.buffer);
+        voxels.bindStorage(core.device, DETAILS_BINDING, meshes.details.device.buffer);
         cull.bindBuffers(core.device, meshes);
     }
 
@@ -337,7 +326,7 @@ struct Renderer {
 
     void renderFrame(ref LocalWorld world, Speed walkSpeed, Time elapsed) {
         layout = world.graph.layout;
-        world.lenses.refresh(world.graph.edits);
+        world.lenses.refresh(world.graph.loaded.lenses, world.graph.edits);
         double updateStart = nowMilliseconds();
         frameTimes.gpu = timer.read(core.device, frameTimes.gpu);
         if (captureMarks.has(CaptureMark.copying)) {
@@ -347,64 +336,36 @@ struct Renderer {
         size_t unloadedCount = world.unloaded.length;
         frameTimes.unloadedNodes = cast(uint) unloadedCount;
         updateChunks(world);
+        CommonUniforms uniforms;
+        LandMap lands = far.prepare(world, meshes, swapchain.extent.width, swapchain.extent.height, swapchain.renderedScale(), walkSpeed, pace, uniforms);
         double since = nowMilliseconds();
-        if (farEpoch != Maybe!uint.of(world.epoch)) {
-            world.evictor.releaseHeld();
-            farView.release();
-            farView = FarView.init;
-            farView.begin(world, swapchain.extent.height, HALF_VERTICAL_FOV.value, farLamps.surfaces);
-            placedLands.release();
-            placedLands = PlacedLands.init;
-            groundLands.release();
-            groundLands = GroundLands.init;
-            farLands.forget();
-            farEpoch = Maybe!uint.of(world.epoch);
+        if (lands == LandMap.changed) {
+            landMap.upload(core.physicalDevice, core.device, far.placed.texels.slice());
         }
-        float halfTangent = tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value;
-        farLamps.advance(world, halfTangent, swapchain.extent.height, walkSpeed);
-        double lampsAdvanced = nowMilliseconds() - since;
-        if (world.graph.structures.blueprint.shell.exists) {
-            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch, farLamps.surfaces);
-        }
-        CommonUniforms uniforms = commonUniforms(world, swapchain.extent.width, swapchain.extent.height, swapchain.renderedScale(), meshes.detailFill.stage, shellColors);
-        since = nowMilliseconds();
-        LandPlanes planes = meshes.settlePlanes(world, pacedDeadline(PLANES_MILLISECONDS));
-        since = timePart(UpdatePart.planes, since);
-        uint placedBefore = placedLands.version_;
-        farView.advance(world, pacedDeadline(FAR_MILLISECONDS), planes, placedLands);
-        groundLands.advance(world, pacedDeadline(FAR_MILLISECONDS), planes, farLamps.surfaces, placedLands);
-        if (placedLands.version_ != placedBefore) {
-            landMap.upload(core.physicalDevice, core.device, placedLands.texels.slice());
-        }
-        since = timePart(UpdatePart.farView, since);
-        uniforms.lands = farLands.uniformsOf(world, planes, farLamps.surfaces);
-        placedLands.place(uniforms.lands, world, planes);
-        timePart(UpdatePart.lands, since);
-        uniforms.water = waterUniforms(world);
+        frameTimes.updateMs[UpdatePart.planes] = far.partMs[FarPart.planes];
+        frameTimes.updateMs[UpdatePart.farView] = far.partMs[FarPart.view] + nowMilliseconds() - since;
+        frameTimes.updateMs[UpdatePart.lands] = far.partMs[FarPart.lands];
         voxels.updateCommonUbo(uniforms);
         unseen = unseenMaterials(world, uniforms);
         frameTimes.chunkUpdateMs = nowMilliseconds() - updateStart;
         startAhead(world);
-        settleFarLamps(world, unloadedCount, halfTangent, lampsAdvanced);
-        farLamps.rideAhead(world);
+        settleFarLamps(world, unloadedCount);
+        far.lamps.rideAhead(world);
         passMeshes(world);
         Maybe!HighlightTarget target = findHighlightTarget(world);
         submitFrame(target, postSettings(world, elapsed), Scene.world);
         world.frameWork = nowMilliseconds() - world.frameBegan - frameTimes.fenceWaitMs - frameTimes.acquireMs;
     }
 
-    void settleFarLamps(ref LocalWorld world, size_t unloadedCount, float halfTangent, double advanced) {
+    void settleFarLamps(ref LocalWorld world, size_t unloadedCount) {
         double start = nowMilliseconds();
-        if (unloadedCount > 0 || world.listVersion != farLamps.shownVersion) {
-            farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
-        }
-        farLamps.settleShown((NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
-        farLampPipeline.upload(farLamps, halfTangent, swapchain.sceneExtent.height);
-        frameTimes.updateMs[UpdatePart.farLamps] = advanced + nowMilliseconds() - start;
+        far.settleLamps(world, meshes, unloadedCount);
+        farLampPipeline.upload(far.lamps, halfTangentOf(world), swapchain.sceneExtent.height);
+        frameTimes.updateMs[UpdatePart.farLamps] = far.partMs[FarPart.lamps] + nowMilliseconds() - start;
     }
 
     void startAhead(ref LocalWorld world) {
-        if (world.arrival == Arrival.loading && aheadTurn == AheadTurn.lamps && farLamps.isDue()) {
+        if (world.arrival == Arrival.loading && aheadTurn == AheadTurn.lamps && far.lamps.isDue()) {
             aheadTurn = AheadTurn.paint;
         } else {
             world.planAhead();
@@ -412,15 +373,6 @@ struct Renderer {
                 meshes.batch.tally.paintOpen += 1;
             }
             aheadTurn = AheadTurn.lamps;
-        }
-    }
-
-    Deadline pacedDeadline(double milliseconds) const {
-        final switch (pace) {
-            case RenderPace.paced:
-                return Deadline.at(nowMilliseconds() + milliseconds);
-            case RenderPace.whole:
-                return Deadline.init;
         }
     }
 
@@ -496,13 +448,7 @@ struct Renderer {
     void applyMeshes(ref LocalWorld world) {
         if (meshes.batch.stage == MeshStage.joined) {
             meshes.applyJoined(world.nearby[world.published]);
-            foreach (worker; meshes.batch.workers.slice()) {
-                foreach (record; worker.records.slice()) {
-                    if (record.block.exists) {
-                        farLamps.hideIfDrawn(world.graph.idAt(record.slot.slot), record.slot.corner, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
-                    }
-                }
-            }
+            far.hideDrawn(world, meshes);
         }
     }
 
@@ -571,7 +517,7 @@ struct Renderer {
         timer.mark(commands, POST_END_STAMP);
         post.advance();
         if (swapchain.isOffscreen) {
-            recordReadback(commands, swapchain.offscreenImage);
+            recordReadback(commands, swapchain.offscreen.image);
         } else if (captureMarks.has(CaptureMark.wanted) && swapchain.isReadable) {
             recordPresentedReadback(commands, swapchain.images[imageIndex]);
             captureMarks.set(CaptureMark.copying);
@@ -588,11 +534,11 @@ struct Renderer {
             voxels.staticSet,
         ];
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, voxels.pipelineLayout, 0, sets.length, sets.ptr, 0, null);
-        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, glowing.words, unseen.words, seeThrough.words, clearPass);
+        LayoutPush layoutPush = LayoutPush(layout.dimension, layout.cellRatio, materials.glowing.words, unseen.words, materials.seeThrough.words, clearPass);
         vkCmdPushConstants(commands, voxels.pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, LayoutPush.sizeof, &layoutPush);
         uint drawn = 0;
         while (drawn < meshes.drawableCount) {
-            uint batch = lowerOf(meshes.drawableCount - drawn, core.maxDrawIndirectCount);
+            uint batch = lowerOf(meshes.drawableCount - drawn, core.mostDrawIndirectCount);
             vkCmdDrawIndirect(commands, draws, cast(VkDeviceSize) drawn * VkDrawIndirectCommand.sizeof, batch, VkDrawIndirectCommand.sizeof);
             drawn += batch;
         }
@@ -716,12 +662,8 @@ struct Renderer {
         highlight.cleanup(core.device);
         compose.cleanup(core.device);
         landMap.cleanup(core.device);
-        placedLands.release();
-        groundLands.release();
         farLampPipeline.cleanup(core.device);
-        farLamps.release();
-        farView.release();
-        farLands.release();
+        far.release();
         cull.cleanup(core.device);
         voxels.cleanup(core.device);
         meshes.cleanup();

@@ -5,7 +5,7 @@ import core.stdc.stdio : FILE, fprintf;
 import app.bench_check : isSettledSolid;
 import app.session : HeapBytes, heapBytes, peakResidentBytes, residentBytes;
 import base.array : Array;
-import base.hashmap : HashMap, HashSlot;
+import base.hashmap : HashMap;
 import base.heap : WorkHeap;
 import base.maybe : MaybeIndex;
 import base.names : ENUM_NAMES;
@@ -15,10 +15,12 @@ import base.slab : RunPool, SLAB_SIZE, Slab;
 import client.graphics.renderer : Renderer;
 import client.graphics.uniforms : HALF_VERTICAL_FOV;
 import client.graphics.voxels.meshes : ChunkMeshes;
+import client.growing : worldHost;
 import client.streaming : Streamer;
-import client.structures : StructureHost;
 import client.tasks : TaskQueues;
-import client.tiles : PlanOutputs, TileHost, TilePainter, TileWork;
+import client.tilepaint : PlanOutputs, TilePainter;
+import client.tiles : TileHost;
+import client.tilework : TileWork;
 import client.world : LocalWorld;
 import common.graph : Graph, Node, NodeContent;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
@@ -27,14 +29,17 @@ import common.view : GraphView;
 import common.worldgen.blueprint : Blueprint, Brush, RunRef, TileRecord;
 import common.worldgen.building : Building;
 import common.worldgen.generation : NodeState;
-import common.worldgen.horospheres : HorosphereKind, HorosphereStage, Horospheres, NearGround, NodeHorospheres, NodeRises, ROOT, isGravityKnown, nearestGround;
+import common.worldgen.gravity : NearGround, isGravityKnown, nearestGround;
+import common.worldgen.horospheres : HorosphereKind, HorosphereStage, Horospheres, NodeHorospheres, NodeRises, ROOT;
 import common.worldgen.store : NodeStructure, StructureStore;
 import common.worldgen.structure : nodeToNode;
+import contract.grounds : HorosphereForm;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT;
 import geometry.lorentz : Point;
-import plugins.api.api : HorosphereForm, Material;
 
 enum size_t BYTES_PER_MEGABYTE = 1024 * 1024;
+enum size_t SLOT_RECORD_BYTES = Node.sizeof + NodeState.sizeof + NodeStructure.sizeof + NodeHorospheres.sizeof + NodeRises.sizeof + uint.sizeof;
 
 void printMemory(FILE* report, ref const LocalWorld world) {
     const(Graph)* graph = &world.graph;
@@ -76,12 +81,7 @@ void printMemory(FILE* report, ref const LocalWorld world) {
             recent += 1;
         }
     }
-    size_t denseBytes = 0;
-    foreach (index; 0 .. cast(size_t) graph.chunks.blockCount * CORNER_COUNT) {
-        if (!graph.chunks.records.at(index).voxels.isUniform()) {
-            denseBytes += cellCount(graph.layout.dimension) * Material.sizeof;
-        }
-    }
+    size_t denseBytes = denseVoxelBytes(*graph);
     size_t liveHorospheres = 0;
     size_t tiledHorospheres = 0;
     foreach (ref horosphere; graph.horospheres.horospheres.slice()) {
@@ -97,7 +97,7 @@ void printMemory(FILE* report, ref const LocalWorld world) {
     foreach (slot; 0 .. graph.slotCount) {
         if (graph.isLive(slot) && graph.chunks.has(slot)) {
             uint corner = 0;
-            while (corner < CORNER_COUNT && isSettledSolid(graph.chunks.at(ChunkSlot(slot, cast(Corner) corner)))) {
+            while (corner < CORNER_COUNT && isSettledSolid(graph.materials(), graph.chunks.at(ChunkSlot(slot, cast(Corner) corner)))) {
                 corner += 1;
             }
             if (corner == CORNER_COUNT) {
@@ -107,7 +107,7 @@ void printMemory(FILE* report, ref const LocalWorld world) {
     }
     fprintf(report, "chunk blocks whose chunks are all settled and filled with something opaque: %zu\n", solidBlocks);
     fprintf(report, "nodes holding chunks=%zu (horospheres never stored %zu) with state=%zu, structure-touched=%zu referenced=%zu with children=%zu recent=%zu\n", holding, unknownHorospheres, stated, touched, referenced, parents, recent);
-    size_t nodeBytes = cast(size_t) graph.slotCount * (Node.sizeof + NodeState.sizeof + NodeStructure.sizeof + NodeHorospheres.sizeof + NodeRises.sizeof + uint.sizeof);
+    size_t nodeBytes = cast(size_t) graph.slotCount * SLOT_RECORD_BYTES;
     size_t chunkBytes = cast(size_t) graph.chunks.blockCount * CORNER_COUNT * Chunk.sizeof;
     HeapBytes heap = heapBytes();
     fprintf(report, "memory: rss now=%zuMB peak=%zuMB, malloc in use %zuMB and free but held %zuMB, nodes=%u of %u slots (%zuMB), %u chunk blocks (%zuMB) buildings=%zu (%zuMB) dense voxels %zuMB\n", residentBytes() / BYTES_PER_MEGABYTE, peakResidentBytes() / BYTES_PER_MEGABYTE, heap.used / BYTES_PER_MEGABYTE, heap.held / BYTES_PER_MEGABYTE, graph.liveCount, graph.slotCount, nodeBytes / BYTES_PER_MEGABYTE, graph.chunks.blockCount, chunkBytes / BYTES_PER_MEGABYTE, buildings, buildingBytes / BYTES_PER_MEGABYTE, denseBytes / BYTES_PER_MEGABYTE);
@@ -128,7 +128,7 @@ size_t bytesIn(T)(ref const Array!T array) {
 }
 
 size_t bytesIn(K, V)(ref const HashMap!(K, V) map) {
-    return (map.current.capacity + map.previous.capacity) * (HashSlot!(K, V).sizeof + 1);
+    return map.current.bytes() + map.previous.bytes();
 }
 
 size_t bytesIn(T)(ref const Slab!T slab) {
@@ -138,7 +138,7 @@ size_t bytesIn(T)(ref const Slab!T slab) {
             blocks += 1;
         }
     }
-    return blocks * SLAB_SIZE * T.sizeof + bytesIn(slab.blocks) + bytesIn(slab.noted);
+    return blocks * SLAB_SIZE * T.sizeof + bytesIn(slab.blocks) + bytesIn(slab.noted.words);
 }
 
 size_t bytesIn(T)(ref const RunPool!T pool) {
@@ -183,6 +183,20 @@ size_t bytesIn(ref const TileWork work) {
     return bytes;
 }
 
+size_t denseChunkCount(ref const Graph graph) {
+    size_t dense = 0;
+    foreach (index; 0 .. cast(size_t) graph.chunks.blockCount * CORNER_COUNT) {
+        if (!graph.chunks.records.at(index).voxels.isUniform()) {
+            dense += 1;
+        }
+    }
+    return dense;
+}
+
+size_t denseVoxelBytes(ref const Graph graph) {
+    return denseChunkCount(graph) * cellCount(graph.layout.dimension) * Material.sizeof;
+}
+
 size_t megabytes(size_t bytes) {
     return bytes / BYTES_PER_MEGABYTE;
 }
@@ -193,14 +207,9 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
     const(Horospheres)* horospheres = &graph.horospheres;
     const(Blueprint)* blueprint = &structures.blueprint;
     size_t perSlot = bytesIn(graph.nodes) + bytesIn(graph.states) + bytesIn(structures.nodes) + bytesIn(horospheres.nodes) + bytesIn(horospheres.rises) + bytesIn(graph.chunks.blocks);
-    size_t denseBytes = 0;
-    foreach (index; 0 .. cast(size_t) graph.chunks.blockCount * CORNER_COUNT) {
-        if (!graph.chunks.records.at(index).voxels.isUniform()) {
-            denseBytes += cellCount(graph.layout.dimension) * Material.sizeof;
-        }
-    }
+    size_t denseBytes = denseVoxelBytes(*graph);
     fprintf(report, "memory by part (MB):\n");
-    fprintf(report, "  graph: per-slot records %zu, id map %zu, free slots %zu, chunk records %zu, dense voxels %zu, chunk queues %zu\n", megabytes(perSlot), megabytes(bytesIn(graph.slots)), megabytes(bytesIn(graph.freeSlots.words) + bytesIn(graph.freeSlots.summary)), megabytes(bytesIn(graph.chunks.records)), megabytes(denseBytes), megabytes(bytesIn(graph.chunks.changed) + bytesIn(graph.chunks.restores)));
+    fprintf(report, "  graph: per-slot records %zu, id map %zu, free slots %zu, chunk records %zu, dense voxels %zu, chunk queues %zu\n", megabytes(perSlot), megabytes(bytesIn(graph.slots)), megabytes(bytesIn(graph.freeSlots.listed.words) + bytesIn(graph.freeSlots.summary)), megabytes(bytesIn(graph.chunks.records)), megabytes(denseBytes), megabytes(bytesIn(graph.chunks.changed) + bytesIn(graph.chunks.restores)));
     size_t reachBytes = bytesIn(structures.strokes.lists) + bytesIn(structures.strokes.reaches) + bytesIn(structures.strokes.freeLists) + bytesIn(structures.strokes.found) + bytesIn(structures.strokes.walk.visits) + bytesIn(structures.strokes.walk.seen);
     foreach (ref list; structures.strokes.reaches.slice()) {
         reachBytes += bytesIn(list);
@@ -235,8 +244,8 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
         viewBytes += bytesIn(view);
     }
     size_t tileBytes = 0;
-    if (structures.grower.context !is null) {
-        tileBytes = bytesIn((cast(const(StructureHost)*) structures.grower.context).tiles);
+    if (worldHost(*graph) !is null) {
+        tileBytes = bytesIn(worldHost(*graph).tiles);
     }
     fprintf(report, "  scratch: nearby sets %zu and %zu, graph views %zu, tile painting %zu\n", megabytes(bytesIn(world.nearby[0])), megabytes(bytesIn(world.nearby[1])), megabytes(viewBytes), megabytes(tileBytes));
     const(Streamer)* streamer = &world.streamer;
@@ -247,14 +256,14 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
     const(ChunkMeshes)* meshes = &renderer.meshes;
     size_t drawBytes = bytesIn(meshes.renderBlocks) + bytesIn(meshes.freeRenderBlocks) + bytesIn(meshes.drawableChunks) + bytesIn(meshes.drawableRecords) + bytesIn(meshes.placedVersions) + bytesIn(meshes.unlisted);
     size_t allocatorBytes = bytesIn(meshes.allocator.ranges) + bytesIn(meshes.allocator.spare) + bytesIn(meshes.allocator.starts) + bytesIn(meshes.allocator.ends);
-    size_t mappedBytes = cast(size_t)(meshes.staging.size + meshes.cubeFrames.size + meshes.nodes.size + meshes.drawables.size);
-    fprintf(report, "  rendering: chunk records %zu, draw lists %zu, face allocator %zu, mapped buffers %zu; on the device faces %zu, draw buffers %zu\n", megabytes(bytesIn(meshes.chunks)), megabytes(drawBytes), megabytes(allocatorBytes), megabytes(mappedBytes), megabytes(cast(size_t) meshes.faces.size), megabytes(cast(size_t)(meshes.transforms.size + meshes.commands.size)));
+    size_t mappedBytes = cast(size_t)(meshes.faces.staging.size + meshes.cubeFrames.size + meshes.nodes.size + meshes.drawables.size);
+    fprintf(report, "  rendering: chunk records %zu, draw lists %zu, face allocator %zu, mapped buffers %zu; on the device faces %zu, draw buffers %zu\n", megabytes(bytesIn(meshes.chunks)), megabytes(drawBytes), megabytes(allocatorBytes), megabytes(mappedBytes), megabytes(cast(size_t) meshes.faces.device.size), megabytes(cast(size_t)(meshes.transforms.size + meshes.commands.size)));
 }
 
 enum uint SHELL_COUNT = 14;
 enum uint OUTSIDE_SHELLS = SHELL_COUNT;
 
-struct Shell {
+struct DistanceShell {
     size_t nodes;
     size_t holding;
     size_t singleFill;
@@ -300,9 +309,9 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
     const(Graph)* graph = &world.graph;
     const(NearbyScratch)* nearby = &world.nearby[world.published];
     Point!float eye = world.cameraInNearbyFrame() * Point!float.origin();
-    Shell[SHELL_COUNT + 1] shells;
+    DistanceShell[SHELL_COUNT + 1] shells;
     foreach (ref node; nearby.nodes.slice()) {
-        Shell* shell = &shells[shellAt(eye, node.transform * Point!float.origin())];
+        DistanceShell* shell = &shells[shellAt(eye, node.transform * Point!float.origin())];
         shell.nodes += 1;
         shell.contents[graph.nodeAt(node.slot).content] += 1;
         if (graph.chunks.has(node.slot)) {
@@ -350,7 +359,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
             }
         }
     }
-    size_t nodeBytes = Node.sizeof + NodeState.sizeof + NodeStructure.sizeof + NodeHorospheres.sizeof + NodeRises.sizeof + uint.sizeof + 2 * (NearbyNode.sizeof + Collected.sizeof);
+    size_t nodeBytes = SLOT_RECORD_BYTES + 2 * (NearbyNode.sizeof + Collected.sizeof);
     float pixelAngle = 2 * tanf(HALF_VERTICAL_FOV.value) / renderer.swapchain.extent.height;
     fprintf(report, "world by distance from the camera (node bytes count slot records and both nearby sets; tiles by their face node, outside the set or gone at the end):\n");
     foreach (index, ref shell; shells) {

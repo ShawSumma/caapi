@@ -1,20 +1,25 @@
 module common.view;
 
 import core.bitop : bsf;
+import core.stdc.stdlib : free;
 import base.array : Array;
-import base.flags : Readiness;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
+import base.readiness : Readiness;
 import base.slab : Slab;
 import common.graph : ALL_FACES, Graph, NodeId, ParentEntry, ParentList, childId, childParentFaces, farthestFaceBeyond;
+import common.material : Materials;
+import common.worldgen.palette : Palette;
 import common.node : Awaited, ChunkLayout, GROUND_PART;
 import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
+import common.worldgen.burial : ReliefSpan;
 import common.worldgen.climate : CubeClimate;
+import common.worldgen.grown : KeptTrees;
 import common.worldgen.generation : ChunkStructure, NodeState, Worldgen;
-import common.worldgen.horospheres : ReliefSpan, CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
-import common.worldgen.store : NodeMark, NodeStructure, Standing;
+import common.worldgen.horospheres : CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
+import common.worldgen.store : Membership, NodeMark, NodeStructure;
 import common.worldgen.structure : ClaimKey;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, faceBit, mirror;
 import geometry.lorentz : Point;
@@ -105,6 +110,15 @@ struct GraphView {
     uint climateEra;
     uint worker;
     Foresight foresight;
+    KeptTrees* keptTrees;
+
+    ref const(Palette) palette() const return {
+        return graph.loaded.palette;
+    }
+
+    ref const(Materials) materials() const return {
+        return graph.loaded.materials;
+    }
 
     void settleClimateEra() {
         if (climateEra != graph.climateEra) {
@@ -186,6 +200,8 @@ struct GraphView {
         reliefSpans.release();
         keptClimateOf.release();
         keptClimates.release();
+        free(keptTrees);
+        keptTrees = null;
     }
 
     ref const(ChunkLayout) layout() const {
@@ -380,17 +396,17 @@ struct GraphView {
         if (owner !is null) {
             bool needsBuilding = owner.ensureStructureAt(slot);
             if (needsBuilding) {
-                return ChunkStructure(owner.ensureBuildingAt(slot), owner.structures.at(slot).standing);
+                return ChunkStructure(owner.ensureBuildingAt(slot), owner.structures.at(slot).membership);
             } else {
-                return ChunkStructure(null, Standing.outside);
+                return ChunkStructure(null, Membership.outside);
             }
         } else {
             const(NodeStructure)* node = &graph.structures.at(slot);
             const(Building)* building = graph.structures.buildingAt(slot);
             if (!node.isFinished || (node.needsBuilding() && building is null)) {
-                return ChunkStructure(null, Standing.unknown);
+                return ChunkStructure(null, Membership.unknown);
             } else {
-                return ChunkStructure(building, node.standing);
+                return ChunkStructure(building, node.membership);
             }
         }
     }

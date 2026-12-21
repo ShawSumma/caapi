@@ -1,7 +1,7 @@
 module common.chunks;
 
 import base.array : Array;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.slab : FreeIndices, Slab;
@@ -208,10 +208,6 @@ struct ChunkStore {
     Waits waits;
     size_t changedHead;
     uint blockCount;
-
-    void ensureSlots(uint count) {
-        blocks.ensure(count);
-    }
 
     MaybeIndex!uint blockOf(uint slot) const {
         return *blocks.at(slot);

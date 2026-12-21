@@ -13,7 +13,8 @@ import base.numbers : higherOf, lowerOf;
 import base.units : Length, Time;
 import client.arrivals : generateNow;
 import client.world : Placement;
-import app.voids : BoulderMaterials, DustTally, Section, seedUnderSpawn, shareOf, tallyDustIn;
+import app.bouldercensus : DustTally, shareOf, tallyDustIn;
+import app.voidsites : BoulderMaterials, Section, seedUnderSpawn;
 import app.scripts.walk : ensureVertex;
 import common.worldgen.structure : SiteFrame;
 import plugins.crafting.inventory : Stack;
@@ -23,27 +24,33 @@ import base.vector3 : Vec3;
 import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
 import common.worldgen.palette : isGroundForPlant;
 import plugins.game.around : spotAt;
+import plugins.game.beacons : sightingOfPlace;
 import plugins.game.game : Held;
-import plugins.pharmacology.life : downOfRising;
-import plugins.pharmacology.player : opposite;
+import plugins.pharmacology.lifecells : downOfRising;
+import plugins.pharmacology.living : opposite;
 import common.character.controller : MovementMode;
 import common.character.features : LocalFrame, visitCells;
 import common.graph : Graph;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellCount;
 import common.position : Position;
-import common.worldgen.horospheres : ensurePlaneHeight;
+import common.worldgen.climatehere : ensurePlaneHeight;
 import geometry.cube : Cell, Direction;
-import plugins.api.api : Material;
-import plugins.api.binding : bound;
-import common.content.content : readApi;
+import contract.binding : bound;
+import contract.material : Material;
+import common.content.content : contentApi;
+import contract.content : Content;
 import plugins.game.air : PLAIN_AIR, airAt, paceOf;
 import plugins.game.around : BlockSpot, coordsOfBlock;
-import plugins.pharmacology.drives : catalystDrives, exhaledReach;
+import plugins.pharmacology.compounds : DOSE_SIZE;
+import plugins.pharmacology.drives : Drives, exhaledReach;
 import plugins.pharmacology.kinetics : Route;
-import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, WildChunk, blocksAwayOf, cycleTimeOf, lifeTimeOf, octantsOf, tendWild;
+import plugins.pharmacology.bodies : octantsOf;
+import plugins.pharmacology.cycles : WildChunk, cycleTimeOf, lifeTimeOf;
+import plugins.pharmacology.life : LIFE_REACH_BLOCKS, NearChunk, NearChunks, blocksAwayOf, tendWild;
+import plugins.pharmacology.living : GROWN_SECONDS, blockPosition, isGroundAt;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
-import plugins.pharmacology.player : DOSE_SIZE, GROWN_SECONDS, blockPosition, exhaledFrom, isGroundAt, organism, pharma;
+import plugins.pharmacology.state : exhaledFrom, organism, pharma, pharmacy;
 
 enum double WILD_SETTLE_SECONDS = 20;
 enum Time WILD_STEP = Time(1);
@@ -114,10 +121,10 @@ void gatherWild(ref Script world, ref Array!Tracked cells) {
     }
 }
 
-Time longestCycleOf(ref const Array!Tracked cells) {
+Time longestCycleOf(ref const Script world, ref const Array!Tracked cells) {
     Time longest = Time(0);
     foreach (ref tracked; cells.slice()) {
-        longest = higherOf(longest, cycleTimeOf(tracked.species));
+        longest = higherOf(longest, world.game.pharmacy.habits.cycleTimeOf(tracked.species));
     }
     return longest;
 }
@@ -142,13 +149,13 @@ float lowestPaceOf(ref const Array!Tracked cells) {
 
 bool isStanding(ref Script world, ref const Tracked tracked) {
     Cell coords = coordsOfBlock(world.game, BlockSpot(tracked.chunk, tracked.cell));
-    return isGroundAt(world.game.heldBeside(Placement(tracked.chunk, coords), tracked.support), tracked.species);
+    return world.game.loaded.palette.isGroundAt(world.game.heldBeside(Placement(tracked.chunk, coords), tracked.support), tracked.species);
 }
 
 void watchWild(ref Script world, ref Array!Tracked cells, ref Watch watch, Checking checking) {
     uint alive = 0;
     foreach (ref tracked; cells.slice()) {
-        float life = lifeTimeOf(tracked.species).value;
+        float life = world.game.pharmacy.habits.lifeTimeOf(tracked.species).value;
         Maybe!Material held = world.game.materialAt(tracked.chunk, tracked.cell);
         if (!held.exists) {
             watch.missing += 1;
@@ -221,7 +228,7 @@ void settleWild(ref Script world) {
 
 void watchFor(ref Script world, ref Array!Tracked cells, ref Watch watch, double seconds) {
     ulong samples = cast(ulong)(seconds / WILD_STEP.value);
-    ulong perCycle = cast(ulong)(longestCycleOf(cells).value / lowestPaceOf(cells) / WILD_STEP.value);
+    ulong perCycle = cast(ulong)(longestCycleOf(world, cells).value / lowestPaceOf(cells) / WILD_STEP.value);
     foreach (sample; 0 .. samples) {
         world.step(WILD_STEP);
         if (sample % GROUND_CHECK_EVERY == 0) {
@@ -245,7 +252,7 @@ void patch(ref Script world) {
     world.check(generated >= LEAST_WILD_PLANTS, "only %u wild plants were found around Worlds' start", generated);
     if (!world.isFailed) {
         Watch watch;
-        double seconds = WILD_CYCLES * longestCycleOf(cells).value / lowestPaceOf(cells);
+        double seconds = WILD_CYCLES * longestCycleOf(world, cells).value / lowestPaceOf(cells);
         ulong samples = cast(ulong)(seconds / WILD_STEP.value);
         watchFor(world, cells, watch, seconds);
         float mean = cast(float)(watch.aliveSum / (cast(double) samples * generated));
@@ -254,7 +261,7 @@ void patch(ref Script world) {
         uint gone = seenDeadOf(cells, Origin.generated);
         uint sown = seenAliveOf(cells, Origin.sown);
         world.claim(Topic.plants, "Wild plants live and die where they stand: around Worlds' start over six of their life cycles, plants that generation laid die away and new ones come up on the free ground beside them, the count standing, averaged over each cycle, staying near what generation laid, and every one standing on ground its kind grows on.", watch.missing == 0 && gone > 0 && sown > 0 && watch.offGround == 0 && mean > 1 - WILD_MEAN_BAND && mean < 1 + WILD_MEAN_BAND && lowest > 1 - WILD_CYCLE_BAND && highest < 1 + WILD_CYCLE_BAND, Measure.of("plants generation laid", generated), Measure.of("free cells beside them", countOf(cells, Origin.sown)), Measure.of("seconds watched", seconds), Measure.of("laid plants seen dead", gone), Measure.of("plants seen come up beside them", sown), Measure.of("mean standing against laid", mean), Measure.of("least cycle's mean", lowest), Measure.of("most cycle's mean", highest), Measure.of("fewest standing at once", watch.lowest), Measure.of("most at once", watch.highest), Measure.of("standing on other ground", watch.offGround));
-        float life = lifeTimeOf(cells.ptr[0].species).value;
+        float life = world.game.pharmacy.habits.lifeTimeOf(cells.ptr[0].species).value;
         float meanShare = cast(float)(watch.spanShares / watch.spans);
         world.claim(Topic.plants, "A wild plant lives as long as a planted one, two growing times at its place's pace: every life watched from coming up to dying, times the pace, is that long.", watch.spans > 0 && watch.lowestShare > 1 - WILD_SPAN_AGREES && watch.highestShare < 1 + WILD_SPAN_AGREES, Measure.of("lives watched whole", watch.spans), Measure.of("a life at plain pace (seconds)", life), Measure.of("pace there", lowestPaceOf(cells)), Measure.of("mean life times pace, against that", meanShare), Measure.of("shortest", cast(float) watch.lowestShare), Measure.of("longest", cast(float) watch.highestShare));
     }
@@ -372,7 +379,7 @@ void patchView(double lives)(ref Script view) {
     if (!view.isFailed) {
         view.game.placeAt(blockPosition(view.game, chunk, wild.plants.ptr[0].cell), Length(PATCH_LIFT_BLOCKS * view.game.blockLength().value));
         view.look(degrees(0), degrees(PATCH_PITCH));
-        view.wait(lives * lifeTimeOf(wild.plants.ptr[0].species).value, WILD_STEP);
+        view.wait(lives * view.game.pharmacy.habits.lifeTimeOf(wild.plants.ptr[0].species).value, WILD_STEP);
     }
     view.step();
 }
@@ -402,12 +409,12 @@ bool isEditable(ref Script world, ref const Tracked tracked, Edit edit) {
     }
 }
 
-Material editedTo(ref const Tracked tracked, Edit edit) {
+Material editedTo(ref const Script world, ref const Tracked tracked, Edit edit) {
     final switch (edit) {
         case Edit.breaking:
             return Material.none;
         case Edit.covering:
-            return materialNamed(PLACED_BLOCK);
+            return world.game.materialNamed(PLACED_BLOCK);
         case Edit.planting:
             return tracked.species;
     }
@@ -420,7 +427,7 @@ Maybe!Edited editOne(ref Script world, ref const Array!Tracked cells, Edit edit)
     }
     if (index < cells.length) {
         const(Tracked)* tracked = &cells.ptr[index];
-        Material placed = editedTo(*tracked, edit);
+        Material placed = editedTo(world, *tracked, edit);
         world.game.world.setVoxel(tracked.chunk, coordsOfBlock(world.game, BlockSpot(tracked.chunk, tracked.cell)), placed);
         return Maybe!Edited.of(Edited(tracked.chunk, tracked.cell, placed));
     } else {
@@ -442,7 +449,7 @@ void edits(ref Script world) {
         Watch watch;
         uint kept = 0;
         uint samples = 0;
-        double seconds = 2 * longestCycleOf(cells).value / lowestPaceOf(cells);
+        double seconds = 2 * longestCycleOf(world, cells).value / lowestPaceOf(cells);
         ulong steps = cast(ulong)(seconds / WILD_STEP.value);
         foreach (step; 0 .. steps) {
             world.step(WILD_STEP);
@@ -476,7 +483,7 @@ Maybe!Position nearestGrowth(ref Script world) {
     world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
     Maybe!Position found;
     if (seed.exists) {
-        found = walk.ensureNearest(world, (*graph).ensureVertex(seed.value), materialNamed(ROCK_GROWTH), GROWTH_RINGS);
+        found = walk.ensureNearest(world, (*graph).ensureVertex(seed.value), world.game.materialNamed(ROCK_GROWTH), GROWTH_RINGS);
         world.check(found.exists, "no %s grows within %u hops of the open void under spawn", ROCK_GROWTH.ptr, GROWTH_RINGS);
     }
     return found;
@@ -519,7 +526,7 @@ enum double UNDER_DUST_RATIO = 4;
 
 DustTally dustAround(ref Script world, Position growth) {
     Graph* graph = &world.game.world.graph;
-    BoulderMaterials boulders = BoulderMaterials.read();
+    BoulderMaterials boulders = BoulderMaterials.read(world.game.loaded);
     DustTally tally;
     Maybe!BlockSpot spot = spotAt(world.game, growth);
     if (spot.exists) {
@@ -561,7 +568,7 @@ void voidGrowth(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     settleWild(world);
-    Material growth = materialNamed(ROCK_GROWTH);
+    Material growth = world.game.materialNamed(ROCK_GROWTH);
     GrowthCount surface = growthAround(world, growth);
     Maybe!Position found = nearestGrowth(world);
     if (!world.isFailed) {
@@ -583,7 +590,7 @@ void voidGrowth(ref Script world) {
         }
         gathered.release();
         Watch watch;
-        double seconds = GROWTH_CYCLES * longestCycleOf(cells).value / lowestPaceOf(cells);
+        double seconds = GROWTH_CYCLES * longestCycleOf(world, cells).value / lowestPaceOf(cells);
         watchFor(world, cells, watch, seconds);
         uint gone = seenDeadOf(cells, Origin.generated);
         uint sown = seenAliveOf(cells, Origin.sown);
@@ -609,7 +616,7 @@ void voidHarvest(ref Script world) {
     world.defaultWorld();
     Maybe!Position found = nearestGrowth(world);
     if (!world.isFailed) {
-        Material growth = materialNamed(ROCK_GROWTH);
+        Material growth = world.game.materialNamed(ROCK_GROWTH);
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(GROWTH_LIFT));
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
@@ -625,7 +632,7 @@ void voidHarvest(ref Script world) {
         uint compounds = 0;
         bool eaten = false;
         if (gained) {
-            compounds = mixtureOf(growth, held.genes.value).count;
+            compounds = world.game.pharmacy.habits.mixtureOf(growth, held.genes.value).count;
             eaten = world.eat();
         }
         uint after = organism(world.game).body.count;
@@ -660,14 +667,14 @@ Direction downAt(ref Script world, BlockSpot spot) {
     return downOfRising(grounds.items[index].surface.risingNeighbor(spot.chunk.corner, graph.layout, Vec3!int(coords.x, coords.y, coords.z)));
 }
 
-bool isStrandCell(Material material) {
-    return material == materialNamed(HANGING_VINE) || material == materialNamed(HANGING_FRUIT);
+bool isStrandCell(ref const Script world, Material material) {
+    return material == world.game.materialNamed(HANGING_VINE) || material == world.game.materialNamed(HANGING_FRUIT);
 }
 
 uint walkStrand(ref Script world, Placement from, Direction way, ref Material ended) {
     uint count = 0;
     Maybe!Held held = world.game.heldBeside(from, way);
-    while (held.exists && isStrandCell(held.value.material) && count < MOST_STRAND_CELLS) {
+    while (held.exists && world.isStrandCell(held.value.material) &&count < MOST_STRAND_CELLS) {
         count += 1;
         held = world.game.heldBeside(held.value.at, way);
     }
@@ -684,11 +691,11 @@ void voidFruit(ref Script world) {
     world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
     Maybe!Position found;
     if (seed.exists) {
-        found = walk.ensureNearest(world, (*graph).ensureVertex(seed.value), materialNamed(HANGING_FRUIT), GROWTH_RINGS);
+        found = walk.ensureNearest(world, (*graph).ensureVertex(seed.value), world.game.materialNamed(HANGING_FRUIT), GROWTH_RINGS);
         world.check(found.exists, "no %s hangs within %u hops of the open void under spawn", HANGING_FRUIT.ptr, GROWTH_RINGS);
     }
     if (!world.isFailed) {
-        Material fruit = materialNamed(HANGING_FRUIT);
+        Material fruit = world.game.materialNamed(HANGING_FRUIT);
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(GROWTH_LIFT));
         world.step();
@@ -700,8 +707,9 @@ void voidFruit(ref Script world) {
             Strand strand;
             strand.above = walkStrand(world, at, opposite(down), strand.ceiling);
             strand.below = walkStrand(world, at, down, strand.under);
-            Material tie = bound!VineTie(&readApi, LATTICE_MATERIALS).tie;
-            world.claim(Topic.plants, "Hanging vines grow down from what is overhead in the void, platforms and the crust's rock, and the climbing vines of the void's ways hang from the ties at their tops: from a fruit, the cells above along the world's up are vine and fruit up to a block the vine grows on or a way's tie, and the cells below end in open air.", (isGroundForPlant(materialNamed(HANGING_VINE), strand.ceiling) || strand.ceiling == tie) && strand.under == Material.none,Measure.of("strand cells above the fruit", strand.above), Measure.of("strand cells below it", strand.below), Measure.of("overhead", walk.nameOf(Maybe!Material.of(strand.ceiling))));
+            Content api = contentApi(world.game.loaded);
+            Material tie = bound!VineTie(&api, LATTICE_MATERIALS).tie;
+            world.claim(Topic.plants, "Hanging vines grow down from what is overhead in the void, platforms and the crust's rock, and the climbing vines of the void's ways hang from the ties at their tops: from a fruit, the cells above along the world's up are vine and fruit up to a block the vine grows on or a way's tie, and the cells below end in open air.", (world.game.loaded.palette.isGroundForPlant(world.game.materialNamed(HANGING_VINE), strand.ceiling) || strand.ceiling == tie) && strand.under == Material.none,Measure.of("strand cells above the fruit", strand.above), Measure.of("strand cells below it", strand.below), Measure.of("overhead", walk.nameOf(world, Maybe!Material.of(strand.ceiling))));
             world.game.inventory.slots[0] = Stack.init;
             world.material(1);
             world.game.world.setVoxel(spot.value.chunk, at.coords, Material.none);
@@ -712,7 +720,7 @@ void voidFruit(ref Script world) {
             uint compounds = 0;
             bool eaten = false;
             if (gained) {
-                compounds = mixtureOf(fruit, held.genes.value).count;
+                compounds = world.game.pharmacy.habits.mixtureOf(fruit, held.genes.value).count;
                 eaten = world.eat();
             }
             uint after = organism(world.game).body.count;
@@ -742,8 +750,8 @@ void ochrePace(ref Script world) {
     if (!world.isFailed) {
         Watch watch;
         float pace = lowestPaceOf(cells);
-        watchFor(world, cells, watch, 2 * longestCycleOf(cells).value / pace);
-        float life = lifeTimeOf(cells.ptr[0].species).value;
+        watchFor(world, cells, watch, 2 * longestCycleOf(world, cells).value / pace);
+        float life = world.game.pharmacy.habits.lifeTimeOf(cells.ptr[0].species).value;
         float plain = paceOf(PLAIN_AIR);
         float lived = cast(float)(watch.spanShares / watch.spans) * life / pace;
         float ratio = (life / plain) / lived;
@@ -842,7 +850,7 @@ void watchQuickened(ref Script world, ref Array!Tracked cells, ref Array!Quicken
                 plant.bornGain = plant.gained;
                 plant.bornFelt = advances.felt;
             } else if (tracked.origin == Origin.generated && now != tracked.last && tracked.born.exists && dose.exists) {
-                double seen = lifeTimeOf(tracked.species).value - (world.time() - tracked.born.value).value * tracked.pace;
+                double seen = world.game.pharmacy.habits.lifeTimeOf(tracked.species).value - (world.time() - tracked.born.value).value * tracked.pace;
                 double predicted = plant.gained - plant.bornGain;
                 double apart = higherOf(seen - predicted, predicted - seen);
                 advances.lives += 1;
@@ -877,7 +885,7 @@ void keepNearChunks(ref Script world, ref Array!Tracked cells, ref Array!Quicken
     Array!ChunkId near;
     foreach (ref tracked; cells.slice()) {
         size_t index = quickeningIndexOf(chunks, tracked.chunk);
-        if (tracked.origin == Origin.generated && index < chunks.length && blocksAwayOf(world.game, chunks.ptr[index].frame, tracked.chunk, tracked.cell) < exhaledReach()) {
+        if (tracked.origin == Origin.generated && index < chunks.length && blocksAwayOf(world.game, chunks.ptr[index].frame, tracked.chunk, tracked.cell) < world.game.pharmacy.drives.exhaledReach()) {
             near.append(tracked.chunk);
         }
     }
@@ -899,11 +907,12 @@ void keepNearChunks(ref Script world, ref Array!Tracked cells, ref Array!Quicken
 void quickened(ref Script world) {
     standOnOchre(world);
     Organism* body = &organism(world.game);
+    const(Drives)* drives = &world.game.pharmacy.drives;
     size_t receptor = 0;
-    while (receptor < body.receptors.length && !catalystDrives.ptr[0].isOn(body.receptors.ptr[receptor])) {
+    while (receptor < body.receptors.length && !drives.catalysts.ptr[0].isOn(body.receptors.ptr[receptor])) {
         receptor += 1;
     }
-    world.check(catalystDrives.length > 0 && receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
+    world.check(drives.catalysts.length > 0 &&receptor < body.receptors.length, "no receptor of the body drives what it breathes out");
     Array!Tracked cells;
     Array!Quickening chunks;
     gatherWild(world, cells);
@@ -911,7 +920,7 @@ void quickened(ref Script world) {
     keepNearChunks(world, cells, chunks);
     world.check(countOf(cells, Origin.generated) > 0, "no wild plant grows within the reach of the body's breath where it stands on the Ochre");
     if (!world.isFailed) {
-        double seconds = longestCycleOf(cells).value / lowestPaceOf(cells);
+        double seconds = longestCycleOf(world, cells).value / lowestPaceOf(cells);
         float pace = lowestPaceOf(cells);
         Array!Quickened plants;
         foreach (ref tracked; cells.slice()) {

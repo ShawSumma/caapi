@@ -2,19 +2,23 @@ module plugins.game.restart;
 
 import base.maybe : MaybeIndex;
 import common.character.controller : Footing;
-import client.plugins : registry, sceneCount, sceneNameAt, worldCount;
-import client.structures : StructureProblem, WorldStep, growthProblem, placeWorldStructure, worldgenAt;
+import client.growing : WorldStep, growthProblem, placeWorldStructure, worldgenAt;
+import client.plugins : Worlds;
+import client.sights : sightAt, sightCount;
+import client.structures : StructureProblem;
+import common.graph : Graph;
 import common.worldgen.generation : StructureWorld, Worldgen, WorldgenKind;
 import plugins.game.finding : startAtSight;
-import plugins.game.game : Game, PickKind, WorldPick;
-import plugins.game.hud : worldNameOf;
+import plugins.game.game : Game;
+import plugins.game.names : worldNameOf;
+import plugins.game.worldmenu : PickKind, StartTitle, WorldPick;
 
 StructureProblem placeStructure(ref Game game) {
-    StructureProblem problem = placeWorldStructure(game.world.graph);
+    StructureProblem problem = placeWorldStructure(game.world.graph, game.plugins);
     if (problem.isPresent) {
         return problem;
     } else if (game.placeAtSpawn() == Footing.airborne) {
-        return StructureProblem.fromMessage(worldNameOf(game.world.graph.worldgen),"the body set down at the start finds no ground to stand on");
+        return StructureProblem.fromMessage(worldNameOf(game.world.graph.worldgen, game.loaded.palette), "the body set down at the start finds no ground to stand on");
     } else {
         if (game.worlds.startAt.exists) {
             startAtSight(game, game.worlds.startAt.value);
@@ -29,28 +33,42 @@ StructureProblem restartGame(ref Game game, Worldgen worldgen) {
     return placeStructure(game);
 }
 
-Worldgen worldgenOf(WorldPick pick) {
+Worldgen worldgenOf(ref const Worlds worlds, WorldPick pick) {
     final switch (pick.kind) {
         case PickKind.world:
-            return worldgenAt(pick.index);
+            return worlds.worldgenAt(pick.index);
         case PickKind.scene:
-            StructureWorld scene = StructureWorld.fromName(sceneNameAt(pick.index));
+            StructureWorld scene = StructureWorld.fromName(worlds.sceneNameAt(pick.index));
             scene.choices = pick.choices;
             return Worldgen.fromStructure(scene);
     }
 }
 
-uint countOf(PickKind kind) {
+void listStarts(ref Game game, uint world) {
+    game.worlds.starts.clear();
+    game.worlds.startAt = MaybeIndex!uint.init;
+    Graph scratch = Graph.make(game.world.graph.layout.dimension, (*game.plugins).worldgenAt(world), game.loaded);
+    scratch.bindView();
+    StructureProblem problem = placeWorldStructure(scratch, game.plugins);
+    if (!problem.isPresent) {
+        foreach (index; 0 .. sightCount(scratch)) {
+            game.worlds.starts.append(StartTitle.of(sightAt(scratch, index).title, sightAt(scratch, index).kind));
+        }
+    }
+    scratch.release();
+}
+
+uint countOf(ref const Worlds worlds, PickKind kind) {
     final switch (kind) {
         case PickKind.world:
-            return worldCount();
+            return worlds.worldCount();
         case PickKind.scene:
-            return sceneCount();
+            return worlds.sceneCount();
     }
 }
 
-WorldPick stepped(WorldPick pick, WorldStep direction) {
-    uint count = countOf(pick.kind);
+WorldPick stepped(ref const Worlds worlds, WorldPick pick, WorldStep direction) {
+    uint count = worlds.countOf(pick.kind);
     uint step = count - 1;
     if (direction == WorldStep.next) {
         step = 1;
@@ -58,26 +76,26 @@ WorldPick stepped(WorldPick pick, WorldStep direction) {
     return WorldPick((pick.index + step) % count, pick.kind);
 }
 
-MaybeIndex!uint worldIndexNamed(const(char)[] name) {
+MaybeIndex!uint worldIndexNamed(ref const Worlds worlds, const(char)[] name) {
     uint index = 0;
-    while (index < worldCount() && !isWorldNamed(index, name)) {
+    while (index < worlds.worldCount() && !worlds.isWorldNamed(index, name)) {
         index += 1;
     }
-    if (index < worldCount()) {
+    if (index < worlds.worldCount()) {
         return MaybeIndex!uint.of(index);
     } else {
         return MaybeIndex!uint.init;
     }
 }
 
-bool isWorldNamed(uint index, const(char)[] name) {
-    Worldgen worldgen = worldgenAt(index);
-    return worldNameOf(worldgen) == name;
+bool isWorldNamed(ref const Worlds worlds, uint index, const(char)[] name) {
+    Worldgen worldgen = worlds.worldgenAt(index);
+    return worldNameOf(worldgen, worlds.loaded.palette) == name;
 }
 
-const(char)[] pickWorldName(WorldPick pick) {
-    Worldgen worldgen = worldgenOf(pick);
-    return worldNameOf(worldgen);
+const(char)[] pickWorldName(ref const Worlds worlds, WorldPick pick) {
+    Worldgen worldgen = worlds.worldgenOf(pick);
+    return worldNameOf(worldgen, worlds.loaded.palette);
 }
 
 uint indexAmong(const(string)[] names, const(char)[] name) {
@@ -88,15 +106,16 @@ uint indexAmong(const(string)[] names, const(char)[] name) {
     return index;
 }
 
-WorldPick pickOf(Worldgen worldgen) {
-    const(string)[] worlds = registry().allNames();
-    const(string)[] scenes = registry().allDebugNames();
+WorldPick pickOf(ref const Worlds worlds, Worldgen worldgen) {
+    const(string)[] listed = worlds.allNames();
+    const(string)[] scenes = worlds.allDebugNames();
+    const(char)[] name = worldgen.structureName(worlds.loaded.palette);
     if (worldgen.kind != WorldgenKind.structure) {
         return WorldPick(0, PickKind.world);
-    } else if (indexAmong(worlds, worldgen.structureName()) < worlds.length) {
-        return WorldPick(indexAmong(worlds, worldgen.structureName()), PickKind.world);
-    } else if (indexAmong(scenes, worldgen.structureName()) < scenes.length) {
-        return WorldPick(indexAmong(scenes, worldgen.structureName()), PickKind.scene, worldgen.choices());
+    } else if (indexAmong(listed, name) < listed.length) {
+        return WorldPick(indexAmong(listed, name), PickKind.world);
+    } else if (indexAmong(scenes, name) < scenes.length) {
+        return WorldPick(indexAmong(scenes, name), PickKind.scene, worldgen.choices());
     } else {
         return WorldPick(0, PickKind.world);
     }

@@ -10,7 +10,6 @@ import plugins.crafting.inventory : Inventory, Stack;
 import plugins.game.around : BlockSpot;
 import plugins.game.clones : toggleRecording;
 import plugins.game.restart : placeStructure;
-import plugins.game.roles : tagReaderItem;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
 import plugins.game.tags : Origin, PLACED_BY_YOU, TAG_CAPACITY, Tag, tagOf, tagText;
 
@@ -32,7 +31,7 @@ void tagsReader(ref Script world) {
     walk.snapToCell(world);
     world.wait(walk.SETTLE_SECONDS);
     world.game.inventory = Inventory.init;
-    world.game.inventory.slots[0] = Stack(named(TAGGED_BLOCK), TAGGED_BLOCKS);
+    world.game.inventory.slots[0] = Stack(world.game.named(TAGGED_BLOCK), TAGGED_BLOCKS);
     world.material(1);
     world.look(degrees(0), degrees(USE_LOOK_DOWN));
     world.step();
@@ -40,7 +39,7 @@ void tagsReader(ref Script world) {
     bool without = world.interact();
     size_t silent = world.game.notes.length;
     Tag ground = tagOf(world.game, BlockSpot(world.game.machine, world.game.machineCell));
-    world.game.inventory.gain(Stack(tagReaderItem, 1));
+    world.game.store(Stack(world.game.tables.roles.tagReaderItem, 1));
     bool readGround = world.interact();
     char[TAG_CAPACITY] buffer;
     bool saidGround = readGround && world.game.notes.length > silent && isBeginning(world.game.notes.ptr[world.game.notes.length - 1].written(), TAG_AS_MADE);
@@ -56,14 +55,14 @@ void tagsReader(ref Script world) {
     world.claim(Topic.blocks, "With a tag reader, using a block with an empty hand tells who set it down and when, and says of the ground that it was there as the place was made; without one it tells nothing.", !without && ground.origin == Origin.asMade && saidGround && saidOwn && mine.origin == Origin.placed && mine.placing.by.clone == PLACED_BY_YOU && fabs(mine.placing.when.value - placedAt) < 1, Measure.of("read without the reader", cast(int) without), Measure.of("set down at", placedAt), Measure.of("the tag says", mine.placing.when.value));
     world.material(1);
     world.game.toggleRecording();
-    world.game.inventory.slots[0] = Stack(named(TAGGED_BLOCK), 1);
+    world.game.inventory.slots[0] = Stack(world.game.named(TAGGED_BLOCK), 1);
     world.wait(TAG_RECORD_SECONDS);
     world.check(world.placeBlock(), "could not set a block down while recording");
     world.wait(TAG_RECORD_SECONDS);
     world.game.toggleRecording();
     world.check(world.game.clones.length == 1, "recording did not set a clone going");
     if (!world.isFailed) {
-        world.game.clones.ptr[0].inventory.gain(Stack(named(TAGGED_BLOCK), 1));
+        world.game.storeInto(world.game.clones.ptr[0].inventory, Stack(world.game.named(TAGGED_BLOCK), 1));
         size_t before = world.game.placings.length;
         world.wait(TAG_CLONE_SECONDS);
         uint byClone = 0;

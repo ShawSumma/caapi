@@ -1,13 +1,13 @@
 module plugins.box.box;
 
 import core.stdc.math : floor;
-import plugins.api.api : Material, Rhythm, Span;
-import plugins.api.binding : List, bound;
-import plugins.api.content : Content;
-import plugins.turtle.turtle : Turtle, boxOf, higherOf, lowerOf;
+import contract.binding : List, bound;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : Rhythm, Span;
+import plugins.turtle.turtle : STORY, Turtle, boxOf, higherOf, lowerOf;
 
 enum int HALF_WIDTH = 5;
-enum int STORY = 4;
 enum int DOOR = STORY - 1;
 enum int FOUNDATION = 3;
 enum int FOOTING = 1;
@@ -42,16 +42,14 @@ struct Palettes {
     Material lamp;
 }
 
-__gshared Palettes palettes;
-
-void resolveBox(const(Content)* content) {
-    palettes = content.bound!Palettes("box:palettes");
+Palettes palettesOf(const(Content)* content) {
+    return content.bound!Palettes("box:palettes");
 }
 
 immutable int[2] SIDES = [LOW, HIGH];
 immutable int[2] WINDOW_STARTS = [LOW + 1 + WINDOW_INSET, HIGH - WINDOW_INSET - WINDOW_WIDTH];
 
-Palette palette(Turtle site) {
+Palette palette(Turtle site, ref const Palettes palettes) {
     return palettes.palettes.items[site.pick(palettes.palettes.count)];
 }
 
@@ -226,7 +224,7 @@ void door(Turtle tower) {
     tower.paint(Material.none, boxOf(Span(LOW - 1, LOW - 1), Span(-1, 0), Span(0, DOOR)));
 }
 
-void hut(Turtle at) {
+void hut(Turtle at, ref const Palettes palettes) {
     storeys(at, HUT_TOP, palettes.timber, FOUNDATION);
     roof(at, HUT_TOP + 1, palettes.timber);
     door(at);
@@ -237,7 +235,8 @@ void hut(Turtle at) {
 void stairRoute(Turtle tower, int firstFloor, int top) {
     float approach = STAIR_START - 0.5f;
     float landing = STAIR_START + STORY - 0.5f;
-    for (int floor = firstFloor; floor < top; floor += STORY) {
+    int floor = firstFloor;
+    while (floor < top) {
         float stairLane = lane(floor / STORY) + 1;
         tower.stop(approach, MIDDLE_LANE, floor + 1);
         tower.stop(approach, stairLane, floor + 1);
@@ -246,5 +245,6 @@ void stairRoute(Turtle tower, int firstFloor, int top) {
         }
         tower.stop(landing, stairLane, floor + STORY + 1);
         tower.stop(landing, MIDDLE_LANE, floor + STORY + 1);
+        floor += STORY;
     }
 }

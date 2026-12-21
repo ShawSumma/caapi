@@ -7,9 +7,10 @@ import base.names : enumNamed;
 import base.stdio : printed;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.material : MaterialSet, has, including, materialCount, materialOfNode;
-import plugins.api.api : Form, Material, Part;
-import plugins.api.content : ContentRef, Holder;
+import common.material : MaterialSet, Materials, has, including, materialCount, materialOfNode;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
+import contract.registry : Form, Part;
 
 enum string MATERIAL = "material";
 enum string TREE = "tree";
@@ -309,7 +310,7 @@ struct GroundDress {
     }
 }
 
-float canopyOver(MaybeIndex!ubyte dress) {
+float canopyOver(ref const Palette palette, MaybeIndex!ubyte dress) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].canopy;
     } else {
@@ -317,7 +318,7 @@ float canopyOver(MaybeIndex!ubyte dress) {
     }
 }
 
-float shapedBy(MaybeIndex!ubyte dress, float relief, float strata) {
+float shapedBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strata) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].shapedAt(relief, strata);
     } else {
@@ -325,7 +326,7 @@ float shapedBy(MaybeIndex!ubyte dress, float relief, float strata) {
     }
 }
 
-float lowestBy(MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float lowestBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].lowestAt(relief, strataLow, strataHigh);
     } else {
@@ -333,7 +334,7 @@ float lowestBy(MaybeIndex!ubyte dress, float relief, float strataLow, float stra
     }
 }
 
-float highestBy(MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
+float highestBy(ref const Palette palette, MaybeIndex!ubyte dress, float relief, float strataLow, float strataHigh) {
     if (dress.exists) {
         return palette.dresses.ptr[dress.value].highestAt(relief, strataLow, strataHigh);
     } else {
@@ -441,8 +442,6 @@ struct Palette {
     Shape shape;
 }
 
-__gshared Palette palette;
-
 Material laidBy(const(ClimeRule)[] rules, float warmth, float wetness, float relief) {
     size_t index = 0;
     while (index < rules.length && !rules[index].admits(warmth, wetness, relief)) {
@@ -457,11 +456,11 @@ Material laidBy(const(ClimeRule)[] rules, float warmth, float wetness, float rel
     }
 }
 
-bool hasTrees() {
+bool hasTrees(ref const Palette palette) {
     return palette.treeRules.length > 0;
 }
 
-uint treeAt(float warmth, float wetness, float relief, ulong roll) {
+uint treeAt(ref const Palette palette, float warmth, float wetness, float relief, ulong roll) {
     const(TreeRule)[] rules = palette.treeRules.slice();
     size_t index = 0;
     while (index < rules.length && !rules[index].admits(warmth, wetness, relief, roll)) {
@@ -474,19 +473,19 @@ uint treeAt(float warmth, float wetness, float relief, ulong roll) {
     return palette.picks.ptr[rules[index].firstPick + cast(uint)(choice % rules[index].pickCount)];
 }
 
-ref const(Tree) treeOf(uint tree) {
+ref const(Tree) treeOf(ref const Palette palette, uint tree) {
     return palette.trees.ptr[tree];
 }
 
-bool isGroundFor(uint tree, Material material) {
+bool isGroundFor(ref const Palette palette, uint tree, Material material) {
     return palette.trees.ptr[tree].ground.has(material);
 }
 
-bool isGroundForPlant(Material plant, Material material) {
+bool isGroundForPlant(ref const Palette palette, Material plant, Material material) {
     return palette.plantGrounds.ptr[plant.id].has(material);
 }
 
-MaybeIndex!ubyte dressNamed(const(char)[] name) {
+MaybeIndex!ubyte dressNamed(ref const Palette palette, const(char)[] name) {
     size_t index = 0;
     while (index < palette.dresses.length && palette.dresses.ptr[index].name != name) {
         index += 1;
@@ -498,7 +497,7 @@ MaybeIndex!ubyte dressNamed(const(char)[] name) {
     }
 }
 
-Material oreFor(Material rock) {
+Material oreFor(ref const Palette palette, Material rock) {
     return palette.ores.ptr[rock.id];
 }
 
@@ -745,7 +744,7 @@ Draw drawOf(ref ContentGraph graph, uint node) {
     }
 }
 
-void addTreeRule(ref ContentGraph graph, uint node) {
+void addTreeRule(ref ContentGraph graph, uint node, ref Palette palette) {
     ContentRef at = ContentRef(node, Holder.node);
     uint first = cast(uint) palette.picks.length;
     foreach (edge; graph.edgesFrom(node)) {
@@ -759,7 +758,7 @@ void addTreeRule(ref ContentGraph graph, uint node) {
     palette.treeRules.append(TreeRule(boundsOf(graph, at, "warmth-above", "warmth-below"), boundsOf(graph, at, "wetness-above", "wetness-below"), boundsOf(graph, at, "relief-above", "relief-below"), graph.number(at, "order"),first, count, cast(uint) graph.numberOr(at, "one-in", 0), drawOf(graph, node)));
 }
 
-void addRockLayer(ref ContentGraph graph, uint node) {
+void addRockLayer(ref ContentGraph graph, uint node, ref Palette palette) {
     ContentRef at = ContentRef(node, Holder.node);
     uint band = cast(uint) graph.number(at, "band");
     uint wetness = cast(uint) graph.number(at, "wetness-class");
@@ -768,7 +767,7 @@ void addRockLayer(ref ContentGraph graph, uint node) {
     palette.layers[band][wetness][warmth] = Layer.laid;
 }
 
-void addMaterialTerrain(ref ContentGraph graph, uint node) {
+void addMaterialTerrain(ref ContentGraph graph, uint node, ref Palette palette) {
     Material material = materialOfNode(graph, node);
     palette.plantGrounds.ptr[material.id] = groundOf(graph, node);
     foreach (edge; graph.edgesFrom(node)) {
@@ -866,7 +865,7 @@ GroundDress dressOf(ref ContentGraph graph, uint node) {
     return dress;
 }
 
-uint addTerrain(ref ContentGraph graph, uint node, uint terrains) {
+uint addTerrain(ref ContentGraph graph, uint node, uint terrains, ref Palette palette) {
     ContentRef at = ContentRef(node, Holder.node);
     palette.flatFill = materialAlong(graph, node, "flat-fill");
     palette.standIn = materialAlong(graph, node, "stand-in");
@@ -878,10 +877,10 @@ uint addTerrain(ref ContentGraph graph, uint node, uint terrains) {
     return terrains + 1;
 }
 
-void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) {
-    palette.plantGrounds.resize(materialCount());
-    palette.ores.resize(materialCount());
-    foreach (index; 0 .. materialCount()) {
+void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms, ref const Materials materials, ref Palette palette) {
+    palette.plantGrounds.resize(materials.materialCount());
+    palette.ores.resize(materials.materialCount());
+    foreach (index; 0 .. materials.materialCount()) {
         palette.plantGrounds.ptr[index] = MaterialSet.init;
         palette.ores.ptr[index] = Material.none;
     }
@@ -896,20 +895,20 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
         } else if (graph.isKind(index, "plant-rule")) {
             palette.plants.append(climeRuleOf(graph, index));
         } else if (graph.isKind(index, "tree-rule")) {
-            addTreeRule(graph, index);
+            addTreeRule(graph, index, palette);
         } else if (graph.isKind(index, "ground-dress")) {
             palette.dresses.append(dressOf(graph, index));
         } else if (graph.isKind(index, "great-tree")) {
             ContentRef at = ContentRef(index, Holder.node);
             palette.greatTrees.append(GreatTree(materialAlong(graph, index, "wood"), materialAlong(graph, index, "leaves"), enumNamed!GreatForm(graph.textAt(at, "form")).value, numberAt(graph, at, "least-trunk"), numberAt(graph, at, "most-trunk"), numberAt(graph, at, "girth"), numberAt(graph, at, "crown"), cast(uint) graph.number(at, "limbs")));
         } else if (graph.isKind(index, "rock-layer")) {
-            addRockLayer(graph, index);
+            addRockLayer(graph, index, palette);
         } else if (graph.isKind(index, TREE)) {
             palette.trees.append(treeNodeOf(graph, index, forms));
         } else if (graph.isKind(index, MATERIAL)) {
-            addMaterialTerrain(graph, index);
+            addMaterialTerrain(graph, index, palette);
         } else if (graph.isKind(index, "terrain")) {
-            terrains = addTerrain(graph, index, terrains);
+            terrains = addTerrain(graph, index, terrains, palette);
         }
     }
     foreach (ref dress; palette.dresses.slice()) {
@@ -927,10 +926,10 @@ void buildPalette(ref ContentGraph graph, uint owner, const(NamedForm)[] forms) 
     sortByOrder(palette.fluids.slice());
     sortByOrder(palette.plants.slice());
     sortByOrder(palette.treeRules.slice());
-    reportGaps(graph, owner, terrains);
+    reportGaps(graph, owner, terrains, palette);
 }
 
-void reportGaps(ref ContentGraph graph, uint owner, uint terrains) {
+void reportGaps(ref ContentGraph graph, uint owner, uint terrains, ref const Palette palette) {
     char[PROBLEM_CAPACITY] buffer;
     if (terrains != 1) {
         graph.report(owner, printed(buffer[], "the mods define %u terrains, and the terrain reads exactly one", terrains));

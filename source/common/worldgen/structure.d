@@ -4,19 +4,19 @@ import core.stdc.math : atanhf, coshf, floorf;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : clamped, higherOf, lowerOf;
+import base.numbers : clamped, floorDivision, higherOf, lowerOf, smoothStep;
 import base.splitmix : SplitMix;
 import base.units : Length;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId, ParentEntry, ParentList, ROOT_NODE;
 import common.node : ChunkLayout;
 import common.view : GraphView, SlotKey;
-import common.worldgen.blueprint : CellBox, LevelRange, LineSpec, canonicalBox, floorDivision;
+import common.worldgen.blueprint : CellBox, LevelRange, LineSpec, canonicalBox;
 import common.worldgen.generation : NodeState;
 import common.worldgen.store : NodeMark, holdsTouch, pin;
+import contract.site : Extent, Site, SitePart, Turn;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, across, cornerToNode, faceBit, faces, isAdjacentTo, mirror;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
-import plugins.api.api : Extent, Site, SitePart, Turn;
 
 enum int PAINT_REACH = 6;
 enum uint GROUND_RING = 11;
@@ -47,12 +47,12 @@ struct SlotTouch {
     uint slot;
 }
 
-struct Axis {
+struct SiteAxis {
     Face side;
     byte sign;
 
-    Axis opUnary(string op)() const if (op == "-") {
-        return Axis(side, cast(byte) -sign);
+    SiteAxis opUnary(string op)() const if (op == "-") {
+        return SiteAxis(side, cast(byte) -sign);
     }
 }
 
@@ -66,7 +66,7 @@ struct SiteFrame {
     byte ySign;
     byte zSign;
 
-    static SiteFrame fromAxes(int level, uint node, Corner corner, Axis x, Axis y, Axis z) {
+    static SiteFrame fromAxes(int level, uint node, Corner corner, SiteAxis x, SiteAxis y, SiteAxis z) {
         SiteFrame site = SiteFrame(level, node, corner, x.side, y.side, x.sign, y.sign, z.sign);
         assert(site.zSide() == z.side);
         return site;
@@ -76,16 +76,16 @@ struct SiteFrame {
         return corner.faces[3 - sideAxis(corner, xSide) - sideAxis(corner, ySide)];
     }
 
-    Axis x() const {
-        return Axis(xSide, xSign);
+    SiteAxis x() const {
+        return SiteAxis(xSide, xSign);
     }
 
-    Axis y() const {
-        return Axis(ySide, ySign);
+    SiteAxis y() const {
+        return SiteAxis(ySide, ySign);
     }
 
-    Axis z() const {
-        return Axis(zSide(), zSign);
+    SiteAxis z() const {
+        return SiteAxis(zSide(), zSign);
     }
 
     Corner nextCorner() const {
@@ -335,10 +335,10 @@ SiteFrame stepSite(ref GraphView view, SiteFrame site, int rise) {
 
 SiteFrame turnSite(ref GraphView view, SiteFrame site, Turn turn) {
     SiteFrame at = view.moveToLevel(site, 0);
-    Axis x = at.x();
-    Axis y = at.y();
-    Axis z = at.z();
-    Axis[3] axes = void;
+    SiteAxis x = at.x();
+    SiteAxis y = at.y();
+    SiteAxis z = at.z();
+    SiteAxis[3] axes = void;
     final switch (turn) {
         case Turn.left:
             axes = [z, y, -x];
@@ -804,8 +804,7 @@ float calmBeside(ref const GraphView view, ref const SiteFrame flat, uint node) 
     uint there = view.depthOf(flat.node);
     if (here <= there + FLAT_DEPTH_SPAN && there <= here + FLAT_DEPTH_SPAN) {
         float away = (view.siteToNode(flat, node) * Point!float.origin()).distance(Point!float.origin());
-        float share = clamped((away - FLAT_RADIUS) / FLAT_BLEND, 0.0f, 1.0f);
-        return share * share * (3 - 2 * share);
+        return smoothStep(clamped((away - FLAT_RADIUS) / FLAT_BLEND, 0.0f, 1.0f));
     } else {
         return 1;
     }

@@ -19,12 +19,12 @@ import base.units : Time;
 import client.arguments : ExitStatus, exitStatus;
 import client.graphics.renderer : Renderer;
 import client.graphics.uniforms : PostSettings, postSettings;
+import client.hosting : cellLengthOf;
 import client.png : writePng;
-import client.structures : cellLengthOf;
 import client.system : makeDirectory;
 import client.world : LocalWorld, contractionOf;
 import common.color : LUMA, srgbToLinear;
-import common.material : materialNames;
+import app.scripts.claims : Ledger;
 import common.node : ChunkSlot;
 import common.position : Position;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
@@ -125,7 +125,7 @@ bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels, float ga
         Blocker blocker = blockerBefore(*world, face);
         const(char)[] hidden = "nothing";
         if (blocker.material.exists) {
-            hidden = materialNames.ptr[blocker.material.value.id];
+            hidden = world.graph.materials().names.ptr[blocker.material.value.id];
         }
         fprintf(roll.frame.report, "face: frame %u eye node %u chunk %u cell %.2f %.2f %.2f%s, detail stage %u, pixel %d %d, after gain %.5f (log step %.4f), before gain %.5f (log step %.4f), gain %.4f, first opaque cell before the face %.*s at %.3f\n", roll.written, chunk.slot, cast(uint) chunk.corner, world.graph.layout.cubeToGrid(inChunk.coords[0]), world.graph.layout.cubeToGrid(inChunk.coords[1]), world.graph.layout.cubeToGrid(inChunk.coords[2]), textFor(isCrossing, " (crossed)", ""), stage, column, row, shown, afterStep, before, beforeStep, cast(double) gain, cast(int) hidden.length, hidden.ptr, blocker.at);
     }
@@ -291,9 +291,10 @@ ExitStatus renderFilm(Arguments arguments) {
 
 ExitStatus filmShots(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game) {
     FilmRoll roll = FilmRoll(SettledFrame.of(renderer, game, report, FILM_WIDTH, FILM_HEIGHT), arguments.filmPath);
+    Ledger ledger;
     foreach (ref shot; arguments.film.shots) {
         size_t before = roll.written;
-        Script script = Script.make(&game, report);
+        Script script = Script.make(&game, report, &ledger);
         script.camera = StepHook(&filmFrame, &roll);
         ExitStatus ran = script.run(shot.run);
         if (ran != ExitStatus.ok) {
@@ -310,6 +311,7 @@ ExitStatus filmShots(Arguments arguments, FILE* report, ref Renderer renderer, r
     if (roll.eyeChunk.exists) {
         fprintf(report, "face: largest log step between frames of the aimed face before the gain %.4f, after it %.4f\n", roll.largestBeforeStep, roll.largestAfterStep);
     }
+    ledger.release();
     roll.previous.release();
     roll.frame.release();
     return exitStatus(roll.failures == 0);

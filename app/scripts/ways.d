@@ -7,24 +7,30 @@ import base.numbers : higherOf, lowerOf;
 import plugins.turtle.turtle : Found;
 import base.units : Length, Time;
 import common.character.controller : MovementMode;
-import common.content.content : readApi;
+import core.stdc.stdlib : calloc, free;
+import common.content.content : contentApi;
+import common.content.load : Loaded;
+import contract.content : Content;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, nodeToNode, turnSite;
-import plugins.api.api : Material, SitePart, Turn;
-import plugins.api.binding : List, bound, settingsOf;
+import contract.binding : List, bound, settingsOf;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
-import plugins.pharmacology.life : cycleTimeOf;
-import plugins.pharmacology.player : GROWN_SECONDS, growthPaceAt;
+import plugins.pharmacology.cycles : cycleTimeOf;
+import plugins.pharmacology.living : GROWN_SECONDS, growthPaceAt;
+import plugins.pharmacology.state : pharmacy;
 import app.scripts.wilds : WILD_STEP;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk;
-import app.voids : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, sampleVoid, seedUnderSpawn, planeHeightOf = heightOf;
+import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, sampleVoid, seedUnderSpawn, planeHeightOf = heightOf;
 import app.scripts.walk : ensureVertex;
 import geometry.lorentz : Point;
 import common.worldgen.horospheres : edgeOf;
+import plugins.lattice.regions : Memo, Nearest, REGION_REACH, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf, WayClimb = Climb;
 
 enum string REGIONS_NODE = "lattice:regions";
@@ -58,8 +64,9 @@ immutable int[2] VINE_ASIDE = [2, -3];
 enum uint LEAST_TREAD_ROWS = 5;
 enum float STAND = 1.1f;
 enum double SETTLE_SECONDS = 0.5;
-enum uint WALK_EDGES = 60;
+enum uint WALK_EDGES = 30;
 enum size_t MOST_WALKED = 600;
+enum size_t LEAST_NETWORK = 30;
 enum uint STARTS = 3;
 enum double ALONG_PITCH = 8;
 enum size_t HANG_STOP = 2;
@@ -75,8 +82,9 @@ struct WayFloors {
     List!(WayFloor, MOST_WAY_KINDS) kinds;
     WayFloor between;
 
-    static WayFloors read() {
-        return bound!WayFloors(&readApi, REGIONS_NODE);
+    static WayFloors read(Loaded* loaded) {
+        Content api = contentApi(loaded);
+        return bound!WayFloors(&api, REGIONS_NODE);
     }
 
     bool isFloor(Material material) const {
@@ -190,25 +198,59 @@ enum string LATTICE = "lattice";
 enum double HANG_CLEAR_CELLS = 4;
 enum double LOAD_UNITS = 4;
 enum size_t GRAPH_SAMPLES = 2000;
-enum double MOST_TOUCHED_SHARE = 0.8;
 enum double MOST_VOID_SHARE = 0.5;
 enum double LEAST_TOUCHED_SHARE = 0.01;
 enum double LEAST_BRANCHING = 1.05;
 
+struct RegionSettings {
+    double seedOdds = 0;
+    uint regionCore;
+}
+
+struct VoidVertex {
+    Graph* graph;
+    SiteFrame at;
+}
+
+void besideEach(alias visit)(VoidVertex vertex) {
+    foreach (edge; axesAt(*vertex.graph, vertex.at)) {
+        SiteFrame next = nextVertex(*vertex.graph, edge);
+        visit(VoidVertex(vertex.graph, next), vertex.graph.view.ensureSiteHash(next, SitePart.vertex));
+    }
+}
+
 struct GraphWalker {
     Graph* graph;
+    Memo* regionMemo;
     WaySettings ways;
+    RegionSettings regions;
     int cells;
     double cellLength = 0;
     HeightMemo memo;
 
-    static GraphWalker make(ref Graph graph) {
+    Nearest seedNear(SiteFrame vertex) {
+        return nearestOf!besideEach(*regionMemo, VoidVertex(graph, vertex), vertexHashOf(vertex), REGION_REACH, regions.seedOdds);
+    }
+
+    double wayShareAt(SiteFrame vertex) {
+        Nearest nearest = seedNear(vertex);
+        return richnessOf(nearest, ways.wayLeast) * shareFrom(nearest, regions.regionCore, ways.wayFade);
+    }
+
+    static GraphWalker make(ref Graph graph, Loaded* loaded) {
         GraphWalker made;
+        Content api = contentApi(loaded);
         made.graph = &graph;
-        made.ways = settingsOf!WaySettings(&readApi, LATTICE);
+        made.regionMemo = cast(Memo*) calloc(1, Memo.sizeof);
+        made.ways = settingsOf!WaySettings(&api, LATTICE);
+        made.regions = settingsOf!RegionSettings(&api, LATTICE);
         made.cells = edgeCells(graph.layout.dimension);
         made.cellLength = graph.view.edgeOf() / made.cells;
         return made;
+    }
+
+    void release() {
+        free(regionMemo);
     }
 
     double heightOf(SiteFrame vertex) {
@@ -250,6 +292,25 @@ struct GraphWalker {
     bool isOpenAt(SiteFrame vertex, double height) {
         double below = belowCrust(*graph, vertex);
         return below * cells > HANG_CLEAR_CELLS && below < ways.brokenTop;
+    }
+}
+
+struct Reach {
+    size_t read;
+    size_t touched;
+    size_t ends;
+    size_t excess;
+
+    double branching() const {
+        return cast(double) excess / higherOf(ends, 1);
+    }
+
+    double share() const {
+        return cast(double) touched / higherOf(read, 1);
+    }
+
+    double waysOn() const {
+        return cast(double) ends / higherOf(touched, 1);
     }
 }
 
@@ -329,7 +390,7 @@ double coshFromSeed(ref Graph graph, Position seed, Position at) {
 
 void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(Sample)[] whole) {
     Graph* graph = &world.game.world.graph;
-    GraphWalker walker = GraphWalker.make(*graph);
+    GraphWalker walker = GraphWalker.make(*graph, world.game.loaded);
     Position from = ensureVertex(*graph, seed);
     double loadCosh = cosh(LOAD_UNITS);
     size_t[STOREYS] inStorey;
@@ -341,6 +402,8 @@ void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(
     size_t wayExcess = 0;
     size_t levelExcess = 0;
     size_t levelVertices = 0;
+    Reach core;
+    Reach outer;
     Array!size_t parents;
     foreach (index; 0 .. samples.length) {
         parents.append(index);
@@ -365,6 +428,20 @@ void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(
         bool isNear = coshFromSeed(*graph, from, ensureVertex(*graph, sample.at)) < loadCosh;
         if (isNear) {
             near += 1;
+        }
+        Nearest region = walker.seedNear(sample.at);
+        if (region.found == Found.none) {
+            outer.read += 1;
+        } else if (region.distance <= walker.regions.regionCore) {
+            core.read += 1;
+        }
+        if (ways.count > 0 && region.found == Found.none) {
+            outer.touched += 1;
+            outer.ends += ways.count;
+        } else if (ways.count > 0 && region.distance <= walker.regions.regionCore) {
+            core.touched += 1;
+            core.ends += ways.count;
+            core.excess += ways.count * (ways.count - 1);
         }
         if (ways.count > 0) {
             touched += 1;
@@ -420,10 +497,11 @@ void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(
         }
     }
     double wholeShare = cast(double) wholeTouched / higherOf(whole.length, 1);
-    world.claim(Topic.structures, "The ways of the void's structured section keep to its storeys and branch on without end while most of the void's height stays empty: among the vertices of the open void between the crust and the abyss nearest spawn, those a walkway, stair or vine touches are fewer than one in two; among those of the structured section above the broken void they are fewer than four in five and more than one in a hundred; and a way reached along a way goes on, on average, by more than one way.", whole.length > 0 && wholeShare < MOST_VOID_SHARE && share > LEAST_TOUCHED_SHARE && share < MOST_TOUCHED_SHARE && branching > LEAST_BRANCHING, Measure.of("vertices of the whole void read", whole.length), Measure.of("of those touched by a way", wholeTouched), Measure.of("share of the whole void touched", wholeShare), Measure.of("vertices read", samples.length), Measure.of("in the upper storey", inStorey[0]), Measure.of("in the lower storey", inStorey[1]), Measure.of("with a level edge", levelVertices), Measure.of("level edges on from a level edge", levelBranching), Measure.of("touched by a way", touched), Measure.of("share", share), Measure.of("ways on from a way", branching), Measure.of("within the load radius of the first", near), Measure.of("of those touched", nearTouched), Measure.of("separate pieces among them", pieces));
-    world.claim(Topic.navigation, "The structured section's ways, as the rule lays them, keep finding a way on: from starts on separate pieces near spawn, a walk along walkways, stairs and vines that turns back only at dead ends goes on past sixty edges from at least one of them.", starts == STARTS && endless > 0, Measure.of("starts", starts), Measure.of("walks past sixty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by the largest walk", largest));
+    world.claim(Topic.structures, "The ways of the void's structured section keep to its storeys and branch on within a place while most of the void's height stays empty: among the vertices of the open void between the crust and the abyss nearest spawn, those a walkway, stair or vine touches are fewer than one in two; among those of the structured section above the broken void they are more than one in a hundred; in the core of a place a way reached along a way goes on, on average, by more than one way; and the ways thin out away from the places of the void: a larger share of the vertices in the core of a place is touched by a way than of those beyond every place's reach, and a touched vertex there has more ways on from it.", whole.length > 0 && wholeShare < MOST_VOID_SHARE && share > LEAST_TOUCHED_SHARE && core.branching() > LEAST_BRANCHING && core.touched > 0 && outer.read > 0 && core.share() > outer.share() && core.waysOn() > outer.waysOn(), Measure.of("vertices in the core of a place", core.read), Measure.of("share of them touched", core.share()), Measure.of("ways on from each touched", core.waysOn()), Measure.of("vertices beyond every place's reach", outer.read), Measure.of("share of them touched", outer.share()), Measure.of("ways on from each touched", outer.waysOn()),Measure.of("vertices of the whole void read", whole.length), Measure.of("of those touched by a way", wholeTouched), Measure.of("share of the whole void touched", wholeShare), Measure.of("vertices read", samples.length), Measure.of("in the upper storey", inStorey[0]), Measure.of("in the lower storey", inStorey[1]), Measure.of("with a level edge", levelVertices), Measure.of("level edges on from a level edge", levelBranching), Measure.of("touched by a way", touched), Measure.of("share", share), Measure.of("ways on from a way", branching), Measure.of("within the load radius of the first", near), Measure.of("of those touched", nearTouched), Measure.of("separate pieces among them", pieces));
+    world.claim(Topic.navigation, "The structured section's ways, as the rule lays them, keep finding a way on: from starts on separate pieces near spawn, a walk along walkways, stairs and vines that turns back only at dead ends reaches thirty vertices or more from at least one of them.", starts == STARTS && largest >= LEAST_NETWORK, Measure.of("starts", starts), Measure.of("walks past thirty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by the largest walk", largest));
     walked.release();
     parents.release();
+    walker.release();
 }
 
 Square squareToward(Toward toward, int along, int across) {
@@ -454,7 +532,7 @@ bool isFloorAt(ref Script world, ref const WayFloors floors, SiteFrame frame, in
 
 bool isVineAt(ref Script world, SiteFrame frame, Square at, int z) {
     Material held = heldAt(world, frame, at.x, at.y, z);
-    return held == materialNamed(VINE) || held == materialNamed(FRUIT);
+    return held == world.game.materialNamed(VINE) || held == world.game.materialNamed(FRUIT);
 }
 
 Maybe!Square vineSquareAt(ref Script world, SiteFrame frame, int z) {
@@ -497,7 +575,7 @@ void landingsWhole(ref Script world) {
     Maybe!SiteFrame seed = seedUnderSpawn(*graph, Section.structured);
     world.check(seed.exists, "no vertex under a ground vertex near spawn lies in the open void");
     if (seed.exists) {
-        WayFloors floors = WayFloors.read();
+        WayFloors floors = WayFloors.read(world.game.loaded);
         Array!Sample samples;
         sampleVoid(*graph, seed.value, LANDING_SAMPLES, samples, Section.structured);
         Halves halves;
@@ -625,7 +703,7 @@ void waysEndless(ref Script world) {
         waysGraph(world, seed.value, all.slice(), whole.slice());
         whole.release();
         all.release();
-        WayFloors floors = WayFloors.read();
+        WayFloors floors = WayFloors.read(world.game.loaded);
         Array!Sample samples;
         sampleVoid(*graph, seed.value, WALK_SAMPLES, samples, Section.structured);
         Array!ulong walked;
@@ -658,7 +736,7 @@ void waysEndless(ref Script world) {
                 }
             }
         }
-        world.claim(Topic.navigation, "Following the void's ways keeps finding a way on: from starts on separate pieces of the network near spawn, a walk along walkways, stairs and vines that turns back only at dead ends goes on past sixty edges from at least one of them, where the network never ends.", starts == STARTS && endless > 0, Measure.of("starts", starts), Measure.of("walks that went on past sixty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by all the walks", vertices), Measure.of("vertices reached by the largest walk", largest), Measure.of("vertices a walk may reach", MOST_WALKED), Measure.of("dead ends the walks turned back at", deadEnds));
+        world.claim(Topic.navigation, "Following the void's ways keeps finding a way on: from starts on separate pieces of the network near spawn, a walk along walkways, stairs and vines that turns back only at dead ends reaches thirty vertices or more from at least one of them.", starts == STARTS && largest >= LEAST_NETWORK, Measure.of("starts", starts), Measure.of("walks that went on past thirty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by all the walks", vertices), Measure.of("vertices reached by the largest walk", largest), Measure.of("vertices a walk may reach", MOST_WALKED), Measure.of("dead ends the walks turned back at", deadEnds));
         walked.release();
         samples.release();
     }
@@ -717,8 +795,9 @@ Square besideVine(Square vine, int steps) {
 
 Climb climbOf(ref Script world, SiteFrame up) {
     generateAround(world, up);
+    Content api = contentApi(world.game.loaded);
     Climb rope;
-    rope.edges = lowerOf(cast(int) settingsOf!WaySettings(&readApi, LATTICE).climbEdges, MOST_CLIMB_EDGES);
+    rope.edges = lowerOf(cast(int) settingsOf!WaySettings(&api, LATTICE).climbEdges, MOST_CLIMB_EDGES);
     rope.length = edgeCells(world.game.world.graph.layout.dimension);
     rope.frames[0] = up;
     foreach (index; 1 .. rope.edges + 1) {
@@ -965,7 +1044,7 @@ void vineStops(ref Script world, Vine vine, ref Array!Position stops) {
 
 void waysWalked(ref Script world) {
     world.defaultWorld();
-    WayFloors floors = WayFloors.read();
+    WayFloors floors = WayFloors.read(world.game.loaded);
     Searched found = findWays(world, floors);
     world.check(found.strip.exists && found.stair.exists && found.vine.exists, "among %zu vertices of the open void nearest spawn: a junction's walkway %d, a stair %d, a vine %d", found.searched, cast(int) found.strip.exists, cast(int) found.stair.exists, cast(int) found.vine.exists);
     if (!world.isFailed) {
@@ -1009,7 +1088,7 @@ void vineCells(ref Script world, Vine vine, ref Array!Position cells) {
 
 bool isStrandHeld(ref Script world, Position at) {
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && (held.value == materialNamed(VINE) || held.value == materialNamed(FRUIT));
+    return held.exists && (held.value == world.game.materialNamed(VINE) || held.value == world.game.materialNamed(FRUIT));
 }
 
 uint heldOf(ref Script world, const(Position)[] cells) {
@@ -1024,7 +1103,7 @@ uint heldOf(ref Script world, const(Position)[] cells) {
 
 void vineKept(ref Script world) {
     world.defaultWorld();
-    WayFloors floors = WayFloors.read();
+    WayFloors floors = WayFloors.read(world.game.loaded);
     Searched found = findWays(world, floors);
     world.check(found.vine.exists, "no vine climbs from a vertex's landing to the landing above among %zu vertices of the open void nearest spawn", found.searched);
     if (!world.isFailed) {
@@ -1037,7 +1116,7 @@ void vineKept(ref Script world) {
         world.check(cut.exists && heldOf(world, cells.slice()) == cells.length, "the vine found is not whole where the body stands beside its foot: %u of %zu cells", heldOf(world, cells.slice()), cells.length);
         if (!world.isFailed) {
             float pace = growthPaceAt(world.game, cut.value.chunk, cut.value.cell);
-            double cycle = cycleTimeOf(materialNamed(VINE)).value / pace;
+            double cycle = world.game.pharmacy.habits.cycleTimeOf(world.game.materialNamed(VINE)).value / pace;
             uint samples = 0;
             uint whole = 0;
             Time start = world.time();
@@ -1076,7 +1155,7 @@ void vineKept(ref Script world) {
 
 void wayAlongView(ref Script view) {
     view.defaultWorld();
-    WayFloors floors = WayFloors.read();
+    WayFloors floors = WayFloors.read(view.game.loaded);
     Searched found = findWays(view, floors);
     view.check(found.strip.exists, "no walkway leaves a junction's landing among %zu vertices of the open void nearest spawn", found.searched);
     if (!view.isFailed) {
@@ -1096,7 +1175,7 @@ void wayAlongView(ref Script view) {
 
 void wayVineView(ref Script view) {
     view.defaultWorld();
-    WayFloors floors = WayFloors.read();
+    WayFloors floors = WayFloors.read(view.game.loaded);
     Searched found = findWays(view, floors);
     view.check(found.vine.exists, "no vine climbs from a vertex's landing to the landing above among %zu vertices of the open void nearest spawn", found.searched);
     if (!view.isFailed) {

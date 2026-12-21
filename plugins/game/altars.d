@@ -6,20 +6,21 @@ import base.units : Length;
 import common.character.controller : CharacterState;
 import common.material : has;
 import common.position : Position;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.areas : Place;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Game, NOTE_CAPACITY, Note, NoteKind, Screen;
+import plugins.game.game : Game;
 import plugins.game.hud : LINE_CAPACITY, placeTitle;
-import plugins.game.roles : altarBlocks, votiveItem;
-import plugins.game.visited : firstMarkOn;
+import plugins.game.mapgraph : firstMarkOn;
+import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
+import plugins.game.ui : Screen;
 
 enum string NO_VOTIVE = "the altar takes a votive, and you carry none: temples keep them in their offering chests";
 enum string NO_MARKS = "a votive carries you only to a place you marked: mark one on the map first";
-enum string ALTAR_GONE = "the altar is gone; the votive stays with you";
+enum string ALTAR_GONE = "the altar is gone. The votive stays with you";
 
-bool isAltar(Material material) {
-    return altarBlocks.has(material);
+bool isAltar(ref const Game game, Material material) {
+    return game.tables.roles.altarBlocks.has(material);
 }
 
 void tell(ref Game game, string text) {
@@ -28,7 +29,7 @@ void tell(ref Game game, string text) {
 }
 
 void offerAtAltar(ref Game game) {
-    if (game.inventory.countOf(votiveItem) == 0) {
+    if (game.inventory.countOf(game.tables.roles.votiveItem) == 0) {
         tell(game, NO_VOTIVE);
     } else if (game.marks.length == 0) {
         tell(game, NO_MARKS);
@@ -41,7 +42,7 @@ void offerAtAltar(ref Game game) {
 
 bool isAltarStanding(ref const Game game, BlockSpot spot) {
     Maybe!Material standing = game.materialAt(spot.chunk, spot.cell);
-    return standing.exists && isAltar(standing.value);
+    return standing.exists && game.isAltar(standing.value);
 }
 
 void goToMark(ref Game game, uint index) {
@@ -61,10 +62,10 @@ bool travelToMark(ref Game game, uint index) {
         game.generateWithin(at, game.bodyReach());
         CharacterState there = game.placedState(at, Length(0));
         if (game.isInsideAt(there, game.bodySolid())) {
-            game.write(0, printed(buffer[], "blocks fill %.*s now: clear it or choose another mark; the votive stays with you", cast(int) title.length, title.ptr));
+            game.write(0, printed(buffer[], "blocks fill %.*s now: clear it or choose another mark. The votive stays with you", cast(int) title.length, title.ptr));
             return false;
         } else {
-            game.inventory.spend(votiveItem, 1);
+            game.inventory.spend(game.tables.roles.votiveItem, 1);
             game.closeScreen();
             game.standAs(there);
             game.write(0, printed(buffer[], "the votive is gone, and you stand at %.*s", cast(int) title.length, title.ptr));

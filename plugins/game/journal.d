@@ -6,23 +6,27 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import client.sights : sightAt, sightCount;
-import plugins.api.api : KindTag, SightKind;
-import plugins.crafting.crafting : IdSet, Insight, Reward, insights;
+import contract.sights : SightKind;
+import contract.tags : KindTag;
+import plugins.crafting.crafting : IdSet, Insight, InsightRule, Reward;
 import plugins.game.bindings : Action;
-import plugins.game.game : Game, Note, UiAction, UiKind;
-import plugins.game.guide : Goal, TEXT_CAPACITY, currentGoal, guide, space, withKeys;
-import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, NAME_CAPACITY, Panel, WHITE, describe, rewardTitle, rgba;
+import plugins.game.game : Game;
+import plugins.game.guide : Goal, GuideTables, TEXT_CAPACITY, currentGoal, space, withKeys;
+import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.landing : Earning, earningOf, isFirstEarning, placeCount;
-import plugins.game.screens : FOLDED_SIGN, UNFOLDED_SIGN, actOn, centered, frame, heading, titledIn;
+import plugins.game.names : NAME_CAPACITY, rewardTitle;
+import plugins.game.notes : Note, describe;
+import plugins.game.ui : UiAction, UiKind;
+import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, actOn, centered, frame, heading, titledIn;
 
 enum uint JOURNAL_COLUMNS = 120;
 enum uint NEW_MARK = rgba(255, 160, 40, 255);
 enum uint LEAST_SIDE_COLUMNS = 36;
 enum uint SECONDS_PER_MINUTE_WHOLE = 60;
 enum string ALL_DONE = "every quest is done";
-enum string NOTHING_NOTICED = "nothing yet; look closely at what you mine and make, and where you stand";
-enum string PLACES_LEFT = "the rest are out there; stand on one to have reached it";
+enum string NOTHING_NOTICED = "nothing yet. Look closely at what you mine and make, and where you stand";
+enum string PLACES_LEFT = "the rest are out there. Stand on one to have reached it";
 enum string NOTHING_SAID = "nothing has been said yet";
 
 enum Freshness : ubyte {
@@ -95,7 +99,7 @@ void markedRow(ref Hud hud, ref Panel panel, const(char)[] shown, uint color, Fr
     hud.rowOver(panel, shown, color, glowOf(freshness));
 }
 
-uint topicStart(uint goal) {
+uint topicStart(ref const GuideTables guide, uint goal) {
     uint index = 0;
     while (index < goal && guide.goals.ptr[index].topic != guide.goals.ptr[goal].topic) {
         index += 1;
@@ -103,14 +107,15 @@ uint topicStart(uint goal) {
     return index;
 }
 
-bool isInTopic(uint goal, uint first) {
+bool isInTopic(ref const GuideTables guide, uint goal, uint first) {
     return guide.goals.ptr[goal].topic == guide.goals.ptr[first].topic;
 }
 
 TopicCount topicCountOf(ref const Game game, uint first) {
+    const(GuideTables)* guide = &game.tables.guide;
     TopicCount count;
     foreach (index; first .. cast(uint) guide.goals.length) {
-        if (isInTopic(index, first)) {
+        if ((*guide).isInTopic(index, first)) {
             count.total += 1;
             if (game.goalsDone.has(index)) {
                 count.done += 1;
@@ -126,8 +131,9 @@ bool isTopicDone(ref const Game game, uint first) {
 }
 
 bool hasFreshGoal(ref const Game game, uint first) {
+    const(GuideTables)* guide = &game.tables.guide;
     uint index = first;
-    while (index < guide.goals.length && !(isInTopic(index, first) && isFreshGoal(game, index))) {
+    while (index < guide.goals.length && !((*guide).isInTopic(index, first) && isFreshGoal(game, index))) {
         index += 1;
     }
     return index < guide.goals.length;
@@ -138,8 +144,9 @@ bool isFreshGoal(ref const Game game, uint goal) {
 }
 
 void doneRows(ref Hud hud, ref const Game game, ref Panel panel, uint first) {
+    const(GuideTables)* guide = &game.tables.guide;
     foreach (index; first .. cast(uint) guide.goals.length) {
-        if (isInTopic(index, first) && game.goalsDone.has(index)) {
+        if ((*guide).isInTopic(index, first) && game.goalsDone.has(index)) {
             char[LINE_CAPACITY] line;
             const(char)[] title = guide.goals.ptr[index].title;
             markedRow(hud, panel, printed(line[], "done: %.*s", cast(int) title.length, title.ptr), DIM, freshnessOf(isFreshGoal(game, index)));
@@ -153,18 +160,19 @@ void countedHeading(ref Hud hud, ref Panel panel, const(char)[] title, uint done
 }
 
 void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel, uint first, MaybeIndex!uint current) {
+    const(GuideTables)* guide = &game.tables.guide;
     TopicCount count = topicCountOf(game, first);
     countedHeading(hud, panel, guide.goals.ptr[first].topic, count.done, count.total);
-    if (current.exists && topicStart(current.value) == first) {
+    if (current.exists && (*guide).topicStart(current.value) == first) {
         char[TEXT_CAPACITY] buffer;
         char[LINE_CAPACITY] line;
         const(Goal)* goal = &guide.goals.ptr[current.value];
         hud.row(panel, printed(line[], "now: %.*s", cast(int) goal.title.length, goal.title.ptr), CYAN);
-        hud.row(panel, withKeys(goal.text, controls, buffer[]), WHITE);
+        hud.row(panel, withKeys(goal.text, controls, game.linkage.extras, buffer[]), WHITE);
         space(panel);
     }
     foreach (index; first .. cast(uint) guide.goals.length) {
-        if (isInTopic(index, first) && !game.goalsDone.has(index) && current != MaybeIndex!uint.of(index)) {
+        if ((*guide).isInTopic(index, first) && !game.goalsDone.has(index) && current != MaybeIndex!uint.of(index)) {
             hud.row(panel, guide.goals.ptr[index].title, WHITE);
         }
     }
@@ -175,7 +183,7 @@ void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls
 void foldedTopicRows(ref Hud hud, ref const Game game, ref Panel panel, uint first) {
     char[LINE_CAPACITY] buffer;
     TopicCount count = topicCountOf(game, first);
-    const(char)[] topic = guide.goals.ptr[first].topic;
+    const(char)[] topic = game.tables.guide.goals.ptr[first].topic;
     string sign = FOLDED_SIGN;
     if (game.journal.unfolded.has(first)) {
         sign = UNFOLDED_SIGN;
@@ -195,28 +203,30 @@ void foldedTopicRows(ref Hud hud, ref const Game game, ref Panel panel, uint fir
 }
 
 void questRows(ref Hud hud, ref const Game game, ref const Controls controls, ref Panel panel) {
+    const(GuideTables)* guide = &game.tables.guide;
     MaybeIndex!uint current = currentGoal(game);
     if (current.exists) {
-        openTopicRows(hud, game, controls, panel, topicStart(current.value), current);
+        openTopicRows(hud, game, controls, panel, (*guide).topicStart(current.value), current);
     } else {
         hud.row(panel, ALL_DONE, GOLD);
         space(panel);
     }
     foreach (first; 0 .. cast(uint) guide.goals.length) {
-        if (topicStart(first) == first && !isTopicDone(game, first) && !(current.exists && topicStart(current.value) == first)) {
+        if ((*guide).topicStart(first) == first && !isTopicDone(game, first) && !(current.exists && (*guide).topicStart(current.value) == first)) {
             openTopicRows(hud, game, controls, panel, first, current);
         }
     }
     foreach (first; 0 .. cast(uint) guide.goals.length) {
-        if (topicStart(first) == first && isTopicDone(game, first)) {
+        if ((*guide).topicStart(first) == first && isTopicDone(game, first)) {
             foldedTopicRows(hud, game, panel, first);
         }
     }
 }
 
 void noticedRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    const(InsightRule)[] insights = game.crafting.insights.slice();
     const(Insight)[] order = game.noticed.slice();
-    countedHeading(hud, panel, "noticed", game.noticed.count(), cast(uint) insights().length);
+    countedHeading(hud, panel, "noticed", game.noticed.count(), cast(uint) insights.length);
     if (order.length == 0) {
         hud.row(panel, NOTHING_NOTICED, WHITE);
     }
@@ -224,13 +234,14 @@ void noticedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     while (at > 0) {
         at -= 1;
         Freshness freshness = freshnessOf(at >= game.journal.fresh.noticed);
-        markedRow(hud, panel, insights()[order[at].id].title, CYAN, freshness);
-        markedRow(hud, panel, insights()[order[at].id].notice, WHITE, freshness);
+        markedRow(hud, panel, insights[order[at].id].title, CYAN, freshness);
+        markedRow(hud, panel, insights[order[at].id].notice, WHITE, freshness);
     }
 }
 
-bool isEarnedBy(uint insight, Reward reward) {
-    return insights()[insight].earns.exists && insights()[insight].earns.value == reward;
+bool isEarnedBy(ref const Game game, uint insight, Reward reward) {
+    const(InsightRule)* rule = &game.crafting.insights.ptr[insight];
+    return rule.earns.exists && rule.earns.value == reward;
 }
 
 MaybeIndex!uint earnedAt(ref const Game game, Reward reward) {
@@ -239,7 +250,7 @@ MaybeIndex!uint earnedAt(ref const Game game, Reward reward) {
     uint done = 0;
     uint at = 0;
     while (at < order.length && done < needed) {
-        if (isEarnedBy(order[at].id, reward)) {
+        if (game.isEarnedBy(order[at].id, reward)) {
             done += 1;
         }
         at += 1;
@@ -254,8 +265,8 @@ MaybeIndex!uint earnedAt(ref const Game game, Reward reward) {
 void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     Array!Earned earned;
     uint rewards = 0;
-    foreach (index, ref rule; insights()) {
-        if (rule.earns.exists && isFirstEarning(cast(uint) index)) {
+    foreach (index, ref rule; game.crafting.insights.slice()) {
+        if (rule.earns.exists && game.isFirstEarning(cast(uint) index)) {
             rewards += 1;
             MaybeIndex!uint at = earnedAt(game, rule.earns.value);
             if (at.exists) {
@@ -273,14 +284,14 @@ void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
         countedHeading(hud, panel, "earned by noticing", cast(uint) earned.length, rewards);
         foreach (ref one; earned.slice()) {
             char[NAME_CAPACITY] named;
-            markedRow(hud, panel, rewardTitle(one.reward, named[]), GOLD, freshnessOf(one.at >= game.journal.fresh.noticed));
+            markedRow(hud, panel, rewardTitle(game, one.reward, named[]), GOLD, freshnessOf(one.at >= game.journal.fresh.noticed));
         }
-        foreach (index, ref rule; insights()) {
-            if (rule.earns.exists && isFirstEarning(cast(uint) index) && !earnedAt(game, rule.earns.value).exists) {
+        foreach (index, ref rule; game.crafting.insights.slice()) {
+            if (rule.earns.exists && game.isFirstEarning(cast(uint) index) && !earnedAt(game, rule.earns.value).exists) {
                 char[NAME_CAPACITY] named;
                 char[LINE_CAPACITY] buffer;
                 Earning earning = earningOf(game, rule.earns.value);
-                const(char)[] title = rewardTitle(rule.earns.value, named[]);
+                const(char)[] title = rewardTitle(game, rule.earns.value, named[]);
                 hud.row(panel, printed(buffer[], "%.*s: %u of %u noticed", cast(int) title.length, title.ptr, earning.done, earning.needed), WHITE);
             }
         }
@@ -331,7 +342,7 @@ void messageRows(ref Hud hud, ref const Game game, ref Panel panel) {
         char[LINE_CAPACITY] buffer;
         const(Note)* note = &game.chat.ptr[index];
         uint seconds = cast(uint) note.at.value;
-        const(char)[] text = describe(*note, said[]);
+        const(char)[] text = describe(game, *note, said[]);
         markedRow(hud, panel, printed(buffer[], "%u:%02u  %.*s", seconds / SECONDS_PER_MINUTE_WHOLE, seconds % SECONDS_PER_MINUTE_WHOLE, cast(int) text.length, text.ptr), WHITE, freshnessOf(index >= game.journal.fresh.said));
     }
 }

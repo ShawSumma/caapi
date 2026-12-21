@@ -28,15 +28,9 @@ insight monu-landfall like landfall {
     landed: ship:monu
 }
 
-look ochre-sky { air -> ochre-glow }
-look monu-sky { air -> monu-glow }
-look toxic-sky { air -> toxic-glow }
-
-table upper-air [color: from: depth: brightness: clearing:] {
-    ochre-glow [#e2a07e 8 2 1.49 4]
-    monu-glow [#dcd8cf 8 2 0.925 4]
-    toxic-glow [#75801f 8 2 3.3 4]
-}
+look ochre-sky { }
+look monu-sky { }
+look toxic-sky { }
 
 material peroxide { color: #0e0d12, grain: 0.02, fluid, break-seconds: 0.7 }
 

@@ -6,22 +6,25 @@ import base.maybe : Maybe;
 import base.units : Length;
 import base.vector3 : Vec3, plus, scaled;
 import client.camera : CAMERA_FORWARD;
-import client.structures : cellLengthOf;
+import client.hosting : cellLengthOf;
 import client.world : Placement;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : Cover;
-import common.worldgen.horospheres : ROOT, edgeOf, ensurePlaneHeight, ensureUndersideAt;
-import common.worldgen.palette : palette;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, groundSite, moveToLevel, sideAxis, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : KindTag, Material, Turn;
+import contract.material : Material;
+import contract.site : Turn;
+import contract.tags : KindTag;
 import plugins.crafting.inventory : Stack;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Key, RouteWaypoint;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import app.script : Script, degrees, materialNamed, named;
 import app.scripts.caves : CAVES_RIM_BACK, CAVES_RIM_RISE;
 import app.scripts.structure_library : CopyWell, LIBRARY_GROUND, LIBRARY_WELL, copyRoomUnder, ensureCopyWell;
@@ -89,7 +92,7 @@ void inStack(string name, float edges, string floor, float lift, float back, dou
     if (port.exists) {
         view.mode(MovementMode.noclip);
         view.game.placeAt(port.value, Length(-edges * view.game.world.graph.view.edgeOf()));
-        Maybe!Position found = walk.nearestAround(view, view.game.characterState.position, materialNamed(floor));
+        Maybe!Position found = walk.nearestAround(view, view.game.characterState.position, view.game.materialNamed(floor));
         view.check(found.exists, "no %s lies within %.2f of the well %.2f edges down in %s", floor.ptr, walk.SEARCH_REACH, edges, name.ptr);
         if (found.exists) {
             view.game.placeAt(found.value, Length(lift));
@@ -133,7 +136,7 @@ void waterTank(float rise, float back, double yaw, double pitch)(ref Script view
     walk.spawn(view);
     view.game.rules = Rules.creative;
     view.game.generateWithin(view.game.characterState.position, Length(TANK_REACH));
-    Material water = materialNamed("base:water");
+    Material water = view.game.materialNamed("base:water");
     float ahead = -TANK_BEHIND;
     while (ahead <= TANK_AHEAD) {
         float right = -TANK_HALF_WIDE;
@@ -150,8 +153,8 @@ void waterTank(float rise, float back, double yaw, double pitch)(ref Script view
     foreach (mark; TANK_MARKS) {
         foreach (index, block; TANK_MARK_BLOCKS) {
             float side = TANK_MARK_ASIDE * (2.0f * index - 1);
-            layAt(view, besideCamera(view, side, 0, mark), materialNamed(block), Cover.over);
-            layAt(view, besideCamera(view, side, -1, mark), materialNamed(block), Cover.over);
+            layAt(view, besideCamera(view, side, 0, mark), view.game.materialNamed(block), Cover.over);
+            layAt(view, besideCamera(view, side, -1, mark), view.game.materialNamed(block), Cover.over);
         }
     }
     view.mode(MovementMode.noclip);
@@ -170,7 +173,7 @@ Maybe!SiteFrame deepestGround(ref Script view) {
     Graph* graph = &view.game.world.graph;
     Array!uint grounds = walk.groundsAround(view, SPAWN_GROUNDS);
     Maybe!SiteFrame found;
-    float lowest = palette.shape.waterLevel;
+    float lowest = view.game.loaded.palette.shape.waterLevel;
     foreach (ground; grounds.slice()) {
         foreach (index; 0 .. CORNER_COUNT) {
             Corner corner = cast(Corner) index;
@@ -195,7 +198,7 @@ void lakeView(float over, double yaw, double pitch)(ref Script view) {
     view.check(lake.exists, "no ground vertex among the %zu grounds around spawn lies under the water level", SPAWN_GROUNDS);
     if (lake.exists) {
         view.mode(MovementMode.noclip);
-        view.game.placeAt(view.game.world.graph.ensureVertex(lake.value), Length(palette.shape.waterLevel + over));
+        view.game.placeAt(view.game.world.graph.ensureVertex(lake.value), Length(view.game.loaded.palette.shape.waterLevel + over));
         view.look(degrees(yaw), degrees(pitch));
     }
     view.wait(SETTLE_SECONDS);
@@ -213,7 +216,7 @@ void signAtPort(string name, string material, double yaw, float back, double pit
     Maybe!Position port = walk.ensurePort(view);
     view.check(port.exists, "found no port among the vertices nearest the root of %s", name.ptr);
     if (port.exists) {
-        Maybe!Position sign = walk.nearestAround(view, port.value, materialNamed(material));
+        Maybe!Position sign = walk.nearestAround(view, port.value, view.game.materialNamed(material));
         view.check(sign.exists, "no %s lies within %.2f of the port of %s", material.ptr, walk.SEARCH_REACH, name.ptr);
         if (sign.exists) {
             view.mode(MovementMode.noclip);
@@ -234,10 +237,10 @@ void catalogDesk(ref Script view) {
     view.structure("library");
     view.mode(MovementMode.noclip);
     noclip(view, CATALOG_DROP, Key.down);
-    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, materialNamed("pharmacology:catalog"), CATALOG_HOPS);
+    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, view.game.materialNamed("pharmacology:catalog"), CATALOG_HOPS);
     view.check(found.exists, "no catalog stands within %u hops of the library's start", CATALOG_HOPS);
     if (found.exists) {
-        view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
+        view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
         view.game.placeAt(found.value, Length(0.06f));
         view.look(degrees(0), degrees(STRAIGHT_DOWN_DEGREES));
         view.interact();
@@ -329,7 +332,7 @@ void copyRoomCopies(ref Script view) {
     view.enterRoute();
     view.wait(SETTLE_SECONDS);
     climb.follow(view, Maybe!size_t.init);
-    Maybe!Position desk = walk.nearestAround(view, view.game.characterState.position, materialNamed("game:collating-desk"));
+    Maybe!Position desk = walk.nearestAround(view, view.game.characterState.position, view.game.materialNamed("game:collating-desk"));
     view.check(desk.exists, "no desk lies where the stair ends");
     if (!view.isFailed) {
         view.look(climb.waypointTo(view, desk.value).yaw, degrees(0));

@@ -1,7 +1,8 @@
 module plugins.horospheres.plugin;
 
-import plugins.api.api : Registry, entryOf;
-import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
+import contract.api : entryOf;
+import contract.content : FIRST_VERSION, Manifest, ON_BASE;
+import contract.registry : Registry;
 
 immutable Manifest MANIFEST = Manifest("horospheres", FIRST_VERSION, ON_BASE[], null, null, null, null, import("plugins/horospheres/horospheres.decl"), import("plugins/horospheres/horospheres.content"));
 

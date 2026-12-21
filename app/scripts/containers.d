@@ -5,7 +5,7 @@ import core.stdc.stdlib : calloc, free;
 import base.array : Array, Readers;
 import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap;
-import base.limbo : limbo;
+import base.limbo : Limbo;
 import base.parallel : Executor, MOST_OPEN_JOBS, ParallelJob, Rank, TaskSource, WorkerPool;
 import base.splitmix : SplitMix;
 import app.script : Script;
@@ -106,9 +106,10 @@ void bumpThroughFind(ref Map map, ref Reference expected, uint key) {
 }
 
 void driveMap(ref Script world, Readers readers, const(char)* mode) {
+    Limbo limbo;
     Map map;
     if (readers == Readers.concurrent) {
-        map.admitReaders();
+        map.admitReaders(&limbo);
     }
     Reference expected = Reference.make(DRIVEN_KEYS);
     SplitMix random = SplitMix(DRIVEN_KEYS);
@@ -151,13 +152,14 @@ void driveMap(ref Script world, Readers readers, const(char)* mode) {
     checkPhase(world, map, expected, mode, "growing again after clear");
     map.release();
     expected.release();
-    limbo.empty();
+    limbo.release();
 }
 
 void driveArray(ref Script world, Readers readers, const(char)* mode) {
+    Limbo limbo;
     Array!ulong items;
     if (readers == Readers.concurrent) {
-        items.admitReaders();
+        items.admitReaders(&limbo);
     }
     Reference expected = Reference.make(ARRAY_ITEMS);
     size_t count = 0;
@@ -211,7 +213,7 @@ void driveArray(ref Script world, Readers readers, const(char)* mode) {
     world.check(wrong == 0, "an array with %s readers disagrees with its reference in %u places", mode, wrong);
     items.release();
     expected.release();
-    limbo.empty();
+    limbo.release();
 }
 
 struct Shared {
@@ -264,10 +266,11 @@ void readShared(void* context, size_t index, uint worker) {
 }
 
 void readWhileGrowing(ref Script world) {
+    Limbo limbo;
     Map map;
-    map.admitReaders();
+    map.admitReaders(&limbo);
     Array!ulong items;
-    items.admitReaders();
+    items.admitReaders(&limbo);
     Shared held;
     held.map = &map;
     held.items = &items;
@@ -324,7 +327,7 @@ void readWhileGrowing(ref Script world) {
     world.check(missing == 0 && map.live == SHARED_STABLE, "after the readers stopped %u stable entries were wrong and %llu entries were live of %u", missing, cast(ulong) map.live, SHARED_STABLE);
     map.release();
     items.release();
-    limbo.empty();
+    limbo.release();
 }
 
 void containers(ref Script world) {

@@ -9,13 +9,15 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.game.around : BlockSpot;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : toggleRecording;
+import plugins.game.crafts : craft;
 import plugins.game.figure : ArmWork, STRIDE_SWING;
-import plugins.game.game : Click, Key, Screen, UiKind;
-import plugins.game.stacking : MOST_FRAMES, addExposure, chooseReference, plateSeed, stackScreen, trueReference;
+import plugins.game.ui : Click, Screen, UiKind;
+import plugins.game.keys : Key;
+import plugins.game.stacking : MOST_FRAMES, addExposure, buildStack, chooseReference, plateSeed, trueReference;
 import app.script : Script, degrees, extractOf, materialNamed, named, recipeNamed;
-import plugins.pharmacology.organism : starterDoses;
-import plugins.pharmacology.panels : acting;
-import plugins.pharmacology.player : bodyScreen, chooseCompound, keepCompound, organism;
+import plugins.pharmacology.compounds : chooseCompound, keepCompound;
+import plugins.pharmacology.panels : acting, buildBody;
+import plugins.pharmacology.state : organism, pharmacy;
 import app.scripts.ship : stackConsoleSpot;
 import app.scripts.views : lookingHere, noclip, screen;
 import walk = app.scripts.walk : SETTLE_SECONDS;
@@ -39,7 +41,7 @@ void bundle(ref Script world) {
     walk.spawn(world);
     Stack flowers;
     foreach (index, genes; BUNDLED_STRAINS) {
-        Stack run = Stack.ofLiving(named("base:flower"), BUNDLED_COUNTS[index], genes, VIEW_BRED);
+        Stack run = Stack.ofLiving(world.game.named("base:flower"),BUNDLED_COUNTS[index], genes, VIEW_BRED);
         run.pourInto(flowers);
     }
     world.game.inventory.slots[0] = flowers;
@@ -57,7 +59,7 @@ void minimapFixtures(ref Script view) {
     walk.spawn(view);
     view.look(degrees(0), degrees(40));
     foreach (fixture; MINIMAP_FIXTURES) {
-        view.game.inventory.slots[0] = Stack(named(fixture), 1);
+        view.game.inventory.slots[0] = Stack(view.game.named(fixture), 1);
         view.material(1);
         view.step();
         view.placeBlock();
@@ -82,7 +84,7 @@ void lampDaylight(ref Script view) {
     walk.spawn(view);
     view.look(degrees(-DAYLIGHT_ROW_TURN), degrees(DAYLIGHT_ROW_PITCH));
     foreach (block; DAYLIGHT_ROW) {
-        view.game.inventory.slots[0] = Stack(named(block), 1);
+        view.game.inventory.slots[0] = Stack(view.game.named(block), 1);
         view.material(1);
         view.step();
         view.placeBlock();
@@ -111,7 +113,7 @@ void grainRow(Edited edited)(ref Script view) {
     view.game.rules = Rules.creative;
     view.look(degrees(-DAYLIGHT_ROW_TURN), degrees(DAYLIGHT_ROW_PITCH));
     foreach (_; 0 .. GRAIN_ROW_LENGTH) {
-        view.game.inventory.slots[0] = Stack(named(GRAIN_ROW_BLOCK), 1);
+        view.game.inventory.slots[0] = Stack(view.game.named(GRAIN_ROW_BLOCK), 1);
         view.material(1);
         view.step();
         view.placeBlock();
@@ -123,7 +125,7 @@ void grainRow(Edited edited)(ref Script view) {
         view.step();
         view.check(view.breakBlock(), "the last block of the row was not broken");
         view.step();
-        view.game.inventory.slots[0] = Stack(named(GRAIN_ROW_BLOCK), 1);
+        view.game.inventory.slots[0] = Stack(view.game.named(GRAIN_ROW_BLOCK), 1);
         view.material(1);
         view.step();
         view.check(view.placeBlock(), "the last block of the row was not placed again");
@@ -139,16 +141,16 @@ void grainRow(Edited edited)(ref Script view) {
 void bodyDosedView(uint doses)(ref Script view) {
     view.plane(degrees(0));
     walk.spawn(view);
-    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
-    foreach (ref given; starterDoses.slice()) {
+    view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
+    foreach (ref given; view.game.pharmacy.starter.doses.slice()) {
         view.game.keepCompound(given.molecule, 0, 2);
     }
     foreach (index; 0 .. doses) {
-        organism(view.game).dose(starterDoses.ptr[index]);
+        organism(view.game).dose(view.game.pharmacy.starter.doses.ptr[index]);
         view.wait(6);
     }
     chooseCompound(view.game, 1);
-    view.game.openAdded(bodyScreen);
+    view.game.openAdded(&buildBody);
     view.step();
 }
 
@@ -229,7 +231,7 @@ void cloneUsingView(ref Script view) {
     view.game.toggleRecording();
     view.wait(CLONE_RECORDED_SECONDS);
     view.look(degrees(0), degrees(CLONE_WORK_PITCH));
-    view.game.inventory.gain(Stack(named("base:dirt"), 1));
+    view.game.store(Stack(view.game.named("base:dirt"), 1));
     view.material(1);
     view.step();
     view.check(view.placeBlock(), "could not put a block down while recording");
@@ -259,8 +261,8 @@ void cloneListView(ref Script view) {
 void benchPlaced(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:flower"), 3, Lineage([0x1234_5678_9ABC_DEF0, 0x0FED_CBA9_8765_4321, 0x1357_9BDF_2468_ACE0, 0xA5A5_5A5A_F0F0_0F0F]), VIEW_BRED);
-    view.game.inventory.slots[FIRST_PACK_SLOT + 1] = Stack.ofLiving(named("base:fern"), 2, Lineage([0x1111_2222_3333_4444, 0x5555_6666_7777_8888, 0x9999_AAAA_BBBB_CCCC, 0xDDDD_EEEE_FFFF_0000]), VIEW_BRED);
+    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(view.game.named("base:flower"), 3, Lineage([0x1234_5678_9ABC_DEF0, 0x0FED_CBA9_8765_4321, 0x1357_9BDF_2468_ACE0, 0xA5A5_5A5A_F0F0_0F0F]), VIEW_BRED);
+    view.game.inventory.slots[FIRST_PACK_SLOT + 1] = Stack.ofLiving(view.game.named("base:fern"), 2, Lineage([0x1111_2222_3333_4444, 0x5555_6666_7777_8888, 0x9999_AAAA_BBBB_CCCC, 0xDDDD_EEEE_FFFF_0000]), VIEW_BRED);
     view.material(7);
     view.look(degrees(0), degrees(30));
     view.placeBlock();
@@ -280,7 +282,7 @@ void benchAimed(ref Script view) {
 void plantScan(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.inventory.slots[0] = Stack(named("base:flower"), 1);
+    view.game.inventory.slots[0] = Stack(view.game.named("base:flower"), 1);
     view.material(1);
     view.look(degrees(0), degrees(30));
     view.placeBlock();
@@ -314,17 +316,17 @@ void collectorView(ref Script view) {
 
 void recipeTipView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.inventory.gain(Stack(named("base:oak-wood"), 6));
-    view.game.inventory.gain(Stack(named("base:sand"), 5));
+    view.game.store(Stack(view.game.named("base:oak-wood"), 6));
+    view.game.store(Stack(view.game.named("base:sand"), 5));
     view.open(Screen.inventory);
-    view.hover(UiKind.craft, recipeNamed("game:make-workbench"));
+    view.hover(UiKind.craft, view.game.recipeNamed("game:make-workbench"));
     lookingHere!(10)(view);
 }
 
 void signalsView(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.inventory.slots[STATION_SLOT] = Stack(named("game:logic-block"), 1);
+    view.game.inventory.slots[STATION_SLOT] = Stack(view.game.named("game:logic-block"), 1);
     view.material(STATION_SLOT + 1);
     view.look(degrees(0), degrees(30));
     view.placeBlock();
@@ -335,9 +337,9 @@ void signalsView(ref Script view) {
 
 void craftingView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.inventory.gain(Stack(named("base:oak-wood"), 6));
-    view.game.inventory.gain(Stack(named("base:sand"), 5));
-    view.game.inventory.gain(Stack(named("base:iron-ore"), 2));
+    view.game.store(Stack(view.game.named("base:oak-wood"), 6));
+    view.game.store(Stack(view.game.named("base:sand"), 5));
+    view.game.store(Stack(view.game.named("base:iron-ore"), 2));
     view.game.craft(1);
     view.open(Screen.inventory);
     lookingHere!(10)(view);
@@ -346,7 +348,7 @@ void craftingView(ref Script view) {
 void stationPlaced(string station)(ref Script view) {
     view.plane(degrees(0));
     view.step();
-    view.game.inventory.slots[STATION_SLOT] = Stack(named(station), 1);
+    view.game.inventory.slots[STATION_SLOT] = Stack(view.game.named(station), 1);
     view.material(STATION_SLOT + 1);
     view.look(degrees(0), degrees(30));
     view.placeBlock();
@@ -355,32 +357,32 @@ void stationPlaced(string station)(ref Script view) {
 
 void workbenchView(ref Script view) {
     view.game.inventory = Inventory.init;
-    view.game.inventory.gain(Stack(named("base:oak-wood"), 3));
-    view.game.inventory.gain(Stack(named("base:granite"), 9));
+    view.game.store(Stack(view.game.named("base:oak-wood"), 3));
+    view.game.store(Stack(view.game.named("base:granite"), 9));
     stationPlaced!("game:workbench")(view);
     view.game.craft(3);
     view.step();
 }
 
 void keepCompounds(ref Script view) {
-    foreach (index, ref dose; starterDoses.slice()) {
-        view.game.keepCompound(dose.molecule, extractOf("pharmacology:press-dose") * (index + 1), index);
+    foreach (index, ref dose; view.game.pharmacy.starter.doses.slice()) {
+        view.game.keepCompound(dose.molecule, view.game.extractOf("pharmacology:press-dose") * (index + 1), index);
     }
     view.game.apply(acting(&chooseCompound, 1), Click.primary);
 }
 
 void labView(ref Script view) {
-    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
-    view.game.inventory.gain(Stack(named("pharmacology:oxidizer"), 2));
-    view.game.inventory.gain(Stack(named("base:sulfur"), 3));
+    view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
+    view.game.store(Stack(view.game.named("pharmacology:oxidizer"), 2));
+    view.game.store(Stack(view.game.named("base:sulfur"), 3));
     stationPlaced!("pharmacology:lab")(view);
     keepCompounds(view);
     view.step();
 }
 
 void pressView(ref Script view) {
-    view.game.inventory.gain(Stack(named("pharmacology:assay-kit"), 1));
-    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(named("base:oak-leaves"), 4, Lineage([0x0123_4567_89AB_CDEF, 0x7654_3210_FEDC_BA98, 0x1357_9BDF_2468_ACE0, 0x0F0F_F0F0_5A5A_A5A5]), VIEW_BRED);
+    view.game.store(Stack(view.game.named("pharmacology:assay-kit"), 1));
+    view.game.inventory.slots[FIRST_PACK_SLOT] = Stack.ofLiving(view.game.named("base:oak-leaves"), 4, Lineage([0x0123_4567_89AB_CDEF, 0x7654_3210_FEDC_BA98, 0x1357_9BDF_2468_ACE0, 0x0F0F_F0F0_5A5A_A5A5]), VIEW_BRED);
     stationPlaced!("pharmacology:press")(view);
     keepCompounds(view);
     view.step();
@@ -394,7 +396,7 @@ void catalogView(ref Script view) {
 void floraView(string wanted)(ref Script view) {
     view.mode(MovementMode.noclip);
     view.wait(SETTLE_SECONDS);
-    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, materialNamed(wanted), FLORA_RINGS);
+    Maybe!Position found = walk.ensureNearest(view, view.game.characterState.position, view.game.materialNamed(wanted), FLORA_RINGS);
     view.check(found.exists, "no %s stands within %u rings of where the world starts", wanted.ptr, FLORA_RINGS);
     if (found.exists) {
         view.game.placeAt(found.value, Length(0));
@@ -460,7 +462,7 @@ void stackingView(ref Script view) {
         foreach (_; 0 .. MOST_FRAMES) {
             addExposure(view.game, 0);
         }
-        view.game.openAdded(stackScreen);
+        view.game.openAdded(&buildStack);
         view.step();
     }
 }

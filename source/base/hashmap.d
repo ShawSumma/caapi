@@ -5,11 +5,11 @@ import core.bitop : bsr;
 import core.stdc.stdlib : calloc, free, malloc;
 import core.stdc.string : memset;
 import base.array : Readers;
-import base.limbo : limbo;
-import base.numbers : higherOf, lowerOf;
+import base.limbo : Limbo;
+import base.numbers : GOLDEN_RATIO_BITS, higherOf, lowerOf;
 import base.pages : giveBack;
 
-enum ulong FIBONACCI_MULTIPLIER = 0x9E3779B97F4A7C15;
+enum ulong FIBONACCI_MULTIPLIER = GOLDEN_RATIO_BITS;
 enum size_t TABLE_MULTIPLIER = cast(size_t)(FIBONACCI_MULTIPLIER >> (ulong.sizeof - size_t.sizeof) * 8);
 enum size_t INITIAL_HASH_MAP_CAPACITY = 16;
 enum size_t MIGRATED_SLOTS_PER_CHANGE = 8;
@@ -57,6 +57,10 @@ struct HashTable(K, V) {
         used = 0;
         released = 0;
         shift = cast(uint)(size_t.sizeof * 8 - bsr(count));
+    }
+
+    size_t bytes() const {
+        return capacity * (HashSlot!(K, V).sizeof + ubyte.sizeof);
     }
 
     static size_t hashOf(K key) {
@@ -188,14 +192,16 @@ struct HashMap(K, V) {
     size_t live;
     Readers readers;
     Rebuild rebuild;
+    Limbo* limbo;
 
-    void admitReaders() {
+    void admitReaders(Limbo* retired) {
         assert(current.capacity == 0 && publishedBits == 0);
         readers = Readers.concurrent;
+        limbo = retired;
     }
 
-    void admitSteppedReaders() {
-        admitReaders();
+    void admitSteppedReaders(Limbo* retired) {
+        admitReaders(retired);
         rebuild = Rebuild.stepped;
     }
 
@@ -364,7 +370,7 @@ struct HashMap(K, V) {
         }
     }
 
-    static void retireTable(HashTable!(K, V)* table) {
+    void retireTable(HashTable!(K, V)* table) {
         limbo.retire(table.controls, table.capacity);
         limbo.retire(table.slots, table.capacity * HashSlot!(K, V).sizeof);
         limbo.retire(table, HashTable!(K, V).sizeof);

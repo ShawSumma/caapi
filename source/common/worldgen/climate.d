@@ -1,41 +1,34 @@
 module common.worldgen.climate;
 
-import core.stdc.math : cos, exp, fabs, fabsf, floorf, log, pow, sqrt, sqrtf;
-import plugins.api.api : MOST_MATERIALS;
-import base.numbers : PI;
-import common.graph : ParentList;
-import base.hashmap : HashMap;
-import base.array : Array;
-import common.view : SlotKey;
+import core.stdc.math : fabsf, floorf, sqrtf;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : acoshAtCompileTime, clamped, higherOf, lowerOf, sqrtAtCompileTime;
+import base.numbers : acoshAtCompileTime, clamped, coshAtCompileTime, higherOf, lowerOf, smoothStep, sqrtAtCompileTime;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.settings : CHUNK_DIMENSION;
 import common.view : GraphView;
 import common.worldgen.horospheres : CornerKey;
-import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, highestBy, laidBy, lowestBy, palette, shapedBy;
+import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette, highestBy, laidBy, lowestBy, shapedBy;
 import common.worldgen.shell : latticeHash;
+import contract.material : Material;
 import geometry.cube : AXIS_COUNT;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face, HONEYCOMB, cornerToNode, cubeScale, cubeToNode, direction, faces, nodeToCorner;
 import geometry.lorentz : Mat4, Vec4;
-import plugins.api.api : Material;
 
 enum float UNDERSIDE_SWING = 0.5f;
 enum float SLACK_SPREADS = 4;
 
 immutable ulong[DRIFT_COUNT] DRIFT_SALTS = [0x51ED2701, 0x7A3D9C11, 0x2B992DD3, 0x6C8E9CF5, 0x3C6EF372, 0x1F83D9AB, 0x5D1E7A3B];
 
-float boundOf(Drift drift) {
+float boundOf(ref const Palette palette, Drift drift) {
     return palette.shape.spread[drift] / (1 - palette.shape.keep[drift]);
 }
 
 float smoothRamp(float value, float low, float high) {
-    float share = clamped((value - low) / (high - low), 0.0f, 1.0f);
-    return share * share * (3 - 2 * share);
+    return smoothStep(clamped((value - low) / (high - low), 0.0f, 1.0f));
 }
 
-float reliefOf(float hills, float ruggedness) {
+float reliefOf(ref const Palette palette, float hills, float ruggedness) {
     float wild = smoothRamp(fabsf(ruggedness), palette.shape.plainLimit, palette.shape.ruggedThreshold);
     float shown = palette.shape.plainHills + (1 - palette.shape.plainHills) * wild;
     float mountain = palette.shape.mountainHeight * higherOf(0, ruggedness - palette.shape.ruggedThreshold);
@@ -43,45 +36,45 @@ float reliefOf(float hills, float ruggedness) {
     return shown * hills + mountain - valley;
 }
 
-float steepestHeight() {
+float steepestHeight(ref const Palette palette) {
     return higherOf(palette.shape.mountainHeight, palette.shape.valleyDepth);
 }
 
-float reliefBound() {
-    return boundOf(Drift.broad) + boundOf(Drift.local) + steepestHeight() * (boundOf(Drift.ruggedness) - palette.shape.ruggedThreshold);
+float reliefBound(ref const Palette palette) {
+    return palette.boundOf(Drift.broad) + palette.boundOf(Drift.local) + palette.steepestHeight() * (palette.boundOf(Drift.ruggedness) - palette.shape.ruggedThreshold);
 }
 
-float reliefSlack() {
+float reliefSlack(ref const Palette palette) {
     float hills = palette.shape.spread[Drift.broad] + palette.shape.spread[Drift.local];
-    return SLACK_SPREADS * ((2 - palette.shape.plainHills) * hills + steepestHeight() * palette.shape.spread[Drift.ruggedness]);
+    return SLACK_SPREADS * ((2 - palette.shape.plainHills) * hills + palette.steepestHeight() * palette.shape.spread[Drift.ruggedness]);
 }
 
-float swellOf(float hills, float ruggedness) {
+float swellOf(ref const Palette palette, float hills, float ruggedness) {
     return hills + palette.shape.swellMountainHeight * higherOf(0, ruggedness - palette.shape.swellRuggedThreshold);
 }
 
-float swellBound() {
-    return boundOf(Drift.broad) + boundOf(Drift.local) + palette.shape.swellMountainHeight * (boundOf(Drift.ruggedness) - palette.shape.swellRuggedThreshold);
+float swellBound(ref const Palette palette) {
+    return palette.boundOf(Drift.broad) + palette.boundOf(Drift.local) + palette.shape.swellMountainHeight * (palette.boundOf(Drift.ruggedness) - palette.shape.swellRuggedThreshold);
 }
 
-float swellSlack() {
+float swellSlack(ref const Palette palette) {
     return SLACK_SPREADS * (palette.shape.spread[Drift.broad] + palette.shape.spread[Drift.local] + palette.shape.swellMountainHeight * palette.shape.spread[Drift.ruggedness]);
 }
 
-float shieldSlack() {
+float shieldSlack(ref const Palette palette) {
     return SLACK_SPREADS * palette.shape.spread[Drift.shield];
 }
 
-float strataSlack() {
+float strataSlack(ref const Palette palette) {
     return SLACK_SPREADS * palette.shape.spread[Drift.strata];
 }
 
-float lowestOver(MaybeIndex!ubyte dress, Climate climate, float slack) {
-    return lowestBy(dress, climate.relief - slack, climate.strata - strataSlack(), climate.strata + strataSlack());
+float lowestOver(ref const Palette palette, MaybeIndex!ubyte dress, Climate climate, float slack) {
+    return palette.lowestBy(dress, climate.relief - slack, climate.strata - palette.strataSlack(), climate.strata + palette.strataSlack());
 }
 
-float highestOver(MaybeIndex!ubyte dress, Climate climate, float slack) {
-    return highestBy(dress, climate.relief + slack, climate.strata - strataSlack(), climate.strata + strataSlack());
+float highestOver(ref const Palette palette, MaybeIndex!ubyte dress, Climate climate, float slack) {
+    return palette.highestBy(dress, climate.relief + slack, climate.strata - palette.strataSlack(), climate.strata + palette.strataSlack());
 }
 
 struct NodeClimate {
@@ -94,321 +87,43 @@ struct NodeClimate {
     float shield = 0;
     float calm = 1;
 
-    static NodeClimate fromParents(const(NodeClimate)[] parents, ulong spice) {
-        NodeClimate mean;
+    static NodeClimate fromParents(const(NodeClimate)[] parents, ulong spice, ref const Palette palette) {
+        float[DRIFT_COUNT] mean = 0;
         foreach (parent; parents) {
-            mean.broad += parent.broad / parents.length;
-            mean.local += parent.local / parents.length;
-            mean.heat += parent.heat / parents.length;
-            mean.wetness += parent.wetness / parents.length;
-            mean.strata += parent.strata / parents.length;
-            mean.ruggedness += parent.ruggedness / parents.length;
-            mean.shield += parent.shield / parents.length;
+            float[DRIFT_COUNT] held = parent.drifts();
+            foreach (drift; 0 .. DRIFT_COUNT) {
+                mean[drift] += held[drift] / parents.length;
+            }
         }
-        return NodeClimate(stepped(mean.broad, Drift.broad, spice), stepped(mean.local, Drift.local, spice), stepped(mean.heat, Drift.heat, spice), stepped(mean.wetness, Drift.wetness, spice), stepped(mean.strata, Drift.strata, spice), stepped(mean.ruggedness, Drift.ruggedness, spice), stepped(mean.shield, Drift.shield, spice));
+        foreach (drift; 0 .. DRIFT_COUNT) {
+            mean[drift] = palette.stepped(mean[drift], cast(Drift) drift, spice);
+        }
+        return NodeClimate.ofDrifts(mean);
     }
 
-    float uncalmedRelief() const {
-        return reliefOf(broad + local, ruggedness);
+    float[DRIFT_COUNT] drifts() const {
+        float[DRIFT_COUNT] made = [Drift.broad: broad, Drift.local: local, Drift.heat: heat, Drift.wetness: wetness, Drift.strata: strata, Drift.ruggedness: ruggedness, Drift.shield: shield];
+        return made;
     }
 
-    Climate climate() const {
-        return Climate(calm * uncalmedRelief(), heat, wetness, strata, shield, calm * swellOf(broad + local, ruggedness));
+    static NodeClimate ofDrifts(ref const float[DRIFT_COUNT] drifts) {
+        return NodeClimate(drifts[Drift.broad], drifts[Drift.local], drifts[Drift.heat], drifts[Drift.wetness], drifts[Drift.strata], drifts[Drift.ruggedness], drifts[Drift.shield]);
+    }
+
+    float uncalmedRelief(ref const Palette palette) const {
+        return palette.reliefOf(broad + local, ruggedness);
+    }
+
+    Climate climate(ref const Palette palette) const {
+        return Climate(calm * uncalmedRelief(palette), heat, wetness, strata, shield, calm * palette.swellOf(broad + local, ruggedness));
     }
 }
 
 float driftOf(NodeClimate climate, Drift drift) {
-    final switch (drift) {
-        case Drift.broad:
-            return climate.broad;
-        case Drift.local:
-            return climate.local;
-        case Drift.heat:
-            return climate.heat;
-        case Drift.wetness:
-            return climate.wetness;
-        case Drift.strata:
-            return climate.strata;
-        case Drift.ruggedness:
-            return climate.ruggedness;
-        case Drift.shield:
-            return climate.shield;
-    }
+    return climate.drifts()[drift];
 }
 
-NodeClimate coarseClimate(ref GraphView view, uint slot, uint generations) {
-    ParentList parents = view.parents(slot);
-    if (generations == 0 || parents.count == 0) {
-        return view.ensureState(slot).climate;
-    } else {
-        NodeClimate mean;
-        foreach (link; parents.links[0 .. parents.count]) {
-            NodeClimate parent = coarseClimate(view, link.slot, generations - 1);
-            mean.broad += parent.broad / parents.count;
-            mean.local += parent.local / parents.count;
-            mean.heat += parent.heat / parents.count;
-            mean.wetness += parent.wetness / parents.count;
-            mean.strata += parent.strata / parents.count;
-            mean.ruggedness += parent.ruggedness / parents.count;
-            mean.shield += parent.shield / parents.count;
-        }
-        return NodeClimate(palette.shape.keep[Drift.broad] * mean.broad, palette.shape.keep[Drift.local] * mean.local, palette.shape.keep[Drift.heat] * mean.heat, palette.shape.keep[Drift.wetness] * mean.wetness, palette.shape.keep[Drift.strata] * mean.strata, palette.shape.keep[Drift.ruggedness] * mean.ruggedness, palette.shape.keep[Drift.shield] * mean.shield);
-    }
-}
-
-double skippedInnovations(ref GraphView view, uint slot, uint generations, Drift drift) {
-    ParentList parents = view.parents(slot);
-    if (generations == 0 || parents.count == 0) {
-        return 0;
-    } else {
-        double mean = 0;
-        foreach (link; parents.links[0 .. parents.count]) {
-            mean += skippedInnovations(view, link.slot, generations - 1, drift) / parents.count;
-        }
-        return palette.shape.spread[drift] * noiseOf(view.idAt(slot).spice() ^ DRIFT_SALTS[drift]) + palette.shape.keep[drift] * mean;
-    }
-}
-
-void addWeight(ref HashMap!(SlotKey, double) weights, uint slot, double weight) {
-    double* held = weights.find(SlotKey(slot));
-    if (held is null) {
-        weights.insert(SlotKey(slot), weight);
-    } else {
-        *held += weight;
-    }
-}
-
-void addInnovationWeights(ref GraphView view, uint slot, uint generations, double weight, Drift drift, ref HashMap!(SlotKey, double) weights) {
-    HashMap!(SlotKey, double) frontier;
-    HashMap!(SlotKey, double) next;
-    frontier.insert(SlotKey(slot), weight);
-    foreach (generation; 0 .. generations) {
-        next.clear();
-        foreach (key, carried; frontier) {
-            ParentList parents = view.parents(key.slot);
-            if (parents.count > 0) {
-                addWeight(weights, key.slot, carried * palette.shape.spread[drift]);
-                foreach (link; parents.links[0 .. parents.count]) {
-                    addWeight(next, link.slot, carried * palette.shape.keep[drift] / parents.count);
-                }
-            }
-        }
-        HashMap!(SlotKey, double) swapped = frontier;
-        frontier = next;
-        next = swapped;
-    }
-    frontier.release();
-    next.release();
-}
-
-double innovationVariance(ref GraphView view, uint slot, uint generations, Drift drift) {
-    HashMap!(SlotKey, double) weights;
-    view.addInnovationWeights(slot, generations, 1, drift, weights);
-    double variance = 0;
-    foreach (key, weight; weights) {
-        variance += weight * weight / 3;
-    }
-    weights.release();
-    return variance;
-}
-
-enum double LYAPUNOV_CONSTANT = 0.5600;
-enum double UNIFORM_THIRD_MOMENT = 0.25;
-enum double UNIFORM_SECOND_MOMENT = 1.0 / 3;
-
-double gaussianDistance(ref GraphView view, uint slot, uint generations, Drift drift) {
-    HashMap!(SlotKey, double) weights;
-    view.addInnovationWeights(slot, generations, 1, drift, weights);
-    double third = 0;
-    double second = 0;
-    foreach (key, weight; weights) {
-        double size = fabs(weight);
-        third += size * size * size * UNIFORM_THIRD_MOMENT;
-        second += weight * weight * UNIFORM_SECOND_MOMENT;
-    }
-    weights.release();
-    return LYAPUNOV_CONSTANT * third / (second * sqrt(second));
-}
-
-enum uint RELIEF_QUADRATURE = 240;
-enum double QUADRATURE_SIGMAS = 6;
-static assert(RELIEF_QUADRATURE % 2 == 0);
-
-struct ReliefMoments {
-    double mean = 0;
-    double square = 0;
-}
-
-ReliefMoments reliefMoments(double hillsMean, double hillsVariance, double ruggedMean, double ruggedVariance) {
-    double hillsSquare = hillsMean * hillsMean + hillsVariance;
-    double shown = 0;
-    double shownSquare = 0;
-    double shownStanding = 0;
-    double standing = 0;
-    double standingSquare = 0;
-    if (ruggedVariance <= 0) {
-        double s = reliefOf(1, ruggedMean) - reliefOf(0, ruggedMean);
-        double m = reliefOf(0, ruggedMean);
-        shown = s;
-        shownSquare = s * s;
-        shownStanding = s * m;
-        standing = m;
-        standingSquare = m * m;
-    } else {
-        double deviation = sqrt(ruggedVariance);
-        double step = 2 * QUADRATURE_SIGMAS / RELIEF_QUADRATURE;
-        double total = 0;
-        foreach (index; 0 .. RELIEF_QUADRATURE + 1) {
-            double z = -QUADRATURE_SIGMAS + index * step;
-            double simpson = 2;
-            if (index == 0 || index == RELIEF_QUADRATURE) {
-                simpson = 1;
-            } else if (index % 2 == 1) {
-                simpson = 4;
-            }
-            double weight = simpson * exp(-z * z / 2);
-            double r = ruggedMean + deviation * z;
-            double s = reliefOf(1, cast(float) r) - reliefOf(0, cast(float) r);
-            double m = reliefOf(0, cast(float) r);
-            total += weight;
-            shown += weight * s;
-            shownSquare += weight * s * s;
-            shownStanding += weight * s * m;
-            standing += weight * m;
-            standingSquare += weight * m * m;
-        }
-        shown /= total;
-        shownSquare /= total;
-        shownStanding /= total;
-        standing /= total;
-        standingSquare /= total;
-    }
-    return ReliefMoments(shown * hillsMean + standing, shownSquare * hillsSquare + 2 * shownStanding * hillsMean + standingSquare);
-}
-
-Material surfaceOf(Climate climate, CoverRoll roll) {
-    Material open = openAt(climate.relief, climate);
-    if (open != Material.none) {
-        return open;
-    } else {
-        return coverOf(climate.roughenedBy(roll));
-    }
-}
-
-enum uint SURFACE_DRAWS = 1024;
-enum ulong SURFACE_SALT = 0x5355_5246_4143_45;
-
-struct ClimateSpread {
-    NodeClimate mean;
-    double[DRIFT_COUNT] variances = 0;
-}
-
-ClimateSpread climateSpread(ref GraphView view, uint slot, uint generations) {
-    ClimateSpread made;
-    made.mean = view.coarseClimate(slot, generations);
-    made.mean.calm = view.ensureState(slot).climate.calm;
-    foreach (index; 0 .. DRIFT_COUNT) {
-        made.variances[index] = view.innovationVariance(slot, generations, cast(Drift) index);
-    }
-    return made;
-}
-
-double normalDraw(ref SplitMix draws) {
-    double first = 1 - draws.roll();
-    double second = draws.roll();
-    return sqrt(-2 * log(first)) * cos(2 * PI * second);
-}
-
-Climate drawnClimate(ClimateSpread spread, ref SplitMix draws) {
-    NodeClimate drawn = spread.mean;
-    drawn.broad += sqrt(spread.variances[Drift.broad]) * normalDraw(draws);
-    drawn.local += sqrt(spread.variances[Drift.local]) * normalDraw(draws);
-    drawn.heat += sqrt(spread.variances[Drift.heat]) * normalDraw(draws);
-    drawn.wetness += sqrt(spread.variances[Drift.wetness]) * normalDraw(draws);
-    drawn.strata += sqrt(spread.variances[Drift.strata]) * normalDraw(draws);
-    drawn.ruggedness += sqrt(spread.variances[Drift.ruggedness]) * normalDraw(draws);
-    drawn.shield += sqrt(spread.variances[Drift.shield]) * normalDraw(draws);
-    return drawn.climate();
-}
-
-void addSurfaceShares(ClimateSpread spread, ulong seed, double weight, ref double[MOST_MATERIALS] shares) {
-    SplitMix draws = SplitMix(seed ^ SURFACE_SALT);
-    foreach (draw; 0 .. SURFACE_DRAWS) {
-        Climate drawn = drawnClimate(spread, draws);
-        shares[surfaceOf(drawn, CoverRoll(draws.next())).id] += weight / SURFACE_DRAWS;
-    }
-}
-
-enum uint DENSITY_CELLS = 16384;
-
-Array!double uniformSumDensity(ref const HashMap!(SlotKey, double) weights, out double span) {
-    span = 0;
-    foreach (key, weight; weights) {
-        span += fabs(weight);
-    }
-    Array!double density;
-    density.resize(DENSITY_CELLS + 1);
-    density.slice()[] = 0;
-    density.ptr[DENSITY_CELLS / 2] = 1;
-    Array!double sums;
-    sums.resize(DENSITY_CELLS + 2);
-    double step = 2 * span / DENSITY_CELLS;
-    foreach (key, weight; weights) {
-        int half = cast(int)(fabs(weight) / step + 0.5);
-        if (half > 0) {
-            sums.ptr[0] = 0;
-            foreach (index; 0 .. DENSITY_CELLS + 1) {
-                sums.ptr[index + 1] = sums.ptr[index] + density.ptr[index];
-            }
-            foreach (index; 0 .. DENSITY_CELLS + 1) {
-                int low = higherOf(cast(int) index - half, 0);
-                int high = lowerOf(cast(int) index + half, cast(int) DENSITY_CELLS);
-                density.ptr[index] = (sums.ptr[high + 1] - sums.ptr[low]) / (2 * half + 1);
-            }
-        }
-    }
-    sums.release();
-    return density;
-}
-
-ReliefMoments reliefMomentsExact(double hillsMean, double hillsVariance, double ruggedMean, ref const HashMap!(SlotKey, double) ruggedWeights) {
-    double span;
-    Array!double density = uniformSumDensity(ruggedWeights, span);
-    double hillsSquare = hillsMean * hillsMean + hillsVariance;
-    double total = 0;
-    double shown = 0;
-    double shownSquare = 0;
-    double shownStanding = 0;
-    double standing = 0;
-    double standingSquare = 0;
-    foreach (index; 0 .. DENSITY_CELLS + 1) {
-        double weight = density.ptr[index];
-        double r = ruggedMean - span + 2 * span * index / DENSITY_CELLS;
-        double s = reliefOf(1, cast(float) r) - reliefOf(0, cast(float) r);
-        double m = reliefOf(0, cast(float) r);
-        total += weight;
-        shown += weight * s;
-        shownSquare += weight * s * s;
-        shownStanding += weight * s * m;
-        standing += weight * m;
-        standingSquare += weight * m * m;
-    }
-    density.release();
-    shown /= total;
-    shownSquare /= total;
-    shownStanding /= total;
-    standing /= total;
-    standingSquare /= total;
-    return ReliefMoments(shown * hillsMean + standing, shownSquare * hillsSquare + 2 * shownStanding * hillsMean + standingSquare);
-}
-
-double residualBound(Drift drift, uint generations) {
-    double keep = palette.shape.keep[drift];
-    double spread = palette.shape.spread[drift];
-    return spread * spread / 3 * (1 - pow(keep * keep, generations)) / (1 - keep * keep);
-}
-
-float stepped(float mean, Drift drift, ulong spice) {
+float stepped(ref const Palette palette, float mean, Drift drift, ulong spice) {
     return palette.shape.keep[drift] * mean + palette.shape.spread[drift] * noiseOf(spice ^ DRIFT_SALTS[drift]);
 }
 
@@ -451,19 +166,19 @@ struct Climate {
         return sum;
     }
 
-    float warmth() const {
+    float warmth(ref const Palette palette) const {
         return heat - palette.shape.lapseRate * relief;
     }
 
-    Climate shaped(MaybeIndex!ubyte dress) const {
-        return Climate(shapedBy(dress, relief, strata), heat, wetness, strata, shield, swell);
+    Climate shaped(ref const Palette palette, MaybeIndex!ubyte dress) const {
+        return Climate(palette.shapedBy(dress, relief, strata), heat, wetness, strata, shield, swell);
     }
 
     Climate withRelief(float changed) const {
         return Climate(changed, heat, wetness, strata, shield, swell);
     }
 
-    Climate shiftedBy(CoverShift shift) const {
+    Climate shiftedBy(CoverShift shift, ref const Palette palette) const {
         float reach = palette.shape.coverRoughness;
         return Climate(relief + reach * shift.relief, heat + reach * shift.heat, wetness + reach * shift.wetness, strata, shield, swell);
     }
@@ -472,22 +187,10 @@ struct Climate {
 enum uint AROUND = 1 << AXIS_COUNT;
 enum float NODE_REACH = 0.7f;
 enum float VERTEX_REACH = 1.0f;
-enum uint COSH_TERMS = 24;
 enum uint REACH_GRID = 6;
 enum uint REACH_POINTS = (REACH_GRID + 1) * (REACH_GRID + 1) * (REACH_GRID + 1);
 enum double REACH_BEYOND = 1.0 / CHUNK_DIMENSION;
 enum double EVEN_SPREAD_TOLERANCE = 1e-4;
-
-double coshAtCompileTime(double x) {
-    double square = x * x;
-    double term = 1;
-    double sum = 0;
-    foreach (k; 0 .. COSH_TERMS) {
-        sum += term;
-        term = term * square / ((2 * k + 1) * (2 * k + 2));
-    }
-    return sum;
-}
 
 T kernelAt(T)(T apart) {
     if (apart < 1) {
@@ -499,7 +202,7 @@ T kernelAt(T)(T apart) {
 }
 
 double coshApart(Vec4!float a, Vec4!float b) {
-    return -(cast(double) a.c[0] * b.c[0] + cast(double) a.c[1] * b.c[1] + cast(double) a.c[2] * b.c[2] - cast(double) a.c[3] * b.c[3]);
+    return -a.as!double().minkowski(b.as!double());
 }
 
 Vec4!float vertexOf(uint corner) {
@@ -643,10 +346,6 @@ enum uint CHANNEL_MASK = (1u << CHANNEL_BITS) - 1;
 enum float CHANNEL_STEP = 2.0f / CHANNEL_MASK;
 static assert(CHANNELS * CHANNEL_BITS == uint.sizeof * 8);
 
-float eased(float t) {
-    return t * t * (3 - 2 * t);
-}
-
 void addLattice(ref float[CHANNELS] sums, float weight, uint seed, float x, float y, float z) {
     float lowX = floorf(x);
     float lowY = floorf(y);
@@ -654,9 +353,9 @@ void addLattice(ref float[CHANNELS] sums, float weight, uint seed, float x, floa
     int cellX = cast(int) lowX;
     int cellY = cast(int) lowY;
     int cellZ = cast(int) lowZ;
-    float easedX = eased(x - lowX);
-    float easedY = eased(y - lowY);
-    float easedZ = eased(z - lowZ);
+    float easedX = smoothStep(x - lowX);
+    float easedY = smoothStep(y - lowY);
+    float easedZ = smoothStep(z - lowZ);
     float[2] alongX = [1 - easedX, easedX];
     float[2] alongY = [1 - easedY, easedY];
     float[2] alongZ = [1 - easedZ, easedZ];
@@ -670,10 +369,6 @@ void addLattice(ref float[CHANNELS] sums, float weight, uint seed, float x, floa
             sums[channel] += share * (((hash >> (CHANNEL_BITS * channel)) & CHANNEL_MASK) * CHANNEL_STEP - 1);
         }
     }
-}
-
-float along(Vec4!float row, Vec4!float point) {
-    return row.c[0] * point.c[0] + row.c[1] * point.c[1] + row.c[2] * point.c[2] + row.c[3] * point.c[3];
 }
 
 uint seedOf(ulong spice) {
@@ -726,12 +421,12 @@ uint verticesReachedFrom(Corner chunk) {
 
 NodeRing ensureRing(ref GraphView view, uint slot, uint vertices) {
     NodeRing ring;
-    ring.own = view.ensureState(slot).climate.climate();
+    ring.own = view.ensureState(slot).climate.climate(view.palette);
     ring.spice = view.idAt(slot).spice();
     uint[FACE_COUNT] beside;
     foreach (face; 0 .. FACE_COUNT) {
         beside[face] = view.ensureNeighborSlot(slot, cast(Face) face);
-        ring.beside[face] = view.ensureState(beside[face]).climate.climate();
+        ring.beside[face] = view.ensureState(beside[face]).climate.climate(view.palette);
     }
     MaybeIndex!uint[FACE_COUNT][FACE_COUNT] edges;
     foreach (corner; 0 .. CORNER_COUNT) {
@@ -739,7 +434,7 @@ NodeRing ensureRing(ref GraphView view, uint slot, uint vertices) {
             Face[3] sides = (cast(Corner) corner).faces;
             foreach (crossed; 0 .. AROUND) {
                 uint node = view.crossedFrom(slot, beside, edges, sides, crossed);
-                ring.around[corner][crossed] = view.ensureState(node).climate.climate();
+                ring.around[corner][crossed] = view.ensureState(node).climate.climate(view.palette);
                 ring.spices[corner][crossed] = view.idAt(node).spice();
             }
         }
@@ -785,7 +480,7 @@ struct Lean {
     float span = 0;
 }
 
-Vec4!float[AXIS_COUNT] latticeOf(Mat4!float toFrame, uint flipped) {
+Vec4!float[AXIS_COUNT] latticeOf(Mat4!float toFrame, uint flipped, ref const Palette palette) {
     float scale = 1 / palette.shape.roughnessSpacing;
     Vec4!float[AXIS_COUNT] made;
     foreach (axis; 0 .. AXIS_COUNT) {
@@ -798,7 +493,7 @@ Vec4!float[AXIS_COUNT] latticeOf(Mat4!float toFrame, uint flipped) {
     return made;
 }
 
-Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode) {
+Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode, ref const Palette palette) {
     Lean made;
     made.centre = fromNode * Vec4!float.origin();
     made.level = ring.own.fields();
@@ -815,14 +510,14 @@ Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode) {
     foreach (field; 0 .. CLIMATE_FIELDS) {
         made.slopes[field] = fromNode * Vec4!float([NODE_SLOPE * sums[field][0], NODE_SLOPE * sums[field][1], NODE_SLOPE * sums[field][2], 0.0f]);
     }
-    made.lattice = latticeOf(toNode, 0);
+    made.lattice = latticeOf(toNode, 0, palette);
     made.seed = seedOf(ring.spice);
     made.kernel = NODE_KERNEL;
     made.span = NODE_SPAN;
     return made;
 }
 
-Lean vertexLean(ref const NodeRing ring, Corner vertex, Mat4!float toNode, Mat4!float fromNode) {
+Lean vertexLean(ref const NodeRing ring, Corner vertex, Mat4!float toNode, Mat4!float fromNode, ref const Palette palette) {
     Lean made;
     Mat4!float outward = fromNode * vertex.cornerToNode.m;
     Mat4!float inward = vertex.nodeToCorner.m * toNode;
@@ -848,7 +543,7 @@ Lean vertexLean(ref const NodeRing ring, Corner vertex, Mat4!float toNode, Mat4!
         made.level[field] = sums[field] / AROUND;
         made.slopes[field] = outward * Vec4!float([VERTEX_SLOPE * tilts[field][0], VERTEX_SLOPE * tilts[field][1], VERTEX_SLOPE * tilts[field][2], 0.0f]);
     }
-    made.lattice = latticeOf(inward, canonical);
+    made.lattice = latticeOf(inward, canonical, palette);
     made.seed = seedOf(spices);
     made.kernel = VERTEX_KERNEL;
     made.span = VERTEX_SPAN;
@@ -885,23 +580,28 @@ struct CubeClimate {
     Climate lowest;
     Climate highest;
 
-    static CubeClimate of(ref const NodeRing ring, Corner chunk) {
-        CubeClimate made;
-        Mat4!float toNode = chunk.cornerToNode.m;
-        Mat4!float fromNode = chunk.nodeToCorner.m;
-        made.leans[0] = nodeLean(ring, toNode, fromNode);
-        made.count = 1;
-        const(VertexReach)* reached = &VERTEX_REACHES[chunk];
-        foreach (vertex; reached.corners[0 .. reached.count]) {
-            made.leans[made.count] = vertexLean(ring, cast(Corner) vertex, toNode, fromNode);
-            made.count += 1;
-        }
+    static CubeClimate of(ref const NodeRing ring, Corner chunk, ref const Palette palette) {
+        CubeClimate made = leaning(ring, chunk, palette);
         foreach (index; 0 .. AROUND) {
             made.corners[index] = made.at(Vec3!float(index & 1, (index >> 1) & 1, (index >> 2) & 1));
         }
-        ClimateSpan span = spanOf(made.leans[0 .. made.count], Bounding.chunk);
+        ClimateSpan span = spanOf(made.leans[0 .. made.count], Bounding.chunk, palette);
         made.lowest = span.lowest;
         made.highest = span.highest;
+        return made;
+    }
+
+    static CubeClimate leaning(ref const NodeRing ring, Corner chunk, ref const Palette palette) {
+        CubeClimate made;
+        Mat4!float toNode = chunk.cornerToNode.m;
+        Mat4!float fromNode = chunk.nodeToCorner.m;
+        made.leans[0] = nodeLean(ring, toNode, fromNode, palette);
+        made.count = 1;
+        const(VertexReach)* reached = &VERTEX_REACHES[chunk];
+        foreach (vertex; reached.corners[0 .. reached.count]) {
+            made.leans[made.count] = vertexLean(ring, cast(Corner) vertex, toNode, fromNode, palette);
+            made.count += 1;
+        }
         return made;
     }
 
@@ -941,7 +641,7 @@ struct CubeClimate {
         foreach (index, ref lean; leans[0 .. count]) {
             float weight = weights.weights[index];
             if (weight > 0) {
-                addLattice(sums, weight, lean.seed, along(lean.lattice[0], weights.point), along(lean.lattice[1], weights.point), along(lean.lattice[2], weights.point));
+                addLattice(sums, weight, lean.seed, lean.lattice[0].dot(weights.point), lean.lattice[1].dot(weights.point), lean.lattice[2].dot(weights.point));
             }
         }
         foreach (ref sum; sums) {
@@ -961,7 +661,7 @@ struct CubeClimate {
         return Land(climateOf(weights), channels[Channel.surface], CoverShift(channels[Channel.coverRelief], channels[Channel.coverHeat], channels[Channel.coverWetness]));
     }
 
-    Climate roughAt(Vec3!float cube) const {
+    Climate roughAt(Vec3!float cube, ref const Palette palette) const {
         Land land = landAt(cube);
         return land.climate.withRelief(land.climate.relief + palette.shape.groundRoughness * land.roughness);
     }
@@ -981,7 +681,7 @@ CubeClimate ensureCubeClimate(ref GraphView view, uint slot, Corner chunk) {
         return view.keptClimates.ptr[*kept];
     } else {
         NodeRing ring = view.ensureRing(slot, verticesReachedFrom(chunk));
-        CubeClimate made = CubeClimate.of(ring, chunk);
+        CubeClimate made = CubeClimate.of(ring, chunk, view.palette);
         if (view.keptClimates.length >= MOST_KEPT_CLIMATES) {
             view.keptClimateOf.clear();
             view.keptClimates.clear();
@@ -997,7 +697,7 @@ enum Bounding : ubyte {
     chunk,
 }
 
-ClimateSpan spanOf(const(Lean)[] leans, Bounding bounding) {
+ClimateSpan spanOf(const(Lean)[] leans, Bounding bounding, ref const Palette palette) {
     float scale = cubeScale();
     float widest = 1 / sqrtf(1 - AXIS_COUNT * scale * scale);
     float[CLIMATE_FIELDS] low = float.infinity;
@@ -1028,70 +728,70 @@ ClimateSpan spanOf(const(Lean)[] leans, Bounding bounding) {
     return ClimateSpan(Climate.ofFields(low), Climate.ofFields(high));
 }
 
-ClimateSpan nodeSpanOf(ref const NodeRing ring) {
+ClimateSpan nodeSpanOf(ref const NodeRing ring, ref const Palette palette) {
     Mat4!float same = Mat4!float.identity();
     Lean[1 + CORNER_COUNT] leans;
-    leans[0] = nodeLean(ring, same, same);
+    leans[0] = nodeLean(ring, same, same, palette);
     foreach (vertex; 0 .. CORNER_COUNT) {
-        leans[1 + vertex] = vertexLean(ring, cast(Corner) vertex, same, same);
+        leans[1 + vertex] = vertexLean(ring, cast(Corner) vertex, same, same, palette);
     }
-    return spanOf(leans[], Bounding.reach);
+    return spanOf(leans[], Bounding.reach, palette);
 }
 
 struct CoverRoll {
     ulong seed;
 }
 
-Climate roughenedBy(Climate climate, CoverRoll roll) {
+Climate roughenedBy(Climate climate, CoverRoll roll, ref const Palette palette) {
     SplitMix draws = SplitMix(roll.seed);
     float relief = 2 * draws.roll() - 1;
     float heat = 2 * draws.roll() - 1;
     float wetness = 2 * draws.roll() - 1;
-    return climate.shiftedBy(CoverShift(relief, heat, wetness));
+    return climate.shiftedBy(CoverShift(relief, heat, wetness), palette);
 }
 
-Material coverOf(Climate climate) {
-    return palette.cover.slice().laidBy(climate.warmth(), climate.wetness, climate.relief);
+Material coverOf(ref const Palette palette, Climate climate) {
+    return palette.cover.slice().laidBy(climate.warmth(palette), climate.wetness, climate.relief);
 }
 
-bool isCoverDepth(float depth, float riser) {
+bool isCoverDepth(ref const Palette palette, float depth, float riser) {
     return depth < higherOf(palette.shape.coverDepth, lowerOf(riser, palette.shape.soilDepth));
 }
 
-Material groundAt(float depth, float riser, float altitude, Climate climate, CoverShift shift) {
-    if (isCoverDepth(depth, riser)) {
-        return coverOf(climate.withRelief(altitude).shiftedBy(shift));
+Material groundAt(ref const Palette palette, float depth, float riser, float altitude, Climate climate, CoverShift shift) {
+    if (palette.isCoverDepth(depth, riser)) {
+        return palette.coverOf(climate.withRelief(altitude).shiftedBy(shift, palette));
     } else if (depth < palette.shape.soilDepth) {
-        return soilOf(climate);
+        return palette.soilOf(climate);
     } else {
-        return rockAt(climate.relief - altitude, climate);
+        return palette.rockAt(climate.relief - altitude, climate);
     }
 }
 
-Material soilOf(Climate climate) {
-    return palette.soil.slice().laidBy(climate.warmth(), climate.wetness, climate.relief);
+Material soilOf(ref const Palette palette, Climate climate) {
+    return palette.soil.slice().laidBy(climate.warmth(palette), climate.wetness, climate.relief);
 }
 
-Material rockAt(float depth, Climate climate) {
-    return palette.rocks[rockBand(depth + climate.strata)][wetnessClass(climate.wetness)][warmthClass(climate.warmth())];
+Material rockAt(ref const Palette palette, float depth, Climate climate) {
+    return palette.rocks[palette.rockBand(depth + climate.strata)][palette.wetnessClass(climate.wetness)][palette.warmthClass(climate.warmth(palette))];
 }
 
-Material subsoilAt(float depth, Climate climate) {
+Material subsoilAt(ref const Palette palette, float depth, Climate climate) {
     if (depth < palette.shape.soilDepth) {
-        return soilOf(climate);
+        return palette.soilOf(climate);
     } else {
-        return rockAt(depth, climate);
+        return palette.rockAt(depth, climate);
     }
 }
 
-Material dressedAt(const GroundDress dress, float depth, float riser, float altitude, Climate climate, CoverShift shift) {
-    if (isCoverDepth(depth, riser)) {
-        Climate rough = climate.withRelief(altitude).shiftedBy(shift);
-        return dress.coverAt(rough.warmth(), rough.wetness, rough.relief);
+Material dressedAt(ref const Palette palette, const GroundDress dress, float depth, float riser, float altitude, Climate climate, CoverShift shift) {
+    if (palette.isCoverDepth(depth, riser)) {
+        Climate rough = climate.withRelief(altitude).shiftedBy(shift, palette);
+        return dress.coverAt(rough.warmth(palette), rough.wetness, rough.relief);
     } else if (depth < palette.shape.soilDepth) {
         return dress.soil;
     } else {
-        return rockAt(climate.relief - altitude, climate);
+        return palette.rockAt(climate.relief - altitude, climate);
     }
 }
 
@@ -1103,23 +803,23 @@ Material dressedOpenAt(const GroundDress dress, float altitude) {
     }
 }
 
-Material underAt(float depth, Climate climate) {
+Material underAt(ref const Palette palette, float depth, Climate climate) {
     if (depth < palette.shape.soilDepth) {
         return palette.flatFill;
     } else {
-        return palette.rocks[rockBand(depth + climate.strata)][wetnessClass(climate.wetness)][warmthClass(climate.warmth())];
+        return palette.rockAt(depth, climate);
     }
 }
 
-Material openAt(float altitude, Climate climate) {
+Material openAt(ref const Palette palette, float altitude, Climate climate) {
     if (altitude >= palette.shape.waterLevel) {
         return Material.none;
     } else {
-        return palette.fluids.slice().laidBy(climate.warmth(), climate.wetness, climate.relief);
+        return palette.fluids.slice().laidBy(climate.warmth(palette), climate.wetness, climate.relief);
     }
 }
 
-uint rockBand(float depth) {
+uint rockBand(ref const Palette palette, float depth) {
     uint band = 0;
     while (band < palette.shape.rockBandDepths.length && depth >= palette.shape.rockBandDepths[band]) {
         band += 1;
@@ -1127,7 +827,7 @@ uint rockBand(float depth) {
     return band;
 }
 
-uint wetnessClass(float wetness) {
+uint wetnessClass(ref const Palette palette, float wetness) {
     uint index = 0;
     while (index < palette.shape.wetnessClassLimits.length && wetness >= palette.shape.wetnessClassLimits[index]) {
         index += 1;
@@ -1135,7 +835,7 @@ uint wetnessClass(float wetness) {
     return index;
 }
 
-uint warmthClass(float warmth) {
+uint warmthClass(ref const Palette palette, float warmth) {
     if (warmth >= palette.shape.warmthClassLimit) {
         return 1;
     } else {
@@ -1143,11 +843,11 @@ uint warmthClass(float warmth) {
     }
 }
 
-Maybe!Material uniformRock(float shallowest, float deepest, Climate lowest, Climate highest) {
+Maybe!Material uniformRock(ref const Palette palette, float shallowest, float deepest, Climate lowest, Climate highest) {
     float coldest = lowest.heat - palette.shape.lapseRate * highest.relief;
     float warmest = highest.heat - palette.shape.lapseRate * lowest.relief;
-    if (shallowest >= palette.shape.soilDepth && rockBand(shallowest + lowest.strata) == rockBand(deepest + highest.strata) && wetnessClass(lowest.wetness) == wetnessClass(highest.wetness) && warmthClass(coldest) == warmthClass(warmest)) {
-        return Maybe!Material.of(palette.rocks[rockBand(shallowest + lowest.strata)][wetnessClass(lowest.wetness)][warmthClass(coldest)]);
+    if (shallowest >= palette.shape.soilDepth && palette.rockBand(shallowest + lowest.strata) == palette.rockBand(deepest + highest.strata) && palette.wetnessClass(lowest.wetness) == palette.wetnessClass(highest.wetness) && palette.warmthClass(coldest) == palette.warmthClass(warmest)) {
+        return Maybe!Material.of(palette.rocks[palette.rockBand(shallowest + lowest.strata)][palette.wetnessClass(lowest.wetness)][palette.warmthClass(coldest)]);
     } else {
         return Maybe!Material.init;
     }

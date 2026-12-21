@@ -1,8 +1,10 @@
 module plugins.ship.tether;
 
-import plugins.api.api : Down, Material, Rhythm, RoomTag, SitePart, Span, Weight;
+import contract.material : Material;
+import contract.site : Down, Rhythm, SitePart, Span, Weight;
+import contract.tags : RoomTag;
 import plugins.ship.lattice : HUB_FLOOR;
-import plugins.ship.materials : materials;
+import plugins.ship.materials : Materials;
 import plugins.ship.trunk : DOOR_HEIGHT, FIRST_TREAD, QUARTER_TREADS, SHELL, TETHER_AREA, TURN_RISE, paintWithin, treadOfHeight;
 import plugins.turtle.turtle : PORT, Tread, Turtle, boxOf, middle;
 
@@ -43,7 +45,7 @@ void paintAlong(Turtle up, Span heights, Material material, Span x, Span y, Span
     }
 }
 
-void tetherShaft(Turtle up, Span heights) {
+void tetherShaft(Turtle up, Span heights, ref const Materials materials) {
     Span inside = Span(-PORT, PORT - 1);
     up.paint(materials.hull, boxOf(across(), within(across()), heights));
     up.paint(Material.none, boxOf(inside, within(inside), heights));
@@ -76,7 +78,7 @@ int carStop(int from, int step) {
     return height;
 }
 
-void tetherCar(Turtle up, Span heights, int highest) {
+void tetherCar(Turtle up, Span heights, int highest, ref const Materials materials) {
     int low = carStop(HUB_FLOOR + TURN_RISE, 1);
     int high = carStop(highest - DOOR_HEIGHT, -1);
     Span rail = Span(CAR_ACROSS, CAR_ACROSS);
@@ -98,7 +100,7 @@ Span underArm(Span y, int edge) {
     return Span(edge - 1 - y.high, edge - 1 - y.low);
 }
 
-void tetherMouth(Turtle arm, int topStep) {
+void tetherMouth(Turtle arm, int topStep, ref const Materials materials) {
     int edge = arm.edgeCells();
     Span inside = Span(-PORT, PORT - 1);
     Span floor = Span(HUB_FLOOR, HUB_FLOOR);
@@ -108,7 +110,7 @@ void tetherMouth(Turtle arm, int topStep) {
     arm.paint(materials.deck, boxOf(top.x, floor, underArm(within(top.y), edge)));
 }
 
-void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
+void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight, ref const Materials materials) {
     int floor = heights.low + ANNEX_FLOOR;
     Tread landing = treadOfHeight(ANNEX_FLOOR - 1);
     Span beside = Span(SHELL, ANNEX_WALL);
@@ -124,7 +126,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
         case Annex.none:
             break;
         case Annex.farmBay:
-            farmRacks(up, floor);
+            farmRacks(up, floor, materials);
             break;
         case Annex.plateStore:
             up.paint(materials.furniture, boxOf(Span(ANNEX_WALL - 1, ANNEX_WALL - 1), deep, Span(floor + 1, floor + 10)), Rhythm(3, floor + 1, 2));
@@ -145,7 +147,7 @@ void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight) {
     up.room(boxOf(beside, within(across()), Span(floor, floor + ANNEX_HEIGHT)), RoomTag.of(TETHER_AREA));
 }
 
-void farmRacks(Turtle up, int floor) {
+void farmRacks(Turtle up, int floor, ref const Materials materials) {
     Span deep = within(Span(-PORT, PORT - 1));
     foreach (rack; 0 .. RACKS) {
         int shelf = floor + rack * RACK_PITCH;

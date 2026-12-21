@@ -11,18 +11,22 @@ import base.maybe : Maybe;
 import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
 import base.units : Angle, Length;
 import base.vector3 : Vec3, ZERO_VECTOR, dot, magnitude;
-import client.structures : StructureProblem, growthProblem;
+import client.growing : growthProblem;
+import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
-import common.worldgen.horospheres : Gravity, Hold, ROOT, edgeOf, ensureGravityAt, ensureNeighbors, ensureReliefAt;
+import common.worldgen.gravity : Gravity, Hold, ensureGravityAt;
+import common.worldgen.horospheres : ROOT, edgeOf, ensureNeighbors, ensureReliefAt;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, nodeToNode, turnSite;
 import geometry.lorentz : Shift = Motion, Vec4;
-import plugins.api.api : Material, Turn;
+import contract.material : Material;
+import contract.site : Turn;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.clones : Clone, deleteClone, toggleRecording;
-import plugins.game.game : Key, RouteWaypoint;
+import plugins.game.game : RouteWaypoint;
 import plugins.game.holding : isLookedAt;
+import plugins.game.keys : Key;
 import plugins.game.stacking : FIELD_SIDE, Field, MOST_FRAMES, PlateShift = Shift, REFERENCES, Reference, addExposure, chooseReference, driftOfFrame, frameOfPlate, plateSeed, stackAt, stackedPlate, subjectOf, trueReference;
 import plugins.game.switching : isCard, stepsDone;
 import plugins.game.weighing : weightAt;
@@ -53,16 +57,16 @@ void shipGardens(ref Script world) {
     if (!world.isFailed) {
         foreach (edge; GARDEN_EDGES) {
             SiteFrame along = shipPath(world, arm, edge);
-            if (walk.isMaterial(generatedHere(world, along, GARDEN_LAMP_X, GARDEN_LAMP_Y, GARDEN_LAMP_Z), "base:sunlight")) {
+            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_LAMP_X, GARDEN_LAMP_Y, GARDEN_LAMP_Z), "base:sunlight")) {
                 lit += 1;
             }
-            if (walk.isMaterial(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y, GARDEN_LAMP_Z), "base:dirt")) {
+            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y, GARDEN_LAMP_Z), "base:dirt")) {
                 beds += 1;
             }
-            if (walk.isMaterial(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), "engine:air")) {
+            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_OPEN_Y, GARDEN_LAMP_Z), "engine:air")) {
                 open += 1;
             }
-            if (walk.isMaterial(generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-wood")) {
+            if (walk.isMaterial(world,generatedHere(world, along, GARDEN_SOIL_X, GARDEN_SOIL_Y + 1, GARDEN_TREE_Z), "base:birch-wood")) {
                 trees += 1;
             }
         }
@@ -81,7 +85,7 @@ uint shipPiecesNear(ref Script world, SiteFrame near, float x, float y, float z,
     Position at = walk.columnPosition(world, near, x, y, z);
     uint found = 0;
     foreach (piece; pieces) {
-        if (walk.nearestAround(world, at, materialNamed(piece)).exists) {
+        if (walk.nearestAround(world, at, world.game.materialNamed(piece)).exists) {
             found += 1;
         }
     }
@@ -164,7 +168,7 @@ immutable float[2][3] SHIP_FOOT_LEGS = [[8.5f, 8.5f], [8.5f, -8.5f], [-8.5f, 8.5
 bool isMadeOf(ref Script world, Position at, string material) {
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && held.value == materialNamed(material);
+    return held.exists && held.value == world.game.materialNamed(material);
 }
 
 void shipFoot(ref Script world) {
@@ -516,7 +520,7 @@ void shipDefaultClimb(ref Script world) {
     world.defaultWorld();
     Array!Material seen;
     sampleTrunk(world, ShipFoot.found, seen);
-    Material tread = materialNamed("base:limestone");
+    Material tread = world.game.materialNamed("base:limestone");
     Graph* graph = &world.game.world.graph;
     SiteFrame up = graph.view.turnSite(shipGround(world, ShipFoot.found), Turn.pitchUp);
     Position[MOST_SEEN_STOPS] stops;
@@ -683,7 +687,7 @@ void shipPivotRooms(ref Script world) {
             world.game.generateWithin(at, Length(world.game.blockLength().value));
             Maybe!Material held = walk.generatedAt(world, at);
             foreach (index, material; SHIP_PIVOT_ROOM_MARKS) {
-                if (held.exists && walk.nameOf(held) == material) {
+                if (held.exists && walk.nameOf(world,held) == material) {
                     seen[index] += 1;
                 }
             }
@@ -720,7 +724,7 @@ void shipDoors(ref Script world) {
     world.wait(walk.SETTLE_SECONDS);
     float shut = pushToward(world, inside);
     Maybe!Material faced = world.targetMaterial();
-    world.check(faced.exists && faced.value == materialNamed("ship:door"), "pushing at the compartment from the corridor does not end facing its door");
+    world.check(faced.exists && faced.value == world.game.materialNamed("ship:door"), "pushing at the compartment from the corridor does not end facing its door");
     bool used = world.interact();
     world.step();
     float opened = pushToward(world, inside);
@@ -786,19 +790,19 @@ void shipBusCard(ref Script world) {
         BlockSpot feed = busBlock(world, room, SHIP_BUS_RISE, SHIP_PANEL_P_ALONG);
         BlockSpot plate = busBlock(world, room, SHIP_PLATE_RISE, SHIP_PANEL_A_ALONG);
         BlockSpot lamp = busBlock(world, room, SHIP_LAMP_RISE, SHIP_PANEL_A_ALONG);
-        world.check(isCard(heldAt(world, card)) && heldAt(world, lamp) == materialNamed("ship:dead-lamp"), "the middle cabin's bus room has no card over dead lamps where one is looked for");
+        world.check(world.game.tables.switching.isCard(heldAt(world, card)) && heldAt(world, lamp) == world.game.materialNamed("ship:dead-lamp"), "the middle cabin's bus room has no card over dead lamps where one is looked for");
         string number = "ship:plate-a1";
         if (run == 1) {
             number = "ship:plate-a3";
         }
-        world.game.world.setVoxel(plate.chunk, coordsOfBlock(world.game, plate), materialNamed(number));
+        world.game.world.setVoxel(plate.chunk, coordsOfBlock(world.game, plate), world.game.materialNamed(number));
         turnAt(world, second);
         early += stepsDone(world.game, card);
         turnAt(world, second);
         BlockSpot[BUS_CARD_STEPS] order = [first, handle, feed, handle, second];
         uint litEarly = 0;
         foreach (index, spot; order) {
-            if (heldAt(world, lamp) != materialNamed("ship:dead-lamp")) {
+            if (heldAt(world, lamp) != world.game.materialNamed("ship:dead-lamp")) {
                 litEarly += 1;
             }
             turnAt(world, spot);
@@ -807,7 +811,7 @@ void shipBusCard(ref Script world) {
             }
         }
         steps[run] = stepsDone(world.game, card);
-        if (litEarly == 0 && heldAt(world, lamp) == materialNamed("base:light-panel")) {
+        if (litEarly == 0 && heldAt(world, lamp) == world.game.materialNamed("base:light-panel")) {
             restoredWith[run] = 1;
         }
     }
@@ -849,8 +853,8 @@ void shipTwoHands(ref Script world) {
     aimAt(world, walk.columnPosition(world, room.near, SHIP_BUS_X + 0.5f, room.deck + SHIP_BUS_RISE, SHIP_HANDLE_ALONG));
     world.check(isFacing(world, handle), "standing before the handle does not face it");
     turnAt(world, first);
-    Material rest = materialNamed("ship:handle-rest");
-    Material detent = materialNamed("ship:handle-detent");
+    Material rest = world.game.materialNamed("ship:handle-rest");
+    Material detent = world.game.materialNamed("ship:handle-detent");
     world.hold(Key.use);
     world.check(world.interact(), "the handle would not lift");
     world.wait(HANDLE_HELD_SECONDS);
@@ -885,9 +889,9 @@ void shipTwoHands(ref Script world) {
         turnAt(world, handle);
         deleteClone(world.game, world.game.clones.ptr[0].id);
         world.wait(HANDLE_STAYS_SECONDS);
-        bool latched = heldAt(world, handle) == materialNamed("ship:handle-full");
+        bool latched = heldAt(world, handle) == world.game.materialNamed("ship:handle-full");
         turnAt(world, second);
-        bool lit = heldAt(world, lamp) == materialNamed("base:light-panel");
+        bool lit = heldAt(world, lamp) == world.game.materialNamed("base:light-panel");
         world.link(Topic.movement, Topic.structures, "A clone replaying a held use is a second hand: while it keeps the bypass handle at its detent, closing the pivot feed counts, and the card runs on to lit lamps.", heldByClone && closed == 3 && latched && lit && stepsDone(world.game, card) == BUS_CARD_STEPS, Measure.of("steps counted with the clone holding", closed), Measure.of("steps done at the end", stepsDone(world.game, card)));
     }
 }
@@ -1013,7 +1017,7 @@ void readSlowBands(ref Script world, SlowCabin cabin) {
     uint short_ = 0;
     float least = float.infinity;
     float apart = 0;
-    Material band = materialNamed(WEIGHT_BAND);
+    Material band = world.game.materialNamed(WEIGHT_BAND);
     foreach (height; 1 .. TRUNK_LANDINGS * cells) {
         SiteFrame level = graph.view.moveToLevel(forwarded(up, height / cells), 0);
         int z = height % cells;
@@ -1093,12 +1097,12 @@ Maybe!BlockSpot stackConsoleSpot(ref Script world) {
     world.structure("ship");
     SiteFrame arm = shipArm(world, ShipFoot.scene, 0);
     SiteFrame room = shipPath(world, arm, SHIP_OBSERVATION_EDGE);
-    Maybe!Position console = walk.nearestAround(world, walk.columnPosition(world, room, SHIP_CONSOLE_X, shipDeckStand(1), SHIP_CONSOLE_Z), materialNamed(SHIP_STACK_CONSOLE));
+    Maybe!Position console = walk.nearestAround(world, walk.columnPosition(world, room, SHIP_CONSOLE_X, shipDeckStand(1), SHIP_CONSOLE_Z), world.game.materialNamed(SHIP_STACK_CONSOLE));
     world.check(console.exists, "found no stacking console in the light cabin's observation section");
     Maybe!BlockSpot spot;
     if (console.exists) {
         spot = spotAt(world.game, console.value);
-        world.check(spot.exists && world.game.materialAt(spot.value.chunk, spot.value.cell).value == materialNamed(SHIP_STACK_CONSOLE), "the spot found is not the console");
+        world.check(spot.exists && world.game.materialAt(spot.value.chunk, spot.value.cell).value == world.game.materialNamed(SHIP_STACK_CONSOLE), "the spot found is not the console");
     }
     return spot;
 }
@@ -1266,8 +1270,8 @@ void shipOtherTrunk(ref Script world) {
     SiteFrame up = otherTrunkUp(world, ShipFoot.scene, SHIP_HEAVY);
     int cells = edgeCells(graph.layout.dimension);
     int top = TRUNK_LANDINGS * cells - SHIP_TRUNK_CELLS_UNDER;
-    Material deck = materialNamed("base:concrete");
-    Material foot = materialNamed("base:gabbro");
+    Material deck = world.game.materialNamed("base:concrete");
+    Material foot = world.game.materialNamed("base:gabbro");
     Position[MOST_TRUNK_STOPS] stops;
     size_t count = 0;
     foreach_reverse (height; 0 .. top - 1) {
@@ -1310,7 +1314,7 @@ void shipOtherTrunk(ref Script world) {
             world.press(SHIP_OUT_SECONDS, Key.forward);
         }
         world.wait(walk.SETTLE_SECONDS);
-        const(char)[] under = walk.nameOf(walk.lookBelow(world));
+        const(char)[] under = walk.nameOf(world,walk.lookBelow(world));
         Gravity outside = (*graph).ensureGravityAt(world.game.characterState.position);
         bool offPlaza = under != "base:gabbro" && under != "ship:hull";
         bool stood = left == leaving.length && world.isOnGround() && offPlaza && outside.hold == Hold.pulled && fabs(outside.strength - SHIP_MONU_WEIGHT) < SHIP_WEIGHT_AGREES;

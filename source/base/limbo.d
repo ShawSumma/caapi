@@ -53,5 +53,3 @@ struct Limbo {
         retired.release();
     }
 }
-
-__gshared Limbo limbo;

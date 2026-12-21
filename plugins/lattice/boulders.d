@@ -1,12 +1,14 @@
 module plugins.lattice.boulders;
 
-import core.stdc.math : asinh, atanh, cbrt, cos, cosh, fabs, floor, pow, sin, sinh, sqrt;
+import core.stdc.math : asinh, cbrt, cos, cosh, fabs, floor, pow, sin, sinh, sqrt;
 import core.stdc.stdlib : calloc, free, malloc;
-import plugins.api.api : Box, Material, Pen, SitePart, Span;
-import plugins.lattice.crust : heightOf, undersideAt;
-import plugins.lattice.lattice : HANG_CLEAR, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, materials, placeWith, strutOf, tuning, wovenOf;
+import contract.material : Material;
+import contract.site : Box, Pen, SitePart, Span;
+import plugins.lattice.room : QUARTERS, Rising, Room, cellPointOf, groundIn, heightOf, isPainter, kleinOf, risingAt, roomOf, undersideAt;
+import plugins.lattice.weave : HANG_CLEAR, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, placeWith, strutOf, wovenOf, Lattice, Materials;
 import plugins.pharmacology.branching : AXES, Body, BodyCell, Flesh, Frame, Tissue, bodyOf, eachCell, frameOf, generatedOf, isLevelTied, placeSeedOf, placedOf, planOf, tipsAtFirst;
-import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, Turtle, between, boxOf, hashed, isWellVertex, unitOf;
+import plugins.turtle.lorentz : applied, boostAlong, boostTo, inverted, minkowski, pointAt, product, tangentOf;
+import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, Turtle, backOf, between, boxOf, hashed, isWellVertex, signOf, smoothed, unitOf;
 
 enum ulong BOULDER_SALT = 0x424F554C;
 enum ulong CLUSTER_SALT = 0x434C5553;
@@ -30,12 +32,8 @@ enum int MANYHEAD_WANDER = 2;
 enum uint LEAST_MANYHEAD_TIPS = 4;
 enum double MOST_MANYHEAD_TIE = 0.9;
 enum double GROWTH_WAVES = 1.2;
-enum uint QUARTERS = 4;
 enum uint WAYS = 6;
-enum size_t MOST_CELLS_ACROSS = ubyte.max;
-enum double SLOPE_STEP = 1e-4;
 enum double MOST_TIED_SHARE = 0.999;
-enum double BOULDER_MARGIN_CELLS = 1;
 enum double LEAST_BOULDER_SHARE = 0.45;
 enum double LEAST_CLUSTER_SHARE = 0.85;
 enum double BOULDER_SIZE_SKEW = 1.5;
@@ -63,7 +61,6 @@ enum double BOWL_CELLS = 1.5;
 enum double NORMAL_STEP_CELLS = 0.5;
 enum int DUST_REACH = 5;
 static assert(DUST_REACH >= MOST_DUST_CELLS + CRATER_DUST_CELLS);
-immutable double[4] SPACELIKE = [1, 1, 1, -1];
 immutable uint[WAYS] WAY_AXES = [0, 0, 1, 1, 2, 2];
 immutable double[WAYS] WAY_SIGNS = [1, -1, 1, -1, 1, -1];
 
@@ -82,15 +79,6 @@ enum Stone : ubyte {
     open,
     bare,
     dusted,
-}
-
-struct Room {
-    double[MOST_CELLS_ACROSS] centres;
-    double[MOST_CELLS_ACROSS] slopes;
-    int across;
-    double reach;
-    double cell;
-    double edge;
 }
 
 struct Crater {
@@ -113,6 +101,8 @@ struct Boulder {
     double patchWave;
     Material dust;
     double dustCells;
+    const(Materials)* materials;
+    double growthCover = 0;
 }
 
 struct Dusting {
@@ -138,12 +128,6 @@ struct Reaching {
     uint up;
     int rise;
     double[3] top;
-}
-
-struct Rising {
-    uint axis;
-    int sign;
-    double runnerUp = 0;
 }
 
 struct Solid {
@@ -200,68 +184,6 @@ struct Octant {
     int x;
     int y;
     int z;
-}
-
-double[16] product(ref const double[16] first, ref const double[16] second) {
-    double[16] made = 0;
-    foreach (column; 0 .. 4) {
-        foreach (row; 0 .. 4) {
-            double sum = 0;
-            foreach (inner; 0 .. 4) {
-                sum += first[inner * 4 + row] * second[column * 4 + inner];
-            }
-            made[column * 4 + row] = sum;
-        }
-    }
-    return made;
-}
-
-double[16] inverted(ref const double[16] motion) {
-    double[16] made = 0;
-    foreach (column; 0 .. 4) {
-        foreach (row; 0 .. 4) {
-            made[column * 4 + row] = SPACELIKE[row] * SPACELIKE[column] * motion[row * 4 + column];
-        }
-    }
-    return made;
-}
-
-double[4] applied(ref const double[16] motion, double[4] point) {
-    double[4] made = 0;
-    foreach (row; 0 .. 4) {
-        foreach (inner; 0 .. 4) {
-            made[row] += motion[inner * 4 + row] * point[inner];
-        }
-    }
-    return made;
-}
-
-double minkowski(double[4] first, double[4] second) {
-    return first[0] * second[0] + first[1] * second[1] + first[2] * second[2] - first[3] * second[3];
-}
-
-double[16] boostTo(double[4] point) {
-    double[16] made = 0;
-    foreach (column; 0 .. 3) {
-        foreach (row; 0 .. 3) {
-            made[column * 4 + row] = point[row] * point[column] / (1 + point[3]);
-        }
-        made[column * 4 + column] += 1;
-        made[column * 4 + 3] = point[column];
-        made[3 * 4 + column] = point[column];
-    }
-    made[15] = point[3];
-    return made;
-}
-
-double[16] boostAlong(double[3] drift) {
-    double length = sqrt(drift[0] * drift[0] + drift[1] * drift[1] + drift[2] * drift[2]);
-    double[4] point = [0, 0, 0, 1];
-    if (length > 0) {
-        double stretch = sinh(length) / length;
-        point = [drift[0] * stretch, drift[1] * stretch, drift[2] * stretch, cosh(length)];
-    }
-    return boostTo(point);
 }
 
 double[3] sphereAt(ulong seed, ulong heightSalt, ulong turnSalt) {
@@ -324,7 +246,7 @@ bool isClusterCentre(ulong vertex, Place place) {
     return unitOf(vertex, CLUSTER_SALT) < place.kind.clusterOdds * place.share;
 }
 
-bool hasCentreBeside(Turtle end, Place place, ref const Rule rule) {
+bool hasCentreBeside(Turtle end, Place place, ref Rule rule) {
     Found found = Found.none;
     void visit(Turtle next, ulong beside) {
         if (found == Found.none && unitOf(beside, CLUSTER_SALT) < place.kind.clusterOdds) {
@@ -338,7 +260,7 @@ bool hasCentreBeside(Turtle end, Place place, ref const Rule rule) {
     return found == Found.some;
 }
 
-Bouldered boulderingOf(Turtle end, ulong vertex, Place place, ref const Rule rule) {
+Bouldered boulderingOf(Turtle end, ulong vertex, Place place, ref Rule rule) {
     if (place.kind.clusterOdds > 0 && (isClusterCentre(vertex, place) || hasCentreBeside(end, place, rule))) {
         return Bouldered.clustered;
     } else if (unitOf(vertex, BOULDER_SALT) < place.kind.boulderOdds * place.share) {
@@ -356,21 +278,10 @@ double sizeOf(ulong vertex, Bouldered held) {
     }
 }
 
-Room roomOf(Turtle chunk) {
-    Room room;
-    room.across = chunk.edgeCells() / 2;
-    foreach (cell; 0 .. room.across) {
-        room.centres[cell] = chunk.gridKlein(cell + 0.5);
-        room.slopes[cell] = (chunk.gridKlein(cell + 0.5 + SLOPE_STEP) - chunk.gridKlein(cell + 0.5 - SLOPE_STEP)) / (2 * SLOPE_STEP);
-    }
-    room.edge = chunk.edgeLength();
-    room.cell = room.edge / chunk.edgeCells();
-    room.reach = atanh(chunk.gridKlein(room.across)) - BOULDER_MARGIN_CELLS * room.cell;
-    return room;
-}
-
-Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const Region kind) {
+Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const Region kind, ref const Lattice lattice) {
     Boulder boulder;
+    boulder.materials = &lattice.materials;
+    boulder.growthCover = lattice.tuning.growthCover;
     boulder.seed = hashed(vertex, BOULDER_NOISE_SALT);
     double size = sizeOf(vertex, held);
     boulder.lumps = between(vertex, BOULDER_LUMP_SALT, LEAST_LUMPS, MOST_LUMPS);
@@ -408,12 +319,12 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
     }
     boulder.patchSeed = hashed(vertex, GROWTH_PATCH_SALT);
     boulder.patchWave = GROWTH_WAVES / mean;
-    boulder.dust = dustOf(vertex);
+    boulder.dust = dustOf(vertex, lattice.materials);
     boulder.dustCells = between(vertex, DUST_DEPTH_SALT, LEAST_DUST_CELLS, MOST_DUST_CELLS);
     return boulder;
 }
 
-Material dustOf(ulong vertex) {
+Material dustOf(ulong vertex, ref const Materials materials) {
     uint count = materials.dusts.count;
     uint index = cast(uint)(unitOf(vertex, DUST_SALT) * count);
     if (index > count - 1) {
@@ -429,10 +340,6 @@ double shapeOf(ref const Boulder boulder, double[3] at) {
     return sqrt(x * x + y * y + z * z);
 }
 
-double smooth(double share) {
-    return share * share * (3 - 2 * share);
-}
-
 double cornerValue(ulong seed, double x, double y, double z) {
     ulong mixed = hashed(hashed(seed, cast(ulong) cast(long) x), cast(ulong) cast(long) y);
     return 2 * unitOf(mixed, cast(ulong) cast(long) z) - 1;
@@ -442,9 +349,9 @@ double valueAt(ulong seed, double x, double y, double z) {
     double lowX = floor(x);
     double lowY = floor(y);
     double lowZ = floor(z);
-    double sx = smooth(x - lowX);
-    double sy = smooth(y - lowY);
-    double sz = smooth(z - lowZ);
+    double sx = smoothed(x - lowX);
+    double sy = smoothed(y - lowY);
+    double sz = smoothed(z - lowZ);
     double[2] planes;
     foreach (step; 0 .. 2) {
         double front = cornerValue(seed, lowX, lowY, lowZ + step) * (1 - sx) + cornerValue(seed, lowX + 1, lowY, lowZ + step) * sx;
@@ -493,20 +400,6 @@ double[16] boulderFrom(Turtle chunk, ref const Boulder boulder) {
     return product(fromBoulder, fromCanon);
 }
 
-double[4] pointAt(double x, double y, double z) {
-    double scale = 1 / sqrt(1 - x * x - y * y - z * z);
-    return [x * scale, y * scale, z * scale, scale];
-}
-
-double[3] tangentOf(double[4] point) {
-    double spread = sqrt(point[0] * point[0] + point[1] * point[1] + point[2] * point[2]);
-    double factor = 1;
-    if (spread > 0) {
-        factor = asinh(spread) / spread;
-    }
-    return [point[0] * factor, point[1] * factor, point[2] * factor];
-}
-
 bool isCellInside(ref const Boulder boulder, ref const double[16] toBoulder, double coshReach, double x, double y, double z) {
     double[4] point = applied(toBoulder, pointAt(x, y, z));
     if (!(point[3] < coshReach)) {
@@ -514,59 +407,6 @@ bool isCellInside(ref const Boulder boulder, ref const double[16] toBoulder, dou
     } else {
         return isInside(boulder, tangentOf(point));
     }
-}
-
-double[4] groundIn(Turtle chunk) {
-    Drawing pen = chunk.openPen();
-    double[16] fromPen = inverted(pen.pen.frame);
-    return applied(fromPen, pen.pen.ground);
-}
-
-double kleinOf(ref const Room room, int cell) {
-    if (cell < 0) {
-        return -room.centres[-1 - cell];
-    } else {
-        return room.centres[cell];
-    }
-}
-
-double slopeOf(ref const Room room, int cell) {
-    if (cell < 0) {
-        return room.slopes[-1 - cell];
-    } else {
-        return room.slopes[cell];
-    }
-}
-
-double[4] cellPointOf(ref const Room room, int[3] cell) {
-    return pointAt(kleinOf(room, cell[0]), kleinOf(room, cell[1]), kleinOf(room, cell[2]));
-}
-
-Rising risingAt(ref const Room room, double[4] ground, int[3] cell) {
-    double[3] centre = [kleinOf(room, cell[0]), kleinOf(room, cell[1]), kleinOf(room, cell[2])];
-    double[4] point = pointAt(centre[0], centre[1], centre[2]);
-    double along = minkowski(ground, point);
-    Rising rising = Rising(0, 1);
-    double steepest = 0;
-    double second = 0;
-    foreach (axis; 0 .. 3) {
-        double kleinRate = (ground[axis] + along * point[axis] - centre[axis] * (ground[3] + along * point[3])) / point[3];
-        double change = kleinRate / slopeOf(room, cell[axis]);
-        if (axis == 0 || fabs(change) > steepest) {
-            second = steepest;
-            steepest = fabs(change);
-            rising.axis = axis;
-            if (change > 0) {
-                rising.sign = 1;
-            } else {
-                rising.sign = -1;
-            }
-        } else if (fabs(change) > second) {
-            second = fabs(change);
-        }
-    }
-    rising.runnerUp = second / steepest;
-    return rising;
 }
 
 double patchAt(ref const Boulder boulder, ref const double[16] toBoulder, ref const Room room, int[3] cell) {
@@ -690,7 +530,7 @@ bool isBareTopAt(ref const Boulder boulder, ref const Room room, ref const doubl
         Rising rising = risingAt(room, ground, cell);
         int[3] below = cell;
         below[rising.axis] -= rising.sign;
-        return rising.runnerUp < MOST_TIED_SHARE && solid.isInRoom(below) && solid.isRock(below) && patchAt(boulder, toBoulder, room, cell) > 1 - 2 * tuning.growthCover;
+        return rising.runnerUp < MOST_TIED_SHARE && solid.isInRoom(below) && solid.isRock(below) && patchAt(boulder, toBoulder, room, cell) > 1 - 2 * boulder.growthCover;
     }
 }
 
@@ -734,7 +574,7 @@ void eachGrowth(alias lay)(Turtle chunk, ref const Boulder boulder, ref const Ro
     }
 }
 
-bool isAfloat(Turtle chunk, ref const Boulder boulder, ref const Room room, ref const Rule rule) {
+bool isAfloat(Turtle chunk, ref const Boulder boulder, ref const Room room, ref Rule rule) {
     Drawing vertex = chunk.openPen();
     double[16] canon = canonOf(chunk);
     double[16] inCanon = product(canon, boulder.place);
@@ -756,12 +596,12 @@ bool isAfloat(Turtle chunk, ref const Boulder boulder, ref const Room room, ref 
     return height + boulder.reach + crust * room.edge + clear <= 0 && height - boulder.reach + rule.abyss * room.edge - clear >= 0;
 }
 
-bool isStairWay(Turtle way, ref const Rule rule) {
+bool isStairWay(Turtle way, ref Rule rule) {
     Woven woven = wovenOf(way, rule);
     return woven.found == Found.some && isKept(way, woven) && axisOf(way) == Axis.z && strutOf(way, *woven.weave, rule, Axis.z, way.edgeCells()).stair == Stair.spiral && isHung(way, lieIn(way, rule), rule.abyss);
 }
 
-bool hasStairAt(Turtle chunk, ref const Rule rule) {
+bool hasStairAt(Turtle chunk, ref Rule rule) {
     Turtle[WAYS] ways = waysOf(chunk);
     uint index = 0;
     while (index < WAYS && !isStairWay(ways[index], rule)) {
@@ -770,28 +610,24 @@ bool hasStairAt(Turtle chunk, ref const Rule rule) {
     return index < WAYS;
 }
 
-Placed placedAt(Turtle end, ref const Rule rule) {
+Placed placedAt(Turtle end, ref Rule rule) {
     ulong vertex = end.probeHash(SitePart.vertex);
     return placedOf(end, vertex, placeWith(end, vertex, rule), rule);
 }
 
-Placed placedOf(Turtle end, ulong vertex, Place place, ref const Rule rule) {
+Placed placedOf(Turtle end, ulong vertex, Place place, ref Rule rule) {
     Bouldered held = boulderingOf(end, vertex, place, rule);
     if (held == Bouldered.none || isWellVertex(end) || hasStairAt(end, rule)) {
         return Placed.init;
     } else {
         Room room = roomOf(end);
-        Boulder boulder = boulderOf(vertex, room, held, *place.kind);
+        Boulder boulder = boulderOf(vertex, room, held, *place.kind, rule.lattice);
         if (isAfloat(end, boulder, room, rule)) {
             return Placed(Found.some, boulder, room);
         } else {
             return Placed.init;
         }
     }
-}
-
-bool isPainter(Turtle chunk, ulong edge) {
-    return edge < chunk.right().probeHash(SitePart.edge) && edge < chunk.pitchUp().probeHash(SitePart.edge);
 }
 
 void paintChunk(Turtle chunk, ref const Boulder boulder, ref const Room room) {
@@ -805,23 +641,23 @@ void paintChunk(Turtle chunk, ref const Boulder boulder, ref const Room room) {
         return solid.at([x, y, z]) == Stone.dusted;
     }
     void layRock(Box box) {
-        chunk.fill(materials.boulder, box);
+        chunk.fill(boulder.materials.boulder, box);
     }
     void layDust(Box box) {
         chunk.fill(boulder.dust, box);
     }
     void layGrowth(Box box) {
-        chunk.fill(materials.growth, box);
+        chunk.fill(boulder.materials.growth, box);
     }
     void layManyhead(Flesh flesh, Box box) {
         final switch (flesh) {
             case Flesh.none:
                 break;
             case Flesh.stalk:
-                chunk.fill(materials.manyhead, box);
+                chunk.fill(boulder.materials.manyhead, box);
                 break;
             case Flesh.bud:
-                chunk.fill(materials.manyheadBud, box);
+                chunk.fill(boulder.materials.manyheadBud, box);
                 break;
         }
     }
@@ -837,11 +673,11 @@ void emitChunk(Turtle chunk, ref const Boulder boulder, ref const Room room) {
     double[16] toBoulder = boulderFrom(chunk, boulder);
     Solid solid = Solid.of(boulder, room, toBoulder);
     void emitGrowth(Box box) {
-        chunk.emit(materials.growth, box);
+        chunk.emit(boulder.materials.growth, box);
     }
     void emitBud(Flesh flesh, Box box) {
         if (flesh == Flesh.bud) {
-            chunk.emit(materials.manyheadBud, box);
+            chunk.emit(boulder.materials.manyheadBud, box);
         }
     }
     eachGrowth!emitGrowth(chunk, boulder, room, toBoulder, solid);
@@ -874,14 +710,6 @@ int cellNear(ref const Room room, double klein) {
         }
     }
     return nearest;
-}
-
-int signOf(double value) {
-    if (value < 0) {
-        return -1;
-    } else {
-        return 1;
-    }
 }
 
 int[3] reflected(int[3] signs, int[3] cell) {
@@ -1018,10 +846,6 @@ void eachManyhead(alias lay)(ref const Rooting rooting, ref const Room room) {
     }
 }
 
-Turtle backOf(Turtle start) {
-    return start.forward(1).pitchUp().pitchUp();
-}
-
 bool isWanted(ulong vertex, ref const Region kind, Want want) {
     final switch (want) {
         case Want.rock:
@@ -1031,7 +855,7 @@ bool isWanted(ulong vertex, ref const Region kind, Want want) {
     }
 }
 
-void eachPainted(alias work)(Turtle start, ref const Rule rule, ref const Sides sides, Want want) {
+void eachPainted(alias work)(Turtle start, ref Rule rule, ref const Sides sides, Want want) {
     ulong edge = start.probeHash(SitePart.edge);
     Turtle[2] ends = [start, backOf(start)];
     foreach (index, end; ends) {
@@ -1059,15 +883,15 @@ bool isManyheadVertex(ulong vertex, ref const Region kind) {
     return !isGrownVertex(vertex, kind) && unitOf(vertex, MANYHEAD_SALT) < kind.manyheadOdds;
 }
 
-void boulders(Turtle start, ref const Rule rule, ref const Sides sides) {
+void boulders(Turtle start, ref Rule rule, ref const Sides sides) {
     eachPainted!paintChunk(start, rule, sides, Want.rock);
 }
 
-void boulderLamps(Turtle start, ref const Rule rule, ref const Sides sides) {
+void boulderLamps(Turtle start, ref Rule rule, ref const Sides sides) {
     eachPainted!emitChunk(start, rule, sides, Want.lamps);
 }
 
-bool isBoulderAt(Turtle end, ref const Rule rule) {
+bool isBoulderAt(Turtle end, ref Rule rule) {
     return placedAt(end, rule).found == Found.some;
 }
 
@@ -1092,7 +916,7 @@ Octant octantOf(Turtle start, int x, int y, int z) {
     }
 }
 
-bool isInBoulder(Turtle start, int x, int y, int z, ref const Rule rule) {
+bool isInBoulder(Turtle start, int x, int y, int z, ref Rule rule) {
     Octant octant = octantOf(start, x, y, z);
     Placed placed = placedAt(octant.chunk, rule);
     if (placed.found == Found.none) {

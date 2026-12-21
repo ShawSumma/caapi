@@ -5,30 +5,33 @@ import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, GIVEN_BLOCKS, MENU_HEIGHT, MENU_WIDTH, MINING_SLACK_SECONDS, OUTRUN_SECONDS, OUTRUN_SPEED, PLANKS_RECIPE, PRESS_DOSE, SHELF_CELLS, SHELF_FRAGMENTS, apartOn, hotspotsOf, largestDifference, secondsOf;
 import walk = app.scripts.walk;
 import base.array : Array;
-import base.flags : Readiness;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
+import base.readiness : Readiness;
 import client.structures : StructureProblem;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.generation : Worldgen;
 import geometry.lorentz : Point;
-import plugins.crafting.crafting : recipes;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, Key, SaveEntry, SaveName, SaveState, Screen, UiKind;
+import plugins.game.crafts : cancelCraft, craft;
+import plugins.game.game : ChunkSupply, Game;
+import plugins.game.ui : Click, Screen, UiKind;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
+import plugins.game.keys : FrameInput, Key;
+import plugins.game.marks : leadToNextMark, toggleMark;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SAVE_FORMAT, SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
+import plugins.game.worldmenu : SaveEntry, SaveName, SaveState;
 import plugins.pharmacology.molecule : Fragment, Molecule, conjugated, withFragment;
-import plugins.pharmacology.organism : starterDoses;
 import plugins.pharmacology.panels : acting;
 import plugins.game.clones : toggleRecording;
-import plugins.pharmacology.player : chooseCompound, compounds, keepCompound, organism, pharma, synthesize;
-import plugins.pharmacology.synthesis : syntheses;
+import plugins.pharmacology.compounds : chooseCompound, keepCompound, synthesize;
+import plugins.pharmacology.state : compounds, organism, pharma, pharmacy;
 
 void saveOutrun(ref Script world) {
     world.defaultWorld();
@@ -94,7 +97,7 @@ void saveList(ref Script world) {
         world.game.worlds.saves = saves;
         world.game.openScreen(Screen.menu);
         Hud hud;
-        Controls controls = Controls.make();
+        Controls controls = Controls.make(world.game.linkage.extras);
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
         uint listed = hotspotsOf(hud, UiKind.pickSave);
         world.claim(Topic.screens, "The menu lists every saved world, each as one row to pick.", listed == saves.length, Measure.of("saves", saves.length), Measure.of("rows to pick", listed));
@@ -155,21 +158,21 @@ enum uint CARRIED_DIRT = 3;
 
 void queuePlanksTwice(ref Script world, Item wood) {
     world.game.inventory = Inventory.init;
-    world.game.inventory.gain(Stack(wood, SAVED_WOOD));
-    world.check(world.game.craft(recipeNamed(PLANKS_RECIPE)) && world.game.craft(recipeNamed(PLANKS_RECIPE)), "could not queue planks twice from %u wood", SAVED_WOOD);
+    world.game.store(Stack(wood, SAVED_WOOD));
+    world.check(world.game.craft(world.game.recipeNamed(PLANKS_RECIPE)) && world.game.craft(world.game.recipeNamed(PLANKS_RECIPE)), "could not queue planks twice from %u wood", SAVED_WOOD);
 }
 
 void saveQueue(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.rules = Rules.creative;
-    Item wood = named("base:spruce-wood");
-    Item planks = named("base:wood-planks");
-    Item dirt = named("base:dirt");
+    Item wood = world.game.named("base:spruce-wood");
+    Item planks = world.game.named("base:wood-planks");
+    Item dirt = world.game.named("base:dirt");
     queuePlanksTwice(world, wood);
-    world.game.keepCompound(starterDoses.ptr[0].molecule, extractOf(PRESS_DOSE), 0);
+    world.game.keepCompound(world.game.pharmacy.starter.doses.ptr[0].molecule, world.game.extractOf(PRESS_DOSE), 0);
     world.game.apply(acting(&chooseCompound, 0), Click.primary);
-    world.check(world.game.synthesize(synthesisNamed(PRESS_DOSE)), "could not queue a pressing after the planks");
+    world.check(world.game.synthesize(world.game.synthesisNamed(PRESS_DOSE)), "could not queue a pressing after the planks");
     world.step();
     size_t queued = world.game.crafts.length;
     world.check(queued == 3 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.crafts.ptr[1].started == Readiness.pending && world.game.inventory.countOf(wood) == 0 && world.game.compounds.ptr[0].raw == 0, "the first planks did not start alone on the first step with all %zu steps paid for", queued);
@@ -177,7 +180,7 @@ void saveQueue(ref Script world) {
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
     copy.supply = ChunkSupply.onDemand;
     copy.rules = Rules.creative;
     SaveData data;
@@ -203,12 +206,12 @@ void saveQueue(ref Script world) {
         world.check(data.time.value == world.game.time.value && data.time.value > 0, "the save holds the clock at %.3f s, the game is at %.3f s", data.time.value, world.game.time.value);
         copy.cancelCraft(0);
         world.link(Topic.saves, Topic.crafting, "Cancelling a step that was loaded from a save gives back what it had taken.", copy.crafts.length == queued - 1 && copy.inventory.countOf(wood) == 1, Measure.of("steps left queued", copy.crafts.length), Measure.of("wood back in the inventory", copy.inventory.countOf(wood)));
-        double left = secondsOf(PLANKS_RECIPE) + syntheses()[synthesisNamed(PRESS_DOSE).id].time.value + MINING_SLACK_SECONDS;
+        double left = secondsOf(world,PLANKS_RECIPE) + world.game.pharmacy.syntheses.rules.ptr[world.game.synthesisNamed(PRESS_DOSE).id].time.value + MINING_SLACK_SECONDS;
         while (left > 0) {
             copy.step(FrameInput.init, world.timestep);
             left -= world.timestep.value;
         }
-        uint yield = recipes()[recipeNamed(PLANKS_RECIPE)].yield;
+        uint yield = world.game.crafting.recipes.ptr[world.game.recipeNamed(PLANKS_RECIPE)].yield;
         world.link(Topic.saves, Topic.crafting, "Work that was loaded from a save is done as it would have been.", copy.crafts.length == 0 && copy.inventory.countOf(planks) == yield && copy.compounds.length == 1 && copy.compounds.ptr[0].doses == 1, Measure.of("steps left queued", copy.crafts.length), Measure.of("planks made", copy.inventory.countOf(planks)), Measure.of("predicted", yield));
     }
     data.release();
@@ -219,14 +222,14 @@ void saveQueue(ref Script world) {
 void saveLostRecipe(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Item wood = named("base:spruce-wood");
+    Item wood = world.game.named("base:spruce-wood");
     queuePlanksTwice(world, wood);
     world.step();
     world.check(world.game.crafts.length == 2 && world.game.crafts.ptr[0].started == Readiness.ready && world.game.inventory.countOf(wood) == 0, "the first planks did not start with both woods out of the inventory");
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
     copy.supply = ChunkSupply.onDemand;
     SaveData data;
     const(char)* problem = readGame(writer.bytes.slice(), copy, data);
@@ -235,7 +238,7 @@ void saveLostRecipe(ref Script world) {
         applyEdits(copy, data);
         StructureProblem placed = copy.placeStructure();
         world.check(!placed.isPresent, "the copy's world did not start");
-        data.remap.recipes.ptr[recipeNamed(PLANKS_RECIPE)] = MaybeIndex!uint.init;
+        data.remap.recipes.ptr[world.game.recipeNamed(PLANKS_RECIPE)] = MaybeIndex!uint.init;
         applyState(copy, data);
         world.link(Topic.saves, Topic.crafting, "A queued step whose recipe the loaded content does not define is dropped when the save is loaded, and what its job held and had taken goes back to the inventory.", copy.crafts.length == 0 && copy.jobs.length == 0 && copy.inventory.countOf(wood) == SAVED_WOOD, Measure.of("steps saved", world.game.crafts.length), Measure.of("steps loaded", copy.crafts.length), Measure.of("wood saved in the queue", SAVED_WOOD), Measure.of("wood in the inventory after loading", copy.inventory.countOf(wood)));
     }
@@ -267,14 +270,14 @@ void saveRoundTrip(ref Script world) {
     world.game.toggleRecording();
     world.press(SAVE_STROLL_SECONDS, Key.forward);
     world.game.toggleRecording();
-    world.game.clones.ptr[0].inventory.gain(Stack(named("base:wood-planks"), GIVEN_BLOCKS));
+    world.game.storeInto(world.game.clones.ptr[0].inventory, Stack(world.game.named("base:wood-planks"), GIVEN_BLOCKS));
     world.game.clones.ptr[0].name.append('b');
     Molecule desk = conjugated(Molecule.init).withFragment(SHELF_CELLS[1], Fragment.of(SHELF_FRAGMENTS[1]));
     world.game.pharma.catalog.molecule = desk;
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
     copy.supply = ChunkSupply.onDemand;
     SaveData data;
     const(char)* problem = readGame(writer.bytes.slice(), copy, data);
@@ -301,13 +304,13 @@ void saveRoundTrip(ref Script world) {
         float startApart = float.infinity;
         if (copy.clones.length == 1 && copy.clones.ptr[0].name == world.game.clones.ptr[0].name) {
             framesKept = copy.clones.ptr[0].tape.frames.length;
-            carried = copy.clones.ptr[0].inventory.countOf(named("base:wood-planks"));
+            carried = copy.clones.ptr[0].inventory.countOf(world.game.named("base:wood-planks"));
             startApart = apartOn(world, world.game.clones.ptr[0].tape.start.position, copy.clones.ptr[0].tape.start.position);
         }
         world.link(Topic.saves, Topic.clones, "A save keeps every clone: its name, what it holds, where it starts and every frame of its recording.", copy.clones.length == world.game.clones.length && framesKept == world.game.clones.ptr[0].tape.frames.length && carried == GIVEN_BLOCKS && startApart < SAVE_PLACE_TOLERANCE, Measure.of("clones loaded back", copy.clones.length), Measure.of("frames", framesKept), Measure.of("blocks it holds", carried), Measure.of("start came back this far", startApart));
         world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks, their names and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led.value));
     }
-    Game other = Game.make(Worldgen.makeDefault(), config.reach);
+    Game other = Game.make(Worldgen.makeDefault(world.game.loaded.palette), config.reach, world.game.plugins, world.game.linkage);
     SaveData refused;
     world.claim(Topic.saves, "A save made in one world does not load into another.", readGame(writer.bytes.slice(), other, refused) !is null);
     refused.release();

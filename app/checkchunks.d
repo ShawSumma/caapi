@@ -5,12 +5,14 @@ import app.worldcheck : ContentHashes, printProblem;
 import base.hashmap : HashMap;
 import base.splitmix : SplitMix;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.node : ChunkId;
 import common.view : Foresight, GraphView;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
-import common.worldgen.store : Standing;
+import common.worldgen.store : Membership;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
 
 enum uint VIRTUAL_WALKS = 96;
@@ -34,13 +36,13 @@ void hashVirtualChunks(ref Graph graph, ref HashMap!(ChunkId, ulong) hashes, ref
             slot = (*view).ensureNeighborSlot(slot, cast(Face)(draw.next() % FACE_COUNT));
         }
         foreach (index; 0 .. CORNER_COUNT) {
-            ChunkParams params = ChunkParams.made(*view, slot, cast(Corner) index, ChunkStructure(null, Standing.outside));
+            ChunkParams params = ChunkParams.made(*view, slot, cast(Corner) index, ChunkStructure(null, Membership.outside));
             if (view.isBlocked) {
                 view.forget();
                 count.blocked += 1;
             } else {
                 GeneratedVoxels generated = params.generateVoxels();
-                hashes.insert(ChunkId(view.idAt(slot), cast(Corner) index), ContentHashes.fromVoxels(cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first);
+                hashes.insert(ChunkId(view.idAt(slot), cast(Corner) index), ContentHashes.fromVoxels(graph.materials(), cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first);
                 generated.voxels.release();
             }
         }
@@ -64,7 +66,7 @@ void compareRealChunks(ref Graph graph, ref const HashMap!(ChunkId, ulong) hashe
                 if (known !is null) {
                     GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) index).generateVoxels();
                     count.compared += 1;
-                    if (ContentHashes.fromVoxels(cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first != *known) {
+                    if (ContentHashes.fromVoxels(graph.materials(), cast(Corner) index, generated.voxels, graph.layout.dimension).materials.first != *known) {
                         count.differing += 1;
                     }
                     generated.voxels.release();
@@ -74,9 +76,9 @@ void compareRealChunks(ref Graph graph, ref const HashMap!(ChunkId, ulong) hashe
     }
 }
 
-ExitStatus checkVirtualChunks(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkVirtualChunks(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     VirtualCount count;
     if (!problem.isPresent) {
         HashMap!(ChunkId, ulong) hashes;

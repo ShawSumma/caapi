@@ -25,49 +25,54 @@ struct Vec3(T) {
 
 immutable Vec3!float ZERO_VECTOR = Vec3!float(0.0f, 0.0f, 0.0f);
 
-float dot(Vec3!float a, Vec3!float b) {
+T dot(T)(Vec3!T a, Vec3!T b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-float magnitude(Vec3!float v) {
+T magnitude(T)(Vec3!T v) {
     return sqrt(v.dot(v));
 }
 
-Vec3!float scaled(Vec3!float v, float s) {
-    return Vec3!float(v.x * s, v.y * s, v.z * s);
+Vec3!T unit(T)(Vec3!T v) {
+    T length = v.magnitude();
+    return Vec3!T(v.x / length, v.y / length, v.z / length);
 }
 
-Vec3!float plus(Vec3!float a, Vec3!float b) {
-    return Vec3!float(a.x + b.x, a.y + b.y, a.z + b.z);
+Vec3!T scaled(T)(Vec3!T v, T s) {
+    return Vec3!T(v.x * s, v.y * s, v.z * s);
 }
 
-Vec3!float minus(Vec3!float a, Vec3!float b) {
-    return Vec3!float(a.x - b.x, a.y - b.y, a.z - b.z);
+Vec3!T plus(T)(Vec3!T a, Vec3!T b) {
+    return Vec3!T(a.x + b.x, a.y + b.y, a.z + b.z);
 }
 
-Vec3!float negated(Vec3!float v) {
-    return Vec3!float(-v.x, -v.y, -v.z);
+Vec3!T minus(T)(Vec3!T a, Vec3!T b) {
+    return Vec3!T(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-Vec3!float cross(Vec3!float a, Vec3!float b) {
-    return Vec3!float(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+Vec3!T negated(T)(Vec3!T v) {
+    return Vec3!T(-v.x, -v.y, -v.z);
 }
 
-Vec3!float rejectAlong(Vec3!float v, Vec3!float unitAxis) {
+Vec3!T cross(T)(Vec3!T a, Vec3!T b) {
+    return Vec3!T(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+Vec3!T rejectAlong(T)(Vec3!T v, Vec3!T unitAxis) {
     return v.minus(unitAxis.scaled(v.dot(unitAxis)));
 }
 
-Vec3!float cappedTo(Vec3!float v, float maxMagnitude) {
+Vec3!float cappedTo(Vec3!float v, float mostMagnitude) {
     float magnitudeSquared = v.dot(v);
-    if (magnitudeSquared > maxMagnitude * maxMagnitude) {
-        return v.scaled(maxMagnitude / sqrt(magnitudeSquared));
+    if (magnitudeSquared > mostMagnitude * mostMagnitude) {
+        return v.scaled(mostMagnitude / sqrt(magnitudeSquared));
     } else {
         return v;
     }
 }
 
-Vec3!float movedToward(Vec3!float current, Vec3!float target, float maxStep) {
-    return current.plus(target.minus(current).cappedTo(maxStep));
+Vec3!float movedToward(Vec3!float current, Vec3!float target, float mostStep) {
+    return current.plus(target.minus(current).cappedTo(mostStep));
 }
 
 Vec3!float projectedOntoPlane(Vec3!float subject, Vec3!float normal, Vec3!float direction, float distance) {

@@ -5,6 +5,7 @@ import core.stdc.string : memcpy;
 import base.array : Array;
 import base.clock : Allowance, Deadline;
 import base.hashmap : HashMap;
+import base.limbo : Limbo;
 import base.maybe : MaybeIndex;
 import base.parallel : Executor;
 import base.slab : Run, RunPool, Slab, runClass;
@@ -15,8 +16,8 @@ import common.worldgen.building : Building;
 import common.worldgen.horospheres : HorosphereId, ROOT;
 import common.worldgen.strokes : Stroke, StrokeReached, Strokes;
 import common.worldgen.structure : LineTouch;
+import contract.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT;
-import plugins.api.flags : Flags;
 
 enum uint TILE_IDLE_SWEEPS = 60;
 
@@ -66,7 +67,7 @@ enum NodeMark : ubyte {
     lapsed,
 }
 
-enum Standing : ubyte {
+enum Membership : ubyte {
     unknown,
     outside,
     inside,
@@ -128,11 +129,11 @@ struct NodeStructure {
         return marks.has(NodeMark.inStructure) || marks.has(NodeMark.strokes);
     }
 
-    Standing standing() const {
+    Membership membership() const {
         if (isInStructure) {
-            return Standing.inside;
+            return Membership.inside;
         } else {
-            return Standing.outside;
+            return Membership.outside;
         }
     }
 }
@@ -152,19 +153,15 @@ struct StructureStore {
     uint buildingCount;
     uint grownBelow;
 
-    void admitReaders() {
-        touches.admitReaders();
-        tiledFaces.admitReaders();
-        buildings.admitReaders();
+    void admitReaders(Limbo* retired) {
+        touches.admitReaders(retired);
+        tiledFaces.admitReaders(retired);
+        buildings.admitReaders(retired);
     }
 
     void settle() {
         touches.settle();
         blueprint.settle();
-    }
-
-    void ensureSlots(uint count) {
-        nodes.ensure(count);
     }
 
     ref inout(NodeStructure) at(uint slot) inout return {
@@ -427,17 +424,18 @@ bool isTileGone(ref const Graph graph, uint tile) {
     const(Blueprint)* blueprint = &graph.structures.blueprint;
     if (blueprint.tiles.ptr[tile].isRouted) {
         return false;
-    }
-    foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
-        const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
-        foreach (index, node; record.nodes) {
-            MaybeIndex!uint slot = graph.slotOf(node);
-            if (slot.exists && graph.structures.at(slot.value).isFinished && !graph.holdsTouch(slot.value, record.touches[index])) {
-                return false;
+    } else {
+        foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
+            const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
+            foreach (index, node; record.nodes) {
+                MaybeIndex!uint slot = graph.slotOf(node);
+                if (slot.exists && graph.structures.at(slot.value).isFinished && !graph.holdsTouch(slot.value, record.touches[index])) {
+                    return false;
+                }
             }
         }
+        return true;
     }
-    return true;
 }
 
 void forgetTile(ref Graph graph, uint tile) {

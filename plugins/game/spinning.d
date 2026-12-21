@@ -8,14 +8,15 @@ import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND;
 import common.worldgen.blueprint : Blueprint, LineKey, Spun, Zone;
 import common.worldgen.zones : ZoneAt, zoneAt;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Game, UiAction, UiKind;
+import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : actOn, buttonRow, titled;
+import plugins.game.ui : UiAction, UiKind;
 import plugins.game.weighing : weightText;
+import plugins.game.widgets : actOn, buttonRow, titled;
 
 enum string SPINS_SECTION = "game:spins";
 enum uint MOST_SPINS = 1 << 10;
@@ -46,10 +47,7 @@ struct SpinSetting {
     }
 }
 
-__gshared Array!float turnSeconds;
-__gshared uint spinScreen;
-
-void buildSpinning(ref ContentGraph graph) {
+void buildSpinning(ref ContentGraph graph, ref Array!float turnSeconds) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             turnSeconds.append(cast(float) graph.number(ContentRef(node, Holder.node), "turn-seconds"));
@@ -57,8 +55,8 @@ void buildSpinning(ref ContentGraph graph) {
     }
 }
 
-bool isSpinControl(Material material) {
-    return turnSeconds.ptr[material.id] > 0;
+bool isSpinControl(ref const Game game, Material material) {
+    return game.tables.turnSeconds.ptr[material.id] > 0;
 }
 
 MaybeIndex!uint spinOf(ref const Game game, BlockSpot control) {
@@ -84,7 +82,7 @@ Maybe!SpinSetting settingAt(ref const Game game, BlockSpot control, Material mat
         } else {
             const(Blueprint)* blueprint = &game.world.graph.structures.blueprint;
             const(Zone)* zone = &blueprint.zones.ptr[found.zone.value];
-            float built = turnSeconds.ptr[material.id];
+            float built = game.tables.turnSeconds.ptr[material.id];
             return Maybe!SpinSetting.of(SpinSetting(control, blueprint.keyOf(found.line), zone.box.low.z, zone.box.high.z, built, built));
         }
     }
@@ -136,7 +134,7 @@ void stepSpins(ref Game game) {
 void turnDial(ref Game game, uint dial) {
     BlockSpot control = BlockSpot(game.machine, game.machineCell);
     Maybe!Material there = game.materialAt(control.chunk, control.cell);
-    if (there.exists && isSpinControl(there.value)) {
+    if (there.exists && game.isSpinControl(there.value)) {
         MaybeIndex!uint kept = spinOf(game, control);
         if (!kept.exists) {
             Maybe!SpinSetting made = settingAt(game, control, there.value);
@@ -158,7 +156,7 @@ float secondsAt(ref const Game game, BlockSpot control, Material material) {
     if (kept.exists) {
         return game.spins.ptr[kept.value].seconds;
     } else {
-        return turnSeconds.ptr[material.id];
+        return game.tables.turnSeconds.ptr[material.id];
     }
 }
 
@@ -166,14 +164,14 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     BlockSpot control = BlockSpot(game.machine, game.machineCell);
     Maybe!Material there = game.materialAt(control.chunk, control.cell);
-    if (!there.exists || !isSpinControl(there.value)) {
+    if (!there.exists || !game.isSpinControl(there.value)) {
         titled(hud, area, "that control is gone", "close", closing);
     } else {
         Box content = titled(hud, area, "spin control", "close", closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         char[LINE_CAPACITY] buffer;
         hud.row(panel, printed(buffer[], "this cabin turns once in %.1f s", cast(double) secondsAt(game, control, there.value)), WHITE);
-        hud.row(panel, printed(buffer[], "it was built to turn in %.0f s", cast(double) turnSeconds.ptr[there.value.id]), DIM);
+        hud.row(panel, printed(buffer[], "it was built to turn in %.0f s", cast(double) game.tables.turnSeconds.ptr[there.value.id]), DIM);
         hud.row(panel, weightText(game, control, buffer[]), WHITE);
         foreach (dial; 0 .. cast(uint) DIAL_TITLES.length) {
             buttonRow(hud, panel, DIAL_TITLES[dial], Maybe!UiAction.of(actOn(&turnDial, dial)));
@@ -183,7 +181,7 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
 }
 
 void openSpinControl(ref Game game) {
-    game.openAdded(spinScreen);
+    game.openAdded(&buildSpinControl);
 }
 
 void writeSpins(ref const Game game, ref Writer writer) {

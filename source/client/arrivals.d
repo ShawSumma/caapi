@@ -6,10 +6,10 @@ import base.clock : Deadline;
 import base.maybe : Maybe;
 import base.parallel : Executor, ParallelJob;
 import client.tasks : GenKind, GenResult;
-import common.graph : Graph;
-import common.neighbors : awaitedChunk, chunkNeighborSlot, glowOf, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
 import common.edits : ChunkEdits, applyEdits;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Glow, Level, Materials;
+import common.graph : Graph;
+import common.neighbors : awaitedChunk, chunkNeighborSlot, isBorderingVoid, isPredictionContradicted, needsMesh, touchChunksAround;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Glow, Level, Materials, glowOf;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
 import geometry.cube : DIRECTIONS;
 
@@ -144,21 +144,33 @@ void storeArrival(void* context, size_t item, uint worker) {
         chunk.releaseVoxels();
         chunk.unmarkResolving();
     }
-    chunk.voxels = arrival.generated.voxels;
-    chunk.materials = arrival.generated.materials;
     if (chunk.isLayered) {
         job.outputs[worker].relaid.append(arrival.chunk);
     }
-    chunk.unmarkLayered();
-    const(ChunkEdits)* edits = (*job.graph).editsAt(arrival.chunk);
-    if (edits !is null) {
-        applyEdits(*edits, chunk, job.graph.layout.dimension);
-        if (chunk.hasDeferredMaterials) {
-            job.outputs[worker].editedDeferred.append(arrival.chunk);
-        }
+    Edited edited = install(*job.graph, arrival.chunk, chunk, arrival.generated);
+    if (edited == Edited.edited && chunk.hasDeferredMaterials) {
+        job.outputs[worker].editedDeferred.append(arrival.chunk);
     }
-    chunk.glow = glowOf(chunk.voxels, job.graph.layout.dimension);
     chunk.state = ChunkState.populated;
+}
+
+enum Edited : ubyte {
+    untouched,
+    edited,
+}
+
+Edited install(ref const Graph graph, ChunkSlot at, Chunk* chunk, GeneratedVoxels generated) {
+    chunk.voxels = generated.voxels;
+    chunk.materials = generated.materials;
+    chunk.unmarkLayered();
+    const(ChunkEdits)* edits = graph.editsAt(at);
+    Edited edited = Edited.untouched;
+    if (edits !is null) {
+        applyEdits(*edits, chunk, graph.layout.dimension);
+        edited = Edited.edited;
+    }
+    chunk.glow = glowOf(graph.materials(), chunk.voxels, graph.layout.dimension);
+    return edited;
 }
 
 const(ChunkEdits)* editsAt(ref const Graph graph, ChunkSlot chunk) {
@@ -245,14 +257,8 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
     GeneratedVoxels generated = params.generateVoxels();
     Chunk* target = graph.chunks.existing(chunk);
     target.releaseVoxels();
-    target.voxels = generated.voxels;
-    target.materials = Materials.resolved;
-    target.unmarkLayered();
-    const(ChunkEdits)* edits = graph.editsAt(chunk);
-    if (edits !is null) {
-        applyEdits(*edits, target, graph.layout.dimension);
-    }
-    target.glow = glowOf(target.voxels, graph.layout.dimension);
+    generated.materials = Materials.resolved;
+    install(graph, chunk, target, generated);
     graph.markChanged(chunk);
     foreach (direction; DIRECTIONS) {
         Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);

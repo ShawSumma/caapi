@@ -7,17 +7,17 @@ import base.numbers : clamped;
 import base.vector3 : Vec3;
 import common.color : SEEN_CHANNELS, srgbToLinear;
 import common.graph : Graph;
-import common.material : ByteColor, isOccluding, materialColors, materialCount;
+import common.material : ByteColor, Materials, isOccluding, materialCount;
 import common.neighbors : Lacking, acrossBorder, chunkNeighborSlot, indexIn, isAssumedOccupied, isCellOccupied, isInside, neighborAxisMap;
 import common.node : Chunk, ChunkSlot, ChunkState;
 import common.perception : SHAPE_FREQUENCIES, SHAPE_OCTAVES;
 import common.settings : CHUNK_DIMENSION;
 import common.traversal : NearbyScratch;
 import common.worldgen.structure : edgeCells, edgeLength;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, CELL_STEPS, Direction, Sign;
 import geometry.honeycomb : CORNER_COUNT, cornerToNode, cubeCenter, cubeScale, faces, mirror, nodeToCorner;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
-import plugins.api.api : MOST_MATERIALS, Material;
 
 immutable int[SHAPE_OCTAVES] DETAIL_SPANS = [1, 2, 4];
 
@@ -134,10 +134,10 @@ struct DetailSampler {
     uint stamp;
     float blockLength = 0;
 
-    void setup() {
+    void setup(ref const Materials materials) {
         scratch = cast(DetailScratch*) calloc(1, DetailScratch.sizeof);
-        foreach (index; 0 .. materialCount()) {
-            ByteColor written = materialColors.ptr[index];
+        foreach (index; 0 .. materials.materialCount()) {
+            ByteColor written = materials.colors.ptr[index];
             scratch.colors[index] = [srgbToLinear(written.red / BYTE_MOST), srgbToLinear(written.green / BYTE_MOST), srgbToLinear(written.blue / BYTE_MOST)];
         }
     }
@@ -148,6 +148,7 @@ struct DetailSampler {
     }
 
     void begin(ref const Graph source, ChunkSlot sampled) {
+        assert(source.layout.dimension == CHUNK_DIMENSION);
         graph = &source;
         chunk = sampled;
         stamp += 1;
@@ -350,7 +351,7 @@ struct DetailSampler {
                     foreach (x; 0 .. span) {
                         Vec3!int cell = Vec3!int(low.x + x, low.y + y, low.z + z);
                         Material material = own.voxels.at(indexIn(CHUNK_DIMENSION, cell));
-                        if (isOccluding(material)) {
+                        if (graph.materials().isOccluding(material)) {
                             made.solid += 1;
                             if (isExposed(held, cell)) {
                                 made.shown += 1;
@@ -382,7 +383,7 @@ struct DetailSampler {
 
     bool isCovered(ChunkSlot held, Vec3!int cell) const {
         if (isInside(CHUNK_DIMENSION, cell)) {
-            return isOccluding(graph.chunks.at(held).voxels.at(indexIn(CHUNK_DIMENSION, cell)));
+            return graph.materials().isOccluding(graph.chunks.at(held).voxels.at(indexIn(CHUNK_DIMENSION, cell)));
         } else {
             Lacking lacking;
             return (*graph).isCellOccupied(held, cell, lacking);

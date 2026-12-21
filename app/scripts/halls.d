@@ -11,7 +11,7 @@ import common.node : ChunkSlot;
 import common.position : Position;
 import common.worldgen.structure : SiteFrame, sitePlacement;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.around : BlockSpot, spotAt;
 
 enum uint HALL_QUARTERS = 5;

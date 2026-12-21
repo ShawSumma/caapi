@@ -8,7 +8,7 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Rate, Ratio, Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
 import plugins.pharmacology.genome : Gene, GeneKind, Genome, MOST_GENES, Receptor, assembleReceptors, enzymeGene, enzymesOf, halfOf, receptorGene;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.metabolism : Enzyme, MotifCell, Operation, Presence, ProductCache, SITE_CELL, metabolize, productOf;
@@ -69,15 +69,13 @@ enum string TRIGGER_PREFIX = "trigger-";
 enum char PROPERTY_JOIN = '+';
 enum char WORD_GAP = ' ';
 
-__gshared Genome starter;
-__gshared Maybe!Pocket vital;
-__gshared Maybe!Molecule vaporMolecule;
-__gshared Maybe!Molecule breathedVapor;
-__gshared Array!Dose starterDoses;
-__gshared Array!uint halfNodes;
-
-Genome starterGenome() {
-    return starter;
+struct Starter {
+    Genome genome;
+    Maybe!Pocket vital;
+    Maybe!Molecule vapor;
+    Maybe!Molecule breathed;
+    Array!Dose doses;
+    Array!uint halfNodes;
 }
 
 Maybe!ubyte propertiesOf(const(char)[] text) {
@@ -155,17 +153,17 @@ Maybe!HalfPocket halfNamed(ref ContentGraph graph, uint node) {
     }
 }
 
-void addGene(ref ContentGraph graph, uint body, Gene gene) {
-    if (starter.count == MOST_GENES) {
+void addGene(ref ContentGraph graph, uint body, Gene gene, ref Starter starter) {
+    if (starter.genome.count == MOST_GENES) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(body);
         graph.report(graph.nodes.ptr[body].owner, printed(buffer[], "'%.*s' has more than %u genes", cast(int) name.length, name.ptr, MOST_GENES));
     } else {
-        starter.add(gene);
+        starter.genome.add(gene);
     }
 }
 
-void readBody(ref ContentGraph graph, uint body) {
+void readBody(ref ContentGraph graph, uint body, ref Starter starter) {
     char[PROBLEM_CAPACITY] buffer;
     foreach (edge; graph.edgesFrom(body)) {
         uint to = graph.edges.ptr[edge].to;
@@ -173,8 +171,8 @@ void readBody(ref ContentGraph graph, uint body) {
         if (graph.isEdgeKind(edge, "halves")) {
             Maybe!HalfPocket half = halfNamed(graph, to);
             if (half.exists) {
-                addGene(graph, body, receptorGene(half.value, Ratio(graph.number(at, "expression"))));
-                halfNodes.append(to);
+                addGene(graph, body, receptorGene(half.value, Ratio(graph.number(at, "expression"))), starter);
+                starter.halfNodes.append(to);
             }
         }
     }
@@ -187,7 +185,7 @@ void readBody(ref ContentGraph graph, uint body) {
             graph.report(graph.nodes.ptr[to].owner, printed(buffer[], "'%.*s' wants properties that are not bulky, charged or polar", cast(int) name.length, name.ptr));
         } else if (graph.isEdgeKind(edge, "enzymes")) {
             Enzyme enzyme = enzymeAt(enumNamed!Operation(graph.textAt(at, "operation")).value, wants.value);
-            addGene(graph, body, enzymeGene(enzyme, Ratio(graph.number(at, "expression"))));
+            addGene(graph, body, enzymeGene(enzyme, Ratio(graph.number(at, "expression"))), starter);
         }
     }
     foreach (edge; graph.edgesFrom(body)) {
@@ -199,29 +197,24 @@ void readBody(ref ContentGraph graph, uint body) {
                 Pocket pocket = joined(half.value, half.value);
                 PocketKind skipped = enumNamed!PocketKind(graph.textAt(at, "skips")).value;
                 HalfPocket[1] targets = [half.value];
-                starterDoses.append(Dose(keyFor(pocket, skipped, targets[]), Ratio(graph.number(at, "amount")), enumNamed!Route(graph.textAt(at, "route")).value));
+                starter.doses.append(Dose(starter.genome.keyFor(pocket, skipped, targets[]), Ratio(graph.number(at, "amount")), enumNamed!Route(graph.textAt(at, "route")).value));
             }
         }
     }
 }
 
-void buildOrganism(ref ContentGraph graph) {
-    starter = Genome.init;
-    starterDoses.clear();
-    halfNodes.clear();
-    vital = Maybe!Pocket.init;
-    vaporMolecule = Maybe!Molecule.init;
+void buildOrganism(ref ContentGraph graph, ref Starter starter) {
     uint bodies = 0;
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, VITAL_KIND)) {
             Maybe!HalfPocket half = halfNamed(graph, node);
             if (half.exists) {
-                vital = Maybe!Pocket.of(joined(half.value, half.value));
-                vaporMolecule = Maybe!Molecule.of(complementOf(vital.value, PocketKind.brake));
+                starter.vital = Maybe!Pocket.of(joined(half.value, half.value));
+                starter.vapor = Maybe!Molecule.of(complementOf(starter.vital.value, PocketKind.brake));
             }
         } else if (graph.isKind(node, BODY_KIND)) {
             if (bodies == 0) {
-                readBody(graph, node);
+                readBody(graph, node, starter);
             }
             bodies += 1;
         }
@@ -230,29 +223,29 @@ void buildOrganism(ref ContentGraph graph) {
         char[PROBLEM_CAPACITY] buffer;
         graph.report(graph.owner, printed(buffer[], "the mods define %u starter bodies, and the body reads exactly one", bodies));
     }
-    breathedVapor = vaporMolecule;
-    if (vaporMolecule.exists) {
-        Maybe!Molecule reworked = precursorOf(vaporMolecule.value);
+    starter.breathed = starter.vapor;
+    if (starter.vapor.exists) {
+        Maybe!Molecule reworked = starter.precursorOf(starter.vapor.value);
         if (reworked.exists) {
-            breathedVapor = reworked;
+            starter.breathed = reworked;
         }
     }
 }
 
-Maybe!Molecule precursorOf(Molecule harmful) {
+Maybe!Molecule precursorOf(ref const Starter starter, Molecule harmful) {
     Array!Enzyme enzymes;
-    enzymesOf(starter, enzymes);
+    enzymesOf(starter.genome, enzymes);
     Maybe!Molecule best;
     float most = 0;
     foreach (cell; 0 .. GRID_CELLS) {
         foreach (choice; 0 .. KEY_CHOICES) {
             Molecule candidate = harmful.withFragment(cell, keyChoice(choice));
-            float before = loadOf(candidate);
+            float before = starter.loadOf(candidate);
             foreach (ref enzyme; enzymes.slice()) {
                 Maybe!Molecule product = enzyme.productOf(candidate);
-                if (product.exists && loadOf(product.value) - before > most) {
+                if (product.exists && starter.loadOf(product.value) - before > most) {
                     best = Maybe!Molecule.of(candidate);
-                    most = loadOf(product.value) - before;
+                    most = starter.loadOf(product.value) - before;
                 }
             }
         }
@@ -261,9 +254,9 @@ Maybe!Molecule precursorOf(Molecule harmful) {
     return best;
 }
 
-float loadOf(Molecule molecule) {
+float loadOf(ref const Starter starter, Molecule molecule) {
     Ratio[1] concentrations = [Ratio(1)];
-    Ratio[1] affinities = [bindingOf(vital.value, molecule).affinity];
+    Ratio[1] affinities = [bindingOf(starter.vital.value, molecule).affinity];
     Ratio[1] occupied;
     occupanciesOf(concentrations[], affinities[], occupied[]);
     return harmfulLoad(occupied[0]);
@@ -340,7 +333,7 @@ bool isAmongHalves(HalfPocket half, const(HalfPocket)[] targets) {
     return index < targets.length;
 }
 
-Molecule keyFor(ref const Pocket pocket, PocketKind skipped, const(HalfPocket)[] targets) {
+Molecule keyFor(ref const Genome starter, ref const Pocket pocket, PocketKind skipped, const(HalfPocket)[] targets) {
     Array!Pocket pockets;
     pockets.append(pocket);
     foreach (first, ref one; starter.slice()) {
@@ -410,6 +403,7 @@ float lastingAfter(float lasting, float wear, float left, float occupied, Time s
 
 struct Organism {
     Genome genome;
+    Maybe!Pocket vital;
     Array!Receptor receptors;
     Array!Enzyme enzymes;
     Array!Ratio occupancy;
@@ -429,9 +423,10 @@ struct Organism {
     Time hydrated;
     Time owed;
 
-    static Organism make(Genome chosen) {
+    static Organism make(Genome chosen, Maybe!Pocket vital) {
         Organism organism;
         organism.genome = chosen;
+        organism.vital = vital;
         assembleReceptors(organism.genome, organism.receptors);
         enzymesOf(organism.genome, organism.enzymes);
         organism.occupancy.resize(organism.receptors.length);

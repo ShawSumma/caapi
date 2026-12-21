@@ -5,12 +5,13 @@ import base.vector3 : magnitude;
 import common.character.controller : Grip;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.horospheres : Hold;
+import common.worldgen.gravity : Hold;
 import common.worldgen.structure : nodeToNode;
 import geometry.lorentz : Point;
 import app.script : Script, StepHook, degrees;
 import app.scripts.claims : Measure, Topic, claim;
-import plugins.game.game : Key, RouteWaypoint;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import app.scripts.walk : BLOCKED_SPEED, Motion, SETTLE_SECONDS, checkSpeedLimit, lookBelow, nameOf, trackMotion;
 
 enum float REACHED_DISTANCE = 0.02f;
@@ -41,8 +42,8 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
         return Approach.reached;
     } else {
         if (steps >= MOST_STEPS_PER_WAYPOINT) {
-            const(char)[] below = nameOf(lookBelow(world));
-            const(char)[] ahead = nameOf(world.targetMaterial());
+            const(char)[] below = nameOf(world, lookBelow(world));
+            const(char)[] ahead = nameOf(world, world.targetMaterial());
             world.fail("stuck before waypoint %zu, %.4f away and %.4f up, altitude %.3f, on %.*s facing %.*s, footing %d, pull %.4f", index, waypoint.horizontal.value, rise, world.altitude().value, cast(int) below.length, below.ptr, cast(int) ahead.length, ahead.ptr, cast(int) world.footing(), cast(double) world.game.characterState.pull.magnitude);
         }
         world.look(waypoint.yaw, degrees(0));

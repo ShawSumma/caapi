@@ -11,9 +11,9 @@ import common.raycast.chunk : ChunkRayCastHit, castThroughChunk;
 import common.traversal : NodeVisit, VisitQueue;
 import geometry.cube : Axis, Cell, Sign;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, NODE_RADIUS, cubeCenter, nodeToCorner;
-import geometry.ray : MAX_TANH_DISTANCE, Ray;
+import geometry.ray : MOST_TANH_DISTANCE, Ray;
 
-enum uint RAY_CAST_MAX_NODES = 512;
+enum uint MOST_RAY_CAST_NODES = 512;
 
 struct GraphCastHit {
     ChunkId chunk;
@@ -26,10 +26,10 @@ struct GraphCastHit {
 Maybe!GraphCastHit rayCast(ref const Graph graph, Position position, Ray ray, float tanhDistance, MaterialSet hits) {
     Maybe!GraphCastHit hit;
     Ray nodeRay = ray.movedBy(position.local);
-    float reach = atanhf(lowerOf(tanhDistance, MAX_TANH_DISTANCE));
+    float reach = atanhf(lowerOf(tanhDistance, MOST_TANH_DISTANCE));
     float nodeThreshold = coshf(reach + NODE_RADIUS + CUBE_RADIUS);
     float chunkThreshold = coshf(reach + CUBE_RADIUS);
-    VisitQueue!RAY_CAST_MAX_NODES queue = VisitQueue!RAY_CAST_MAX_NODES.fromSlot(graph.slotOf(position.node).value);
+    VisitQueue!MOST_RAY_CAST_NODES queue = VisitQueue!MOST_RAY_CAST_NODES.fromSlot(graph.slotOf(position.node).value);
     float best = tanhDistance;
     while (queue.hasNext()) {
         NodeVisit visit = queue.current();
@@ -42,7 +42,10 @@ Maybe!GraphCastHit rayCast(ref const Graph graph, Position position, Ray ray, fl
                 if (chunkHit.exists) {
                     ChunkRayCastHit found = chunkHit.value;
                     best = found.tanhDistance;
-                    hit = Maybe!GraphCastHit.of(GraphCastHit(ChunkId(graph.idAt(visit.slot), corner), found.tanhDistance, found.voxelCoords, found.faceAxis, found.faceSign));
+                    reach = atanhf(lowerOf(best, MOST_TANH_DISTANCE));
+                    nodeThreshold = coshf(reach + NODE_RADIUS + CUBE_RADIUS);
+                    chunkThreshold = coshf(reach + CUBE_RADIUS);
+                    hit =Maybe!GraphCastHit.of(GraphCastHit(ChunkId(graph.idAt(visit.slot), corner), found.tanhDistance, found.voxelCoords, found.faceAxis, found.faceSign));
                 }
             }
         }

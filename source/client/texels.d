@@ -1,25 +1,25 @@
 module client.texels;
 
 import core.stdc.math : floorf, sqrtf;
-import base.numbers : clamped, lowerOf;
+import base.numbers : GOLDEN_RATIO_BITS, clamped, lowerOf;
 import base.splitmix : SplitMix;
 import client.marks : isMarked, joinsOfColumn;
 import client.meshing : GRAIN_VARIANT_BITS, WINDOWS_PER_SIDE;
 import client.stencil : STENCIL_SIDE, Stencil;
-import common.material : ByteColor, clear, grains, has, hazy, inks, lettered, letterings, marks, materialColors, seeThrough;
+import common.material : ByteColor, Materials, has;
 import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
-import plugins.api.api : Material;
+import contract.material : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
 enum uint TEXTURE_SIZE = WINDOWS_PER_SIDE * TEXELS_PER_WINDOW;
 static assert(TEXTURE_SIZE == STENCIL_SIDE);
 enum uint TEXEL_BYTES = 4;
-enum uint COLOR_CHANNELS = 3;
+enum uint RGB_CHANNELS = 3;
 enum ubyte TEXTURE_OPAQUE = 255;
 enum ubyte TEXTURE_CLEAR = 0;
 enum float GRAIN_ALPHA_SPAN = 127;
 enum float CHANNEL_MOST = 255;
-enum ulong OCTAVE_SALT = 0x9E3779B97F4A7C15;
+enum ulong OCTAVE_SALT = GOLDEN_RATIO_BITS;
 enum ulong CORNER_SALT = 0xC2B2AE3D27D4EB4F;
 enum ulong EDGE_SALT = 0x165667B19E3779F9;
 enum uint TILE_SHIFT = 40;
@@ -188,13 +188,13 @@ ubyte between(ubyte from, ubyte to, float share) {
     return cast(ubyte) floorf(from + (to - from) * share + 0.5f);
 }
 
-void fillLayer(ref Stencil stencil, Material material, ubyte[] pixels) {
-    ubyte alpha = opaqueAlpha(grains.ptr[material.id]);
-    ByteColor color = materialColors.ptr[material.id];
-    ByteColor ink = inks.ptr[material.id];
+void fillLayer(ref const Materials materials, ref Stencil stencil, Material material, ubyte[] pixels) {
+    ubyte alpha = opaqueAlpha(materials.grains.ptr[material.id]);
+    ByteColor color = materials.colors.ptr[material.id];
+    ByteColor ink = materials.inks.ptr[material.id];
     const(ubyte)[] inked;
-    if (lettered.has(material)) {
-        inked = stencil.paint(letterings.ptr[material.id]);
+    if (materials.lettered.has(material)) {
+        inked = stencil.paint(materials.letterings.ptr[material.id]);
     }
     size_t at = 0;
     foreach (v; 0 .. TEXTURE_SIZE) {
@@ -202,15 +202,15 @@ void fillLayer(ref Stencil stencil, Material material, ubyte[] pixels) {
             ByteColor written = color;
             if (inked.length > 0) {
                 written = mixed(color, ink, inked[v * TEXTURE_SIZE + u] / CHANNEL_MOST);
-            } else if (isMarked(marks.ptr[material.id], joinsOfColumn(u / TEXELS_PER_WINDOW), fromMiddle(u), fromMiddle(v))) {
+            } else if (isMarked(materials.marks.ptr[material.id],joinsOfColumn(u / TEXELS_PER_WINDOW), fromMiddle(u), fromMiddle(v))) {
                 written = ink;
             }
             pixels[at] = written.red;
             pixels[at + 1] = written.green;
             pixels[at + 2] = written.blue;
-            pixels[at + COLOR_CHANNELS] = alpha;
-            if (seeThrough.has(material) && !hazy.has(material) && !clear.has(material) && insideFrame(u, v)) {
-                pixels[at + COLOR_CHANNELS] = TEXTURE_CLEAR;
+            pixels[at + RGB_CHANNELS] = alpha;
+            if (materials.seeThrough.has(material) && !materials.hazy.has(material) && !materials.clear.has(material) && insideFrame(u, v)) {
+                pixels[at + RGB_CHANNELS] = TEXTURE_CLEAR;
             }
             at += TEXEL_BYTES;
         }

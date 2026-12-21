@@ -7,9 +7,9 @@ import base.units : Time;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
 import common.node : ChunkId, cellIndex;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import geometry.cube : Cell;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
 import plugins.game.game : Game, Mining;
@@ -19,13 +19,7 @@ enum uint CHIP_ODDS = 9;
 enum ulong CHIP_SALT = 0x43_4849_50;
 enum uint CHIP_CORNER_SHIFT = 32;
 
-__gshared MaterialSet chippable;
-
-bool isChippable(Material material) {
-    return chippable.has(material);
-}
-
-void buildChipping(ref ContentGraph graph) {
+void buildChipping(ref ContentGraph graph, ref MaterialSet chippable) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND) && graph.number(ContentRef(node, Holder.node), "chips") != 0) {
             chippable = chippable.including(graph.materialOfNode(node));
@@ -41,7 +35,7 @@ ulong chipSeed(ChunkId chunk, uint cell, uint tries) {
 void chipStep(ref Game game, ref Inventory into, ref Maybe!Mining chipping, ChunkId chunk, Cell coords, Time dt) {
     uint cell = cast(uint) cellIndex(game.world.graph.layout.dimension, coords.x, coords.y, coords.z);
     Maybe!Material target = game.materialAt(chunk, cell);
-    if (!target.exists || !isChippable(target.value)) {
+    if (!target.exists || !game.tables.chippable.has(target.value)) {
         chipping = Maybe!Mining.init;
     } else if (!(chipping.exists && chipping.value.chunk == chunk && chipping.value.cell == coords)) {
         chipping = Maybe!Mining.of(Mining(chunk, coords, dt));

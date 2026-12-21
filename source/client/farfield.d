@@ -1,18 +1,18 @@
 module client.farfield;
 
 import core.stdc.math : fabs, sqrt;
-import plugins.api.api : ShellRegion;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe;
 import client.stencil : Stencil;
-import client.texels : CHANNEL_MOST, COLOR_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillLayer;
+import client.texels : CHANNEL_MOST, RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillLayer;
 import common.color : srgbToLinear;
-import common.material : materialCount;
+import common.material : Materials, materialCount;
 import common.worldgen.aggregate : MaterialMix, shellMix;
 import common.worldgen.shell : FLOWER_SHARE, MOST_SHELL_REGIONS, WorldShell;
+import contract.grounds : ShellRegion;
+import contract.material : Material;
 import geometry.lorentz : Motion, Vec4;
-import plugins.api.api : Material;
 
 enum uint PIXEL_SIDE_RAYS = 2;
 enum uint PIXEL_RAYS = PIXEL_SIDE_RAYS * PIXEL_SIDE_RAYS;
@@ -22,28 +22,40 @@ struct FarColor {
     float red = 0;
     float green = 0;
     float blue = 0;
+
+    float[FAR_CHANNELS] vector() const {
+        return [red, green, blue, 0];
+    }
+
+    FarColor plus(FarColor other) const {
+        return FarColor(red + other.red, green + other.green, blue + other.blue);
+    }
+
+    FarColor scaled(float share) const {
+        return FarColor(red * share, green * share, blue * share);
+    }
 }
 
 struct SurfaceColors {
     Array!FarColor colors;
 
-    static SurfaceColors make() {
+    static SurfaceColors make(ref const Materials materials) {
         SurfaceColors made;
         size_t layerBytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
         ubyte[] layer = (cast(ubyte*) malloc(layerBytes))[0 .. layerBytes];
         Stencil stencil;
-        made.colors.resize(materialCount());
+        made.colors.resize(materials.materialCount());
         float[cast(size_t) CHANNEL_MOST + 1] decoded;
         foreach (value, ref linear; decoded) {
             linear = srgbToLinear(value / CHANNEL_MOST);
         }
-        foreach (id; 1 .. materialCount()) {
-            fillLayer(stencil, Material(cast(ubyte) id), layer);
-            double[COLOR_CHANNELS] sums = 0;
+        foreach (id; 1 .. materials.materialCount()) {
+            materials.fillLayer(stencil, Material(cast(ubyte) id), layer);
+            double[RGB_CHANNELS] sums = 0;
             size_t opaque = 0;
             foreach (texel; 0 .. cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE) {
-                if (layer[texel * TEXEL_BYTES + COLOR_CHANNELS] != TEXTURE_CLEAR) {
-                    foreach (channel; 0 .. COLOR_CHANNELS) {
+                if (layer[texel * TEXEL_BYTES + RGB_CHANNELS] != TEXTURE_CLEAR) {
+                    foreach (channel; 0 .. RGB_CHANNELS) {
                         sums[channel] += decoded[layer[texel * TEXEL_BYTES + channel]];
                     }
                     opaque += 1;
@@ -61,10 +73,7 @@ struct SurfaceColors {
     FarColor colorOf(ref const MaterialMix mix) const {
         FarColor made;
         foreach (index; 0 .. mix.count) {
-            FarColor own = colors.ptr[mix.materials[index].id];
-            made.red += own.red * mix.shares[index];
-            made.green += own.green * mix.shares[index];
-            made.blue += own.blue * mix.shares[index];
+            made = made.plus(colors.ptr[mix.materials[index].id].scaled(mix.shares[index]));
         }
         return made;
     }
@@ -115,7 +124,7 @@ struct ShellColors {
     }
 }
 
-struct FarView {
+struct FarCamera {
     Motion!double eyeToAnchor;
     double halfTangentX;
     double halfTangentY;
@@ -128,7 +137,7 @@ struct FarImage {
     uint width;
     uint height;
 
-    void render(ref const WorldShell shell, ref const SurfaceColors surfaces, ref const FarView view) {
+    void render(ref const WorldShell shell, ref const SurfaceColors surfaces, ref const FarCamera view) {
         width = view.width;
         height = view.height;
         pixels.resize(cast(size_t) width * height * FAR_CHANNELS);

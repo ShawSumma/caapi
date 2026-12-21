@@ -1,8 +1,13 @@
 module plugins.babel.plugin;
 
-import plugins.api.api : Api, HorosphereForm, KindId, Material, Registry, Rhythm, Risen, RisingKind, Site, Span, Spot, entryOf, tagNamed, typedTile;
-import plugins.api.binding : bound;
-import plugins.api.content : Content, FIRST_VERSION, Manifest, ON_BASE;
+import contract.api : Api, dataOf, entryOf;
+import contract.binding : bound;
+import contract.content : Content, FIRST_VERSION, Manifest, ON_BASE, stateOf;
+import contract.grounds : HorosphereForm, KindId, Risen, RisingKind, typedTile;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Rhythm, Site, Span, Spot;
+import contract.tags : tagNamed;
 import plugins.turtle.turtle : Tread, Turtle, boxOf, floorMod, higherOf, lawn, middle, treadAround;
 
 enum int CORE = 3;
@@ -30,13 +35,11 @@ struct Materials {
     Material reading;
 }
 
-__gshared Materials materials;
-
-void resolve(const(Content)* content) {
-    materials = content.bound!Materials("babel:materials");
+void resolve(const(Content)* content, void* state) {
+    stateOf!Materials(state) = content.bound!Materials("babel:materials");
 }
 
-void core(Turtle tower, Span rising, int lifted) {
+void core(Turtle tower, Span rising, int lifted, ref const Materials materials) {
     Span wall = Span(-CORE, CORE - 1);
     Span room = Span(-CORE + 1, CORE - 2);
     tower.paint(materials.wall, boxOf(wall, wall, rising));
@@ -49,7 +52,7 @@ void core(Turtle tower, Span rising, int lifted) {
     tower.paint(materials.reading, boxOf(corner, corner, rising), Rhythm(TREADS, floorMod(3 - lifted, TREADS), 1));
 }
 
-void stair(Turtle tower, Span rising, int lifted) {
+void stair(Turtle tower, Span rising, int lifted, ref const Materials materials) {
     foreach (index; 0 .. TREADS) {
         Tread tread = treadAround(CORE, RING, SIDE_TREADS, index);
         tower.paint(materials.step, boxOf(tread.x, tread.y, rising), Rhythm(TREADS, floorMod(index - TREAD_DEPTH + 1 - lifted, TREADS), TREAD_DEPTH));
@@ -65,6 +68,7 @@ void route(Turtle tower) {
 }
 
 void column(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
+    const(Materials)* materials = dataOf!(const(Materials)*)(data);
     Turtle tower = Turtle(api, base);
     int length = tower.edgeCells();
     int lifted = risen.segment * length;
@@ -75,31 +79,36 @@ void column(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) 
     }
     if (plaza < length) {
         Span rising = Span(higherOf(0, plaza), length - 1);
-        core(tower, rising, lifted);
-        stair(tower, rising, lifted);
+        core(tower, rising, lifted, *materials);
+        stair(tower, rising, lifted, *materials);
     }
 }
 
+const(Materials)* babelIn(const(void)* data) {
+    return cast(const(Materials)*) dataOf!Entered(data).state;
+}
+
 void landmark(const(Api)* api, Site site, const(void)* data) {
-    KindId kind = api.horosphere(api, 0, HorosphereForm.upright, COLUMN_TAG, &column, null, 0);
+    const(Materials)* materials = babelIn(data);
+    KindId kind = api.horosphere(api, 0, HorosphereForm.upright, COLUMN_TAG, &column, &materials, materials.sizeof);
     api.openHorosphere(api, site, kind, COLUMN_EDGES);
 }
 
 void world(const(Api)* api, Site site, const(void)* data) {
     landmark(api, site, data);
-    api.tile(api, &typedTile!(lawn, Material), &materials.lawn, Material.sizeof);
+    api.tile(api, &typedTile!(lawn, Material), &babelIn(data).lawn, Material.sizeof);
     api.worldLook(api, LOOK);
     Turtle tower = Turtle(api, site).columnSite();
     route(tower);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
-immutable Manifest MANIFEST = Manifest("babel", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/babel/babel.decl"), import("plugins/babel/babel.content"));
+immutable Manifest MANIFEST = Manifest("babel", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/babel/babel.decl"), import("plugins/babel/babel.content"), Materials.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.addDebug(registry, "babel", "Babel", &world);
-    RisingKind rising = RisingKind(COLUMN_SHARE, HorosphereForm.upright, COLUMN_TAG, &column, null, 0, LOOK);
+    RisingKind rising = RisingKind(COLUMN_SHARE, HorosphereForm.upright, COLUMN_TAG, &column, LOOK);
     registry.addKind(registry, "babel", &rising);
     registry.addLandmark(registry, "babel", &landmark);
 }

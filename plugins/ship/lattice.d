@@ -1,7 +1,11 @@
 module plugins.ship.lattice;
 
-import plugins.api.api : Api, Down, KindId, Material, Rhythm, RoomTag, Site, SitePart, Span, Weight;
-import plugins.ship.materials : materials, trimOf;
+import contract.api : Api;
+import contract.grounds : KindId;
+import contract.material : Material;
+import contract.site : Down, Rhythm, Site, SitePart, Span, Weight;
+import contract.tags : RoomTag;
+import plugins.ship.materials : Materials, trimOf;
 import plugins.ship.rooms : GARDENED_ROOMS, Layout, Placed, ROOMS, Room, furnishRoom, layoutOf, roomAt;
 import plugins.ship.tether : Annex, tetherAnnex, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
 import plugins.ship.trunk : CABIN_AREA, DOOR_HEIGHT, Descent, FootDress, LANDINGS, PIVOT_AREA, Weights, descentStructure, treadOfHeight;
@@ -116,6 +120,7 @@ immutable int[CABIN_KINDS] BAND_COUNTS = [CabinKind.light: 7, CabinKind.middle: 
 
 struct TrunkEnds {
     KindId[CABIN_KINDS] grounds;
+    const(Materials)* materials;
 }
 
 Weights trunkWeights(CabinKind kind, Spin spin) {
@@ -255,7 +260,7 @@ Span alongEdge(Turtle site) {
     return Span(0, site.edgeCells() - 1);
 }
 
-void pivotShell(Turtle arm) {
+void pivotShell(Turtle arm, ref const Materials materials) {
     arm.paint(materials.hull, boxOf(whole(arm), Span(HUB_FLOOR, HUB_CEILING), alongEdge(arm)));
 }
 
@@ -271,7 +276,7 @@ enum int ANCHOR_RING = 2;
 enum int ARM_OWN_FROM = 13;
 enum int ANCHORS = 3;
 
-void pivotFurnished(Turtle arm, PivotRoom which) {
+void pivotFurnished(Turtle arm, PivotRoom which, ref const Materials materials) {
     Span column = arm.column();
     int edge = arm.edgeCells();
     Span along = Span(ARM_OWN_FROM, edge - 3);
@@ -306,7 +311,7 @@ void pivotFurnished(Turtle arm, PivotRoom which) {
     }
 }
 
-void pivotRoom(Turtle arm) {
+void pivotRoom(Turtle arm, ref const Materials materials) {
     Span column = arm.column();
     Span inside = Span(column.low + 1, column.high - 1);
     int edge = arm.edgeCells();
@@ -316,7 +321,7 @@ void pivotRoom(Turtle arm) {
     arm.room(boxOf(column, Span(HUB_FLOOR, HUB_CEILING), Span(0, edge - 1)), RoomTag.of(PIVOT_AREA));
 }
 
-void pivotEnd(Turtle arm) {
+void pivotEnd(Turtle arm, ref const Materials materials) {
     int last = arm.edgeCells() - 1;
     arm.paint(materials.hull, boxOf(arm.column(), Span(HUB_FLOOR + 1, HUB_CEILING - 1), Span(last, last)));
 }
@@ -329,7 +334,7 @@ int stairStart(int lowerDeck) {
     return STAIR_START + (lowerDeck - 2) * STAIR_RUN;
 }
 
-void cabinStairs(Turtle site) {
+void cabinStairs(Turtle site, ref const Materials materials) {
     foreach (deck; 1 .. DECKS) {
         int lower = deckFloor(deck + 1);
         int upper = deckFloor(deck);
@@ -342,7 +347,7 @@ void cabinStairs(Turtle site) {
     }
 }
 
-void compartments(Turtle site, int floor) {
+void compartments(Turtle site, int floor, ref const Materials materials) {
     Span column = site.column();
     Span along = alongEdge(site);
     Span room = Span(floor + 1, floor + DECK_PITCH - 1);
@@ -372,14 +377,14 @@ void shopFloor(Turtle site, const(Material)[] pieces) {
     }
 }
 
-void furnishCabin(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
+void furnishCabin(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, ref const Materials materials) {
     Layout layout = layoutOf(site, keel);
     foreach (deck; 1 .. DECKS + 1) {
         Room room = roomAt(kind, layout, deck, within);
         if (room != Room.none) {
-            furnishRoom(site, deckFloor(deck), room, kind, materials.spinControls.items[spin]);
+            furnishRoom(site, deckFloor(deck), room, kind, materials.spinControls.items[spin], materials);
         } else if (deck >= FIRST_HOUSED_DECK && deck <= LAST_HOUSED_DECK && !isStairEdge(within)) {
-            compartments(site, deckFloor(deck));
+            compartments(site, deckFloor(deck), materials);
         }
     }
     if (within == SHOP_EDGE) {
@@ -421,8 +426,9 @@ void tetherEdge(Turtle up, Link link, int fromPivot) {
     int low = HUB_FLOOR + (TETHER_EDGES - fromPivot) * cells;
     Span heights = Span(low, low + cells - 1);
     Weight weight = Weight(higherOf(tetherWeight(cabin, fromPivot), STAIR_LEAST_WEIGHT), hubwardWeight(cabin, fromPivot - 1));
-    tetherShaft(up, heights);
-    tetherCar(up, heights, HUB_FLOOR + (TETHER_EDGES - 1) * cells - 1);
+    const(Materials)* materials = link.ends.materials;
+    tetherShaft(up, heights, *materials);
+    tetherCar(up, heights, HUB_FLOOR + (TETHER_EDGES - 1) * cells - 1, *materials);
     if (fromPivot == TETHER_EDGES) {
         tetherDoor(up);
         tetherZone(up, Span(heights.low, HUB_CEILING), steadyWeight(cabin));
@@ -432,11 +438,11 @@ void tetherEdge(Turtle up, Link link, int fromPivot) {
     }
     Annex annex = annexAt(link.kind, fromPivot);
     if (annex != Annex.none) {
-        tetherAnnex(up, heights, annex, weight);
+        tetherAnnex(up, heights, annex, weight, *materials);
     }
 }
 
-void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
+void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, ref const Materials materials) {
     Span column = site.column();
     Span inside = Span(column.low + 1, column.high - 1);
     Span along = alongEdge(site);
@@ -444,7 +450,7 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
     site.paint(Material.none, boxOf(inside, inside, along));
     foreach (deck; 1 .. DECKS) {
         int floor = deckFloor(deck);
-        site.paint(trimOf(kind).deck, boxOf(inside, Span(floor, floor), along));
+        site.paint(trimOf(kind, materials).deck, boxOf(inside, Span(floor, floor), along));
     }
     foreach (deck; 1 .. DECKS + 1) {
         int eye = deckFloor(deck) + 2;
@@ -457,14 +463,14 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel) {
         site.paint(materials.lamp, boxOf(Span(column.high, column.high), Span(high, high), along), Rhythm(LAMP_EVERY, LAMP_FROM, LAMP_SPAN));
     }
     if (isStairEdge(within)) {
-        cabinStairs(site);
+        cabinStairs(site, materials);
     }
-    furnishCabin(site, within, kind, spin, keel);
+    furnishCabin(site, within, kind, spin, keel, materials);
     site.spinZone(boxOf(column, column, along), Down.yLow, steadyWeight(spunWeight(CABIN_WEIGHTS[kind], spin)));
     site.room(boxOf(column, column, along), RoomTag.of(CABIN_AREA));
 }
 
-void bulkhead(Turtle site, int at, Span door) {
+void bulkhead(Turtle site, int at, Span door, ref const Materials materials) {
     Span column = site.column();
     site.paint(materials.hull, boxOf(column, column, Span(at, at)));
     site.paint(Material.none, boxOf(door, Span(HUB_FLOOR + 1, HUB_FLOOR + DOOR_HEIGHT), Span(at, at)));
@@ -488,14 +494,14 @@ void linkEdge(Turtle path, Link link) {
     } else if (link.edge >= PAST_CABIN_EDGE) {
         tetherEdge(path.forward(PAST_CABIN_EDGE - link.edge).rollRight().rollRight(), link, LINK_EDGES - 1 - link.edge);
     } else {
-        cabinEdge(path, link.edge - FIRST_CABIN_EDGE, link.kind, link.spin, link.keel);
+        cabinEdge(path, link.edge - FIRST_CABIN_EDGE, link.kind, link.spin, link.keel, *link.ends.materials);
         if (link.edge == KEEL_EDGE - 1 || link.edge == KEEL_EDGE) {
             hatch(path, link.edge);
         }
         if (link.edge == FIRST_CABIN_EDGE) {
-            bulkhead(path, 0, treadOfHeight(0).x);
+            bulkhead(path, 0, treadOfHeight(0).x, *link.ends.materials);
         } else if (link.edge == PAST_CABIN_EDGE - 1) {
-            bulkhead(path, path.edgeCells() - 1, negated(treadOfHeight(0).x));
+            bulkhead(path, path.edgeCells() - 1, negated(treadOfHeight(0).x), *link.ends.materials);
         }
     }
 }
@@ -527,7 +533,7 @@ FootDress footDressOf(CabinKind kind) {
 }
 
 void growTrunkDown(Turtle keel, Link link) {
-    Descent descent = Descent(link.ends.grounds[link.kind], trunkWeights(link.kind, link.spin), footDressOf(link.kind));
+    Descent descent = Descent(link.ends.grounds[link.kind], trunkWeights(link.kind, link.spin), footDressOf(link.kind), link.ends.materials);
     if (!keel.pitchDown().grow(&descentStructure, &descent, Descent.sizeof)) {
         keel.fail("a ship's trunk starts behind its keel");
     }
@@ -577,20 +583,21 @@ void layLattice(Turtle keel, TrunkEnds ends, ulong foot) {
 }
 
 void layPivot(Turtle at, Pivot pivot, TrunkEnds ends) {
+    const(Materials)* materials = ends.materials;
     foreach (arm; pivot.arms) {
-        pivotShell(headed(at, arm));
+        pivotShell(headed(at, arm), *materials);
     }
     foreach (arm; pivot.arms) {
-        pivotRoom(headed(at, arm));
+        pivotRoom(headed(at, arm), *materials);
     }
     foreach (index, arm; pivot.arms) {
-        pivotFurnished(headed(at, arm), cast(PivotRoom) index);
+        pivotFurnished(headed(at, arm), cast(PivotRoom) index, *materials);
     }
     foreach (arm; pivot.arms) {
-        pivotEnd(headed(at, arm));
+        pivotEnd(headed(at, arm), *materials);
     }
     foreach (arm; pivot.arms) {
-        tetherMouth(headed(at, arm), TETHER_EDGES * at.edgeCells() - 1);
+        tetherMouth(headed(at, arm), TETHER_EDGES * at.edgeCells() - 1, *materials);
     }
     foreach (index, heading; pivot.arms) {
         if (index != pivot.incoming) {

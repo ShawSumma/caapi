@@ -3,27 +3,29 @@ module common.character.features;
 import core.math : sqrt;
 import core.stdc.math : coshf, fabsf, floorf;
 import base.array : Array;
+import base.bits : Bits;
 import base.maybe : Maybe;
 import base.numbers : clamped, higherOf, isNan, lowerOf;
-import base.units : Length, LocalBlock;
-import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled;
-import common.character.chart : Matrix3, gridJacobian, inverted;
+import base.units : Length;
+import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled, unit;
+import common.chart : Matrix3, gridJacobian, inverted;
 import common.graph : Graph;
 import common.material : MaterialSet, has;
 import common.neighbors : Lacking, chunkNeighborSlot, indexIn, isInside, materialNear;
 import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
 import common.position : Position;
 import common.traversal : NodeVisit, VisitQueue;
+import contract.material : Material;
 import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, FACE_COUNT, Face, NODE_RADIUS, cubeCenter, cubeToNode, faces, mirror, nodeToCorner;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
-import plugins.api.api : Material;
 
-enum uint FEATURE_MAX_NODES = 64;
+enum uint MOST_FEATURE_NODES = 64;
 enum int RANGE_MARGIN_CELLS = 1;
 enum uint CELL_CORNERS = 8;
 enum uint CELL_FACES = 6;
 enum uint QUAD_CORNERS = 4;
+enum uint VERTEX_MARKS = 4;
 
 struct Quad {
     Vec3!float[QUAD_CORNERS] corners;
@@ -109,6 +111,11 @@ struct Edge {
     }
 }
 
+struct CellFace {
+    Quad quad;
+    ubyte[QUAD_CORNERS] from;
+}
+
 struct Hexahedron {
     Vec3!float[CELL_CORNERS] corners;
 
@@ -121,23 +128,30 @@ struct Hexahedron {
     }
 
     Quad face(size_t axis, int sign) const {
+        return sided(axis, sign).quad;
+    }
+
+    CellFace sided(size_t axis, int sign) const {
         size_t uAxis = (axis + 1) % 3;
         size_t vAxis = (axis + 2) % 3;
         uint base = sideBit(axis, sign);
-        Quad result;
-        result.corners[0] = corners[base];
-        result.corners[1] = corners[base | (1u << uAxis)];
-        result.corners[2] = corners[base | (1u << uAxis) | (1u << vAxis)];
-        result.corners[3] = corners[base | (1u << vAxis)];
-        Vec3!float normal = unit(result.corners[1].minus(result.corners[0]).cross(result.corners[3].minus(result.corners[0])));
-        Vec3!float faceCenter = result.corners[0].plus(result.corners[2]).scaled(0.5f);
+        CellFace result;
+        result.from = [cast(ubyte) base, cast(ubyte)(base | (1u << uAxis)), cast(ubyte)(base | (1u << uAxis) | (1u << vAxis)), cast(ubyte)(base | (1u << vAxis))];
+        foreach (index, from; result.from) {
+            result.quad.corners[index] = corners[from];
+        }
+        Vec3!float normal = unit(result.quad.corners[1].minus(result.quad.corners[0]).cross(result.quad.corners[3].minus(result.quad.corners[0])));
+        Vec3!float faceCenter = result.quad.corners[0].plus(result.quad.corners[2]).scaled(0.5f);
         if (normal.dot(faceCenter.minus(center())) < 0) {
-            Vec3!float second = result.corners[1];
-            result.corners[1] = result.corners[3];
-            result.corners[3] = second;
+            Vec3!float second = result.quad.corners[1];
+            result.quad.corners[1] = result.quad.corners[3];
+            result.quad.corners[3] = second;
+            ubyte swapped = result.from[1];
+            result.from[1] = result.from[3];
+            result.from[3] = swapped;
             normal = normal.scaled(-1);
         }
-        result.normal = normal;
+        result.quad.normal = normal;
         return result;
     }
 
@@ -242,6 +256,7 @@ struct Features {
     Array!Edge edges;
     Array!Box edgeBounds;
     Array!(Vec3!float) corners;
+    Bits met;
     MaterialSet solid;
     uint unloaded;
 
@@ -255,9 +270,10 @@ struct Features {
         edges.release();
         edgeBounds.release();
         corners.release();
+        met.release();
     }
 
-    void collect(ref const Graph graph, Position body, Length reach, MaterialSet chosen) {
+    void begin(MaterialSet chosen) {
         quads.clear();
         quadBounds.clear();
         edges.clear();
@@ -265,6 +281,10 @@ struct Features {
         corners.clear();
         unloaded = 0;
         solid = chosen;
+    }
+
+    void collect(ref const Graph graph, Position body, Length reach, MaterialSet chosen) {
+        begin(chosen);
         visitCells(graph, body, reach, this);
     }
 
@@ -275,6 +295,9 @@ struct Features {
         } else {
             ChunkWalls walls = ChunkWalls.of(graph.layout);
             Mat4!float toNode = slot.corner.cubeToNode;
+            size_t side = graph.layout.dimension + 1;
+            met.cover(side * side * side * VERTEX_MARKS);
+            met.clearAll();
             foreach (x; range.low.x .. range.high.x + 1) {
                 foreach (y; range.low.y .. range.high.y + 1) {
                     foreach (z; range.low.z .. range.high.z + 1) {
@@ -297,21 +320,31 @@ struct Features {
             foreach (side; 0 .. 2) {
                 int sign = sideSign(side);
                 if (!cells.isSolid(cell, offsetAlong(axis, sign))) {
-                    Quad quad = hexahedron.face(axis, sign);
-                    quads.append(quad);
-                    quadBounds.append(Box.around(quad.corners[]));
-                    addBoundary(quad);
+                    CellFace made = hexahedron.sided(axis, sign);
+                    quads.append(made.quad);
+                    quadBounds.append(Box.around(made.quad.corners[]));
+                    addBoundary(made, cell, cells.graph.layout.dimension + 1);
                 }
             }
         }
     }
 
-    void addBoundary(Quad quad) {
+    void addBoundary(ref const CellFace made, Vec3!int cell, size_t side) {
         foreach (index; 0 .. QUAD_CORNERS) {
-            Edge edge = Edge([quad.corners[index], quad.corners[(index + 1) % QUAD_CORNERS]]);
-            edges.append(edge);
-            edgeBounds.append(Box.around(edge.ends[]));
-            corners.append(quad.corners[index]);
+            ubyte from = made.from[index];
+            ubyte to = made.from[(index + 1) % QUAD_CORNERS];
+            size_t corner = vertexOf(cell, from, side) * VERTEX_MARKS;
+            size_t line = vertexOf(cell, from & to, side) * VERTEX_MARKS + 1 + axisOfBit(from ^ to);
+            if (!met.has(line)) {
+                met.set(line);
+                Edge edge = Edge([made.quad.corners[index], made.quad.corners[(index + 1) % QUAD_CORNERS]]);
+                edges.append(edge);
+                edgeBounds.append(Box.around(edge.ends[]));
+            }
+            if (!met.has(corner)) {
+                met.set(corner);
+                corners.append(made.quad.corners[index]);
+            }
         }
     }
 }
@@ -344,15 +377,26 @@ struct MaterialOverlap {
     }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        const(Chunk)* chunk = graph.chunks.at(slot);
-        if (overlaps == 0 && chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !materials.has(chunk.voxels.fill))) {
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        Vec3!int cell = Vec3!int(x, y, z);
-                        if (materials.has(chunk.voxels.at(indexIn(graph.layout.dimension, cell))) && isTouchingAny(frame.cell(graph.layout, slot.corner, cell), centers, radius)) {
-                            overlaps += 1;
-                        }
+        void count(Vec3!int cell) {
+            if (isTouchingAny(frame.cell(graph.layout, slot.corner, cell), centers, radius)) {
+                overlaps += 1;
+            }
+        }
+        if (overlaps == 0) {
+            eachCellOf!count(graph, slot, range, materials);
+        }
+    }
+}
+
+void eachCellOf(alias visit)(ref const Graph graph, ChunkSlot slot, CellRange range, MaterialSet materials) {
+    const(Chunk)* chunk = graph.chunks.at(slot);
+    if (chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !materials.has(chunk.voxels.fill))) {
+        foreach (x; range.low.x .. range.high.x + 1) {
+            foreach (y; range.low.y .. range.high.y + 1) {
+                foreach (z; range.low.z .. range.high.z + 1) {
+                    Vec3!int cell = Vec3!int(x, y, z);
+                    if (materials.has(chunk.voxels.at(indexIn(graph.layout.dimension, cell)))) {
+                        visit(cell);
                     }
                 }
             }
@@ -370,43 +414,58 @@ struct NearestCell {
     }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        const(Chunk)* chunk = graph.chunks.at(slot);
-        if (chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !materials.has(chunk.voxels.fill))) {
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        Vec3!int cell = Vec3!int(x, y, z);
-                        if (materials.has(chunk.voxels.at(indexIn(graph.layout.dimension, cell)))) {
-                            Hexahedron hexahedron = frame.cell(graph.layout, slot.corner, cell);
-                            Vec3!float center = hexahedron.center();
-                            if (isTouchingAny(hexahedron, centers, radius) && (!nearest.exists || center.magnitude < nearest.value.magnitude)) {
-                                nearest = Maybe!(Vec3!float).of(center);
-                            }
-                        }
-                    }
-                }
+        void keep(Vec3!int cell) {
+            Hexahedron hexahedron = frame.cell(graph.layout, slot.corner, cell);
+            Vec3!float center = hexahedron.center();
+            if (isTouchingAny(hexahedron, centers, radius) && (!nearest.exists || center.magnitude < nearest.value.magnitude)) {
+                nearest = Maybe!(Vec3!float).of(center);
             }
         }
+        eachCellOf!keep(graph, slot, range, materials);
     }
 }
 
-struct BlockProbe {
-    Vec3!float up;
-    Maybe!LocalBlock block;
+struct Surroundings {
+    Features* features;
+    NearestCell vine;
+
+    void visitMissingNode(uint slot, Face side) {
+        features.visitMissingNode(slot, side);
+    }
+
+    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
+        features.visitChunk(graph, frame, slot, range);
+        vine.visitChunk(graph, frame, slot, range);
+    }
+}
+
+struct CellEdges {
+    Vec3!float[3] along;
+
+    float heightAlong(Vec3!float up) const {
+        float height = 0;
+        foreach (edge; along) {
+            height += fabsf(edge.dot(up));
+        }
+        return height;
+    }
+}
+
+struct CellProbe {
+    Maybe!CellEdges cell;
 
     void visitMissingNode(uint, Face) {
     }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange) {
         Motion!float toCorner = slot.corner.nodeToCorner * frame.toBody.inverse();
-        Vec3!float grid = gridPoint(graph.layout, toCorner);
-        if (!block.exists && isInsideGrid(grid, graph.layout.dimension)) {
-            Matrix3 absolutePerGrid = inverted(gridJacobian(graph.layout, toCorner));
-            float height = 0;
+        if (!cell.exists && isInsideGrid(gridPoint(graph.layout, toCorner), graph.layout.dimension)) {
+            Matrix3 bodyPerGrid = inverted(gridJacobian(graph.layout, toCorner));
+            CellEdges edges;
             foreach (axis; 0 .. 3) {
-                height += fabsf(absolutePerGrid.x[axis] * up.x + absolutePerGrid.y[axis] * up.y + absolutePerGrid.z[axis] * up.z);
+                edges.along[axis] = Vec3!float(bodyPerGrid.x[axis], bodyPerGrid.y[axis], bodyPerGrid.z[axis]);
             }
-            block = Maybe!LocalBlock.of(LocalBlock(Length(height)));
+            cell = Maybe!CellEdges.of(edges);
         }
     }
 }
@@ -463,7 +522,7 @@ void visitCells(V)(ref const Graph graph, Position body, Length reach, ref V vis
     Motion!float bodyInverse = body.local.inverse();
     float nodeThreshold = coshf(reach.value + NODE_RADIUS + CUBE_RADIUS);
     float chunkThreshold = coshf(reach.value + CUBE_RADIUS);
-    VisitQueue!FEATURE_MAX_NODES queue = VisitQueue!FEATURE_MAX_NODES.fromSlot(graph.slotOf(body.node).value);
+    VisitQueue!MOST_FEATURE_NODES queue = VisitQueue!MOST_FEATURE_NODES.fromSlot(graph.slotOf(body.node).value);
     while (queue.hasNext()) {
         NodeVisit visit = queue.current();
         Vec4!float local = visit.inverse * point;
@@ -563,6 +622,14 @@ Vec3!int offsetAlong(size_t axis, int sign) {
     return offset;
 }
 
+size_t vertexOf(Vec3!int cell, uint corner, size_t side) {
+    return ((cell.x + (corner & 1)) * side + cell.y + ((corner >> 1) & 1)) * side + cell.z + ((corner >> 2) & 1);
+}
+
+uint axisOfBit(uint bit) {
+    return bit >> 1;
+}
+
 uint sideBit(size_t axis, int sign) {
     if (sign > 0) {
         return 1u << axis;
@@ -577,10 +644,6 @@ int sideSign(int side) {
     } else {
         return -1;
     }
-}
-
-Vec3!float unit(Vec3!float v) {
-    return v.scaled(1.0f / v.magnitude);
 }
 
 float segmentDistance(Vec3!float start, Vec3!float end, Vec3!float point) {

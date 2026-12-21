@@ -10,19 +10,21 @@ import common.character.controller : wayTo;
 import base.vector3 : Vec3;
 import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.structure : rootSite, siteOf;
-import client.structures : ensureRisingTag;
-import common.worldgen.horospheres : Grounds, ROOT, edgeOf, ensurePlaneHeight, gravityAt, groundsIn;
+import client.hosting : ensureRisingTag;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.gravity : gravityAt;
+import common.worldgen.horospheres : Grounds, ROOT, edgeOf, groundsIn;
 import plugins.game.finding : startAtSight;
 import base.vector3 : dot;
 import geometry.lorentz : Point;
-import plugins.api.api : KindTag;
+import contract.site : SitePart, Turn;
+import contract.tags : KindTag;
 import plugins.canopy.canopy : BRIDGE_SAG, CANOPY_TAG;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, turnSite;
 import common.worldgen.structure : ensureSiteHash;
-import plugins.api.api : SitePart, Turn;
 import plugins.turtle.turtle : Found;
-import plugins.game.game : Key;
-import plugins.api.api : Material;
+import plugins.game.keys : Key;
+import contract.material : Material;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.escher : onRootLine;
@@ -33,6 +35,7 @@ import base.numbers : PI;
 import common.worldgen.structure : edgeCells;
 import common.worldgen.blueprint : RouteStop;
 import common.worldgen.structure : columnPoint, siteToNode;
+import plugins.game.beacons : sightingOfPlace;
 import plugins.game.game : RouteWaypoint;
 import common.character.controller : movedBy;
 import base.vector3 : magnitude, minus, scaled;
@@ -84,8 +87,8 @@ enum double ODDS_SLACK = 0.15;
 
 int highestOn(ref Script world, SiteFrame site) {
     SiteFrame up = world.game.world.graph.view.turnSite(site, Turn.pitchUp);
-    Material stone = materialNamed("base:sandstone");
-    Material soil = materialNamed("base:dirt");
+    Material stone = world.game.materialNamed("base:sandstone");
+    Material soil = world.game.materialNamed("base:dirt");
     Found ground = Found.none;
     int highest = LOWEST_CELL - 1;
     int z = LIFT_CELLS - ISLAND_DEPTH;
@@ -138,7 +141,7 @@ Position quarterSpot(ref Script world, SiteFrame site, bool swapped, float x, fl
 bool isPlankAt(ref Script world, Position at) {
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && held.value == materialNamed("base:wood-planks");
+    return held.exists && held.value == world.game.materialNamed("base:wood-planks");
 }
 
 struct Holding {
@@ -169,7 +172,7 @@ Maybe!Material materialAt(ref Script world, Position at) {
 Maybe!bool holdsCottage(ref Script world, SiteFrame site) {
     Maybe!Material wall = materialAt(world, quarterSpot(world, site, false, COTTAGE_HIGH + 0.5f, COTTAGE_HIGH + 0.5f, 1.5f));
     Maybe!Material room = materialAt(world, quarterSpot(world, site, false, COTTAGE_LOW + 1.5f, COTTAGE_LOW + 1.5f, 1.5f));
-    if (!(wall.exists && wall.value == materialNamed("base:birch-wood") && room.exists && room.value == Material.none)) {
+    if (!(wall.exists && wall.value == world.game.materialNamed("base:birch-wood") && room.exists && room.value == Material.none)) {
         return Maybe!bool.init;
     } else {
         Maybe!Material door = materialAt(world, quarterSpot(world, site, false, COTTAGE_LOW + 0.5f, COTTAGE_LOW + 1.5f, 1.5f));
@@ -231,7 +234,7 @@ Maybe!PlankAt plankHeight(ref Script world, SiteFrame site, bool swapped, int st
     foreach_reverse (z; DEEPEST_PLANK .. HIGHEST_PLANK) {
         foreach (side; [-0.5f, 0.5f, -1.5f, 1.5f, -2.5f, 2.5f]) {
             Maybe!Material held = materialAt(world, quarterSpot(world, site, swapped, step + 0.5f, side, z + 0.5f));
-            if (held.exists && held.value == materialNamed("base:spruce-wood")) {
+            if (held.exists && held.value == world.game.materialNamed("base:spruce-wood")) {
                 return Maybe!PlankAt.of(PlankAt(z, side));
             }
         }
@@ -262,9 +265,9 @@ void crossBridge(ref Script world) {
         Maybe!Position farTop = farIslandTop(world, at.site);
         world.check(farTop.exists, "no island at a vertex next to the bridge's start");
         if (!world.isFailed) {
-            Material plank = materialNamed("base:spruce-wood");
+            Material plank = world.game.materialNamed("base:spruce-wood");
             BridgeWalk crossing = walkBridgeTo(world, farTop.value, plank);
-            world.claim(Topic.blocks, "A canopy bridge sags between two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.", started && isOffBridge(world, crossing.under, plank) && crossing.left < FAR_ISLAND_REACH, Measure.of("blocks from the first planks at the end", crossing.crossed), Measure.of("blocks from the far island's top at the end", crossing.left), Measure.of("stands on at the end", walk.nameOf(crossing.under)), Measure.of("standing at the start", cast(int) started));
+            world.claim(Topic.blocks, "A canopy bridge sags between two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.", started && isOffBridge(world, crossing.under, plank) && crossing.left < FAR_ISLAND_REACH, Measure.of("blocks from the first planks at the end", crossing.crossed), Measure.of("blocks from the far island's top at the end", crossing.left), Measure.of("stands on at the end", walk.nameOf(world,crossing.under)), Measure.of("standing at the start", cast(int) started));
         }
     }
 }
@@ -349,7 +352,7 @@ Maybe!Position plankOut(ref Script world, SiteFrame site, Balcony at, float radi
 immutable int[3] ISLAND_PROBES = [3, 5, 7];
 
 double groundClearance(ref Script world, Position at) {
-    import client.structures : PenFrame, clearanceBelow;
+    import client.hosting : PenFrame, clearanceBelow;
     import geometry.lorentz : Vec4;
     Position normal = world.game.world.graph.view.ensureNormalized(at);
     PenFrame pen = PenFrame(normal.local.as!double(), Vec4!double.init, world.game.world.graph.slotOf(normal.node).value);
@@ -371,7 +374,7 @@ uint grassPastBridge(ref Script world, SiteFrame site, Balcony at) {
                 Vec3!float up = gravityAt(world.game.world.graph, along).up;
                 foreach (dz; -6 .. 3) {
                     Maybe!Material held = materialAt(world, world.game.world.graph.movedBy(along, up.scaled(dz * block)));
-                    if (held.exists && held.value == materialNamed("base:grass")) {
+                    if (held.exists && held.value == world.game.materialNamed("base:grass")) {
                         grass += 1;
                     }
                 }
@@ -443,7 +446,7 @@ Maybe!DeckHut findDeckHut(ref Script world) {
     import plugins.arbor.plugin : HUT_WALLS, Hut, hutOnDeck;
     Hut hut = hutOnDeck();
     float cells = edgeCells(world.game.world.graph.layout.dimension);
-    Material roof = materialNamed("base:red-sandstone");
+    Material roof = world.game.materialNamed("base:red-sandstone");
     uint trees = 0;
     size_t index = 0;
     while (trees < MOST_TREES && index < world.game.world.graph.horospheres.horospheres.length) {
@@ -482,7 +485,7 @@ void enterDeckHut(ref Script world) {
         size_t reached = climb.followPath(world, path[]);
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material overhead = materialAt(world, towerSpot(world, at.site, hut.x + 0.5f, hut.y + 0.5f, at.z + HUT_WALLS + 1.5f));
-        world.claim(Topic.blocks, "Some decks of a climbed tree carry a hut where the stair runs high overhead: a body walks in at its door and stands under its roof.", started && reached == path.length && world.isOnGround() && overhead.exists && overhead.value == materialNamed("base:red-sandstone"), Measure.of("climbed trees looked at", at.trees), Measure.of("standing outside the door", cast(int) started), Measure.of("stands on outside the door", walk.nameOf(startedOn)), Measure.of("stops reached", reached), Measure.of("over the body", walk.nameOf(overhead)));
+        world.claim(Topic.blocks, "Some decks of a climbed tree carry a hut where the stair runs high overhead: a body walks in at its door and stands under its roof.", started && reached == path.length && world.isOnGround() && overhead.exists && overhead.value == world.game.materialNamed("base:red-sandstone"), Measure.of("climbed trees looked at", at.trees), Measure.of("standing outside the door", cast(int) started), Measure.of("stands on outside the door", walk.nameOf(world,startedOn)), Measure.of("stops reached", reached), Measure.of("over the body", walk.nameOf(world,overhead)));
     }
 }
 
@@ -590,10 +593,10 @@ Maybe!Ladder ladderPast(ref Script world, SiteFrame site, Balcony at) {
                 Maybe!Material held = materialAt(world, spot);
                 Vec3!float up = gravityAt(world.game.world.graph, spot).up;
                 spot = world.game.world.graph.view.ensureNormalized(world.game.world.graph.movedBy(spot, up.scaled(-block)));
-                if (held.exists && held.value == materialNamed("base:grass")) {
+                if (held.exists && held.value == world.game.materialNamed("base:grass")) {
                     Position under = world.game.world.graph.movedBy(spot, up.scaled(-LADDER_UNDER_GRASS * block));
                     world.game.generateWithin(under, Length(LADDER_REACH * block));
-                    Maybe!Position vine = nearestBlock(world.game.world.graph, under, materialNamed("base:willow-leaves"), Length(LADDER_REACH * block));
+                    Maybe!Position vine = nearestBlock(world.game.world.graph, under, world.game.materialNamed("base:willow-leaves"), Length(LADDER_REACH * block));
                     if (vine.exists) {
                         return Maybe!Ladder.of(Ladder(vine.value, unit));
                     } else {
@@ -720,7 +723,7 @@ void deckVines(ref Script world) {
     walk.spawn(world);
     SiteFrame site = walk.ensureStart(world);
     float z = DECK_SEGMENTS * edgeCells(world.game.world.graph.layout.dimension);
-    Material leaves = materialNamed("base:willow-leaves");
+    Material leaves = world.game.materialNamed("base:willow-leaves");
     uint hanging = 0;
     foreach (turn; 0 .. VINE_ANGLES) {
         float angle = turn * 2 * PI / VINE_ANGLES;
@@ -838,7 +841,7 @@ void crossBalcony(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         bool started = world.isOnGround();
         Maybe!Material first = underFeet(world);
-        Material plank = materialNamed("base:wood-planks");
+        Material plank = world.game.materialNamed("base:wood-planks");
         Position plankStart = towerSpot(world, site, BALCONY_RADIUS * x, BALCONY_RADIUS * y, at.z + STAND_OVER);
         Position along = towerSpot(world, site, BRIDGE_SIGHT * x, BRIDGE_SIGHT * y, at.z + STAND_OVER);
         Maybe!(Vec3!float) way = world.game.world.graph.wayTo(plankStart, along);
@@ -864,8 +867,8 @@ void crossBalcony(ref Script world) {
         }
         BridgeWalk crossing = walkBridgeTo(world, goal, plank);
         Maybe!Material below = walk.lookBelow(world);
-        bool onGrass = below.exists && below.value == materialNamed("base:grass");
-        world.claim(Topic.blocks, "Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.", started && world.isOnGround() && onGrass, Measure.of("bridge's rise along it against the local up, 17 to 20 out", slope), Measure.of("cells from the island to the ground below it", clearance), Measure.of("grass cells 3 to 7 blocks past the plank 20 out", grassAhead), Measure.of("highest over the start", crossing.highest), Measure.of("lowest under the start", crossing.lowest), Measure.of("first block below at the end", walk.nameOf(below)), Measure.of("standing at the end", cast(int) world.isOnGround()), Measure.of("blocks walked", crossing.crossed), Measure.of("blocks from the trunk's axis at the end", world.game.sightingOfPlace(towerSpot(world, site, 0, 0, at.z + STAND_OVER)).distance.value / world.game.blockLength().value), Measure.of("standing at the start", cast(int) started));
+        bool onGrass = below.exists && below.value == world.game.materialNamed("base:grass");
+        world.claim(Topic.blocks, "Some decks of a climbed tree have a balcony: a plank bridge leaves the deck, and a body walking out along it from its first planks comes off onto the grass of a small floating island.", started && world.isOnGround() && onGrass, Measure.of("bridge's rise along it against the local up, 17 to 20 out", slope), Measure.of("cells from the island to the ground below it", clearance), Measure.of("grass cells 3 to 7 blocks past the plank 20 out", grassAhead), Measure.of("highest over the start", crossing.highest), Measure.of("lowest under the start", crossing.lowest), Measure.of("first block below at the end", walk.nameOf(world,below)), Measure.of("standing at the end", cast(int) world.isOnGround()), Measure.of("blocks walked", crossing.crossed), Measure.of("blocks from the trunk's axis at the end", world.game.sightingOfPlace(towerSpot(world, site, 0, 0, at.z + STAND_OVER)).distance.value / world.game.blockLength().value), Measure.of("standing at the start", cast(int) started));
     }
 }
 
@@ -908,7 +911,7 @@ Maybe!Onward onwardPlanks(ref Script world, Position middle, Vec3!float unit) {
             Maybe!(Vec3!float) out_ = world.game.world.graph.wayTo(middle, near.value);
             Position probe = world.game.world.graph.movedBy(near.value, out_.value.scaled(ONWARD_FURTHER * block / magnitude(out_.value)));
             world.game.generateWithin(probe, Length(ONWARD_FURTHER * block));
-            Maybe!Position far = nearestBlock(world.game.world.graph, probe, materialNamed("base:wood-planks"), Length(ONWARD_FURTHER * block));
+            Maybe!Position far = nearestBlock(world.game.world.graph, probe, world.game.materialNamed("base:wood-planks"), Length(ONWARD_FURTHER * block));
             if (far.exists) {
                 return Maybe!Onward.of(Onward(near.value, far.value));
             }
@@ -1460,7 +1463,7 @@ void climbFromCanopy(ref Script world) {
         if (!world.isFailed) {
             float over = grounds.items[found].surface.distanceTo(at.local * Point!float.origin()) / world.game.world.graph.view.edgeOf();
             float along = gravityAt(world.game.world.graph, at).up.dot(grounds.items[found].surface.upAt(at.local));
-            world.claim(Topic.structures, "A ground that rises from the canopy is reached by a connector from the mesa island under its foot: a body walks its stair from the canopy up onto the risen ground, standing over that ground's plane and pulled along its up.", world.isOnGround() && reached >= LEAST_CLIMB_STOPS && over > 0 && along > PULL_ALONG && foot.exists && foot.value != Material.none, Measure.of("stands on at the lower door", walk.nameOf(foot)), Measure.of("stops reached", reached), Measure.of("edges over the risen ground's plane", over), Measure.of("pull along its up", along));
+            world.claim(Topic.structures, "A ground that rises from the canopy is reached by a connector from the mesa island under its foot: a body walks its stair from the canopy up onto the risen ground, standing over that ground's plane and pulled along its up.", world.isOnGround() && reached >= LEAST_CLIMB_STOPS && over > 0 && along > PULL_ALONG && foot.exists && foot.value != Material.none, Measure.of("stands on at the lower door", walk.nameOf(world,foot)), Measure.of("stops reached", reached), Measure.of("edges over the risen ground's plane", over), Measure.of("pull along its up", along));
         }
     }
 }

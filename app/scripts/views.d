@@ -6,25 +6,31 @@ import base.maybe : Maybe, MaybeIndex;
 import base.units : Angle, Length, Time;
 import base.vector3 : scaled;
 import client.camera : CAMERA_FORWARD;
-import client.plugins : sceneNameAt;
 import client.sights : sightAt, sightCount;
 import client.world : LocalWorld;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.perception : Channel;
 import common.position : Position;
-import common.worldgen.shell : Garden;
+import common.worldgen.gardens : Garden;
 import common.worldgen.structure : SiteFrame, nodeToNode, preciseNodeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.inventory : Stack;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use;
 import plugins.game.finding : arriveAtSight, firstArrivalOf;
-import plugins.game.game : Click, DialTurn, Key, RouteWaypoint, SaveEntry, SaveName, SaveState, Screen, UiAction, UiKind, Unfolded;
-import plugins.game.screens : actOn, unfold;
-import plugins.pharmacology.player : ReceptorsShown, bodyScreen, pharma;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.ui : Click, DialTurn, Screen, UiAction, UiKind;
+import plugins.game.keys : Key;
+import plugins.game.marks : leadToNextMark, toggleMark;
+import plugins.game.menuscreen : unfold;
+import plugins.game.senses : dial;
+import plugins.game.widgets : actOn;
+import plugins.game.worldmenu : SaveEntry, SaveName, SaveState, Unfolded;
+import plugins.pharmacology.panels : buildBody;
+import plugins.pharmacology.state : ReceptorsShown, pharma;
 import app.script : NamedScript, Script, degrees, materialNamed, named;
-import app.voids : Sought;
+import app.voidregions : Sought;
 import app.scripts.hollow : hollowAboveView, hollowCorridorView, hollowEdgeView, hollowFeatureView, hollowGardenAbove, hollowMarkView, hollowMazeView, hollowTerraceView, hollowView, isFountain, isLamp, mazeAbove, mazeFrom, mazeWalk;
 import app.scripts.shipviews : TrunkSight, airBoardView, mastView, moonRimView, moonView, moonWild, monuCourt, monuCut, ochreRoofs, ochreTower, shipBusView, shipCabinOf, shipCabinView, shipDoorView, shipFootView, shipGardenView, shipNumber, shipPivotView, shipRoomView, shipTetherView, toxicView, trunkStairView, trunkView;
 import app.scripts.caves : CAVES_RISE, UNDERSIDE_PITCH, WINDOW_PITCH, WINDOW_RISE, backroomsCourt, cavesAlong, cavesFound, cavesGlow, cavesRim, foundIn, islandFound, lampBack, lampDark, mouthInside, mouthView, starField, underCave, underSpawn, underUp, underWindow, voidBelow, voidGrowth, voidPlace, voidRock;
@@ -50,7 +56,7 @@ import walk = app.scripts.walk : NOCLIP_SPEED, SETTLE_SECONDS;
 void above(string structure, string material, uint rings, float lift, double pitch)(ref Script world) {
     world.structure(structure);
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(material), rings);
     world.check(found.exists, "no %s stands within %u hops of where the world starts", material.ptr, rings);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -67,7 +73,7 @@ void backedFrom(string structure, string material, uint rings, float lift, float
         world.mode(MovementMode.noclip);
         noclip(world, drop, Key.down);
     }
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(material), rings);
     world.check(found.exists, "no %s lies within %u hops of where the world starts", material.ptr, rings);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -82,7 +88,7 @@ void backedFrom(string structure, string material, uint rings, float lift, float
 void landedIn(string structure, string material, uint rings, float lift)(ref Script world) {
     world.structure(structure);
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(material), rings);
     world.check(found.exists, "no %s lies within %u hops of where the world starts", material.ptr, rings);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -97,7 +103,7 @@ void landedIn(string structure, string material, uint rings, float lift)(ref Scr
 void landmarkFound(string material, uint rings, float back, float rise, double pitch)(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(material), rings);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(material), rings);
     world.check(found.exists, "no %s stands within %u hops of where the default world starts", material.ptr, rings);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -152,7 +158,7 @@ void settingsView(ref Script view) {
 }
 
 void lensPanel(string cut)(ref Script view) {
-    placeLensPanel(view, materialNamed(cut));
+    placeLensPanel(view, view.game.materialNamed(cut));
 }
 
 void atSight(string title, double yaw, double pitch)(ref Script view) {
@@ -180,7 +186,7 @@ void setDown(string structure, string block, double pitch)(ref Script view) {
     view.game.rules = Rules.creative;
     walk.spawn(view);
     view.look(degrees(0), degrees(pitch));
-    view.game.inventory.slots[0] = Stack(named(block), 1);
+    view.game.inventory.slots[0] = Stack(view.game.named(block), 1);
     view.material(1);
     view.wait(SET_DOWN_SECONDS);
     view.check(view.interact(), "could not set down %s", block.ptr);
@@ -548,8 +554,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("voidrocks", &voidRock!(60, -20, 1.1f)),
     NamedScript("voidgrowth", &voidGrowth!("base:rockglow", 30, -45, 0.6f)),
     NamedScript("voidglow", &voidGrowth!("base:rockglow", 30, -15, 1.5f)),
-    NamedScript("voidfruit", &voidGrowth!("base:hangfruit", 150, 25, 0.6f)),
-    NamedScript("voidstrands", &voidGrowth!("base:hangfruit", 150, 15, 1.2f)),
+    NamedScript("voidfruit", &strands.fruitView!(0.3f)),
+    NamedScript("voidstrands", &strands.fruitView!(0.6f)),
     NamedScript("manyhead", &manyhead.manyheadView!(manyhead.VIEW_YAW, manyhead.VIEW_RISE, manyhead.VIEW_BACK)),
     NamedScript("manyheadcut", &manyhead.manyheadCutView!(manyhead.Regrowth.cut)),
     NamedScript("manyheadforked", &manyhead.manyheadCutView!(manyhead.Regrowth.regrown)),
@@ -693,7 +699,7 @@ void newWorldView(ref Script view) {
     UiAction creative = {kind: UiKind.pickRules, index: Rules.creative};
     view.game.apply(creative, Click.primary);
     uint scene = 0;
-    while (sceneNameAt(scene) != "stair") {
+    while (view.game.plugins.sceneNameAt(scene) != "stair") {
         scene += 1;
     }
     UiAction pick = {kind: UiKind.pickScene, index: scene};
@@ -769,7 +775,7 @@ void screen(Screen shown)(ref Script view) {
 
 void bodyView(ReceptorsShown receptors)(ref Script view) {
     pharma(view.game).receptorsShown = receptors;
-    view.game.openAdded(bodyScreen);
+    view.game.openAdded(&buildBody);
     lookingHere!(10)(view);
 }
 

@@ -1,4 +1,4 @@
-module common.character.chart;
+module common.chart;
 
 import base.vector3 : Vec3;
 import common.node : ChunkLayout;

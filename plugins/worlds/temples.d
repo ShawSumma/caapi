@@ -1,13 +1,15 @@
 module plugins.worlds.temples;
 
 import core.stdc.math : asinh, atan, cosh, fabs, floor, sinh, sqrt, tan;
-import plugins.api.api : Box, Down, Material, Pen, SitePart, Span, Spot, Turn, Weight;
-import plugins.api.binding : List, bound;
-import plugins.api.content : Content;
-import plugins.lattice.boulders : inverted, isPainter, product;
-import plugins.turtle.turtle : Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, lowerOf, roll, unitOf;
-import plugins.worlds.finds : RUIN_SALT, finds = materials;
-import plugins.worlds.plugin : Pass;
+import contract.binding : List, bound;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : Box, Down, Pen, SitePart, Span, Spot, Turn, Weight;
+import plugins.lattice.room : isPainter;
+import plugins.turtle.lorentz : inverted, product;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, lowerOf, roll, signedKleinOf, unitOf;
+import plugins.worlds.finds : RUIN_SALT;
+import plugins.worlds.tuning : Pass, Worlds;
 
 enum ulong STONE_SALT = 0x5453_544E;
 enum ulong FACING_SALT = 0x5446_4143;
@@ -62,7 +64,6 @@ enum size_t MOST_APPROACH = 24;
 enum double TURN_PER_BODY = 15;
 enum double BODY_CELLS = 2.04;
 enum double PAVED_LEVEL = -STEPS;
-enum double DEGREES_PER_RADIAN = 180 / PI;
 enum uint OFFSET_HALVINGS = 24;
 
 struct TempleStone {
@@ -81,10 +82,8 @@ struct TempleMaterials {
     double ruinedOdds;
 }
 
-__gshared TempleMaterials templeMaterials;
-
-void resolveTemples(const(Content)* content) {
-    templeMaterials = content.bound!TempleMaterials("worlds:temples");
+TempleMaterials templesOf(const(Content)* content) {
+    return content.bound!TempleMaterials("worlds:temples");
 }
 
 enum Part : ubyte {
@@ -253,6 +252,7 @@ struct Temple {
     TempleStone stone;
     Layout layout;
     Collapse ruin;
+    const(TempleMaterials)* materials;
 }
 
 bool isBroken()(ref const Temple temple, int j) {
@@ -337,6 +337,10 @@ bool isTriglyphAt()(ref const Layout layout, int x, int y) {
     }
 }
 
+bool isAcroterionAt()(ref const Layout layout, int x, int y) {
+    return (x == -layout.corniceX || x == layout.corniceX - 1) && (y == -layout.corniceY || y == layout.corniceY);
+}
+
 bool isDrumAt()(ref const Temple temple, int x, int y, int z) {
     const(Layout)* layout = &temple.layout;
     int outward = layout.stylobateX + TREAD;
@@ -394,6 +398,8 @@ Part upperPart()(ref const Temple temple, int x, int y, int z) {
         } else {
             return Part.air;
         }
+    } else if (z == layout.roof && isAcroterionAt(*layout, x, y)) {
+        return Part.flame;
     } else {
         int half = layout.roofX;
         if (z == layout.ridge) {
@@ -577,9 +583,9 @@ Relay rolledRelay(Relay at, uint rolls) {
     return made;
 }
 
-bool isTempleGround(Turtle ground) {
+bool isTempleGround(Turtle ground, ref const Worlds worlds) {
     double rolled = roll(ground.probeHash(SitePart.vertex), RUIN_SALT);
-    return rolled >= finds.ruinOdds && rolled < finds.ruinOdds + templeMaterials.odds && ground.probeBottom() < double.infinity && !ground.probePort() && !ground.probeRising().exists;
+    return rolled >= worlds.finds.ruinOdds && rolled < worlds.finds.ruinOdds + worlds.temples.odds && ground.probeBottom() < double.infinity && !ground.probePort() && !ground.probeRising().exists;
 }
 
 Turtle groundWayOf(Turtle ground, uint way) {
@@ -590,20 +596,20 @@ Turtle groundWayOf(Turtle ground, uint way) {
     return turned.forward(1);
 }
 
-bool isOutranking(Turtle other, ulong own) {
-    return other.probeHash(SitePart.vertex) < own && isTempleGround(other);
+bool isOutranking(Turtle other, ulong own, ref const Worlds worlds) {
+    return other.probeHash(SitePart.vertex) < own && isTempleGround(other, worlds);
 }
 
-bool isYielding(Turtle ground) {
+bool isYielding(Turtle ground, ref const Worlds worlds) {
     ulong own = ground.probeHash(SitePart.vertex);
     bool yields = false;
     uint first = 0;
     while (!yields && first < GROUND_WAYS) {
         Turtle near = groundWayOf(ground, first);
-        yields = isOutranking(near, own);
+        yields = isOutranking(near, own, worlds);
         uint second = 0;
         while (!yields && second < GROUND_WAYS) {
-            yields = isOutranking(groundWayOf(near, second), own);
+            yields = isOutranking(groundWayOf(near, second), own, worlds);
             second += 1;
         }
         first += 1;
@@ -611,8 +617,8 @@ bool isYielding(Turtle ground) {
     return yields;
 }
 
-bool isStandingTemple(Turtle ground) {
-    return isTempleGround(ground) && !isYielding(ground);
+bool isStandingTemple(Turtle ground, ref const Worlds worlds) {
+    return isTempleGround(ground, worlds) && !isYielding(ground, worlds);
 }
 
 int anchorDepthOf(Turtle ground) {
@@ -627,7 +633,7 @@ struct Anchor {
     ulong vertex;
 }
 
-Anchor anchorAt(Turtle at) {
+Anchor anchorAt(Turtle at, ref const Worlds worlds) {
     double edge = at.edgeCells();
     double levels = -at.openPen().height() / edge;
     int depth = cast(int) floor(levels + 0.5);
@@ -640,7 +646,7 @@ Anchor anchorAt(Turtle at) {
             return Anchor.init;
         } else {
             Turtle ground = up.forward(depth).rollLeft().pitchDown();
-            if (!isStandingTemple(ground) || anchorDepthOf(ground) != depth) {
+            if (!isStandingTemple(ground, worlds) || anchorDepthOf(ground) != depth) {
                 return Anchor.init;
             } else {
                 return Anchor(Found.some, way, settledRoll(up), depth, ground.probeHash(SitePart.vertex));
@@ -669,16 +675,16 @@ int handOf(Turtle anchor) {
     }
 }
 
-TempleStone stoneOf(ulong vertex) {
-    uint count = templeMaterials.stones.count;
+TempleStone stoneOf(ulong vertex, ref const TempleMaterials materials) {
+    uint count = materials.stones.count;
     uint index = lowerOf(cast(uint)(unitOf(vertex, STONE_SALT) * count), count - 1);
-    return templeMaterials.stones.items[index];
+    return materials.stones.items[index];
 }
 
-Collapse ruinOf(ulong vertex, ref const Layout layout) {
+Collapse ruinOf(ulong vertex, ref const Layout layout, ref const TempleMaterials materials) {
     Collapse made;
     made.seed = vertex;
-    if (unitOf(vertex, RUINED_SALT) < templeMaterials.ruinedOdds) {
+    if (unitOf(vertex, RUINED_SALT) < materials.ruinedOdds) {
         made.ruined = Ruined.ruined;
         int count = lowerOf(LEAST_GAP_COLUMNS + cast(int)(unitOf(vertex, GAP_LENGTH_SALT) * (MOST_GAP_COLUMNS - LEAST_GAP_COLUMNS + 1)), MOST_GAP_COLUMNS);
         int room = layout.along - 1 - count;
@@ -719,14 +725,6 @@ double sideOf(ref const double[2] pair, int at) {
         return pair[0];
     } else {
         return pair[1];
-    }
-}
-
-double signedKleinOf(Turtle at, double grid) {
-    if (grid < 0) {
-        return -at.gridKlein(-grid);
-    } else {
-        return at.gridKlein(grid);
     }
 }
 
@@ -823,7 +821,7 @@ Approach approachOf(Turtle anchor, ref const Bedrock bedrock, ref const Layout l
     return made;
 }
 
-Temple planOf(Turtle anchor, Anchor found, double[16] frame) {
+Temple planOf(Turtle anchor, Anchor found, double[16] frame, ref const Worlds worlds) {
     Temple made;
     int cells = anchor.edgeCells();
     Layout layout = layoutOf(cells);
@@ -838,9 +836,10 @@ Temple planOf(Turtle anchor, Anchor found, double[16] frame) {
             made.front = front;
             made.cells = cells;
             made.face = anchor.gridKlein(cells / 2);
-            made.stone = stoneOf(found.vertex);
+            made.stone = stoneOf(found.vertex, worlds.temples);
             made.layout = layout;
-            made.ruin = ruinOf(found.vertex, layout);
+            made.ruin = ruinOf(found.vertex, layout, worlds.temples);
+            made.materials = &worlds.temples;
         }
     }
     return made;
@@ -928,17 +927,17 @@ Material materialOf(ref const Temple temple, Part part) {
         case Part.footing:
             return temple.stone.stone;
         case Part.frieze:
-            return templeMaterials.frieze;
+            return temple.materials.frieze;
         case Part.roof:
             return temple.stone.roof;
         case Part.iron:
-            return templeMaterials.iron;
+            return temple.materials.iron;
         case Part.altar:
-            return templeMaterials.altar;
+            return temple.materials.altar;
         case Part.offering:
-            return templeMaterials.offering;
+            return temple.materials.offering;
         case Part.flame:
-            return templeMaterials.flame;
+            return temple.materials.flame;
     }
 }
 
@@ -1073,9 +1072,9 @@ bool isNearBottom(Turtle end) {
     return bottom < double.infinity && depth - bottom <= NEAR_BELOW_EDGES && bottom - depth <= NEAR_ABOVE_EDGES;
 }
 
-void paintAround(Relay end, ulong edge, Relay found, Anchor anchor, Pass pass) {
+void paintAround(Relay end, ulong edge, Relay found, Anchor anchor, Pass pass, ref const Worlds worlds) {
     Relay relay = anchorRelayOf(found, anchor);
-    Temple temple = planOf(relay.at, anchor, frameIn(relay));
+    Temple temple = planOf(relay.at, anchor, frameIn(relay), worlds);
     if (temple.found == Found.some) {
         Relay chunk = end;
         foreach (quarter; 0 .. QUARTERS) {
@@ -1097,28 +1096,28 @@ void paintAround(Relay end, ulong edge, Relay found, Anchor anchor, Pass pass) {
     }
 }
 
-void templesAt(Relay end, ulong edge, Pass pass) {
+void templesAt(Relay end, ulong edge, Pass pass, ref const Worlds worlds) {
     Turtle at = end.at;
-    Anchor here = anchorAt(at);
+    Anchor here = anchorAt(at, worlds);
     if (here.found == Found.some) {
-        paintAround(end, edge, end, here, pass);
+        paintAround(end, edge, end, here, pass, worlds);
     }
     foreach (index; 0 .. WAYS) {
         Way outward = cast(Way) index;
-        Anchor beside = anchorAt(wayOf(at, outward).forward(1));
+        Anchor beside = anchorAt(wayOf(at, outward).forward(1), worlds);
         if (beside.found == Found.some) {
-            paintAround(end, edge, forwarded(wayRelay(end, outward), 1), beside, pass);
+            paintAround(end, edge, forwarded(wayRelay(end, outward), 1), beside, pass, worlds);
         }
     }
 }
 
-void temples(Turtle start, Pass pass) {
+void temples(Turtle start, Pass pass, ref const Worlds worlds) {
     ulong edge = start.probeHash(SitePart.edge);
     Relay first = relayFrom(start);
     Relay[2] ends = [first, backRelay(first)];
     foreach (end; ends) {
         if (isNearBottom(end.at)) {
-            templesAt(end, edge, pass);
+            templesAt(end, edge, pass, worlds);
         }
     }
 }
@@ -1137,9 +1136,9 @@ Spot3 bodyIn(Turtle anchor, ref const Temple temple) {
     }
 }
 
-bool isWithinTemple(Relay found, Anchor anchor) {
+bool isWithinTemple(Relay found, Anchor anchor, ref const Worlds worlds) {
     Relay relay = anchorRelayOf(found, anchor);
-    Temple temple = planOf(relay.at, anchor, frameIn(relay));
+    Temple temple = planOf(relay.at, anchor, frameIn(relay), worlds);
     if (temple.found != Found.some) {
         return false;
     } else {
@@ -1149,18 +1148,18 @@ bool isWithinTemple(Relay found, Anchor anchor) {
     }
 }
 
-bool isInTemple(Turtle vertex) {
+bool isInTemple(Turtle vertex, ref const Worlds worlds) {
     if (!isNearBottom(vertex)) {
         return false;
     } else {
         Relay start = relayFrom(vertex);
-        Anchor here = anchorAt(vertex);
-        bool inside = here.found == Found.some && isWithinTemple(start, here);
+        Anchor here = anchorAt(vertex, worlds);
+        bool inside = here.found == Found.some && isWithinTemple(start, here, worlds);
         uint index = 0;
         while (!inside && index < WAYS) {
             Way outward = cast(Way) index;
-            Anchor beside = anchorAt(wayOf(vertex, outward).forward(1));
-            inside = beside.found == Found.some && isWithinTemple(forwarded(wayRelay(start, outward), 1), beside);
+            Anchor beside = anchorAt(wayOf(vertex, outward).forward(1), worlds);
+            inside = beside.found == Found.some && isWithinTemple(forwarded(wayRelay(start, outward), 1), beside, worlds);
             index += 1;
         }
         return inside;
@@ -1173,15 +1172,15 @@ struct Placed {
     Temple temple;
 }
 
-Placed placedUnder(Turtle ground) {
-    if (!isStandingTemple(ground)) {
+Placed placedUnder(Turtle ground, ref const Worlds worlds) {
+    if (!isStandingTemple(ground, worlds)) {
         return Placed.init;
     } else {
         int depth = anchorDepthOf(ground);
         Turtle up = ground.pitchUp().rollRight().forward(-depth).rebased();
         Turtle anchor = rolledBy(up, settledRoll(up));
         Anchor found = Anchor(Found.some, Way.ahead, 0, depth, ground.probeHash(SitePart.vertex));
-        Temple temple = planOf(anchor, found, anchor.openPen().pen.frame);
+        Temple temple = planOf(anchor, found, anchor.openPen().pen.frame, worlds);
         if (temple.found == Found.some) {
             return Placed(Found.some, anchor, temple);
         } else {

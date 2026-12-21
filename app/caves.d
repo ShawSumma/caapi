@@ -2,7 +2,7 @@ module app.caves;
 
 import core.stdc.math : fabsf;
 import base.array : Array;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
@@ -13,11 +13,13 @@ import common.neighbors : CellHop, hopCell;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
-import common.worldgen.horospheres : ROOT, ensureUndersideAt, isBelowUnderside;
+import common.worldgen.climatehere : ensureUndersideAt;
+import common.worldgen.gravity : isBelowUnderside;
+import common.worldgen.horospheres : ROOT;
 import common.worldgen.structure : edgeLength, edgeSitesOf, rootedCorner;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Face, cornerToNode, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
 
 enum CaveBand UPPER_CAVES = CaveBand(0.5f, 1.9f);
 enum CaveBand DEEP_CAVES = CaveBand(1.9f, 5.2f);

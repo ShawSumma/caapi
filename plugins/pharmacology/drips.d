@@ -7,15 +7,18 @@ import base.stdio : printed;
 import base.units : Ratio, Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.material : MATERIAL_KIND;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Beacon, Game, NOTE_CAPACITY, STATION_REACH;
-import plugins.game.signals : restingForm;
+import plugins.game.beacons : Beacon, sightingOf;
+import plugins.game.game : Game, STATION_REACH;
+import plugins.game.notes : NOTE_CAPACITY;
+import plugins.game.turning : restingForm;
+import plugins.pharmacology.compounds : keepCompound, moleculeName;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : Dose, Organism;
-import plugins.pharmacology.player : Compound, NAME_CAPACITY, Pharma, Told, keepCompound, moleculeName, pharma;
+import plugins.pharmacology.state : Compound, NAME_CAPACITY, Pharma, Told, pharma, pharmacy;
 
 struct DripRule {
     float rate = 0;
@@ -35,10 +38,7 @@ struct Drip {
     Feeding feeding;
 }
 
-__gshared Array!DripRule dripRules;
-
-void buildDrips(ref ContentGraph graph) {
-    dripRules.clear();
+void buildDrips(ref ContentGraph graph, ref Array!DripRule dripRules) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
@@ -53,16 +53,16 @@ void buildDrips(ref ContentGraph graph) {
     }
 }
 
-DripRule ruleOf(Material material) {
-    return dripRules.ptr[restingForm(material).id];
+DripRule ruleOf(ref const Game game, Material material) {
+    return game.pharmacy.dripRules.ptr[game.tables.turning.restingForm(material).id];
 }
 
-bool isDrip(Material material) {
-    return ruleOf(material).rate > 0;
+bool isDrip(ref const Game game, Material material) {
+    return game.ruleOf(material).rate > 0;
 }
 
-bool isOpenDrip(Material material) {
-    return isDrip(material) && restingForm(material) != material;
+bool isOpenDrip(ref const Game game, Material material) {
+    return game.isDrip(material) && game.tables.turning.restingForm(material) != material;
 }
 
 bool isWithinReach(ref const Game game, BlockSpot at) {
@@ -72,8 +72,8 @@ bool isWithinReach(ref const Game game, BlockSpot at) {
 void stepDrips(ref Game game, Time dt) {
     foreach (ref drip; pharma(game).drips.slice()) {
         Maybe!Material shown = game.materialAt(drip.at.chunk, drip.at.cell);
-        if (shown.exists && isOpenDrip(shown.value) && drip.doses > 0 && isWithinReach(game, drip.at)) {
-            feed(pharma(game).organism, drip, ruleOf(shown.value), dt);
+        if (shown.exists && game.isOpenDrip(shown.value) && drip.doses > 0 && isWithinReach(game, drip.at)) {
+            feed(pharma(game).organism, drip, game.ruleOf(shown.value), dt);
         }
     }
 }
@@ -153,7 +153,7 @@ bool loadDrip(ref Game game) {
             game.write(Told.dripRefused, printed(buffer[], "no dose of %.*s to load", cast(int) name.length, name.ptr));
             return false;
         } else if (drip.doses > 0 && drip.molecule != compound.molecule) {
-            game.write(Told.dripRefused, "the drip holds another compound; break it to take that back");
+            game.write(Told.dripRefused, "the drip holds another compound. Break it to take that back");
             return false;
         } else {
             compound.doses -= 1;

@@ -2,8 +2,8 @@ module base.slab;
 
 import core.bitop : bsf, bsr;
 import base.array : Array, Readers;
-import base.flags : WORD_MASK, WORD_SHIFT;
-import base.limbo : limbo;
+import base.bits : Bits, WORD_MASK, WORD_SHIFT;
+import base.limbo : Limbo;
 import base.numbers : lowerOf;
 import base.pages : giveBack, mapPages, pageSize, unmapPages;
 
@@ -21,14 +21,14 @@ enum DiscardPass : ubyte {
 
 struct Slab(T) {
     Array!(T*) blocks;
-    Array!ulong noted;
+    Bits noted;
     size_t notedCount;
     size_t notedCursor;
     size_t reserved;
     DiscardPass pass;
 
-    void admitReaders() {
-        blocks.admitReaders();
+    void admitReaders(Limbo* retired) {
+        blocks.admitReaders(retired);
     }
 
     inout(T)* at(size_t index) inout {
@@ -71,14 +71,10 @@ struct Slab(T) {
     void note(size_t index, size_t per) {
         size_t page = pageSize();
         foreach (candidate; index * per * T.sizeof / page .. ((index + 1) * per * T.sizeof - 1) / page + 1) {
-            size_t word = candidate >> WORD_SHIFT;
-            if (noted.length <= word) {
-                noted.resize(word + 1);
-            }
-            ulong bit = 1UL << (candidate & WORD_MASK);
-            if ((noted.ptr[word] & bit) == 0) {
+            noted.cover(candidate + 1);
+            if (!noted.has(candidate)) {
                 notedCount += 1;
-                noted.ptr[word] |= bit;
+                noted.set(candidate);
             }
         }
     }
@@ -91,7 +87,7 @@ struct Slab(T) {
         size_t runStart = 0;
         size_t runEnd = 0;
         while (pass == DiscardPass.sweeping && calls > 0) {
-            ulong* bits = &noted.ptr[notedCursor];
+            ulong* bits = &noted.words.ptr[notedCursor];
             while (*bits != 0 && calls > 0) {
                 size_t candidate = (notedCursor << WORD_SHIFT) + bsf(*bits);
                 *bits &= *bits - 1;
@@ -107,7 +103,7 @@ struct Slab(T) {
             if (*bits == 0) {
                 notedCursor += 1;
             }
-            if (notedCursor == noted.length) {
+            if (notedCursor == noted.words.length) {
                 notedCursor = 0;
                 pass = DiscardPass.resting;
             }
@@ -158,7 +154,7 @@ struct Slab(T) {
                     unmapPages(block, SLAB_SIZE * T.sizeof);
                     break;
                 case Readers.concurrent:
-                    limbo.retireMapped(block, SLAB_SIZE * T.sizeof);
+                    blocks.limbo.retireMapped(block, SLAB_SIZE * T.sizeof);
                     break;
             }
         }
@@ -190,8 +186,8 @@ struct RunPool(T) {
     uint end;
     Readers readers;
 
-    void admitReaders() {
-        items.admitReaders();
+    void admitReaders(Limbo* retired) {
+        items.admitReaders(retired);
         readers = Readers.concurrent;
     }
 
@@ -265,7 +261,7 @@ struct RunPool(T) {
 }
 
 struct FreeIndices {
-    Array!ulong words;
+    Bits listed;
     Array!ulong summary;
     size_t lowestWord;
     size_t count;
@@ -275,8 +271,7 @@ struct FreeIndices {
     }
 
     bool contains(uint index) const {
-        size_t word = index >> WORD_SHIFT;
-        return word < words.length && (words.ptr[word] & (1UL << (index & WORD_MASK))) != 0;
+        return index < listed.count() && listed.has(index);
     }
 
     bool containsAll(size_t from, size_t to) const {
@@ -289,7 +284,7 @@ struct FreeIndices {
                 mask = (1UL << span) - 1;
             }
             mask <<= from & WORD_MASK;
-            if (word >= words.length || (words.ptr[word] & mask) != mask) {
+            if (word >= listed.words.length || (listed.words.ptr[word] & mask) != mask) {
                 return false;
             }
             from = end;
@@ -299,13 +294,11 @@ struct FreeIndices {
 
     void add(uint index) {
         size_t word = index >> WORD_SHIFT;
-        if (words.length <= word) {
-            words.resize(word + 1);
-        }
+        listed.cover(cast(size_t) index + 1);
         if (summary.length <= word >> WORD_SHIFT) {
             summary.resize((word >> WORD_SHIFT) + 1);
         }
-        words.ptr[word] |= 1UL << (index & WORD_MASK);
+        listed.set(index);
         summary.ptr[word >> WORD_SHIFT] |= 1UL << (word & WORD_MASK);
         if (word < lowestWord) {
             lowestWord = word;
@@ -315,8 +308,8 @@ struct FreeIndices {
 
     void drop(uint index) {
         size_t word = index >> WORD_SHIFT;
-        words.ptr[word] &= ~(1UL << (index & WORD_MASK));
-        if (words.ptr[word] == 0) {
+        listed.clear(index);
+        if (listed.words.ptr[word] == 0) {
             summary.ptr[word >> WORD_SHIFT] &= ~(1UL << (word & WORD_MASK));
         }
         count -= 1;
@@ -329,14 +322,14 @@ struct FreeIndices {
             group += 1;
         }
         size_t word = (group << WORD_SHIFT) + bsf(summary.ptr[group]);
-        uint index = cast(uint)((word << WORD_SHIFT) + bsf(words.ptr[word]));
+        uint index = cast(uint)((word << WORD_SHIFT) + bsf(listed.words.ptr[word]));
         lowestWord = word;
         drop(index);
         return index;
     }
 
     void release() {
-        words.release();
+        listed.release();
         summary.release();
         lowestWord = 0;
         count = 0;

@@ -6,14 +6,14 @@ import base.array : Array;
 import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3;
 import common.graph : Graph;
-import common.worldgen.blueprint : Author, Brush, BrushRank,CellBox, Cover, LineSpec, Paint, Painted;
+import common.worldgen.blueprint : Author, Brush, BrushRank, CellBox, Cover, LineSpec, Paint, Painted;
 import common.worldgen.strokes : Stroke, StrokeReach, StrokeRun;
 import common.worldgen.structure : ColumnChunk, LineTouch, isOnTouch, isTouchInRange;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS;
 import geometry.lorentz : Vec4;
-import plugins.api.api : Material;
 
-enum uint MAX_LINES_AT_CORNER = 3;
+enum uint MOST_LINES_AT_CORNER = 3;
 enum size_t NARROW_PAINTS = ubyte.max + 1;
 
 struct NodeCells {
@@ -101,16 +101,16 @@ void collectStrokes(ref const Graph graph, uint slot, ref Array!Stroke into) {
 }
 
 struct ChunkLines {
-    ColumnChunk[MAX_LINES_AT_CORNER] columns;
-    CellBox[MAX_LINES_AT_CORNER] bounds;
-    uint[MAX_LINES_AT_CORNER] lines;
+    ColumnChunk[MOST_LINES_AT_CORNER] columns;
+    CellBox[MOST_LINES_AT_CORNER] bounds;
+    uint[MOST_LINES_AT_CORNER] lines;
     uint count;
 
     static ChunkLines make(ref const BuildingPlan plan, Corner corner) {
         ChunkLines found;
         foreach (index, line; plan.lines.slice()) {
             if (isOnTouch(line.touch, line.spec, corner)) {
-                assert(found.count < MAX_LINES_AT_CORNER);
+                assert(found.count < MOST_LINES_AT_CORNER);
                 ColumnChunk column = ColumnChunk.fromTouch(line.touch, line.spec, corner, plan.dimension);
                 found.columns[found.count] = column;
                 found.bounds[found.count] = boundsOf(column, plan.dimension);
@@ -184,31 +184,34 @@ struct Building {
             if (chunkCells is null) {
                 chunkCells = cast(void**) calloc(CORNER_COUNT, (void*).sizeof);
             }
-            if (width == PaintWidth.narrow && !fitsNarrow(paints)) {
-                widen();
+            if (width == PaintWidth.narrow) {
+                keepNarrow(corner, paints);
             }
-            final switch (width) {
-                case PaintWidth.narrow:
-                    ubyte* kept = cast(ubyte*) malloc(paints.length);
-                    foreach (index, paint; paints) {
-                        kept[index] = cast(ubyte) paletteIndex(paint);
-                    }
-                    chunkCells[corner] = kept;
-                    break;
-                case PaintWidth.wide:
-                    Paint* kept = cast(Paint*) malloc(paints.length * Paint.sizeof);
-                    memcpy(kept, paints.ptr, paints.length * Paint.sizeof);
-                    chunkCells[corner] = kept;
-                    break;
+            if (width == PaintWidth.wide) {
+                Paint* kept = cast(Paint*) malloc(paints.length * Paint.sizeof);
+                memcpy(kept, paints.ptr, paints.length * Paint.sizeof);
+                chunkCells[corner] = kept;
             }
         }
     }
 
-    bool fitsNarrow(const(Paint)[] paints) {
-        foreach (paint; paints) {
-            paletteIndex(paint);
+    void keepNarrow(Corner corner, const(Paint)[] paints) {
+        ubyte* kept = cast(ubyte*) malloc(paints.length);
+        Paint last = Paint.init;
+        uint lastIndex = paletteIndex(last);
+        foreach (index, paint; paints) {
+            if (paint != last) {
+                last = paint;
+                lastIndex = paletteIndex(paint);
+            }
+            kept[index] = cast(ubyte) lastIndex;
         }
-        return palette.length <= NARROW_PAINTS;
+        if (palette.length > NARROW_PAINTS) {
+            free(kept);
+            widen();
+        } else {
+            chunkCells[corner] = kept;
+        }
     }
 
     uint paletteIndex(Paint paint) {

@@ -4,36 +4,44 @@ import core.atomic : atomicLoad, atomicStore;
 import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fopen, fprintf, fread, fscanf, fseek, ftell, fwrite, remove, snprintf, stderr;
 import app.capture : CaptureWriter, captureHeaderOf;
 import app.drive : DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON;
+import app.linked : LINKAGE;
 import app.main : Arguments;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND, nowSeconds;
-import base.flags : Bits, Readiness;
+import base.bits : Bits;
 import base.maybe : Maybe;
 import base.names : textFor;
+import base.readiness : Readiness;
 import base.units : Time;
 import client.arguments : ExitStatus, REPORT_UNOPENED, StartupError, closeReport, exitStatus, openReport, sliceOf;
 import client.frames : RenderTimes;
 import client.graphics.core : SurfaceSource;
 import client.graphics.renderer : CaptureMark, FrameTimes, Renderer;
-import client.structures : StructureProblem, WorldStep, growthProblem;
+import client.growing : growthProblem;
+import client.structures : StructureProblem;
 import client.system : handleStopSignals, makeDirectory, visitFiles;
 import common.settings : CHUNK_DIMENSION;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 import plugins.game.clicks : HudClick, clickHud, hudClickOf;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : FrameInput, Game, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, SaveName, Screen, UiAction, UiKind, frameInputOf;
-import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
+import plugins.game.game : Game, MOST_STEP_SECONDS;
+import plugins.game.hud : Hud;
 import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName, typeText;
+import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
+import plugins.game.markers : buildMarkers;
+import plugins.game.menuscreen : settingOf, settingValueOf;
+import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickOf;
-import plugins.game.screens : settingOf, settingValueOf;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
+import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
+import plugins.game.ui : Screen, UiAction, UiKind;
+import plugins.game.worldmenu : MenuStage, SaveName;
 
 enum uint WINDOW_WIDTH = 1280;
 enum uint WINDOW_HEIGHT = 720;
 enum size_t PATH_CAPACITY = 4096;
 enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
-enum double AUTOSAVE_SECONDS = 30;
 
 version (OSX) {
     version = OwnWindow;
@@ -216,11 +224,6 @@ struct HeapBytes {
     size_t held;
 }
 
-enum Saved : ubyte {
-    absent,
-    present,
-}
-
 enum SessionMark : ubyte {
     driven,
     stopped,
@@ -384,6 +387,11 @@ void refused(void* host, const(char)* problem) {
     fprintf(stderr, "the save %s; playing without saving so it is kept\n", problem);
 }
 
+void configChanged(void* host) {
+    Session* own = cast(Session*) host;
+    own.saveConfig();
+}
+
 struct Session {
     Game game;
     Renderer renderer;
@@ -401,7 +409,6 @@ struct Session {
     }
     double mouseDx = 0;
     double mouseDy = 0;
-    double lastSave = 0;
     ClientConfig config;
     Controls controls;
     DriveHost drive;
@@ -528,7 +535,7 @@ struct Session {
             return ExitStatus.failed;
         } else {
             renderer.swapchain.scaleSetting = config.renderScale.value;
-            const(char)* problem = renderer.setup(surfaceSource(), CHUNK_DIMENSION);
+            const(char)* problem = renderer.setup(surfaceSource(), CHUNK_DIMENSION, arguments.worlds.loaded.materials);
             ExitStatus status = ExitStatus.failed;
             if (problem !is null) {
                 StartupError(null, problem, null).report(arguments.program);
@@ -546,12 +553,12 @@ struct Session {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
         flow.store = SaveStore(&this, &savedNames, &savedStart, &savedGame, &saveGame, &removeSaved);
-        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused);
-        game = Game.make(arguments.worldgen, config.reach);
+        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused, &configChanged);
+        game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE);
         game.comfort = config.comfort;
         game.rules = flow.rules;
         game.world.graph.bindView();
-        flow.current = pickOf(arguments.worldgen);
+        flow.current = (*arguments.worlds).pickOf(arguments.worldgen);
         flow.standingRules = flow.rules;
         game.world.renderRadius = arguments.renderRadius;
         if (isCapturing) {
@@ -573,27 +580,17 @@ struct Session {
         if (status == ExitStatus.ok) {
             runLoop();
             status = grownStatus(game, arguments);
-            writeSave();
+            flow.writeSave(game);
         }
         hud.release();
         game.release();
         return status;
     }
 
-    void openMenu() {
-        flow.pause(game);
-        lastSave = nowSeconds();
-    }
-
-    void writeSave() {
-        flow.writeSave(game);
-        lastSave = nowSeconds();
-    }
-
     void saveConfig() {
         config.bindings = controls.bindings;
         Array!char text;
-        config.write(text);
+        config.write(LINKAGE.extras, text);
         if (!writeFile(configPath, cast(const(ubyte)[]) text.slice())) {
             fprintf(stderr, "cannot write the settings to %s\n", configPath);
         }
@@ -942,7 +939,7 @@ struct Session {
             if (press == KeyStroke.first) {
                 marks.set(SessionMark.titleStale);
             }
-            handle(request);
+            flow.handle(game, request);
         }
     }
 
@@ -999,7 +996,7 @@ struct Session {
         } else {
             chosenSave = null;
             flow.takeAction(game, action.value);
-            lastSave = nowSeconds();
+            flow.lastSave = nowSeconds();
         }
     }
 
@@ -1016,25 +1013,6 @@ struct Session {
         }
         hud.letGo();
         controls.letGoAll(game);
-    }
-
-    void handle(Request request) {
-        final switch (request) {
-            case Request.nothing:
-                break;
-            case Request.previousWorld:
-                flow.switchWorld(game, WorldStep.previous);
-                break;
-            case Request.nextWorld:
-                flow.switchWorld(game, WorldStep.next);
-                break;
-            case Request.menu:
-                openMenu();
-                break;
-            case Request.bindingsChanged:
-                saveConfig();
-                break;
-        }
     }
 
     void syncPointer() {
@@ -1056,7 +1034,7 @@ struct Session {
         double started = nowSeconds();
         FrameClock clock = FrameClock.startingAt(started);
         meter = FrameMeter.startingAt(started);
-        lastSave = started;
+        flow.lastSave = started;
         while (isRunning) {
             double waitStart = nowSeconds();
             renderer.waitForDisplay();
@@ -1078,8 +1056,8 @@ struct Session {
             }
             if (isRunning) {
                 syncPointer();
-                if (now - lastSave > AUTOSAVE_SECONDS) {
-                    writeSave();
+                if (flow.isSaveDue(now)) {
+                    flow.writeSave(game);
                 }
                 FrameInput frame = frameInputOf(config, controls.held, mouseDx, mouseDy, dt);
                 double stepStart = nowSeconds();

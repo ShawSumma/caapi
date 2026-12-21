@@ -3,11 +3,12 @@ module app.scripts.journal;
 import base.numbers : lowerOf;
 import base.units : Time;
 import client.sights : sightAt, sightCount;
-import plugins.api.api : SightKind;
-import plugins.crafting.crafting : IdSet, Insight, insights;
+import contract.sights : SightKind;
+import plugins.crafting.crafting : IdSet, Insight;
 import plugins.crafting.inventory : Cycle;
-import plugins.game.game : Click, Game, Screen, UiAction, UiKind;
-import plugins.game.guide : currentGoal, guide, reach;
+import plugins.game.game : Game;
+import plugins.game.ui : Click, Screen, UiAction, UiKind;
+import plugins.game.guide : currentGoal, reach;
 import plugins.game.hud : Box, Column, Hud;
 import plugins.game.input : Controls;
 import plugins.game.journal : Freshness, foldTopic, glowOf, hasJournalNews, isTopicDone, topicStart;
@@ -33,21 +34,21 @@ void passTime(ref Game game, Time pace) {
 }
 
 void earlyJournal(ref Script world) {
-    foreach (goal; 0 .. lowerOf(EARLY_GOALS, cast(uint) guide.goals.length)) {
+    foreach (goal; 0 .. lowerOf(EARLY_GOALS, cast(uint) world.game.tables.guide.goals.length)) {
         passTime(world.game, EARLY_PACE);
         reach(world.game, goal);
     }
 }
 
 void longGoals(ref Script world, uint from, uint to) {
-    foreach (goal; from .. lowerOf(to, cast(uint) guide.goals.length)) {
+    foreach (goal; from .. lowerOf(to, cast(uint) world.game.tables.guide.goals.length)) {
         passTime(world.game, LONG_PACE);
         reach(world.game, goal);
     }
 }
 
 void longInsights(ref Script world, uint from, uint to) {
-    uint last = lowerOf(LONG_INSIGHTS, cast(uint) insights().length);
+    uint last = lowerOf(LONG_INSIGHTS, cast(uint) world.game.crafting.insights.length);
     foreach (step; from .. lowerOf(to, last)) {
         passTime(world.game, LONG_PACE);
         world.game.learn(Insight(cast(ubyte)(last - 1 - step)));
@@ -107,7 +108,7 @@ uint foldedTopics(ref Script world, ref Hud hud, ref Controls controls) {
         addFolds(hud, folds);
     }
     uint count = 0;
-    foreach (goal; 0 .. cast(uint) guide.goals.length) {
+    foreach (goal; 0 .. cast(uint) world.game.tables.guide.goals.length) {
         if (folds.has(goal)) {
             count += 1;
         }
@@ -117,8 +118,8 @@ uint foldedTopics(ref Script world, ref Hud hud, ref Controls controls) {
 
 uint finishedTopics(ref const Game game) {
     uint count = 0;
-    foreach (first; 0 .. cast(uint) guide.goals.length) {
-        if (topicStart(first) == first && isTopicDone(game, first)) {
+    foreach (first; 0 .. cast(uint) game.tables.guide.goals.length) {
+        if (topicStart(game.tables.guide, first) == first && isTopicDone(game, first)) {
             count += 1;
         }
     }
@@ -130,7 +131,7 @@ void uiJournal(ref Script world) {
     walk.spawn(world);
     longJournal(world);
     Hud hud;
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     world.game.openScreen(Screen.journal);
     world.game.closeScreen();
     bool quiet = !hasJournalNews(world.game);
@@ -138,7 +139,7 @@ void uiJournal(ref Script world) {
     uint unchanged = glowingVertices(world, hud, controls);
     world.game.closeScreen();
     uint next = LONG_INSIGHTS;
-    world.check(next < insights().length, "the long journal leaves no insight to notice");
+    world.check(next < world.game.crafting.insights.length,"the long journal leaves no insight to notice");
     world.game.learn(Insight(cast(ubyte) next));
     bool told = hasJournalNews(world.game);
     world.game.openScreen(Screen.journal);
@@ -151,11 +152,11 @@ void uiJournal(ref Script world) {
     uint folded = foldedTopics(world, hud, controls);
     uint finished = finishedTopics(world.game);
     uint first = 0;
-    while (first < guide.goals.length && !(topicStart(first) == first && isTopicDone(world.game, first))) {
+    while (first < world.game.tables.guide.goals.length && !(topicStart(world.game.tables.guide, first) == first && isTopicDone(world.game, first))) {
         first += 1;
     }
     bool unfolded = false;
-    if (first < guide.goals.length) {
+    if (first < world.game.tables.guide.goals.length) {
         UiAction opening = {kind: UiKind.act, index: first, act: &foldTopic};
         world.game.apply(opening, Click.primary);
         unfolded = world.game.journal.unfolded.has(first);

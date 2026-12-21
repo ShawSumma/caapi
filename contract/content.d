@@ -1,6 +1,6 @@
-module plugins.api.content;
+module contract.content;
 
-import plugins.api.api : MaybeIndex;
+import contract.tags : MaybeIndex;
 
 enum Holder : ubyte {
     node,
@@ -117,7 +117,7 @@ Dependency dependencyOn(const(char)[] name) {
 immutable Dependency[1] ON_BASE = [dependencyOn(BASE)];
 
 alias Define = void function(const(Content)* content);
-alias Resolve = void function(const(Content)* content);
+alias Resolve = void function(const(Content)* content, void* state);
 alias Hook = void function(const(void)* host, Happening happening);
 
 struct Manifest {
@@ -130,4 +130,9 @@ struct Manifest {
     const(char)[] settings;
     const(char)[] declarations;
     const(char)[] data;
+    size_t stateBytes;
+}
+
+ref inout(T) stateOf(T)(inout(void)* state) {
+    return *cast(inout(T)*) state;
 }

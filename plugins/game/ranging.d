@@ -7,9 +7,11 @@ import base.stdio : printed;
 import base.units : Length;
 import common.content.graph : ContentGraph;
 import common.raycast.graph : GraphCastHit;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
 import plugins.crafting.items : Item, WARE_KIND, itemOfNode;
-import plugins.game.game : Game, NOTE_CAPACITY, ZOOM_REACH;
+import plugins.game.game : Game;
+import plugins.game.gliding : ZOOM_REACH;
+import plugins.game.notes : NOTE_CAPACITY;
 
 enum uint RANGING_AXES = 4;
 enum string NOTHING_RANGED = "the rangefinder finds nothing to range on";
@@ -19,24 +21,21 @@ struct Rangefinder {
     Length baseline;
 }
 
-__gshared Array!Rangefinder rangefinders;
-
-void buildRanging(ref ContentGraph graph) {
-    rangefinders.clear();
+void buildRanging(ref ContentGraph graph, ref Array!Rangefinder rangefinders) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, WARE_KIND) && graph.number(ContentRef(node, Holder.node), "baseline") > 0) {
-            rangefinders.append(Rangefinder(itemOfNode(node).value, Length(cast(float) graph.number(ContentRef(node, Holder.node), "baseline"))));
+            rangefinders.append(Rangefinder(itemOfNode(graph, node).value, Length(cast(float) graph.number(ContentRef(node, Holder.node), "baseline"))));
         }
     }
 }
 
-Maybe!Length baselineOf(Item item) {
+Maybe!Length baselineOf(const(Rangefinder)[] rangefinders, Item item) {
     size_t index = 0;
-    while (index < rangefinders.length && rangefinders.ptr[index].item != item) {
+    while (index < rangefinders.length && rangefinders[index].item != item) {
         index += 1;
     }
     if (index < rangefinders.length) {
-        return Maybe!Length.of(rangefinders.ptr[index].baseline);
+        return Maybe!Length.of(rangefinders[index].baseline);
     } else {
         return Maybe!Length.init;
     }
@@ -67,7 +66,7 @@ Length flatRange(Length baseline, Length distance) {
 }
 
 bool takeRange(ref Game game) {
-    Maybe!Length baseline = baselineOf(game.inventory.held());
+    Maybe!Length baseline = game.tables.rangefinders.slice().baselineOf(game.inventory.held());
     if (!baseline.exists) {
         return false;
     } else {

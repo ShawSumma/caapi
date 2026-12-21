@@ -12,13 +12,17 @@ import common.content.graph : ContentGraph;
 import common.material : MaterialSet, has;
 import common.node : ChunkId;
 import common.position : Position;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.finding : firstArrivalOf;
-import plugins.game.game : Game, Label, MOST_MARKS, Mark, NOTE_CAPACITY, UiAction, UiKind;
+import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
+import plugins.game.marks : MOST_MARKS, Mark;
+import plugins.game.naming : Label;
+import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.roles : STACK_CONSOLE_ROLE, blocksFilling;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : actOn, buttonRow, titled;
+import plugins.game.ui : UiAction, UiKind;
+import plugins.game.widgets : actOn, buttonRow, titled;
 
 enum uint FIELD_SIDE = 16;
 enum uint FIELD_CELLS = FIELD_SIDE * FIELD_SIDE;
@@ -68,15 +72,12 @@ struct KeptStack {
     Time last;
 }
 
-__gshared MaterialSet stackConsoles;
-__gshared uint stackScreen;
-
-bool isStackConsole(Material material) {
-    return stackConsoles.has(material);
+bool isStackConsole(ref const Game game, Material material) {
+    return game.tables.stackConsoles.has(material);
 }
 
-void buildStacking(ref ContentGraph graph) {
-    stackConsoles = blocksFilling(graph, STACK_CONSOLE_ROLE);
+void buildStacking(ref ContentGraph graph, ref MaterialSet consoles) {
+    consoles = blocksFilling(graph, STACK_CONSOLE_ROLE);
 }
 
 ulong plateSeed(ChunkId chunk, uint cell) {

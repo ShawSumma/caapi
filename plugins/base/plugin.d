@@ -1,7 +1,8 @@
 module plugins.base.plugin;
 
-import plugins.api.api : Registry, entryOf;
-import plugins.api.content : Manifest, Version;
+import contract.api : entryOf;
+import contract.content : Manifest, Version;
+import contract.registry : Registry;
 import plugins.base.forms : FORMS;
 
 enum Version BASE_VERSION = Version(1, 0, 0);

@@ -3,29 +3,30 @@ module app.checkground;
 import core.stdc.math : acosh;
 import core.stdc.stdio : FILE, fprintf;
 import app.caves : Cover, CaveCount, DEEP_CAVES, DRAIN_DEPTH_BINS, DRAIN_WOOD, DrainCount, LEAST_CAVE_CELLS, LEAST_WALKED_CELLS, MOUTH_EDGES, UPPER_CAVES, UndersideCount, WALKED_CAVES, WOOD_DEPTH_EDGES, WalkCount, countBelowUnderside, countCaves, countDrainEdges, countWalks;
-import app.script : materialNamed;
 import app.worldcheck : generateWorld, printCounts, printProblem;
 import base.array : Array;
 import base.hashmap : HashMap, Present;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : materialCount;
+import common.material : materialCount, materialOfName;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.view : SlotKey;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : ROOT, centerAlong, ensureGroundNode;
 import common.worldgen.structure : ensureGroundRing, pathBetween;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : CORNER_COUNT, Face;
-import plugins.api.api : MOST_MATERIALS, Material;
 
 enum uint GROUND_CENSUS_STEPS = 120;
 enum size_t GROUND_CENSUS_MOST = 400_000;
 
-ExitStatus printGroundCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printGroundCensus(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         uint start = graph.view.ensureGroundNode(graph.anchorSlot, ROOT);
         Array!uint level;
@@ -67,9 +68,9 @@ ExitStatus printGroundCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
     return exitStatus(!problem.isPresent);
 }
 
-ExitStatus printCaveCensus(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printCaveCensus(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
         foreach (band; [UPPER_CAVES, DEEP_CAVES]) {
@@ -78,7 +79,7 @@ ExitStatus printCaveCensus(FILE* output, float radius, ubyte dimension, Worldgen
         }
         WalkCount walked = countWalks(graph, WALKED_CAVES, Cover.roofed);
         fprintf(output, "cave-census radius=%.2f walkable cave floor, %.2f..%.2f edges down under a roof (steps and drops of at most two blocks within the jump height, two blocks clear), counted within 1.6 units of the root: spaces of %zu cells or more=%zu cells=%zu largest=%zu (%.0f%%) second=%zu, the largest reaches %.2f edges down and has %zu cells within %.2f edges of the ground plane\n", cast(double) radius, cast(double) WALKED_CAVES.top, cast(double) WALKED_CAVES.bottom, LEAST_WALKED_CELLS, walked.spaces, walked.cells, walked.largest, 100 * walked.largestShare(), walked.second, cast(double) walked.largestDeepest, walked.largestAtMouth, cast(double) MOUTH_EDGES);
-        UndersideCount below = countBelowUnderside(graph, materialNamed(DRAIN_WOOD));
+        UndersideCount below = countBelowUnderside(graph, graph.materials().materialOfName(DRAIN_WOOD).value);
         fprintf(output, "cave-census radius=%.2f open cells below the rock's underside=%zu, %.*s cells deeper than %.1f edges under the ground=%zu (drain stairs and landings, and square wells)\n", cast(double) radius, below.open, cast(int) DRAIN_WOOD.length, DRAIN_WOOD.ptr, cast(double) WOOD_DEPTH_EDGES, below.wanted);
         DrainCount drains = countDrainEdges(graph);
         foreach (bin; 0 .. DRAIN_DEPTH_BINS) {
@@ -104,9 +105,9 @@ bool touchesAir(const(Chunk)* chunk, ubyte dimension, Vec3!int cell) {
     return false;
 }
 
-ExitStatus printSurfaceCensus(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printSurfaceCensus(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
         size_t[MOST_MATERIALS] counts;
@@ -125,7 +126,7 @@ ExitStatus printSurfaceCensus(FILE* output, float radius, ubyte dimension, World
                 }
             }
         }
-        printCounts(output, counts[1 .. materialCount()], 1);
+        printCounts(output, graph.materials().names.slice(), counts[1 .. graph.materials().materialCount()], 1);
         problem = growthProblem(graph);
     }
     printProblem(output, problem);

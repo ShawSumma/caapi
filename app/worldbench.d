@@ -11,9 +11,11 @@ import base.parallel : Executor;
 import base.splitmix : SplitMix;
 import client.arguments : ExitStatus, exitStatus;
 import client.detail : DetailSampler;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
 import client.meshing : Meshed, Mesher, Quad;
 import client.streaming : Pacing, Streamer;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.structures : StructureProblem;
 import client.world : FULL_RADIUS;
 import common.graph : Graph, NodeId;
 import common.neighbors : needsMesh;
@@ -30,9 +32,9 @@ enum size_t BENCH_MAP_LOOKUPS = 4_000_000;
 enum size_t BENCH_MAP_BATCH = 1024;
 enum uint DRIVE_IDLE_ITERATIONS = 200;
 
-ExitStatus benchGen(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus benchGen(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         NearbyScratch scratch;
         NearbyNode[] nearby = scratch.collectAll(graph, Position.origin(), radius);
@@ -52,9 +54,9 @@ ExitStatus benchGen(FILE* output, float radius, ubyte dimension, Worldgen worldg
     return exitStatus(!problem.isPresent);
 }
 
-ExitStatus benchMesh(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus benchMesh(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         graph.generateWorld(radius);
         benchMeshing(output, graph, radius, dimension);
@@ -67,7 +69,7 @@ ExitStatus benchMesh(FILE* output, float radius, ubyte dimension, Worldgen world
 
 void benchMeshing(FILE* output, ref Graph graph, float radius, ubyte dimension) {
     Mesher mesher;
-    mesher.setup(dimension);
+    mesher.setup(dimension, graph.materials());
     uint meshed = benchLevel(output, graph, mesher, radius, dimension, Level.fine);
     benchLevel(output, graph, mesher, radius, dimension, Level.coarse);
     benchDetail(output, graph, mesher, meshed);
@@ -105,7 +107,7 @@ uint benchLevel(FILE* output, ref Graph graph, ref Mesher mesher, float radius, 
 
 void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) {
     DetailSampler sampler;
-    sampler.setup();
+    sampler.setup(graph.materials());
     double totalMs = 0;
     double slowestMs = 0;
     uint checksum = 0;
@@ -127,9 +129,9 @@ void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) 
     sampler.release();
 }
 
-ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus benchDrive(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         NearbyScratch scratch;
         NearbyNode[] nearby = scratch.collectAll(graph, Position.origin(), radius);
@@ -169,8 +171,8 @@ ExitStatus benchDrive(FILE* output, float radius, ubyte dimension, Worldgen worl
     return exitStatus(!problem.isPresent);
 }
 
-void benchNearby(FILE* output, float radius, uint iterations, ubyte dimension) {
-    Graph graph = defaultGraph(dimension);
+void benchNearby(ref const Worlds worlds, FILE* output, float radius, uint iterations, ubyte dimension) {
+    Graph graph = defaultGraph(worlds, dimension);
     NearbyScratch scratch;
     double coldStart = nowMilliseconds();
     size_t nodeCount = scratch.collectPruned(graph, radius).length;

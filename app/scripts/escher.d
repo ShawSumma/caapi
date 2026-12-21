@@ -3,26 +3,27 @@ module app.scripts.escher;
 import core.stdc.math : floor;
 import base.maybe : Maybe;
 import base.units : Length;
-import common.character.controller : MovementMode, Shift;
-import plugins.game.game : Key;
+import common.character.controller : MovementMode;
+import plugins.game.beacons : sightingOfPlace;
+import plugins.game.keys : Key;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereStage, ROOT, edgeOf, ensurePlaneHeight;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.horospheres : HorosphereStage, ROOT, edgeOf;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, turnSite;
-import plugins.api.api : Material, Spot, Turn;
+import contract.material : Material;
+import contract.site : Spot, Turn;
 import plugins.turtle.turtle : Cell, higherOf, lowerOf;
-import plugins.worlds.plugin : Staircase, staircaseOf;
+import plugins.worlds.escherstairs : Staircase, staircaseOf;
 import app.scripts.tests : MOST_SOWN_KEPT, MOST_SOWN_SEARCHED, SownSearch;
 import app.script : Script, degrees;
 import app.scripts.claims : Measure, Topic, claim;
-import app.scripts.tilt : setUnderFoot, stepOffAndOn;
+import app.scripts.tilt : setUnderFoot;
 import walk = app.scripts.walk;
 
-enum double FALL_SECONDS = 8;
 enum float ROCK_EDGES = 5;
 enum float VOID_EDGES = 3;
 enum float BAND = 0.5f;
 enum int FLOOR_CELL = -4;
-enum double OFF_PLATE_SECONDS = 1.2;
 enum int CEILING_CELL = 3;
 
 enum string ESCHER_SIGHT = "the Escher world";
@@ -30,10 +31,11 @@ enum float ESCHER_PULL = 0.95f;
 
 void inWorlds(ref Script world) {
     import client.sights : sightAt, sightCount;
-    import common.worldgen.horospheres : Grounds, gravityAt, groundsIn;
+    import common.worldgen.gravity : gravityAt;
+    import common.worldgen.horospheres : Grounds, groundsIn;
     import geometry.lorentz : Point;
     import base.vector3 : dot;
-    import plugins.api.api : KindTag;
+    import contract.tags : KindTag;
     import plugins.escher.escher : ESCHER_TAG;
     import plugins.game.finding : startAtSight;
     world.defaultWorld();
@@ -63,7 +65,7 @@ void inWorlds(ref Script world) {
 
 void onlyUnderBackrooms(ref Script world) {
     import client.sights : sightAt, sightCount;
-    import plugins.api.api : KindTag;
+    import contract.tags : KindTag;
     import plugins.escher.escher : ESCHER_TAG;
     import plugins.game.finding : startAtSight;
     import plugins.horospheres.horospheres : BACKROOMS_TAG;
@@ -127,15 +129,16 @@ int firstAbove(ref Script world, SiteFrame up, Cell at, int from, Opening wanted
 
 void dropFromBackrooms(ref Script world) {
     import client.sights : sightAt, sightCount;
-    import common.worldgen.horospheres : Grounds, HorosphereId, gravityAt, groundsIn;
+    import common.worldgen.gravity : gravityAt;
+    import common.worldgen.horospheres : Grounds, HorosphereId, groundsIn;
     import common.worldgen.structure : SiteFrame, moveToLevel, turnSite;
     import geometry.lorentz : Point;
     import base.vector3 : dot;
-    import plugins.api.api : KindTag, Turn;
+    import contract.tags : KindTag;
     import plugins.escher.escher : ESCHER_TAG;
     import plugins.game.finding : startAtSight;
     import plugins.horospheres.horospheres : BACKROOMS_TAG;
-    import plugins.worlds.plugin : ESCHER_DROP;
+    import plugins.worlds.underground : ESCHER_DROP;
     world.defaultWorld();
     walk.spawn(world);
     uint index = 0;
@@ -191,7 +194,7 @@ void dropFromBackrooms(ref Script world) {
                 float cells = under.items[found].surface.distanceTo(at.local * Point!float.origin()) / world.game.blockLength().value;
                 float backrooms = under.items[over].surface.distanceTo(at.local * Point!float.origin()) / world.game.blockLength().value;
                 float along = gravityAt(world.game.world.graph, at).up.dot(under.items[found].surface.upAt(at.local));
-                world.claim(Topic.structures, "The pit at the backrooms' foot opens through the floor of their deepest level and on down through the rock, and a body that steps into it there falls into the Escher world's first room, where it stands under the Escher ground's plane.", world.isOnGround() && cells < 0 && along > ESCHER_PULL && blocking == 0, Measure.of("stands on", walk.nameOf(walk.lookBelow(world))), Measure.of("cell of the deepest floor beside the pit", deepest), Measure.of("filled cells in the pit from there to the first room's ceiling", blocking), Measure.of("blocks over the backrooms plane", backrooms), Measure.of("blocks over the Escher plane", cells), Measure.of("pull along the Escher ground's up", along));
+                world.claim(Topic.structures, "The pit at the backrooms' foot opens through the floor of their deepest level and on down through the rock, and a body that steps into it there falls into the Escher world's first room, where it stands under the Escher ground's plane.", world.isOnGround() && cells < 0 && along > ESCHER_PULL && blocking == 0, Measure.of("stands on", walk.nameOf(world,walk.lookBelow(world))), Measure.of("cell of the deepest floor beside the pit", deepest), Measure.of("filled cells in the pit from there to the first room's ceiling", blocking), Measure.of("blocks over the backrooms plane", backrooms), Measure.of("blocks over the Escher plane", cells), Measure.of("pull along the Escher ground's up", along));
             }
         }
     }
@@ -240,7 +243,7 @@ enum double STAIRCASE_PITCH = 10;
 SownSearch sownStaircasesNear(ref Script world, uint wanted) {
     import client.sights : sightAt, sightCount;
     import common.worldgen.horospheres : Grounds, groundsIn;
-    import plugins.api.api : KindTag;
+    import contract.tags : KindTag;
     import plugins.escher.escher : ESCHER_TAG;
     import plugins.game.finding : startAtSight;
     import app.scripts.tests : searchSownFrom;
@@ -267,7 +270,7 @@ SownSearch sownStaircasesNear(ref Script world, uint wanted) {
 }
 
 Maybe!SiteFrame sownOfKind(ref Script world, ref const SownSearch sown, Staircase kind) {
-    import plugins.api.api : SitePart;
+    import contract.site : SitePart;
     import common.worldgen.structure : ensureSiteHash;
     uint index = 0;
     uint kept = cast(uint) lowerOf(sown.sown, MOST_SOWN_KEPT);
@@ -364,7 +367,7 @@ struct Entry {
 
 float upDotWith(ref Script world, uint tag) {
     import common.worldgen.horospheres : Grounds, groundsIn;
-    import plugins.api.api : KindTag;
+    import contract.tags : KindTag;
     import base.vector3 : dot;
     Position at = world.game.characterState.position;
     Grounds grounds = world.game.world.graph.groundsIn(world.game.world.graph.slotOf(at.node).value);
@@ -382,7 +385,7 @@ float upDotWith(ref Script world, uint tag) {
 float riseAlong(ref Script world, SiteFrame frame) {
     import app.scripts.staircases : climbedBetween;
     import common.worldgen.horospheres : Grounds, groundsIn;
-    import plugins.api.api : KindTag;
+    import contract.tags : KindTag;
     import plugins.escher.escher : ESCHER_TAG;
     SiteFrame level = world.game.world.graph.view.moveToLevel(frame, 0);
     Position low = walk.columnPosition(world, level, 0, 0, 1);
@@ -400,9 +403,9 @@ float riseAlong(ref Script world, SiteFrame frame) {
 }
 
 Entry entryAt(ref Script world, SiteFrame site) {
-    import plugins.worlds.plugin : staircaseDoor, staircaseDrop;
+    import plugins.worlds.escherstairs : staircaseDoor, staircaseDrop;
     import stairs = plugins.staircases.staircases;
-    import plugins.api.api : SitePart;
+    import contract.site : SitePart;
     import common.worldgen.structure : ensureSiteHash;
     SiteFrame up = world.game.world.graph.view.moveToLevel(world.game.world.graph.view.turnSite(world.game.world.graph.view.turnSite(site, Turn.pitchUp), Turn.rollRight), 0);
     ulong vertex = world.game.world.graph.view.ensureSiteHash(site, SitePart.vertex);
@@ -440,19 +443,22 @@ float depthOf(ref Script world) {
     return -world.game.world.graph.view.ensurePlaneHeight(ROOT, world.game.characterState.position) / world.game.world.graph.view.edgeOf();
 }
 
-void fallFromSpawn(ref Script world) {
+enum float BOX_STAND_X = 4.5f;
+enum float BOX_STAND_OVER = 1.5f;
+
+void standInDeepestBox(ref Script world) {
     world.structure("escher");
     walk.spawn(world);
-    world.game.placeAt(walk.ensureStartVertex(world), Length(0));
-    world.wait(FALL_SECONDS);
+    int cells = edgeCells(world.game.world.graph.layout.dimension);
+    float deepest = -(ROCK_EDGES + VOID_EDGES - 1) * cells + FLOOR_CELL + BOX_STAND_OVER;
+    world.game.placeAt(onRootLine(world, BOX_STAND_X, 0.5f, deepest), Length(0));
+    world.wait(walk.SETTLE_SECONDS);
 }
 
 enum double LAMP_PITCH = 50;
 
 void lampView(ref Script view) {
-    fallFromSpawn(view);
-    view.press(OFF_PLATE_SECONDS, Key.forward);
-    view.wait(walk.SETTLE_SECONDS);
+    standInDeepestBox(view);
     setUnderFoot(view, "game:beacon");
     view.wait(walk.SETTLE_SECONDS);
     view.look(degrees(0), degrees(LAMP_PITCH));
@@ -463,7 +469,7 @@ enum float OUT_OF_BOX = 1.5f;
 enum float ABOVE_BOX = 0.4f;
 
 void voidView(ref Script view) {
-    fallFromSpawn(view);
+    standInDeepestBox(view);
     view.mode(MovementMode.noclip);
     view.press(OUT_OF_BOX / walk.NOCLIP_SPEED, Key.back);
     view.press(ABOVE_BOX / walk.NOCLIP_SPEED, Key.up);
@@ -471,9 +477,9 @@ void voidView(ref Script view) {
 }
 
 void descend(ref Script world) {
-    fallFromSpawn(world);
+    standInDeepestBox(world);
     float depth = depthOf(world);
-    world.claim(Topic.gravity, "In the Escher world the shaft under the room the body starts in drops through a room on every level of the rock into the void beneath it, where the body lands on the floor of a floating box.", world.isOnGround() && depth > ROCK_EDGES - BAND && depth < ROCK_EDGES + VOID_EDGES - BAND, Measure.of("edges fallen", depth));
+    world.claim(Topic.structures, "In the Escher world the shaft under the room the body starts in runs through a room on every level of the rock into the void beneath it, down to a floating box a body stands in.", world.isOnGround() && depth > ROCK_EDGES - BAND && depth < ROCK_EDGES + VOID_EDGES - BAND, Measure.of("edges down", depth));
 }
 
 SiteFrame rootLine(ref Script world) {
@@ -482,7 +488,7 @@ SiteFrame rootLine(ref Script world) {
 
 Position onRootLine(ref Script world, float x, float y, float z) {
     int cells = edgeCells(world.game.world.graph.layout.dimension);
-    int edge = cast(int) floor(z / cells);
+    int edge = cast(int) floor(z / cells + 0.5f);
     SiteFrame site = world.game.world.graph.view.moveToLevel(forwarded(rootLine(world), edge), 0);
     return walk.columnPosition(world, site, x, y, z - edge * cells);
 }
@@ -493,37 +499,100 @@ void axisOpen(ref Script world) {
     checkAxisOpen(world);
 }
 
+enum int WELL_HALF = 4;
+enum float NEWEL_AT = 0.5f;
+enum float LANDING_REACH = 5;
+
+float outwardOf(float along, TreadRow row) {
+    import core.stdc.math : fabsf;
+    return along * LANDING_REACH / higherOf(fabsf(row.x), fabsf(row.y));
+}
+enum float TREAD_STAND = 1.1f;
+
+bool isHeldOnLine(ref Script world, float x, float y, int z) {
+    Position at = onRootLine(world, x, y, z + 0.5f);
+    world.game.generateWithin(at, Length(world.game.blockLength().value));
+    Maybe!Material held = walk.generatedAt(world, at);
+    return held.exists && held.value != Material.none;
+}
+
+bool isNewelCell(int x, int y) {
+    return (x == -1 || x == 0) && (y == -1 || y == 0);
+}
+
+struct TreadRow {
+    uint cells;
+    float x = 0;
+    float y = 0;
+}
+
+TreadRow treadRowAt(ref Script world, int z) {
+    TreadRow row;
+    float sumX = 0;
+    float sumY = 0;
+    foreach (x; -WELL_HALF .. WELL_HALF) {
+        foreach (y; -WELL_HALF .. WELL_HALF) {
+            if (!isNewelCell(x, y) && isHeldOnLine(world, x + 0.5f, y + 0.5f, z)) {
+                sumX += x + 0.5f;
+                sumY += y + 0.5f;
+                row.cells += 1;
+            }
+        }
+    }
+    if (row.cells > 0) {
+        row.x = sumX / row.cells;
+        row.y = sumY / row.cells;
+    }
+    return row;
+}
+
 void checkAxisOpen(ref Script world) {
     int cells = edgeCells(world.game.world.graph.layout.dimension);
     int lowest = -cast(int)(ROCK_EDGES + VOID_EDGES - 1) * cells + FLOOR_CELL;
-    int solid = 0;
+    uint heights = 0;
+    uint newel = 0;
+    uint treadless = 0;
     int first = 0;
-    int z = lowest + 1;
-    while (z < CEILING_CELL) {
-        Position at = onRootLine(world, 0.5f, 0.5f, z + 0.5f);
-        world.game.generateWithin(at, Length(world.game.blockLength().value));
-        Maybe!Material held = walk.generatedAt(world, at);
-        if (held.exists && held.value != Material.none) {
-            if (solid == 0) {
+    foreach (z; lowest + 1 .. FLOOR_CELL + 1) {
+        heights += 1;
+        if (isHeldOnLine(world, NEWEL_AT, NEWEL_AT, z)) {
+            newel += 1;
+        }
+        if (treadRowAt(world, z).cells == 0) {
+            if (treadless == 0) {
                 first = z;
             }
-            solid += 1;
+            treadless += 1;
         }
-        z += 1;
     }
-    world.claim(Topic.gravity, "The shaft under the Escher world's first room is open from the floor of the deepest box to the first room's ceiling.", solid == 0, Measure.of("solid cells on the line", solid), Measure.of("first solid cell", first));
+    world.claim(Topic.structures, "The shaft under the Escher world's first room holds a spiral stair from the floor of the deepest box up to the first room's floor: its newel is unbroken and every cell of height holds a tread round it.", newel == heights && treadless == 0, Measure.of("cells of height", heights), Measure.of("holding the newel", newel), Measure.of("without a tread", treadless), Measure.of("first without a tread", first));
 }
 
 void ascend(ref Script world) {
-    fallFromSpawn(world);
-    float bottom = depthOf(world);
-    Maybe!Material under = walk.generatedAt(world, world.game.underFoot());
-    const(char)[] name = walk.nameOf(under);
-    world.check(walk.isMaterial(under, "tilt:flip-plate") && world.game.characterState.shift.kind == Shift.none, "the fall down the shaft ended on %.*s with the down turned %d, not on an unturned flip plate", cast(int) name.length, name.ptr, cast(int) world.game.characterState.shift.kind);
-    if (!world.isFailed) {
-        stepOffAndOn(world, OFF_PLATE_SECONDS);
-        world.wait(FALL_SECONDS);
-        float top = depthOf(world);
-        world.claim(Topic.gravity, "Landing on the flip plate at the foot of an Escher shaft leaves the body's down alone; walking off it and back on turns the down over, and the body falls up the shaft through the room above it and stands on a ceiling.", world.isOnGround() && world.game.characterState.shift.kind == Shift.held && top < bottom - 1, Measure.of("depth before in edges", bottom), Measure.of("depth after in edges", top));
+    import app.scripts.ways : standOn;
+    import base.array : Array;
+    import climb = app.scripts.climb;
+    world.structure("escher");
+    walk.spawn(world);
+    int cells = edgeCells(world.game.world.graph.layout.dimension);
+    int bottom = -cells + FLOOR_CELL;
+    Array!Position stops;
+    TreadRow first = treadRowAt(world, bottom + 1);
+    TreadRow last = treadRowAt(world, FLOOR_CELL);
+    stops.append(onRootLine(world, outwardOf(first.x, first), outwardOf(first.y, first), bottom + TREAD_STAND));
+    foreach (z; bottom + 1 .. FLOOR_CELL + 1) {
+        TreadRow row = treadRowAt(world, z);
+        if (row.cells > 0) {
+            stops.append(onRootLine(world, row.x, row.y, z + TREAD_STAND));
+        }
     }
+    stops.append(onRootLine(world, outwardOf(last.x, last), outwardOf(last.y, last), FLOOR_CELL + TREAD_STAND));
+    standOn(world, stops.ptr[0]);
+    float from = world.altitude().value;
+    size_t passed = 1 + climb.followStops(world, stops.slice()[1 .. $]);
+    world.wait(walk.SETTLE_SECONDS);
+    float rose = (world.altitude().value - from) / world.game.blockLength().value;
+    float to = depthOf(world);
+    world.claim(Topic.structures, "A body climbs an Escher shaft on its spiral stair: from the floor of the room under the first room it walks up the stair tread by tread and steps off onto the first room's floor, a whole edge higher.", passed == stops.length && world.isOnGround() && to < BAND, Measure.of("stops", stops.length), Measure.of("stops reached", passed), Measure.of("blocks risen", rose), Measure.of("edges down at the end", to));
+    stops.release();
 }

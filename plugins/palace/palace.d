@@ -1,11 +1,12 @@
 module plugins.palace.palace;
 
-import plugins.api.api : Box, Material, SitePart, Span;
-import plugins.api.binding : bound;
-import plugins.api.content : Content;
-import plugins.turtle.turtle : Along, Rows, Turtle, boxOf, cornersOf, line, lowerOf, middle, roll, upright;
+import contract.binding : bound;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : Box, SitePart, Span;
+import plugins.turtle.turtle : Along, FACES_AROUND, Rows, Turtle, boxOf, cornersOf, facesAround, line, lowerOf, middle, roll, upright;
 
-enum size_t MOST_FACES = 16;
+enum size_t MOST_FACES = FACES_AROUND;
 enum int FLOOR = -11;
 enum int CEILING = 10;
 enum int ROOF = 11;
@@ -45,10 +46,8 @@ struct Materials {
     Material lawn;
 }
 
-__gshared Materials materials;
-
-void resolvePalace(const(Content)* content) {
-    materials = content.bound!Materials("palace:materials");
+Materials palaceOf(const(Content)* content) {
+    return content.bound!Materials("palace:materials");
 }
 
 struct FaceHashes {
@@ -84,11 +83,8 @@ struct Footprint {
 
 Footprint footprintOf(Turtle root) {
     Footprint footprint;
-    footprint.add(root);
-    foreach (corner; cornersOf(root)) {
-        footprint.add(corner.right());
-        footprint.add(corner.right().right());
-        footprint.add(corner.left());
+    foreach (face; facesAround(root)) {
+        footprint.add(face);
     }
     return footprint;
 }
@@ -98,14 +94,18 @@ bool probeExterior(ref const Footprint footprint, Turtle across) {
     return !footprint.hashes.contains(face);
 }
 
-void outerWall(Turtle tower, Along direction, int bottom) {
+void outerWall(Turtle tower, Along direction, int bottom, ref const Materials materials) {
     int far = tower.column().high;
     tower.paint(materials.stone, line(direction, Span(0, far), Span(bottom, ROOF)));
-    for (int along = 2; along < far; along += WINDOW_EVERY) {
-        tower.paint(materials.window, line(direction, Span(along, along + 1), WINDOW_Z));
+    int window = 2;
+    while (window < far) {
+        tower.paint(materials.window, line(direction, Span(window, window + 1), WINDOW_Z));
+        window += WINDOW_EVERY;
     }
-    for (int along = 0; along <= far; along += MERLON_EVERY) {
-        tower.paint(materials.stone, line(direction, Span(along, along), Span(ROOF + 1, ROOF + MERLON)));
+    int merlon = 0;
+    while (merlon <= far) {
+        tower.paint(materials.stone, line(direction, Span(merlon, merlon), Span(ROOF + 1, ROOF + MERLON)));
+        merlon += MERLON_EVERY;
     }
 }
 
@@ -125,7 +125,7 @@ Box beside(Along wall, Span along, Span away, Span z) {
     }
 }
 
-void upperQuarter(Turtle corner, Door door, int land) {
+void upperQuarter(Turtle corner, Door door, int land, ref const Materials materials) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
     Span whole = Span(0, far);
@@ -136,9 +136,9 @@ void upperQuarter(Turtle corner, Door door, int land) {
     tower.paint(materials.rod, boxOf(Span(LAMP, LAMP), Span(LAMP, LAMP), Span(LAMP_Z.high + 1, CEILING - 1)));
     tower.paint(materials.lamp, boxOf(Span(LAMP, LAMP), Span(LAMP, LAMP), LAMP_Z));
     foreach (wall; WALLS) {
-        outerWall(tower, wall, GROUND);
+        outerWall(tower, wall, GROUND, materials);
     }
-    dome(corner);
+    dome(corner, materials);
     final switch (door) {
         case Door.none:
             break;
@@ -155,7 +155,7 @@ void upperQuarter(Turtle corner, Door door, int land) {
     }
 }
 
-void lowerQuarter(Turtle corner, Door door) {
+void lowerQuarter(Turtle corner, Door door, ref const Materials materials) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
     Span whole = Span(0, far);
@@ -165,7 +165,7 @@ void lowerQuarter(Turtle corner, Door door) {
     foreach (wall; WALLS) {
         tower.paint(materials.stone, line(wall, whole, Span(FLOOR - 1, GROUND - 1)));
     }
-    centrePiece(corner);
+    centrePiece(corner, materials);
     final switch (door) {
         case Door.none:
             break;
@@ -184,7 +184,7 @@ void lowerQuarter(Turtle corner, Door door) {
     }
 }
 
-void dome(Turtle corner) {
+void dome(Turtle corner, ref const Materials materials) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
     double centre = far + 1;
@@ -206,7 +206,7 @@ void dome(Turtle corner) {
     tower.paint(materials.lamp, boxOf(Span(far, far), Span(far, far), Span(ROOF + DOME_RADIUS + 1, ROOF + DOME_RADIUS + 1)));
 }
 
-void hall(Turtle corner, ref const Footprint footprint) {
+void hall(Turtle corner, ref const Footprint footprint, ref const Materials materials) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
     Span whole = Span(0, far);
@@ -219,15 +219,15 @@ void hall(Turtle corner, ref const Footprint footprint) {
     tower.paint(materials.lamp, boxOf(Span(LAMP, LAMP), Span(LAMP, LAMP), LAMP_Z));
     bool outerX = probeExterior(footprint, corner.left());
     if (outerX) {
-        outerWall(tower, Along.x, FLOOR - 1);
+        outerWall(tower, Along.x, FLOOR - 1, materials);
     }
     bool outerY = probeExterior(footprint, corner.right());
     if (outerY) {
-        outerWall(tower, Along.y, FLOOR - 1);
+        outerWall(tower, Along.y, FLOOR - 1, materials);
     }
 }
 
-void centrePiece(Turtle corner) {
+void centrePiece(Turtle corner, ref const Materials materials) {
     Turtle tower = upright(corner);
     int far = tower.column().high;
     tower.paint(materials.carpet, boxOf(Span(2, BASIN - 1), Span(2, BASIN - 1), Span(FLOOR, FLOOR)));
@@ -258,14 +258,14 @@ int alongIn(ref const Run run, int cell) {
     }
 }
 
-void grandStair(ref const Run run) {
+void grandStair(ref const Run run, Material tread) {
     run.near.paint(Material.none, boxOf(DOOR_X, Span(0, 0), Span(GROUND, GROUND + DOOR_TOP)));
-    run.near.paint(materials.tread, boxOf(Span(0, LANDING - 1), STAIR_Y, Span(FLOOR, GROUND - 1)));
+    run.near.paint(tread, boxOf(Span(0, LANDING - 1), STAIR_Y, Span(FLOOR, GROUND - 1)));
     foreach (step; 1 .. TREADS) {
         foreach (offset; 0 .. TREAD_DEPTH) {
             int cell = LANDING + (step - 1) * TREAD_DEPTH + offset;
             int along = alongIn(run, cell);
-            frameAt(run, cell).paint(materials.tread, boxOf(Span(along, along), STAIR_Y, Span(FLOOR, GROUND - step - 1)));
+            frameAt(run, cell).paint(tread,boxOf(Span(along, along), STAIR_Y, Span(FLOOR, GROUND - step - 1)));
         }
     }
 }
@@ -290,17 +290,17 @@ struct Halls {
     Footprint footprint;
 }
 
-Halls halls(Turtle root) {
+Halls halls(Turtle root, ref const Materials materials) {
     Footprint footprint = footprintOf(root);
     Run entranceRun;
     uint stairs = 0;
     foreach (face; footprint.slice()) {
         foreach (corner; cornersOf(face)) {
-            hall(corner, footprint);
+            hall(corner, footprint, materials);
             ulong hash = face.probeHash(SitePart.face);
             if (hash == footprint.hashes.items[0]) {
-                centrePiece(corner);
-                dome(corner);
+                centrePiece(corner, materials);
+                dome(corner, materials);
             }
         }
     }
@@ -311,7 +311,7 @@ Halls halls(Turtle root) {
                 double rolled = roll(corner.probeHash(SitePart.edge), STAIR_SALT);
                 if (stairs == 0 || rolled < STAIR_ODDS) {
                     Run run = Run(upright(corner), upright(corner.forward(1)));
-                    grandStair(run);
+                    grandStair(run, materials.tread);
                     if (stairs == 0) {
                         stairRoute(run);
                         entranceRun = run;

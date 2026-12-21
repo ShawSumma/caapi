@@ -598,8 +598,6 @@ struct Ledger {
     }
 }
 
-__gshared Ledger ledger;
-
 bool isPrefixOf(const(char)[] prefix, const(char)[] name) {
     return prefix.length <= name.length && name[0 .. prefix.length] == prefix;
 }
@@ -614,8 +612,8 @@ bool namesTopic(const(const(char)[])[] selectors) {
 
 void record(ref Script world, Claim stated, bool condition, const(Measure)[] given) {
     if (!world.isFailed) {
-        if (ledger.open.exists) {
-            ledger.keep(stated, condition, given);
+        if (world.ledger.open.exists) {
+            world.ledger.keep(stated, condition, given);
         }
         if (!condition) {
             Line line = failureLine(stated, given);
@@ -646,22 +644,22 @@ void link(string file = __FILE__, uint line = __LINE__)(ref Script world, Topic 
 void passage(ref Script world, Place from, Place to, Way way, bool condition) {
     if (!world.isFailed && !condition) {
         world.fail("no passage from %s to %s", placeTitle(from).ptr, placeTitle(to).ptr);
-    } else if (!world.isFailed && ledger.open.exists) {
+    } else if (!world.isFailed && world.ledger.open.exists) {
         Passage made;
-        made.test = ledger.open.value;
+        made.test = world.ledger.open.value;
         made.from = from;
         made.to = to;
         made.way = way;
-        const(char)[] name = world.game.world.graph.worldgen.structureName();
-        made.sceneStart = ledger.keepText(name);
+        const(char)[] name = world.game.world.graph.worldgen.structureName(world.game.loaded.palette);
+        made.sceneStart = world.ledger.keepText(name);
         made.sceneLength = cast(uint) name.length;
-        Worldgen usual = Worldgen.makeDefault();
-        if (world.game.world.graph.worldgen.kind == usual.kind && name == usual.structureName()) {
+        Worldgen usual = Worldgen.makeDefault(world.game.loaded.palette);
+        if (world.game.world.graph.worldgen.kind == usual.kind && name == usual.structureName(world.game.loaded.palette)) {
             made.setting = Setting.defaultWorld;
         } else {
             made.setting = Setting.scene;
         }
-        ledger.passages.append(made);
+        world.ledger.passages.append(made);
     }
 }
 

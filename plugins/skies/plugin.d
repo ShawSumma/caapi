@@ -1,10 +1,17 @@
 module plugins.skies.plugin;
 
-import plugins.api.api : Api, Box, Heights, HorosphereForm,KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, Spot, entryOf, tagNamed, typedTile;
-import plugins.api.binding : List, bound, settingsOf;
-import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.api : Api, dataOf, entryOf;
+import contract.binding : List, bound, settingsOf;
+import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
+import contract.grounds : Heights, HorosphereForm, KindId, Risen, RisingKind, typedTile;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Box, Site, SitePart, Span, Spot;
+import contract.tags : KindTag, tagNamed;
 import blocks = plugins.blocks.blocks;
-import plugins.connector.connector : Connection, footSpread, footTile, resolveConnector;
+import plugins.connector.connector : Connection, connect;
+import plugins.connector.flight : footSpread;
+import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
 import plugins.turtle.turtle : Along, Turtle, boxOf, cornersOf, line, mixed, roll, strongestAround, upright;
 
 enum uint TERRACES_TAG = tagNamed("skies:terraces");
@@ -81,8 +88,6 @@ struct Materials {
     List!(Material, MOST_BEDS) beds;
 }
 
-__gshared Materials materials;
-
 struct Tuning {
     double plazaShare;
     double pitShare;
@@ -97,20 +102,32 @@ struct Tuning {
     double abyss;
 }
 
-__gshared Tuning tuning;
+struct Skies {
+    Materials materials;
+    Tuning tuning;
+    ConnectorMaterials connector;
+}
 
-void resolve(const(Content)* content) {
-    resolveConnector(content);
-    materials = content.bound!Materials("skies:materials");
-    tuning = content.settingsOf!Tuning("skies");
+void resolve(const(Content)* content, void* state) {
+    Skies* skies = &stateOf!Skies(state);
+    skies.connector = connectorOf(content);
+    skies.materials = content.bound!Materials("skies:materials");
+    skies.tuning = content.settingsOf!Tuning("skies");
 }
 
 struct Root {
     ulong plain;
+    const(Skies)* skies;
 }
 
-immutable Root RISING = Root(0);
-immutable Connection ROLLED = Connection.rolled();
+void risenTile(alias tile)(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    Root root = Root(0, dataOf!(const(Skies)*)(data));
+    tile(api, site, *risen, root);
+}
+
+void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&dataOf!(const(Skies)*)(data).connector));
+}
 
 enum Terrace : ubyte {
     plaza,
@@ -161,6 +178,7 @@ Material banded(Palette palette, int step) {
 
 Terrace terraceOf(Turtle face, ulong hash, ref const Risen risen, ref const Root root) {
     double chance = roll(hash, SHAPE_SALT);
+    const(Tuning)* tuning = &root.skies.tuning;
     if (hash == root.plain || chance < tuning.plazaShare) {
         return Terrace.plaza;
     } else {
@@ -197,11 +215,11 @@ void pit(Turtle quarter, Palette palette, int steps) {
 void terraces(const(Api)* api, Site site, ref const Risen risen, ref const Root root) {
     Turtle face = Turtle(api, site);
     ulong hash = face.probeHash(SitePart.face);
-    Palette palette = paletteOf(materials.terraces, face);
+    Palette palette = paletteOf(root.skies.materials.terraces, face);
     Terrace shape = terraceOf(face, hash, risen, root);
     int steps = LEAST_STEPS + cast(int)(mixed(hash, STEPS_SALT) % STEP_CHOICES);
     int beacon = 0;
-    if (roll(hash, BEACON_SALT) < tuning.beaconOdds) {
+    if (roll(hash, BEACON_SALT) < root.skies.tuning.beaconOdds) {
         beacon = LEAST_BEACON + cast(int)(mixed(hash, BEACON_SALT + 1) % BEACON_CHOICES);
     }
     foreach (corner; cornersOf(face)) {
@@ -299,6 +317,8 @@ void form(Turtle quarter, Palette palette, ulong spot) {
 void garden(const(Api)* api, Site site, ref const Risen risen, ref const Root root) {
     Turtle face = Turtle(api, site);
     ulong hash = face.probeHash(SitePart.face);
+    const(Materials)* materials = &root.skies.materials;
+    const(Tuning)* tuning = &root.skies.tuning;
     Palette palette = paletteOf(materials.garden, face);
     foreach (corner; cornersOf(face)) {
         Turtle quarter = upright(corner);
@@ -319,9 +339,9 @@ void bed(Turtle quarter, Palette palette, Material plant) {
     quarter.paint(plant, bay(BED_KERB + 1, far - 1, level(0)));
 }
 
-void catwalk(Turtle quarter, Palette palette, Along along, ulong hash) {
+void catwalk(Turtle quarter, Palette palette, Along along, ulong hash, double stairOdds) {
     int far = quarter.column().high;
-    if (roll(hash, STAIR_SALT) < tuning.stairOdds) {
+    if (roll(hash, STAIR_SALT) < stairOdds) {
         foreach (index; 0 .. DECK - 1) {
             quarter.paint(palette.step, line(along, level(STAIR_START + index), level(index)));
         }
@@ -334,7 +354,8 @@ void catwalk(Turtle quarter, Palette palette, Along along, ulong hash) {
 void trellis(const(Api)* api, Site site, ref const Risen risen, ref const Root root) {
     Turtle face = Turtle(api, site);
     ulong hash = face.probeHash(SitePart.face);
-    Palette palette = paletteOf(materials.trellis, face);
+    const(Tuning)* tuning = &root.skies.tuning;
+    Palette palette = paletteOf(root.skies.materials.trellis, face);
     Material floor = palette.floor;
     if (roll(hash, PLANK_SALT) < tuning.plankShare) {
         floor = palette.step;
@@ -353,8 +374,8 @@ void trellis(const(Api)* api, Site site, ref const Risen risen, ref const Root r
             if (roll(vertex, LANTERN_SALT) < tuning.lanternOdds) {
                 quarter.paint(palette.light, boxOf(level(0), level(0), level(DECK)));
             }
-            catwalk(quarter, palette, Along.x, corner.probeHash(SitePart.edge) ^ vertex);
-            catwalk(quarter, palette, Along.y, corner.right().probeHash(SitePart.edge) ^ vertex);
+            catwalk(quarter, palette, Along.x, corner.probeHash(SitePart.edge) ^ vertex, tuning.stairOdds);
+            catwalk(quarter, palette, Along.y, corner.right().probeHash(SitePart.edge) ^ vertex, tuning.stairOdds);
             if (decked) {
                 quarter.paint(palette.step, bay(1, far, level(DECK - 1)));
             }
@@ -363,29 +384,30 @@ void trellis(const(Api)* api, Site site, ref const Risen risen, ref const Root r
 }
 
 void world(alias tile, uint tag, string look)(const(Api)* api, Site site, const(void)* data) {
+    const(Skies)* skies = cast(const(Skies)*) dataOf!Entered(data).state;
     Turtle at = Turtle(api, site);
-    Root root = Root(at.probeHash(SitePart.face));
+    Root root = Root(at.probeHash(SitePart.face), skies);
     KindId kind = api.horosphere(api, 0, HorosphereForm.solid, tag, &typedTile!(tile, Root), &root, Root.sizeof);
     api.rooted(api, kind);
-    api.crust(api, KindTag.init, tuning.crust);
-    api.abyss(api, KindTag.init, tuning.abyss);
+    api.crust(api, KindTag.init, skies.tuning.crust);
+    api.abyss(api, KindTag.init, skies.tuning.abyss);
     api.look(api, kind, look);
     api.worldLook(api, look);
     upright(at).entrance(SPAWN.x, SPAWN.y, SPAWN.z);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("connector")];
-immutable Manifest MANIFEST = Manifest("skies", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/skies/settings.conf"), import("plugins/skies/skies.decl"), import("plugins/skies/skies.content"));
+immutable Manifest MANIFEST = Manifest("skies", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/skies/settings.conf"), import("plugins/skies/skies.decl"), import("plugins/skies/skies.content"), Skies.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "terraces", "Terraces", &world!(terraces, TERRACES_TAG, TERRACES_LOOK));
     registry.add(registry, "garden", "Garden", &world!(garden, GARDEN_TAG, GARDEN_LOOK));
     registry.add(registry, "trellis", "Trellis", &world!(trellis, TRELLIS_TAG, TRELLIS_LOOK));
-    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.solid, TERRACES_TAG, &typedTile!(terraces, Root), &RISING, Root.sizeof, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, TERRACES_HEIGHTS, footSpread());
+    RisingKind risingTerraces = RisingKind(RISING_SHARE, HorosphereForm.solid, TERRACES_TAG, &risenTile!terraces, TERRACES_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &foot, TERRACES_HEIGHTS, footSpread());
     registry.addKind(registry, "zenith-terraces", &risingTerraces);
-    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.solid, GARDEN_TAG, &typedTile!(garden, Root), &RISING, Root.sizeof, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, GARDEN_HEIGHTS, footSpread());
+    RisingKind risingGarden = RisingKind(RISING_SHARE, HorosphereForm.solid, GARDEN_TAG, &risenTile!garden, GARDEN_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &foot, GARDEN_HEIGHTS, footSpread());
     registry.addKind(registry, "zenith-garden", &risingGarden);
-    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.solid, TRELLIS_TAG, &typedTile!(trellis, Root), &RISING, Root.sizeof, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &footTile, &ROLLED, Connection.sizeof, TRELLIS_HEIGHTS, footSpread());
+    RisingKind risingTrellis = RisingKind(RISING_SHARE, HorosphereForm.solid, TRELLIS_TAG, &risenTile!trellis, TRELLIS_LOOK, 0, null, null, REACH_ABOVE, REACH_BELOW, &foot, TRELLIS_HEIGHTS, footSpread());
     registry.addKind(registry, "zenith-trellis", &risingTrellis);
 }

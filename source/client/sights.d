@@ -3,23 +3,29 @@ module client.sights;
 import core.stdc.math : floorf;
 import base.array : Array;
 import base.hashmap : HashMap, Present;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.units : Length;
 import base.vector3 : Vec3, magnitude;
-import client.structures : KeptSight, StructureHost, ensureRisingTag, probeRelief;
+import client.growing : worldHost;
+import client.hosting : ensureRisingTag, probeRelief;
+import client.structures : KeptSight, StructureHost;
 import common.character.controller : movedBy;
-import common.character.features : CellRange, LocalFrame, visitCells;
+import common.character.features : CellRange, LocalFrame, eachCellOf, visitCells;
 import common.graph : Graph;
-import common.node : ChunkSlot, ChunkState, cellIndex;
+import common.material : MaterialSet, including;
+import common.node : ChunkSlot;
 import common.position : Position;
 import common.view : GraphView;
 import common.worldgen.horospheres : DroppedGround, HorosphereId, ROOT, ensureHorosphereOver, ensureHorospheresAt, ensureNeighbors;
-import base.maybe : MaybeIndex;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureSiteHash, ensureSiteOrigin, forwarded, frameOf, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
+import contract.flags : Flags;
+import contract.grounds : HorosphereForm;
+import contract.material : Material;
+import contract.sights : Sight, SightKind, Sighting;
+import contract.site : Site, SitePart, Spot, Turn;
+import contract.tags : KindTag;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : HorosphereForm, KindTag, Material, Sight, SightKind, Sighting, Site, SitePart, Spot, Turn;
-import plugins.api.flags : Flags;
 
 enum uint MOST_SOUGHT_CORNERS = 6561;
 enum uint MOST_CORNERS_OF_A_GROUND = 243;
@@ -89,29 +95,23 @@ struct Corners {
     }
 }
 
-StructureHost* sightHostOf(ref Graph graph) {
-    return cast(StructureHost*) graph.structures.grower.context;
-}
-
 uint sightCount(ref const Graph graph) {
-    if (graph.structures.grower.context is null) {
+    const(StructureHost)* host = worldHost(graph);
+    if (host is null) {
         return 0;
     } else {
-        return cast(uint)(cast(const(StructureHost)*) graph.structures.grower.context).sights.length;
+        return cast(uint) host.sights.length;
     }
 }
 
 ref const(Sight) sightAt(ref const Graph graph, uint index) {
-    return (cast(const(StructureHost)*) graph.structures.grower.context).sights.ptr[index].declared;
+    return worldHost(graph).sights.ptr[index].declared;
 }
 
 Maybe!HorosphereForm formOf(ref const Graph graph, KindTag tag) {
-    size_t index = 0;
-    while (index < graph.horospheres.kinds.length && KindTag.of(graph.horospheres.kinds.ptr[index].tag) != tag) {
-        index += 1;
-    }
-    if (index < graph.horospheres.kinds.length) {
-        return Maybe!HorosphereForm.of(graph.horospheres.kinds.ptr[index].form);
+    MaybeIndex!ubyte kind = kindIndexOf(graph, tag);
+    if (kind.exists) {
+        return Maybe!HorosphereForm.of(graph.horospheres.kinds.ptr[kind.value].form);
     } else {
         return Maybe!HorosphereForm.init;
     }
@@ -293,7 +293,7 @@ void ensureGrownAlong(ref Graph graph, ref const Sighting seen) {
 }
 
 Probed probeSight(ref Graph graph, uint index, Arrival arrival) {
-    StructureHost* host = sightHostOf(graph);
+    StructureHost* host = worldHost(graph);
     host.builder.graph = &graph;
     KeptSight* kept = &host.sights.ptr[index];
     Probed probed;
@@ -326,20 +326,13 @@ struct NearestBlock {
     }
 
     void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        if (graph.chunks.at(slot).state == ChunkState.populated) {
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        if (graph.chunks.at(slot).voxels.at(cellIndex(graph.layout.dimension, x, y, z)) == wanted) {
-                            Vec3!float center = frame.cell(graph.layout, slot.corner, Vec3!int(x, y, z)).center();
-                            if (!nearest.exists || center.magnitude < nearest.value.magnitude) {
-                                nearest = Maybe!(Vec3!float).of(center);
-                            }
-                        }
-                    }
-                }
+        void keep(Vec3!int cell) {
+            Vec3!float center = frame.cell(graph.layout, slot.corner, cell).center();
+            if (!nearest.exists || center.magnitude < nearest.value.magnitude) {
+                nearest = Maybe!(Vec3!float).of(center);
             }
         }
+        eachCellOf!keep(graph, slot, range, MaterialSet.init.including(wanted));
     }
 }
 

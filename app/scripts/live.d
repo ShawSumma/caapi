@@ -1,6 +1,7 @@
 module app.scripts.live;
 
 import core.stdc.math : fabs;
+import app.probes : UnloadedCount, isLoadedAround, probeFrameDrift, unloadedWithin;
 import app.script : Script, degrees;
 import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : ONSET_STEP_SECONDS;
@@ -15,9 +16,9 @@ import common.graph : Graph, NodeId;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import geometry.lorentz : Shift = Motion;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.game : Key, UnloadedCount;
+import plugins.game.keys : Key;
 
 enum double DRIFT_CLIMB_SECONDS = 2;
 enum uint DRIFT_LEGS = 6;
@@ -139,8 +140,8 @@ void liveEditKept(ref Script world) {
         world.check(!world.game.world.graph.slotOf(edited).exists, "the edited node is still loaded %.0f s after going %.0f back toward the root, so nothing was evicted", MOST_EVICTION_SECONDS, EDIT_AWAY);
         travel(world, Key.forward);
         Maybe!Material back = storedAt(world, target.value);
-        const(char)[] before = walk.nameOf(placed);
-        const(char)[] after = walk.nameOf(back);
+        const(char)[] before = walk.nameOf(world, placed);
+        const(char)[] after = walk.nameOf(world, back);
         world.claim(Topic.world, "A block the player placed is still there after its cell was dropped and made again.", placed.exists && back.exists && back.value == placed.value, Measure.of("placed", before), Measure.of("found afterwards", after));
     }
 }

@@ -9,14 +9,16 @@ import base.hashmap : HashMap, Present;
 import base.splitmix : SplitMix;
 import client.arguments : ExitStatus, exitStatus;
 import client.streaming : Pacing, Streamer;
-import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, placeWorldStructure, tileCounts;
+import client.growing : collectWaitingGrowth, growthProblem, placeWorldStructure, tileCounts;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, NodeId, ParentEntry, ROOT_NODE;
 import common.node : ChunkId, ChunkSlot, ChunkState;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.generation : Worldgen;
-import common.worldgen.horospheres : Gravity, ensureGravityAt;
+import common.worldgen.gravity : Gravity, ensureGravityAt;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, cubeCenter;
 import geometry.lorentz : Motion, Point;
 
@@ -271,7 +273,7 @@ void visitPlace(ref Graph graph, const(Face)[] path, Threads threads, ref Seen s
         foreach (index; 0 .. CORNER_COUNT) {
             ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) index);
             if (graph.chunks.at(chunk).state == ChunkState.populated) {
-                note(seen.chunks, ChunkId(id, cast(Corner) index), ContentHashes.fromVoxels(cast(Corner) index, graph.chunks.at(chunk).voxels, graph.layout.dimension).materials.first, seen.chunksChanged);
+                note(seen.chunks, ChunkId(id, cast(Corner) index), ContentHashes.fromVoxels(graph.materials(), cast(Corner) index, graph.chunks.at(chunk).voxels, graph.layout.dimension).materials.first, seen.chunksChanged);
             }
         }
         ulong pulls = 0;
@@ -334,9 +336,9 @@ void sequence(ref Array!uint order, ref const Places places, Sequence kind) {
     }
 }
 
-StructureProblem seeInOrder(ubyte dimension, Worldgen worldgen, ref const Places places, ref const OrderRun run, ref Seen seen, ref uint repainted) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+StructureProblem seeInOrder(ref const Worlds worlds, ubyte dimension, Worldgen worldgen, ref const Places places, ref const OrderRun run, ref Seen seen, ref uint repainted) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         Array!uint order;
         sequence(order, places, run.sequence);
@@ -368,10 +370,10 @@ uint countDiffering(Key)(ref const HashMap!(Key, ulong) first, ref const HashMap
     return differing;
 }
 
-ExitStatus checkOrder(FILE* output, ubyte dimension, Worldgen worldgen) {
+ExitStatus checkOrder(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
     Places places;
-    Graph scout = Graph.make(dimension, worldgen);
-    StructureProblem problem = scout.placeWorldStructure();
+    Graph scout = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = scout.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         places.add(scout, scout.anchorSlot);
         scout.scoutStops(places);
@@ -387,7 +389,7 @@ ExitStatus checkOrder(FILE* output, ubyte dimension, Worldgen worldgen) {
             Seen seen;
             double start = nowMilliseconds();
             uint repainted = 0;
-            problem = seeInOrder(dimension, worldgen, places, run, seen, repainted);
+            problem = seeInOrder(worlds, dimension, worldgen, places, run, seen, repainted);
             uint chunks = 0;
             uint pulls = 0;
             uint chunksDiffering = seen.chunksChanged;

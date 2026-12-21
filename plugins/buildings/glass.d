@@ -1,8 +1,9 @@
 module plugins.buildings.glass;
 
-import plugins.api.api : Box, Material, Rhythm, Span;
-import plugins.buildings.building : ANTENNA, Bound, Form, Lots, Palette, Part, PartJoin, Parts, STORY, Spec, Split, Tier, Traits, crown, enter, footprint, helipad, makeParts, masts, middle, narrowing, pickCrown, roof, setbacks, shell, strips, tiers, walls, xSpan, ySpan;
-import plugins.turtle.turtle : boxOf;
+import contract.material : Material;
+import contract.site : Box, Rhythm, Span;
+import plugins.buildings.building : ANTENNA, Bound, Form, Lots, Palette, Part, PartJoin, Parts, Spec, Split, Tier, Traits, crown, enter, footprint, helipad, makeParts, masts, middleCell, narrowing, pickCrown, roof, setbacks, shell, strips, tiers, walls, xSpan, ySpan;
+import plugins.turtle.turtle : STORY, boxOf;
 
 enum int SETBACKS = 1;
 enum Rhythm SPANDRELS = Rhythm(STORY, STORY - 1, 1);
@@ -32,8 +33,8 @@ Tier penthouse(ref const Part part, Palette palette, Tier tier) {
 
 void antenna(ref const Part part, Palette palette, Tier tier) {
     Box roofBox = footprint(part, tier.shrink, Split.above, tier.high, tier.high);
-    int x = middle(xSpan(roofBox));
-    int y = middle(ySpan(roofBox));
+    int x = middleCell(xSpan(roofBox));
+    int y = middleCell(ySpan(roofBox));
     part.tower.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(tier.high + 1, tier.high + ANTENNA)));
 }
 

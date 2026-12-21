@@ -7,11 +7,13 @@ import base.names : enumNamed;
 import base.splitmix : SplitMix;
 import base.stdio : printed;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.material : MATERIAL_KIND, MaterialSet, has, materialCount, materialOfNode, withTrait;
+import common.material : MATERIAL_KIND, MaterialSet, Materials, has, materialCount, materialOfNode, withTrait;
 import common.worldgen.climate : Climate;
 import common.worldgen.lineage : LINEAGE_SEEDS, Lineage, mutated;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import common.worldgen.palette : Palette;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
+import plugins.pharmacology.genome : Genome;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.organism : halfNamed, keyFor;
 import plugins.pharmacology.pocket : HalfPocket, Pocket, PocketKind, joined;
@@ -46,82 +48,84 @@ struct Habit {
     Material bud;
 }
 
-__gshared Array!Habit habits;
-__gshared Array!Material bearers;
-__gshared Array!Material budders;
-__gshared MaterialSet living;
-__gshared MaterialSet plants;
-__gshared MaterialSet hanging;
-__gshared MaterialSet branching;
-__gshared MaterialSet drinks;
-__gshared MaterialSet purgers;
-
-bool isDrink(Material material) {
-    return drinks.has(material);
+struct Habits {
+    Array!Habit habits;
+    Array!Material bearers;
+    Array!Material budders;
+    MaterialSet living;
+    MaterialSet plants;
+    MaterialSet hanging;
+    MaterialSet branching;
+    MaterialSet drinks;
+    MaterialSet purgers;
 }
 
-bool isPurge(Material material) {
-    return purgers.has(material);
+bool isDrink(ref const Habits habits, Material material) {
+    return habits.drinks.has(material);
 }
 
-Habit habitOf(Material plant) {
-    return habits.ptr[plant.id];
+bool isPurge(ref const Habits habits, Material material) {
+    return habits.purgers.has(material);
 }
 
-bool isLiving(Material material) {
-    return living.has(material);
+Habit habitOf(ref const Habits habits, Material plant) {
+    return habits.habits.ptr[plant.id];
 }
 
-bool isPlant(Material material) {
-    return plants.has(material);
+bool isLiving(ref const Habits habits, Material material) {
+    return habits.living.has(material);
 }
 
-bool isHanging(Material material) {
-    return hanging.has(material);
+bool isPlant(ref const Habits habits, Material material) {
+    return habits.plants.has(material);
 }
 
-float livesOf(Material plant) {
-    return habits.ptr[plant.id].lives;
+bool isHanging(ref const Habits habits, Material material) {
+    return habits.hanging.has(material);
 }
 
-Strand strandOf(Material plant) {
-    return habits.ptr[plant.id].strand;
+float livesOf(ref const Habits habits, Material plant) {
+    return habits.habits.ptr[plant.id].lives;
 }
 
-Maybe!Material hangingPlantOf(Material material) {
-    if (isHanging(material)) {
+Strand strandOf(ref const Habits habits, Material plant) {
+    return habits.habits.ptr[plant.id].strand;
+}
+
+Maybe!Material hangingPlantOf(ref const Habits habits, Material material) {
+    if (habits.isHanging(material)) {
         return Maybe!Material.of(material);
-    } else if (bearers.ptr[material.id] != Material.none) {
-        return Maybe!Material.of(bearers.ptr[material.id]);
+    } else if (habits.bearers.ptr[material.id] != Material.none) {
+        return Maybe!Material.of(habits.bearers.ptr[material.id]);
     } else {
         return Maybe!Material.init;
     }
 }
 
-bool isStrandOf(Material plant, Material material) {
-    return material == plant || (material == strandOf(plant).fruit && material != Material.none);
+bool isStrandOf(ref const Habits habits, Material plant, Material material) {
+    return material == plant || (material == habits.strandOf(plant).fruit && material != Material.none);
 }
 
-bool isBranching(Material material) {
-    return branching.has(material);
+bool isBranching(ref const Habits habits, Material material) {
+    return habits.branching.has(material);
 }
 
-Material budOf(Material plant) {
-    return habits.ptr[plant.id].bud;
+Material budOf(ref const Habits habits, Material plant) {
+    return habits.habits.ptr[plant.id].bud;
 }
 
-Maybe!Material branchingPlantOf(Material material) {
-    if (isBranching(material)) {
+Maybe!Material branchingPlantOf(ref const Habits habits, Material material) {
+    if (habits.isBranching(material)) {
         return Maybe!Material.of(material);
-    } else if (budders.ptr[material.id] != Material.none) {
-        return Maybe!Material.of(budders.ptr[material.id]);
+    } else if (habits.budders.ptr[material.id] != Material.none) {
+        return Maybe!Material.of(habits.budders.ptr[material.id]);
     } else {
         return Maybe!Material.init;
     }
 }
 
-bool isBodyOf(Material plant, Material material) {
-    return material == plant || (material == budOf(plant) && material != Material.none);
+bool isBodyOf(ref const Habits habits, Material plant, Material material) {
+    return material == plant || (material == habits.budOf(plant) && material != Material.none);
 }
 
 Strand strandAt(ref ContentGraph graph, uint node) {
@@ -138,53 +142,50 @@ E traitOf(E)(ref const ContentGraph graph, uint node, string key) {
     return enumNamed!E(graph.textAt(ContentRef(node, Holder.node), key)).value;
 }
 
-void buildHabits(ref ContentGraph graph) {
-    habits.resize(materialCount());
-    bearers.resize(materialCount());
-    budders.resize(materialCount());
-    foreach (ref habit; habits.slice()) {
+void buildHabits(ref ContentGraph graph, ref const Materials materials, ref const Genome starter, ref Habits made) {
+    uint count = materials.materialCount();
+    made.habits.resize(count);
+    made.bearers.resize(count);
+    made.budders.resize(count);
+    foreach (ref habit; made.habits.slice()) {
         habit = Habit.init;
     }
-    foreach (ref bearer; bearers.slice()) {
+    foreach (ref bearer; made.bearers.slice()) {
         bearer = Material.none;
     }
-    foreach (ref budder; budders.slice()) {
+    foreach (ref budder; made.budders.slice()) {
         budder = Material.none;
     }
-    living = MaterialSet.init;
-    plants = MaterialSet.init;
-    hanging = MaterialSet.init;
-    branching = MaterialSet.init;
-    drinks = MaterialSet.init;
-    purgers = MaterialSet.init;
     foreach (index; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(index, MATERIAL_KIND)) {
             Material material = materialOfNode(graph, index);
             ContentRef at = ContentRef(index, Holder.node);
-            habits.ptr[material.id] = Habit(coreOf(graph, index), traitOf!Thrives(graph, index, "thrives"), cast(float) graph.number(at, "lives"), strandAt(graph, index), budAt(graph, index));
-            living = living.withTrait(graph, at, material, "living");
-            plants = plants.withTrait(graph, at, material, "plant");
-            hanging = hanging.withTrait(graph, at, material, "hangs");
-            branching = branching.withTrait(graph, at, material, "branches");
-            drinks = drinks.withTrait(graph, at, material, "quenches");
-            purgers = purgers.withTrait(graph, at, material, "purges");
-            Strand strand = habits.ptr[material.id].strand;
+            made.habits.ptr[material.id] = Habit(coreOf(graph, index, starter), traitOf!Thrives(graph, index, "thrives"), cast(float) graph.number(at, "lives"), strandAt(graph, index), budAt(graph, index));
+            made.living = made.living.withTrait(graph, at, material, "living");
+            made.plants = made.plants.withTrait(graph, at, material, "plant");
+            made.hanging = made.hanging.withTrait(graph, at, material, "hangs");
+            made.branching = made.branching.withTrait(graph, at, material, "branches");
+            made.drinks = made.drinks.withTrait(graph, at, material, "quenches");
+            made.purgers = made.purgers.withTrait(graph, at, material, "purges");
+            Strand strand = made.habits.ptr[material.id].strand;
+            MaterialSet hanging = made.hanging;
+            MaterialSet branching = made.branching;
             if (hanging.has(material) && strand.leastCells > strand.mostCells) {
                 char[PROBLEM_CAPACITY] buffer;
                 const(char)[] name = graph.nameOf(index);
                 graph.report(graph.nodes.ptr[index].owner, printed(buffer[], "the hanging plant '%.*s' grows down fewest cells more than most", cast(int) name.length, name.ptr));
             }
             if (hanging.has(material) && strand.fruit != Material.none) {
-                bearers.ptr[strand.fruit.id] = material;
+                made.bearers.ptr[strand.fruit.id] = material;
             }
-            Material bud = habits.ptr[material.id].bud;
+            Material bud = made.habits.ptr[material.id].bud;
             if (branching.has(material) && bud == Material.none) {
                 char[PROBLEM_CAPACITY] buffer;
                 const(char)[] name = graph.nameOf(index);
                 graph.report(graph.nodes.ptr[index].owner, printed(buffer[], "the branching body '%.*s' names no bud for its tips", cast(int) name.length, name.ptr));
             }
             if (branching.has(material) && bud != Material.none) {
-                budders.ptr[bud.id] = material;
+                made.budders.ptr[bud.id] = material;
             }
         }
     }
@@ -199,7 +200,7 @@ Material budAt(ref ContentGraph graph, uint node) {
     }
 }
 
-Maybe!Molecule coreOf(ref ContentGraph graph, uint material) {
+Maybe!Molecule coreOf(ref ContentGraph graph, uint material, ref const Genome starter) {
     MaybeIndex!uint chemistry = targetOf(graph, material, "makes");
     if (!chemistry.exists) {
         return Maybe!Molecule.init;
@@ -227,17 +228,17 @@ Maybe!Molecule coreOf(ref ContentGraph graph, uint material) {
             }
             Pocket pocket = joined(halves[0], far);
             PocketKind skipped = traitOf!PocketKind(graph, chemistry.value, "skips");
-            return Maybe!Molecule.of(keyFor(pocket, skipped, halves[0 .. count]));
+            return Maybe!Molecule.of(starter.keyFor(pocket, skipped, halves[0 .. count]));
         }
     }
 }
 
-Molecule productOf(Material species, Lineage genes) {
-    return productFrom(habitOf(species).core, genes);
+Molecule productOf(ref const Habits habits, Material species, Lineage genes) {
+    return productFrom(habits.habitOf(species).core, genes);
 }
 
-Mixture mixtureOf(Material species, Lineage genes) {
-    return mixtureFrom(habitOf(species).core, genes);
+Mixture mixtureOf(ref const Habits habits, Material species, Lineage genes) {
+    return mixtureFrom(habits.habitOf(species).core, genes);
 }
 
 Lineage crossed(Lineage first, Lineage second, ulong salt, float mutationOdds) {
@@ -253,9 +254,9 @@ Lineage crossed(Lineage first, Lineage second, ulong salt, float mutationOdds) {
     return child;
 }
 
-float suitabilityOf(Material plant, Climate climate) {
-    float warmth = climate.warmth();
-    final switch (habitOf(plant).thrives) {
+float suitabilityOf(ref const Habits habits, ref const Palette palette, Material plant, Climate climate) {
+    float warmth = climate.warmth(palette);
+    final switch (habits.habitOf(plant).thrives) {
         case Thrives.arid:
             return warmth - climate.wetness;
         case Thrives.cold:
@@ -267,6 +268,6 @@ float suitabilityOf(Material plant, Climate climate) {
     }
 }
 
-float expressionIn(Material plant, Climate climate) {
-    return 1 / (1 + expf(-SUITABILITY_STEEPNESS * suitabilityOf(plant, climate)));
+float expressionIn(ref const Habits habits, ref const Palette palette, Material plant, Climate climate) {
+    return 1 / (1 + expf(-SUITABILITY_STEEPNESS * habits.suitabilityOf(palette, plant, climate)));
 }

@@ -3,7 +3,7 @@ module common.content.mods;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
-import plugins.api.content : Dependency, Manifest, Need, Version;
+import contract.content : Dependency, Manifest, Need, Version;
 
 enum Reason : ubyte {
     undeclared,

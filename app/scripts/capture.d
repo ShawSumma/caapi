@@ -10,9 +10,11 @@ import base.units : Angle, Time;
 import plugins.crafting.inventory : HOTBAR_SLOTS;
 import plugins.game.clicks : HudClick, Pressed, clickHud;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, Click, FrameInput, Game, KeyStroke, UiKind;
+import plugins.game.game : ChunkSupply, Game;
+import plugins.game.ui : Click, UiKind;
 import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls;
+import plugins.game.keys : FrameInput, KeyStroke;
 
 enum double CAPTURE_WALK_SECONDS = 1.5;
 enum double CAPTURE_MINE_SECONDS = 3;
@@ -86,7 +88,7 @@ CapturedPlay playCaptured(ref Script world, ref Capturing session) {
     world.plane(degrees(0));
     walk.spawn(world);
     session.game = &world.game();
-    session.controls = Controls.make();
+    session.controls = Controls.make(world.game.linkage.extras);
     session.dt = world.timestep;
     session.capture.start(captureHeaderOf(world.game, ClientConfig.init.reach, MENU_WIDTH, MENU_HEIGHT));
     session.capture.keyframe(world.game, session.controls);
@@ -115,7 +117,7 @@ void captureReplay(ref Script world) {
     uint edited = editedCells(world.game);
     world.check(clicked && edited > editedBefore && world.game.inventory.slots[0].isEmpty && !world.game.inventory.slots[HOTBAR_SLOTS].isEmpty, "the captured session did no real work: clicked %d, cells edited %u, slot 0 empty %d", clicked, edited - editedBefore, world.game.inventory.slots[0].isEmpty);
     if (!world.isFailed) {
-        Game replayed = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach);
+        Game replayed = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage);
         replayed.supply = ChunkSupply.onDemand;
         Replay replay = Replay.of(&replayed, session.capture.written.bytes.slice());
         Advance advanced = replay.next();

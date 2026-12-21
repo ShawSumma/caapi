@@ -1,10 +1,13 @@
 module plugins.worlds.finds;
 
 import core.stdc.math : floor, sqrt;
-import caves = plugins.caves.caves;
-import plugins.api.api : Material, RoomTag, SitePart, Span, Spot, tagNamed;
-import plugins.api.binding : bound;
-import plugins.api.content : Content;
+import contract.binding : bound;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : SitePart, Span, Spot;
+import contract.tags : RoomTag, tagNamed;
+import caves = plugins.caves.graph;
+import plugins.caves.tables : Mouth;
 import plugins.turtle.turtle : Found, Turtle, boxOf, floorDiv, higherOf, roll, upright;
 
 enum ulong FIND_SALT = 0x4649_4E44;
@@ -47,10 +50,8 @@ struct FindsMaterials {
     double ruinOdds;
 }
 
-__gshared FindsMaterials materials;
-
-void resolveFinds(const(Content)* content) {
-    materials = content.bound!FindsMaterials("worlds:finds");
+FindsMaterials findsOf(const(Content)* content) {
+    return content.bound!FindsMaterials("worlds:finds");
 }
 
 enum Find : ubyte {
@@ -60,7 +61,7 @@ enum Find : ubyte {
     geode,
 }
 
-Find findOf(ulong hash) {
+Find findOf(ulong hash, ref const FindsMaterials materials) {
     double chance = roll(hash, FIND_SALT);
     if (chance < materials.bunkerOdds) {
         return Find.bunker;
@@ -90,23 +91,23 @@ void middle(Turtle up, Material material, int z) {
     up.paint(material, boxOf(across(1), across(1), Span(z, z)));
 }
 
-void room(Turtle up, Material wall, int bottom, int top) {
+void room(Turtle up, Material wall, int bottom, int top, ref const FindsMaterials materials) {
     up.paint(materials.madeGround, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(top - FIND_BELOW, top - FIND_BELOW)));
     up.paint(wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(bottom - 1, top + 1)));
     up.paint(Material.none, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), Span(bottom, top)));
     middle(up, materials.lamp, top + 1);
 }
 
-void bunker(Turtle up, int bottom, int top) {
-    room(up, materials.wall, bottom, top);
+void bunker(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
+    room(up, materials.wall, bottom, top, materials);
     up.paint(materials.floor, boxOf(across(ROOM_HALF - 1), across(ROOM_HALF - 1), Span(bottom - 1, bottom - 1)));
     corners(up, materials.sieve, bottom);
     middle(up, materials.spool, bottom);
     middle(up, materials.pamphlet, bottom + 1);
 }
 
-void lab(Turtle up, int bottom, int top) {
-    room(up, materials.labWall, bottom, top);
+void lab(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
+    room(up, materials.labWall, bottom, top, materials);
     Span band = Span(bottom + 1, top - 1);
     up.paint(materials.pane, boxOf(across(ROOM_HALF), across(PANE_HALF), band));
     up.paint(materials.pane, boxOf(across(PANE_HALF), across(ROOM_HALF), band));
@@ -116,7 +117,7 @@ void lab(Turtle up, int bottom, int top) {
     middle(up, materials.pamphlet, bottom + 1);
 }
 
-void geode(Turtle up, int bottom, int top) {
+void geode(Turtle up, int bottom, int top, ref const FindsMaterials materials) {
     int middle = top + FIND_ABOVE - GEODE_RADIUS;
     foreach (z; -GEODE_RADIUS .. GEODE_RADIUS + 1) {
         int half = higherOf(cast(int) floor(sqrt(cast(double)(GEODE_RADIUS * GEODE_RADIUS - z * z))), 1);
@@ -155,7 +156,7 @@ Level levelled(int top, int cells) {
     }
 }
 
-void ruin(Turtle up, int ground) {
+void ruin(Turtle up, int ground, ref const FindsMaterials materials) {
     up.fill(materials.madeGround, boxOf(across(ROOM_HALF + BACKFILL), across(ROOM_HALF + BACKFILL), Span(ground - RUIN_FOOTING, ground - 1)));
     up.fill(materials.wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(ground - RUIN_FOOTING, ground)));
     foreach (z; ground + 1 .. ground + RUIN_HEIGHT) {
@@ -172,7 +173,7 @@ struct Ruin {
     Found found;
 }
 
-Ruin ruinUnder(Turtle at) {
+Ruin ruinUnder(Turtle at, ref const FindsMaterials materials) {
     ulong hash = at.probeHash(SitePart.vertex);
     double bottom = at.probeBottom();
     if (roll(hash, RUIN_SALT) < materials.ruinOdds && bottom < double.infinity && !at.probePort() && !at.probeRising().exists) {
@@ -189,10 +190,10 @@ Ruin ruinUnder(Turtle at) {
     }
 }
 
-void ruins(Turtle at, Turtle edge, int depth) {
-    Ruin under = ruinUnder(at);
+void ruins(Turtle at, Turtle edge, int depth, ref const FindsMaterials materials) {
+    Ruin under = ruinUnder(at, materials);
     if (under.found == Found.some && under.level == depth) {
-        ruin(edge.pitchUp(), under.ground + depth * at.edgeCells());
+        ruin(edge.pitchUp(), under.ground + depth * at.edgeCells(), materials);
     }
 }
 
@@ -201,9 +202,9 @@ struct Housed {
     Level placed;
 }
 
-Housed rolledUnder(Turtle at) {
+Housed rolledUnder(Turtle at, ref const FindsMaterials materials) {
     ulong hash = at.probeHash(SitePart.vertex);
-    Find find = findOf(hash);
+    Find find = findOf(hash, materials);
     if (find != Find.none && !at.probePort() && !at.probeRising().exists) {
         int cells = at.edgeCells();
         double cover = LEAST_COVER + COVER_CHOICES * roll(hash, DEPTH_SALT);
@@ -220,7 +221,7 @@ bool isCaveVertex(Turtle vertex, ref caves.Bed bed) {
 }
 
 bool isCaveFree(Turtle at, int level, ref caves.Bed bed) {
-    if (bed.mouth == caves.Mouth.none) {
+    if (bed.mouth == Mouth.none) {
         return true;
     } else {
         return !isCaveVertex(upright(at).forward(-level - 1), bed);
@@ -231,8 +232,8 @@ bool isRoomed(Turtle at, Level placed, ref caves.Bed bed) {
     return placed.found == Found.some && isHousedAt(at, placed.top - ROOM_HEIGHT, placed.top) && isCaveFree(at, placed.level, bed);
 }
 
-Housed housedUnder(Turtle at, ref caves.Bed bed) {
-    Housed rolled = rolledUnder(at);
+Housed housedUnder(Turtle at, ref caves.Bed bed, ref const FindsMaterials materials) {
+    Housed rolled = rolledUnder(at, materials);
     if (rolled.find != Find.none && isRoomed(at, rolled.placed, bed)) {
         return rolled;
     } else {
@@ -254,11 +255,11 @@ bool isInGeode(Spot at, int top) {
     }
 }
 
-RoomTag findRoomOf(Turtle ground, Turtle edge, int depth, ref caves.Bed bed) {
+RoomTag findRoomOf(Turtle ground, Turtle edge, int depth, ref caves.Bed bed, ref const FindsMaterials materials) {
     int cells = ground.edgeCells();
     Spot at = edge.pitchUp().probeSpot();
-    Housed housed = rolledUnder(ground);
-    Ruin under = ruinUnder(ground);
+    Housed housed = rolledUnder(ground, materials);
+    Ruin under = ruinUnder(ground, materials);
     Find find = Find.none;
     if (housed.placed.level == depth && isRoomed(ground, housed.placed, bed)) {
         find = housed.find;
@@ -279,8 +280,8 @@ RoomTag findRoomOf(Turtle ground, Turtle edge, int depth, ref caves.Bed bed) {
     }
 }
 
-void finds(Turtle at, Turtle edge, int depth, ref caves.Bed bed) {
-    Housed housed = rolledUnder(at);
+void finds(Turtle at, Turtle edge, int depth, ref caves.Bed bed, ref const FindsMaterials materials) {
+    Housed housed = rolledUnder(at, materials);
     if (housed.find != Find.none && housed.placed.level == depth && isRoomed(at, housed.placed, bed)) {
         int top = housed.placed.top + depth * at.edgeCells();
         int bottom = top - ROOM_HEIGHT;
@@ -289,13 +290,13 @@ void finds(Turtle at, Turtle edge, int depth, ref caves.Bed bed) {
             case Find.none:
                 break;
             case Find.bunker:
-                bunker(up, bottom, top);
+                bunker(up, bottom, top, materials);
                 break;
             case Find.lab:
-                lab(up, bottom, top);
+                lab(up, bottom, top, materials);
                 break;
             case Find.geode:
-                geode(up, bottom, top);
+                geode(up, bottom, top, materials);
                 break;
         }
     }

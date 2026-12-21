@@ -1,6 +1,10 @@
 module plugins.ship.ship;
 
-import plugins.api.api : Api, HorosphereForm, KindId, Site, SitePart, Span, Tile, dataOf, tagNamed, typedTile;
+import contract.api : Api, dataOf;
+import contract.grounds : HorosphereForm, KindId, Tile, typedTile;
+import contract.site : Site, SitePart, Span;
+import contract.tags : tagNamed;
+import plugins.ship.materials : Materials;
 import plugins.ship.moons : Moon, monuSteps, ochreHeights, toxicVents;
 import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, deckFloor, layLattice, stairStart, trunkWeights;
 import plugins.ship.tether : tetherRoute;
@@ -53,7 +57,7 @@ void seedShip(const(Api)* api, Site site, const(void)* data) {
     if (!latticeOver(ground).grow(&keelStructure, &trunk, HomeTrunk.sizeof)) {
         up.fail("a ship's keel lies behind its trunk");
     }
-    paintTrunk(up, Span(0, trunkTop(up) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground);
+    paintTrunk(up, Span(0, trunkTop(up) - 1), trunkWeights(CabinKind.middle, Spin.usual), FootDress.ground, *trunk.ends.materials);
 }
 
 void keelStructure(const(Api)* api, Site at, const(void)* data) {
@@ -61,17 +65,17 @@ void keelStructure(const(Api)* api, Site at, const(void)* data) {
     layLattice(Turtle(api, at), trunk.ends, trunk.foot);
 }
 
-immutable Moon MOON = Moon.init;
-
-KindId droppedKind(Turtle ground, uint tag, Tile tile) {
-    return ground.api.horosphere(ground.api, 0, HorosphereForm.dropped, tag, tile, &MOON, Moon.sizeof);
+KindId droppedKind(Turtle ground, uint tag, Tile tile, const(Materials)* materials) {
+    Moon moon = Moon(materials);
+    return ground.api.horosphere(ground.api, 0, HorosphereForm.dropped, tag, tile, &moon, Moon.sizeof);
 }
 
-TrunkEnds trunkEnds(Turtle ground) {
+TrunkEnds trunkEnds(Turtle ground, const(Materials)* materials) {
     TrunkEnds ends;
-    ends.grounds[CabinKind.light] = droppedKind(ground, OCHRE_TAG, &typedTile!(ochreHeights, Moon));
-    ends.grounds[CabinKind.middle] = droppedKind(ground, TOXIC_TAG, &typedTile!(toxicVents, Moon));
-    ends.grounds[CabinKind.heavy] = droppedKind(ground, MONU_TAG, &typedTile!(monuSteps, Moon));
+    ends.materials = materials;
+    ends.grounds[CabinKind.light] = droppedKind(ground, OCHRE_TAG, &typedTile!(ochreHeights, Moon), materials);
+    ends.grounds[CabinKind.middle] = droppedKind(ground, TOXIC_TAG, &typedTile!(toxicVents, Moon), materials);
+    ends.grounds[CabinKind.heavy] = droppedKind(ground, MONU_TAG, &typedTile!(monuSteps, Moon), materials);
     ground.api.weigh(ground.api, ends.grounds[CabinKind.light], FOOT_WEIGHTS[CabinKind.light]);
     ground.api.weigh(ground.api, ends.grounds[CabinKind.heavy], FOOT_WEIGHTS[CabinKind.heavy]);
     ground.api.look(ground.api, ends.grounds[CabinKind.light], "ship:ochre-sky");

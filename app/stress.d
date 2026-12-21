@@ -10,24 +10,29 @@ import base.splitmix : SplitMix;
 import base.units : Angle, Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
 import core.stdc.math : cosf, sinf, sqrtf;
-import common.character.controller : perpendicularTo;
+import common.character.controller : CharacterInput, perpendicularTo, regionReach;
+import common.character.features : Features;
+import app.linked : LINKAGE;
 import client.arguments : ExitStatus, exitStatus;
+import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import client.world : Placement;
 import common.character.controller : CharacterState;
 import common.position : Position;
 import common.worldgen.generation : Worldgen;
+import common.worldgen.gravity : gravityAt;
+import contract.flags : Flags;
+import contract.material : Material;
 import geometry.lorentz : Motion;
-import plugins.api.api : Material;
 import plugins.crafting.inventory : STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, itemNamed;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.clones : Clone, CloneFrame, Tape, keepClone;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, FrameInput, Game, Key;
+import plugins.game.game : ChunkSupply, Game;
+import plugins.game.keys : FrameInput, Key;
 import plugins.game.restart : restartGame;
 import plugins.game.tags : Placer;
-import plugins.api.flags : Flags;
 
 enum uint STRESS_EDITS = 20000;
 enum uint STRESS_BATCH = 5000;
@@ -39,6 +44,7 @@ enum uint STRESS_TAPE_FRAMES = 120;
 enum uint STRESS_TAPE_PLACE_EVERY = 4;
 enum Time STRESS_STEP = Time(1.0f / 60);
 enum uint STRESS_STEPS = 120;
+enum uint STRESS_COLLECT_ROUNDS = 20;
 enum ulong STRESS_SALT = 0x5354_5245;
 enum string STRESS_BLOCK = "base:wood-planks";
 enum float STRESS_SPREAD_BLOCKS = 15;
@@ -107,7 +113,7 @@ Tape busyTape(ref Game game, Angle heading) {
         }
         CloneFrame made = CloneFrame(STRESS_STEP, yaw, pitch, walking);
         if (frame % STRESS_TAPE_PLACE_EVERY == 0) {
-            made.placed = itemNamed(STRESS_BLOCK).value;
+            made.placed = game.crafting.items.itemNamed(STRESS_BLOCK).value;
         }
         tape.frames.append(made);
     }
@@ -158,7 +164,7 @@ void runClones(FILE* output, ref Game game, Item block, const(char)* scene, floa
         Tape tape = busyTape(game, Angle(index * STRESS_SPREAD));
         tape.start = CharacterState(spreadStart(game, index, lift), ZERO_VECTOR, home.groundNormal, home.up, home.pull);
         Clone* made = keepClone(game, tape, index + 1);
-        made.inventory.gain(Stack(block, STACK_LIMIT));
+        game.storeInto(made.inventory, Stack(block, STACK_LIMIT));
     }
     double worst = 0;
     double total = 0;
@@ -170,27 +176,65 @@ void runClones(FILE* output, ref Game game, Item block, const(char)* scene, floa
         worst = higherOf(worst, took);
     }
     fprintf(output, "bench-edits clones %s: %u clones, %u steps avg=%.3fms worst=%.3fms, %zu cells edited by clones, %zu placings kept, bodies digest %016llx\n", scene, STRESS_CLONES, STRESS_STEPS, total / STRESS_STEPS, worst, game.world.graph.edits.cellCount - cellsBefore, game.placings.length, bodiesDigest(game));
+    timeCollects(output, game, scene);
     fflush(output);
 }
 
-StructureProblem startedGame(ref Game game, Worldgen worldgen) {
-    game = Game.make(worldgen, ClientConfig.make().reach);
+void timeCollects(FILE* output, ref Game game, const(char)* scene) {
+    Features features;
+    size_t quads = 0;
+    size_t collects = 0;
+    double start = nowMilliseconds();
+    foreach (round; 0 .. STRESS_COLLECT_ROUNDS) {
+        foreach (ref clone; game.clones.slice()) {
+            features.collect(game.world.graph, clone.state.position, regionReach(game.character), game.character.solid);
+            quads += features.quads.length;
+            collects += 1;
+        }
+    }
+    double took = nowMilliseconds() - start;
+    features.release();
+    fprintf(output, "bench-edits features %s: %zu collects, %.2fus each, %.1f quads each\n", scene, collects, 1000 * took / collects, cast(double) quads / collects);
+    float pulls = 0;
+    double pullStart = nowMilliseconds();
+    foreach (round; 0 .. STRESS_COLLECT_ROUNDS) {
+        foreach (ref clone; game.clones.slice()) {
+            pulls += game.world.graph.gravityAt(clone.state.position).strength;
+        }
+    }
+    fprintf(output, "bench-edits gravity %s: %zu readings, %.2fus each, %.1f summed\n", scene, collects, 1000 * (nowMilliseconds() - pullStart) / collects, pulls);
+    ulong digest = 0;
+    double walkStart = nowMilliseconds();
+    foreach (round; 0 .. STRESS_COLLECT_ROUNDS) {
+        foreach (ref clone; game.clones.slice()) {
+            CharacterState state = clone.state;
+            CharacterInput input;
+            input.movement = perpendicularTo(state.up).rejectAlong(state.up);
+            state.runStep(game.character, game.world.graph, input, STRESS_STEP);
+            digest = digestOf(digest, state);
+        }
+    }
+    fprintf(output, "bench-edits walks %s: %zu body steps, %.2fus each, digest %016llx\n", scene, collects, 1000 * (nowMilliseconds() - walkStart) / collects, digest);
+}
+
+StructureProblem startedGame(ref Game game, Worlds* worlds, Worldgen worldgen) {
+    game = Game.make(worldgen, ClientConfig.make(LINKAGE.extras).reach, worlds, &LINKAGE);
     game.supply = ChunkSupply.onDemand;
     return restartGame(game, worldgen);
 }
 
-ExitStatus benchEdits(FILE* output, Worldgen worldgen) {
+ExitStatus benchEdits(FILE* output, Worlds* worlds, Worldgen worldgen) {
     reportHangAfter(STRESS_HANG_SECONDS);
-    Item block = itemNamed(STRESS_BLOCK).value;
     Game ground;
-    StructureProblem problem = startedGame(ground, worldgen);
+    StructureProblem problem = startedGame(ground, worlds, worldgen);
+    Item block = ground.crafting.items.itemNamed(STRESS_BLOCK).value;
     if (!problem.isPresent) {
         runClones(output, ground, block, "on open ground", STRESS_STANDING_LIFT);
     }
     ground.release();
     Game falling;
     if (!problem.isPresent) {
-        problem = startedGame(falling, worldgen);
+        problem = startedGame(falling, worlds, worldgen);
     }
     if (!problem.isPresent) {
         runClones(output, falling, block, "falling from high above", STRESS_FALLING_LIFT);
@@ -198,7 +242,7 @@ ExitStatus benchEdits(FILE* output, Worldgen worldgen) {
     falling.release();
     Game built;
     if (!problem.isPresent) {
-        problem = startedGame(built, worldgen);
+        problem = startedGame(built, worlds, worldgen);
     }
     if (!problem.isPresent) {
         SplitMix rng = SplitMix(STRESS_SALT);

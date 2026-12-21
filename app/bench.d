@@ -1,15 +1,15 @@
 module app.bench;
 
-import core.stdc.math : acosh;
+import core.stdc.math : acosh, coshf;
 import core.stdc.stdio : FILE, fclose, fflush, fopen, fprintf, snprintf, stderr;
 import app.bench_check : CENSUS_RADII, LoadedAround, MeshChecks, checkMeshes, printSettledSet, printUnsettled, printWaits;
 import app.bench_report : LateParts, SlowFrames, StageTimes, printMeshTally, printPassTally, printRebuilds, printStuckTiles, printTileCounts, printWorldStats;
 import app.main : Arguments, Detail, Profiling;
-import app.memory : printMemory, printMemoryParts, printShells;
+import app.memory : denseChunkCount, printMemory, printMemoryParts, printShells;
 import app.script : NamedScript, Script, materialNamed;
 import app.session : NULL_DEVICE, PATH_CAPACITY, grownStatus;
 import app.shots : placedStatus, withOffscreen;
-import base.clock : MILLISECONDS_PER_SECOND, PhaseTimes, nowSeconds, threadCpuMilliseconds;
+import base.clock : MILLISECONDS_PER_SECOND, PhaseTimes, nowMilliseconds, nowSeconds, threadCpuMilliseconds;
 import base.crash : reportHangAfter;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
@@ -20,26 +20,30 @@ import client.arguments : ExitStatus;
 import client.farview : farEyeOf;
 import client.graphics.renderer : FrameTimes, GpuTimes, Renderer;
 import client.graphics.voxels.drawlist : ChunkMark, MeshTally, RenderChunk;
+import client.growing : tileCounts;
 import client.meshing : Mesher, signOf;
 import client.meshpass : MeshCost, PassTally;
 import client.png : writePng;
 import client.sampler : Sampler;
 import client.streaming : AwaitedTally;
-import client.structures : tileCounts;
 import client.system : pauseFor;
 import client.world : LocalWorld, NearbyStage, NearbyStats, StepPhases;
 import common.character.controller : MovementMode;
 import common.chunks : Wake;
 import common.graph : Graph;
-import common.node : Chunk, ChunkId, ChunkSlot, Drawn, Level, cellIndex;
+import common.neighbors : needsMesh;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Level, cellIndex;
 import common.traversal : NearbyScratch;
+import contract.material : Material;
 import geometry.cube : Cell;
-import geometry.honeycomb : CORNER_COUNT, Corner, cubeCenter;
-import geometry.lorentz : Point;
-import plugins.api.api : Material;
-import plugins.api.flags : Flags;
+import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeCenter, cubeToNode;
+import geometry.lorentz : Point, Vec4;
+import contract.flags : Flags;
+import app.linked : LINKAGE;
+import app.scripts.claims : Ledger;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, FrameInput, Game, Key, MOST_STEP_SECONDS;
+import plugins.game.game : ChunkSupply, Game, MOST_STEP_SECONDS;
+import plugins.game.keys : FrameInput, Key;
 
 enum double BENCH_FRAME_SECONDS = 1.0 / 60.0;
 enum uint BENCH_MOVE_FRAMES = 300;
@@ -68,6 +72,28 @@ void sleepUntilFrameEnd(double frameStart) {
 void pauseUntilFrameEnd(ref LocalWorld world, double frameStart) {
     paceFrame(world, frameStart);
     sleepUntilFrameEnd(frameStart);
+}
+
+struct FrameMarks {
+    NearbyStats before;
+    double stepCpuMs = 0;
+    double stepped = 0;
+    double begun = 0;
+    double rendered = 0;
+}
+
+FrameMarks benchFrame(ref Renderer renderer, ref Game game, FrameInput input, Time dt) {
+    FrameMarks marks;
+    marks.before = game.world.nearbyStats;
+    double cpuStart = threadCpuMilliseconds();
+    game.step(input, dt);
+    marks.stepCpuMs = threadCpuMilliseconds() - cpuStart;
+    marks.stepped = nowSeconds();
+    renderer.beginFrame();
+    marks.begun = nowSeconds();
+    renderer.render(game.world, game.character.walkSpeed, dt);
+    marks.rendered = nowSeconds();
+    return marks;
 }
 
 struct RenderBreakdown {
@@ -135,12 +161,12 @@ ExitStatus benchLoad(Arguments arguments) {
     ExitStatus work(FILE* report, ref Renderer renderer) {
         return benchLoadWith(arguments, report, renderer);
     }
-    return withOffscreen!work(arguments, cast(uint) arguments.benchWidth, cast(uint) arguments.benchHeight);
+    return withOffscreen!work(arguments, arguments.benchWidth, arguments.benchHeight);
 }
 
 ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer renderer) {
     ClientConfig config;
-    Game game = Game.make(arguments.worldgen, config.reach);
+    Game game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE);
     game.world.renderRadius = arguments.renderRadius;
     ExitStatus status = placedStatus(game, arguments);
     FILE* noise = report;
@@ -161,7 +187,7 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
         }
         reportHangAfter(BENCH_TIME_LIMIT_SECONDS);
         BenchSummary summary;
-        BenchFrames frames = BenchFrames(arguments.framesPrefix, cast(uint) arguments.benchWidth, cast(uint) arguments.benchHeight);
+        BenchFrames frames = BenchFrames(arguments.framesPrefix, arguments.benchWidth, arguments.benchHeight);
         measureLoad(noise, report, renderer, game, arguments.detail, summary, frames);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "load");
@@ -181,7 +207,7 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
         if (arguments.flightSpeed > 0) {
             game.character.noclipSpeed = Speed(arguments.flightSpeed);
         }
-        measureFlight(noise, report, renderer, game, arguments.detail, cast(uint) arguments.flightLegs, summary, frames);
+        measureFlight(noise, report, renderer, game, arguments.detail, arguments.flightLegs, summary, frames);
         if (arguments.profiling == Profiling.on) {
             sampler.report(report, "flight");
             sampler.start();
@@ -212,8 +238,10 @@ ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer rendere
 ExitStatus goTo(FILE* report, ref Game game, ref const NamedScript place) {
     game.supply = ChunkSupply.onDemand;
     double start = nowSeconds();
-    Script script = Script.make(&game, report);
+    Ledger ledger;
+    Script script = Script.make(&game, report, &ledger);
     ExitStatus status = script.run(place.run);
+    ledger.release();
     fprintf(report, "went to %.*s in %.2fs, which grew %zu brushes\n", cast(int) place.name.length, place.name.ptr, nowSeconds() - start, game.world.graph.structures.blueprint.placed.brushes.length);
     game.supply = ChunkSupply.streamed;
     return status;
@@ -231,7 +259,6 @@ struct NearestDone {
     double milliseconds = 0;
 
     void note(ref const LocalWorld world, uint frame) {
-        import base.clock : nowMilliseconds;
         double began = nowMilliseconds();
         foreach (finish; [Finish.drawn, Finish.whole]) {
             foreach (index, radius; NEAR_RADII) {
@@ -251,32 +278,28 @@ struct NearestDone {
 }
 
 bool isDrawnWithin(ref const LocalWorld world, float radius, Finish finish) {
-    import core.stdc.math : coshf;
-    import common.neighbors : needsMesh;
-    import common.node : Chunk, ChunkSlot, ChunkState;
-    import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeToNode;
-    import geometry.lorentz : Point, Vec4;
     if (!world.cameraNearbyIndex().exists) {
         return false;
-    }
-    const(Graph)* graph = &world.graph;
-    Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
-    float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
-    foreach (ref node; world.cachedNodes) {
-        if ((node.transform * Point!float.origin()).coshDistance(camera) < coshf(radius + NODE_RADIUS) && graph.chunks.has(node.slot)) {
-            foreach (corner; 0 .. CORNER_COUNT) {
-                ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) corner);
-                Point!float centre = (node.transform.m * (cubeToNode(cast(Corner) corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
-                if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, cast(Corner) corner)) {
-                    const(Chunk)* held = graph.chunks.at(chunk);
-                    if (held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish))) {
-                        return false;
+    } else {
+        const(Graph)* graph = &world.graph;
+        Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
+        float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
+        foreach (ref node; world.cachedNodes) {
+            if ((node.transform * Point!float.origin()).coshDistance(camera) < coshf(radius + NODE_RADIUS) && graph.chunks.has(node.slot)) {
+                foreach (corner; 0 .. CORNER_COUNT) {
+                    ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) corner);
+                    Point!float centre = (node.transform.m * (cubeToNode(cast(Corner) corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
+                    if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, cast(Corner) corner)) {
+                        const(Chunk)* held = graph.chunks.at(chunk);
+                        if (held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish))) {
+                            return false;
+                        }
                     }
                 }
             }
         }
+        return true;
     }
-    return true;
 }
 
 bool isFinished(const(Chunk)* held, Finish finish) {
@@ -314,14 +337,11 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     double start = nowSeconds();
     do {
         double frameStart = nowSeconds();
-        double cpuStart = threadCpuMilliseconds();
-        NearbyStats before = game.world.nearbyStats;
-        game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
-        stepCpu.add(threadCpuMilliseconds() - cpuStart);
-        double stepped = nowSeconds();
-        renderer.beginFrame();
-        renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
-        double rendered = nowSeconds();
+        FrameMarks marks = benchFrame(renderer, game, FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
+        NearbyStats before = marks.before;
+        stepCpu.add(marks.stepCpuMs);
+        double stepped = marks.stepped;
+        double rendered = marks.rendered;
         noteSlowest(renderer, tallies[]);
         step.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);
         render.add((rendered - stepped) * MILLISECONDS_PER_SECOND);
@@ -344,13 +364,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
         pauseUntilFrameEnd(game.world, frameStart);
     } while (renderer.meshBacklog() > 0 || !game.world.isWorldgenSettled());
     double elapsed = nowSeconds() - start - nearest.milliseconds / MILLISECONDS_PER_SECOND;
-    uint dense = 0;
-    foreach (index; 0 .. cast(size_t) game.world.graph.chunks.blockCount * CORNER_COUNT) {
-        if (!game.world.graph.chunks.records.at(index).voxels.isUniform()) {
-            dense += 1;
-        }
-    }
-    fprintf(checks, "bench-load frames=%u wall=%.2fs nodes=%u dense_chunks=%u meshed=%u faces=%u\n", frames, elapsed, game.world.graph.slotCount, dense, renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
+    fprintf(checks, "bench-load frames=%u wall=%.2fs nodes=%u dense_chunks=%zu meshed=%u faces=%u\n", frames, elapsed, game.world.graph.slotCount, denseChunkCount(game.world.graph), renderer.meshes.meshedChunks, renderer.meshes.allocator.used());
     fprintf(report, "nearby set complete at frame %u, worldgen settled at frame %u, meshing done at frame %u\n", reachedBy(nearbyFrame, frames), reachedBy(generatedFrame, frames), frames);
     nearest.print(checks, frames);
     slowest.printSlowest(checks, "load");
@@ -394,14 +408,14 @@ Maybe!EditTarget editTargetNear(ref Renderer renderer, ref Game game) {
     ubyte dimension = graph.layout.dimension;
     const(NearbyScratch)* nearby = &game.world.nearby[game.world.published];
     Point!float camera = game.world.cameraInNearbyFrame() * Point!float.origin();
-    float nearest = float.max;
+    float nearest = 0;
     MaybeIndex!uint chosen;
     foreach (chunkIndex; renderer.meshes.drawableChunks.slice()) {
         const(RenderChunk)* entry = renderer.meshes.chunks.at(chunkIndex);
         MaybeIndex!uint index = nearby.indexOf(entry.slot);
         if (entry.faceCount > 0 && !entry.marks.has(ChunkMark.coarse) && index.exists) {
             float apart = camera.coshDistance(nearby.nodes.ptr[index.value].transform * (cast(Corner)(chunkIndex % CORNER_COUNT)).cubeCenter);
-            if (apart < nearest) {
+            if (!chosen.exists || apart < nearest) {
                 nearest = apart;
                 chosen = MaybeIndex!uint.of(chunkIndex);
             }
@@ -411,14 +425,14 @@ Maybe!EditTarget editTargetNear(ref Renderer renderer, ref Game game) {
     if (chosen.exists) {
         ChunkSlot slot = ChunkSlot(renderer.meshes.chunks.at(chosen.value).slot, cast(Corner)(chosen.value % CORNER_COUNT));
         Mesher mesher;
-        mesher.setup(dimension);
+        mesher.setup(dimension, graph.materials());
         foreach (ref quad; mesher.mesh(*graph, slot, Level.fine).quads) {
             Vec3!int open = quad.voxel();
             if (signOf(quad) < 0) {
                 open[quad.axis()] -= 1;
             }
             if (!made.exists && open[quad.axis()] >= 0 && open[quad.axis()] < dimension && quad.material() != Material.none && graph.chunks.at(slot).voxels.at(cellIndex(dimension, open.x, open.y, open.z)) == Material.none) {
-                made = Maybe!EditTarget.of(EditTarget(slot, Cell(cast(ubyte) open.x, cast(ubyte) open.y, cast(ubyte) open.z), materialNamed(EDIT_LAMP)));
+                made = Maybe!EditTarget.of(EditTarget(slot, Cell(cast(ubyte) open.x, cast(ubyte) open.y, cast(ubyte) open.z), game.materialNamed(EDIT_LAMP)));
             }
         }
         mesher.release();
@@ -438,9 +452,7 @@ uint framesUntilDrawn(ref Renderer renderer, ref Game game, ChunkSlot slot) {
         game.world.paceBy(renderer.frameTimes.fenceWaitMs);
         Time dt = Time(cast(float) lowerOf(frameStart - last, cast(double) MOST_STEP_SECONDS));
         last = frameStart;
-        game.step(input, dt);
-        renderer.beginFrame();
-        renderer.render(game.world, game.character.walkSpeed, dt);
+        benchFrame(renderer, game, input, dt);
         frame += 1;
         if (drawn == 0 && renderer.meshes.meshingsOf(block, slot.corner) != meshings) {
             drawn = frame;
@@ -512,15 +524,12 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
         game.world.paceBy(renderer.frameTimes.fenceWaitMs);
         Time dt = Time(cast(float) lowerOf(frameStart - last, cast(double) MOST_STEP_SECONDS));
         last = frameStart;
-        double cpuStart = threadCpuMilliseconds();
-        NearbyStats before = game.world.nearbyStats;
-        game.step(input, dt);
-        stepCpu.add(threadCpuMilliseconds() - cpuStart);
-        double stepped = nowSeconds();
-        renderer.beginFrame();
-        double begun = nowSeconds();
-        renderer.render(game.world, game.character.walkSpeed, dt);
-        double rendered = nowSeconds();
+        FrameMarks marks = benchFrame(renderer, game, input, dt);
+        NearbyStats before = marks.before;
+        stepCpu.add(marks.stepCpuMs);
+        double stepped = marks.stepped;
+        double begun = marks.begun;
+        double rendered = marks.rendered;
         noteSlowest(renderer, tallies[]);
         slow.note(report, frame, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes, detail);
         times.frame.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
@@ -577,9 +586,7 @@ void measureFlight(FILE* report, FILE* checks, ref Renderer renderer, ref Game g
 
 void settleFrame(ref Renderer renderer, ref Game game, SlowestMesh*[] tallies) {
     double frameStart = nowSeconds();
-    game.step(FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
-    renderer.beginFrame();
-    renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
+    benchFrame(renderer, game, FrameInput.init, Time(cast(float) BENCH_FRAME_SECONDS));
     noteSlowest(renderer, tallies);
     pauseUntilFrameEnd(game.world, frameStart);
 }
@@ -698,14 +705,11 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detai
     NearbyStats start = game.world.nearbyStats;
     foreach (frame; 0 .. BENCH_MOVE_FRAMES) {
         double frameStart = nowSeconds();
-        double cpuStart = threadCpuMilliseconds();
-        NearbyStats before = game.world.nearbyStats;
-        game.step(forward, Time(cast(float) BENCH_FRAME_SECONDS));
-        stepCpu.add(threadCpuMilliseconds() - cpuStart);
-        double stepped = nowSeconds();
-        renderer.beginFrame();
-        renderer.render(game.world, game.character.walkSpeed, Time(cast(float) BENCH_FRAME_SECONDS));
-        double rendered = nowSeconds();
+        FrameMarks marks = benchFrame(renderer, game, forward, Time(cast(float) BENCH_FRAME_SECONDS));
+        NearbyStats before = marks.before;
+        stepCpu.add(marks.stepCpuMs);
+        double stepped = marks.stepped;
+        double rendered = marks.rendered;
         noteSlowest(renderer, tallies[]);
         moving.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
         movingStep.add((stepped - frameStart) * MILLISECONDS_PER_SECOND);

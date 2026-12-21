@@ -1,12 +1,20 @@
 module plugins.game.session;
 
 import base.array : Array;
+import base.clock : nowSeconds;
 import base.maybe : Maybe, MaybeIndex;
-import client.structures : StructureProblem, WorldStep, growthProblem;
+import client.growing : WorldStep, growthProblem;
+import client.structures : StructureProblem;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Game, MenuStage, NoteKind, PickKind, SaveEntry, SaveName, Saving, Screen, UiAction, UiKind, WorldPick;
+import plugins.game.game : Game;
+import plugins.game.input : Request;
+import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, latestOf, readGame, sortByRecent, writeGame;
+import plugins.game.ui : Screen, UiAction, UiKind;
+import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, Saving, WorldPick;
+
+enum double AUTOSAVE_SECONDS = 30;
 
 enum Saved : ubyte {
     absent,
@@ -27,15 +35,34 @@ struct SaveStore {
     void function(void* host, SaveName name) remove;
 }
 
+void leaveStage(void* host, MenuStage stage) {
+}
+
+void leaveSession(void* host, ref const Game game) {
+}
+
+void leaveProblem(void* host, StructureProblem problem) {
+}
+
+void leaveNote(void* host, NoteKind note) {
+}
+
+void leaveRefusal(void* host, const(char)* problem) {
+}
+
+void leaveConfig(void* host) {
+}
+
 struct SessionHooks {
     void* host;
-    void function(void* host, MenuStage stage) menuOpened;
-    void function(void* host, ref const Game game) listed;
-    void function(void* host, StructureProblem problem) failed;
-    void function(void* host, NoteKind note) noted;
-    void function(void* host, ref const Game game) entered;
-    void function(void* host, StructureProblem problem) stopped;
-    void function(void* host, const(char)* problem) refused;
+    void function(void* host, MenuStage stage) menuOpened = &leaveStage;
+    void function(void* host, ref const Game game) listed = &leaveSession;
+    void function(void* host, StructureProblem problem) failed = &leaveProblem;
+    void function(void* host, NoteKind note) noted = &leaveNote;
+    void function(void* host, ref const Game game) entered = &leaveSession;
+    void function(void* host, StructureProblem problem) stopped = &leaveProblem;
+    void function(void* host, const(char)* problem) refused = &leaveRefusal;
+    void function(void* host) configChanged = &leaveConfig;
 }
 
 struct WorldFlow {
@@ -46,11 +73,35 @@ struct WorldFlow {
     WorldPick standing;
     Rules rules;
     Rules standingRules;
+    double lastSave = 0;
     Saving saving;
     Standing place;
 
     bool isInWorld() const {
         return place == Standing.inWorld;
+    }
+
+    bool isSaveDue(double now) const {
+        return now - lastSave > AUTOSAVE_SECONDS;
+    }
+
+    void handle(ref Game game, Request request) {
+        final switch (request) {
+            case Request.nothing:
+                break;
+            case Request.previousWorld:
+                switchWorld(game, WorldStep.previous);
+                break;
+            case Request.nextWorld:
+                switchWorld(game, WorldStep.next);
+                break;
+            case Request.menu:
+                pause(game);
+                break;
+            case Request.bindingsChanged:
+                hooks.configChanged(hooks.host);
+                break;
+        }
     }
 
     void openMenu(ref Game game, MenuStage stage) {
@@ -98,7 +149,7 @@ struct WorldFlow {
     }
 
     void chooseSave(ref const Game game) {
-        const(char)[] world = pickWorldName(current);
+        const(char)[] world = (*game.plugins).pickWorldName(current);
         MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
         if (current.kind == PickKind.scene) {
             saving = Saving.scene;
@@ -138,6 +189,7 @@ struct WorldFlow {
             store.write(store.host, saveName, writer.bytes.slice());
             writer.bytes.release();
         }
+        lastSave = nowSeconds();
     }
 
     StructureProblem startIn(ref Game game) {
@@ -167,14 +219,14 @@ struct WorldFlow {
 
     void switchWorld(ref Game game, WorldStep direction) {
         writeSave(game);
-        current = stepped(current, direction);
+        current = (*game.plugins).stepped(current, direction);
         chooseSave(game);
         begin(game);
     }
 
     void enterSave(ref Game game, uint index) {
         SaveEntry entry = game.worlds.saves.ptr[index];
-        MaybeIndex!uint world = worldIndexNamed(entry.worldName());
+        MaybeIndex!uint world = (*game.plugins).worldIndexNamed(entry.worldName());
         if (!world.exists) {
             hooks.noted(hooks.host, NoteKind.worldMissing);
             game.post(NoteKind.worldMissing);
@@ -192,7 +244,7 @@ struct WorldFlow {
         if (pick.kind == PickKind.scene) {
             saving = Saving.scene;
         } else {
-            useName(freshName(game.worlds.saves.slice(), pickWorldName(pick)));
+            useName(freshName(game.worlds.saves.slice(), (*game.plugins).pickWorldName(pick)));
         }
         begin(game);
     }
@@ -209,7 +261,7 @@ struct WorldFlow {
 
     StructureProblem enter(ref Game game) {
         game.rules = rules;
-        game.rebuildWorld(worldgenOf(current));
+        game.rebuildWorld((*game.plugins).worldgenOf(current));
         game.startOver();
         game.worlds.failure = StructureProblem.init;
         SaveData saved;

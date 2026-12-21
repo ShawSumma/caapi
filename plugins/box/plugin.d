@@ -1,7 +1,8 @@
 module plugins.box.plugin;
 
-import plugins.api.api : Registry, entryOf;
-import plugins.api.content : FIRST_VERSION, Manifest, ON_BASE;
+import contract.api : entryOf;
+import contract.content : FIRST_VERSION, Manifest, ON_BASE;
+import contract.registry : Registry;
 
 immutable Manifest MANIFEST = Manifest("box", FIRST_VERSION, ON_BASE[], null, null, null, null, import("plugins/box/box.decl"), import("plugins/box/box.content"));
 

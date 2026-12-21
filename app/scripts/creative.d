@@ -10,18 +10,20 @@ import base.stdio : printed;
 import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
 import common.graph : Graph;
 import common.raycast.graph : GraphCastHit;
-import client.structures : ensureRisingTag;
+import client.hosting : ensureRisingTag;
 import common.worldgen.horospheres : HorosphereId, ROOT, ensureHorosphereOver;
 import common.worldgen.structure : SiteFrame, rootSite, siteOf;
-import plugins.api.api : KindTag, Material, tagNamed;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
+import contract.material : Material;
+import contract.tags : KindTag, tagNamed;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : ItemKind, itemOf;
 import plugins.game.bindings : Rules;
 import plugins.game.finding : goToSight, visitOf;
-import plugins.game.game : KeyStroke, Screen;
+import plugins.game.ui : Screen;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
+import plugins.game.keys : KeyStroke;
 import plugins.game.landing : nearestGroundTag;
 
 enum double PICK_PITCH = 60;
@@ -30,7 +32,7 @@ enum string PICK_KEY = "button2";
 void creativePick(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     world.game.rules = Rules.creative;
     world.look(degrees(0), degrees(PICK_PITCH));
     world.step();
@@ -48,10 +50,10 @@ void creativePick(ref Script world) {
             }
         }
         Maybe!GraphCastHit hit = world.game.world.castCenterRay();
-        world.game.world.setVoxel(hit.value.chunk, hit.value.voxelCoords, materialNamed("game:lever-on"));
+        world.game.world.setVoxel(hit.value.chunk, hit.value.voxelCoords, world.game.materialNamed("game:lever-on"));
         world.step();
         controls.keyDown(world.game, PICK_KEY, KeyStroke.first);
-        bool rested = world.game.inventory.held() == named("game:lever");
+        bool rested = world.game.inventory.held() == world.game.named("game:lever");
         world.claim(Topic.blocks, "In creative the middle mouse button puts the block that is looked at in the hand, once however often it is pressed, and a block in a state gives the block it rests as.", picked && stacks == 1 && rested, Measure.of("stacks after picking twice", stacks), Measure.of("a lever that is on gave a lever", cast(int) rested));
         world.game.rules = Rules.survival;
         world.game.inventory = Inventory.init;
@@ -75,7 +77,7 @@ bool hasEvidence(ref Script world, const(char)[] title) {
     while (index < SIGHT_EVIDENCE.length && SIGHT_EVIDENCE[index].title != title) {
         index += 1;
     }
-    return index == SIGHT_EVIDENCE.length || walk.nearestAround(world, world.game.characterState.position, materialNamed(SIGHT_EVIDENCE[index].block)).exists;
+    return index == SIGHT_EVIDENCE.length || walk.nearestAround(world, world.game.characterState.position, world.game.materialNamed(SIGHT_EVIDENCE[index].block)).exists;
 }
 
 const(char)* sightShortfall(ref Script world, uint index, Arrival arrival) {
@@ -86,7 +88,7 @@ const(char)* sightShortfall(ref Script world, uint index, Arrival arrival) {
         return "left the body inside rock";
     } else if (arrival == Arrival.upon && nearestGroundTag(world.game) != sightAt(world.game.world.graph, index).ground) {
         return "arrived over another ground";
-    } else if (arrival == Arrival.below && !walk.nearestAround(world, world.game.characterState.position, materialNamed("game:collating-desk")).exists) {
+    } else if (arrival == Arrival.below && !walk.nearestAround(world, world.game.characterState.position, world.game.materialNamed("game:collating-desk")).exists) {
         return "has no collating desk near";
     } else if (arrival == Arrival.beside && !hasEvidence(world, title)) {
         return "arrived without what it names";
@@ -127,7 +129,7 @@ void creativeSights(ref Script world) {
     world.claim(Topic.navigation, "In creative every place, structure and kind of ground the default world declares can be gone to from the map, and the body arrives in the open.", declared >= LEAST_SIGHTS && reached == wanted, Measure.of("sights declared", declared), Measure.of("ways to go", wanted), Measure.of("arrived", reached), Measure.of("most corners searched", longest));
     if (!world.isFailed) {
         Hud hud;
-        Controls controls = Controls.make();
+        Controls controls = Controls.make(world.game.linkage.extras);
         world.game.openScreen(Screen.map);
         uint broken = 0;
         measureFit(world, hud, controls, broken);

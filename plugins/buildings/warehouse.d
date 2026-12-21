@@ -1,7 +1,8 @@
 module plugins.buildings.warehouse;
 
-import plugins.api.api : Rhythm;
-import plugins.buildings.building : Form, Lots, Parts, STORY, Spec, Traits, banded, chimney, crown, enter, makeParts, pickCrown, roof, shell, tiers, waterTower;
+import contract.site : Rhythm;
+import plugins.buildings.building : Form, Lots, Parts, Spec, Traits, banded, chimney, crown, enter, makeParts, pickCrown, roof, shell, tiers, waterTower;
+import plugins.turtle.turtle : STORY;
 
 enum Rhythm HIGH_ROWS = Rhythm(STORY, 2, 1);
 

@@ -1,0 +1,399 @@
+module plugins.lattice.weave;
+
+import core.stdc.math : fabs;
+import contract.binding : List, Named;
+import contract.material : Material;
+import contract.site : SitePart, Span;
+import plugins.lattice.regions : Memo, Nearest, REGION_REACH, fadedShare, kindIndexOf, nearestOf, richnessOf, shareFrom;
+import plugins.lattice.storeys : WaySettings;
+import plugins.turtle.turtle : Axis, Found, Lie, QUARTER_TURN, Turtle, backOf, isWellEdge, isWellVertex, lieOf, lowerOf, mixed, riseOf, roll, upOf, verticalOf;
+
+enum int MOST_FLIGHT_EDGES = 8;
+enum double MOST_STAIR_TILT = 15;
+enum ulong STAIR_SALT = 0x6B43A9B5;
+enum ulong WEAVE_SALT = 0x57454156;
+enum ulong BROKEN_SALT = 0x42524B4E;
+enum ulong DOUBLED_SALT = 0x44424C44;
+enum ulong KEEP_SALT = 0x4B454550;
+enum size_t MOST_REGION_WEAVES = 4;
+enum size_t MOST_REGIONS = 16;
+enum double HANG_CLEAR = 4;
+enum size_t MOST_FLOORS = 16;
+enum int POLE_TREADS = 4 * 2;
+enum int WELL = 4;
+enum ulong STRAND_FRUIT_SALT = 0x53544652;
+enum int LEAST_STRAND = 4;
+enum int MOST_STRAND = 14;
+enum double FRUIT_SHARE = 0.25;
+
+enum Stair : ubyte {
+    none,
+    spiral,
+    well,
+}
+
+struct Weave {
+    int beam;
+    double keep;
+    double broken;
+    double doubled;
+    double platformOdds;
+    double stairOdds;
+}
+
+struct Materials {
+    Material pole;
+    Material girder;
+    Material joint;
+    Material step;
+    Material lantern;
+    Material leaves;
+    Material hut;
+    Material roof;
+    List!(Material, MOST_FLOORS) floors;
+    Material island;
+    Material turf;
+    Material soil;
+    Material bridge;
+    Material boulder;
+    List!(Material, MOST_FLOORS) dusts;
+    Material growth;
+    Material manyhead;
+    Material manyheadBud;
+    Material vine;
+    Material fruit;
+    Material tie;
+    Material wayLamp;
+    Material ring;
+    Material bead;
+    Material limb;
+    Material star;
+    Material beacon;
+    Material deck;
+    Material rafter;
+    Material shelf;
+    List!(Material, MOST_FLOORS) shelfDecks;
+    List!(Material, MOST_FLOORS) books;
+    List!(Material, MOST_FLOORS) rocks;
+}
+
+struct Region {
+    double weight;
+    List!(Weave, MOST_REGION_WEAVES) weaves;
+    double lanternOdds;
+    double treeOdds;
+    double hutOdds;
+    double strandOdds;
+    double ringOdds;
+    double beadOdds;
+    double islandOdds;
+    double limbOdds;
+    double longLimbOdds;
+    double boulderOdds;
+    double growthOdds;
+    double manyheadOdds;
+    double clusterOdds;
+    double starOdds;
+    double twinOdds;
+    Material star;
+    double poleOdds;
+    Named area;
+    Material wayFloor;
+    int wayWidth;
+    int wayLanding;
+}
+
+struct Regions {
+    List!(Region, MOST_REGIONS) kinds;
+    Region between;
+    Region world;
+}
+
+struct Tuning {
+    double loadRadius;
+    double seedOdds;
+    double growthCover;
+    double starOdds;
+    double twinOdds;
+    double mazeWalkOdds;
+    double mazeSpokeOdds;
+    double mazeSupportOdds;
+    double mazeStarOdds;
+    double shelfKeep;
+    double shelfStairOdds;
+    double lampOdds;
+    double asteroidOdds;
+    int asteroidLeast;
+    int asteroidMost;
+    uint regionCore;
+    double regionFade;
+    double crustPatchOdds;
+    double crustStrandOdds;
+    double crustFruitOdds;
+}
+
+struct Lattice {
+    Materials materials;
+    Regions regions;
+    Tuning tuning;
+    WaySettings wayRules;
+}
+
+struct Root {
+    ulong vertex;
+    const(Lattice)* lattice;
+}
+
+enum Weaving : ubyte {
+    single,
+    regional,
+}
+
+struct Rule {
+    Root root;
+    Weaving weaving;
+    double abyss = 0;
+    double drop = 0;
+    Memo* memo;
+
+    ref const(Lattice) lattice() const return {
+        return *root.lattice;
+    }
+}
+
+double heightIn(Turtle at, ref const Rule rule) {
+    return at.openPen().height() + rule.drop * at.edgeCells();
+}
+
+Lie lifted(Lie lie, ref const Rule rule, int cells) {
+    double drop = rule.drop * cells;
+    return Lie(lie.near + drop, lie.far + drop);
+}
+
+Lie lieIn(Turtle edge, ref const Rule rule) {
+    return lifted(lieOf(edge), rule, edge.edgeCells());
+}
+
+struct Place {
+    ulong seed;
+    const(Region)* kind;
+    double share = 1;
+    Found seeded;
+}
+
+struct Shared {
+    Place place;
+    double share = 1;
+    Found found;
+}
+
+struct Sides {
+    Place[2] ends;
+    Shared along;
+}
+
+struct Woven {
+    const(Weave)* weave;
+    double share = 1;
+    Found found;
+}
+
+void besideEach(alias visit)(Turtle at) {
+    Turtle across = at.right();
+    Turtle side = at.pitchUp();
+    Turtle[6] ways = [at.forward(1), at.forward(-1), across.forward(1), across.forward(-1), side.forward(1), side.forward(-1)];
+    foreach (way; ways) {
+        visit(way, way.probeHash(SitePart.vertex));
+    }
+}
+
+double shareAt(uint distance, ref const Tuning tuning) {
+    return fadedShare(distance, tuning.regionCore, tuning.regionFade);
+}
+
+double wayShareAt(Turtle vertex, ref Rule rule) {
+    final switch (rule.weaving) {
+        case Weaving.single:
+            return 1;
+        case Weaving.regional:
+            const(Tuning)* tuning = &rule.lattice.tuning;
+            Nearest nearest = nearestOf!besideEach(*rule.memo, vertex, vertex.probeHash(SitePart.vertex), REGION_REACH, tuning.seedOdds);
+            return richnessOf(nearest, rule.lattice.wayRules.wayLeast) * shareFrom(nearest, tuning.regionCore, rule.lattice.wayRules.wayFade);
+    }
+}
+
+Place placeOf(Turtle vertex, ulong hash, ref Rule rule) {
+    const(Lattice)* lattice = rule.root.lattice;
+    Nearest nearest = nearestOf!besideEach(*rule.memo, vertex, hash, REGION_REACH, lattice.tuning.seedOdds);
+    if (nearest.found == Found.some) {
+        return Place(nearest.seed, &lattice.regions.kinds.items[kindIndexOf(nearest.seed, lattice.regions.kinds.slice())], shareAt(nearest.distance, lattice.tuning), Found.some);
+    } else {
+        return Place(0, &lattice.regions.between, 1, Found.none);
+    }
+}
+
+Place placeWith(Turtle vertex, ulong hash, ref Rule rule) {
+    final switch (rule.weaving) {
+        case Weaving.single:
+            return Place(0, &rule.lattice.regions.world, 1, Found.none);
+        case Weaving.regional:
+            return placeOf(vertex, hash, rule);
+    }
+}
+
+Place placeAt(Turtle vertex, ref Rule rule) {
+    final switch (rule.weaving) {
+        case Weaving.single:
+            return Place(0, &rule.lattice.regions.world, 1, Found.none);
+        case Weaving.regional:
+            return placeOf(vertex, vertex.probeHash(SitePart.vertex), rule);
+    }
+}
+
+bool isSamePlace(Place first, Place second) {
+    return first.seeded == second.seeded && first.seed == second.seed;
+}
+
+Shared sharedOf(Place near, Place far) {
+    if (isSamePlace(near, far)) {
+        return Shared(near, lowerOf(near.share, far.share), Found.some);
+    } else {
+        return Shared.init;
+    }
+}
+
+Sides sidesOf(Turtle start, ref Rule rule) {
+    Place near = placeAt(start, rule);
+    Place far = placeAt(start.forward(1), rule);
+    return Sides([near, far], sharedOf(near, far));
+}
+
+Woven wovenAt(Place place) {
+    if (place.kind.weaves.count == 0) {
+        return Woven.init;
+    } else {
+        return Woven(&place.kind.weaves.items[mixed(place.seed, WEAVE_SALT) % place.kind.weaves.count], place.share, Found.some);
+    }
+}
+
+Woven wovenAlong(Shared along) {
+    Woven woven = Woven.init;
+    if (along.found == Found.some) {
+        woven = wovenAt(along.place);
+        woven.share = along.share;
+    }
+    return woven;
+}
+
+Woven wovenOf(Turtle edge, ref Rule rule) {
+    return wovenAlong(sharedOf(placeAt(edge, rule), placeAt(edge.forward(1), rule)));
+}
+
+bool isStair(ulong edge, ref const Weave weave) {
+    return roll(edge, STAIR_SALT) < weave.stairOdds;
+}
+
+bool isUpright(Turtle edge) {
+    return fabs(riseOf(edge, Axis.z)) >= QUARTER_TURN - MOST_STAIR_TILT && fabs(riseOf(edge.forward(1), Axis.z)) >= QUARTER_TURN - MOST_STAIR_TILT;
+}
+
+bool isClimbedEdge(Turtle edge, ref const Weave weave) {
+    return isStair(edge.probeHash(SitePart.edge), weave) && isUpright(edge);
+}
+
+bool isClimbedAs(Turtle edge, ref Rule rule, ref const Weave weave) {
+    if (!isClimbedEdge(edge, weave)) {
+        return false;
+    } else {
+        Woven woven = wovenOf(edge, rule);
+        return woven.found == Found.some && woven.weave is &weave && isKept(edge, woven);
+    }
+}
+
+Turtle upwardOf(Turtle start) {
+    if (riseOf(start, Axis.z) > 0) {
+        return start;
+    } else {
+        return backOf(start);
+    }
+}
+
+struct Strut {
+    Span length;
+    Material material;
+    Axis axis;
+    Found doubled;
+    Stair stair;
+}
+
+Axis axisOf(Turtle start) {
+    Axis vertical = verticalOf(start);
+    if (vertical == Axis.z && verticalOf(start.forward(1)) == Axis.z) {
+        return Axis.z;
+    } else if (vertical == Axis.z) {
+        return upOf(start);
+    } else {
+        return vertical;
+    }
+}
+
+bool isFooted(Turtle start, ref const Weave weave, ref Rule rule) {
+    Turtle up = upwardOf(start);
+    int below = 1;
+    while (below <= MOST_FLIGHT_EDGES && isClimbedAs(up.forward(-below), rule, weave)) {
+        below += 1;
+    }
+    return below <= MOST_FLIGHT_EDGES;
+}
+
+bool isSpiralEdge(Turtle start, ref const Weave weave, ref Rule rule) {
+    return isUpright(start) && isFooted(start, weave, rule) && !isWellVertex(start) && !isWellVertex(start.forward(1));
+}
+
+Strut strutOf(Turtle start, ref const Weave weave, ref Rule rule, Axis vertical, int length) {
+    Strut strut = Strut(Span(1, length - 2), rule.lattice.materials.girder, vertical, Found.none, Stair.none);
+    if (vertical == Axis.z) {
+        strut.material = rule.lattice.materials.pole;
+    }
+    if (vertical == Axis.z && isWellEdge(start)) {
+        strut.stair = Stair.well;
+    } else {
+        ulong hash = start.probeHash(SitePart.edge);
+        if (roll(hash, BROKEN_SALT) < weave.broken) {
+            strut.length = Span(1, length / 2);
+        }
+        if (vertical == Axis.z && isStair(hash, weave) && isSpiralEdge(start, weave, rule)) {
+            strut.stair = Stair.spiral;
+        }
+        if (strut.stair == Stair.none && roll(hash, DOUBLED_SALT) < weave.doubled) {
+            strut.doubled = Found.some;
+        }
+    }
+    return strut;
+}
+
+bool isKept(Turtle start, ref const Woven woven) {
+    double keep = woven.weave.keep * woven.share;
+    return keep >= 1 || roll(start.probeHash(SitePart.edge), KEEP_SALT) < keep;
+}
+
+bool isFruitAt(ulong strand, int below, int length) {
+    return below == length - 1 || roll(mixed(strand, STRAND_FRUIT_SALT + below), STRAND_FRUIT_SALT) < FRUIT_SHARE;
+}
+
+bool probeOpen(Turtle end, double height) {
+    if (!(height < -HANG_CLEAR)) {
+        return false;
+    } else {
+        return height < -(end.probeCrust() * end.edgeCells() + HANG_CLEAR);
+    }
+}
+
+bool isHung(Turtle start, Lie lie, double abyss) {
+    double bottom = -abyss * start.edgeCells();
+    bool open = probeOpen(start, lie.near);
+    if (!open) {
+        open = probeOpen(start.forward(1), lie.far);
+    }
+    return open && (lie.near > bottom || lie.far > bottom);
+}

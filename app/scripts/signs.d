@@ -3,8 +3,8 @@ module app.scripts.signs;
 import app.script : Script;
 import app.scripts.claims : Measure, Topic, claim;
 import client.stencil : STENCIL_MARGIN, STENCIL_SIDE, Stencil;
-import common.material : has, lettered, letterings, materialCount;
-import plugins.api.api : Material;
+import common.material : Materials, has, materialCount;
+import contract.material : Material;
 
 enum uint LEAST_INKED_TEXELS = 500;
 enum uint INK_THRESHOLD = 128;
@@ -38,15 +38,16 @@ void signsLettering(ref Script world) {
     uint signs = 0;
     uint legible = 0;
     uint alike = 0;
-    foreach (index; 1 .. materialCount()) {
-        if (lettered.has(Material(cast(ubyte) index))) {
+    const(Materials)* materials = &world.game.loaded.materials;
+    foreach (index; 1 .. (*materials).materialCount()) {
+        if (materials.lettered.has(Material(cast(ubyte) index))) {
             signs += 1;
-            const(ubyte)[] drawn = first.paint(letterings.ptr[index]);
+            const(ubyte)[] drawn = first.paint(materials.letterings.ptr[index]);
             if (inkedTexels(drawn) >= LEAST_INKED_TEXELS && isInkInside(drawn)) {
                 legible += 1;
             }
             foreach (other; 1 .. index) {
-                if (lettered.has(Material(cast(ubyte) other)) && letterings.ptr[other] != letterings.ptr[index] && second.paint(letterings.ptr[other]) == first.paint(letterings.ptr[index])) {
+                if (materials.lettered.has(Material(cast(ubyte) other)) && materials.letterings.ptr[other] != materials.letterings.ptr[index] && second.paint(materials.letterings.ptr[other]) == first.paint(materials.letterings.ptr[index])) {
                     alike += 1;
                 }
             }

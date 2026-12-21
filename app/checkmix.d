@@ -8,7 +8,9 @@ import base.numbers : higherOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.position : Position;
 import common.view : Foresight, GraphView;
@@ -16,10 +18,10 @@ import common.worldgen.aggregate : MaterialMix, shellMix;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
 import common.worldgen.horospheres : chunkPointOf;
 import common.worldgen.shell : WorldShell;
-import common.worldgen.store : Standing;
+import common.worldgen.store : Membership;
+import contract.material : Material;
 import geometry.honeycomb : Corner;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
 import plugins.turtle.turtle : PI;
 
 enum uint MIX_FOOTPRINTS = 8;
@@ -97,9 +99,9 @@ Position walkedFrom(ref Graph graph, Motion!float from, Vec4!double toward, doub
     return at;
 }
 
-ExitStatus checkFarMix(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkFarMix(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
         fprintf(output, "check-far-mix: this world declares no shell\n");
@@ -134,7 +136,7 @@ ExitStatus checkFarMix(FILE* output, ubyte dimension, Worldgen worldgen) {
             foreach (at; targets.slice()) {
                 uint slot = view.slotOf(at.node).value;
                 Corner corner = chunkPointOf(at.local * Point!float.origin()).corner;
-                ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Standing.outside));
+                ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Membership.outside));
                 if (!view.isBlocked && params.shell !is null) {
                     GeneratedVoxels generated = params.generateVoxels();
                     uint watchedCells = 0;

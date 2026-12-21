@@ -25,8 +25,11 @@ import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
 import core.stdc.math : coshf, fabs, fabsf, floor, sqrtf;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
-import plugins.api.api : Material;
-import plugins.game.game : DialTurn, Key, SIGHT_REFRESH, oreMaterials;
+import contract.material : Material;
+import plugins.game.oresight : SIGHT_REFRESH, oreMaterials;
+import plugins.game.senses : dial, feelAgain, undial;
+import plugins.game.ui : DialTurn;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 
 enum float EYE_AGREES = 1e-4f;
@@ -263,8 +266,8 @@ void perceptionShapeSeams(ref Script world) {
     walk.spawn(world);
     Mesher mesher;
     DetailSampler sampler;
-    mesher.setup(world.game.world.graph.layout.dimension);
-    sampler.setup();
+    mesher.setup(world.game.world.graph.layout.dimension, world.game.loaded.materials);
+    sampler.setup(world.game.loaded.materials);
     Seams seams;
     uint nodes = 0;
     world.game.generateWithin(world.game.characterState.position, SEAM_GENERATED);
@@ -298,7 +301,7 @@ void sightOre(ref Script world) {
     walk.spawn(world);
     world.mode(MovementMode.noclip);
     world.press(ORE_DIVE / walk.NOCLIP_SPEED, Key.down);
-    Maybe!Position vein = walk.ensureNearest(world, world.game.characterState.position, materialNamed(SOUGHT_ORE), ORE_RINGS);
+    Maybe!Position vein = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(SOUGHT_ORE), ORE_RINGS);
     world.check(vein.exists, "no sulfur lies within %u hops under spawn", ORE_RINGS);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -310,7 +313,7 @@ void sightOre(ref Script world) {
         uint ores = 0;
         foreach (place; world.game.sought.slice()) {
             Maybe!Material held = walk.generatedAt(world, place);
-            if (held.exists && oreMaterials().has(held.value)) {
+            if (held.exists && oreMaterials(world.game).has(held.value)) {
                 ores += 1;
             }
         }

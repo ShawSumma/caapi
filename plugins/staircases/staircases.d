@@ -1,8 +1,10 @@
 module plugins.staircases.staircases;
 
-import plugins.api.api : Box, Down, Material, RoomTag, Span, Spot, Weight, tagNamed;
-import plugins.api.binding : bound;
-import plugins.api.content : Content;
+import contract.binding : bound;
+import contract.content : Content;
+import contract.material : Material;
+import contract.site : Box, Down, Span, Spot, Weight;
+import contract.tags : RoomTag, tagNamed;
 import plugins.turtle.turtle : Turtle, boxOf, higherOf, lowerOf, middle, upright;
 
 enum int FOOTING = 8;
@@ -27,10 +29,8 @@ struct Materials {
     Material deck;
 }
 
-__gshared Materials materials;
-
-void resolveStaircases(const(Content)* content) {
-    materials = content.bound!Materials("staircases:materials");
+Materials staircasesOf(const(Content)* content) {
+    return content.bound!Materials("staircases:materials");
 }
 
 struct Door {
@@ -48,7 +48,7 @@ struct Seen {
 
 enum int ENTRY_HEADROOM = 4;
 
-void entryDown(ref const Seen seen, int drop) {
+void entryDown(ref const Seen seen, int drop, ref const Materials materials) {
     foreach (step; 1 .. drop + 1) {
         int near = seen.door.wall + seen.door.outward * (TREAD_DEEP * step - 1);
         int far = seen.door.wall + seen.door.outward * TREAD_DEEP * step;
@@ -63,7 +63,7 @@ void entryDown(ref const Seen seen, int drop) {
     seen.from.paint(Material.none, boxOf(x, y, Span(-drop, ENTRY_HEADROOM - 1 - drop)));
 }
 
-void footing(Turtle tower, Span x, Span y, int floor) {
+void footing(Turtle tower, Span x, Span y, int floor, ref const Materials materials) {
     tower.fill(materials.stone, boxOf(x, y, Span(floor - FOOTING, floor - 1)));
 }
 
@@ -99,7 +99,7 @@ bool isLoopFace(int x, int row) {
     return !isInLoop(x, row) && (isInLoop(x - 1, row) || isInLoop(x + 1, row) || isInLoop(x, row - 1) || isInLoop(x, row + 1));
 }
 
-Seen alwaysUp(Turtle at) {
+Seen alwaysUp(Turtle at, ref const Materials materials) {
     Turtle tower = upright(at);
     int outer = LOOP_HALF + LOOP_BAND;
     int top = 2 * LOOP_HALF;
@@ -111,7 +111,7 @@ Seen alwaysUp(Turtle at) {
     Span left = Span(-LOOP_HALF, -1);
     Span lower = Span(0, LOOP_HALF - 1);
     Span upper = Span(LOOP_HALF, top - 1);
-    footing(tower, wide, walls, 0);
+    footing(tower, wide, walls, 0, materials);
     tower.paint(materials.stone, boxOf(wide, walls, Span(-LOOP_BAND, top + LOOP_BAND - 1)));
     tower.paint(materials.glass, boxOf(inside, Span(walls.low, walls.low), room));
     tower.paint(materials.glass, boxOf(inside, Span(walls.high, walls.high), room));
@@ -201,16 +201,16 @@ struct Flight {
     }
 }
 
-Seen threeDowns(Turtle at) {
-    return threeDownsAt(at, 0, HALL_DOOR);
+Seen threeDowns(Turtle at, ref const Materials materials) {
+    return threeDownsAt(at, 0, HALL_DOOR, materials);
 }
 
-Seen threeDownsAt(Turtle at, int floor, Span door) {
+Seen threeDownsAt(Turtle at, int floor, Span door, ref const Materials materials) {
     Turtle tower = upright(at);
     int high = HALL_LOW + HALL_SIDE;
     Span shell = Span(HALL_LOW - 1, high);
     Span inside = Span(HALL_LOW, high - 1);
-    footing(tower, shell, shell, floor);
+    footing(tower, shell, shell, floor, materials);
     tower.paint(materials.stone, boxOf(shell, shell, Span(floor - 1, floor + HALL_SIDE)));
     tower.paint(Material.none, boxOf(inside, inside, Span(floor, floor + HALL_SIDE - 1)));
     tower.paint(materials.glass, boxOf(Span(high, high), HALL_WINDOW, Span(floor + HALL_WINDOW_HIGH.low, floor + HALL_WINDOW_HIGH.high)));
@@ -263,13 +263,13 @@ enum int MOBIUS_WIRE = 2;
 enum int MOBIUS_LEVER = 0;
 enum int MOBIUS_LAMP = 2;
 
-Seen mobius(Turtle at) {
+Seen mobius(Turtle at, ref const Materials materials) {
     Turtle tower = upright(at);
     Span column = tower.column();
     Span walls = Span(LANE.low - 1, LANE.high + 1);
     Span inside = Span(column.low + 1, column.high - 1);
     Span tall = Span(0, MOBIUS_CEILING);
-    footing(tower, column, walls, 0);
+    footing(tower, column, walls, 0, materials);
     tower.paint(materials.stone, boxOf(column, walls, Span(-1, MOBIUS_CEILING)));
     tower.paint(materials.glass, boxOf(inside, Span(walls.low, walls.low), tall));
     tower.paint(materials.glass, boxOf(inside, Span(walls.high, walls.high), tall));

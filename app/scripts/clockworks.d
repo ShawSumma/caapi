@@ -8,17 +8,19 @@ import client.world : Placement;
 import common.character.controller : movedBy;
 import common.position : Position;
 import geometry.cube : DIRECTIONS, Direction, Sign;
-import plugins.api.api : Material;
-import plugins.crafting.crafting : Product, Station, isConsumedBy, recipes, stations;
+import contract.material : Material;
+import plugins.crafting.crafting : Product, Station, isConsumedBy;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
+import plugins.game.beacons : Beacon, sightingOf;
 import plugins.game.bindings : Rules;
 import plugins.game.clockworks : Waiting, chooseRecipe, clockworkAt, listedRecipe, recipesAt, setClockwork, stateText, stationAt, toggleGoing;
-import plugins.game.game : Beacon, Game, Held, STATION_REACH, highestMiningTier, requiredTierOf;
+import plugins.game.crafts : craft, isNearStation;
+import plugins.game.game : Game, Held, STATION_REACH;
 import plugins.game.hud : LINE_CAPACITY;
+import plugins.game.mining : highestMiningTier, requiredTierOf;
 import plugins.game.pipes : ensureChest;
-import plugins.game.roles : clockworkItem, votiveItem;
 import plugins.game.save : Writer, writeGame;
 import plugins.game.storage : chestAt;
 import plugins.game.tags : Placer;
@@ -117,10 +119,10 @@ bool isToldOf(ref const Game game, const(char)[] part) {
 }
 
 bool lay(ref Script world, Placement at, string name) {
-    Material material = materialNamed(name);
+    Material material = world.game.materialNamed(name);
     bool laid = world.game.world.setVoxel(at.chunk, at.coords, material);
     if (laid) {
-        world.game.settlePlaced(Stack(named(name), 1), material, at, Placer.init);
+        world.game.settlePlaced(Stack(world.game.named(name), 1), material, at, Placer.init);
     }
     return laid;
 }
@@ -173,8 +175,8 @@ Maybe!Row buildRow(ref Script world, string station) {
 MaybeIndex!uint listingOf(ref Script world, BlockSpot at, uint recipe) {
     Station station = stationAt(world.game, at).value;
     MaybeIndex!uint found;
-    foreach (listed; 0 .. recipesAt(station)) {
-        if (listedRecipe(station, listed) == MaybeIndex!uint.of(recipe)) {
+    foreach (listed; 0 .. recipesAt(world.game.crafting.recipes.slice(), station)) {
+        if (listedRecipe(world.game.crafting.recipes.slice(), station, listed) == MaybeIndex!uint.of(recipe)) {
             found = MaybeIndex!uint.of(listed);
         }
     }
@@ -184,19 +186,19 @@ MaybeIndex!uint listingOf(ref Script world, BlockSpot at, uint recipe) {
 bool setInto(ref Script world, BlockSpot station, string recipe) {
     world.game.machine = station.chunk;
     world.game.machineCell = station.cell;
-    world.game.store(Stack(clockworkItem, 1));
+    world.game.store(Stack(world.game.tables.roles.clockworkItem, 1));
     setClockwork(world.game, 0);
-    MaybeIndex!uint listed = listingOf(world, station, recipeNamed(recipe));
+    MaybeIndex!uint listed = listingOf(world, station, world.game.recipeNamed(recipe));
     if (listed.exists) {
         chooseRecipe(world.game, listed.value);
     }
     MaybeIndex!uint found = clockworkAt(world.game, station);
-    return found.exists && world.game.clockworks.ptr[found.value].recipe == MaybeIndex!uint.of(recipeNamed(recipe)) && world.game.inventory.countOf(clockworkItem) == 0;
+    return found.exists && world.game.clockworks.ptr[found.value].recipe == MaybeIndex!uint.of(world.game.recipeNamed(recipe)) && world.game.inventory.countOf(world.game.tables.roles.clockworkItem) == 0;
 }
 
 void fill(ref Script world, BlockSpot at, string name, uint count) {
     uint chest = ensureChest(world.game, at);
-    world.game.chests.ptr[chest].held.gain(Stack(named(name), count));
+    world.game.storeInto(world.game.chests.ptr[chest].held, Stack(world.game.named(name), count));
 }
 
 uint heldIn(ref Script world, BlockSpot at, Item item) {
@@ -209,7 +211,7 @@ uint heldIn(ref Script world, BlockSpot at, Item item) {
 }
 
 uint ingredientsIn(ref Script world, BlockSpot at) {
-    return heldIn(world, at, named(TEMPLE_IRON)) + heldIn(world, at, named(STEEL));
+    return heldIn(world, at, world.game.named(TEMPLE_IRON)) + heldIn(world, at, world.game.named(STEEL));
 }
 
 Waiting waitingAt(ref Script world, BlockSpot at) {
@@ -264,9 +266,9 @@ void madeAway(ref Script world) {
         float away = distanceTo(world, row.station);
         world.wait(MAKING_SECONDS);
         bool loaded = world.game.materialAt(row.station.chunk, row.station.cell).exists;
-        uint made = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+        uint made = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
         uint left = ingredientsIn(world, row.spots[SOURCE_CELL]) + ingredientsIn(world, row.station);
-        world.claim(Topic.crafting, "A lab with a clockwork set to cast votives makes one by itself: three temple iron and three steel put in a chest go by inlet, pipe and outlet into the lab's store, and with the body away from the lab but its place loaded, a votive comes out through another inlet, pipe and outlet into a second chest, the ingredients spent.", set && loaded && away > STATION_REACH.value && made == 1 && left == 0 && world.game.inventory.countOf(votiveItem) == 0, Measure.of("clockwork set to cast votives", set), Measure.of("body's distance from the lab", away), Measure.of("reach at which the body works a station", STATION_REACH.value), Measure.of("lab loaded", loaded), Measure.of("votives in the far chest", made), Measure.of("temple iron and steel left", left));
+        world.claim(Topic.crafting, "A lab with a clockwork set to cast votives makes one by itself: three temple iron and three steel put in a chest go by inlet, pipe and outlet into the lab's store, and with the body away from the lab but its place loaded, a votive comes out through another inlet, pipe and outlet into a second chest, the ingredients spent.", set && loaded && away > STATION_REACH.value && made == 1 && left == 0 && world.game.inventory.countOf(world.game.tables.roles.votiveItem) == 0, Measure.of("clockwork set to cast votives", set), Measure.of("body's distance from the lab", away), Measure.of("reach at which the body works a station", STATION_REACH.value), Measure.of("lab loaded", loaded), Measure.of("votives in the far chest", made), Measure.of("temple iron and steel left", left));
         lateClockwork(world);
     }
 }
@@ -275,19 +277,20 @@ void lateClockwork(ref Script world) {
     uint makers = 0;
     uint atLab = 0;
     uint fromSteel = 0;
-    foreach (ref recipe; recipes()) {
-        if (recipe.made.product == Product.item && recipe.made.item == clockworkItem) {
+    foreach (ref recipe; world.game.crafting.recipes.slice()) {
+        if (recipe.made.product == Product.item && recipe.made.item == world.game.tables.roles.clockworkItem) {
             makers += 1;
-            if (stations()[recipe.station.id].name == LAB_STATION) {
+            if (world.game.crafting.stations.ptr[recipe.station.id].name == LAB_STATION) {
                 atLab += 1;
             }
-            if (named(STEEL).isConsumedBy(recipe) && named(LOGIC_BLOCK).isConsumedBy(recipe)) {
+            if (world.game.named(STEEL).isConsumedBy(recipe) && world.game.named(LOGIC_BLOCK).isConsumedBy(recipe)) {
                 fromSteel += 1;
             }
         }
     }
-    uint steelTier = requiredTierOf(materialNamed(STEEL));
-    world.claim(Topic.crafting, "A clockwork comes late by what it needs: it is made only at a lab, from a logic block and steel, and steel is mined only with the best pickaxe.", makers > 0 && atLab == makers && fromSteel == makers && steelTier == highestMiningTier(), Measure.of("recipes that make a clockwork", makers), Measure.of("of them at a lab", atLab), Measure.of("of them from a logic block and steel", fromSteel), Measure.of("tier steel needs", steelTier), Measure.of("best tier", highestMiningTier()));
+    uint steelTier = world.game.tables.mining.requiredTierOf(world.game.materialNamed(STEEL));
+    uint bestTier = world.game.tables.mining.highestMiningTier();
+    world.claim(Topic.crafting, "A clockwork comes late by what it needs: it is made only at a lab, from a logic block and steel, and steel is mined only with the best pickaxe.", makers > 0 && atLab == makers && fromSteel == makers && steelTier == bestTier, Measure.of("recipes that make a clockwork", makers), Measure.of("of them at a lab", atLab), Measure.of("of them from a logic block and steel", fromSteel), Measure.of("tier steel needs", steelTier), Measure.of("best tier", bestTier));
 }
 
 void saysWaiting(ref Script world) {
@@ -298,7 +301,7 @@ void saysWaiting(ref Script world) {
         bool set = setInto(world, row.station, CAST_VOTIVE);
         feedVotive(world, row);
         world.wait(MAKING_SECONDS);
-        uint first = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+        uint first = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
         Waiting dry = waitingAt(world, row.station);
         char[LINE_CAPACITY] buffer;
         const(char)[] said = "";
@@ -311,12 +314,12 @@ void saysWaiting(ref Script world) {
         toggleGoing(world.game, 0);
         feedVotive(world, row);
         world.wait(MAKING_SECONDS);
-        uint stopped = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+        uint stopped = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
         Waiting held = waitingAt(world, row.station);
         uint stored = ingredientsIn(world, row.station);
         toggleGoing(world.game, 0);
         world.wait(MAKING_SECONDS);
-        uint resumed = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+        uint resumed = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
         world.claim(Topic.crafting, "A clockwork can be stopped: stopped and fed again, the lab's store fills but nothing is cast, and started again it casts the second votive.", stopped == 1 && held == Waiting.stopped && stored == 2 * CAST_COUNT && resumed == 2, Measure.of("votives while stopped", stopped), Measure.of("ingredients in the store while stopped", stored), Measure.of("votives once started again", resumed));
     }
 }
@@ -344,11 +347,11 @@ void setGoing(ref Script world) {
         if (!world.isFailed) {
             feedVotive(world, row);
             world.wait(MAKING_SECONDS);
-            uint idle = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+            uint idle = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
             Waiting waiting = waitingAt(world, row.station);
-            bool turned = world.game.turn(beside.value.at.chunk, beside.value.at.coords, materialNamed(LEVER));
+            bool turned = world.game.turn(beside.value.at.chunk, beside.value.at.coords, world.game.materialNamed(LEVER));
             world.wait(MAKING_SECONDS);
-            uint going = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+            uint going = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
             world.claim(Topic.crafting, "A clockwork is set going by a signal: with a lever touching the lab, fed and left with the lever off it waits for its signal and casts nothing; turned on, the lever's signal sets it going and a votive comes out.", set && idle == 0 && waiting == Waiting.signal && turned && going == 1, Measure.of("votives with the lever off", idle), Measure.of("waits for its signal", waiting == Waiting.signal), Measure.of("lever turned on", turned), Measure.of("votives with the lever on", going));
         }
     }
@@ -363,16 +366,16 @@ void keptInSave(ref Script world) {
         feedVotive(world, row);
         world.wait(HALF_MADE_SECONDS);
         Time before = leftAt(world, row.station);
-        bool midway = waitingAt(world, row.station) == Waiting.nothing && before > Time(0) && before < recipes()[recipeNamed(CAST_VOTIVE)].time;
+        bool midway = waitingAt(world, row.station) == Waiting.nothing && before > Time(0) && before < world.game.crafting.recipes.ptr[world.game.recipeNamed(CAST_VOTIVE)].time;
         Writer writer;
         writeGame(world.game, writer);
         if (loadsBack(world, writer)) {
             loadAround(world);
             MaybeIndex!uint found = clockworkAt(world.game, row.station);
-            bool recipeKept = found.exists && world.game.clockworks.ptr[found.value].recipe == MaybeIndex!uint.of(recipeNamed(CAST_VOTIVE));
+            bool recipeKept = found.exists && world.game.clockworks.ptr[found.value].recipe == MaybeIndex!uint.of(world.game.recipeNamed(CAST_VOTIVE));
             Time after = leftAt(world, row.station);
             world.wait(MAKING_SECONDS);
-            uint made = heldIn(world, row.spots[KEPT_CELL], votiveItem);
+            uint made = heldIn(world, row.spots[KEPT_CELL], world.game.tables.roles.votiveItem);
             uint left = ingredientsIn(world, row.spots[SOURCE_CELL]) + ingredientsIn(world, row.station);
             world.link(Topic.crafting, Topic.saves, "A clockwork's work is kept in the save: saved and loaded back halfway through casting a votive, the lab keeps its clockwork, what it is set to and how long is left, and casts the votive with nothing lost.", set && midway && recipeKept && fabsf(after.value - before.value) < SAME_LEFT && made == 1 && left == 0, Measure.of("seconds left when saved", before.value), Measure.of("seconds left when loaded", after.value), Measure.of("still set to cast votives", recipeKept), Measure.of("votives made after loading", made), Measure.of("temple iron and steel left", left));
         }
@@ -396,20 +399,20 @@ void onlyWherePlayerCould(ref Script world) {
             fill(world, anvil, GLASS, LENS_GLASS);
             fill(world, anvil, IRON_BAR, 1);
             world.game.usedStations[station.id] = Maybe!Beacon.of(Beacon(anvil.chunk, anvil.cell));
-            world.game.store(Stack(named(GLASS), LENS_GLASS));
-            world.game.store(Stack(named(IRON_BAR), 1));
-            bool queued = world.game.craft(recipeNamed(CUT_LENS));
+            world.game.store(Stack(world.game.named(GLASS), LENS_GLASS));
+            world.game.store(Stack(world.game.named(IRON_BAR), 1));
+            bool queued = world.game.craft(world.game.recipeNamed(CUT_LENS));
             world.wait(LENS_SECONDS);
             bool near = world.game.isNearStation(station);
-            uint cutOutside = heldIn(world, anvil, named(RISING_LENS));
-            uint yoursOutside = world.game.inventory.countOf(named(RISING_LENS));
+            uint cutOutside = heldIn(world, anvil, world.game.named(RISING_LENS));
+            uint yoursOutside = world.game.inventory.countOf(world.game.named(RISING_LENS));
             Waiting outside = waitingAt(world, anvil);
             Maybe!Held beside = world.game.heldBeside(at, DIRECTIONS[ROW_SIDE]);
             world.check(beside.exists && lay(world, beside.value.at, AURORA), "no aurora could be laid beside the anvil");
             if (!world.isFailed) {
                 world.wait(LENS_SECONDS);
-                uint cutInside = heldIn(world, anvil, named(RISING_LENS));
-                uint yoursInside = world.game.inventory.countOf(named(RISING_LENS));
+                uint cutInside = heldIn(world, anvil, world.game.named(RISING_LENS));
+                uint yoursInside = world.game.inventory.countOf(world.game.named(RISING_LENS));
                 world.claim(Topic.crafting, "A clockwork makes only what the body could make in its place: an anvil's clockwork set to cut a rising lens waits for aurora touching the anvil and cuts nothing, as the body beside the anvil, not in aurora, cuts nothing from the same recipe queued; with aurora laid against the anvil the clockwork cuts the lens and the body, still outside it, does not.", set && queued && near && cutOutside == 0 && yoursOutside == 0 && outside == Waiting.place && cutInside == 1 && yoursInside == 0, Measure.of("body near the anvil", near), Measure.of("lenses the clockwork cut without aurora", cutOutside), Measure.of("lenses the body cut", yoursOutside), Measure.of("clockwork waits for its place", outside == Waiting.place), Measure.of("lenses the clockwork cut with aurora touching", cutInside), Measure.of("lenses the body cut then", yoursInside));
             }
         }

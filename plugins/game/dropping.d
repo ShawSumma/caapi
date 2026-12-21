@@ -6,8 +6,10 @@ import base.vector3 : Vec3, plus, scaled;
 import client.camera : CAMERA_FORWARD;
 import common.position : Position;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
-import plugins.game.game : Game, ThrownMotion, flown;
+import plugins.game.beacons : sightingOfPlace;
+import plugins.game.game : Game;
 import plugins.game.save : Reader, Remap, Section, Writer;
+import plugins.game.thrown : ThrownMotion, flown;
 
 enum string DROPPED_SECTION = "game:dropped";
 enum Speed DROP_SPEED = Speed(0.6f);

@@ -8,17 +8,19 @@ import base.hashmap : HashMap, Present;
 import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf, lowerOf;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : materialNames;
 import common.view : SlotKey;
-import common.worldgen.climate : Climate, ClimateSpread, CoverRoll, NodeClimate, ReliefMoments, SURFACE_DRAWS, addInnovationWeights, addSurfaceShares, climateSpread, coarseClimate, driftOf, gaussianDistance, innovationVariance, reliefMoments, reliefMomentsExact, residualBound, skippedInnovations, surfaceOf, uniformSumDensity;
+import common.worldgen.climate : Climate, CoverRoll, NodeClimate, driftOf;
+import common.worldgen.climatestats : ClimateSpread, ReliefMoments, SURFACE_DRAWS, addInnovationWeights, addSurfaceShares, climateSpread, coarseClimate, gaussianDistance, innovationVariance, reliefMoments, reliefMomentsExact, residualBound, skippedInnovations, surfaceOf, uniformSumDensity;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : Crust, ROOT, UndersideSpread, ensureGroundNode, ensureGrounds, undersideMaterial, undersideOf, undersideSpread;
-import common.worldgen.palette : DRIFT_COUNT, Drift;
+import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
 import common.worldgen.structure : GROUND_RING, ensureGroundRing;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : Face;
-import plugins.api.api : MOST_MATERIALS, Material;
 
 enum uint COARSE_RINGS = 4;
 enum uint MOST_COARSE_GENERATIONS = 4;
@@ -85,9 +87,9 @@ Array!uint groundsWithin(ref Graph graph, uint rings) {
     return found;
 }
 
-ExitStatus checkCoarseClimate(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkCoarseClimate(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         Array!uint grounds = graph.groundsWithin(COARSE_RINGS);
@@ -107,7 +109,7 @@ ExitStatus checkCoarseClimate(FILE* output, ubyte dimension, Worldgen worldgen) 
                         worst = higherOf(worst, fabs(residual - graph.view.skippedInnovations(slot, cast(uint) generations, drift)));
                     }
                 }
-                double bound = residualBound(drift, cast(uint) generations);
+                double bound = worlds.loaded.palette.residualBound(drift, cast(uint) generations);
                 bool exact = worst <= COARSE_FLOAT_TOLERANCE;
                 bool bounded = residuals.meanSquare() <= bound + COARSE_MOST_ERRORS * residuals.squareError();
                 if (!exact || !bounded) {
@@ -171,9 +173,9 @@ Array!(uint[GROUND_RING]) independentFootprints(ref Graph graph) {
     return chosen;
 }
 
-ExitStatus checkCoarseFootprints(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkCoarseFootprints(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
@@ -226,9 +228,10 @@ ExitStatus checkCoarseFootprints(FILE* output, ubyte dimension, Worldgen worldge
     return exitStatus(!problem.isPresent && fitting);
 }
 
-ExitStatus checkCoarseRelief(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkCoarseRelief(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    const(Palette)* palette = &worlds.loaded.palette;
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
@@ -255,7 +258,7 @@ ExitStatus checkCoarseRelief(FILE* output, ubyte dimension, Worldgen worldgen) {
                 double ruggedVariance = graph.view.innovationVariance(slot, FOOTPRINT_GENERATIONS, Drift.ruggedness);
                 HashMap!(SlotKey, double) ruggedWeights;
                 graph.view.addInnovationWeights(slot, FOOTPRINT_GENERATIONS, 1, Drift.ruggedness, ruggedWeights);
-                ReliefMoments moments = reliefMomentsExact(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedWeights);
+                ReliefMoments moments = (*palette).reliefMomentsExact(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedWeights);
                 double span;
                 Array!double density = uniformSumDensity(ruggedWeights, span);
                 double mass = 0;
@@ -269,9 +272,9 @@ ExitStatus checkCoarseRelief(FILE* output, ubyte dimension, Worldgen worldgen) {
                 densityCount += 1;
                 density.release();
                 ruggedWeights.release();
-                ReliefMoments gaussian = reliefMoments(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedVariance);
+                ReliefMoments gaussian = (*palette).reliefMoments(coarse.broad + coarse.local, hillsVariance, coarse.ruggedness, ruggedVariance);
                 double calm = actual.calm;
-                double relief = actual.climate().relief;
+                double relief = actual.climate(*palette).relief;
                 double difference = relief - calm * moments.mean;
                 offset += difference / GROUND_RING;
                 squares += difference * difference / GROUND_RING;
@@ -322,8 +325,8 @@ double poissonTail(double expected, double seen) {
     return lowerOf(below, atOrAbove);
 }
 
-void printMaterialLine(FILE* output, Material material, double seenShare, double expectedShare, double seenCount, double expectedCount, double offset, double error, bool matched) {
-    const(char)[] name = materialNames.ptr[material.id];
+void printMaterialLine(FILE* output, const(const(char)[])[] materialNames, Material material,double seenShare, double expectedShare, double seenCount, double expectedCount, double offset, double error, bool matched) {
+    const(char)[] name = materialNames[material.id];
     if (expectedCount < POISSON_LIMIT) {
         fprintf(output, "%-28.*s seen %.4f expected %.4f (nodes %.0f against %.1f, Poisson tail %.3g)%s\n", cast(int) name.length, name.ptr, seenShare, expectedShare, seenCount, expectedCount, poissonTail(expectedCount, seenCount), textFor(matched, "", " FAILS"));
     } else {
@@ -339,9 +342,10 @@ bool isMaterialMatched(double expectedCount, double seenCount, double offset, do
     }
 }
 
-ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkCoarseSurface(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    const(Palette)* palette = &worlds.loaded.palette;
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
@@ -355,12 +359,12 @@ ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) 
             foreach (slot; footprint) {
                 double[MOST_MATERIALS] own = 0;
                 ClimateSpread spread = graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS);
-                addSurfaceShares(spread, graph.idAt(slot).spice(), 1, own);
+                (*palette).addSurfaceShares(spread, graph.idAt(slot).spice(), 1, own);
                 foreach (id; 0 .. MOST_MATERIALS) {
                     expected[id] += own[id] / GROUND_RING;
                     chance[id] += own[id] * (1 - own[id]) / (GROUND_RING * GROUND_RING);
                 }
-                seen[surfaceOf(graph.view.ensureState(slot).climate.climate(), CoverRoll(graph.idAt(slot).spice())).id] += 1.0 / GROUND_RING;
+                seen[(*palette).surfaceOf(graph.view.ensureState(slot).climate.climate(*palette), CoverRoll(graph.idAt(slot).spice())).id] += 1.0 / GROUND_RING;
             }
             foreach (id; 0 .. MOST_MATERIALS) {
                 if (expected[id] > 0 || seen[id] > 0) {
@@ -380,7 +384,7 @@ ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) 
                 if (!centred) {
                     fitting = false;
                 }
-                printMaterialLine(output, Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, centred);
+                printMaterialLine(output, worlds.loaded.materials.names.slice(), Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, centred);
             }
         }
         footprints.release();
@@ -391,9 +395,10 @@ ExitStatus checkCoarseSurface(FILE* output, ubyte dimension, Worldgen worldgen) 
     return exitStatus(!problem.isPresent && fitting);
 }
 
-ExitStatus checkCoarseUnderside(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkCoarseUnderside(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    const(Palette)* palette = &worlds.loaded.palette;
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         Array!(uint[GROUND_RING]) footprints = graph.independentFootprints();
@@ -411,8 +416,8 @@ ExitStatus checkCoarseUnderside(FILE* output, ubyte dimension, Worldgen worldgen
             double[MOST_MATERIALS] seen = 0;
             foreach (slot; footprint) {
                 Crust crust = graph.view.ensureGrounds(slot).items[0].crust;
-                Climate actual = graph.view.ensureState(slot).climate.climate();
-                UndersideSpread spread = undersideSpread(graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS), crust, graph.idAt(slot).spice());
+                Climate actual = graph.view.ensureState(slot).climate.climate(*palette);
+                UndersideSpread spread = (*palette).undersideSpread(graph.view.climateSpread(slot, FOOTPRINT_GENERATIONS), crust, graph.idAt(slot).spice());
                 double difference = undersideOf(crust, actual) - spread.depth;
                 depthOffset += difference / GROUND_RING;
                 depthSquares += difference * difference / GROUND_RING;
@@ -421,7 +426,7 @@ ExitStatus checkCoarseUnderside(FILE* output, ubyte dimension, Worldgen worldgen
                     expected[id] += spread.shares[id] / GROUND_RING;
                     chance[id] += spread.shares[id] * (1 - spread.shares[id]) / (GROUND_RING * GROUND_RING);
                 }
-                seen[undersideMaterial(crust, actual).id] += 1.0 / GROUND_RING;
+                seen[(*palette).undersideMaterial(crust, actual).id] += 1.0 / GROUND_RING;
             }
             depths.add(depthOffset);
             depthSpreads.add(depthSquares - depthVariance);
@@ -449,7 +454,7 @@ ExitStatus checkCoarseUnderside(FILE* output, ubyte dimension, Worldgen worldgen
                 if (!matched) {
                     fitting = false;
                 }
-                printMaterialLine(output, Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, matched);
+                printMaterialLine(output, worlds.loaded.materials.names.slice(), Material(cast(ubyte) id), seenTotal[id] / footprints.length, expectedTotal[id] / footprints.length, seenCount, expectedCount, offsets[id].mean(), error, matched);
             }
         }
         footprints.release();

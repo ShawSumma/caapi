@@ -7,11 +7,11 @@ import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.stdio : printed;
 import base.units : Time;
-import app.linked : LINKED;
-import client.plugins : Linked, gatherWorlds, worldCount, worldNameAt;
-import client.structures : StructureProblem, WorldStep;
+import app.linked : LINKAGE, LINKED;
+import client.plugins : Linked, Worlds, gatherWorlds;
+import client.structures : StructureProblem;
 import common.settings : CHUNK_DIMENSION;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 import arbor = plugins.arbor.plugin;
 import babel = plugins.babel.plugin;
 import backrooms = plugins.backrooms.plugin;
@@ -29,12 +29,17 @@ import fixtures = plugins.fixtures.plugin;
 import plugins.game.clicks : clickHud, hudClickOf;
 import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
-import plugins.game.screens : settingOf, settingValueOf;
-import plugins.game.game : Game, KeyStroke, MOST_STEP_SECONDS, MenuStage, NoteKind, PickKind, SaveName, Screen, UiAction, UiKind, WorldPick, frameInputOf;
-import plugins.game.hud : FrameMeter, Hud, MouseCapture, STATUS_CAPACITY, statusLine;
-import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName, typeText;
+import plugins.game.game : Game, MOST_STEP_SECONDS;
+import plugins.game.hud : Hud;
+import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, buttonName, typeText;
+import plugins.game.keys : KeyStroke, frameInputOf;
+import plugins.game.markers : buildMarkers;
+import plugins.game.menuscreen : settingOf, settingValueOf;
 import plugins.game.restart : worldgenOf;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
+import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
+import plugins.game.ui : Screen, UiAction, UiKind;
+import plugins.game.worldmenu : MenuStage, PickKind, SaveName, WorldPick;
 import horospheres = plugins.horospheres.plugin;
 import hollow = plugins.hollow.plugin;
 import lattice = plugins.lattice.plugin;
@@ -85,7 +90,6 @@ immutable Linked[LINKED.length + WORLD_PLUGINS.length] WEB_PLUGINS = LINKED[] ~ 
 
 enum double FRAME_WORK_MILLISECONDS = 13.0;
 enum double LEAST_TASK_MILLISECONDS = 2.0;
-enum double AUTOSAVE_SECONDS = 30;
 enum size_t NAME_CAPACITY = 32;
 enum size_t STORE_KEY_CAPACITY = 128;
 enum string CONFIG_KEY = "config";
@@ -188,25 +192,10 @@ void removeSave(void* host, SaveName name) {
     web_store_remove(stored.ptr, cast(uint) stored.length);
 }
 
-void menuOpened(void* host, MenuStage stage) {
-}
-
-void listed(void* host, ref const Game game) {
-}
-
-void failed(void* host, StructureProblem problem) {
-}
-
-void noted(void* host, NoteKind note) {
-}
-
-void refused(void* host, const(char)* problem) {
-}
-
 void entered(void* host, ref const Game game) {
     Session* own = cast(Session*) host;
     if (own.flow.current.kind == PickKind.world) {
-        writeStored(WORLD_KEY, cast(const(ubyte)[]) worldNameAt(own.flow.current.index));
+        writeStored(WORLD_KEY, cast(const(ubyte)[]) own.worlds.worldNameAt(own.flow.current.index));
     }
     own.marks.set(SessionMark.titleStale);
 }
@@ -217,7 +206,13 @@ void stopped(void* host, StructureProblem problem) {
     own.marks.set(SessionMark.stopped);
 }
 
+void configChanged(void* host) {
+    Session* own = cast(Session*) host;
+    own.saveConfig();
+}
+
 struct Session {
+    Worlds* worlds;
     Game game;
     WebRenderer renderer;
     Hud hud;
@@ -227,7 +222,6 @@ struct Session {
     FrameMeter meter;
     double mouseDx = 0;
     double mouseDy = 0;
-    double lastSave = 0;
     Maybe!double lastFrameEnd;
     char[NAME_CAPACITY] name = 0;
     WorldFlow flow;
@@ -245,12 +239,13 @@ struct Session {
 
     void start(uint width, uint height, float renderRadius, Rules chosen) {
         flow.store = SaveStore(&this, &storedNames, &storedStart, &storedSave, &storeSave, &removeSave);
-        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused);
+        SessionHooks hooks = {host: &this, entered: &entered, stopped: &stopped, configChanged: &configChanged};
+        flow.hooks = hooks;
         flow.rules = chosen;
-        renderer.setup(CHUNK_DIMENSION, width, height);
+        renderer.setup(CHUNK_DIMENSION, width, height, worlds.loaded.materials);
         loadConfig();
         flow.current = WorldPick(storedWorld(), PickKind.world);
-        game = Game.make(worldgenOf(flow.current), config.reach);
+        game = Game.make((*worlds).worldgenOf(flow.current), config.reach, worlds, &LINKAGE);
         game.comfort = config.comfort;
         game.rules = chosen;
         game.world.graph.bindView();
@@ -262,7 +257,7 @@ struct Session {
         double started = nowSeconds();
         clock = FrameClock.startingAt(started);
         meter = FrameMeter.startingAt(started);
-        lastSave = started;
+        flow.lastSave = started;
         marks.set(SessionMark.titleStale);
     }
 
@@ -270,12 +265,12 @@ struct Session {
         Maybe!(Array!ubyte) bytes = readStored(WORLD_KEY);
         uint index = 0;
         if (bytes.exists) {
-            while (index < worldCount() && worldNameAt(index) != cast(const(char)[]) bytes.value.slice()) {
+            while (index < worlds.worldCount() && worlds.worldNameAt(index) != cast(const(char)[]) bytes.value.slice()) {
                 index += 1;
             }
             bytes.value.release();
         }
-        if (index < worldCount()) {
+        if (index < worlds.worldCount()) {
             return index;
         } else {
             return 0;
@@ -285,10 +280,10 @@ struct Session {
     void loadConfig() {
         Maybe!(Array!ubyte) bytes = readStored(CONFIG_KEY);
         if (bytes.exists) {
-            config = ClientConfig.fromText(cast(const(char)[]) bytes.value.slice());
+            config = ClientConfig.fromText(LINKAGE.extras, cast(const(char)[]) bytes.value.slice());
             bytes.value.release();
         } else {
-            config = ClientConfig.make();
+            config = ClientConfig.make(LINKAGE.extras);
         }
         controls.bindings = config.bindings;
     }
@@ -296,14 +291,9 @@ struct Session {
     void saveConfig() {
         config.bindings = controls.bindings;
         Array!char text;
-        config.write(text);
+        config.write(LINKAGE.extras, text);
         writeStored(CONFIG_KEY, cast(const(ubyte)[]) text.slice());
         text.release();
-    }
-
-    void writeSave() {
-        flow.writeSave(game);
-        lastSave = nowSeconds();
     }
 
     void frame() {
@@ -345,8 +335,8 @@ struct Session {
         } else if (game.screen == Screen.none) {
             flow.openMenu(game, MenuStage.opening);
         }
-        if (isRunning && now - lastSave > AUTOSAVE_SECONDS) {
-            writeSave();
+        if (isRunning && flow.isSaveDue(now)) {
+            flow.writeSave(game);
         }
         bool refreshed = meter.tick(now, clock);
         if (refreshed) {
@@ -370,33 +360,9 @@ struct Session {
 
     void keyDown(const(char)[] key, KeyStroke press) {
         if (takesKeys()) {
-            handle(controls.keyDown(game, key, press));
+            flow.handle(game, controls.keyDown(game, key, press));
+            marks.set(SessionMark.titleStale);
         }
-    }
-
-    void handle(Request request) {
-        final switch (request) {
-            case Request.nothing:
-                break;
-            case Request.previousWorld:
-                flow.switchWorld(game, WorldStep.previous);
-                break;
-            case Request.nextWorld:
-                flow.switchWorld(game, WorldStep.next);
-                break;
-            case Request.menu:
-                openMenu();
-                break;
-            case Request.bindingsChanged:
-                saveConfig();
-                break;
-        }
-        marks.set(SessionMark.titleStale);
-    }
-
-    void openMenu() {
-        flow.pause(game);
-        lastSave = nowSeconds();
     }
 
     void button(uint pressed, float x, float y) {
@@ -427,7 +393,7 @@ struct Session {
                 saveConfig();
             } else if (action.exists) {
                 flow.takeAction(game, action.value);
-                lastSave = nowSeconds();
+                flow.lastSave = nowSeconds();
             }
         }
     }
@@ -447,15 +413,13 @@ struct Session {
         mouse = state;
         if (state == MouseCapture.released && game.screen == Screen.none) {
             controls.letGoAll(game);
-            openMenu();
+            flow.pause(game);
         } else if (state == MouseCapture.captured && game.screen == Screen.menu && !game.isOutsideWorld()) {
             game.closeScreen();
         }
         marks.set(SessionMark.titleStale);
     }
 }
-
-__gshared Session* session;
 
 uint flagOf(bool condition) {
     if (condition) {
@@ -465,85 +429,86 @@ uint flagOf(bool condition) {
     }
 }
 
-extern (C) void web_start(uint width, uint height, float renderRadius, uint creative) {
-    gatherWorlds(WEB_PLUGINS[]);
-    session = cast(Session*) calloc(1, Session.sizeof);
+extern (C) Session* web_start(uint width, uint height, float renderRadius, uint creative) {
+    Session* session = cast(Session*) calloc(1, Session.sizeof);
     *session = Session.init;
+    session.worlds = gatherWorlds(WEB_PLUGINS[]);
     Rules rules = Rules.survival;
     if (creative != 0) {
         rules = Rules.creative;
     }
     session.start(width, height, renderRadius, rules);
+    return session;
 }
 
-extern (C) void web_enter(uint world) {
+extern (C) void web_enter(Session* session, uint world) {
     session.flow.current = WorldPick(world, PickKind.world);
     session.flow.chooseSave(session.game);
     session.flow.begin(session.game);
 }
 
-extern (C) void web_frame() {
+extern (C) void web_frame(Session* session) {
     if (session.isRunning) {
         session.frame();
     }
 }
 
-extern (C) void web_resize(uint width, uint height) {
+extern (C) void web_resize(Session* session, uint width, uint height) {
     session.renderer.resize(width, height);
 }
 
-extern (C) char* web_name_buffer() {
+extern (C) char* web_name_buffer(Session* session) {
     return session.name.ptr;
 }
 
-extern (C) uint web_takes_keys(uint captured) {
+extern (C) uint web_takes_keys(Session* session, uint captured) {
     return flagOf(captured != 0 || session.game.screen != Screen.none);
 }
 
-extern (C) void web_key_down(uint length, uint press) {
+extern (C) void web_key_down(Session* session, uint length, uint press) {
     session.keyDown(session.name[0 .. length], cast(KeyStroke) press);
 }
 
-extern (C) void web_text(uint typed) {
+extern (C) void web_text(Session* session, uint typed) {
     if (session.takesKeys() && typed < char.max) {
         typeText(session.game, cast(char) typed);
     }
 }
 
-extern (C) void web_key_up(uint length) {
+extern (C) void web_key_up(Session* session, uint length) {
     session.controls.keyUp(session.game, session.name[0 .. length]);
 }
 
-extern (C) void web_button(uint pressed, float x, float y) {
+extern (C) void web_button(Session* session, uint pressed, float x, float y) {
     session.button(pressed, x, y);
 }
 
-extern (C) void web_button_up(uint released) {
+extern (C) void web_button_up(Session* session, uint released) {
     session.buttonUp(released);
 }
 
-extern (C) void web_pointer(float x, float y) {
+extern (C) void web_pointer(Session* session, float x, float y) {
     session.hud.pointAt(x, y);
 }
 
-extern (C) void web_motion(double dx, double dy) {
+extern (C) void web_motion(Session* session, double dx, double dy) {
     session.motion(dx, dy);
 }
 
-extern (C) uint web_wants_lock() {
+extern (C) uint web_wants_lock(Session* session) {
     return flagOf(session.wantsLock());
 }
 
-extern (C) void web_capture(uint state) {
+extern (C) void web_capture(Session* session, uint state) {
     session.capture(cast(MouseCapture) state);
 }
 
-extern (C) void web_blur() {
+extern (C) void web_blur(Session* session) {
     session.hud.letGo();
     session.controls.letGoAll(session.game);
 }
 
-extern (C) const(double)* web_frame_report() {
+extern (C) const(double)* web_frame_report(Session* session) {
     double[] report = session.report[];
     report[FrameReport.backlog] = session.renderer.backlog;
     report[FrameReport.updating] = session.renderer.updateMilliseconds;
@@ -564,8 +529,8 @@ extern (C) const(double)* web_frame_report() {
     return session.report.ptr;
 }
 
-extern (C) void web_save() {
+extern (C) void web_save(Session* session) {
     if (session.isRunning) {
-        session.writeSave();
+        session.flow.writeSave(session.game);
     }
 }

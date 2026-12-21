@@ -4,14 +4,15 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.names : enumNamed;
 import common.content.graph : ContentGraph;
-import common.material : MATERIAL_KIND, fluids, has, materialOfNode;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import common.material : MATERIAL_KIND, has, materialOfNode;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.crafting.crafting : stationOf;
 import plugins.crafting.items : Item, itemOfNode;
-import plugins.game.pipes : Conveys, conveysOf;
+import plugins.game.pipes : Conveys;
 import plugins.game.signals : isSignalBlock;
 import plugins.game.storage : isContainer;
+import plugins.game.tables : GameTables;
 
 enum uint ICON_SIDE = 9;
 
@@ -191,11 +192,9 @@ immutable Drawing TRASH_DRAWING = [
     ".#######.",
 ];
 
-__gshared Array!Icon icons;
-
-Icon iconOf(Item item) {
-    if (item.id < icons.length) {
-        return icons.ptr[item.id];
+Icon iconOf(ref const GameTables tables, Item item) {
+    if (item.id < tables.icons.length) {
+        return tables.icons.ptr[item.id];
     } else {
         return Icon.none;
     }
@@ -236,14 +235,14 @@ bool isStone(ref const ContentGraph graph, uint node) {
     return index < laying.length || vein < lying.length;
 }
 
-Icon blockIconOf(ref const ContentGraph graph, uint node, Material material) {
-    if (stationOf(material).exists) {
+Icon blockIconOf(ref const GameTables tables, ref const ContentGraph graph, uint node, Material material) {
+    if ((*tables.crafting).stationOf(material).exists) {
         return Icon.station;
-    } else if (isContainer(material)) {
+    } else if (tables.storage.isContainer(material)) {
         return Icon.storage;
-    } else if (isSignalBlock(material) || conveysOf.ptr[material.id] != Conveys.none) {
+    } else if (tables.signals.isSignalBlock(material) || tables.pipes.conveysOf.ptr[material.id] != Conveys.none) {
         return Icon.electrical;
-    } else if (fluids.has(material)) {
+    } else if (tables.materials.fluids.has(material)) {
         return Icon.liquid;
     } else if (isPlant(graph, node)) {
         return Icon.plant;
@@ -268,25 +267,25 @@ Icon wareIconOf(ref const ContentGraph graph, uint node) {
     }
 }
 
-Icon ownIconOf(ref const ContentGraph graph, uint node) {
+Icon ownIconOf(ref const GameTables tables, ref const ContentGraph graph, uint node) {
     Maybe!Icon given = enumNamed!Icon(graph.textAt(ContentRef(node, Holder.node), "icon"));
     if (given.exists && given.value != Icon.none) {
         return given.value;
     } else if (graph.isKind(node, MATERIAL_KIND)) {
-        return blockIconOf(graph, node, graph.materialOfNode(node));
+        return tables.blockIconOf(graph, node, graph.materialOfNode(node));
     } else {
         return wareIconOf(graph, node);
     }
 }
 
-void buildIcons(ref ContentGraph graph) {
+void buildIcons(ref ContentGraph graph, ref const GameTables tables, ref Array!Icon icons) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
-        Maybe!Item item = itemOfNode(node);
+        Maybe!Item item = itemOfNode(graph, node);
         if (item.exists) {
             while (icons.length <= item.value.id) {
                 icons.append(Icon.none);
             }
-            icons.ptr[item.value.id] = ownIconOf(graph, node);
+            icons.ptr[item.value.id] = tables.ownIconOf(graph, node);
         }
     }
 }

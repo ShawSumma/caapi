@@ -9,15 +9,17 @@ import climb = app.scripts.climb;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.horospheres : edgeOf, ensureHorosphereHeight;
+import common.worldgen.climatehere : ensureHorosphereHeight;
+import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, turnSite;
-import plugins.api.api : Turn;
-import plugins.game.air : airBoardScreen;
+import contract.site : Turn;
+import plugins.game.air : buildAirBoard;
+import plugins.game.screens : ScreenBuild;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.clones : Use;
-import plugins.game.game : Key;
-import app.voids : Trunk, findTrunks;
+import plugins.game.keys : Key;
+import app.trunks : Trunk, findTrunks;
 import app.scripts.moon : MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES, MoonWalker, TOWN_BASIN_RINGS, TOWN_SEARCH_EDGES, TOWN_SEARCH_RINGS, isLongCut, liftedOver, nearestAtHeight, ontoMoon, ontoMoonUnder, walkMoon;
 import app.scripts.ochre : ochreTowerStair;
 import app.scripts.ship : BusRoom, GARDEN_EDGES, GARDEN_KIND, GARDEN_SOIL_Y, SHIP_BUS_RISE, SHIP_BUS_X, SHIP_COMPARTMENT_X, SHIP_CORRIDOR_X, SHIP_DOOR_ALONG, SHIP_DOOR_DECK, SHIP_DOOR_EDGE, busRoomOf, pushToward, shipDeckStand;
@@ -210,7 +212,7 @@ void moonView(uint kind)(ref Script view) {
         view.step();    }
 }
 
-void machineAt(ref Script view, Maybe!Position found, uint screen) {
+void machineAt(ref Script view, Maybe!Position found, ScreenBuild screen) {
     view.check(found.exists, "found no block to open");
     if (found.exists) {
         view.game.rules = Rules.creative;
@@ -231,7 +233,7 @@ void machineAt(ref Script view, Maybe!Position found, uint screen) {
 void airBoardView(ref Script view) {
     MoonWalker walker = ontoMoon(view, SHIP_HEAVY);
     if (!view.isFailed) {
-        machineAt(view, walk.ensureNearest(view, walker.at, materialNamed("ship:air-board"), BOARD_SEARCH_RINGS), airBoardScreen);
+        machineAt(view, walk.ensureNearest(view, walker.at, view.game.materialNamed("ship:air-board"), BOARD_SEARCH_RINGS), &buildAirBoard);
     }
 }
 
@@ -311,7 +313,7 @@ void monuCourt(ref Script view) {
         walkMoon(view, walker, MOON_CLEAR_OF_TRUNK, MOON_CLEAR_STRIDES);
         Maybe!Position wall = nearestAtHeight(view, walker, TOWN_SEARCH_EDGES, "base:steel", TOWN_SEARCH_RINGS);
         if (wall.exists) {
-            basin = walk.ensureNearest(view, wall.value, materialNamed("base:water"), TOWN_BASIN_RINGS);
+            basin = walk.ensureNearest(view, wall.value, view.game.materialNamed("base:water"), TOWN_BASIN_RINGS);
         }
     }
     view.check(basin.exists, "no basin of a Monu town found");

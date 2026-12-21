@@ -8,7 +8,8 @@ import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.climate : reliefBound;
-import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, ROOT, bottomOf, edgeOf, loadedClimateHere;
+import common.worldgen.climatehere : loadedClimateHere;
+import common.worldgen.horospheres : BOTTOM_GAP, BOTTOM_SWING, ROOT, bottomOf, edgeOf;
 import core.stdc.math : fabs;
 import geometry.lorentz : Point;
 import plugins.crafting.inventory : Inventory;
@@ -69,7 +70,7 @@ void fallsDefault(ref Script world) {
     world.check(abyss.exists, "the default world names no bottom under its root");
     if (!world.isFailed) {
         float edge = world.game.world.graph.view.edgeOf();
-        float depth = (abyss.value + BOTTOM_GAP + BOTTOM_SWING * reliefBound()) / edge + PAST_BOTTOM_EDGES;
+        float depth = (abyss.value + BOTTOM_GAP + BOTTOM_SWING * reliefBound(world.game.loaded.palette)) / edge + PAST_BOTTOM_EDGES;
         dive(world, depth);
         uint solid = solidCellsAt(world, world.game.characterState.position);
         world.claim(Topic.falls, "The open under the default world's crust is bounded below: past its deepest bottom the world is solid rock again.", solid > 0, Measure.of("bottom (edges down)", abyss.value / edge), Measure.of("placed this many edges below the ground", depth), Measure.of("solid cells where the body is", solid));

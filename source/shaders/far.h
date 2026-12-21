@@ -9,7 +9,6 @@ const uint FIRST_MIX = 0x61C8E2B7u;
 const uint SECOND_MIX = 0x1F7A93D5u;
 const uint VALUE_BITS = 24u;
 const float VALUE_STEP = 1.0 / 16777216.0;
-const float PI = 3.14159265358979;
 const float LOGISTIC_SCALE = PI / sqrt(3.0);
 const float FOOTPRINT_VARIANCE = 1.0 / 12.0;
 const uint SLOPE_SALT = 8192u;
@@ -518,15 +517,14 @@ float sphere_apart(vec4 start, vec4 along, float cosh_radius) {
 }
 
 vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
-    vec4 toward_camera = vec4(normalize(vec3(slope.x, SCREEN_Y(-slope.y), -1.0)), 0.0);
     vec4 start = far_from_world * eye;
-    vec4 along = far_from_world * (motion_inverse(camera_inverse) * toward_camera);
+    vec4 along = far_from_world * view_ray(slope);
     float apart = sphere_apart(start, along, far_cosh_radius);
     hit_apart = apart;
     vec3 direction = normalize((cosh(apart) * start + sinh(apart) * along).xyz);
     float footprint = max(far_render_scale * max(length(dFdx(direction)), length(dFdy(direction))), LEAST_RISING);
     float seen = 0.0;
-    vec3 lit = vec3(0.0);
+    vec3 color = vec3(0.0);
     if (far_cosh_radius > 0.0 && apart > 0.0 && is_far_shown(farthest, apart)) {
         Relief ground_relief = relief_of(direction, footprint);
         float radius = acosh(far_cosh_radius);
@@ -551,10 +549,10 @@ vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {
         vec3 hedge = hedge_color(direction, footprint, hedge_spread);
         vec3 variance = (1.0 - shown) * pow(far_floor_spread.rgb, vec3(2.0)) + shown * pow(hedge_spread, vec3(2.0));
         vec3 surface = mix(mix(far_floor_color.rgb, hedge, shown), far_stone_color.rgb, stone) + sqrt(variance) * grain_at(direction, footprint);
-        lit = seen_color(max(surface, vec3(0.0)));
+        color = seen_color(max(surface, vec3(0.0)));
         seen = 1.0;
     }
-    return vec4(lit, seen);
+    return vec4(color, seen);
 }
 
 vec4 far_behind(vec2 slope, float farthest, vec4 cover) {

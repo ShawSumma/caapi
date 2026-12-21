@@ -7,16 +7,17 @@ import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
-import client.graphics.matrices : MATRIX_FLOATS, flatten;
 import common.graph : Graph, NodeContent;
-import common.neighbors : Neighbourhood;
+import common.neighbors : Neighborhood;
+import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, GROUND_PART, Level;
+import contract.flags : Flags;
 import geometry.cube : AXIS_COUNT;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter, cubeToNode;
-import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, GROUND_PART, Level;
-import geometry.lorentz : Point;
-import plugins.api.flags : Flags;
+import geometry.lorentz : MATRIX_FLOATS, Point, flatten;
 
 enum uint NOT_LISTED = uint.max;
+enum uint INITIAL_FACE_CAPACITY = 2 ^^ 20;
+enum uint INITIAL_DETAIL_CAPACITY = 2 ^^ 18;
 enum uint DETAIL_LINGER_FRAMES = 600;
 enum float DETAIL_MARGIN = 0.4f;
 enum uint PLANES_CHECKED_EVERY = 256;
@@ -162,33 +163,31 @@ ListedNode recordedNode(MaybeIndex!uint node) {
 }
 
 mixin template DrawList() {
+    import core.stdc.math : coshf;
     import base.allocator : RangeAllocator;
     import base.array : Array;
-    import base.flags : Bits;
+    import base.bits : Bits;
+    import base.clock : Deadline, nowMilliseconds;
     import base.maybe : Maybe, MaybeIndex;
+    import base.numbers : LN_TWO;
     import base.slab : Slab;
     import client.detail : DetailZone, FaceDetail;
-    import client.graphics.matrices : flatten;
     import client.farlands : LandPlanes, addGroundPlanes, addKnownGroundPlanes, eyeIn, landPlanesAt, sortGrounds;
-    import common.worldgen.horospheres : ensureGrounds;
+    import client.graphics.uniforms : HALF_VERTICAL_FOV;
     import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, PLANES_CHECKED_EVERY, RenderChunk, ScanMark, fineReachOf, recordedNode, subPixelReach;
-    import base.clock : Deadline, nowMilliseconds;
+    import client.hosting : cellLengthOf;
     import client.meshing : Blended, Quad;
     import client.meshpass : MeshBatch, MeshRecord, MeshStage;
-    import common.node : COARSE_SCALE, Level;
-    import client.graphics.uniforms : HALF_VERTICAL_FOV;
-    import client.structures : cellLengthOf;
     import client.world : LocalWorld;
     import common.eviction : Unloaded;
-    import common.neighbors : Neighbourhood;
     import common.graph : Graph, MeshReach, NodeContent, NodeId;
-    import common.node : Awaited, Chunk, ChunkSlot, ChunkState, GROUND_PART;
+    import common.neighbors : Neighborhood;
+    import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, GROUND_PART, Level;
     import common.traversal : NearbyScratch;
-    import base.numbers : LN_TWO;
-    import core.stdc.math : coshf;
+    import common.worldgen.horospheres : ensureGrounds;
     import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
-    import geometry.lorentz : Point;
-    import plugins.api.flags : Flags;
+    import geometry.lorentz : Point, flatten;
+    import contract.flags : Flags;
 
     Slab!RenderChunk chunks;
     ScanMark fineScanned;
@@ -527,11 +526,11 @@ mixin template DrawList() {
         }
     }
 
-    uint allocateDetails(uint count) {
-        Maybe!uint offset = detailAllocator.allocate(count);
+    uint allocated(alias grow)(ref RangeAllocator ranges, uint count) {
+        Maybe!uint offset = ranges.allocate(count);
         if (!offset.exists) {
-            growDetails(count);
-            offset = detailAllocator.allocate(count);
+            grow(count);
+            offset = ranges.allocate(count);
             assert(offset.exists);
         }
         return offset.value;
@@ -564,7 +563,7 @@ mixin template DrawList() {
         RenderChunk* entry = chunks.at(chunkIndex);
         if (isDrawnAlike(entry, record)) {
             meshTally.dropped += 1;
-            entry.marks.put(ChunkMark.partial, record.read == Neighbourhood.partial);
+            entry.marks.put(ChunkMark.partial, record.read == Neighborhood.partial);
         } else {
             replaceMesh(nearby, chunkIndex, record, meshed, details);
         }
@@ -589,16 +588,16 @@ mixin template DrawList() {
         entry.slot = record.slot.slot;
         entry.marks.put(ChunkMark.blended, record.blended == Blended.some);
         entry.marks.put(ChunkMark.coarse, record.level == Level.coarse);
-        entry.marks.put(ChunkMark.partial, record.read == Neighbourhood.partial);
+        entry.marks.put(ChunkMark.partial, record.read == Neighborhood.partial);
         meshedChunks += 1;
         if (meshed.length == 0) {
             removeDrawable(chunkIndex);
         } else {
-            entry.faceOffset = allocateFaces(entry.faceCount);
+            entry.faceOffset = allocated!growFaces(allocator, entry.faceCount);
             uploadFaces(meshed, entry.faceOffset);
             if (details.length > 0) {
                 entry.detailCount = cast(uint) details.length;
-                entry.detailOffset = allocateDetails(entry.detailCount);
+                entry.detailOffset = allocated!growDetails(detailAllocator, entry.detailCount);
                 uploadDetails(details, entry.detailOffset);
             }
             writeDrawable(chunkIndex, record.slot, placeNode(nearby, chunkIndex));
@@ -648,16 +647,6 @@ mixin template DrawList() {
                 renderBlocks.ptr[released.block.value] = MaybeIndex!uint.init;
             }
         }
-    }
-
-    uint allocateFaces(uint count) {
-        Maybe!uint offset = allocator.allocate(count);
-        if (!offset.exists) {
-            growFaces(count);
-            offset = allocator.allocate(count);
-            assert(offset.exists);
-        }
-        return offset.value;
     }
 
     void writeDrawable(uint chunkIndex, ChunkSlot slot, MaybeIndex!uint node) {
@@ -714,12 +703,12 @@ mixin template DrawList() {
         }
     }
 
-    Neighbourhood readOf(MaybeIndex!uint block, Corner corner) const {
+    Neighborhood readOf(MaybeIndex!uint block, Corner corner) const {
         const(RenderChunk)* entry = renderChunkOf(block, corner);
         if (entry !is null && entry.marks.has(ChunkMark.partial)) {
-            return Neighbourhood.partial;
+            return Neighborhood.partial;
         } else {
-            return Neighbourhood.whole;
+            return Neighborhood.whole;
         }
     }
 

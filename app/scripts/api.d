@@ -6,7 +6,7 @@ import base.units : Time;
 import common.character.controller : MovementMode;
 import core.stdc.math : fabs;
 import plugins.crafting.inventory : HOTBAR_SLOTS;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 
 struct HookCount {
     uint steps;

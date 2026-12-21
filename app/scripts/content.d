@@ -3,12 +3,11 @@ module app.scripts.content;
 import app.script : Script, degrees, insightNamed, named;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : CHARRING;
-import common.content.content : hooks;
 import common.content.data : loadData;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph;
-import plugins.api.content : ContentRef, Happening, Holder;
-import plugins.game.game : NoteKind;
+import contract.content : ContentRef, Happening, Holder;
+import plugins.game.notes : NoteKind;
 import plugins.game.play : BROKE, Play;
 import walk = app.scripts.walk;
 
@@ -28,14 +27,14 @@ void hearBreaks(const(void)* host, Happening happening) {
 void contentHooks(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    hooks.append(&hearBreaks);
+    world.game.loaded.hooks.append(&hearBreaks);
     world.look(degrees(0), degrees(GROUND_PITCH));
     bool broke = world.breakBlock();
-    hooks.length -= 1;
+    world.game.loaded.hooks.length -= 1;
     world.check(broke, "broke the ground underfoot");
-    uint gifts = world.game.inventory.countOf(named(HOOK_GIFT));
+    uint gifts = world.game.inventory.countOf(world.game.named(HOOK_GIFT));
     world.claim(Topic.mods, "A mod can hear a block break and give the player an item in answer.", gifts == 1, Measure.of("given", gifts), Measure.of("item", HOOK_GIFT));
-    world.check(world.game.noticed.has(insightNamed(CHARRING).id), "the hook taught charring, which breaking ground does not");
+    world.check(world.game.noticed.has(world.game.insightNamed(CHARRING).id), "the hook taught charring, which breaking ground does not");
     size_t index = 0;
     while (index < world.game.notes.length && !(world.game.notes.ptr[index].kind == NoteKind.told && world.game.notes.ptr[index].label == HOOK_NOTE)) {
         index += 1;

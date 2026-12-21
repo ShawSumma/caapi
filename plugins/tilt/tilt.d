@@ -10,23 +10,18 @@ import common.character.controller : CharacterState, Footing, GravityShift, Shif
 import common.content.graph : ContentGraph;
 import common.graph : NodeId;
 import common.material : MATERIAL_KIND;
-import common.perception : Perception;
 import common.position : Position;
-import common.raycast.graph : GraphCastHit;
+import contract.content : Content, ContentRef, Holder;
+import contract.material : Material;
+import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
-import plugins.crafting.inventory : Inventory, Stack;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.clones : Tape;
-import plugins.game.game : Extension, Game, Note, NoteKind;
-import plugins.game.tags : Placer;
-import common.node : ChunkId;
-import plugins.api.content : Content;
 import plugins.crafting.items : Item;
 import plugins.crafting.roles : ROLE_KIND, fillerOf;
-import geometry.honeycomb : Face;
+import plugins.game.around : BlockSpot, spotAt;
+import plugins.game.game : Extension, Game;
+import plugins.game.notes : Note, NoteKind;
 import plugins.game.save : Reader, Remap, Section, Writer, pathFromRoot, replayed;
+import plugins.tilt.plugin : NAME;
 
 enum float LEAST_WALK = 1e-3f;
 
@@ -54,9 +49,10 @@ struct Tilting {
 enum string PLUMB_ROLE = "tilt:plumb-role";
 enum string PLUMBED = "down now points at the block the plumb was used on, until a grounding plate gives the world's down back";
 
-__gshared Array!Tilt tilts;
-__gshared uint guest;
-__gshared Item plumbItem;
+struct TiltTables {
+    Array!Tilt tilts;
+    Item plumbItem;
+}
 
 void defineTilt(const(Content)* content) {
     content.node(content, ROLE_KIND, PLUMB_ROLE);
@@ -71,30 +67,35 @@ Tilt tiltNamed(const(char)[] name) {
     }
 }
 
-void buildTilt(ref ContentGraph graph) {
-    plumbItem = fillerOf(graph, PLUMB_ROLE);
+void buildTilt(ref ContentGraph graph, ref TiltTables made) {
+    made.plumbItem = fillerOf(graph, PLUMB_ROLE);
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
-            tilts.append(tiltNamed(graph.textAt(ContentRef(node, Holder.node), "shifts")));
+            made.tilts.append(tiltNamed(graph.textAt(ContentRef(node, Holder.node), "shifts")));
         }
     }
 }
 
-Tilt tiltOf(Material material) {
-    return tilts.ptr[material.id];
+ref const(TiltTables) tiltTables(ref const Game game) {
+    return *cast(const(TiltTables)*) game.guestTables[game.guestOf(&EXTENSION)];
+}
+
+Tilt tiltOf(ref const Game game, Material material) {
+    return game.tiltTables.tilts.ptr[material.id];
 }
 
 ref Tilting tilting(ref Game game) {
-    return *cast(Tilting*) game.guests[guest];
+    return *cast(Tilting*) game.guests[game.guestOf(&EXTENSION)];
 }
 
 void attach(ref Game game) {
     Tilting* made = cast(Tilting*) malloc(Tilting.sizeof);
     *made = Tilting.init;
-    game.guests[guest] = made;
+    game.guests[game.guestOf(&EXTENSION)] = made;
 }
 
 void detach(ref Game game) {
+    uint guest = game.guestOf(&EXTENSION);
     Tilting* kept = cast(Tilting*) game.guests[guest];
     kept.clones.release();
     kept.held.release();
@@ -176,7 +177,7 @@ Tilt tiltUnder(ref const Game game, Maybe!BlockSpot under) {
     } else {
         Maybe!Material held = game.materialAt(under.value.chunk, under.value.cell);
         if (held.exists) {
-            return tiltOf(held.value);
+            return game.tiltOf(held.value);
         } else {
             return Tilt.none;
         }
@@ -185,7 +186,7 @@ Tilt tiltUnder(ref const Game game, Maybe!BlockSpot under) {
 
 void turned(ref Game game, ref CharacterState body, BlockSpot spot) {
     Position block = Position(spot.chunk.node, Motion!float.shiftTo(game.blockCenter(spot.chunk, spot.cell)));
-    final switch (tiltOf(game.materialAt(spot.chunk, spot.cell).value)) {
+    final switch (game.tiltOf(game.materialAt(spot.chunk, spot.cell).value)) {
         case Tilt.none:
             break;
         case Tilt.restore:
@@ -210,22 +211,8 @@ void turned(ref Game game, ref CharacterState body, BlockSpot spot) {
     }
 }
 
-Perception feel(ref const Game game, Perception felt) {
-    return felt;
-}
-
-bool broke(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) {
-    return false;
-}
-
-void placed(ref Game game, ChunkId chunk, uint cell, Stack stack) {
-}
-
-void aim(ref Game game, ref const GraphCastHit hit, Material target) {
-}
-
 bool use(ref Game game, Material target) {
-    if (game.inventory.held() != plumbItem) {
+    if (game.inventory.held() != game.tiltTables.plumbItem) {
         return false;
     } else {
         Position block = Position(game.machine.node, Motion!float.shiftTo(game.blockCenter(game.machine, game.machineCell)));
@@ -234,16 +221,6 @@ bool use(ref Game game, Material target) {
         game.post(told);
         return true;
     }
-}
-
-void upgraded(ref Game game) {
-}
-
-void taped(ref const Game game, ref Tape tape) {
-}
-
-bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
-    return true;
 }
 
 void writeOneShift(ref const Game game, GravityShift shift, ref Writer writer) {
@@ -330,4 +307,4 @@ void readShift(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 
 immutable Section SECTION = Section("tilt:shift", &writeShift, &readShift);
 
-immutable Extension EXTENSION = Extension(&attach, &detach, &startOver, &step, &feel, &broke, &placed, &use, &aim, &upgraded, &taped, &dosing);
+immutable Extension EXTENSION = {plugin: NAME, attach: &attach, detach: &detach, startOver: &startOver, step: &step, use: &use};

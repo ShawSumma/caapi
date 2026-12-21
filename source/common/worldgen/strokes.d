@@ -9,9 +9,9 @@ import common.graph : ALL_FACES, NodeId, farthestFaceBeyond;
 import common.traversal : MIRRORED_ORIGINS;
 import common.view : GraphView;
 import common.worldgen.blueprint : PaintOwner;
+import contract.material : Material;
 import geometry.honeycomb : FACE_COUNT, Face, NODE_RADIUS, exactMirror;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
 
 enum float LEAF_CORE = 0.5f;
 enum float LEAF_CORE_DENSITY = 0.95f;
@@ -85,8 +85,12 @@ struct Stroke {
     float[4] sinhBox = 0;
 
     static Stroke make(Motion!double frame, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
+        return between(frame.m.column(3), frame.m.column(2), length, startRadius, endRadius, material, form);
+    }
+
+    static Stroke between(Vec4!double start, Vec4!double heading, double length, float startRadius, float endRadius, Material material, StrokeForm form) {
         float widest = higherOf(startRadius, endRadius);
-        return Stroke(frame.m.column(3).as!float(), frame.m.column(2).as!float(), cast(float) length, cast(float) cosh(length), cast(float) sinh(length), cast(float) tanh(length), startRadius, endRadius, coshf(widest), material, form);
+        return Stroke(start.as!float(), heading.as!float(), cast(float) length, cast(float) cosh(length), cast(float) sinh(length), cast(float) tanh(length), startRadius, endRadius, coshf(widest), material, form);
     }
 
     static Stroke boxed(Motion!double frame, double length, BoxSection section, Material material) {

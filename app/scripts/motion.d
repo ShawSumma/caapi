@@ -15,15 +15,15 @@ import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
 import geometry.lorentz : Shift = Motion;
-import plugins.api.api : KindTag, tagNamed;
+import contract.tags : KindTag, tagNamed;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.finding : goToSight;
-import plugins.game.game : DollyStage, Key, ZOOM_REACH;
+import plugins.game.gliding : DollyStage, ZOOM_REACH, canGlide;
+import plugins.game.keys : Key;
 import plugins.game.landing : nearestGroundTag;
-import plugins.game.roles : gliderItem, lensItem;
 
 enum float KICK_WALL_AHEAD = 1;
 enum double KICK_WALK_SECONDS = 0.5;
@@ -45,7 +45,7 @@ void kickWall(ref Script world) {
             Maybe!BlockSpot spot = spotAt(world.game, (*graph).ensureNormalized(Position(eye.node, eye.local * Shift!float.shift(shift))));
             if (spot.exists) {
                 uint cell = spot.value.cell;
-                world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed("base:steel"));
+                world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), world.game.materialNamed("base:steel"));
             }
         }
     }
@@ -66,7 +66,7 @@ void wallKick(ref Script world) {
     kickWall(world);
     float plain = kickedAway(world);
     world.wait(walk.LANDING_SECONDS);
-    world.game.store(Stack(gliderItem, 1));
+    world.game.store(Stack(world.game.tables.roles.gliderItem, 1));
     float kicked = kickedAway(world);
     float jump = world.game.character.jumpSpeed.value;
     world.wait(walk.LANDING_SECONDS);
@@ -101,14 +101,14 @@ void moveDolly(ref Script world) {
     walk.spawn(world);
     walk.buildWall(world, DOLLY_WALL_BLOCKS);
     world.game.inventory = Inventory.init;
-    world.game.inventory.gain(Stack(lensItem, 1));
+    world.game.store(Stack(world.game.tables.roles.lensItem, 1));
     world.look(degrees(0), degrees(0));
     world.step();
     float before = viewDistance(world);
     world.press(DOLLY_ZOOM_SECONDS, Key.zoom);
     bool still = world.game.dolly.zoom.value == 1 && world.game.dolly.stage == DollyStage.idle;
     world.claim(Topic.movement, "Without a glider carried, holding the zoom does nothing in survival.", still && world.game.rules == Rules.survival, Measure.of("zoom", world.game.dolly.zoom.value));
-    world.game.inventory.gain(Stack(gliderItem, 1));
+    world.game.store(Stack(world.game.tables.roles.gliderItem, 1));
     world.press(DOLLY_ZOOM_SECONDS, Key.zoom);
     float zoom = world.game.dolly.zoom.value;
     world.step();
@@ -120,7 +120,7 @@ void moveDolly(ref Script world) {
     float after = viewDistance(world);
     float seenBefore = sinhf(before) * zoom;
     float seenAfter = sinhf(after) * world.game.dolly.zoom.value;
-    world.claim(Topic.movement, "With a glider carried, zooming in and letting go with a lens carries the body forward while the view widens, so what was zoomed on keeps its size: the sinh of the distance to it times the zoom is the same before and after, the zoom ends at one, and the lens is spent.", fabs(seenAfter - seenBefore) < DOLLY_AGREES * seenBefore && world.game.dolly.zoom.value == 1 && after < before && world.game.inventory.countOf(lensItem) == 0, Measure.of("distance before", before), Measure.of("zoom", zoom), Measure.of("distance after", after), Measure.of("size before", seenBefore), Measure.of("size after", seenAfter), Measure.of("seconds gliding", glided));
+    world.claim(Topic.movement, "With a glider carried, zooming in and letting go with a lens carries the body forward while the view widens, so what was zoomed on keeps its size: the sinh of the distance to it times the zoom is the same before and after, the zoom ends at one, and the lens is spent.", fabs(seenAfter - seenBefore) < DOLLY_AGREES * seenBefore && world.game.dolly.zoom.value == 1 && after < before && world.game.inventory.countOf(world.game.tables.roles.lensItem) == 0, Measure.of("distance before", before), Measure.of("zoom", zoom), Measure.of("distance after", after), Measure.of("size before", seenBefore), Measure.of("size after", seenAfter), Measure.of("seconds gliding", glided));
 }
 
 void checkMoon(ref Script world, const(char)[] title, const(char)[] tag) {
@@ -143,19 +143,19 @@ void landOn(ref Script world) {
 
 void glideEnding(ref Script world) {
     world.defaultWorld();
-    Insight ochre = insightNamed("ship:ochre-landfall");
-    Insight monu = insightNamed("ship:monu-landfall");
+    Insight ochre = world.game.insightNamed("ship:ochre-landfall");
+    Insight monu = world.game.insightNamed("ship:monu-landfall");
     world.wait(1);
     world.check(!world.game.noticed.has(ochre.id) && !world.game.noticed.has(monu.id), "a landfall was learned at the start");
     checkMoon(world, "Ochre, a moon", "ship:ochre");
     if (!world.isFailed) {
         landOn(world);
         bool first = world.game.noticed.has(ochre.id);
-        uint early = world.game.inventory.countOf(gliderItem);
+        uint early = world.game.inventory.countOf(world.game.tables.roles.gliderItem);
         checkMoon(world, "Monu, a moon", "ship:monu");
         if (!world.isFailed) {
             landOn(world);
-            uint gliders = world.game.inventory.countOf(gliderItem);
+            uint gliders = world.game.inventory.countOf(world.game.tables.roles.gliderItem);
             world.claim(Topic.movement, "A glider is the reward for walking out onto both moons: one landfall alone does not give it, the second puts one in the inventory, and carrying it lets the body glide.", first && early == 0 && world.game.noticed.has(monu.id) && gliders == 1 && world.game.canGlide(), Measure.of("Ochre walked", first), Measure.of("gliders after one moon", early), Measure.of("gliders after both", gliders));
         }
     }

@@ -2,21 +2,19 @@ module client.graphics.voxels.meshes;
 
 import core.stdc.string : memcpy;
 import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_STRUCTURE_TYPE_MEMORY_BARRIER, VkBuffer, VkBufferCopy, VkBufferUsageFlags, VkCommandBuffer, VkDevice, VkDeviceSize, VkDrawIndirectCommand, VkMemoryBarrier, VkPhysicalDevice, vkCmdCopyBuffer, vkCmdPipelineBarrier;
+import base.allocator : RangeAllocator;
 import base.array : Array, grownCapacity;
 import base.maybe : MaybeIndex;
 import client.detail : FaceDetail;
-import client.graphics.matrices : MATRIX_FLOATS;
 import client.graphics.pipeline : GpuBuffer;
-import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, ListedNode, cubeFrameTable;
+import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
 import client.meshing : Quad;
 import common.traversal : NearbyScratch;
+import contract.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT, Corner;
-import geometry.lorentz : Vec4;
-import plugins.api.flags : Flags;
+import geometry.lorentz : MATRIX_FLOATS, Vec4;
 
-enum uint INITIAL_FACE_CAPACITY = 2 ^^ 20;
 enum uint INITIAL_STAGING_FACES = 2 ^^ 16;
-enum uint INITIAL_DETAIL_CAPACITY = 2 ^^ 18;
 enum uint INITIAL_DRAWABLE_CAPACITY = 2 ^^ 14;
 enum uint INITIAL_NODE_CAPACITY = 2 ^^ 16;
 
@@ -41,16 +39,48 @@ enum DetailMemory : ubyte {
     held,
 }
 
+struct DeviceArray(T) {
+    GpuBuffer device;
+    GpuBuffer staging;
+    Array!VkBufferCopy uploads;
+    uint staged;
+    uint stagingCapacity;
+
+    void hold(VkPhysicalDevice physicalDevice, VkDevice logical, uint capacity) {
+        device = GpuBuffer.makeDeviceLocal(physicalDevice, logical, cast(VkDeviceSize) capacity * T.sizeof, faceUsage());
+        staging = GpuBuffer.makeMapped(physicalDevice, logical, cast(VkDeviceSize) INITIAL_STAGING_FACES * T.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        stagingCapacity = INITIAL_STAGING_FACES;
+    }
+
+    void begin() {
+        uploads.clear();
+        staged = 0;
+    }
+
+    void upload(const(T)[] made, uint deviceOffset) {
+        memcpy(cast(T*) staging.mapped + staged, made.ptr, made.length * T.sizeof);
+        uploads.append(VkBufferCopy(cast(VkDeviceSize) staged * T.sizeof, cast(VkDeviceSize) deviceOffset * T.sizeof, made.length * T.sizeof));
+        staged += cast(uint) made.length;
+    }
+
+    void record(VkCommandBuffer commandBuffer) {
+        if (uploads.length > 0) {
+            vkCmdCopyBuffer(commandBuffer, staging.buffer, device.buffer, cast(uint) uploads.length, uploads.ptr);
+        }
+    }
+
+    void destroy(VkDevice logical) {
+        device.destroy(logical);
+        staging.destroy(logical);
+        uploads.release();
+    }
+}
+
 struct ChunkMeshes {
     mixin DrawList;
 
-    GpuBuffer faces;
-    GpuBuffer staging;
-    GpuBuffer details;
-    GpuBuffer detailStaging;
-    Array!VkBufferCopy detailUploads;
-    uint stagedDetails;
-    uint detailStagingCapacity;
+    DeviceArray!Quad faces;
+    DeviceArray!FaceDetail details;
     DetailMemory detailMemory;
     GpuBuffer cubeFrames;
     GpuBuffer nodes;
@@ -58,15 +88,12 @@ struct ChunkMeshes {
     GpuBuffer transforms;
     GpuBuffer commands;
     GpuBuffer clearCommands;
-    Array!VkBufferCopy uploads;
     Array!BufferCopy growthCopies;
     Array!GpuBuffer retired;
     VkPhysicalDevice physicalDevice;
     VkDevice device;
     uint drawableCapacity;
     uint nodeCapacity;
-    uint stagedFaces;
-    uint stagingCapacity;
     ubyte dimension;
     Flags!Replaced replaced;
 
@@ -76,11 +103,9 @@ struct ChunkMeshes {
         dimension = chunkDimension;
         CubeFrame[CORNER_COUNT] table = cubeFrameTable();
         cubeFrames = GpuBuffer.makeFilled(physicalDevice, device, table[], VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        faces = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) INITIAL_FACE_CAPACITY * Quad.sizeof, faceUsage());
+        faces.hold(physicalDevice, device, INITIAL_FACE_CAPACITY);
         allocator.grow(INITIAL_FACE_CAPACITY);
-        staging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) INITIAL_STAGING_FACES * Quad.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        stagingCapacity = INITIAL_STAGING_FACES;
-        details = GpuBuffer.makeDeviceLocal(physicalDevice, device, FaceDetail.sizeof, faceUsage());
+        details.device = GpuBuffer.makeDeviceLocal(physicalDevice, device, FaceDetail.sizeof, faceUsage());
         growDrawBuffers(INITIAL_DRAWABLE_CAPACITY);
         replaceNodes(INITIAL_NODE_CAPACITY);
     }
@@ -131,21 +156,17 @@ struct ChunkMeshes {
             retired.ptr[i].destroy(device);
         }
         retired.clear();
-        uploads.clear();
-        detailUploads.clear();
+        faces.begin();
+        details.begin();
         growthCopies.clear();
-        stagedFaces = 0;
-        stagedDetails = 0;
         replaced = Flags!Replaced.init;
     }
 
     void prepareDetails() {
         final switch (detailMemory) {
             case DetailMemory.absent:
-                retired.append(details);
-                details = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) INITIAL_DETAIL_CAPACITY * FaceDetail.sizeof, faceUsage());
-                detailStaging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) INITIAL_STAGING_FACES * FaceDetail.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-                detailStagingCapacity = INITIAL_STAGING_FACES;
+                retired.append(details.device);
+                details.hold(physicalDevice, device, INITIAL_DETAIL_CAPACITY);
                 detailAllocator.grow(INITIAL_DETAIL_CAPACITY);
                 detailMemory = DetailMemory.held;
                 replaced.set(Replaced.faces);
@@ -155,58 +176,50 @@ struct ChunkMeshes {
         }
     }
 
-    void growDetails(uint needed) {
-        uint capacity = cast(uint) grownCapacity(detailAllocator.capacity, detailAllocator.capacity + needed);
-        GpuBuffer larger = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * FaceDetail.sizeof, faceUsage());
-        growthCopies.append(BufferCopy(details.buffer, larger.buffer, cast(VkDeviceSize) detailAllocator.capacity * FaceDetail.sizeof));
-        retired.append(details);
-        details = larger;
-        detailAllocator.grow(capacity);
+    void grow(T)(ref DeviceArray!T array, ref RangeAllocator ranges, uint needed) {
+        uint capacity = cast(uint) grownCapacity(ranges.capacity, ranges.capacity + needed);
+        GpuBuffer larger = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * T.sizeof, faceUsage());
+        growthCopies.append(BufferCopy(array.device.buffer, larger.buffer, cast(VkDeviceSize) ranges.capacity * T.sizeof));
+        retired.append(array.device);
+        array.device = larger;
+        ranges.grow(capacity);
         replaced.set(Replaced.faces);
     }
 
+    void fitStaging(T)(ref DeviceArray!T array, size_t count) {
+        if (count > array.stagingCapacity) {
+            retired.append(array.staging);
+            array.stagingCapacity = cast(uint) grownCapacity(array.stagingCapacity, count);
+            array.staging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) array.stagingCapacity * T.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        }
+    }
+
+    void growDetails(uint needed) {
+        grow(details, detailAllocator, needed);
+    }
+
     void uploadDetails(const(FaceDetail)[] made, uint deviceOffset) {
-        memcpy(cast(FaceDetail*) detailStaging.mapped + stagedDetails, made.ptr, made.length * FaceDetail.sizeof);
-        detailUploads.append(VkBufferCopy(cast(VkDeviceSize) stagedDetails * FaceDetail.sizeof, cast(VkDeviceSize) deviceOffset * FaceDetail.sizeof, made.length * FaceDetail.sizeof));
-        stagedDetails += cast(uint) made.length;
+        details.upload(made, deviceOffset);
     }
 
     void applyBatch(ref const NearbyScratch nearby) {
         size_t batchFaces = 0;
-        foreach (worker; batch.workers.slice()) {
-            batchFaces += worker.faces.length;
-        }
-        if (batchFaces > stagingCapacity) {
-            retired.append(staging);
-            stagingCapacity = cast(uint) grownCapacity(stagingCapacity, batchFaces);
-            staging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) stagingCapacity * Quad.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        }
         size_t batchDetails = 0;
         foreach (worker; batch.workers.slice()) {
+            batchFaces += worker.faces.length;
             batchDetails += worker.details.length;
         }
-        if (batchDetails > detailStagingCapacity) {
-            retired.append(detailStaging);
-            detailStagingCapacity = cast(uint) grownCapacity(detailStagingCapacity, batchDetails);
-            detailStaging = GpuBuffer.makeMapped(physicalDevice, device, cast(VkDeviceSize) detailStagingCapacity * FaceDetail.sizeof, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-        }
+        fitStaging(faces, batchFaces);
+        fitStaging(details, batchDetails);
         applyRecords(nearby);
     }
 
     void uploadFaces(const(Quad)[] meshed, uint deviceOffset) {
-        memcpy(cast(Quad*) staging.mapped + stagedFaces, meshed.ptr, meshed.length * Quad.sizeof);
-        uploads.append(VkBufferCopy(cast(VkDeviceSize) stagedFaces * Quad.sizeof, cast(VkDeviceSize) deviceOffset * Quad.sizeof, meshed.length * Quad.sizeof));
-        stagedFaces += cast(uint) meshed.length;
+        faces.upload(meshed, deviceOffset);
     }
 
     void growFaces(uint needed) {
-        uint capacity = cast(uint) grownCapacity(allocator.capacity, allocator.capacity + needed);
-        GpuBuffer larger = GpuBuffer.makeDeviceLocal(physicalDevice, device, cast(VkDeviceSize) capacity * Quad.sizeof, faceUsage());
-        growthCopies.append(BufferCopy(faces.buffer, larger.buffer, cast(VkDeviceSize) allocator.capacity * Quad.sizeof));
-        retired.append(faces);
-        faces = larger;
-        allocator.grow(capacity);
-        replaced.set(Replaced.faces);
+        grow(faces, allocator, needed);
     }
 
     void recordUploads(VkCommandBuffer commandBuffer) {
@@ -215,13 +228,9 @@ struct ChunkMeshes {
             vkCmdCopyBuffer(commandBuffer, copy.source, copy.destination, 1, &region);
             transferBarrier(commandBuffer, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         }
-        if (uploads.length > 0) {
-            vkCmdCopyBuffer(commandBuffer, staging.buffer, faces.buffer, cast(uint) uploads.length, uploads.ptr);
-        }
-        if (detailUploads.length > 0) {
-            vkCmdCopyBuffer(commandBuffer, detailStaging.buffer, details.buffer, cast(uint) detailUploads.length, detailUploads.ptr);
-        }
-        if (uploads.length > 0 || detailUploads.length > 0 || growthCopies.length > 0) {
+        faces.record(commandBuffer);
+        details.record(commandBuffer);
+        if (faces.uploads.length > 0 || details.uploads.length > 0 || growthCopies.length > 0) {
             transferBarrier(commandBuffer, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
     }
@@ -231,10 +240,7 @@ struct ChunkMeshes {
             retired.ptr[i].destroy(device);
         }
         faces.destroy(device);
-        staging.destroy(device);
         details.destroy(device);
-        detailStaging.destroy(device);
-        detailUploads.release();
         cubeFrames.destroy(device);
         nodes.destroy(device);
         drawables.destroy(device);
@@ -242,7 +248,6 @@ struct ChunkMeshes {
         commands.destroy(device);
         clearCommands.destroy(device);
         retired.release();
-        uploads.release();
         growthCopies.release();
         releaseDrawList();
     }

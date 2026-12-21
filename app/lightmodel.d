@@ -2,8 +2,11 @@ module app.lightmodel;
 
 import core.stdc.math : fabs, fabsf, sqrt;
 import core.stdc.stdio : FILE, fflush, fprintf, stderr;
+import app.linked : LINKAGE;
 import app.script : Script;
+import app.scripts.claims : Ledger;
 import app.scripts.walk : Beneath, ensureBelowVertex, ensureStart, ensureUnderGround;
+import client.plugins : Worlds;
 import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import base.array : Array;
 import base.clock : nowMilliseconds;
@@ -14,10 +17,12 @@ import base.parallel : ParallelJob, TaskSource, WorkerPool, processorCount;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.farfield : FarColor, SurfaceColors;
-import client.structures : StructureProblem, cellLengthOf, growthProblem;
+import client.hosting : cellLengthOf;
+import client.growing : growthProblem;
+import client.structures : StructureProblem;
 import common.color : LUMA;
 import common.graph : Graph;
-import common.material : isSeeThrough;
+import common.material : Materials, isSeeThrough;
 import common.neighbors : acrossBorder, chunkNeighborSlot, neighborAxisMap;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellCount, cellIndex;
 import common.position : Position;
@@ -25,9 +30,9 @@ import common.settings : CHUNK_DIMENSION;
 import common.traversal : NearbyScratch;
 import common.worldgen.generation : Worldgen;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf, directionIndex;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, CUBE_RADIUS, Corner, cubeCenter;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Material;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
@@ -184,7 +189,7 @@ struct Region {
         faces.resize(chunks.length * CHUNK_CELLS * SIDES);
         foreach (index, ref chunk; chunks.slice()) {
             foreach (cell; 0 .. CHUNK_CELLS) {
-                walls.ptr[index * CHUNK_CELLS + cell] = albedoOf(graph.chunks.at(chunk.slot).voxels.at(cell), surfaces);
+                walls.ptr[index * CHUNK_CELLS + cell] = albedoOf(graph.materials(), graph.chunks.at(chunk.slot).voxels.at(cell), surfaces);
             }
         }
         foreach (index, ref chunk; chunks.slice()) {
@@ -227,8 +232,8 @@ struct Region {
     }
 }
 
-float albedoOf(Material material, ref const SurfaceColors surfaces) {
-    if (isSeeThrough(material)) {
+float albedoOf(ref const Materials materials, Material material, ref const SurfaceColors surfaces) {
+    if (materials.isSeeThrough(material)) {
         return OPEN;
     } else {
         FarColor color = surfaces.colors.ptr[material.id];
@@ -705,7 +710,8 @@ Position ensureExposed(ref Graph graph, Position from, ref const SurfaceColors s
 }
 
 uint findPlaces(ref Game game, ref LightPlace[MOST_PLACES] places) {
-    Script script = Script.make(&game, stderr);
+    Ledger ledger;
+    Script script = Script.make(&game, stderr, &ledger);
     places[0] = LightPlace("the surface nearest the start", game.characterState.position);
     places[1] = LightPlace("the surface nearest an edge under the start", game.world.graph.ensureBelowVertex(ensureStart(script), CAVE_EDGES));
     Maybe!Position under = ensureUnderGround(script, Beneath.open);
@@ -714,12 +720,13 @@ uint findPlaces(ref Game game, ref LightPlace[MOST_PLACES] places) {
         places[2] = LightPlace("the surface nearest a point in the open void", under.value);
         count = 3;
     }
+    ledger.release();
     return count;
 }
 
-bool checkLoadOrder(FILE* output, Worldgen worldgen, ref Graph loaded, const(LightPlace)[] places, ref const SurfaceColors surfaces) {
+bool checkLoadOrder(FILE* output, Worlds* worlds, Worldgen worldgen, ref Graph loaded, const(LightPlace)[] places, ref const SurfaceColors surfaces) {
     ClientConfig config;
-    Game fresh = Game.make(worldgen, config.reach);
+    Game fresh = Game.make(worldgen, config.reach, worlds, &LINKAGE);
     fresh.supply = ChunkSupply.onDemand;
     StructureProblem problem = fresh.placeStructure();
     double most = 0;
@@ -743,14 +750,14 @@ bool checkLoadOrder(FILE* output, Worldgen worldgen, ref Graph loaded, const(Lig
     return report(output, "load-order independence: a world visited in the opposite order, with less of it loaded, gives each chunk the same light", most) && !problem.isPresent;
 }
 
-ExitStatus checkLightModel(FILE* output, Worldgen worldgen) {
+ExitStatus checkLightModel(Worlds* worlds, FILE* output, Worldgen worldgen) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool fitting = false;
     if (!problem.isPresent) {
-        SurfaceColors surfaces = SurfaceColors.make();
+        SurfaceColors surfaces = SurfaceColors.make(game.loaded.materials);
         WorkerPool* pool = WorkerPool.make(cast(uint) lowerOf(processorCount() - 1, cast(long) MOST_SOLVERS - 1), TaskSource(&noTask, null));
         LightPlace[MOST_PLACES] places;
         uint count = findPlaces(game, places);
@@ -760,7 +767,7 @@ ExitStatus checkLightModel(FILE* output, Worldgen worldgen) {
             bool held = checkPlace(output, game.world.graph, place, surfaces, pool);
             fitting = fitting && held;
         }
-        bool ordered = checkLoadOrder(output, worldgen, game.world.graph, places[0 .. count], surfaces);
+        bool ordered = checkLoadOrder(output, worlds, worldgen, game.world.graph, places[0 .. count], surfaces);
         fitting = fitting && ordered;
         pool.release();
         surfaces.release();

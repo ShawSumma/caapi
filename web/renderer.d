@@ -1,47 +1,39 @@
 module web.renderer;
 
-import core.stdc.math : lround, tanf;
+import core.stdc.math : lround;
 import core.stdc.stdlib : free;
-import base.numbers : higherOf;
-import base.units : Speed;
-import client.farlamps : FarLamp, FarLampPush, FarLamps, blocksOf;
-import client.graphics.uniforms : HALF_VERTICAL_FOV;
-import common.graph : NodeId;
-import geometry.honeycomb : Corner;
 import base.array : Array, grownCapacity;
 import base.clock : Deadline, MILLISECONDS_PER_SECOND, nowMilliseconds;
 import base.maybe : Maybe;
+import base.numbers : higherOf;
 import base.parallel : Help;
+import base.units : Speed, Time;
 import base.vector3 : Vec3;
-import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
-import client.graphics.matrices : MATRIX_FLOATS, determinant, matrixMultiply;
-import base.units : Time;
-import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, commonUniforms, findHighlightTarget, postSettings, unseenMaterials, waterUniforms;
-import common.material : MaterialSet, glowing, seeThrough;
 import client.detail : FaceDetail;
-import client.graphics.voxels.drawlist : ClearPass, CubeFrame, DrawList, DrawableRecord, ListedNode, PLANES_MILLISECONDS, cubeFrameTable;
-import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, textureLayers;
-import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXTURE_SIZE;
-import client.farfield : ShellColors;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
+import client.farlamps : FarLamp, FarLampPush;
+import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
+import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
+import client.graphics.matrices : determinant, matrixMultiply, transformed;
+import client.graphics.uniforms : CommonUniforms, HighlightTarget, PostSettings, findHighlightTarget, postSettings, unseenMaterials;
+import client.graphics.voxels.drawlist : ClearPass, CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
+import client.graphics.voxels.textures : TEXTURE_MIPS, makeGrainPixels, makeTexturePixels, textureLayers;
 import client.meshing : Quad;
+import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXTURE_SIZE;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
-import client.farlands : FarLands, LandPlanes;
-import client.farview : FAR_MILLISECONDS, FarView, GroundLands, PlacedLands;
-import common.worldgen.farmap : LAND_AZIMUTHS;
+import common.graph : NodeId;
+import common.material : MaterialSet, Materials;
 import common.node : ChunkLayout;
 import common.traversal : NearbyScratch;
-import geometry.honeycomb : CORNER_COUNT;
-import geometry.lorentz : Vec4;
-import plugins.api.api : Material;
+import common.worldgen.farmap : LAND_AZIMUTHS;
+import contract.material : Material;
+import geometry.honeycomb : CORNER_COUNT, Corner;
+import geometry.lorentz : MATRIX_FLOATS, Vec4;
 
-enum uint POINT_FLOATS = 4;
-enum double MESH_BUDGET_MILLISECONDS = 3.0;
+enum double WEB_MESH_BUDGET_MILLISECONDS = 3.0;
 enum uint VERTICES_PER_FACE = 6;
-enum uint INITIAL_FACE_CAPACITY = 2 ^^ 20;
-enum uint INITIAL_NODE_CAPACITY = 2 ^^ 12;
-enum uint INITIAL_DETAIL_CAPACITY = 2 ^^ 18;
+enum uint WEB_INITIAL_NODE_CAPACITY = 2 ^^ 12;
 enum uint UNIFORM_BLOCK_BYTES = 16384;
 
 enum string NATIVE_VERSION_LINE = "#version 450";
@@ -167,16 +159,6 @@ extern (C) nothrow @nogc {
     void web_gl_land_map(const(float[4])* texels, uint width, uint height);
 }
 
-Vec4!float transformed(ref const float[MATRIX_FLOATS] matrix, Vec4!float point) {
-    Vec4!float result;
-    foreach (row; 0 .. POINT_FLOATS) {
-        foreach (column; 0 .. POINT_FLOATS) {
-            result.c[row] += matrix[column * POINT_FLOATS + row] * point.c[column];
-        }
-    }
-    return result;
-}
-
 bool isInFrustum(ref const CommonUniforms uniforms, Vec4!float center) {
     uint plane = 0;
     while (plane < FRUSTUM_PLANE_COUNT && !(uniforms.frustumPlanes[plane].minkowski(center) < -uniforms.cullSinhRadius)) {
@@ -196,7 +178,7 @@ struct WebMeshes {
         dimension = chunkDimension;
         cubeFrames = cubeFrameTable();
         allocator.grow(INITIAL_FACE_CAPACITY);
-        replaceNodes(INITIAL_NODE_CAPACITY);
+        replaceNodes(WEB_INITIAL_NODE_CAPACITY);
     }
 
     void growNodes(uint capacity) {
@@ -283,28 +265,23 @@ struct WebRenderer {
     uint width;
     uint height;
     Maybe!uint worldEpoch;
-    ShellColors shellColors;
     Maybe!uint uploadedAtlas;
     uint backlog;
     Maybe!double previousFrame;
-    FarLamps farLamps;
-    FarLands lands;
-    FarView farView;
-    GroundLands groundLands;
-    PlacedLands placedLands;
+    FarScene far;
     double updateMilliseconds = 0;
 
-    void setup(ubyte chunkDimension, uint pixelsWide, uint pixelsHigh) {
+    void setup(ubyte chunkDimension, uint pixelsWide, uint pixelsHigh, ref const Materials materials) {
         width = pixelsWide;
         height = pixelsHigh;
         meshes.setup(chunkDimension);
-        farLamps = FarLamps.make();
+        far.setup(materials);
         foreach (index, source; PROGRAM_SOURCES) {
             web_gl_program(cast(uint) index, source.vertex.ptr, cast(uint) source.vertex.length, source.fragment.ptr, cast(uint) source.fragment.length);
         }
-        ubyte[] pixels = makeTexturePixels();
+        ubyte[] pixels = materials.makeTexturePixels();
         ubyte[] grain = makeGrainPixels();
-        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, textureLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
+        web_gl_setup(pixels.ptr, TEXTURE_SIZE, TEXTURE_MIPS, materials.textureLayers(), grain.ptr, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES, meshes.allocator.capacity);
         free(pixels.ptr);
         free(grain.ptr);
     }
@@ -322,15 +299,6 @@ struct WebRenderer {
         Maybe!uint epoch = Maybe!uint.of(world.epoch);
         if (epoch != worldEpoch) {
             meshes.forgetWorld();
-            lands.forget();
-            world.evictor.releaseHeld();
-            farView.release();
-            farView = FarView.init;
-            farView.begin(world, height, HALF_VERTICAL_FOV.value, farLamps.surfaces);
-            groundLands.release();
-            groundLands = GroundLands.init;
-            placedLands.release();
-            placedLands = PlacedLands.init;
             worldEpoch = epoch;
         }
         meshes.forget(world.unloaded.slice());
@@ -343,15 +311,11 @@ struct WebRenderer {
 
     void meshChanged(ref LocalWorld world) {
         if (world.graph.chunks.hasChanges()) {
-            meshes.batch.begin(world, world.streamer.pool.participants(), meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(MESH_BUDGET_MILLISECONDS)), Help.given);
+            meshes.batch.begin(world, world.streamer.pool.participants(), meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(WEB_MESH_BUDGET_MILLISECONDS)), Help.given);
             world.streamer.runParallel(&meshes.batch.job);
             meshes.batch.settle(world.graph, world.streamer, world.listVersion);
             meshes.applyJoined(world.nearby[world.published]);
-            foreach (worker; meshes.batch.workers.slice()) {
-                foreach (record; worker.records.slice()) {
-                    farLamps.hideIfDrawn(world.graph.idAt(record.slot.slot), record.slot.corner, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
-                }
-            }
+            far.hideDrawn(world, meshes);
         }
         backlog = cast(uint) world.graph.chunks.pending().length;
         world.settleMeshing(backlog);
@@ -373,37 +337,23 @@ struct WebRenderer {
         uploadAtlas(atlas);
         float scale = sceneScaleFor(renderScale, width, height);
         web_gl_scale(scale);
-        world.lenses.refresh(world.graph.edits);
+        world.lenses.refresh(world.graph.loaded.lenses, world.graph.edits);
         size_t unloadedCount = world.unloaded.length;
         double updateStart = nowMilliseconds();
         updateChunks(world);
         updateMilliseconds = nowMilliseconds() - updateStart;
-        float halfTangent = tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value;
-        farLamps.advance(world, halfTangent, height, walkSpeed);
-        if (unloadedCount > 0 || world.listVersion != farLamps.shownVersion) {
-            farLamps.showUndrawn(world.listVersion, (NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
+        CommonUniforms uniforms;
+        LandMap lands = far.prepare(world, meshes, width, height, scale, walkSpeed, RenderPace.paced, uniforms);
+        if (lands == LandMap.changed) {
+            web_gl_land_map(far.placed.texels.ptr, LAND_AZIMUTHS, cast(uint)(far.placed.texels.length / LAND_AZIMUTHS));
         }
-        farLamps.settleShown((NodeId id, Corner corner) => blocksOf(world.graph, meshes, id, corner));
-        if (farLamps.changedFrom < farLamps.lamps.length) {
-            web_gl_far_lamps(farLamps.lamps.ptr, cast(uint) farLamps.changedFrom, cast(uint) farLamps.lamps.length);
+        far.settleLamps(world, meshes, unloadedCount);
+        if (far.lamps.changedFrom < far.lamps.lamps.length) {
+            web_gl_far_lamps(far.lamps.lamps.ptr, cast(uint) far.lamps.changedFrom, cast(uint) far.lamps.lamps.length);
         }
-        farLamps.changedFrom = farLamps.lamps.length;
+        far.lamps.changedFrom = far.lamps.lamps.length;
         uint sceneTall = higherOf(cast(uint) lround(height * scale), 1u);
-        FarLampPush lampPush = farLamps.pushFor(halfTangent, sceneTall);
-        if (world.graph.structures.blueprint.shell.exists) {
-            shellColors.settle(world.graph.structures.blueprint.shell, world.epoch, farLamps.surfaces);
-        }
-        CommonUniforms uniforms = commonUniforms(world, width, height, scale, meshes.detailFill.stage, shellColors);
-        LandPlanes planes = meshes.settlePlanes(world, Deadline.at(nowMilliseconds() + PLANES_MILLISECONDS));
-        uint placedBefore = placedLands.version_;
-        farView.advance(world, Deadline.at(nowMilliseconds() + FAR_MILLISECONDS), planes, placedLands);
-        groundLands.advance(world, Deadline.at(nowMilliseconds() + FAR_MILLISECONDS), planes, farLamps.surfaces, placedLands);
-        if (placedLands.version_ != placedBefore) {
-            web_gl_land_map(placedLands.texels.ptr, LAND_AZIMUTHS, cast(uint)(placedLands.texels.length / LAND_AZIMUTHS));
-        }
-        uniforms.lands = lands.uniformsOf(world, planes, farLamps.surfaces);
-        placedLands.place(uniforms.lands, world, planes);
-        uniforms.water = waterUniforms(world);
+        FarLampPush lampPush = far.lamps.pushFor(halfTangentOf(world), sceneTall);
         meshes.collectVisible(uniforms, visible, blendedAt);
         blended.clear();
         foreach (at; blendedAt.slice()) {
@@ -412,12 +362,15 @@ struct WebRenderer {
         web_gl_begin(&uniforms, CommonUniforms.sizeof);
         MaterialSet unseen = unseenMaterials(world, uniforms);
         ChunkLayout layout = world.graph.layout;
-        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, ClearPass.solid);
-        if (farLamps.lamps.length > 0) {
-            web_gl_far_lamp_draw(cast(uint) farLamps.lamps.length, &lampPush);
+        const(Materials)* materials = &world.graph.materials();
+        const(uint)* glowing = materials.glowing.words.ptr;
+        const(uint)* framed = materials.seeThrough.words.ptr;
+        web_gl_voxels(visible.ptr, cast(uint) visible.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.solid);
+        if (far.lamps.lamps.length > 0) {
+            web_gl_far_lamp_draw(cast(uint) far.lamps.lamps.length, &lampPush);
         }
-        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, ClearPass.absorbing);
-        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing.words.ptr, unseen.words.ptr, seeThrough.words.ptr, ClearPass.reflecting);
+        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.absorbing);
+        web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.reflecting);
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {
             web_gl_highlight(target.value.model.ptr, &target.value.low, &target.value.high);
@@ -433,6 +386,6 @@ struct WebRenderer {
         previousFrame = Maybe!double.of(now);
         PostSettings settings = postSettings(world, frame);
         web_gl_finish(aspect(), hudVertices.ptr, cast(uint) hudVertices.length, &settings);
-        farLamps.rideAhead(world);
+        far.lamps.rideAhead(world);
     }
 }

@@ -8,19 +8,24 @@ import base.numbers : higherOf, isNan;
 import base.splitmix : SplitMix;
 import base.units : Length, Time;
 import common.character.controller : MovementMode;
-import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft, Lineage;
 import common.worldgen.palette : dressNamed;
 import core.stdc.math : fabs, fabsf;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
-import plugins.game.air : airOver, paceAt, paceOf, paceOver;
+import plugins.game.air : Atmosphere, airOver, paceAt, paceOf, paceOver;
 import plugins.game.screens : isAddedShown;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, airOf;
 import plugins.pharmacology.breeding : expressionIn, mixtureOf;
 import plugins.pharmacology.kinetics : Body;
-import plugins.pharmacology.player : COLLECTION_RATE, EAT, GROWN_SECONDS, PLANT_DOSE, Told, breatheMachine, collectorScreen, organism;
+import plugins.pharmacology.collector : COLLECTION_RATE, breatheMachine;
+import plugins.pharmacology.compounds : PLANT_DOSE;
+import plugins.pharmacology.living : GROWN_SECONDS;
+import plugins.pharmacology.player : EAT;
+import plugins.pharmacology.panels : buildCollector;
+import plugins.pharmacology.state : Told, organism, pharmacy;
 import plugins.pharmacology.wild : MOST_MIXED, Mixture;
 import walk = app.scripts.walk;
 
@@ -56,13 +61,13 @@ void plantWeight(ref Script world) {
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
         string best = FIT_CROPS[0];
         foreach (crop; FIT_CROPS) {
-            if (expressionIn(materialNamed(crop), world.game.world.graph.stateAt(slot).climate.climate()) > expressionIn(materialNamed(best), world.game.world.graph.stateAt(slot).climate.climate())) {
+            if (expressionIn(world.game.pharmacy.habits, world.game.loaded.palette, world.game.materialNamed(crop), world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette)) > expressionIn(world.game.pharmacy.habits, world.game.loaded.palette, world.game.materialNamed(best), world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette))) {
                 best = crop;
             }
         }
-        uint fitted = grownYield(world, named(best), MONU_BRED);
-        uint near = grownYield(world, named(best), NEAR_MONU_BRED);
-        uint off = grownYield(world, named(best), HEAVY_CABIN_BRED);
+        uint fitted = grownYield(world, world.game.named(best), MONU_BRED);
+        uint near = grownYield(world, world.game.named(best), NEAR_MONU_BRED);
+        uint off = grownYield(world, world.game.named(best), HEAVY_CABIN_BRED);
         uint keptWeight = 0;
         foreach (ref stack; world.game.inventory.slots) {
             if (!stack.isEmpty && stack.bred == HEAVY_CABIN_BRED) {
@@ -86,12 +91,12 @@ void plantOchreWeight(ref Script world) {
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
         string best = FIT_CROPS[0];
         foreach (crop; FIT_CROPS) {
-            if (expressionIn(materialNamed(crop), world.game.world.graph.stateAt(slot).climate.climate()) > expressionIn(materialNamed(best), world.game.world.graph.stateAt(slot).climate.climate())) {
+            if (expressionIn(world.game.pharmacy.habits, world.game.loaded.palette, world.game.materialNamed(crop), world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette)) > expressionIn(world.game.pharmacy.habits, world.game.loaded.palette, world.game.materialNamed(best), world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette))) {
                 best = crop;
             }
         }
-        uint fitted = grownYield(world, named(best), Heft.of(weight));
-        uint off = grownYield(world, named(best), Heft.of(weight + OFF_WEIGHT));
+        uint fitted = grownYield(world, world.game.named(best), Heft.of(weight));
+        uint off = grownYield(world, world.game.named(best), Heft.of(weight + OFF_WEIGHT));
         world.link(Topic.gravity, Topic.plants, "On an Ochre too a strain yields extra only where it was bred for the weight: bred for the Ochre's own weight it gives more than itself, and bred for two tenths more it gives back only itself.", world.isOnGround() && fitted > 1 && off == 1, Measure.of("weight where planted", weight), Measure.of("bred for that weight", fitted), Measure.of("bred for two tenths more", off));
     }
 }
@@ -102,15 +107,16 @@ enum float PACE_HIGHEST = 3;
 enum float PACE_LEAST_STEP_SHARE = 0.05f;
 
 void plantPaceSmooth(ref Script world) {
-    ubyte monu = dressNamed("ship:monu-ground").value;
+    ubyte monu = world.game.loaded.palette.dressNamed("ship:monu-ground").value;
     float largestStep = 0;
     float largestJump = 0;
     uint unreal = 0;
-    float before = paceOver(monu, PACE_LOWEST);
-    float steppedBefore = paceOf(airOver(monu, PACE_LOWEST));
+    const(Atmosphere)* atmosphere = &world.game.tables.atmosphere;
+    float before = (*atmosphere).paceOver(monu, PACE_LOWEST);
+    float steppedBefore = paceOf((*atmosphere).airOver(monu, PACE_LOWEST));
     for (float edges = PACE_LOWEST + PACE_HEIGHT_STEP; edges < PACE_HIGHEST; edges += PACE_HEIGHT_STEP) {
-        float pace = paceOver(monu, edges);
-        float stepped = paceOf(airOver(monu, edges));
+        float pace = (*atmosphere).paceOver(monu, edges);
+        float stepped = paceOf((*atmosphere).airOver(monu, edges));
         if (!(pace > 0) || isNan(pace) || pace == float.infinity) {
             unreal += 1;
         }
@@ -128,18 +134,18 @@ enum double HALF_EAT_SECONDS = 0.5;
 void plantEat(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    world.game.inventory.slots[0] = Stack(named("base:flower"), 2);
+    world.game.inventory.slots[0] = Stack(world.game.named("base:flower"), 2);
     world.material(1);
     Time tried = world.time();
     world.check(!world.eat() && toldSince(world, Told.noGenes, tried), "ate a flower with no genes of its own");
     Lineage genes = Lineage([51, 52, 53, 54]);
-    world.game.inventory.slots[0] = Stack.ofLiving(named("base:flower"), 2, genes, GROUND_BRED);
+    world.game.inventory.slots[0] = Stack.ofLiving(world.game.named("base:flower"), 2, genes, GROUND_BRED);
     world.pressed(EAT.name);
     world.wait(HALF_EAT_SECONDS);
     world.released(EAT.name);
     world.step();
     world.check(world.game.inventory.slots[0].count == 2 && world.game.organism.body.count == 0, "letting go of eat after %.1f s still ate", HALF_EAT_SECONDS);
-    Mixture made = mixtureOf(materialNamed("base:flower"), genes);
+    Mixture made = mixtureOf(world.game.pharmacy.habits, world.game.materialNamed("base:flower"), genes);
     world.check(world.eat() && world.game.inventory.slots[0].count == 1 && world.game.organism.body.count == made.count, "holding eat did not eat one flower: %u left, %u molecules in the body, %u in its mixture", world.game.inventory.slots[0].count, world.game.organism.body.count, made.count);
     if (!world.isFailed) {
         const(Body)* body = &world.game.organism.body;
@@ -156,7 +162,7 @@ void plantEat(ref Script world) {
         }
         world.link(Topic.plants, Topic.body, "Eating a living block puts one dose of what its genes make into the body: the compound at the end of its pathway and any related compounds its leaky enzymes leave, each by its share.", matched == made.count && fabs(eaten - PLANT_DOSE.value) < EATEN_TOLERANCE, Measure.of("compounds in its mixture", made.count), Measure.of("amount in the body", eaten), Measure.of("one dose", PLANT_DOSE.value));
     }
-    world.game.inventory.slots[1] = Stack(named("base:basalt"), 1);
+    world.game.inventory.slots[1] = Stack(world.game.named("base:basalt"), 1);
     world.material(2);
     tried = world.time();
     uint held = world.game.inventory.slots[1].count;
@@ -178,7 +184,7 @@ void plantMixtures(ref Script world) {
         foreach (ref seed; genes.seeds) {
             seed = draw.next();
         }
-        sizes[mixtureOf(materialNamed("base:flower"), genes).count] += 1;
+        sizes[mixtureOf(world.game.pharmacy.habits, world.game.materialNamed("base:flower"), genes).count] += 1;
     }
     world.claim(Topic.plants, "A plant makes one compound or a few related ones: among wild flowers most make one, some also leave a precursor behind, and a few leave two.", sizes[1] > sizes[2] && sizes[2] > 0 && sizes[3] > 0, Measure.of("flowers", MIXTURE_GENOMES), Measure.of("making one", sizes[1]), Measure.of("making two", sizes[2]), Measure.of("making three", sizes[3]));
 }
@@ -195,13 +201,13 @@ void plantCollector(ref Script world) {
     world.check(world.placeBlock(), "could not place the collector");
     world.wait(COLLECTING_SECONDS);
     world.interact();
-    world.check(isAddedShown(world.game, collectorScreen), "right clicking the collector did not open it");
+    world.check(isAddedShown(world.game, &buildCollector), "right clicking the collector did not open it");
     world.game.breatheMachine();
     const(Body)* body = &world.game.organism.body;
     world.check(body.count == GAS_COUNT, "breathing the collected air dosed %u gases", body.count);
     if (!world.isFailed) {
         uint slot = world.game.world.graph.slotOf(world.game.characterState.position.node).value;
-        AirMix air = airOf(world.game.world.graph.stateAt(slot).climate.climate());
+        AirMix air = airOf(world.game.loaded.palette, world.game.world.graph.stateAt(slot).climate.climate(world.game.loaded.palette));
         float expected = air.fractions[0].value * COLLECTION_RATE.value * cast(float) COLLECTING_SECONDS;
         float held = body.species[0].lung.value + body.species[0].blood.value;
         world.link(Topic.air, Topic.body, "A collector gathers a gas at its level in the local air times the collection rate, and breathing it in puts that much into the body.", fabs(held - expected) < COLLECTED_TOLERANCE + expected * 0.05f, Measure.of("seconds collecting", COLLECTING_SECONDS), Measure.of("first gas breathed in", held), Measure.of("predicted", expected));

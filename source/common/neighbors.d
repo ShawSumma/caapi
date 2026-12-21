@@ -4,11 +4,11 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
-import common.material : glowing, has, isOccluding, isSeeThrough, isShownAgainst;
-import common.node : Awaited, Chunk, ChunkId, ChunkSlot, ChunkState, Glow, Occupancy, Voxels, cellIndex;
+import common.material : isOccluding, isSeeThrough, isShownAgainst;
+import common.node : Awaited, Chunk, ChunkId, ChunkSlot, ChunkState, Occupancy, cellIndex;
+import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, across, axisMaps, faces;
-import plugins.api.api : Material;
 
 struct CellHop {
     Maybe!ChunkSlot chunk;
@@ -184,34 +184,17 @@ int justBeside(ubyte dimension, int side) {
     }
 }
 
-Glow glowOf(const(Voxels) voxels, ubyte dimension) {
-    if (voxels.isUniform()) {
-        if (glowing.has(voxels.fill)) {
-            return Glow.shown;
-        } else {
-            return Glow.none;
-        }
-    } else {
-        foreach (material; voxels.cells(dimension)) {
-            if (glowing.has(material)) {
-                return Glow.shown;
-            }
-        }
-        return Glow.none;
-    }
-}
-
-enum Neighbourhood : ubyte {
+enum Neighborhood : ubyte {
     whole,
     partial,
 }
 
 struct Lacking {
     Array!Awaited* awaited;
-    Neighbourhood read;
+    Neighborhood read;
 
     void note(Awaited missing) {
-        read = Neighbourhood.partial;
+        read = Neighborhood.partial;
         if (awaited !is null && !isNoted(missing)) {
             awaited.append(missing);
         }
@@ -256,7 +239,7 @@ bool isOccupiedAcross(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, siz
 bool isCellOccupied(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Lacking lacking) {
     ubyte dimension = graph.layout.dimension;
     if (isInside(dimension, cell)) {
-        return isOccluding(graph.chunks.at(chunk).voxels.at(indexIn(dimension, cell)));
+        return graph.materials().isOccluding(graph.chunks.at(chunk).voxels.at(indexIn(dimension, cell)));
     } else {
         uint axis = 0;
         while (axis < AXIS_COUNT && !graph.isOccupiedAcross(chunk, cell, axis, lacking)) {
@@ -280,7 +263,7 @@ bool isPredictionContradicted(ref const Chunk chunk) {
 
 bool needsMesh(ref const Graph graph, ChunkSlot chunk) {
     const(Chunk)* own = graph.chunks.at(chunk);
-    if (own.state != ChunkState.populated || own.voxels.isOpaqueFill()) {
+    if (own.state != ChunkState.populated || own.voxels.isOpaqueFill(graph.materials())) {
         return false;
     } else if (!own.voxels.isUniform()) {
         return true;
@@ -298,7 +281,7 @@ bool showsAgainst(ref const Graph graph, ChunkSlot chunk, Direction direction, M
     if (!neighbor.exists || graph.chunks.at(neighbor.value).state != ChunkState.populated) {
         return false;
     } else if (graph.chunks.at(neighbor.value).voxels.isUniform()) {
-        return isShownAgainst(graph.chunks.at(neighbor.value).voxels.fill, fill);
+        return graph.materials().isShownAgainst(graph.chunks.at(neighbor.value).voxels.fill, fill);
     } else {
         return true;
     }
@@ -316,7 +299,7 @@ bool isBorderingVoid(ref const Graph graph, ChunkSlot chunk) {
 
 bool showsVoidAcross(ref const Graph graph, ChunkSlot chunk, Direction direction, const(Chunk)* other) {
     if (other.voxels.isUniform()) {
-        return isSeeThrough(other.voxels.fill);
+        return graph.materials().isSeeThrough(other.voxels.fill);
     } else {
         ubyte dimension = graph.layout.dimension;
         size_t u = (direction.axis + 1) % AXIS_COUNT;
@@ -327,7 +310,7 @@ bool showsVoidAcross(ref const Graph graph, ChunkSlot chunk, Direction direction
             foreach (i; 0 .. dimension) {
                 cell[u] = i;
                 cell[v] = j;
-                if (isSeeThrough(other.voxels.at(indexIn(dimension, acrossBorder(dimension, chunk.corner, cell, direction))))) {
+                if (graph.materials().isSeeThrough(other.voxels.at(indexIn(dimension, acrossBorder(dimension, chunk.corner, cell, direction))))) {
                     return true;
                 }
             }

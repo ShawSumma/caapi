@@ -10,17 +10,19 @@ import base.units : Time;
 import client.world : Placement;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import geometry.cube : DIRECTIONS;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt, isWantedAt;
 import plugins.game.game : Game, Held;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signals : GIVES_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, itemCalled, notePassing, restingForm;
+import plugins.game.signallang : itemCalled;
+import plugins.game.signals : GIVES_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
 import plugins.game.storage : Chest, chestAt, isContainer;
+import plugins.game.turning : restingForm;
 
 enum string PIPES_SECTION = "game:pipes";
 enum Time PIPE_STEP = Time(0.05f);
@@ -67,19 +69,21 @@ struct Along {
     BlockSpot first;
 }
 
-__gshared Array!Conveys conveysOf;
-__gshared Array!uint carryTicks;
+struct Pipes {
+    Array!Conveys conveysOf;
+    Array!uint carryTicks;
+}
 
-void buildPipes(ref ContentGraph graph) {
+void buildPipes(ref ContentGraph graph, ref Pipes made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             Maybe!Conveys found = enumNamed!Conveys(graph.textAt(ContentRef(node, Holder.node), "conveys"));
             if (found.exists) {
-                conveysOf.append(found.value);
+                made.conveysOf.append(found.value);
             } else {
-                conveysOf.append(Conveys.none);
+                made.conveysOf.append(Conveys.none);
             }
-            carryTicks.append(higherOf(cast(uint) roundf(cast(float) graph.number(ContentRef(node, Holder.node), "carry-seconds") / PIPE_STEP.value), 1u));
+            made.carryTicks.append(higherOf(cast(uint) roundf(cast(float) graph.number(ContentRef(node, Holder.node), "carry-seconds") / PIPE_STEP.value), 1u));
         }
     }
 }
@@ -87,7 +91,7 @@ void buildPipes(ref ContentGraph graph) {
 Conveys conveysAt(ref const Game game, BlockSpot at) {
     Maybe!Material shown = game.materialAt(at.chunk, at.cell);
     if (shown.exists) {
-        return conveysOf.ptr[shown.value.id];
+        return game.tables.pipes.conveysOf.ptr[shown.value.id];
     } else {
         return Conveys.none;
     }
@@ -96,7 +100,7 @@ Conveys conveysAt(ref const Game game, BlockSpot at) {
 uint ticksAt(ref const Game game, BlockSpot at) {
     Maybe!Material shown = game.materialAt(at.chunk, at.cell);
     if (shown.exists) {
-        return carryTicks.ptr[shown.value.id];
+        return game.tables.pipes.carryTicks.ptr[shown.value.id];
     } else {
         return 1;
     }
@@ -132,7 +136,7 @@ Maybe!BlockSpot spotBeside(ref const Game game, BlockSpot at, size_t side) {
 }
 
 void keepPipe(ref Game game, BlockSpot at, Material placed) {
-    if (conveysOf.ptr[placed.id] == Conveys.inlet) {
+    if (game.tables.pipes.conveysOf.ptr[placed.id] == Conveys.inlet) {
         game.pipes.inlets.append(at);
     }
 }
@@ -170,7 +174,7 @@ bool letsThrough(ref const Game game, BlockSpot at, Item item) {
     if (block is null || block.text[ONLY_LINE].length == 0) {
         return true;
     } else {
-        Maybe!Item only = itemCalled(block.text[ONLY_LINE].slice());
+        Maybe!Item only = game.crafting.items.itemCalled(block.text[ONLY_LINE].slice());
         return only.exists && only.value == item;
     }
 }
@@ -187,7 +191,7 @@ uint ensureChest(ref Game game, BlockSpot at) {
 
 bool isContainerAt(ref const Game game, BlockSpot at) {
     Maybe!Material shown = game.materialAt(at.chunk, at.cell);
-    return shown.exists && isContainer(shown.value);
+    return shown.exists && game.tables.storage.isContainer(shown.value);
 }
 
 bool hasRoom(ref const Inventory held, ref const Stack stack) {
@@ -257,8 +261,8 @@ Maybe!BlockSpot wayToOutlet(ref Game game, BlockSpot from, ref const Stack stack
 
 void rest(ref Game game, BlockSpot at) {
     Maybe!Material shown = game.materialAt(at.chunk, at.cell);
-    if (shown.exists && restingForm(shown.value) != shown.value) {
-        game.world.setVoxel(at.chunk, coordsOfBlock(game, at), restingForm(shown.value));
+    if (shown.exists && game.tables.turning.restingForm(shown.value) != shown.value) {
+        game.world.setVoxel(at.chunk, coordsOfBlock(game, at), game.tables.turning.restingForm(shown.value));
     }
 }
 
@@ -348,7 +352,7 @@ void drawIn(ref Game game) {
     foreach (index; 0 .. game.pipes.inlets.length) {
         BlockSpot inlet = game.pipes.inlets.ptr[index];
         Maybe!Material shown = game.materialAt(inlet.chunk, inlet.cell);
-        if (!shown.exists || conveysOf.ptr[shown.value.id] == Conveys.inlet) {
+        if (!shown.exists || game.tables.pipes.conveysOf.ptr[shown.value.id] == Conveys.inlet) {
             game.pipes.inlets.ptr[kept] = inlet;
             kept += 1;
             if (shown.exists && game.pipes.parcels.length < MOST_PARCELS && isWorking(game, inlet)) {

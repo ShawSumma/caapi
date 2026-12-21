@@ -11,20 +11,24 @@ import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.lineage : Lineage;
-import client.structures : ensureRisingTag;
-import common.worldgen.horospheres : edgeOf, ensureHorosphereHeight, ensureUndersideAt;
+import client.hosting : ensureRisingTag;
+import common.worldgen.climatehere : ensureHorosphereHeight, ensureUndersideAt;
+import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, siteOf, turnSite;
 import core.stdc.math : cosf, floor, sinf;
-import plugins.api.api : KindTag, Material, SitePart, Turn, tagNamed;
-import plugins.crafting.crafting : insights, stations;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
+import contract.tags : KindTag, tagNamed;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.clones : COLLATING_DRAFTS, Tape, copySpool, toggleRecording;
-import plugins.game.game : AimKind, Key, Screen;
-import plugins.game.roles : spoolItem;
+import plugins.game.game : AimKind;
+import plugins.game.ui : Screen;
+import plugins.game.keys : Key;
 import plugins.game.screens : isAddedShown;
-import plugins.pharmacology.player : benchScreen, catalogScreen, compounds, pressLiving;
-import plugins.pharmacology.synthesis : syntheses;
+import plugins.pharmacology.compounds : pressLiving;
+import plugins.pharmacology.panels : buildBench, buildCatalog;
+import plugins.pharmacology.state : compounds, pharmacy;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -37,7 +41,7 @@ void structureLibraryCatalog(ref Script world) {
     walk.spawn(world);
     world.mode(MovementMode.noclip);
     world.press(CATALOG_FLOOR / walk.NOCLIP_SPEED, Key.down);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed("pharmacology:catalog"), CATALOG_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed("pharmacology:catalog"), CATALOG_RINGS);
     world.check(found.exists, "no catalog stands within %u hops of the library's start", CATALOG_RINGS);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -45,7 +49,7 @@ void structureLibraryCatalog(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.interact();
         world.step();
-        world.claim(Topic.structures, "The library's atriums hold a catalog: the nearest one opens its desk where it stands.", isAddedShown(world.game, catalogScreen), Measure.of("hops searched", CATALOG_RINGS));
+        world.claim(Topic.structures, "The library's atriums hold a catalog: the nearest one opens its desk where it stands.", isAddedShown(world.game, &buildCatalog), Measure.of("hops searched", CATALOG_RINGS));
     }
 }
 
@@ -54,7 +58,7 @@ enum uint PAMPHLET_RINGS = 12;
 
 uint noticedCount(ref Script world) {
     uint count = 0;
-    foreach (index; 0 .. insights().length) {
+    foreach (index; 0 .. world.game.crafting.insights.length) {
         if (world.game.noticed.has(cast(uint) index)) {
             count += 1;
         }
@@ -65,7 +69,7 @@ uint noticedCount(ref Script world) {
 void rumorIn(string name, string law)(ref Script world) {
     world.structure(name);
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(PAMPHLET), PAMPHLET_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(PAMPHLET), PAMPHLET_RINGS);
     world.check(found.exists, "no pamphlet lies within %u hops of the start of %s", PAMPHLET_RINGS, name.ptr);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -145,8 +149,8 @@ void structureLibraryEndless(ref Script world) {
         world.enterStructure(Length(-depth));
         world.step();
         Maybe!Material below = walk.lookBelow(world);
-        const(char)[] name = walk.nameOf(below);
-        world.check(walk.isMaterial(below, "base:glass"), "no glass floor over the well %.1f down, facing %.*s", depth, cast(int) name.length, name.ptr);
+        const(char)[] name = walk.nameOf(world,below);
+        world.check(walk.isMaterial(world,below, "base:glass"), "no glass floor over the well %.1f down, facing %.*s", depth, cast(int) name.length, name.ptr);
     }
     world.claim(Topic.structures, "A library goes on without end below: at every depth tried, down to forty units, a glass floor lies over its well.", !world.isFailed, Measure.of("depths tried", ENDLESS_SPOTS.length));
 }
@@ -200,7 +204,7 @@ bool isHeldAt(ref Script world, SiteFrame segment, int x, int y, int z, string m
     Position at = walk.cellPosition(world, segment, x, y, z);
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && held.value == materialNamed(material);
+    return held.exists && held.value == world.game.materialNamed(material);
 }
 
 Maybe!int copyRoomUnder(ref Script world, SiteFrame up) {
@@ -317,7 +321,7 @@ void walkDownWell(ref Script world, CopyWell well, int depth) {
     size_t reached = climb.followStops(world, stops.slice()[1 .. $]) + 1;
     world.wait(walk.SETTLE_SECONDS);
     float descended = (start - graph.view.ensureHorosphereHeight(well.library.ground, world.game.characterState.position)) / graph.view.edgeOf();
-    Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, materialNamed(COPY_DESK));
+    Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, world.game.materialNamed(COPY_DESK));
     world.claim(Topic.structures, "In the default world a walker goes down a library's well on foot, out under the rock, to the collating desk.", reached == stops.length && world.isOnGround() && desk.exists && descended > COPY_ROOM_LEAST_EDGES, Measure.of("stops reached", reached), Measure.of("edges descended", descended));
     stops.release();
 }
@@ -350,11 +354,11 @@ void libraryCopyRoom(ref Script world) {
         world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts on the library floor read COPY over ROOM, each over a notice.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
         Position at = walk.cellPosition(world, mouth, MOUTH_CELLS[0].x, MOUTH_CELLS[0].y, 1);
         Maybe!BlockSpot notice = spotAt(world.game, at);
-        uint wanted = insightNamed(WELL_NOTICE_INSIGHT).id;
+        uint wanted = world.game.insightNamed(WELL_NOTICE_INSIGHT).id;
         bool unknown = !world.game.noticed.has(wanted);
-        bool read = notice.exists && world.game.read(materialNamed(WELL_NOTICE), notice.value.chunk, notice.value.cell);
+        bool read = notice.exists && world.game.read(world.game.materialNamed(WELL_NOTICE), notice.value.chunk, notice.value.cell);
         world.link(Topic.navigation, Topic.learning, "Reading the notice at a well's mouth puts into the journal that the stair ends at the copy room, the end of the library.", unknown && read && world.game.noticed.has(wanted), Measure.of("insight", WELL_NOTICE_INSIGHT));
-        Maybe!Position thread = walk.nearestAround(world, walk.ensureVertex(*graph, mouth), materialNamed(THREAD));
+        Maybe!Position thread = walk.nearestAround(world, walk.ensureVertex(*graph, mouth), world.game.materialNamed(THREAD));
         world.claim(Topic.navigation, "A red thread is laid in the floor of the library beside a well.", thread.exists, Measure.of("searched this far from the well", walk.SEARCH_REACH));
         uint asked = 0;
         uint wells = wellsAmong(world, well.value.library, LIBRARY_CENSUS, asked);
@@ -378,14 +382,14 @@ bool isSameRecording(ref const Tape a, ref const Tape b) {
 void faceDesk(ref Script world, Position desk) {
     world.look(climb.waypointTo(world, desk).yaw, degrees(0));
     world.step();
-    Material wanted = materialNamed(COPY_DESK);
+    Material wanted = world.game.materialNamed(COPY_DESK);
     uint pitched = 0;
     while (pitched < MOST_DESK_PITCHES && world.targetMaterial() != Maybe!Material.of(wanted)) {
         world.look(degrees(0), degrees(DESK_PITCH_STEP));
         world.step();
         pitched += 1;
     }
-    const(char)[] facing = walk.nameOf(world.targetMaterial());
+    const(char)[] facing = walk.nameOf(world,world.targetMaterial());
     world.check(pitched < MOST_DESK_PITCHES, "could not aim at the desk from where the stair ends, facing %.*s", cast(int) facing.length, facing.ptr);
 }
 
@@ -393,20 +397,20 @@ void libraryCollate(ref Script world) {
     world.structure("copyroom");
     world.wait(walk.SETTLE_SECONDS);
     world.game.inventory = Inventory.init;
-    world.game.inventory.slots[0] = Stack(spoolItem, COLLATING_DRAFTS);
+    world.game.inventory.slots[0] = Stack(world.game.tables.roles.spoolItem, COLLATING_DRAFTS);
     toggleRecording(world.game);
     world.press(COLLATE_RECORD_SECONDS, Key.forward);
     toggleRecording(world.game);
     world.check(world.game.tapes.length == 1 && world.game.tapes.ptr[0].frames.length > 0 && world.game.tapes.ptr[0].weight.exists, "winding a spool at the top of the well wrote %zu tapes", world.game.tapes.length);
     if (!world.isFailed) {
-        world.game.tapes.ptr[0].frames.ptr[0].placed = named("base:wood-planks");
+        world.game.tapes.ptr[0].frames.ptr[0].placed = world.game.named("base:wood-planks");
         world.enterRoute();
         world.wait(walk.SETTLE_SECONDS);
         float start = world.altitude().value;
         size_t reached = climb.follow(world, Maybe!size_t.init);
         world.wait(walk.SETTLE_SECONDS);
         float descended = (start - world.altitude().value) / world.game.world.graph.view.edgeOf();
-        Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, materialNamed(COPY_DESK));
+        Maybe!Position desk = walk.nearestAround(world, world.game.characterState.position, world.game.materialNamed(COPY_DESK));
         world.claim(Topic.structures, "The end of the library can be reached on foot: from the library floor the stair goes down its well and out under the rock to the collating desk.", !world.routeWaypoint(reached + 1).exists && world.isOnGround() && desk.exists && descended > COPY_ROOM_LEAST_EDGES, Measure.of("stops reached", reached), Measure.of("edges descended", descended));
         if (!world.isFailed) {
             faceDesk(world, desk.value);
@@ -415,24 +419,24 @@ void libraryCollate(ref Script world) {
     if (!world.isFailed) {
         uint written = slotOfTape(world, 0);
         world.material(written + 1);
-        uint short_ = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        uint short_ = world.game.inventory.countOfKind(Stack(world.game.tables.roles.spoolItem, 1));
         world.interact();
-        world.claim(Topic.clones, "The collating desk does nothing for fewer than three blank spools, and takes none of them.", short_ < COLLATING_DRAFTS && world.game.tapes.length == 1 && world.game.inventory.countOfKind(Stack(spoolItem, 1)) == short_ && world.game.screen == Screen.none, Measure.of("blank spools held", short_));
-        world.game.inventory.gain(Stack(spoolItem, COLLATE_BLANKS - short_));
+        world.claim(Topic.clones, "The collating desk does nothing for fewer than three blank spools, and takes none of them.", short_ < COLLATING_DRAFTS && world.game.tapes.length == 1 && world.game.inventory.countOfKind(Stack(world.game.tables.roles.spoolItem, 1)) == short_ && world.game.screen == Screen.none, Measure.of("blank spools held", short_));
+        world.game.store(Stack(world.game.tables.roles.spoolItem, COLLATE_BLANKS - short_));
         world.material(slotOfTape(world, 0) + 1);
         world.interact();
         bool whole = world.game.tapes.length == 2 && isSameRecording(world.game.tapes.ptr[0], world.game.tapes.ptr[1]);
-        uint left = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        uint left = world.game.inventory.countOfKind(Stack(world.game.tables.roles.spoolItem, 1));
         world.material(slotOfTape(world, 0) + 1);
         bool worn = copySpool(world.game) && world.game.tapes.length == 3 && !world.game.tapes.ptr[2].weight.exists;
-        uint before = world.game.inventory.countOfKind(Stack(spoolItem, 1));
+        uint before = world.game.inventory.countOfKind(Stack(world.game.tables.roles.spoolItem, 1));
         if (!world.isFailed && worn) {
             world.material(slotOfTape(world, 2) + 1);
             world.interact();
         }
         bool wornKept = world.game.tapes.length == 4 && isSameRecording(world.game.tapes.ptr[2], world.game.tapes.ptr[3]);
-        uint after = world.game.inventory.countOfKind(Stack(spoolItem, 1));
-        bool planks = whole && world.game.tapes.ptr[1].frames.ptr[0].placed == named("base:wood-planks") && world.game.tapes.ptr[1].weight.exists;
+        uint after = world.game.inventory.countOfKind(Stack(world.game.tables.roles.spoolItem, 1));
+        bool planks = whole && world.game.tapes.ptr[1].frames.ptr[0].placed == world.game.named("base:wood-planks") && world.game.tapes.ptr[1].weight.exists;
         world.link(Topic.structures, Topic.clones, COLLATE_LAW, whole && planks && worn && wornKept && left == COLLATE_BLANKS - COLLATING_DRAFTS && before - after == COLLATING_DRAFTS, Measure.of("blank spools a collated copy took", COLLATE_BLANKS - left), Measure.of("frames kept", world.game.tapes.ptr[0].frames.length), Measure.of("earlier copies on the worn spool and on its collated copy", world.game.tapes.ptr[world.game.tapes.length - 1].copies));
     }
 }
@@ -470,25 +474,25 @@ enum string PRESSED_LEAVES = "base:oak-leaves";
 void structureLibraryPress(ref Script world) {
     world.structure("library");
     walk.spawn(world);
-    Material press = materialNamed(STUDY_PRESS);
+    Material press = world.game.materialNamed(STUDY_PRESS);
     Position entrance = world.game.characterState.position;
     Maybe!Position found = walk.ensureNearest(world, entrance, press, STATION_RINGS);
     world.check(found.exists, "no press stands within %u hops of the library's entrance", STATION_RINGS);
     if (!world.isFailed) {
         float away = apartOn(world, entrance, found.value);
         world.game.inventory = Inventory.init;
-        Stack leaves = Stack.ofLiving(named(PRESSED_LEAVES), 1, Lineage([41, 42, 43, 44]), GROUND_BRED);
+        Stack leaves = Stack.ofLiving(world.game.named(PRESSED_LEAVES), 1, Lineage([41, 42, 43, 44]), GROUND_BRED);
         world.game.inventory.slots[0] = leaves;
         world.mode(MovementMode.noclip);
         world.game.placeAt(found.value, Length(PRESS_LIFT));
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.step();
-        const(char)[] facing = walk.nameOf(world.targetMaterial());
-        world.check(walk.isMaterial(world.targetMaterial(), STUDY_PRESS), "above the press found %.2f from the entrance, looking down at %.*s", away, cast(int) facing.length, facing.ptr);
-        world.check(world.interact() && world.game.screen == Screen.station && stations()[world.game.workstation.id].block == press, "using the press in the study did not open it");
+        const(char)[] facing = walk.nameOf(world,world.targetMaterial());
+        world.check(walk.isMaterial(world,world.targetMaterial(), STUDY_PRESS), "above the press found %.2f from the entrance, looking down at %.*s", away, cast(int) facing.length, facing.ptr);
+        world.check(world.interact() && world.game.screen == Screen.station && world.game.crafting.stations.ptr[world.game.workstation.id].block == press,"using the press in the study did not open it");
         bool queued = world.game.pressLiving(0);
-        world.wait(syntheses()[synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
-        world.link(Topic.structures, Topic.chemistry, "A press that stands in one of the library's study rooms works where it stands: opened there, it presses a living block into extract.", queued && world.game.crafts.length == 0 && world.game.compounds.length == 1 && world.game.compounds.ptr[0].raw == extractOf(PRESS_EXTRACT), Measure.of("press found this far from the entrance", away), Measure.of("compounds held after pressing", world.game.compounds.length), Measure.of("extract expected", extractOf(PRESS_EXTRACT)));
+        world.wait(world.game.pharmacy.syntheses.rules.ptr[world.game.synthesisNamed(PRESS_EXTRACT).id].time.value + MINING_SLACK_SECONDS);
+        world.link(Topic.structures, Topic.chemistry, "A press that stands in one of the library's study rooms works where it stands: opened there, it presses a living block into extract.", queued && world.game.crafts.length == 0 && world.game.compounds.length == 1 && world.game.compounds.ptr[0].raw == world.game.extractOf(PRESS_EXTRACT), Measure.of("press found this far from the entrance", away), Measure.of("compounds held after pressing", world.game.compounds.length), Measure.of("extract expected", world.game.extractOf(PRESS_EXTRACT)));
     }
 }
 
@@ -498,7 +502,7 @@ void structureLibraryBench(ref Script world) {
     world.structure("library");
     walk.spawn(world);
     Position entrance = world.game.characterState.position;
-    Maybe!Position found = walk.ensureNearest(world, entrance, materialNamed(HALL_BENCH), STATION_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, entrance, world.game.materialNamed(HALL_BENCH), STATION_RINGS);
     world.check(found.exists, "no bench stands within %u hops of the library's entrance", STATION_RINGS);
     if (!world.isFailed) {
         float away = apartOn(world, entrance, found.value);
@@ -506,9 +510,9 @@ void structureLibraryBench(ref Script world) {
         world.game.placeAt(found.value, Length(PRESS_LIFT));
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.step();
-        const(char)[] facing = walk.nameOf(world.targetMaterial());
-        bool opened = walk.isMaterial(world.targetMaterial(), HALL_BENCH) && world.interact();
-        world.link(Topic.structures, Topic.plants, "A bench that stands at a table in one of the library's reading halls opens where it stands.", opened && isAddedShown(world.game, benchScreen), Measure.of("bench found this far from the entrance", away), Measure.of("looking down at", facing));
+        const(char)[] facing = walk.nameOf(world,world.targetMaterial());
+        bool opened = walk.isMaterial(world,world.targetMaterial(), HALL_BENCH) && world.interact();
+        world.link(Topic.structures, Topic.plants, "A bench that stands at a table in one of the library's reading halls opens where it stands.", opened && isAddedShown(world.game, &buildBench), Measure.of("bench found this far from the entrance", away), Measure.of("looking down at", facing));
     }
 }
 
@@ -521,10 +525,10 @@ void structureLibraryStaff(ref Script world) {
     world.structure("library");
     walk.spawn(world);
     Position entrance = world.game.characterState.position;
-    Maybe!Position found = walk.ensureNearest(world, entrance, materialNamed(STAFF_WORKBENCH), STAFF_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, entrance, world.game.materialNamed(STAFF_WORKBENCH), STAFF_RINGS);
     world.check(found.exists, "no workbench stands within %u hops of the library's entrance", STAFF_RINGS);
     if (!world.isFailed) {
-        Maybe!Position locker = walk.ensureNearest(world, found.value, materialNamed(STAFF_LOCKER), 0);
+        Maybe!Position locker = walk.ensureNearest(world, found.value, world.game.materialNamed(STAFF_LOCKER), 0);
         float beside = float.infinity;
         if (locker.exists) {
             beside = apartOn(world, found.value, locker.value);
@@ -533,8 +537,8 @@ void structureLibraryStaff(ref Script world) {
         world.game.placeAt(found.value, Length(PRESS_LIFT));
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.step();
-        const(char)[] facing = walk.nameOf(world.targetMaterial());
-        bool opened = walk.isMaterial(world.targetMaterial(), STAFF_WORKBENCH) && world.interact();
-        world.link(Topic.structures, Topic.crafting, "A workbench that stands in one of the library's staff rooms opens where it stands, and steel lockers stand within the room's width of it.", opened && world.game.screen == Screen.station && world.game.workstation == stationNamed(WORKBENCH_STATION) && beside < STAFF_ROOM_WIDTH, Measure.of("looking down at", facing), Measure.of("nearest steel to the workbench", beside), Measure.of("a room's width", STAFF_ROOM_WIDTH));
+        const(char)[] facing = walk.nameOf(world,world.targetMaterial());
+        bool opened = walk.isMaterial(world,world.targetMaterial(), STAFF_WORKBENCH) && world.interact();
+        world.link(Topic.structures, Topic.crafting, "A workbench that stands in one of the library's staff rooms opens where it stands, and steel lockers stand within the room's width of it.", opened && world.game.screen == Screen.station && world.game.workstation == world.game.stationNamed(WORKBENCH_STATION) && beside < STAFF_ROOM_WIDTH, Measure.of("looking down at", facing), Measure.of("nearest steel to the workbench", beside), Measure.of("a room's width", STAFF_ROOM_WIDTH));
     }
 }

@@ -9,10 +9,10 @@ import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
 import common.graph : Graph;
 import common.position : Position;
 import common.worldgen.blueprint : Under;
-import common.worldgen.horospheres : isGravityKnown, nearestGround, underAt;
+import common.worldgen.gravity : isGravityKnown, nearestGround, underAt;
+import contract.content : ContentRef, Holder;
+import contract.tags : KindTag, RoomTag, tagNamed;
 import geometry.lorentz : Point;
-import plugins.api.api : KindTag, RoomTag, tagNamed;
-import plugins.api.content : ContentRef, Holder;
 import plugins.game.game : Game;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
@@ -36,8 +36,6 @@ struct AreaKind {
     Maybe!AreaId within;
     RoomTag room;
 }
-
-__gshared Array!AreaKind areaKinds;
 
 struct AreaPath {
     AreaId[MOST_AREA_DEPTH] areas;
@@ -166,15 +164,15 @@ Maybe!Place withoutMark(Maybe!Place place, uint removed) {
     }
 }
 
-const(char)[] areaTitle(AreaId area) {
-    return areaKinds.ptr[area.id].title;
+const(char)[] areaTitle(const(AreaKind)[] kinds, AreaId area) {
+    return kinds[area.id].title;
 }
 
-Maybe!AreaId areaWithin(AreaId area) {
-    return areaKinds.ptr[area.id].within;
+Maybe!AreaId areaWithin(const(AreaKind)[] kinds, AreaId area) {
+    return kinds[area.id].within;
 }
 
-void buildAreas(ref ContentGraph graph) {
+void buildAreas(ref ContentGraph graph, ref Array!AreaKind areaKinds) {
     Array!uint nodes;
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, AREA_KIND)) {
@@ -194,7 +192,7 @@ void buildAreas(ref ContentGraph graph) {
         }
     }
     foreach (index, node; nodes.slice()) {
-        if (depthOf(AreaId(cast(ushort) index)) > MOST_AREA_DEPTH) {
+        if (areaKinds.slice().depthOf(AreaId(cast(ushort) index)) > MOST_AREA_DEPTH) {
             char[PROBLEM_CAPACITY] buffer;
             const(char)[] name = graph.nameOf(node);
             graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the area '%.*s' lies within more than %u areas, or within itself", cast(int) name.length, name.ptr, MOST_AREA_DEPTH));
@@ -216,12 +214,12 @@ Maybe!AreaId areaOfNode(const(uint)[] nodes, uint node) {
     }
 }
 
-uint depthOf(AreaId area) {
+uint depthOf(const(AreaKind)[] kinds, AreaId area) {
     uint depth = 1;
-    Maybe!AreaId above = areaWithin(area);
+    Maybe!AreaId above = kinds.areaWithin(area);
     while (above.exists && depth <= MOST_AREA_DEPTH) {
         depth += 1;
-        above = areaWithin(above.value);
+        above = kinds.areaWithin(above.value);
     }
     return depth;
 }
@@ -234,62 +232,62 @@ bool isLayerArea(ref const AreaKind kind, const(char)[] look, KindTag ground) {
     return kind.under.length > 0 && kind.under == look && kind.ground == ground;
 }
 
-Maybe!AreaId firstArea(alias matches)() {
+Maybe!AreaId firstArea(alias matches)(const(AreaKind)[] kinds) {
     size_t index = 0;
-    while (index < areaKinds.length && !matches(areaKinds.ptr[index])) {
+    while (index < kinds.length && !matches(kinds[index])) {
         index += 1;
     }
-    if (index < areaKinds.length) {
+    if (index < kinds.length) {
         return Maybe!AreaId.of(AreaId(cast(ushort) index));
     } else {
         return Maybe!AreaId.init;
     }
 }
 
-Maybe!AreaId areaOfGround(KindTag ground) {
+Maybe!AreaId areaOfGround(const(AreaKind)[] kinds, KindTag ground) {
     bool matches(ref const AreaKind kind) {
         return isGroundArea(kind, ground);
     }
-    return firstArea!matches();
+    return kinds.firstArea!matches();
 }
 
-Maybe!AreaId areaUnder(const(char)[] look, KindTag ground) {
+Maybe!AreaId areaUnder(const(AreaKind)[] kinds, const(char)[] look, KindTag ground) {
     bool ownLayer(ref const AreaKind kind) {
         return isLayerArea(kind, look, ground);
     }
     bool anyLayer(ref const AreaKind kind) {
         return isLayerArea(kind, look, KindTag.init);
     }
-    Maybe!AreaId own = firstArea!ownLayer();
+    Maybe!AreaId own = kinds.firstArea!ownLayer();
     if (own.exists) {
         return own;
     } else {
-        return firstArea!anyLayer();
+        return kinds.firstArea!anyLayer();
     }
 }
 
-Maybe!AreaId areaOfRoom(RoomTag room) {
+Maybe!AreaId areaOfRoom(const(AreaKind)[] kinds, RoomTag room) {
     bool matches(ref const AreaKind kind) {
         return room.exists && kind.room == room;
     }
-    return firstArea!matches();
+    return kinds.firstArea!matches();
 }
 
-Maybe!AreaId areaNamed(const(char)[] name) {
+Maybe!AreaId areaNamed(const(AreaKind)[] kinds, const(char)[] name) {
     bool matches(ref const AreaKind kind) {
         return kind.name == name;
     }
-    return firstArea!matches();
+    return kinds.firstArea!matches();
 }
 
-AreaPath chainOf(AreaId leaf) {
+AreaPath chainOf(const(AreaKind)[] kinds, AreaId leaf) {
     AreaId[MOST_AREA_DEPTH] inward;
     uint count = 0;
     Maybe!AreaId at = Maybe!AreaId.of(leaf);
     while (at.exists) {
         inward[count] = at.value;
         count += 1;
-        at = areaWithin(at.value);
+        at = kinds.areaWithin(at.value);
     }
     AreaPath path;
     while (count > 0) {
@@ -300,30 +298,31 @@ AreaPath chainOf(AreaId leaf) {
 }
 
 AreaPath areaPathAt(ref Game game, Position at) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     AreaPath path;
     Graph* graph = &game.world.graph;
     uint slot = graph.slotOf(at.node).value;
     if ((*graph).isGravityKnown(slot)) {
         RoomsHere rooms = game.areas.rooms.roomsAt(*graph, at);
-        Maybe!AreaId room = areaOfRoom(rooms.room);
+        Maybe!AreaId room = kinds.areaOfRoom(rooms.room);
         if (room.exists) {
-            path = chainOf(room.value);
+            path = kinds.chainOf(room.value);
         } else {
             KindTag ground = graph.horospheres.tagOf((*graph).nearestGround(slot, at.local * Point!float.origin()).horosphere);
-            Maybe!AreaId own = areaOfGround(ground);
+            Maybe!AreaId own = kinds.areaOfGround(ground);
             if (own.exists) {
                 path.add(own.value);
             }
             const(Under)* under = (*graph).underAt(at);
             if (under !is null) {
-                Maybe!AreaId layer = areaUnder(under.look.name, ground);
+                Maybe!AreaId layer = kinds.areaUnder(under.look.name, ground);
                 if (layer.exists) {
                     path.add(layer.value);
                 }
             }
-            Maybe!AreaId beside = areaOfRoom(rooms.beside);
+            Maybe!AreaId beside = kinds.areaOfRoom(rooms.beside);
             if (beside.exists) {
-                path = withChain(path, chainOf(beside.value));
+                path = withChain(path, kinds.chainOf(beside.value));
             }
         }
     }
@@ -463,7 +462,7 @@ bool isCrossed(ref const Game game, AreaId area) {
 bool wayBetween(ref const Game game, AreaId from, AreaId to, ref Array!AreaId way) {
     way.clear();
     Array!(Maybe!AreaId) before;
-    before.resize(areaKinds.length);
+    before.resize(game.tables.areaKinds.length);
     Array!AreaId queue;
     queue.append(from);
     before.ptr[from.id] = Maybe!AreaId.of(from);
@@ -590,34 +589,36 @@ void closedMap(ref Game game) {
     game.areas.seen = seenNow(game);
 }
 
-const(char)[] pathText(ref const AreaPath path, char[] buffer) {
+const(char)[] pathText(const(AreaKind)[] kinds, ref const AreaPath path, char[] buffer) {
     size_t length = 0;
     foreach (index, area; path.slice()) {
         const(char)[] separator = "";
         if (index > 0) {
             separator = ", ";
         }
-        const(char)[] title = areaTitle(area);
+        const(char)[] title = kinds.areaTitle(area);
         length += printed(buffer[length .. $], "%.*s%.*s", cast(int) separator.length, separator.ptr, cast(int) title.length, title.ptr).length;
     }
     return buffer[0 .. length];
 }
 
 void writeAreas(ref const Game game, ref Writer writer) {
+    const(AreaKind)[] areaKinds = game.tables.areaKinds.slice();
     uint count = cast(uint) game.areas.found.length;
     writer.put(count);
     foreach (ref found; game.areas.found.slice()) {
-        writer.putName(areaKinds.ptr[found.area.id].name);
+        writer.putName(areaKinds[found.area.id].name);
         writer.put(found.at);
         const(char)[] from = "";
         if (found.from.exists) {
-            from = areaKinds.ptr[found.from.value.id].name;
+            from = areaKinds[found.from.value.id].name;
         }
         writer.putName(from);
     }
 }
 
 void readAreas(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
@@ -628,9 +629,9 @@ void readAreas(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         Time at;
         whole = reader.takeName(name) && reader.take(at) && reader.takeName(from);
         if (whole) {
-            Maybe!AreaId area = areaNamed(name);
+            Maybe!AreaId area = kinds.areaNamed(name);
             if (area.exists && !isFound(game, area.value)) {
-                game.areas.found.append(Discovery(area.value, at, areaNamed(from)));
+                game.areas.found.append(Discovery(area.value, at, kinds.areaNamed(from)));
             }
         }
         taken += 1;
@@ -639,37 +640,39 @@ void readAreas(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 
 immutable Section AREAS = Section(AREAS_SECTION, &writeAreas, &readAreas);
 
-const(char)[] nameOfArea(Maybe!AreaId area) {
+const(char)[] nameOfArea(const(AreaKind)[] kinds, Maybe!AreaId area) {
     if (area.exists) {
-        return areaKinds.ptr[area.value.id].name;
+        return kinds[area.value.id].name;
     } else {
         return "";
     }
 }
 
 void writePassages(ref const Game game, ref Writer writer) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     uint count = cast(uint) game.areas.crossings.length;
     writer.put(count);
     foreach (ref crossing; game.areas.crossings.slice()) {
-        writer.putName(areaKinds.ptr[crossing.near.id].name);
-        writer.putName(areaKinds.ptr[crossing.far.id].name);
+        writer.putName(kinds[crossing.near.id].name);
+        writer.putName(kinds[crossing.far.id].name);
         writer.put(crossing.count);
         writer.put(crossing.last);
     }
     uint marks = cast(uint) game.marks.length;
     writer.put(marks);
     foreach (ref mark; game.marks.slice()) {
-        writer.putName(nameOfArea(mark.area));
+        writer.putName(kinds.nameOfArea(mark.area));
     }
     uint found = cast(uint) game.areas.found.length;
     writer.put(found);
     foreach (ref discovery; game.areas.found.slice()) {
-        writer.putName(areaKinds.ptr[discovery.area.id].name);
-        writer.putName(nameOfArea(discovery.within));
+        writer.putName(kinds[discovery.area.id].name);
+        writer.putName(kinds.nameOfArea(discovery.within));
     }
 }
 
 void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     Reader reader = Reader(bytes);
     uint count;
     bool whole = reader.take(count);
@@ -679,8 +682,8 @@ void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         const(char)[] far;
         Crossing read;
         whole = reader.takeName(near) && reader.takeName(far) && reader.take(read.count) && reader.take(read.last);
-        Maybe!AreaId one = areaNamed(near);
-        Maybe!AreaId other = areaNamed(far);
+        Maybe!AreaId one = kinds.areaNamed(near);
+        Maybe!AreaId other = kinds.areaNamed(far);
         if (whole && one.exists && other.exists && one != other && !crossingIndex(game, one.value, other.value).exists) {
             Crossing kept = crossingOf(one.value, other.value);
             kept.count = read.count;
@@ -696,7 +699,7 @@ void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         const(char)[] name;
         whole = reader.takeName(name);
         if (whole && taken < game.marks.length) {
-            game.marks.ptr[taken].area = areaNamed(name);
+            game.marks.ptr[taken].area = kinds.areaNamed(name);
         }
         taken += 1;
     }
@@ -707,9 +710,9 @@ void readPassages(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
         const(char)[] name;
         const(char)[] within;
         whole = reader.takeName(name) && reader.takeName(within);
-        Maybe!AreaId area = areaNamed(name);
+        Maybe!AreaId area = kinds.areaNamed(name);
         if (whole && area.exists && discoveryOf(game, area.value).exists) {
-            game.areas.found.ptr[discoveryOf(game, area.value).value].within = areaNamed(within);
+            game.areas.found.ptr[discoveryOf(game, area.value).value].within = kinds.areaNamed(within);
         }
         taken += 1;
     }

@@ -16,7 +16,7 @@ import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : Vec4;
 import lorentz = geometry.lorentz;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.around : BlockSpot, spotAt;
 import walk = app.scripts.walk;
 
@@ -296,7 +296,6 @@ void meshGrain(ref Script world) {
     import client.arrivals : generateNow;
     import client.meshing : Meshed;
     import client.texels : GRAIN_SIDE, GRAIN_TILES, OCTAVES, TEXEL_BYTES, fillGrain, grainBytes, grainOf, grainTexelAt;
-    import common.material : grains;
     size_t bytes = grainBytes();
     ubyte[] grain = (cast(ubyte*) malloc(bytes))[0 .. bytes];
     fillGrain(grain);
@@ -346,7 +345,7 @@ void meshGrain(ref Script world) {
         Array!ReachedChunk reached;
         reachThrough(*graph, geometry, home, holders.slice(), reached);
         Mesher mesher;
-        mesher.setup(graph.layout.dimension);
+        mesher.setup(graph.layout.dimension, graph.materials());
         Array!GrainEdge edges;
         uint faces = 0;
         foreach (index, ref around; reached.slice()) {
@@ -374,7 +373,7 @@ void meshGrain(ref Script world) {
         Maybe!Cell beside = emptyBesideSolid(*graph, home);
         world.check(beside.exists, "the chunk the body stands in has no empty cell beside a solid one");
         if (beside.exists) {
-            world.game.world.setVoxel(spot.value.chunk, beside.value, materialNamed("base:grey-brick"));
+            world.game.world.setVoxel(spot.value.chunk, beside.value, world.game.materialNamed("base:grey-brick"));
             kept = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
             world.game.world.setVoxel(spot.value.chunk, beside.value, Material.none);
             restored = keptTiles(before.slice(), mesher.mesh(*graph, home, Level.fine).quads);
@@ -399,7 +398,7 @@ void meshGrain(ref Script world) {
     free(grain.ptr);
     world.claim(Topic.perception, "Texture grain runs on across block edges: wherever two faces meet along an edge, in one plane or around a block's corner, across chunk and node borders, the grain along the edge is the same on both faces at every mip level, so no edge shows a step.", meet.edges > 0 && meet.nodes > 0 && meet.seams > 0 && meet.turned > 0 && meet.differing == 0, Measure.of("shared edges", meet.edges), Measure.of("across chunk borders", meet.chunks), Measure.of("across node borders", meet.nodes), Measure.of("across chunk borders within a node", meet.seams), Measure.of("around a block's corner", meet.turned), Measure.of("edges whose grain differs", meet.differing));
     world.claim(Topic.perception, "A face's grain is fixed by where the face lies and what it is made of: placing a block in an empty cell beside solid ones re-meshes the chunk and every face there before and after keeps its grain, and breaking the block again meshes the chunk back to the same faces with the same grain.", kept.compared > 0 && kept.changed == 0 && restored.changed == 0 && restored.unmatched == 0 && restored.compared == faced, Measure.of("faces before", faced), Measure.of("faces kept beside the placed block", kept.compared), Measure.of("of them with another grain", kept.changed), Measure.of("faces after breaking it again", restored.compared), Measure.of("of them with another grain", restored.changed), Measure.of("faces not there before", restored.unmatched));
-    world.claim(Topic.perception, "Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("tiles", GRAIN_TILES), Measure.of("mean grain over the tiles", cast(float) shadeOff), Measure.of("root mean square of a face's mean grain", cast(float) faceSpread), Measure.of("grass: root mean square of a face's mean shade", cast(float)(faceSpread * grains.ptr[materialNamed("base:grass").id])));
+    world.claim(Topic.perception, "Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("tiles", GRAIN_TILES), Measure.of("mean grain over the tiles", cast(float) shadeOff), Measure.of("root mean square of a face's mean grain", cast(float) faceSpread), Measure.of("grass: root mean square of a face's mean shade", cast(float)(faceSpread * world.game.loaded.materials.grains.ptr[world.game.materialNamed("base:grass").id])));
 }
 
 void meshRestored(ref Script world) {

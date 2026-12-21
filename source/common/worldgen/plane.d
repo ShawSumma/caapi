@@ -1,8 +1,8 @@
 module common.worldgen.plane;
 
-import core.stdc.math : asinh, exp, fabs, fabsf, log, log1p, sqrt, sqrtf, tanh;
-import base.vector3 : Vec3;
-import common.character.chart : applied, gridJacobian;
+import core.stdc.math : asinh, cosh, exp, fabs, fabsf, log, log1p, sinh, sqrt, tanh;
+import base.vector3 : Vec3, dot, unit;
+import common.chart : applied, gridJacobian;
 import common.node : ChunkLayout;
 import geometry.honeycomb : Corner, FACE_COUNT, FACE_DISTANCE, Face, cubeToNode, direction, mirror, nodeToCorner;
 import geometry.lorentz : Mat4, Motion, Point, Vec4;
@@ -20,7 +20,7 @@ struct Plane {
     }
 
     static Plane fromNormal(Vec4!float normal) {
-        return Plane(unit(normal.spatial().as!double()), cast(float) asinh(-normal.c[3]));
+        return Plane(normal.spatial().as!double().unit().as!float(), cast(float) asinh(-normal.c[3]));
     }
 
     Plane opUnary(string op)() const if (op == "-") {
@@ -37,7 +37,7 @@ struct Plane {
             foreach (index; 0 .. FACE_COUNT) {
                 Face face = cast(Face) index;
                 Vec3!float outward = face.direction;
-                float along = up.x * outward.x + up.y * outward.y + up.z * outward.z;
+                float along = up.dot(outward);
                 if (height < 0 && along > SNAP_ALIGNMENT) {
                     snapped = Plane.ofFace(face);
                 } else if (height > 0 && along < -SNAP_ALIGNMENT) {
@@ -59,11 +59,16 @@ struct Plane {
     Plane transformBy(Motion!float motion) const {
         PlaneMeasure measured = measure();
         Vec4!double moved = motion.as!double() * measured.normal;
-        return Plane(unit(moved.spatial()), measured.distanceTo(motion.inverse() * Point!float.origin()));
+        return Plane(moved.spatial().unit().as!float(), measured.distanceTo(motion.inverse() * Point!float.origin()));
     }
 
     Vec4!double scaledNormal() const {
         return Vec4!double([up.x, up.y, up.z, -tanh(height)]);
+    }
+
+    Vec4!double unitNormal() const {
+        double grow = cosh(height) / sqrt(cast(double) up.x * up.x + cast(double) up.y * up.y + cast(double) up.z * up.z);
+        return Vec4!double([up.x * grow, up.y * grow, up.z * grow, -sinh(height)]);
     }
 
     PlaneMeasure measure() const {
@@ -81,15 +86,13 @@ struct Plane {
 
     Vec3!float upAt(Motion!float local) const {
         Vec4!double away = local.inverse().as!double() * scaledNormal();
-        return unit(away.spatial());
+        return away.spatial().unit().as!float();
     }
 
     Vec3!float gridUpAt(Corner chunk, ref const ChunkLayout layout, Vec3!float grid) const {
         Point!float point = (chunk.cubeToNode * Vec4!float([layout.gridToCube(grid.x), layout.gridToCube(grid.y), layout.gridToCube(grid.z), 1.0f])).toPoint();
         Motion!float local = Motion!float.shiftTo(point);
-        Vec3!float up = applied(gridJacobian(layout, chunk.nodeToCorner * local), upAt(local));
-        float length = sqrtf(up.x * up.x + up.y * up.y + up.z * up.z);
-        return Vec3!float(up.x / length, up.y / length, up.z / length);
+        return applied(gridJacobian(layout, chunk.nodeToCorner * local), upAt(local)).unit();
     }
 
     int risingNeighbor(Corner chunk, ref const ChunkLayout layout, Vec3!int cell) const {
@@ -149,12 +152,12 @@ Point!float cubePoint(Mat4!float cubeToNode, Vec3!float coord) {
     return (cubeToNode * Vec4!float([coord.x, coord.y, coord.z, 1.0f])).toPoint();
 }
 
+Vec4!double footOn(Vec4!double normal, Vec4!double point) {
+    double over = normal.minkowski(point);
+    return (point - normal * over) * (1.0 / sqrt(1.0 + over * over));
+}
+
 double logCosh(double x) {
     double size = fabs(x);
     return size + log1p(exp(-2 * size)) - log(2.0);
-}
-
-Vec3!float unit(Vec3!double v) {
-    double length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-    return Vec3!float(cast(float)(v.x / length), cast(float)(v.y / length), cast(float)(v.z / length));
 }

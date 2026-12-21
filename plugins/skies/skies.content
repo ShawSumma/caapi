@@ -1,16 +1,10 @@
-look terraces { air -> terraces-air }
-look garden { air -> garden-air }
-look trellis { air -> trellis-air }
+look terraces { }
+look garden { }
+look trellis { }
 
 area terraces-area { title: "terraces", ground: skies:terraces }
 area garden-area { title: "sky garden", ground: skies:garden }
 area trellis-area { title: "trellis", ground: skies:trellis }
-
-table upper-air [color: from: depth: brightness: clearing:] {
-    terraces-air [#dbcce6 8 2 1 4]
-    garden-air [#292b3d 8 2 25.1 4]
-    trellis-air [#9ed6db 8 2 1.05 4]
-}
 
 table connector-pair [lower: upper: straight: spiral:] {
     wild-terraces [horospheres:wild skies:terraces 60 40]

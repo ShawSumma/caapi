@@ -4,9 +4,11 @@ import base.maybe : Maybe;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Bindings, Bound;
 import plugins.game.dropping : dropCarried;
-import plugins.game.game : Click, Game, Key, UiAction, UiKind;
+import plugins.game.game : Game;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
+import plugins.game.keys : Key;
+import plugins.game.ui : Click, UiAction, UiKind;
 
 enum uint RIGHT_BUTTON = 3;
 enum uint WHEEL_BACK_BUTTON = 4;
@@ -64,7 +66,7 @@ Maybe!UiAction clickButton(ref Game game, ref Hud hud, ref Controls controls, Cl
         controls.awaiting = Maybe!Bound.of(Bound(cast(ubyte) action.value.index));
         return Maybe!UiAction.init;
     } else if (action.value.kind == UiKind.resetBindings) {
-        controls.bindings = Bindings.defaults();
+        controls.bindings = Bindings.defaults(game.linkage.extras);
         return action;
     } else if (action.value.kind == UiKind.continueSave || action.value.kind == UiKind.startWorld || action.value.kind == UiKind.deleteSave || action.value.kind == UiKind.setting) {
         return action;

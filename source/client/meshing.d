@@ -8,12 +8,12 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.marks : MARK_SIDES, columnOfJoins;
 import common.graph : Graph;
-import common.material : MOST_CLEAR_MATERIALS, clearMaterials = clear, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst, marked;
-import common.neighbors : CellHop, Lacking, Neighbourhood, acrossBorder, borderCrossed, chunkNeighborSlot, glowOf, hopCell, indexIn, isOutside, materialNear;
-import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Glow, Level, cellIndex;
+import common.material : MOST_CLEAR_MATERIALS, Materials, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
+import common.neighbors : CellHop, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, hopCell, indexIn, isOutside, materialNear;
+import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
+import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, HONEYCOMB, faces;
-import plugins.api.api : Material;
 
 enum uint CORNERS_PER_FACE = 4;
 enum uint COORD_BITS = 8;
@@ -167,10 +167,10 @@ enum CellClass : ubyte {
     special,
 }
 
-CellClass classOf(Material material) {
+CellClass classOf(ref const Materials materials, Material material) {
     if (material == Material.none) {
         return CellClass.empty;
-    } else if (isSeeThrough(material) || isHidden(material)) {
+    } else if (materials.isSeeThrough(material) || materials.isHidden(material)) {
         return CellClass.special;
     } else {
         return CellClass.plain;
@@ -279,7 +279,7 @@ struct ChunkCells {
         foreach (side; 0 .. MARK_SIDES) {
             Vec3!int next = solid;
             next[(axis + 1 + side / 2) % AXIS_COUNT] += cast(int)(side % 2) * 2 - 1;
-            if (isMarkJoined(material, materialBeside(next, axis))) {
+            if (graph.materials.isMarkJoined(material, materialBeside(next, axis))) {
                 joined |= 1u << side;
             }
         }
@@ -291,13 +291,13 @@ struct ChunkCells {
         void add(Vec3!int voxel, size_t axis, Facing facing, size_t index, size_t step) {
             Material material = solidMaterial(index, step, facing);
             uint window = windowOf(voxel, axis, index, material);
-            if (marked.has(material)) {
+            if (graph.materials.marked.has(material)) {
                 Vec3!int solid = voxel;
                 solid[axis] -= 1 - solidSideStep(facing);
                 window = markWindow(window, solid, axis, material);
             }
             seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
-            quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, waterOf(material, besideMaterial(index, step, facing)));
+            quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, graph.materials.waterOf(material, besideMaterial(index, step, facing)));
             count += 1;
         }
         eachFace!add(this);
@@ -321,8 +321,8 @@ struct ChunkCells {
     }
 
     Maybe!Facing shownFacing(Material self, Material other, uint a) const {
-        bool otherShows = isShownAgainst(other, self);
-        bool selfShows = isShownAgainst(self, other);
+        bool otherShows = graph.materials.isShownAgainst(other, self);
+        bool selfShows = graph.materials.isShownAgainst(self, other);
         if (otherShows && (a < dimension || selfShows)) {
             return Maybe!Facing.of(Facing.inward);
         } else if (!otherShows && a > 0 && selfShows) {
@@ -349,11 +349,11 @@ struct ChunkCells {
     }
 }
 
-uint waterOf(Material shown, Material beside) {
-    if (clearMaterials.has(shown)) {
-        return clearSlotOf(shown);
+uint waterOf(ref const Materials materials, Material shown, Material beside) {
+    if (materials.clear.has(shown)) {
+        return materials.clearSlotOf(shown);
     } else {
-        return clearSlotOf(beside);
+        return materials.clearSlotOf(beside);
     }
 }
 
@@ -392,7 +392,7 @@ struct Meshed {
     const(Quad)[] quads;
     Glow glow;
     Blended blended;
-    Neighbourhood read;
+    Neighborhood read;
 }
 
 struct Mesher {
@@ -403,12 +403,12 @@ struct Mesher {
     Array!Awaited awaited;
     Lacking lacking;
 
-    void setup(ubyte dimension) {
-        quads = cast(Quad*) malloc(maxQuads(dimension) * Quad.sizeof);
+    void setup(ubyte dimension, ref const Materials materials) {
+        quads = cast(Quad*) malloc(mostQuads(dimension) * Quad.sizeof);
         padded = cast(Material*) malloc(paddedCellCount(dimension));
         coarsePadded = cast(Material*) malloc(paddedCellCount(cast(ubyte)(dimension / COARSE_SCALE)));
         foreach (id; 0 .. classes.length) {
-            classes[id] = classOf(Material(cast(ubyte) id));
+            classes[id] = materials.classOf(Material(cast(ubyte) id));
         }
     }
 
@@ -424,7 +424,7 @@ struct Mesher {
 
     Meshed mesh(ref const Graph graph, ChunkSlot chunk, Level level) {
         awaited.clear();
-        lacking = Lacking(&awaited, Neighbourhood.whole);
+        lacking = Lacking(&awaited, Neighborhood.whole);
         pad(graph, chunk);
         ulong seed = graph.idAt(chunk.slot).spice() ^ (cast(ulong) chunk.corner << CHUNK_SEED_SHIFT);
         bool uniform = graph.chunks.at(chunk).voxels.isUniform();
@@ -454,14 +454,14 @@ struct Mesher {
                 }
                 break;
         }
-        Glow glow = glowOf(graph.chunks.at(chunk).voxels, graph.layout.dimension);
-        return Meshed(made, glow, blendedOf(seen), lacking.read);
+        Glow glow = graph.materials.glowOf(graph.chunks.at(chunk).voxels, graph.layout.dimension);
+        return Meshed(made, glow, blendedOf(seen, graph.materials), lacking.read);
     }
 
-    Blended blendedOf(ref const uint[SEEN_WORDS] seen) const {
+    Blended blendedOf(ref const uint[SEEN_WORDS] seen, ref const Materials materials) const {
         uint shared_ = 0;
         foreach (index; 0 .. SEEN_WORDS) {
-            shared_ |= seen[index] & clearMaterials.words[index];
+            shared_ |= seen[index] & materials.clear.words[index];
         }
         if (shared_ != 0) {
             return Blended.some;
@@ -630,7 +630,7 @@ size_t paddedCellCount(ubyte dimension) {
     return side * side * side;
 }
 
-uint maxQuads(ubyte dimension) {
+uint mostQuads(ubyte dimension) {
     return AXIS_COUNT * (dimension * dimension * dimension + dimension * dimension);
 }
 

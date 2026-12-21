@@ -217,7 +217,7 @@ material worlds:temple-flame {
     color: #ffd9a6
     glows
     title: "temple flame"
-    about: "A flame kept in a temple: hung between the columns of its colonnade, beside its door and on the walls of its room."
+    about: "A flame kept in a temple: hung between the columns of its colonnade, beside its door, on the walls of its room and at the four corners of its roof."
 }
 
 recipe worlds:unhang-temple-flame {

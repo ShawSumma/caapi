@@ -5,7 +5,7 @@ import base.hashmap : HashMap;
 import base.units : Time;
 import common.node : Chunk, ChunkId;
 import common.worldgen.lineage : Heft, Lineage;
-import plugins.api.api : Material;
+import contract.material : Material;
 
 struct CellEdit {
     uint cell;
@@ -33,11 +33,24 @@ struct ChunkEdits {
         records.append(record);
     }
 
-    void drop(uint cell) {
+    size_t indexOfRecord(uint cell) const {
         size_t index = 0;
         while (index < records.length && records.ptr[index].cell != cell) {
             index += 1;
         }
+        return index;
+    }
+
+    size_t indexOfCell(uint cell) const {
+        size_t index = 0;
+        while (index < cells.length && cells.ptr[index].cell != cell) {
+            index += 1;
+        }
+        return index;
+    }
+
+    void drop(uint cell) {
+        size_t index = indexOfRecord(cell);
         if (index < records.length) {
             records.ptr[index] = records.ptr[records.length - 1];
             records.length -= 1;
@@ -45,10 +58,7 @@ struct ChunkEdits {
     }
 
     void unset(uint cell) {
-        size_t index = 0;
-        while (index < cells.length && cells.ptr[index].cell != cell) {
-            index += 1;
-        }
+        size_t index = indexOfCell(cell);
         if (index < cells.length) {
             cells.ptr[index] = cells.ptr[cells.length - 1];
             cells.length -= 1;
@@ -56,10 +66,7 @@ struct ChunkEdits {
     }
 
     void set(uint cell, Material material) {
-        size_t index = 0;
-        while (index < cells.length && cells.ptr[index].cell != cell) {
-            index += 1;
-        }
+        size_t index = indexOfCell(cell);
         if (index < cells.length) {
             cells.ptr[index].material = material;
         } else {
@@ -120,10 +127,7 @@ struct EditStore {
         if (found is null) {
             return null;
         } else {
-            size_t index = 0;
-            while (index < found.records.length && found.records.ptr[index].cell != cell) {
-                index += 1;
-            }
+            size_t index = found.indexOfRecord(cell);
             if (index < found.records.length) {
                 return &found.records.ptr[index];
             } else {

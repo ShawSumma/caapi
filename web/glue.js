@@ -815,10 +815,13 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
     };
 
     const imports = {env: {web_now, web_wall, web_status, web_fail, web_free_pointer, web_store_size, web_store_read, web_store_write, web_store_remove, web_store_names, web_gl_program, web_gl_setup, web_gl_grow_faces, web_gl_upload_faces, web_gl_resize_details, web_gl_upload_details, web_gl_begin, web_gl_voxels, web_gl_highlight, web_gl_marker, web_gl_finish, web_gl_hud_only, web_gl_atlas, web_gl_scale, web_gl_far_lamps, web_gl_far_lamp_draw, web_gl_land_map}, wasi_snapshot_preview1: {fd_write, fd_close, fd_seek, fd_prestat_get, fd_prestat_dir_name, proc_exit, clock_time_get}};
-    const game = {gl, imports, makeTargets, exports: null};
+    const game = {gl, imports, makeTargets, exports: null, session: 0};
+    game.start = (width, height, renderRadius, creative) => {
+        game.session = game.exports.web_start(width, height, renderRadius, creative);
+    };
     game.name = (text) => {
         refreshViews();
-        const at = game.exports.web_name_buffer();
+        const at = game.exports.web_name_buffer(game.session);
         for (let index = 0; index < text.length; index += 1) {
             bytes[at + index] = text.charCodeAt(index);
         }

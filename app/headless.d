@@ -10,12 +10,13 @@ import base.names : ENUM_NAMES;
 import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Length, Ratio, Time;
-import app.linked : LINKED;
+import app.linked : LINKAGE, LINKED;
 import app.farlamps : checkFarLamps;
 import app.lightmodel : checkLightModel;
-import app.meals : Breadth, FEW_EFFECTS, MealTally;
+import app.meals : Breadth, FEW_EFFECTS, MealTally, starterBody;
 import app.stress : benchEdits;
-import app.voids : printBoulderCensus, printVoidCensus;
+import app.bouldercensus : printBoulderCensus;
+import app.voids : printVoidCensus;
 import app.checkchunks : checkVirtualChunks;
 import app.checkcoarse : checkCoarseClimate, checkCoarseFootprints, checkCoarseRelief, checkCoarseSurface, checkCoarseUnderside;
 import app.checkcontent : checkContent;
@@ -25,31 +26,30 @@ import app.checkheight : printHeightCensus;
 import app.checkmix : checkFarMix;
 import app.checkorder : checkOrder;
 import app.checkshell : checkShell;
+import app.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import app.checkstructure : checkForget, checkRepaint, dumpStructure, printSlices;
 import app.worldbench : benchDrive, benchGen, benchHashMap, benchMesh, benchNearby;
 import app.worldcheck : dumpWorld, printMaterialCensus, printWorldDigest;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, NO_WORLDS, OUTPUT_OPTION, OptionSpec, REPORT_UNOPENED, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, closeReport, exitStatus, numberIn, openReport, optionNamed, parseOptions, sliceOf, usageOf;
-import client.plugins : gatherWorlds, registry, worldCount;
+import client.plugins : Worlds, gatherWorlds;
 import client.png : PngImage, RGB_BYTES, readPng;
 import core.stdc.stdlib : abs;
 import client.structures : StructureProblem;
 import common.color : LUMA, srgbToLinear;
-import common.content.content : content;
-import common.content.exporting : writeGraphData, writeGraphDot, writeGraphJson;
 import common.graph : Graph, ROOT_NODE;
 import common.material : materialCount;
 import common.perception : CHANNEL_COUNT, Channel, Perception, Sense, nameOf;
 import common.settings : CHUNK_DIMENSION;
 import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
 import common.worldgen.lineage : Lineage;
+import contract.material : Material;
 import geometry.honeycomb : FACE_COUNT, Face;
-import plugins.api.api : Material;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
 import app.running : ClaimLines, Counts, Eye, Reports, runAll;
 import app.script : NamedScript, Script;
-import app.scripts.claims : Topic, isPrefixOf, isTopicName, ledger, namesTopic, writeProblems, writeTally, writeWiki;
+import app.scripts.claims : Ledger, Topic, isPrefixOf, isTopicName, namesTopic, writeProblems, writeTally, writeWiki;
 import app.scripts.films : FILMS;
 import app.scripts.capture : CapturedPlay, Capturing, playCaptured;
 import app.scripts.tests : TESTS;
@@ -58,8 +58,10 @@ import plugins.pharmacology.breeding : isLiving, productOf;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
 import plugins.pharmacology.occupancy : occupanciesOf;
-import plugins.pharmacology.organism : Dose, Organism, starterDoses, starterGenome;
+import plugins.pharmacology.organism : Dose, Organism;
+import plugins.pharmacology.plugin : PHARMACOLOGY = NAME;
 import plugins.pharmacology.pocket : Binding;
+import plugins.pharmacology.tables : PharmacologyTables;
 import plugins.pharmacology.wild : differingGenes;
 
 enum float DEFAULT_DUMP_RADIUS = 3.0f;
@@ -224,10 +226,12 @@ struct HeadlessArguments {
     Maybe!Command command;
     RunKind kind;
     Reports reports;
+    const(Worlds)* worlds;
 
-    static HeadlessArguments fromArgv(int argc, char** argv) {
+    static HeadlessArguments fromArgv(const(Worlds)* worlds, int argc, char** argv) {
         HeadlessArguments arguments;
-        arguments.worldgen = Worldgen.makeDefault();
+        arguments.worlds = worlds;
+        arguments.worldgen = Worldgen.makeDefault(worlds.loaded.palette);
         arguments.parseOptions!Option(OPTIONS[], argc, argv);
         return arguments;
     }
@@ -282,7 +286,7 @@ struct HeadlessArguments {
     }
 
     void parseWorldgen(ref ArgumentCursor cursor) {
-        WorldgenArgument parsed = WorldgenArgument.from(cursor);
+        WorldgenArgument parsed = WorldgenArgument.from(cursor, *worlds);
         worldgen = parsed.worldgen;
         error = parsed.error;
     }
@@ -325,7 +329,7 @@ struct HeadlessArguments {
         } else if (!command.exists) {
             return StartupError(null, "nothing to do: give a command");
         } else if (needsStructure() && worldgen.kind != WorldgenKind.structure) {
-            return StartupError(registry().allNames(), "needs a structure world", null, COMMANDS[command.value].name);
+            return StartupError(worlds.allNames(), "needs a structure world", null, COMMANDS[command.value].name);
         } else if ((command.value == Command.captureSample || command.value == Command.farImage) && outputPath is null) {
             return StartupError(null, "needs --out <file> to say where the capture goes", null, COMMANDS[command.value].name);
         } else if (takesSelectors() && unknownSelector().exists) {
@@ -388,34 +392,34 @@ Array!(const(char)[]) selectorsOf(ref const HeadlessArguments arguments) {
     return selectors;
 }
 
-void runChosenTests(ref const HeadlessArguments arguments, const(const(char)[])[] selectors, FILE* progress, ClaimLines lines) {
+void runChosenTests(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, const(const(char)[])[] selectors, FILE* progress, ClaimLines lines) {
     Array!uint chosen;
     foreach (index, ref test; TESTS) {
         if (arguments.isChosen(test.name) || namesTopic(selectors)) {
             chosen.append(cast(uint) index);
         }
     }
-    runAll(TESTS, chosen.slice(), arguments.worldgen, Eye.unchecked, progress, lines, selectors);
+    runAll(worlds, ledger, TESTS, chosen.slice(), arguments.worldgen, Eye.unchecked, progress, lines, selectors);
     chosen.release();
 }
 
-ExitStatus judge(const(const(char)[])[] selectors, FILE* progress) {
+ExitStatus judge(ref const Ledger ledger, const(const(char)[])[] selectors, FILE* progress) {
     writeTally(progress, ledger, selectors);
     uint problems = writeProblems(progress, ledger);
     return exitStatus(problems == 0 && ledger.tallyOf(selectors).failedTests == 0);
 }
 
-ExitStatus runClaimLines(ref const HeadlessArguments arguments, FILE* output) {
+ExitStatus runClaimLines(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, FILE* output) {
     Array!(const(char)[]) selectors = selectorsOf(arguments);
-    runChosenTests(arguments, selectors.slice(), output, ClaimLines.shown);
-    ExitStatus status = judge(selectors.slice(), output);
+    runChosenTests(arguments, worlds, ledger, selectors.slice(), output, ClaimLines.shown);
+    ExitStatus status = judge(ledger, selectors.slice(), output);
     selectors.release();
     return status;
 }
 
-ExitStatus runWiki(ref const HeadlessArguments arguments, const(char)* program) {
+ExitStatus runWiki(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, const(char)* program) {
     Array!(const(char)[]) selectors = selectorsOf(arguments);
-    runChosenTests(arguments, selectors.slice(), stderr, ClaimLines.hidden);
+    runChosenTests(arguments, worlds, ledger, selectors.slice(), stderr, ClaimLines.hidden);
     FILE* output = openReport(arguments.outputPath);
     ExitStatus status = ExitStatus.failed;
     if (output is null) {
@@ -423,16 +427,16 @@ ExitStatus runWiki(ref const HeadlessArguments arguments, const(char)* program) 
     } else {
         writeWiki(output, ledger, selectors.slice());
         closeReport(output);
-        status = judge(selectors.slice(), stderr);
+        status = judge(ledger, selectors.slice(), stderr);
     }
     selectors.release();
     return status;
 }
 
-ExitStatus runFilms(ref const HeadlessArguments arguments, FILE* report) {
+ExitStatus runFilms(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, FILE* report) {
     ExitStatus status = ExitStatus.ok;
     foreach (ref film; FILMS) {
-        ExitStatus ran = runScripts(arguments, film.shots, report, Eye.clear);
+        ExitStatus ran = runScripts(arguments, worlds, ledger, film.shots, report, Eye.clear);
         if (ran != ExitStatus.ok) {
             status = ExitStatus.failed;
         }
@@ -440,160 +444,160 @@ ExitStatus runFilms(ref const HeadlessArguments arguments, FILE* report) {
     return status;
 }
 
-ExitStatus runScripts(ref const HeadlessArguments arguments, const(NamedScript)[] scripts, FILE* report, Eye eye) {
+ExitStatus runScripts(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, FILE* report, Eye eye) {
     Array!uint chosen;
     foreach (index, ref test; scripts) {
         if (arguments.isChosen(test.name)) {
             chosen.append(cast(uint) index);
         }
     }
-    Counts counts = runAll(scripts, chosen.slice(), arguments.worldgen, eye, report, ClaimLines.hidden, null, arguments.reports);
+    Counts counts = runAll(worlds, ledger, scripts, chosen.slice(), arguments.worldgen, eye, report, ClaimLines.hidden, null, arguments.reports);
     chosen.release();
     fprintf(report, "%u passed, %u failed\n", counts.passed, counts.failed);
     return exitStatus(counts.failed == 0);
 }
 
-ExitStatus runCommand(ref const HeadlessArguments arguments, FILE* output, const(char)* program) {
+ExitStatus runCommand(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, FILE* output, const(char)* program) {
     float radius = arguments.commandRadius();
     ExitStatus status = ExitStatus.ok;
     final switch (arguments.command.value) {
         case Command.tests:
-            status = runScripts(arguments, TESTS, output, Eye.unchecked);
+            status = runScripts(arguments, worlds, ledger, TESTS, output, Eye.unchecked);
             break;
         case Command.views:
-            status = runScripts(arguments, VIEWS, output, Eye.clear);
+            status = runScripts(arguments, worlds, ledger, VIEWS, output, Eye.clear);
             break;
         case Command.films:
-            status = runFilms(arguments, output);
+            status = runFilms(arguments, worlds, ledger, output);
             break;
         case Command.claims:
-            status = runClaimLines(arguments, output);
+            status = runClaimLines(arguments, worlds, ledger, output);
             break;
         case Command.wiki:
-            status = runWiki(arguments, program);
+            status = runWiki(arguments, worlds, ledger, program);
             break;
         case Command.benchEdits:
-            status = benchEdits(output, arguments.worldgen);
+            status = benchEdits(output, worlds, arguments.worldgen);
             break;
         case Command.worldDigest:
-            status = printWorldDigest(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = printWorldDigest(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.dumpWorld:
-            status = dumpWorld(output, radius, CHUNK_DIMENSION);
+            status = dumpWorld(*worlds, output, radius, CHUNK_DIMENSION);
             break;
         case Command.materialCensus:
-            status = printMaterialCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = printMaterialCensus(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.surfaceCensus:
-            status = printSurfaceCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = printSurfaceCensus(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.heightCensus:
-            status = printHeightCensus(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = printHeightCensus(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.caveCensus:
-            status = printCaveCensus(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = printCaveCensus(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.voidCensus:
-            status = printVoidCensus(output, arguments.worldgen, arguments.samples);
+            status = printVoidCensus(output, worlds, arguments.worldgen, arguments.samples);
             break;
         case Command.boulderCensus:
-            status = printBoulderCensus(output, arguments.worldgen, arguments.samples);
+            status = printBoulderCensus(output, worlds, arguments.worldgen, arguments.samples);
             break;
         case Command.groundCensus:
-            status = printGroundCensus(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = printGroundCensus(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.dumpStructure:
-            status = dumpStructure(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = dumpStructure(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.slice:
-            status = printSlices(output, CHUNK_DIMENSION, arguments.worldgen, arguments.sliceHeight());
+            status = printSlices(*worlds, output, CHUNK_DIMENSION, arguments.worldgen, arguments.sliceHeight());
             break;
         case Command.checkRepaint:
-            status = checkRepaint(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkRepaint(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkShell:
-            status = checkShell(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkShell(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarMix:
-            status = checkFarMix(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkFarMix(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkCoarseClimate:
-            status = checkCoarseClimate(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkCoarseClimate(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkCoarseFootprints:
-            status = checkCoarseFootprints(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkCoarseFootprints(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkCoarseRelief:
-            status = checkCoarseRelief(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkCoarseRelief(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkCoarseSurface:
-            status = checkCoarseSurface(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkCoarseSurface(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkCoarseUnderside:
-            status = checkCoarseUnderside(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkCoarseUnderside(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarMap:
-            status = checkFarMap(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkFarMap(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarRefinement:
-            status = checkFarRefinement(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkFarRefinement(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarSampling:
-            status = checkFarSampling(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkFarSampling(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.farImage:
-            status = writeFarImage(stderr, arguments.outputPath, CHUNK_DIMENSION, arguments.worldgen);
+            status = writeFarImage(*worlds, stderr, arguments.outputPath, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkVirtualChunks:
-            status = checkVirtualChunks(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkVirtualChunks(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkFarLamps:
-            status = checkFarLamps(output, arguments.worldgen, arguments.radius, arguments.samples);
+            status = checkFarLamps(output, worlds, arguments.worldgen, arguments.radius, arguments.samples);
             break;
         case Command.checkLightModel:
-            status = checkLightModel(output, arguments.worldgen);
+            status = checkLightModel(worlds, output, arguments.worldgen);
             break;
         case Command.checkForget:
-            status = checkForget(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkForget(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.checkOrder:
-            status = checkOrder(output, CHUNK_DIMENSION, arguments.worldgen);
+            status = checkOrder(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchGen:
-            status = benchGen(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = benchGen(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchMesh:
-            status = benchMesh(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = benchMesh(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchDrive:
-            status = benchDrive(output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = benchDrive(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchNearby:
-            benchNearby(output, radius, arguments.iterationCount(), CHUNK_DIMENSION);
+            benchNearby(*worlds, output, radius, arguments.iterationCount(), CHUNK_DIMENSION);
             break;
         case Command.benchHashMap:
             benchHashMap(output);
             break;
         case Command.biologyTables:
-            printBiologyTables(output);
+            printBiologyTables(*worlds, output);
             break;
         case Command.wildCensus:
-            printWildCensus(output);
+            printWildCensus(*worlds, output);
             break;
         case Command.contentGraph:
-            writeGraphJson(output, content());
+            writeGraphJson(output, worlds.loaded.graph);
             break;
         case Command.contentDot:
-            writeGraphDot(output, content());
+            writeGraphDot(output, worlds.loaded.graph);
             break;
         case Command.contentData:
-            writeModData(arguments, output);
+            writeModData(arguments, *worlds, output);
             break;
         case Command.contentCheck:
-            status = checkContent(output, CHUNK_DIMENSION);
+            status = checkContent(*worlds, output, CHUNK_DIMENSION);
             break;
         case Command.captureSample:
-            status = writeCaptureSample(output, arguments.worldgen);
+            status = writeCaptureSample(output, worlds, arguments.worldgen);
             break;
         case Command.compareImages:
             status = compareImages(arguments, output);
@@ -726,16 +730,17 @@ ExitStatus printImageRegion(ref const HeadlessArguments arguments, FILE* output)
     return status;
 }
 
-ExitStatus writeCaptureSample(FILE* output, Worldgen worldgen) {
+ExitStatus writeCaptureSample(FILE* output, Worlds* worlds, Worldgen worldgen) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool written = false;
+    Ledger ledger;
     if (problem.isPresent) {
         fprintf(stderr, "%s\n", problem.text.ptr);
     } else {
-        Script script = Script.make(&game, stderr);
+        Script script = Script.make(&game, stderr, &ledger);
         Capturing session;
         CapturedPlay played = playCaptured(script, session);
         if (script.isFailed || !played.clicked) {
@@ -746,36 +751,42 @@ ExitStatus writeCaptureSample(FILE* output, Worldgen worldgen) {
         session.hud.release();
         session.capture.release();
     }
+    ledger.release();
     game.release();
     return exitStatus(written);
 }
 
-void writeModData(ref const HeadlessArguments arguments, FILE* output) {
+void writeModData(ref const HeadlessArguments arguments, ref const Worlds worlds, FILE* output) {
     Array!(const(char)[]) mods;
     foreach (name; arguments.prefixes.slice()) {
         mods.append(sliceOf(name));
     }
-    writeGraphData(output, content(), mods.slice());
+    writeGraphData(output, worlds.loaded.graph, mods.slice());
     mods.release();
 }
 
-void printMealCensus(FILE* output) {
+ref const(PharmacologyTables) pharmacyOf(ref const Worlds worlds) {
+    return *cast(const(PharmacologyTables)*) worlds.loaded.stateNamed(PHARMACOLOGY);
+}
+
+void printMealCensus(ref const Worlds worlds, FILE* output) {
+    const(PharmacologyTables)* tables = &worlds.pharmacyOf();
     MealTally tally;
-    foreach (id; 1 .. materialCount()) {
+    foreach (id; 1 .. worlds.loaded.materials.materialCount()) {
         Material species = Material(cast(ubyte) id);
-        if (isLiving(species)) {
-            tally.addSpecies(species, CENSUS_MEALS);
+        if (tables.habits.isLiving(species)) {
+            tally.addSpecies(*tables, species, CENSUS_MEALS);
         }
     }
     fprintf(output, "meals %u: inert %u, one effect %u, two to %u %u, more %u; with a strong effect %u; inert until the body changes them %u; much weaker the second time %u; harmful %u\n", tally.meals, tally.breadths[Breadth.inert], tally.breadths[Breadth.precise], FEW_EFFECTS, tally.breadths[Breadth.few], tally.breadths[Breadth.dirty], tally.strong, tally.prodrugs, tally.worn, tally.harmful);
     foreach (channel; 0 .. CHANNEL_COUNT) {
-        const(char)[] name = nameOf(Sense.of(cast(Channel) channel));
+        const(char)[] name = nameOf(Sense.of(cast(Channel) channel), worlds.loaded.materials);
         fprintf(output, "  %.*s: raised by %u, lowered by %u\n", cast(int) name.length, name.ptr, tally.raised[channel], tally.lowered[channel]);
     }
 }
 
-void printWildCensus(FILE* output) {
-    Graph graph = Graph.make(CHUNK_DIMENSION, Worldgen.fromPlane(PlaneWorld(0)));
+void printWildCensus(ref const Worlds worlds, FILE* output) {
+    Graph graph = Graph.make(CHUNK_DIMENSION, Worldgen.fromPlane(PlaneWorld(0)), &worlds.loaded);
     graph.bindView();
     uint root = graph.slotOf(ROOT_NODE).value;
     Lineage rootGenes = graph.ensureState(root).lineage;
@@ -804,15 +815,16 @@ void printWildCensus(FILE* output) {
         frontier = next;
         next = swapped;
     }
-    printMealCensus(output);
+    printMealCensus(worlds, output);
     frontier.release();
     next.release();
     graph.release();
 }
 
-void printBiologyTables(FILE* output) {
-    Organism organism = Organism.make(starterGenome());
-    foreach (index, ref given; starterDoses.slice()) {
+void printBiologyTables(ref const Worlds worlds, FILE* output) {
+    const(PharmacologyTables)* tables = &worlds.pharmacyOf();
+    Organism organism = starterBody(*tables);
+    foreach (index, ref given; tables.starter.doses.slice()) {
         fprintf(output, "dose %zu, %s\n  concentration:", index + 1, ENUM_NAMES!Route[given.route].ptr);
         foreach (receptor; organism.receptors.slice()) {
             fprintf(output, " %c%c", cast(char)('A' + receptor.firstHalf), cast(char)('A' + receptor.secondHalf));
@@ -832,7 +844,7 @@ void printBiologyTables(FILE* output) {
             fprintf(output, "\n");
             concentration *= TABLE_CONCENTRATION_STEP;
         }
-        Organism dosed = Organism.make(starterGenome());
+        Organism dosed = starterBody(*tables);
         dosed.dose(given);
         fprintf(output, "  seconds: blood, then signals\n");
         foreach (row; 0 .. TABLE_ROWS) {
@@ -848,23 +860,23 @@ void printBiologyTables(FILE* output) {
     organism.release();
 }
 
-ExitStatus runWithOutput(ref const HeadlessArguments arguments, const(char)* program) {
+ExitStatus runWithOutput(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, const(char)* program) {
     if (arguments.command.value == Command.wiki || arguments.command.value == Command.farImage) {
-        return runCommand(arguments, null, program);
+        return runCommand(arguments, worlds, ledger, null, program);
     } else {
         FILE* output = openReport(arguments.outputPath);
         if (output is null) {
             StartupError(null, REPORT_UNOPENED, arguments.outputPath).report(program);
             return ExitStatus.failed;
         } else {
-            ExitStatus status = runCommand(arguments, output, program);
+            ExitStatus status = runCommand(arguments, worlds, ledger, output, program);
             closeReport(output);
             return status;
         }
     }
 }
 
-ExitStatus startCommand(ref const HeadlessArguments arguments, const(char)* program) {
+ExitStatus startCommand(ref const HeadlessArguments arguments, Worlds* worlds, ref Ledger ledger, const(char)* program) {
     if (arguments.error.isPresent()) {
         arguments.error.report(program);
         return ExitStatus.usage;
@@ -874,19 +886,20 @@ ExitStatus startCommand(ref const HeadlessArguments arguments, const(char)* prog
     } else if (arguments.kind == RunKind.showVersion) {
         printf("%s", VERSION_TEXT.ptr);
         return ExitStatus.ok;
-    } else if (worldCount() == 0) {
+    } else if (worlds.worldCount() == 0) {
         StartupError(null, NO_WORLDS).report(program);
         return ExitStatus.failed;
     } else {
-        return runWithOutput(arguments, program);
+        return runWithOutput(arguments, worlds, ledger, program);
     }
 }
 
 extern (C) int main(int argc, char** argv) {
     reportCrashes();
-    gatherWorlds(LINKED[]);
-    HeadlessArguments arguments = HeadlessArguments.fromArgv(argc, argv);
-    ExitStatus status = startCommand(arguments, argv[0]);
+    Worlds* worlds = gatherWorlds(LINKED[]);
+    Ledger ledger;
+    HeadlessArguments arguments = HeadlessArguments.fromArgv(worlds, argc, argv);
+    ExitStatus status = startCommand(arguments, worlds, ledger, argv[0]);
     ledger.release();
     arguments.prefixes.release();
     return status;

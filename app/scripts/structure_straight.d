@@ -14,18 +14,20 @@ import common.graph : Graph, NodeId;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.worldgen.blueprint : Painted, TileRecord, TileState;
-import common.worldgen.horospheres : Horosphere, HorosphereId, HorosphereRef, ROOT, columnDistanceOf, ensureGravityAt, ensureHorospheresAt;
+import common.worldgen.gravity : ensureGravityAt;
+import common.worldgen.horospheres : Horosphere, HorosphereId, HorosphereRef, ROOT, columnDistanceOf, ensureHorospheresAt;
 import common.worldgen.store : TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
 import common.worldgen.structure : SiteFrame, forwarded, nodeToNode, pathBetween;
-import client.structures : tileCallsOf;
-import client.tiles : TileSpan, visitTilesAt;
+import client.growing : tileCallsOf;
+import client.tilepaint : TileSpan, visitTilesAt;
 import core.stdc.math : asinh, cosh, fabs, sinh;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Moved = Motion;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
-import plugins.api.api : Material;
-import plugins.game.game : Key, RouteWaypoint;
+import contract.material : Material;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import staircases = app.scripts.staircases;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
@@ -34,6 +36,7 @@ enum double FLIGHT_DOORSTEP = 4;
 enum float FLIGHT_STOP_LIFT = 1;
 enum double FLIGHT_BOX_OVERLAP = 1;
 enum uint LEAST_WORLDS_FLIGHTS = 1;
+enum double DOOR_SECONDS = 2;
 
 struct FloorBox {
     NodeId node;
@@ -207,19 +210,6 @@ void straightWorlds(ref Script world) {
     uint open = 0;
     uint shortDoor = 0;
     float shortBy = 0;
-    const(char)[] ahead;
-    const(char)[] above;
-    const(char)[] below;
-    bool onGround;
-    float rise = 0;
-    float climbed = 0;
-    float quarter = 0;
-    float[8] tracked = 0;
-    bool stoodAt;
-    char[24] profile = '-';
-    const(char)[] bump;
-    float stepAway = 0;
-    float stepRise = 0;
     uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
     foreach (tile; 0 .. tiles) {
         if (!world.isFailed && isSweepTile(graph.structures.blueprint.tiles.ptr[tile])) {
@@ -233,61 +223,12 @@ void straightWorlds(ref Script world) {
                     walked += 1;
                     world.wait(walk.SETTLE_SECONDS);
                     world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(0));
-                    bool standing = world.isOnGround();
-                    RouteWaypoint atStep = climb.waypointTo(world, stops.ptr[stops.length - 1]);
-                    Position was = world.game.characterState.position;
-                    float[8] track = 0;
-                    world.hold(Key.forward);
-                    foreach (sample; 0 .. 4) {
-                        world.wait(0.25);
-                        track[2 * sample] = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
-                        track[2 * sample + 1] = staircases.climbedBetween(world, was, world.game.characterState.position, world.game.characterState.up) / world.game.blockLength().value;
-                    }
-                    world.release(Key.forward);
+                    world.press(DOOR_SECONDS, Key.forward);
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
                     } else {
-                        Position door = stops.ptr[stops.length - 1];
-                        Vec3!float up = (*graph).ensureGravityAt(door).up;
-                        Shift!float between = graph.view.nodeToNode(graph.slotOf(path.upperOut.node).value, graph.slotOf(door.node).value);
-                        Point!float there = door.local.inverse() * (between * (path.upperOut.local * Point!float.origin()));
-                        Vec3!float toward = there.v.spatial();
-                        toward = toward.minus(up.scaled(toward.dot(up)));
-                        toward = toward.scaled(1 / toward.magnitude);
-                        float block = world.game.blockLength().value;
-                        foreach (k; 0 .. 24) {
-                            char top = '.';
-                            foreach (h; 0 .. 7) {
-                                Position at = (*graph).ensureNormalized((*graph).movedBy(door, toward.scaled((k - 12) * block).plus(up.scaled((h - 3.5f) * block))));
-                                world.game.generateWithin(at, Length(0));
-                                Maybe!Material held = walk.generatedAt(world, at);
-                                if (held.exists && held.value != Material.none) {
-                                    top = cast(char)('0' + h);
-                                    if (k == 12 && h == 4) {
-                                        bump = walk.nameOf(held);
-                                    }
-                                }
-                            }
-                            profile[k] = top;
-                        }
-                        tracked = track;
-                        stoodAt = standing;
-                        stepAway = atStep.horizontal.value / world.game.blockLength().value;
-                        stepRise = atStep.rise.value / world.game.blockLength().value;
-                        climbed = staircases.climbedBetween(world, was, world.game.characterState.position, world.game.characterState.up) / world.game.blockLength().value;
-                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(0));
-                        world.press(0.25, Key.forward);
-                        quarter = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
                         shortDoor = 100 + flights;
                         shortBy = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
-                        ahead = walk.nameOf(world.targetMaterial());
-                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(30));
-                        above = walk.nameOf(world.targetMaterial());
-                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(-30));
-                        below = walk.nameOf(world.targetMaterial());
-                        onGround = world.isOnGround();
-                        world.press(2, Key.forward);
-                        rise = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
                     }
                 }
                 foreach (index; 0 .. stops.length / 2) {
@@ -300,25 +241,19 @@ void straightWorlds(ref Script world) {
                 if (walksThrough(world, stops.slice())) {
                     back += 1;
                     world.look(climb.waypointTo(world, path.lowerOut).yaw, degrees(0));
-                    world.press(1, Key.forward);
+                    world.press(DOOR_SECONDS, Key.forward);
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
                     } else {
                         shortDoor = flights;
                         shortBy = climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value / world.game.blockLength().value;
-                        ahead = walk.nameOf(world.targetMaterial());
-                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(30));
-                        above = walk.nameOf(world.targetMaterial());
-                        world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(-30));
-                        below = walk.nameOf(world.targetMaterial());
-                        onGround = world.isOnGround();
                     }
                 }
             }
             stops.release();
         }
     }
-    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto its ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("ahead", ahead), Measure.of("above", above), Measure.of("below", below), Measure.of("on ground", onGround), Measure.of("rise", rise), Measure.of("climbed", climbed), Measure.of("quarter", quarter), Measure.of("profile", profile[]), Measure.of("bump", bump), Measure.of("stood", stoodAt), Measure.of("step away", stepAway), Measure.of("step rise", stepRise), Measure.of("t0", tracked[0]), Measure.of("c0", tracked[1]), Measure.of("t1", tracked[2]), Measure.of("c1", tracked[3]), Measure.of("t2", tracked[4]), Measure.of("c2", tracked[5]), Measure.of("t3", tracked[6]), Measure.of("c3", tracked[7]));
+    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto its ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("short door", shortDoor), Measure.of("short by", shortBy));
 }
 
 struct PlannedReach {

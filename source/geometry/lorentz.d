@@ -3,7 +3,7 @@ module geometry.lorentz;
 import core.math : sqrt;
 import core.stdc.math : acosh, asinh, cosh, sinh;
 import base.numbers : higherOf;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, magnitude;
 
 struct Vec4(T) {
     T[4] c = [0, 0, 0, 0];
@@ -14,6 +14,10 @@ struct Vec4(T) {
 
     T minkowski(Vec4 other) const {
         return c[0] * other.c[0] + c[1] * other.c[1] + c[2] * other.c[2] - c[3] * other.c[3];
+    }
+
+    T dot(Vec4 other) const {
+        return c[0] * other.c[0] + c[1] * other.c[1] + c[2] * other.c[2] + c[3] * other.c[3];
     }
 
     Point!T toPoint() const {
@@ -77,7 +81,7 @@ struct Point(T) {
     }
 
     T distanceFromOrigin() const {
-        return cast(T) asinh(sqrt(v.c[0] * v.c[0] + v.c[1] * v.c[1] + v.c[2] * v.c[2]));
+        return cast(T) asinh(v.spatial().magnitude());
     }
 
     Point midpoint(Point other) const {
@@ -179,6 +183,18 @@ struct Mat4(T) {
     }
 }
 
+enum uint MATRIX_FLOATS = 16;
+
+float[MATRIX_FLOATS] flatten(T)(Mat4!T matrix) {
+    float[MATRIX_FLOATS] result;
+    foreach (column; 0 .. 4) {
+        foreach (row; 0 .. 4) {
+            result[column * 4 + row] = cast(float) matrix.c[column][row];
+        }
+    }
+    return result;
+}
+
 struct Motion(T) {
     Mat4!T m;
 
@@ -202,7 +218,7 @@ struct Motion(T) {
     }
 
     static Motion shift(Vec3!T v) {
-        T length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        T length = v.magnitude();
         if (length == 0) {
             return identity();
         } else {
@@ -228,7 +244,7 @@ struct Motion(T) {
 
     static Motion shiftTo(Point!T target) {
         Vec3!T spatial = target.v.spatial();
-        T length = sqrt(spatial.x * spatial.x + spatial.y * spatial.y + spatial.z * spatial.z);
+        T length = spatial.magnitude();
         if (length == 0) {
             return identity();
         } else {

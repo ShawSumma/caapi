@@ -1,11 +1,6 @@
-module base.flags;
+module base.bits;
 
 import base.array : Array;
-
-enum Readiness : ubyte {
-    pending,
-    ready,
-}
 
 enum uint WORD_SHIFT = 6;
 enum uint WORD_MASK = (1u << WORD_SHIFT) - 1;

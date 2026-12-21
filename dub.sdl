@@ -5,7 +5,7 @@ targetType "executable"
 sourcePaths "source"
 importPaths "source"
 stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology" "plugins/tilt"
-dependency "caapi:api" version="*"
+dependency "caapi:contract" version="*"
 
 dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 libs "dl" "m" "pthread" platform="posix"
@@ -129,9 +129,9 @@ subPackage {
 }
 
 subPackage {
-	name "api"
+	name "contract"
 	targetType "sourceLibrary"
-	sourcePaths "plugins/api"
+	sourcePaths "contract"
 	importPaths
 }
 
@@ -140,7 +140,7 @@ subPackage {
 	targetType "sourceLibrary"
 	sourcePaths "plugins/turtle"
 	importPaths
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -210,7 +210,7 @@ subPackage {
 	stringImportPaths "plugins/box"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -224,7 +224,7 @@ subPackage {
 	stringImportPaths "plugins/buildings"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -238,7 +238,7 @@ subPackage {
 	stringImportPaths "plugins/connector"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -252,7 +252,7 @@ subPackage {
 	stringImportPaths "plugins/blocks"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -266,7 +266,7 @@ subPackage {
 	stringImportPaths "plugins/rooms"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -280,7 +280,7 @@ subPackage {
 	stringImportPaths "plugins/horospheres"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -292,7 +292,7 @@ subPackage {
 	stringImportPaths "plugins/base"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:api" version="*"
+	dependency "caapi:contract" version="*"
 }
 
 subPackage {
@@ -457,6 +457,7 @@ subPackage {
 	name "lattice"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/lattice"
+	sourceFiles "plugins/pharmacology/branching.d"
 	excludedSourceFiles "plugins/lattice/plugin.d"
 	importPaths
 	dependency "caapi:turtle" version="*"
@@ -488,6 +489,7 @@ subPackage {
 	libs "m" platform="posix"
 	dependency "caapi:horospheres" version="*"
 	dependency "caapi:box" version="*"
+	dependency "caapi:caves" version="*"
 }
 
 subPackage {
@@ -527,6 +529,7 @@ subPackage {
 	targetType "dynamicLibrary"
 	targetPath "lib"
 	sourcePaths "plugins/vaults"
+	sourceFiles "plugins/rooms/geometry.d"
 	importPaths
 	stringImportPaths "plugins/vaults"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"

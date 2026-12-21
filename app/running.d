@@ -18,8 +18,10 @@ import common.worldgen.generation : Worldgen;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
+import app.linked : LINKAGE;
 import app.script : NamedScript, Script;
-import app.scripts.claims : Claim, Kept, Outcome, Passage, Tested, ledger, writeClaimLines;
+import app.scripts.claims : Claim, Kept, Ledger, Outcome, Passage, Tested, writeClaimLines;
+import client.plugins : Worlds;
 
 enum uint TEST_HANG_SECONDS = 120;
 enum Length EYE_ROOM = Length(0.01f);
@@ -110,12 +112,12 @@ Outcome outcomeOf(ExitStatus status) {
     }
 }
 
-ExitStatus runTest(ref const NamedScript test, Worldgen worldgen, FILE* report, Eye eye) {
+ExitStatus runTest(ref const NamedScript test, Worlds* worlds, ref Ledger ledger, Worldgen worldgen, FILE* report, Eye eye) {
     double start = nowSeconds();
     fprintf(report, "== %.*s\n", cast(int) test.name.length, test.name.ptr);
     reportHangAfter(TEST_HANG_SECONDS);
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     ExitStatus status = ExitStatus.failed;
@@ -124,7 +126,7 @@ ExitStatus runTest(ref const NamedScript test, Worldgen worldgen, FILE* report, 
         fprintf(report, "%s\n", problem.text.ptr);
         ledger.end(Outcome.failed, sliceOf(problem.text.ptr));
     } else {
-        Script script = Script.make(&game, report);
+        Script script = Script.make(&game, report, &ledger);
         status = script.run(test.run);
         if (status == ExitStatus.ok && eye == Eye.clear && !script.isClearAhead(EYE_ROOM)) {
             fprintf(report, "script error: the camera ends inside a block, which the near plane hides\n");
@@ -148,7 +150,7 @@ void send(int descriptor, const(void)[] bytes) {
     }
 }
 
-void work(int jobs, int results, const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen worldgen, Eye eye) {
+void work(int jobs, int results, const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, ref Ledger ledger, Worldgen worldgen, Eye eye) {
     uint order;
     while (read(jobs, &order, uint.sizeof) == uint.sizeof) {
         char* text = null;
@@ -156,7 +158,7 @@ void work(int jobs, int results, const(NamedScript)[] scripts, const(uint)[] cho
         FILE* report = open_memstream(&text, &length);
         ledger.clear();
         double start = nowSeconds();
-        ExitStatus status = runTest(scripts[chosen[order]], worldgen, report, eye);
+        ExitStatus status = runTest(scripts[chosen[order]], worlds, ledger, worldgen, report, eye);
         fclose(report);
         Result result = Result(ledger.tests.ptr[0], order, cast(uint) ledger.claims.length, cast(uint) ledger.measures.length, cast(uint) ledger.passages.length, cast(uint) ledger.text.length, cast(uint) length, nowSeconds() - start, status);
         send(results, (&result)[0 .. 1]);
@@ -196,7 +198,7 @@ void takeResults(ref Worker worker, ref Array!Slot slots) {
     }
 }
 
-Ran adopt(ref Slot slot, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports) {
+Ran adopt(ref Ledger ledger, ref Slot slot, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports) {
     const(ubyte)* at = slot.bytes.ptr;
     Result result;
     memcpy(&result, at, Result.sizeof);
@@ -244,18 +246,18 @@ Ran adopt(ref Slot slot, FILE* progress, ClaimLines lines, const(const(char)[])[
     return Ran(result.seconds, result.status);
 }
 
-Ran lose(string name, FILE* progress) {
+Ran lose(ref Ledger ledger, string name, FILE* progress) {
     ledger.begin(name);
     ledger.end(Outcome.failed, NO_RESULT);
     fprintf(progress, "== %.*s\n%.*s\n", cast(int) name.length, name.ptr, cast(int) NO_RESULT.length, NO_RESULT.ptr);
     return Ran(0, ExitStatus.failed);
 }
 
-Ran settle(ref Slot slot, string name, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports) {
+Ran settle(ref Ledger ledger, ref Slot slot, string name, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports) {
     if (slot.arrival == Arrival.arrived) {
-        return adopt(slot, progress, lines, selectors, reports);
+        return adopt(ledger, slot, progress, lines, selectors, reports);
     } else {
-        return lose(name, progress);
+        return lose(ledger, name, progress);
     }
 }
 
@@ -279,7 +281,7 @@ void writeBrief(const(NamedScript)[] scripts, const(uint)[] chosen, ref Array!Ra
     }
 }
 
-Counts runAll(const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen worldgen, Eye eye, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports = Reports.all) {
+Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen worldgen, Eye eye, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports = Reports.all) {
     int[2] jobs;
     if (pipe(jobs) != 0) {
         assert(false);
@@ -299,7 +301,7 @@ Counts runAll(const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen world
         if (process == 0) {
             close(jobs[1]);
             close(results[0]);
-            work(jobs[0], results[1], scripts, chosen, worldgen, eye);
+            work(jobs[0], results[1], scripts, chosen, worlds, ledger, worldgen, eye);
         }
         close(results[1]);
         workers.append(Worker(Array!ubyte.init, 0, process));
@@ -339,14 +341,14 @@ Counts runAll(const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen world
             }
         }
         while (next < chosen.length && slots.ptr[next].arrival == Arrival.arrived) {
-            ran.append(adopt(slots.ptr[next], progress, lines, selectors, reports));
+            ran.append(adopt(ledger, slots.ptr[next], progress, lines, selectors, reports));
             counts.count(ran.ptr[next].status);
             fflush(progress);
             next += 1;
         }
     }
     while (next < chosen.length) {
-        ran.append(settle(slots.ptr[next], scripts[chosen[next]].name, progress, lines, selectors, reports));
+        ran.append(settle(ledger, slots.ptr[next], scripts[chosen[next]].name, progress, lines, selectors, reports));
         counts.count(ran.ptr[next].status);
         next += 1;
     }

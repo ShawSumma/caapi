@@ -1,14 +1,22 @@
 module plugins.turtle.turtle;
 
 import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
-import plugins.api.api : Api, Box, ColumnCell, Down, Extent, KindId, KindTag, Material, Pen, Repeat, Rhythm, Risen, RoomTag, Section, Site, SitePart, Span, Spot, Structure, Surface, Turn, Weight;
+import contract.api : Api, Structure;
+import contract.grounds : KindId, Risen;
+import contract.material : Material, Surface;
+import contract.site : Box, ColumnCell, Down, Extent, Pen, Repeat, Rhythm, Section, Site, SitePart, Span, Spot, Turn, Weight;
+import contract.tags : KindTag, RoomTag, TAG_MIX;
 
 enum double PI = 3.14159265358979323846;
+enum string SKY_LOOK = "base:sky";
 enum double GOLDEN_ANGLE = 137.5;
 enum double QUARTER_TURN = 90;
 enum double HALF_TURN = 180;
 enum double FULL_TURN = 360;
+enum double RADIANS_PER_DEGREE = PI / HALF_TURN;
+enum double DEGREES_PER_RADIAN = HALF_TURN / PI;
 enum int TURN_TREADS = 24;
+enum int STORY = 4;
 enum int STAIR_HEADROOM = 4;
 enum int TREAD_THICKNESS = 2;
 enum uint MOST_ROWS = 48;
@@ -17,7 +25,7 @@ enum uint PERCENT = 100;
 enum uint FACE_CORNERS = 5;
 enum uint EDGE_FACES = 4;
 enum int PORT = 4;
-enum ulong MIX = 0x2545F4914F6CDD1D;
+enum ulong MIX = TAG_MIX;
 enum uint MIX_SHIFT = 24;
 enum uint UNIT_STEPS = 1 << 24;
 enum uint UNIT_SHIFT = 40;
@@ -150,8 +158,28 @@ Tread treadAround(int inner, int width, int sides, int index) {
     return tread;
 }
 
+Rhythm treadRhythm(int treads, int index, int descended) {
+    return Rhythm(treads, floorMod(index - descended, treads), 1);
+}
+
 float middle(Span span) {
     return (span.low + span.high + 1) / 2.0f;
+}
+
+bool isWithin(float at, Span span) {
+    return !(at < span.low) && at < span.high + 1;
+}
+
+double smoothed(double share) {
+    return share * share * (3 - 2 * share);
+}
+
+int signOf(double value) {
+    if (value < 0) {
+        return -1;
+    } else {
+        return 1;
+    }
 }
 
 struct Row {
@@ -285,19 +313,46 @@ ulong strongestAround(Turtle face) {
     return strongest;
 }
 
-Turtle settled(Turtle start) {
-    Turtle least = start;
-    ulong lowest = start.probeHash(SitePart.face);
-    Turtle rolled = start;
-    foreach (_; 1 .. EDGE_FACES) {
-        rolled = rolled.rollRight();
-        ulong hash = rolled.probeHash(SitePart.face);
-        if (hash < lowest) {
-            lowest = hash;
-            least = rolled;
+enum Around : ubyte {
+    rolled,
+    turned,
+}
+
+struct Hashed {
+    Turtle[EDGE_FACES] turtles;
+    ulong[EDGE_FACES] hashes;
+    uint least;
+
+    Turtle lowest() const {
+        return turtles[least];
+    }
+}
+
+Hashed hashedAround(Turtle start, Around way) {
+    Hashed found;
+    Turtle at = start;
+    foreach (index; 0 .. EDGE_FACES) {
+        found.turtles[index] = at;
+        found.hashes[index] = at.probeHash(SitePart.face);
+        if (found.hashes[index] < found.hashes[found.least]) {
+            found.least = index;
+        }
+        if (index + 1 < EDGE_FACES) {
+            final switch (way) {
+                case Around.rolled:
+                    at = at.rollRight();
+                    break;
+                case Around.turned:
+                    at = at.right();
+                    break;
+            }
         }
     }
-    return least;
+    return found;
+}
+
+Turtle settled(Turtle start) {
+    return hashedAround(start, Around.rolled).lowest();
 }
 
 enum int WELL_TREADS = 8;
@@ -317,26 +372,13 @@ struct Flight {
 }
 
 Flight flightAt(Turtle foot) {
-    Turtle[EDGE_FACES] rolls;
-    ulong[EDGE_FACES] hashes;
-    Turtle rolled = foot;
-    foreach (index; 0 .. EDGE_FACES) {
-        rolls[index] = rolled;
-        hashes[index] = rolled.probeHash(SitePart.face);
-        rolled = rolled.rollRight();
-    }
-    uint least = 0;
-    foreach (index; 1 .. EDGE_FACES) {
-        if (hashes[index] < hashes[least]) {
-            least = index;
-        }
-    }
-    uint next = (least + 1) % EDGE_FACES;
-    uint previous = (least + EDGE_FACES - 1) % EDGE_FACES;
-    if (hashes[next] < hashes[previous]) {
-        return Flight(rolls[least], Winding.mirrored);
+    Hashed rolls = hashedAround(foot, Around.rolled);
+    uint next = (rolls.least + 1) % EDGE_FACES;
+    uint previous = (rolls.least + EDGE_FACES - 1) % EDGE_FACES;
+    if (rolls.hashes[next] < rolls.hashes[previous]) {
+        return Flight(rolls.lowest(), Winding.mirrored);
     } else {
-        return Flight(rolls[least], Winding.straight);
+        return Flight(rolls.lowest(), Winding.straight);
     }
 }
 
@@ -350,18 +392,7 @@ Tread wound(Tread tread, Winding winding) {
 }
 
 Turtle ownerAround(Turtle corner) {
-    Turtle owner = corner;
-    Turtle quarter = corner;
-    ulong least = corner.probeHash(SitePart.face);
-    foreach (_; 1 .. EDGE_FACES) {
-        quarter = quarter.right();
-        ulong hash = quarter.probeHash(SitePart.face);
-        if (hash < least) {
-            least = hash;
-            owner = quarter;
-        }
-    }
-    return owner;
+    return hashedAround(corner, Around.turned).lowest();
 }
 
 ulong strongestNear(Turtle face) {
@@ -620,13 +651,28 @@ struct Turtle {
     }
 
     double edgeLength() const {
-        Pen from = api.openPen(api, site);
-        Pen to = api.penForward(api, from, edgeCells());
-        double product = from.frame[TIME_COLUMN + TIME_ROW] * to.frame[TIME_COLUMN + TIME_ROW];
-        foreach (row; 0 .. TIME_ROW) {
-            product -= from.frame[TIME_COLUMN + row] * to.frame[TIME_COLUMN + row];
-        }
-        return acosh(product);
+        Drawing from = openPen();
+        return acosh(-lorentzOf(from, TIME_COLUMN, from.forward(edgeCells()), TIME_COLUMN));
+    }
+}
+
+double lorentzOf(Drawing a, size_t first, Drawing b, size_t second) {
+    double product = -a.pen.frame[first + TIME_ROW] * b.pen.frame[second + TIME_ROW];
+    foreach (row; 0 .. TIME_ROW) {
+        product += a.pen.frame[first + row] * b.pen.frame[second + row];
+    }
+    return product;
+}
+
+Turtle backOf(Turtle start) {
+    return start.forward(1).pitchUp().pitchUp();
+}
+
+double signedKleinOf(Turtle frame, double grid) {
+    if (grid < 0) {
+        return -frame.gridKlein(-grid);
+    } else {
+        return frame.gridKlein(grid);
     }
 }
 
@@ -717,8 +763,34 @@ Box boxAcross(Axis up, Span wide, Span height, Span along) {
     }
 }
 
+enum uint CORNER_WAYS = 4;
+enum uint VERTEX_WAYS = 6;
+
+Turtle[CORNER_WAYS] aroundCorner(Turtle corner) {
+    return [corner, corner.right(), corner.right().right(), corner.left()];
+}
+
+enum uint FACES_AROUND = 1 + FACE_CORNERS * (CORNER_WAYS - 1);
+
+Turtle[FACES_AROUND] facesAround(Turtle site) {
+    Turtle[FACES_AROUND] faces;
+    faces[0] = site;
+    uint count = 1;
+    foreach (corner; cornersOf(site)) {
+        foreach (face; aroundCorner(corner)[1 .. $]) {
+            faces[count] = face;
+            count += 1;
+        }
+    }
+    return faces;
+}
+
+Turtle[VERTEX_WAYS] waysFrom(Turtle end) {
+    return [end, end.right(), end.left(), end.pitchUp(), end.pitchDown(), end.pitchUp().pitchUp()];
+}
+
 Turtle upwardFrom(Turtle end) {
-    Turtle[6] ways = [end, end.right(), end.left(), end.pitchUp(), end.pitchDown(), end.pitchUp().pitchUp()];
+    Turtle[VERTEX_WAYS] ways = waysFrom(end);
     Turtle steepest = end;
     double most = end.openPen().rise();
     foreach (way; ways[1 .. $]) {
@@ -740,7 +812,7 @@ Turtle nearEndOf(Turtle edge) {
     if (edge.probeSpot().z < edge.edgeCells() / 2.0) {
         return edge;
     } else {
-        return edge.forward(1).pitchUp().pitchUp();
+        return backOf(edge);
     }
 }
 
@@ -808,7 +880,7 @@ WellSegment wellSegmentOf(Turtle start, Lie lie) {
         Turtle down = start;
         double top = lie.near;
         if (lie.far > lie.near) {
-            down = start.forward(1).pitchUp().pitchUp();
+            down = backOf(start);
             top = lie.far;
         }
         int above = cast(int) floor(-top / edge + 0.5);
@@ -833,7 +905,7 @@ MouthAbove mouthAbove(Turtle start, Lie lie) {
         Turtle up = start;
         double low = lie.near;
         if (lie.far < lie.near) {
-            up = start.forward(1).pitchUp().pitchUp();
+            up = backOf(start);
             low = lie.far;
         }
         if (fabs(low) < WELL_SLACK * edge) {

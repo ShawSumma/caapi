@@ -8,6 +8,7 @@ import base.units : Length;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.generation : Worldgen;
+import common.content.load : Loaded;
 import app.script : Script, StepHook;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.structure_library : CopyWell, copyRoomUnder, ensureCopyWell, stopsDownWell;
@@ -18,27 +19,38 @@ import temples = app.scripts.temples;
 import escher = app.scripts.escher;
 import common.graph : Graph;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, faceSite, forwarded, groundSite, sideAxis, turnSite;
-import client.tiles : FACE_CORNERS;
+import client.tilepaint : FACE_CORNERS;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import common.worldgen.horospheres : HorosphereRef, ensureGravityAt, ensureHorospheresAt, ensureSegmentSite;
-import plugins.api.api : KindTag, Material, Turn, tagNamed;
-import app.voids : MOST_PLACE_SAMPLES, RegionRule, Regioned, Sample, VoidSection = Section, VOID_MARGIN_EDGES, axesAt, belowCrust, isInSection, kindNameOf, nextVertex, sampleVoid, seedUnderSpawn;
-import plugins.api.api : SitePart;
+import common.worldgen.gravity : ensureGravityAt;
+import common.worldgen.horospheres : HorosphereRef, ensureHorospheresAt;
+import common.worldgen.measure : ensureSegmentSite;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
+import contract.tags : KindTag, tagNamed;
+import app.voidregions : MOST_PLACE_SAMPLES, RegionRule, Regioned, kindNameOf;
+import app.voidsites : Sample, VoidSection = Section, VOID_MARGIN_EDGES, axesAt, belowCrust, isInSection, nextVertex, sampleVoid, seedUnderSpawn;
 import plugins.worlds.temples : Layout, Spot3;
 import plugins.ship.trunk : FIRST_TREAD, KEEL_FLOOR, LANDINGS, QUARTER_TREADS;
 import plugins.game.game : RouteWaypoint;
-import plugins.game.areas : AREAS, AREA_QUIET, AreaId, AreaPath, Crossing, Discovery, Finding, PASSAGES, Place, PlaceKind, Toast, areaKinds, areaNamed, areaPathAt, chainOf, crossingIndex, enterArea, hasUnseen, isCrossed, isFound, pathText, wayBetween;
+import plugins.game.areas : AREAS, AREA_QUIET, AreaId, AreaKind, AreaPath, Crossing, Discovery, Finding, PASSAGES, Place, PlaceKind, Toast, areaNamed, areaPathAt, chainOf, crossingIndex, enterArea, hasUnseen, isCrossed, isFound, pathText, wayBetween;
 import base.clock : nowMilliseconds;
 import plugins.game.bindings : ACTIONS, Action;
 import plugins.game.clicks : HudClick, Pressed, clickHud;
-import plugins.game.game : Act, Click, Game, Key, KeyStroke, MOST_MARKS, Screen, UiKind;
+import plugins.game.game : Game, Linkage;
+import plugins.game.keys : Key, KeyStroke;
+import plugins.game.marks : MOST_MARKS, keepMark, route, toggleMark;
 import client.drawing : Marker, ScreenPoint;
 import geometry.lorentz : Point, Vec4;
-import plugins.game.hud : Box, Hud, LINE_CAPACITY, MARK_HALF, MOST_MARKER_ANGLE, WHEEL_ROWS, nearbyEyeOf;
+import plugins.game.hud : Box, Hud, LINE_CAPACITY, WHEEL_ROWS;
 import plugins.game.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
+import plugins.game.mapabout : PUT_HERE, reachText, wayText;
+import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, isOpened, markHere, markPlace, placeCode, placeOfCode, removeMarkTwice, renameMark, rowOf, rowOfChip, toggleLead;
+import plugins.game.maplayout : MOST_CARD_COLUMNS, Picture, cardWidth, chipWidth, pictureOf, sizesFor;
+import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
 import plugins.game.restart : placeStructure;
-import plugins.game.save : SaveData, Section, Writer, applyEdits, applyState, readGame, sections, writeGame;
-import plugins.game.visited : GridCell, Look, MOST_CARD_COLUMNS, MapGraph, PUT_HERE, Path, Picture, Route, WAY_CAPACITY, cardOf, cardWidth, chipOf, chipWidth, choosePlace, graphOf, isOpened, markHere, markPlace, pathsOf, pictureOf, placeCode, placeOfCode, reachText, removeMarkTwice, renameMark, rowOf, rowOfChip, sizesFor, toggleLead, wayText;
+import plugins.game.save : SaveData, Section, Writer, applyEdits, applyState, readGame, writeGame;
+import plugins.game.ui : Act, Click, Screen, UiKind;
+import plugins.game.visited : Look, Path, Route, pathsOf;
 
 enum string WILD_AREA = "horospheres:wild-area";
 enum string CAVES_AREA = "caves:caves-area";
@@ -83,43 +95,48 @@ void watch(ref Script world, ref Watched watched) {
     world.onStep(StepHook(&watchAreas, &watched));
 }
 
-AreaPath pathOf(const(string)[] names...) {
+Maybe!AreaId areaOf(ref const Game game, const(char)[] name) {
+    return game.tables.areaKinds.slice().areaNamed(name);
+}
+
+AreaPath pathOf(ref const Game game, const(string)[] names...) {
     AreaPath path;
     foreach (name; names) {
-        path.add(areaNamed(name).value);
+        path.add(areaOf(game, name).value);
     }
     return path;
 }
 
-const(char)[] shown(ref const AreaPath path, char[] buffer) {
-    return pathText(path, buffer);
+const(char)[] shown(ref const Game game, ref const AreaPath path, char[] buffer) {
+    return game.tables.areaKinds.slice().pathText(path, buffer);
 }
 
-const(char)[] lastShown(ref const Watched watched, char[] buffer) {
+const(char)[] lastShown(ref const Game game, ref const Watched watched, char[] buffer) {
     if (watched.toasts.length == 0) {
         return "";
     } else {
-        return pathText(watched.toasts.ptr[watched.toasts.length - 1].path, buffer);
+        return game.tables.areaKinds.slice().pathText(watched.toasts.ptr[watched.toasts.length - 1].path, buffer);
     }
 }
 
-bool isVoidPath(ref const AreaPath path) {
+bool isVoidPath(ref const Game game, ref const AreaPath path) {
     bool placed = false;
     foreach (area; REGION_AREAS) {
-        if (isRegionPath(path, area)) {
+        if (isRegionPath(game, path, area)) {
             placed = true;
         }
     }
     return placed;
 }
 
-AreaPath longestAreaPath() {
+AreaPath longestAreaPath(ref const Game game) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     AreaPath longest;
     size_t most = 0;
-    foreach (index; 0 .. areaKinds.length) {
+    foreach (index; 0 .. kinds.length) {
         char[LINE_CAPACITY] buffer;
-        AreaPath path = chainOf(AreaId(cast(ushort) index));
-        size_t length = pathText(path, buffer[]).length;
+        AreaPath path = kinds.chainOf(AreaId(cast(ushort) index));
+        size_t length = kinds.pathText(path, buffer[]).length;
         if (length > most) {
             most = length;
             longest = path;
@@ -136,9 +153,9 @@ void spawn(ref Script world) {
     world.wait(SETTLED_SECONDS);
     world.onStep(StepHook.init);
     char[LINE_CAPACITY] buffer;
-    bool wild = world.game.areas.current == pathOf(WILD_AREA);
-    bool marked = watched.toasts.length == 1 && watched.toasts.ptr[0].finding == Finding.discovered && watched.toasts.ptr[0].path == pathOf(WILD_AREA);
-    world.claim(Topic.navigation, "Where Worlds starts the body is on wild ground: a second after the start the area is that ground's, and one toast shows it as a place found for the first time.", wild && marked, Measure.of("area", shown(world.game.areas.current, buffer[])), Measure.of("toasts", watched.toasts.length), Measure.of("places found", world.game.areas.found.length));
+    bool wild = world.game.areas.current == pathOf(world.game,WILD_AREA);
+    bool marked = watched.toasts.length == 1 && watched.toasts.ptr[0].finding == Finding.discovered && watched.toasts.ptr[0].path == pathOf(world.game,WILD_AREA);
+    world.claim(Topic.navigation, "Where Worlds starts the body is on wild ground: a second after the start the area is that ground's, and one toast shows it as a place found for the first time.", wild && marked, Measure.of("area", shown(world.game,world.game.areas.current, buffer[])), Measure.of("toasts", watched.toasts.length), Measure.of("places found", world.game.areas.found.length));
     watched.release();
 }
 
@@ -162,7 +179,7 @@ void copyRoom(ref Script world) {
         world.wait(SETTLED_SECONDS);
         world.onStep(StepHook.init);
         Position room = world.game.characterState.position;
-        AreaPath[3] wanted = [pathOf(LIBRARY_AREA), pathOf(LIBRARY_AREA, STACKS_AREA), pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA)];
+        AreaPath[3] wanted = [pathOf(world.game,LIBRARY_AREA), pathOf(world.game,LIBRARY_AREA, STACKS_AREA), pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA)];
         uint matched = 0;
         foreach (index, ref toast; watched.toasts.slice()) {
             if (index < wanted.length && toast.path == wanted[index] && toast.finding == Finding.discovered) {
@@ -171,9 +188,9 @@ void copyRoom(ref Script world) {
         }
         char[LINE_CAPACITY] buffer;
         bool journey = reached == stops.length && matched == wanted.length && watched.toasts.length == wanted.length && watched.changes == wanted.length;
-        world.claim(Topic.navigation, "Walking from a library's floor in Worlds down its well into the copy room, the area goes from library to library, stacks to library, stacks, copy room: the area changes three times, with one toast each, each marked as a place found for the first time.", journey, Measure.of("stops reached", reached), Measure.of("stops", stops.length), Measure.of("area changes", watched.changes), Measure.of("toasts", watched.toasts.length), Measure.of("toasts as expected", matched), Measure.of("last toast", lastShown(watched, buffer[])));
+        world.claim(Topic.navigation, "Walking from a library's floor in Worlds down its well into the copy room, the area goes from library to library, stacks to library, stacks, copy room: the area changes three times, with one toast each, each marked as a place found for the first time.", journey, Measure.of("stops reached", reached), Measure.of("stops", stops.length), Measure.of("area changes", watched.changes), Measure.of("toasts", watched.toasts.length), Measure.of("toasts as expected", matched), Measure.of("last toast", lastShown(world.game,watched, buffer[])));
         const(Discovery)[] found = world.game.areas.found.slice();
-        bool cameFrom = found.length >= 3 && found[found.length - 1].from == Maybe!AreaId.of(areaNamed(STACKS_AREA).value) && found[found.length - 2].from == Maybe!AreaId.of(areaNamed(LIBRARY_AREA).value);
+        bool cameFrom = found.length >= 3 && found[found.length - 1].from == Maybe!AreaId.of(areaOf(world.game,STACKS_AREA).value) && found[found.length - 2].from == Maybe!AreaId.of(areaOf(world.game,LIBRARY_AREA).value);
         world.claim(Topic.navigation, "Each place is kept with the place the body came from when it was first entered: the copy room came from the stacks, and the stacks from the library.", cameFrom, Measure.of("places found", found.length));
         watched.release();
         passages(world);
@@ -186,7 +203,7 @@ void copyRoom(ref Script world) {
 }
 
 uint crossedBetween(ref Script world, string one, string other) {
-    MaybeIndex!uint index = crossingIndex(world.game, areaNamed(one).value, areaNamed(other).value);
+    MaybeIndex!uint index = crossingIndex(world.game, areaOf(world.game,one).value, areaOf(world.game,other).value);
     if (index.exists) {
         return world.game.areas.crossings.ptr[index.value].count;
     } else {
@@ -194,9 +211,9 @@ uint crossedBetween(ref Script world, string one, string other) {
     }
 }
 
-bool isWay(const(AreaId)[] way, const(string)[] names...) {
+bool isWay(ref const Game game, const(AreaId)[] way, const(string)[] names...) {
     size_t index = 0;
-    while (index < way.length && index < names.length && way[index] == areaNamed(names[index]).value) {
+    while (index < way.length && index < names.length && way[index] == areaOf(game, names[index]).value) {
         index += 1;
     }
     return way.length == names.length && index == names.length;
@@ -208,9 +225,9 @@ void passages(ref Script world) {
     size_t kept = world.game.areas.crossings.length;
     world.claim(Topic.navigation, "Each passage the body walks between two places is kept as a link between them: walking from a library's floor down its well into the copy room keeps two links, library to stacks and stacks to copy room, each walked once, and none for the floor the body was set down on.", kept == 2 && down == 1 && deeper == 1, Measure.of("links kept", kept), Measure.of("library to stacks", down), Measure.of("stacks to copy room", deeper));
     Array!AreaId way;
-    bool joined = wayBetween(world.game, areaNamed(COPY_ROOM_AREA).value, areaNamed(LIBRARY_AREA).value, way);
+    bool joined = wayBetween(world.game, areaOf(world.game,COPY_ROOM_AREA).value, areaOf(world.game,LIBRARY_AREA).value, way);
     char[WAY_CAPACITY] buffer;
-    world.claim(Topic.navigation, "The way back from the copy room to the library's floor is the chain of passages walked, the shortest by links: copy room, stacks, library, two passages.", joined && isWay(way.slice(), COPY_ROOM_AREA, STACKS_AREA, LIBRARY_AREA), Measure.of("passages", way.length - 1), Measure.of("way", wayText(way.slice(), buffer[])));
+    world.claim(Topic.navigation, "The way back from the copy room to the library's floor is the chain of passages walked, the shortest by links: copy room, stacks, library, two passages.", joined && isWay(world.game, way.slice(), COPY_ROOM_AREA, STACKS_AREA, LIBRARY_AREA), Measure.of("passages", way.length - 1), Measure.of("way", wayText(world.game.tables.areaKinds.slice(), way.slice(), buffer[])));
     way.release();
 }
 
@@ -223,7 +240,7 @@ void walkedAgain(ref Script world, const(Position)[] stair) {
     world.wait(SETTLED_SECONDS);
     uint deeper = crossedBetween(world, STACKS_AREA, COPY_ROOM_AREA);
     uint down = crossedBetween(world, LIBRARY_AREA, STACKS_AREA);
-    bool walked = above == pathOf(LIBRARY_AREA, STACKS_AREA) && reached == stair.length && world.game.areas.current == pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA);
+    bool walked = above == pathOf(world.game,LIBRARY_AREA, STACKS_AREA) && reached == stair.length && world.game.areas.current == pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA);
     world.claim(Topic.navigation, "A link counts how often it is walked: set down on the stair in the stacks and walking down into the copy room again, the link between them counts two walks and stays one link, and the library's link to the stacks still counts one.", walked && deeper == 2 && down == 1 && world.game.areas.crossings.length == 2, Measure.of("stops reached", reached), Measure.of("stops", stair.length), Measure.of("stacks to copy room", deeper), Measure.of("library to stacks", down), Measure.of("links kept", world.game.areas.crossings.length));
 }
 
@@ -247,7 +264,7 @@ void savedPassages(ref Script world) {
     writeGame(world.game, writer);
     if (loadsBack(world, writer)) {
         bool kept = isSameFound(found.slice(), world.game.areas.found.slice()) && isSameCrossings(crossings.slice(), world.game.areas.crossings.slice()) && world.game.marks.length == marks && world.game.marks.ptr[marks - 1].area == markedIn;
-        world.claim(Topic.saves, "The places found with the place each was first found inside, the links walked between them with their counts and times, and the place each map mark lies in are in the save: loaded back, they are the same.", kept && markedIn == Maybe!AreaId.of(areaNamed(COPY_ROOM_AREA).value), Measure.of("places", found.length), Measure.of("links", crossings.length), Measure.of("marks", marks), Measure.of("links loaded", world.game.areas.crossings.length));
+        world.claim(Topic.saves, "The places found with the place each was first found inside, the links walked between them with their counts and times, and the place each map mark lies in are in the save: loaded back, they are the same.", kept && markedIn == Maybe!AreaId.of(areaOf(world.game,COPY_ROOM_AREA).value), Measure.of("places", found.length), Measure.of("links", crossings.length), Measure.of("marks", marks), Measure.of("links loaded", world.game.areas.crossings.length));
     }
     writer.bytes.release();
     Writer older;
@@ -263,16 +280,17 @@ void savedPassages(ref Script world) {
 
 void withoutSection(ref const Section left, ref Game game, ref Writer writer) {
     Array!Section kept;
-    kept.appendAll(sections.slice());
-    sections.clear();
-    foreach (section; kept.slice()) {
+    foreach (section; game.linkage.sections) {
         if (section.name != left.name) {
-            sections.append(section);
+            kept.append(section);
         }
     }
+    const(Linkage)* whole = game.linkage;
+    Linkage fewer = *whole;
+    fewer.sections = kept.slice();
+    game.linkage = &fewer;
     writeGame(game, writer);
-    sections.clear();
-    sections.appendAll(kept.slice());
+    game.linkage = whole;
     kept.release();
 }
 
@@ -285,8 +303,8 @@ void reenter(ref Script world, Position floor, Position room) {
     world.wait(SETTLED_SECONDS);
     world.onStep(StepHook.init);
     char[LINE_CAPACITY] buffer;
-    bool again = watched.toasts.length == 2 && watched.toasts.ptr[0].path == pathOf(LIBRARY_AREA) && watched.toasts.ptr[1].path == pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA) && watched.toasts.ptr[0].finding == Finding.revisited && watched.toasts.ptr[1].finding == Finding.revisited;
-    world.claim(Topic.navigation, "Going back to places found before shows a toast that is not marked as found: back on the library floor, then back in the copy room, more than ten seconds after leaving each.", again, Measure.of("toasts", watched.toasts.length), Measure.of("last toast", lastShown(watched, buffer[])));
+    bool again = watched.toasts.length == 2 && watched.toasts.ptr[0].path == pathOf(world.game,LIBRARY_AREA) && watched.toasts.ptr[1].path == pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA) && watched.toasts.ptr[0].finding == Finding.revisited && watched.toasts.ptr[1].finding == Finding.revisited;
+    world.claim(Topic.navigation, "Going back to places found before shows a toast that is not marked as found: back on the library floor, then back in the copy room, more than ten seconds after leaving each.", again, Measure.of("toasts", watched.toasts.length), Measure.of("last toast", lastShown(world.game,watched, buffer[])));
     world.claim(Topic.navigation, "Being put somewhere is not a passage: set down on the library's floor and then in the copy room, the body changes place twice and the links stay the two it walked, each counted once.", world.game.areas.crossings.length == 2 && crossedBetween(world, LIBRARY_AREA, STACKS_AREA) == 1 && crossedBetween(world, STACKS_AREA, COPY_ROOM_AREA) == 1, Measure.of("links kept", world.game.areas.crossings.length));
     watched.release();
 }
@@ -312,8 +330,8 @@ void flicker(ref Script world, Position room, Position stair) {
     }
     world.onStep(StepHook.init);
     char[LINE_CAPACITY] buffer;
-    const(char)[] stairArea = shown(above, buffer[]);
-    world.check(above == pathOf(LIBRARY_AREA, STACKS_AREA), "the tread %u treads above the end of the stair is not in the stacks but in '%.*s'", STACKS_TREADS_UP, cast(int) stairArea.length, stairArea.ptr);
+    const(char)[] stairArea = shown(world.game,above, buffer[]);
+    world.check(above == pathOf(world.game,LIBRARY_AREA, STACKS_AREA), "the tread %u treads above the end of the stair is not in the stacks but in '%.*s'", STACKS_TREADS_UP, cast(int) stairArea.length, stairArea.ptr);
     world.claim(Topic.navigation, "A body that keeps crossing a border between two places, faster than once a second, stays in the place it was in: no area change and no toast.", watched.changes == 0 && watched.toasts.length == 0, Measure.of("crossings", FLICKERS), Measure.of("seconds between crossings", FLICKER_SECONDS), Measure.of("area changes", watched.changes), Measure.of("toasts", watched.toasts.length));
     watched.release();
 }
@@ -332,8 +350,8 @@ void underground(ref Script world) {
         world.wait(SINKHOLE_SECONDS);
         char[LINE_CAPACITY] buffer;
         char[LINE_CAPACITY] fallen;
-        bool caves = before == pathOf(WILD_AREA) && world.game.areas.current == pathOf(WILD_AREA, CAVES_AREA);
-        world.claim(Topic.navigation, "Over the default world's sinkhole the body is on wild ground; fallen into it, the area says it is in the caves under that ground.", caves, Measure.of("over the sinkhole", shown(before, buffer[])), Measure.of("fallen in", shown(world.game.areas.current, fallen[])));
+        bool caves = before == pathOf(world.game,WILD_AREA) && world.game.areas.current == pathOf(world.game,WILD_AREA, CAVES_AREA);
+        world.claim(Topic.navigation, "Over the default world's sinkhole the body is on wild ground; fallen into it, the area says it is in the caves under that ground.", caves, Measure.of("over the sinkhole", shown(world.game,before, buffer[])), Measure.of("fallen in", shown(world.game,world.game.areas.current, fallen[])));
         world.claim(Topic.navigation, "A fall is a passage: the body set down over the sinkhole and fallen into the caves keeps one link, wild ground to caves.", caves && world.game.areas.crossings.length == 1 && crossedBetween(world, WILD_AREA, CAVES_AREA) == 1, Measure.of("links kept", world.game.areas.crossings.length));
     }
     Maybe!SiteFrame broken = seedUnderSpawn(world.game.world.graph);
@@ -343,12 +361,12 @@ void underground(ref Script world) {
         world.game.placeAt(walk.columnPosition(world, broken.value, 0.5f, 0.5f, REGION_STAND_CELLS), Length(0));
         world.wait(SETTLED_SECONDS);
         char[LINE_CAPACITY] buffer;
-        world.claim(Topic.navigation, "In the open void under the default world's crust the area names the ground above, the layer of the void the body is in and the kind of place it is in there.", isVoidPath(world.game.areas.current), Measure.of("area", shown(world.game.areas.current, buffer[])));
+        world.claim(Topic.navigation, "In the open void under the default world's crust the area names the ground above, the layer of the void the body is in and the kind of place it is in there.", isVoidPath(world.game,world.game.areas.current), Measure.of("area", shown(world.game,world.game.areas.current, buffer[])));
         AreaId layer = world.game.areas.current.leaf().value;
         Array!AreaId way;
-        bool joined = wayBetween(world.game, layer, areaNamed(WILD_AREA).value, way);
+        bool joined = wayBetween(world.game, layer, areaOf(world.game,WILD_AREA).value, way);
         way.release();
-        world.claim(Topic.navigation, "A place reached only by being put there has no link and no way back on the map: set down in the open void from the caves, the void's layer has no passage to wild ground, and the map says it was reached by being put there.", isVoidPath(world.game.areas.current) && !isCrossed(world.game, layer) && !joined && reachText(world.game, layer) == PUT_HERE, Measure.of("links kept", world.game.areas.crossings.length), Measure.of("the map says", reachText(world.game, layer)));
+        world.claim(Topic.navigation, "A place reached only by being put there has no link and no way back on the map: set down in the open void from the caves, the void's layer has no passage to wild ground, and the map says it was reached by being put there.", isVoidPath(world.game,world.game.areas.current) && !isCrossed(world.game, layer) && !joined && reachText(world.game, layer) == PUT_HERE, Measure.of("links kept", world.game.areas.crossings.length), Measure.of("the map says", reachText(world.game, layer)));
     }
 }
 
@@ -362,17 +380,17 @@ struct RegionSeeds {
     Maybe!SiteFrame beyond;
 }
 
-RegionSeeds regionSeeds(ref Graph graph) {
+RegionSeeds regionSeeds(ref Graph graph, Loaded* loaded) {
     RegionSeeds found;
     Maybe!SiteFrame first = seedUnderSpawn(graph);
     if (first.exists) {
         Array!Sample samples;
         sampleVoid(graph, first.value, MOST_PLACE_SAMPLES, samples);
-        RegionRule rule = RegionRule.make();
+        RegionRule rule = RegionRule.make(loaded);
         foreach (ref sample; samples.slice()) {
             Regioned region = rule.regionOf(graph, sample.at, sample.vertex);
             if (region.distance == 0 && region.kind < rule.weights.kinds.count) {
-                const(char)[] name = kindNameOf(region.kind, rule.weights.kinds.count);
+                const(char)[] name = kindNameOf(&rule.api, region.kind, rule.weights.kinds.count);
                 foreach (index, kind; REGION_KINDS) {
                     if (name == kind && !found.seeds[index].exists) {
                         found.seeds[index] = Maybe!SiteFrame.of(sample.up);
@@ -386,22 +404,22 @@ RegionSeeds regionSeeds(ref Graph graph) {
     return found;
 }
 
-bool isVoidLayer(AreaId area) {
+bool isVoidLayer(ref const Game game, AreaId area) {
     size_t index = 0;
-    while (index < VOID_AREAS.length && areaNamed(VOID_AREAS[index]).value != area) {
+    while (index < VOID_AREAS.length && areaOf(game, VOID_AREAS[index]).value != area) {
         index += 1;
     }
     return index < VOID_AREAS.length;
 }
 
-bool isRegionPath(ref const AreaPath path, string area) {
-    return path.count == 3 && path.areas[0] == areaNamed(WILD_AREA).value && isVoidLayer(path.areas[1]) && path.areas[2] == areaNamed(area).value;
+bool isRegionPath(ref const Game game, ref const AreaPath path, string area) {
+    return path.count == 3 && path.areas[0] == areaOf(game, WILD_AREA).value && isVoidLayer(game, path.areas[1]) && path.areas[2] == areaOf(game, area).value;
 }
 
 void voidPlaces(ref Script world) {
     world.defaultWorld();
     Graph* graph = &world.game.world.graph;
-    RegionSeeds seeds = regionSeeds(*graph);
+    RegionSeeds seeds = regionSeeds(*graph, world.game.loaded);
     uint found = 0;
     uint named = 0;
     char[LINE_CAPACITY] buffer;
@@ -412,10 +430,10 @@ void voidPlaces(ref Script world) {
             world.mode(MovementMode.noclip);
             world.game.placeAt(walk.columnPosition(world, seed.value, 0.5f, 0.5f, REGION_STAND_CELLS), Length(0));
             world.wait(SETTLED_SECONDS);
-            if (isRegionPath(world.game.areas.current, REGION_AREAS[index])) {
+            if (isRegionPath(world.game,world.game.areas.current, REGION_AREAS[index])) {
                 named += 1;
             } else if (wrong.length == 0) {
-                wrong = shown(world.game.areas.current, buffer[]);
+                wrong = shown(world.game,world.game.areas.current, buffer[]);
             }
         }
     }
@@ -440,7 +458,7 @@ Maybe!Border borderNear(ref Script world) {
     if (first.exists) {
         Array!Sample samples;
         sampleVoid(*graph, first.value, MOST_PLACE_SAMPLES, samples);
-        RegionRule rule = RegionRule.make();
+        RegionRule rule = RegionRule.make(world.game.loaded);
         size_t index = 0;
         while (!found.exists && index < samples.length) {
             Sample sample = samples.ptr[index];
@@ -449,7 +467,7 @@ Maybe!Border borderNear(ref Script world) {
                 SiteFrame beside = nextVertex(*graph, axis);
                 Regioned other = rule.regionOf(*graph, beside, graph.view.ensureSiteHash(beside, SitePart.vertex));
                 if (!found.exists && region.kind < rule.weights.kinds.count && other.kind < rule.weights.kinds.count && other.kind != region.kind && belowCrust(*graph, beside) > VOID_MARGIN_EDGES && isInSection(*graph, beside, VoidSection.broken)) {
-                    found = Maybe!Border.of(Border(axis, areaNamed(REGION_AREAS[kindIndexIn(kindNameOf(region.kind, rule.weights.kinds.count))]).value, areaNamed(REGION_AREAS[kindIndexIn(kindNameOf(other.kind, rule.weights.kinds.count))]).value));
+                    found = Maybe!Border.of(Border(axis, areaOf(world.game, REGION_AREAS[kindIndexIn(kindNameOf(&rule.api, region.kind, rule.weights.kinds.count))]).value, areaOf(world.game, REGION_AREAS[kindIndexIn(kindNameOf(&rule.api, other.kind, rule.weights.kinds.count))]).value));
                 }
             }
             index += 1;
@@ -497,7 +515,7 @@ void voidBorder(ref Script world) {
         char[LINE_CAPACITY] after;
         bool held = before.leaf() == Maybe!AreaId.of(border.value.near) && wobbled == 0 && wobbleToasts == 0;
         bool crossed = world.game.areas.current.leaf() == Maybe!AreaId.of(border.value.far) && watched.changes == 1 && watched.toasts.length == 1;
-        world.claim(Topic.navigation, "Going along the border between two places of the void, stepping from one side to the other every 0.4 seconds for six seconds, the area stays the place the body came from with no toast; once the body stays across, the area changes once to the other place with one toast.", held && crossed, Measure.of("before", shown(before, buffer[])), Measure.of("area changes along the border", wobbled), Measure.of("toasts along the border", wobbleToasts), Measure.of("after crossing", shown(world.game.areas.current, after[])), Measure.of("area changes in all", watched.changes));
+        world.claim(Topic.navigation, "Going along the border between two places of the void, stepping from one side to the other every 0.4 seconds for six seconds, the area stays the place the body came from with no toast; once the body stays across, the area changes once to the other place with one toast.", held && crossed, Measure.of("before", shown(world.game,before, buffer[])), Measure.of("area changes along the border", wobbled), Measure.of("toasts along the border", wobbleToasts), Measure.of("after crossing", shown(world.game,world.game.areas.current, after[])), Measure.of("area changes in all", watched.changes));
         watched.release();
     }
 }
@@ -546,8 +564,8 @@ void shipWalk(ref Script world) {
     world.enterRoute(1);
     world.wait(SETTLED_SECONDS);
     char[LINE_CAPACITY] outside;
-    bool apart = world.game.areas.current.count == 0 || world.game.areas.current.areas[0] != areaNamed(SHIP_AREA).value;
-    world.claim(Topic.navigation, "Standing outside the door at the foot of the Ship's trunk is not being in the Ship: the area there names no part of it.", apart, Measure.of("area outside the door", shown(world.game.areas.current, outside[])));
+    bool apart = world.game.areas.current.count == 0 || world.game.areas.current.areas[0] != areaOf(world.game,SHIP_AREA).value;
+    world.claim(Topic.navigation, "Standing outside the door at the foot of the Ship's trunk is not being in the Ship: the area there names no part of it.", apart, Measure.of("area outside the door", shown(world.game,world.game.areas.current, outside[])));
     world.game.areas.forget();
     world.game.areas.leave();
     size_t first = trunkStops(world) - TRUNK_STOPS_WALKED;
@@ -558,11 +576,11 @@ void shipWalk(ref Script world) {
     size_t walked = followFrom(world, first + 1);
     world.wait(SETTLED_SECONDS);
     world.onStep(StepHook.init);
-    AreaPath[4] wanted = [pathOf(SHIP_AREA, "ship:trunk-area"), pathOf(SHIP_AREA, "ship:cabin-area"), pathOf(SHIP_AREA, "ship:tether-area"), pathOf(SHIP_AREA, "ship:pivot-area")];
+    AreaPath[4] wanted = [pathOf(world.game,SHIP_AREA, "ship:trunk-area"), pathOf(world.game,SHIP_AREA, "ship:cabin-area"), pathOf(world.game,SHIP_AREA, "ship:tether-area"), pathOf(world.game,SHIP_AREA, "ship:pivot-area")];
     uint matched = toastsMatching(watched, wanted[]);
     char[LINE_CAPACITY] buffer;
     bool whole = world.routeWaypoint(first + 1 + walked).exists == false;
-    world.claim(Topic.navigation, "Climbing the Ship's route from near the top of its trunk into the cabin over it, along the cabin, up its tether and into the pivot, the area is Ship then the part the body is in: trunk, cabin, tether, pivot, each toasted once as a place found for the first time.", whole && matched == wanted.length && watched.toasts.length == wanted.length && watched.changes == wanted.length, Measure.of("stops walked", walked), Measure.of("toasts", watched.toasts.length), Measure.of("toasts as expected", matched), Measure.of("area changes", watched.changes), Measure.of("last toast", lastShown(watched, buffer[])));
+    world.claim(Topic.navigation, "Climbing the Ship's route from near the top of its trunk into the cabin over it, along the cabin, up its tether and into the pivot, the area is Ship then the part the body is in: trunk, cabin, tether, pivot, each toasted once as a place found for the first time.", whole && matched == wanted.length && watched.toasts.length == wanted.length && watched.changes == wanted.length, Measure.of("stops walked", walked), Measure.of("toasts", watched.toasts.length), Measure.of("toasts as expected", matched), Measure.of("area changes", watched.changes), Measure.of("last toast", lastShown(world.game,watched, buffer[])));
     watched.release();
 }
 
@@ -620,8 +638,8 @@ void cityPlaces(ref Script world) {
         char[LINE_CAPACITY] streetShown;
         char[LINE_CAPACITY] platformShown;
         char[LINE_CAPACITY] tunnelShown;
-        bool named = street == pathOf(CITY_AREA) && platform == pathOf(CITY_AREA, SUBWAY_AREA, STATION_AREA) && tunnel == pathOf(CITY_AREA, SUBWAY_AREA);
-        world.claim(Topic.navigation, "The city's subway is a place under its streets and a station a place in the subway: standing on a station's platform the area is city, subway, station; between the rails of a tunnel with no station it is city, subway; on the street over the station it is the city alone.", named, Measure.of("on the street", shown(street, streetShown[])), Measure.of("on the platform", shown(platform, platformShown[])), Measure.of("in the tunnel", shown(tunnel, tunnelShown[])));
+        bool named = street == pathOf(world.game,CITY_AREA) && platform == pathOf(world.game,CITY_AREA, SUBWAY_AREA, STATION_AREA) && tunnel == pathOf(world.game,CITY_AREA, SUBWAY_AREA);
+        world.claim(Topic.navigation, "The city's subway is a place under its streets and a station a place in the subway: standing on a station's platform the area is city, subway, station; between the rails of a tunnel with no station it is city, subway; on the street over the station it is the city alone.", named, Measure.of("on the street", shown(world.game,street, streetShown[])), Measure.of("on the platform", shown(world.game,platform, platformShown[])), Measure.of("in the tunnel", shown(world.game,tunnel, tunnelShown[])));
     }
 }
 
@@ -646,14 +664,14 @@ void backroomsLevels(ref Script world) {
     }
     uint matched = 0;
     foreach (index, ref path; seen.slice()) {
-        if (index < LEVEL_AREAS.length && path == pathOf(BACKROOMS_AREA, LEVEL_AREAS[index])) {
+        if (index < LEVEL_AREAS.length && path == pathOf(world.game,BACKROOMS_AREA, LEVEL_AREAS[index])) {
             matched += 1;
         }
     }
     char[LINE_CAPACITY] buffer;
     const(char)[] last = "";
     if (seen.length > 0) {
-        last = shown(seen.ptr[seen.length - 1], buffer[]);
+        last = shown(world.game,seen.ptr[seen.length - 1], buffer[]);
     }
     world.claim(Topic.navigation, "The backrooms' levels are places in the backrooms: going down the column at the start a cell at a time, the places named within the backrooms are each level in turn and none twice, offices, houses, mazes, works.", matched == LEVEL_AREAS.length && seen.length == LEVEL_AREAS.length, Measure.of("places met going down", seen.length), Measure.of("in the levels' order", matched), Measure.of("lowest", last));
     seen.release();
@@ -694,21 +712,21 @@ void libraryHalls(ref Script world) {
             int middle = cast(int) QUARTER_MIDDLE;
             world.game.generateWithin(walk.cellPosition(world, column, middle, middle, MIDDLE_FLOOR_Z), world.game.blockLength());
             AreaPath here = areaPathAt(world.game, walk.columnPosition(world, column, QUARTER_MIDDLE, QUARTER_MIDDLE, HALL_TABLE_Z + 1.5f));
-            bool table = walk.isMaterial(walk.generatedAt(world, walk.cellPosition(world, column, middle, middle, HALL_TABLE_Z)), HALL_TABLE);
+            bool table = walk.isMaterial(world,walk.generatedAt(world, walk.cellPosition(world, column, middle, middle, HALL_TABLE_Z)), HALL_TABLE);
             Maybe!Material floor = walk.generatedAt(world, walk.cellPosition(world, column, BEYOND_BALCONY, BEYOND_BALCONY, MIDDLE_FLOOR_Z));
             bool open = floor.exists && floor.value == Material.none;
             tally.quarters += 1;
-            if (here == pathOf(LIBRARY_AREA, LIBRARY_HALL_AREA)) {
+            if (here == pathOf(world.game,LIBRARY_AREA, LIBRARY_HALL_AREA)) {
                 tally.halls += 1;
                 if (table) {
                     tally.tabled += 1;
                 }
-            } else if (here == pathOf(LIBRARY_AREA, ATRIUM_AREA)) {
+            } else if (here == pathOf(world.game,LIBRARY_AREA, ATRIUM_AREA)) {
                 tally.atria += 1;
                 if (open) {
                     tally.open += 1;
                 }
-            } else if (here == pathOf(LIBRARY_AREA)) {
+            } else if (here == pathOf(world.game,LIBRARY_AREA)) {
                 tally.plain += 1;
                 if (!table && !open) {
                     tally.floored += 1;
@@ -750,7 +768,7 @@ void areaCost(ref Script world) {
     walk.spawn(world);
     Cost spawned = costAt(world, world.game.characterState.position);
     Graph* graph = &world.game.world.graph;
-    RegionSeeds seeds = regionSeeds(*graph);
+    RegionSeeds seeds = regionSeeds(*graph, world.game.loaded);
     Cost voided;
     if (seeds.seeds[0].exists) {
         voided = costAt(world, walk.columnPosition(world, seeds.seeds[0].value, 0.5f, 0.5f, REGION_STAND_CELLS));
@@ -799,7 +817,7 @@ bool isMaterialNear(ref Script world, SiteFrame line, float z, string wanted) {
     while (off <= FIND_FLOOR_REACH && !found) {
         Position at = walk.columnPosition(world, line, FIND_SPOT[0], FIND_SPOT[1], z + off);
         world.game.generateWithin(at, Length(0));
-        found = walk.isMaterial(walk.generatedAt(world, at), wanted);
+        found = walk.isMaterial(world,walk.generatedAt(world, at), wanted);
         off += 1;
     }
     return found;
@@ -822,7 +840,7 @@ void findsPlaces(ref Script world) {
                     (*graph).ensureGravityAt(spot);
                     AreaPath here = areaPathAt(world.game, spot);
                     foreach (at, name; FIND_AREAS) {
-                        if (here.leaf() == Maybe!AreaId.of(areaNamed(name).value)) {
+                        if (here.leaf() == Maybe!AreaId.of(areaOf(world.game,name).value)) {
                             kind = Maybe!size_t.of(at);
                         }
                     }
@@ -876,7 +894,7 @@ bool isSolidCell(ref Script world, SiteFrame column, int x, int y, int z) {
 bool isNamedAt(ref Script world, SiteFrame column, float x, float y, string area) {
     Position at = walk.columnPosition(world, column, x, y, STANDING_IN);
     world.game.world.graph.ensureGravityAt(at);
-    return areaPathAt(world.game, at).leaf() == Maybe!AreaId.of(areaNamed(area).value);
+    return areaPathAt(world.game, at).leaf() == Maybe!AreaId.of(areaOf(world.game,area).value);
 }
 
 void homesteads(ref Script world) {
@@ -923,7 +941,7 @@ void staircase(string scene, string area)(ref Script world) {
     world.enterRoute(2);
     world.wait(SETTLED_SECONDS);
     char[LINE_CAPACITY] buffer;
-    world.claim(Topic.navigation, "On an Escher staircase the area names the staircase as a place of the Escher world: standing at its route's second stop, the area ends in the staircase's own name.", world.game.areas.current.leaf() == Maybe!AreaId.of(areaNamed(area).value), Measure.of("scene", scene), Measure.of("area", shown(world.game.areas.current, buffer[])));
+    world.claim(Topic.navigation, "On an Escher staircase the area names the staircase as a place of the Escher world: standing at its route's second stop, the area ends in the staircase's own name.", world.game.areas.current.leaf() == Maybe!AreaId.of(areaOf(world.game,area).value), Measure.of("scene", scene), Measure.of("area", shown(world.game,world.game.areas.current, buffer[])));
 }
 
 void escherRoom(ref Script world) {
@@ -940,7 +958,7 @@ void escherRoom(ref Script world) {
         startAtSight(world.game, index);
         world.wait(walk.LANDING_SECONDS);
         char[LINE_CAPACITY] buffer;
-        world.claim(Topic.navigation, "Arriving in the Escher world under the backrooms, the body stands in its first room, and the area says so: Escher world, room.", world.game.areas.current == pathOf(ESCHER_AREA, ESCHER_ROOM_AREA), Measure.of("area", shown(world.game.areas.current, buffer[])));
+        world.claim(Topic.navigation, "Arriving in the Escher world under the backrooms, the body stands in its first room, and the area says so: Escher world, room.", world.game.areas.current == pathOf(world.game,ESCHER_AREA, ESCHER_ROOM_AREA), Measure.of("area", shown(world.game,world.game.areas.current, buffer[])));
     }
 }
 
@@ -963,16 +981,16 @@ void temple(ref Script world) {
         world.wait(TEMPLE_SECONDS);
         world.onStep(StepHook.init);
         AreaPath current = world.game.areas.current;
-        bool inTemple = current.leaf() == Maybe!AreaId.of(areaNamed(TEMPLE_AREA).value);
+        bool inTemple = current.leaf() == Maybe!AreaId.of(areaOf(world.game,TEMPLE_AREA).value);
         bool toasted = watched.toasts.length > 0 && watched.toasts.ptr[watched.toasts.length - 1].path == current;
         char[LINE_CAPACITY] buffer;
-        world.claim(Topic.navigation, "Inside a temple on the bottom rock the area is the bottom rock and then temple: the place is a temple because the body stands within the temple's plan, and a toast shows it.", inTemple && toasted, Measure.of("area", shown(current, buffer[])), Measure.of("toasts", watched.toasts.length));
+        world.claim(Topic.navigation, "Inside a temple on the bottom rock the area is the bottom rock and then temple: the place is a temple because the body stands within the temple's plan, and a toast shows it.", inTemple && toasted, Measure.of("area", shown(world.game,current, buffer[])), Measure.of("toasts", watched.toasts.length));
         watched.release();
         Position beside = temples.positionOf(*graph, found.value, Spot3(layout.baseX + TEMPLE_BESIDE, 0, temples.STOP_HEIGHT));
         world.game.generateWithin(beside, world.game.blockLength());
         AreaPath outside = areaPathAt(world.game, beside);
         char[LINE_CAPACITY] outsideShown;
-        world.claim(Topic.navigation, "Beside a temple, a few blocks past the foot of its steps, the body is on the bottom rock but not in the temple.", outside.leaf() == Maybe!AreaId.of(areaNamed(BOTTOM_ROCK_AREA).value), Measure.of("area beside", shown(outside, outsideShown[])));
+        world.claim(Topic.navigation, "Beside a temple, a few blocks past the foot of its steps, the body is on the bottom rock but not in the temple.", outside.leaf() == Maybe!AreaId.of(areaOf(world.game,BOTTOM_ROCK_AREA).value), Measure.of("area beside", shown(world.game,outside, outsideShown[])));
     }
 }
 
@@ -1080,34 +1098,35 @@ void longGraphView(ref Script view) {
 }
 
 void journey(ref Game game) {
-    enterArea(game, pathOf(WILD_AREA));
-    enterArea(game, pathOf(WILD_AREA, CAVES_AREA));
-    enterArea(game, pathOf(WILD_AREA));
-    enterArea(game, pathOf(LIBRARY_AREA));
-    enterArea(game, pathOf(LIBRARY_AREA, STACKS_AREA));
-    enterArea(game, pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
+    enterArea(game, pathOf(game, WILD_AREA));
+    enterArea(game, pathOf(game, WILD_AREA, CAVES_AREA));
+    enterArea(game, pathOf(game, WILD_AREA));
+    enterArea(game, pathOf(game, LIBRARY_AREA));
+    enterArea(game, pathOf(game, LIBRARY_AREA, STACKS_AREA));
+    enterArea(game, pathOf(game, LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
 }
 
 enum string LONG_MARK_NAME = "the stair down past the last shelves of the stacks";
 enum size_t LONG_STRIDE = 5;
 
 void longHistory(ref Game game) {
-    foreach (index; 0 .. areaKinds.length) {
-        enterArea(game, chainOf(AreaId(cast(ushort) index)));
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
+    foreach (index; 0 .. kinds.length) {
+        enterArea(game, kinds.chainOf(AreaId(cast(ushort) index)));
     }
-    foreach (index; 0 .. areaKinds.length) {
-        enterArea(game, chainOf(AreaId(cast(ushort)(index * LONG_STRIDE % areaKinds.length))));
+    foreach (index; 0 .. kinds.length) {
+        enterArea(game, kinds.chainOf(AreaId(cast(ushort)(index * LONG_STRIDE % kinds.length))));
     }
     while (game.marks.length < MOST_MARKS) {
-        game.keepMark(game.characterState.position, Maybe!AreaId.of(AreaId(cast(ushort)(game.marks.length % areaKinds.length))));
+        game.keepMark(game.characterState.position, Maybe!AreaId.of(AreaId(cast(ushort)(game.marks.length % kinds.length))));
     }
     foreach (character; LONG_MARK_NAME) {
         game.marks.ptr[0].name.append(character);
     }
 }
 
-Place placeNamed(string name) {
-    return Place(areaNamed(name).value.id, PlaceKind.area);
+Place placeNamed(ref const Game game, string name) {
+    return Place(areaOf(game, name).value.id, PlaceKind.area);
 }
 
 void openPlaces(ref Game game) {
@@ -1125,11 +1144,12 @@ Maybe!Box spotOf(ref const Hud hud, Place place) {
 }
 
 Maybe!AreaId unfoundRoot(ref const Game game) {
+    const(AreaKind)[] kinds = game.tables.areaKinds.slice();
     size_t index = 0;
-    while (index < areaKinds.length && (areaKinds.ptr[index].within.exists || areaKinds.ptr[index].under.length > 0 || isFound(game, AreaId(cast(ushort) index)))) {
+    while (index < kinds.length && (kinds[index].within.exists || kinds[index].under.length > 0 || isFound(game, AreaId(cast(ushort) index)))) {
         index += 1;
     }
-    if (index < areaKinds.length) {
+    if (index < kinds.length) {
         return Maybe!AreaId.of(AreaId(cast(ushort) index));
     } else {
         return Maybe!AreaId.init;
@@ -1159,13 +1179,13 @@ Array!Box cardBoxes(ref Script world, ref const Hud hud) {
 
 void layout(ref Script world) {
     world.defaultWorld();
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     Hud hud;
-    enterArea(world.game, pathOf(LIBRARY_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA));
     openPlaces(world.game);
     hud.build(world.game, controls, GRAPH_SIZES[0][0], GRAPH_SIZES[0][1]);
     Array!Box lone = cardBoxes(world, hud);
@@ -1177,22 +1197,22 @@ void layout(ref Script world) {
     }
     float widest = hud.columns(MOST_CARD_COLUMNS);
     bool wide = lone.length == 1 && drawn > narrowest && drawn == widest && drawn <= pane.w;
-    bool shown = spotOf(hud, placeNamed(STACKS_AREA)).exists && spotOf(hud, placeNamed(COPY_ROOM_AREA)).exists;
+    bool shown = spotOf(hud, placeNamed(world.game,STACKS_AREA)).exists && spotOf(hud, placeNamed(world.game,COPY_ROOM_AREA)).exists;
     world.claim(Topic.screens, "A card uses the room it has: the library alone on where you have been, at 1280x720, is drawn wider than the narrowest card, as wide as a card grows, within the pane, and shows its rooms.", wide && shown, Measure.of("card width", drawn), Measure.of("widest card", widest), Measure.of("pane width", pane.w), Measure.of("narrowest card", narrowest));
     lone.release();
     world.game.closeScreen();
     world.game.areas.forget();
     world.game.areas.leave();
-    enterArea(world.game, pathOf(WILD_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA));
-    enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
+    enterArea(world.game, pathOf(world.game,WILD_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA));
+    enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
     MapGraph before = graphOf(world.game);
     Maybe!AreaId other = unfoundRoot(world.game);
     world.check(other.exists, "every place that is not a room or a layer was found already");
     if (!world.isFailed) {
-        enterArea(world.game, pathOf(WILD_AREA, CAVES_AREA));
-        enterArea(world.game, pathOf(LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
+        enterArea(world.game, pathOf(world.game,WILD_AREA, CAVES_AREA));
+        enterArea(world.game, pathOf(world.game,LIBRARY_AREA, STACKS_AREA, COPY_ROOM_AREA));
         AreaPath alone;
         alone.add(other.value);
         enterArea(world.game, alone);
@@ -1204,11 +1224,11 @@ void layout(ref Script world) {
                 kept += 1;
             }
         }
-        MaybeIndex!uint caves = rowOf(after.rows.slice(), areaNamed(CAVES_AREA).value);
-        MaybeIndex!uint copy = rowOf(after.rows.slice(), areaNamed(COPY_ROOM_AREA).value);
-        MaybeIndex!uint library = cardOf(after.cards.slice(), areaNamed(LIBRARY_AREA).value);
+        MaybeIndex!uint caves = rowOf(after.rows.slice(), areaOf(world.game,CAVES_AREA).value);
+        MaybeIndex!uint copy = rowOf(after.rows.slice(), areaOf(world.game,COPY_ROOM_AREA).value);
+        MaybeIndex!uint library = cardOf(after.cards.slice(), areaOf(world.game,LIBRARY_AREA).value);
         MaybeIndex!uint added = cardOf(after.cards.slice(), other.value);
-        bool rooms = caves.exists && after.rows.ptr[caves.value].card == cardOf(after.cards.slice(), areaNamed(WILD_AREA).value).value && after.rows.ptr[caves.value].depth == 1 && copy.exists && after.rows.ptr[copy.value].card == library.value && after.rows.ptr[copy.value].depth == 2;
+        bool rooms = caves.exists && after.rows.ptr[caves.value].card == cardOf(after.cards.slice(), areaOf(world.game,WILD_AREA).value).value && after.rows.ptr[caves.value].depth == 1 && copy.exists && after.rows.ptr[copy.value].card == library.value && after.rows.ptr[copy.value].depth == 2;
         bool beside = added.exists && isNextTo(after.cards.ptr[added.value].cell, after.cards.ptr[library.value].cell);
         world.claim(Topic.screens, "Where you have been is a graph whose cards stay put: each place that holds rooms is a card, its rooms rows inside it in the order found and indented by how deep they lie, and a place found later takes a free cell beside the card of the place it was reached from, while every card already drawn keeps its cell.", rooms && beside && kept == before.cards.length && after.cards.length == before.cards.length + 1, Measure.of("cards before", before.cards.length), Measure.of("cards after", after.cards.length), Measure.of("kept their cell", kept), Measure.of("new card beside the library", beside));
         after.release();
@@ -1384,40 +1404,40 @@ enum float DRAGGED_DOWN = 20;
 void view(ref Script world) {
     world.defaultWorld();
     journey(world.game);
-    world.game.keepMark(world.game.characterState.position, Maybe!AreaId.of(areaNamed(COPY_ROOM_AREA).value));
-    Controls controls = Controls.make();
+    world.game.keepMark(world.game.characterState.position, Maybe!AreaId.of(areaOf(world.game,COPY_ROOM_AREA).value));
+    Controls controls = Controls.make(world.game.linkage.extras);
     Hud hud;
     bool waiting = hasUnseen(world.game);
     pressKey(world, controls, ACTIONS[Action.mark].key);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    bool opened = world.game.screen == Screen.map && !hasUnseen(world.game) && chosenPlace(world) == placeNamed(COPY_ROOM_AREA) && spotOf(hud, placeNamed(COPY_ROOM_AREA)).exists;
+    bool opened = world.game.screen == Screen.map && !hasUnseen(world.game) && chosenPlace(world) == placeNamed(world.game,COPY_ROOM_AREA) && spotOf(hud, placeNamed(world.game,COPY_ROOM_AREA)).exists;
     world.claim(Topic.screens, "The map key opens the map on where you have been and clears the note of something new on the HUD; the place the body is in is the one chosen.", waiting && opened);
     MapGraph graph = graphOf(world.game);
     Drawn drawn = drawnOf(world, hud);
     MaybeIndex!uint chip = chipOf(graph, 0);
-    bool marked = chip.exists && rowOfChip(graph, chip.value) == rowOf(graph.rows.slice(), areaNamed(COPY_ROOM_AREA).value);
+    bool marked = chip.exists && rowOfChip(graph, chip.value) == rowOf(graph.rows.slice(), areaOf(world.game,COPY_ROOM_AREA).value);
     world.claim(Topic.screens, "Where you have been draws each passage walked: between two cards as a line between the rows of its two places, leaving and entering each card at its edge and running through no other card, and between rooms of one card inside that card, from row to row in their indent; the way from the copy room back to the first place found, copy room, stacks, library, wild ground, is drawn green with nothing pressed; and a mark stands on the row of the place it was made in.", drawn.links == world.game.areas.crossings.length && drawn.ended == drawn.links && drawn.through == 0 && drawn.inside == 3 && drawn.ways == 3 && graph.way.length == 4 && marked, Measure.of("passages walked", world.game.areas.crossings.length), Measure.of("lines drawn", drawn.links), Measure.of("inside one card", drawn.inside), Measure.of("ending on their rows", drawn.ended), Measure.of("segments through a card", drawn.through), Measure.of("green lines", drawn.ways), Measure.of("mark on the copy room's row", marked));
     graph.release();
     pressKey(world, controls, "Up");
-    bool upOne = chosenPlace(world) == placeNamed(STACKS_AREA);
+    bool upOne = chosenPlace(world) == placeNamed(world.game,STACKS_AREA);
     pressKey(world, controls, ACTIONS[Action.forward].key);
-    bool upTwo = chosenPlace(world) == placeNamed(LIBRARY_AREA);
+    bool upTwo = chosenPlace(world) == placeNamed(world.game,LIBRARY_AREA);
     pressKey(world, controls, "Down");
-    bool down = chosenPlace(world) == placeNamed(STACKS_AREA);
+    bool down = chosenPlace(world) == placeNamed(world.game,STACKS_AREA);
     pressKey(world, controls, ACTIONS[Action.back].key);
     pressKey(world, controls, "Right");
     bool toMark = chosenPlace(world) == markPlace(0);
     pressKey(world, controls, "Left");
-    bool back = chosenPlace(world) == placeNamed(COPY_ROOM_AREA);
+    bool back = chosenPlace(world) == placeNamed(world.game,COPY_ROOM_AREA);
     size_t reached = reachedByKeys(world, controls);
     world.claim(Topic.screens, "On where you have been the movement and look keys move the choice to the nearest thing that way: up and down go through the rows of a card, right from a row to its mark and left back; and from the place the body is in every place and mark on the map is reached by those keys.", upOne && upTwo && down && toMark && back && reached == nodeCount(world.game), Measure.of("places and marks", nodeCount(world.game)), Measure.of("reached by keys", reached));
     pressKey(world, controls, "Up");
     pressKey(world, controls, "Up");
     pressKey(world, controls, ENTER_KEY);
     Array!AreaId way;
-    bool joined = wayBetween(world.game, areaNamed(COPY_ROOM_AREA).value, areaNamed(LIBRARY_AREA).value, way);
+    bool joined = wayBetween(world.game, areaOf(world.game,COPY_ROOM_AREA).value, areaOf(world.game,LIBRARY_AREA).value, way);
     way.release();
-    world.claim(Topic.screens, "Enter shows the way from the place the body is in to the chosen place: chosen the library from the copy room, the way shown leads there.", world.game.areas.target == Maybe!Place.of(placeNamed(LIBRARY_AREA)) && joined);
+    world.claim(Topic.screens, "Enter shows the way from the place the body is in to the chosen place: chosen the library from the copy room, the way shown leads there.", world.game.areas.target == Maybe!Place.of(placeNamed(world.game,LIBRARY_AREA)) && joined);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint targets = 0;
     uint matched = 0;
@@ -1432,9 +1452,9 @@ void view(ref Script world) {
         }
     }
     world.claim(Topic.screens, "Each card, row and mark of where you have been is a click target where it is drawn: a click in the middle of each chooses its own place or mark.", targets == nodeCount(world.game) && matched == targets, Measure.of("places and marks", nodeCount(world.game)), Measure.of("click targets", targets), Measure.of("chose their own", matched));
-    world.game.areas.chosen = Maybe!Place.of(placeNamed(WILD_AREA));
+    world.game.areas.chosen = Maybe!Place.of(placeNamed(world.game,WILD_AREA));
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    Box title = spotOf(hud, placeNamed(LIBRARY_AREA)).value;
+    Box title = spotOf(hud, placeNamed(world.game,LIBRARY_AREA)).value;
     Box area = hud.panning.box;
     hud.pointAt(area.x + 1, area.y + 1);
     bool bare = !hud.actionAt().exists;
@@ -1443,10 +1463,10 @@ void view(ref Script world) {
     hud.letGo();
     hud.pointAt(area.x + 1, area.y + 1);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    Box dragged = spotOf(hud, placeNamed(LIBRARY_AREA)).value;
+    Box dragged = spotOf(hud, placeNamed(world.game,LIBRARY_AREA)).value;
     clickHud(world.game, hud, controls, HudClick(Pressed.wheelBack, Click.primary));
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    Box wheeled = spotOf(hud, placeNamed(LIBRARY_AREA)).value;
+    Box wheeled = spotOf(hud, placeNamed(world.game,LIBRARY_AREA)).value;
     bool moved = dragged.x == title.x + DRAGGED_ACROSS && dragged.y == title.y + DRAGGED_DOWN;
     bool rolled = wheeled.x == dragged.x && wheeled.y == dragged.y + WHEEL_ROWS * hud.rowHeight();
     world.claim(Topic.screens, "Where you have been moves under the mouse: dragged from a bare spot, every card follows the pointer, and the wheel moves it a few rows.", bare && moved && rolled, Measure.of("dragged across", dragged.x - title.x), Measure.of("dragged down", dragged.y - title.y), Measure.of("rolled down", wheeled.y - dragged.y));
@@ -1508,7 +1528,7 @@ void marksByKeys(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     world.wait(SETTLED_SECONDS);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     Hud hud;
     pressKey(world, controls, ACTIONS[Action.mark].key);
     bool opened = world.game.screen == Screen.map;
@@ -1557,7 +1577,7 @@ void renameTyped(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     world.wait(SETTLED_SECONDS);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     typeKey(world, controls, ACTIONS[Action.mark].key, Maybe!char.of('m'));
     typeKey(world, controls, MARK_HERE_KEY, Maybe!char.of(' '));
     typeKey(world, controls, RENAME_KEY, Maybe!char.of('n'));
@@ -1674,7 +1694,7 @@ void marksByMouse(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     world.wait(SETTLED_SECONDS);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     Hud hud;
     pressKey(world, controls, ACTIONS[Action.mark].key);
     bool clicked = clickActing(world, hud, controls, &markHere, 0);
@@ -1705,7 +1725,7 @@ void lines(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
     longHistory(world.game);
-    Controls controls = Controls.make();
+    Controls controls = Controls.make(world.game.linkage.extras);
     Hud hud;
     openPlaces(world.game);
     uint drawnLinks = 0;
@@ -1771,7 +1791,7 @@ Maybe!Position limbBark(ref Script world, TreeColumn tree) {
             int reach = LIMB_NEAREST;
             while (!found.exists && reach <= LIMB_FARTHEST) {
                 Position cell = walk.cellPosition(world, tree.base, cast(int) floor(reach * cos(angle)), cast(int) floor(reach * sin(angle)), z);
-                if (walk.isMaterial(walk.generatedAt(world, cell), BARK)) {
+                if (walk.isMaterial(world,walk.generatedAt(world, cell), BARK)) {
                     found = Maybe!Position.of(cell);
                 }
                 reach += 1;
@@ -1788,8 +1808,8 @@ AreaPath pathAt(ref Script world, Position at) {
     return areaPathAt(world.game, at);
 }
 
-bool isInGreatTree(ref const AreaPath path) {
-    return path.count > 0 && path.areas[0] == areaNamed(GREAT_TREE_AREA).value;
+bool isInGreatTree(ref const Game game, ref const AreaPath path) {
+    return path.count > 0 && path.areas[0] == areaOf(game, GREAT_TREE_AREA).value;
 }
 
 void greatTree(ref Script world) {
@@ -1811,7 +1831,7 @@ void greatTree(ref Script world) {
         char[LINE_CAPACITY] besideShown;
         char[LINE_CAPACITY] awayShown;
         char[LINE_CAPACITY] spawnShown;
-        world.claim(Topic.navigation, "The great tree by Worlds' start is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, crown among its crown; on the ground beside its trunk, forty cells off its axis and at the start under it, the area names no great tree.", isInGreatTree(inside) && !isInGreatTree(beside) && !isInGreatTree(away) && !isInGreatTree(spawned), Measure.of("on a limb", shown(inside, insideShown[])), Measure.of("beside the trunk", shown(beside, besideShown[])), Measure.of("forty cells off its axis", shown(away, awayShown[])), Measure.of("at the start", shown(spawned, spawnShown[])));
+        world.claim(Topic.navigation, "The great tree by Worlds' start is a place of its own: on the bark of one of its limbs the area is great tree, or great tree, crown among its crown; on the ground beside its trunk, forty cells off its axis and at the start under it, the area names no great tree.", isInGreatTree(world.game,inside) && !isInGreatTree(world.game,beside) && !isInGreatTree(world.game,away) && !isInGreatTree(world.game,spawned), Measure.of("on a limb", shown(world.game,inside, insideShown[])), Measure.of("beside the trunk", shown(world.game,beside, besideShown[])), Measure.of("forty cells off its axis", shown(world.game,away, awayShown[])), Measure.of("at the start", shown(world.game,spawned, spawnShown[])));
         Cost cost = costAt(world, limb.value);
         world.claim(Topic.navigation, "Telling that the body is in the great tree costs a few microseconds a call once the tree's plan is known: on a limb of the tree at Worlds' start, the least of five rounds of forty calls.", cost.place < CHECK_MICROSECONDS, Measure.of("microseconds a call", cost.place), Measure.of("places deep", cost.depth));
     }
@@ -1833,19 +1853,19 @@ void arborTree(ref Script world) {
         foreach (stop; 2 .. stops + 1) {
             world.enterRoute(stop);
             AreaPath here = pathAt(world, world.game.characterState.position);
-            if (here == pathOf(GREAT_TREE_AREA, STAIR_AREA)) {
+            if (here == pathOf(world.game,GREAT_TREE_AREA, STAIR_AREA)) {
                 stair += 1;
-            } else if (here == pathOf(GREAT_TREE_AREA, DECK_AREA)) {
+            } else if (here == pathOf(world.game,GREAT_TREE_AREA, DECK_AREA)) {
                 deck += 1;
             } else {
                 other += 1;
                 if (otherLength == 0) {
-                    otherLength = shown(here, otherShown[]).length;
+                    otherLength = shown(world.game,here, otherShown[]).length;
                 }
             }
         }
         char[LINE_CAPACITY] footShown;
-        world.claim(Topic.navigation, "The arbor's climbed tree is a place: at every stop of its route up the stair round its trunk the area is great tree, stair, or great tree, deck where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.", !isInGreatTree(foot) && stair > 0 && other == 0, Measure.of("at the foot", shown(foot, footShown[])), Measure.of("stops on the stair", stair), Measure.of("stops on a deck", deck), Measure.of("stops named otherwise", other), Measure.of("first named otherwise", otherShown[0 .. otherLength]));
+        world.claim(Topic.navigation, "The arbor's climbed tree is a place: at every stop of its route up the stair round its trunk the area is great tree, stair, or great tree, deck where the stair comes out on a deck; at the route's first stop, on the ground beside the trunk, it names no great tree.", !isInGreatTree(world.game,foot) && stair > 0 && other == 0, Measure.of("at the foot", shown(world.game,foot, footShown[])), Measure.of("stops on the stair", stair), Measure.of("stops on a deck", deck), Measure.of("stops named otherwise", other), Measure.of("first named otherwise", otherShown[0 .. otherLength]));
     }
 }
 
@@ -1866,11 +1886,11 @@ struct BuildingTally {
     Maybe!Position first;
 }
 
-bool isBuildingPath(ref const AreaPath path) {
+bool isBuildingPath(ref const Game game, ref const AreaPath path) {
     bool use = false;
-    if (path.count == 2 && path.areas[0] == areaNamed(CITY_AREA).value) {
+    if (path.count == 2 && path.areas[0] == areaOf(game, CITY_AREA).value) {
         foreach (name; BUILDING_AREAS) {
-            if (path.areas[1] == areaNamed(name).value) {
+            if (path.areas[1] == areaOf(game, name).value) {
                 use = true;
             }
         }
@@ -1892,7 +1912,7 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
     if (isRoomAt(world, column, cell)) {
         tally.rooms += 1;
         AreaPath here = pathAt(world, standing);
-        if (isBuildingPath(here)) {
+        if (isBuildingPath(world.game,here)) {
             tally.named += 1;
         }
         if (!tally.first.exists) {
@@ -1900,7 +1920,7 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
         }
     } else if (isUnderSky(world, column, cell)) {
         tally.open += 1;
-        if (pathAt(world, standing) == pathOf(CITY_AREA)) {
+        if (pathAt(world, standing) == pathOf(world.game,CITY_AREA)) {
             tally.plain += 1;
         }
     }

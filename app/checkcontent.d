@@ -2,14 +2,15 @@ module app.checkcontent;
 
 import core.stdc.math : floor;
 import core.stdc.stdio : FILE, fprintf;
-import app.check : Reach, checkReach, checkUses, terrainMaterials;
+import app.check : Reach, Tables, checkReach, checkUses, terrainMaterials;
 import app.worldcheck : STRUCTURE_DUMP_RADIUS, growWaiting, printProblem;
 import base.array : Array;
 import client.arguments : ExitStatus, exitStatus;
-import client.plugins : registry;
+import client.hosting : probeBottom;
+import client.plugins : Worlds;
 import client.sights : Arrival, Probed, probeSight, sightAt, sightCount;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure, probeBottom;
-import common.content.content : content;
+import client.growing : growthProblem, placeWorldStructure;
+import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.material : MaterialSet, including, joined;
 import common.node : Voxels;
@@ -17,12 +18,14 @@ import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, StructureWorld, Worldgen;
 import common.worldgen.horospheres : Horosphere, HorosphereStage, ROOT;
-import common.worldgen.palette : GroundDress, palette;
+import common.worldgen.palette : GroundDress;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, forwarded, moveToLevel, rootSite, siteOf, sitePlacement, turnSite;
+import contract.material : Material;
+import contract.sights : SightKind;
+import contract.site : Turn;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Material, SightKind, Turn;
-import plugins.game.game : highestMiningTier;
+import plugins.game.mining : highestMiningTier;
 
 enum uint CHECKED_GROWTH_ROUNDS = 120;
 enum size_t MOST_BOTTOM_SITES = 160;
@@ -119,10 +122,10 @@ MaterialSet atDressedFeet(ref Graph graph) {
     return found;
 }
 
-MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
+MaterialSet placedBy(ref const Worlds worlds, const(char)[] name, ubyte dimension, FILE* output) {
     MaterialSet placed;
-    Graph graph = Graph.make(dimension, Worldgen.fromStructure(StructureWorld.fromName(name)));
-    StructureProblem problem = graph.placeWorldStructure();
+    Graph graph = Graph.make(dimension, Worldgen.fromStructure(StructureWorld.fromName(name)), &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (problem.isPresent) {
         fprintf(output, "%.*s: ", cast(int) name.length, name.ptr);
         printProblem(output, problem);
@@ -148,7 +151,7 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
         placed = placed.joined(atSoughtSights(graph));
         foreach (ref kind; graph.horospheres.kinds.slice()) {
             if (kind.dress.exists) {
-                const(GroundDress)* dress = &palette.dresses.ptr[kind.dress.value];
+                const(GroundDress)* dress = &worlds.loaded.palette.dresses.ptr[kind.dress.value];
                 placed = placed.including(dress.cover).including(dress.soil).including(dress.sea);
             }
         }
@@ -158,19 +161,21 @@ MaterialSet placedBy(const(char)[] name, ubyte dimension, FILE* output) {
     return placed;
 }
 
-ExitStatus checkContent(FILE* output, ubyte dimension) {
-    MaterialSet found = terrainMaterials();
-    foreach (name; registry().allNames()) {
-        found = found.joined(placedBy(name, dimension, output));
+ExitStatus checkContent(ref const Worlds worlds, FILE* output, ubyte dimension) {
+    Tables tables = Tables.of(worlds.loaded);
+    MaterialSet found = terrainMaterials(worlds.loaded.palette);
+    foreach (name; worlds.allNames()) {
+        found = found.joined(placedBy(worlds, name, dimension, output));
     }
-    foreach (name; registry().allDebugNames()) {
-        found = found.joined(placedBy(name, dimension, output));
+    foreach (name; worlds.allDebugNames()) {
+        found = found.joined(placedBy(worlds, name, dimension, output));
     }
-    Reach reach = Reach.make(found);
+    Reach reach = Reach.make(&tables, found);
     reach.settle();
-    uint problems = cast(uint) content().problems.length + checkReach(reach, output) + checkUses(output);
-    if (reach.tier != highestMiningTier()) {
-        fprintf(output, "the reachable tools mine tier %u of the %u some block needs\n", reach.tier, highestMiningTier());
+    uint highest = tables.game.mining.highestMiningTier();
+    uint problems = cast(uint) worlds.loaded.graph.problems.length + tables.checkReach(reach, output) + tables.checkUses(output);
+    if (reach.tier != highest) {
+        fprintf(output, "the reachable tools mine tier %u of the %u some block needs\n", reach.tier, highest);
         problems += 1;
     }
     reach.release();

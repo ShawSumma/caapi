@@ -2,7 +2,7 @@ module app.farcheck;
 
 import core.stdc.math : acos, acosh, atanh, cosh, sinh, sqrt, tan;
 import common.worldgen.horospheres : Grounds, ensureGrounds;
-import plugins.api.api : Material;
+import contract.material : Material;
 import base.array : Array;
 import base.numbers : clamped;
 import client.texels : CHANNEL_MOST;

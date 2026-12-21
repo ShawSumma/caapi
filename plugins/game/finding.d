@@ -7,10 +7,14 @@ import client.sights : Arrival, Arrived, Probed, arrivalsOf, ensureSpot, nearest
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.structure : frameOf;
-import plugins.api.api : Material, Spot;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
+import contract.material : Material;
+import contract.site : Spot;
+import plugins.game.beacons : sightingOfPlace;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Game, NOTE_CAPACITY;
+import plugins.game.game : Game;
+import plugins.game.marks : keepHome;
+import plugins.game.notes : NOTE_CAPACITY;
 
 enum int DOWN_STEP_CELLS = 7;
 enum int MOST_DOWN_STEPS = 24;

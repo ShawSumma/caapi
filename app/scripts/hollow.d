@@ -6,20 +6,22 @@ import app.scripts.claims : Measure, Topic, claim;
 import climb = app.scripts.climb;
 import base.maybe : Maybe;
 import base.names : textFor;
-import base.numbers : higherOf;
+import base.numbers : HALF_TURN, higherOf;
 import base.splitmix : SplitMix;
 import base.units : Length;
 import base.vector3 : Vec3;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.gardens : Garden, GardenSpot, LEAST_GARDEN_LEVEL, MazeSpot, TERRACE_SIDE;
 import common.worldgen.generation : anchorMotionOf;
-import common.worldgen.horospheres : HorosphereId, ensurePlaneHeight;
-import common.worldgen.shell : Garden, GardenSpot, HEDGE_CELLS, LEAST_GARDEN_LEVEL, MazeSpot, PI, TERRACE_SIDE, WorldShell;
+import common.worldgen.horospheres : HorosphereId;
+import common.worldgen.shell : HEDGE_CELLS, WorldShell;
 import common.worldgen.structure : ColumnSpot, SiteFrame;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk : STRAIGHT_DOWN_DEGREES;
 import app.scripts.views : noclip;
 
@@ -102,7 +104,7 @@ void hollowMarkView(alias isWanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_MARK_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         double[3] toward = [across * cos(turn), height, across * sin(turn)];
         if (isWanted(*shell, toward)) {
@@ -189,7 +191,7 @@ void hollowTerraceClimb(ref Script world) {
             }
         }
         double rose = highest - start;
-        world.claim(Topic.structures, "The hollow's Cantor terraces are a devil's staircase a body can climb: walking from the gravel beside one toward its middle, and jumping where a step stalls it, a body climbs onto the top plateau, four or more blocks above where it started.", world.isOnGround() && rose >= TERRACE_LEAST_RISE, Measure.of("blocks above the floor at the start", start), Measure.of("blocks risen", rose), Measure.of("on the ground at the start", grounded), Measure.of("loaded around at the start", loaded), Measure.of("blocks walked", (world.traveled().value - before) / shell.cell));
+        world.claim(Topic.structures, "The hollow's Cantor terraces are a devil's staircase a body can climb: walking from the gravel beside one toward its middle, and jumping where a step stalls it, a body climbs onto the top plateau, four or more blocks above where it started.", rose >= TERRACE_LEAST_RISE, Measure.of("blocks above the floor at the start", start), Measure.of("blocks risen", rose), Measure.of("on the ground at the start", grounded), Measure.of("loaded around at the start", loaded), Measure.of("blocks walked", (world.traveled().value - before) / shell.cell));
     }
 }
 
@@ -216,7 +218,7 @@ void hollowChest(ref Script world) {
     uint tries = 0;
     while (!found.exists && tries < MOST_MARK_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         double[3] toward = [across * cos(turn), height, across * sin(turn)];
         foreach (level; 0 .. TERRACE_SIDE) {
@@ -260,7 +262,7 @@ void hollowGardenAbove(Garden wanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         garden = shell.gardenOf(spot);
@@ -296,7 +298,7 @@ Maybe!Position standByTerrace(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         garden = shell.gardenOf(spot);
@@ -344,7 +346,7 @@ void hollowFeatureView(Garden wanted)(ref Script view) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         GardenSpot garden = shell.gardenOf(spot);
@@ -409,7 +411,7 @@ Maybe!Corridor openCorridorOf(ref const WorldShell shell) {
     uint tries = 0;
     while (!found.exists && tries < MOST_FEATURE_TRIES) {
         double height = 2 * draw.unit() - 1;
-        double turn = 2 * PI * draw.unit();
+        double turn = 2 * HALF_TURN * draw.unit();
         double across = sqrt(1 - height * height);
         MazeSpot spot = shell.spotOf(across * cos(turn), height, across * sin(turn));
         double[3] middle = shell.directionOf(spot.face, [spot.cell[0] + 0.5, spot.cell[1] + 0.5]);

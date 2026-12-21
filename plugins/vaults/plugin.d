@@ -1,13 +1,19 @@
 module plugins.vaults.plugin;
 
 import core.stdc.math : cosh, fabs, floor, pow, sinh, sqrt;
-import plugins.api.api : Api, Heights, HorosphereForm,KindId, KindTag, Material, Registry, Risen, RisingKind, Site, SitePart, Span, entryOf, tagNamed;
-import plugins.api.binding : List, bound, settingsOf;
-import plugins.api.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.api : Api, dataOf, entryOf;
+import contract.binding : List, bound, settingsOf;
+import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
+import contract.grounds : Heights, HorosphereForm, KindId, Risen, RisingKind;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Site, SitePart, Span;
+import contract.tags : KindTag, tagNamed;
 import plugins.carve.carve : Choice, Slab, Vec, Way, along, emit;
-import plugins.connector.connector : Connection, Routing, Style, footTile, resolveConnector;
+import plugins.connector.connector : Connection, connect, footTile;
+import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
 import plugins.rooms.geometry : Folded, Point, QUARTER, Space, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
-import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, unitOf, upright;
+import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, signedKleinOf, unitOf, upright;
 
 enum string LOOK = "vaults:look";
 
@@ -99,8 +105,6 @@ struct Materials {
     List!(Palette, MOST_PALETTES) palettes;
 }
 
-__gshared Materials materials;
-
 struct Tuning {
     double doorOdds;
     double arcadeOdds;
@@ -111,12 +115,21 @@ struct Tuning {
     double passageOdds;
 }
 
-__gshared Tuning tuning;
+struct Vaults {
+    Materials materials;
+    Tuning tuning;
+    ConnectorMaterials connector;
+}
 
-void resolve(const(Content)* content) {
-    resolveConnector(content);
-    materials = content.bound!Materials("vaults:materials");
-    tuning = content.settingsOf!Tuning("vaults");
+void resolve(const(Content)* content, void* state) {
+    Vaults* vaults = &stateOf!Vaults(state);
+    vaults.connector = connectorOf(content);
+    vaults.materials = content.bound!Materials("vaults:materials");
+    vaults.tuning = content.settingsOf!Tuning("vaults");
+}
+
+const(Vaults)* vaultsIn(const(void)* data) {
+    return dataOf!(const(Vaults)*)(data);
 }
 
 enum Wall : ubyte {
@@ -131,8 +144,8 @@ enum Clearing : ubyte {
     port,
 }
 
-double portShare() {
-    return tuning.portShare;
+double portShare(const(void)* data) {
+    return vaultsIn(data).tuning.portShare;
 }
 
 bool portAt(const(Api)* api, Site vertex, double rolled, const(void)* data) {
@@ -140,7 +153,11 @@ bool portAt(const(Api)* api, Site vertex, double rolled, const(void)* data) {
     foreach (index, around; cornersOf(ownerAround(Turtle(api, vertex)))) {
         hashes[index] = around.probeHash(SitePart.vertex);
     }
-    return drifted(hashes, SPIRE_SALT) > tuning.spireOdds;
+    return drifted(hashes, SPIRE_SALT) > vaultsIn(data).tuning.spireOdds;
+}
+
+void foot(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
+    connect(Turtle(api, site), *risen, risen.tag.value, Connection.rolled(&vaultsIn(data).connector));
 }
 
 Clearing clearingAt(Turtle corner) {
@@ -176,6 +193,7 @@ struct Room {
     uint stair;
     Spire spire;
     Under under;
+    const(Materials)* materials;
 }
 
 enum Under : ubyte {
@@ -271,7 +289,7 @@ uint pickOf(double share, size_t count) {
     }
 }
 
-Wall wallOf(ulong edge) {
+Wall wallOf(ulong edge, ref const Tuning tuning) {
     double roll = unitOf(edge, DOOR_SALT);
     if (roll < tuning.doorOdds) {
         return Wall.door;
@@ -282,14 +300,17 @@ Wall wallOf(ulong edge) {
     }
 }
 
-Room roomOf(ref const Turtle[FACE_CORNERS] corners, ref const Space space) {
+Room roomOf(ref const Turtle[FACE_CORNERS] corners, ref const Space space, ref const Vaults vaults) {
+    const(Materials)* materials = &vaults.materials;
+    const(Tuning)* tuning = &vaults.tuning;
     ulong[FACE_CORNERS] hashes;
     Room room;
+    room.materials = materials;
     foreach (index, corner; corners) {
         hashes[index] = corner.probeHash(SitePart.vertex);
         ulong edge = along(upright(corner), Way.xPlus).probeHash(SitePart.edge);
-        room.walls[index] = wallOf(edge);
-        room.passages[index] = passageOf(edge);
+        room.walls[index] = wallOf(edge, *tuning);
+        room.passages[index] = passageOf(edge, *tuning);
     }
     room.stair = stairEdgeOf(room);
     room.walls[room.stair] = Wall.closed;
@@ -329,7 +350,7 @@ uint stairEdgeOf(ref const Room room) {
     }
 }
 
-Passage passageOf(ulong edge) {
+Passage passageOf(ulong edge, ref const Tuning tuning) {
     if (unitOf(edge, PASSAGE_SALT) < tuning.passageOdds) {
         return Passage.open;
     } else {
@@ -498,7 +519,7 @@ Choice cryptChoice(ref const Room room, ref const Place place) {
     bool niche = floorMod(cast(int) floor(place.along), CRYPT_NICHE_EVERY) >= 1 && floorMod(cast(int) floor(place.along), CRYPT_NICHE_EVERY) <= 2 && place.level >= bottom + 2 && place.level <= bottom + 4;
     if (place.wall >= CRYPT_WALL + 1) {
         if (place.radius < 1 && place.level == FLOOR - 1) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else {
             return Choice.of(Material.none);
         }
@@ -521,14 +542,14 @@ Choice cisternChoice(ref const Room room, ref const Place place) {
     bool path = place.wall < CRYPT_WALL + 1 + LEDGE || place.u < CISTERN_PATH || place.v < CISTERN_PATH;
     if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(place)) {
         if (place.level == FLOOR - 1) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else {
             return Choice.of(palette.accent);
         }
     } else if (place.wall >= CRYPT_WALL + 1 && place.level == water && path) {
         return Choice.of(palette.inlay);
     } else if (place.wall >= CRYPT_WALL + 1 && place.level == water) {
-        return Choice.of(materials.water);
+        return Choice.of(room.materials.water);
     } else if (place.wall >= CRYPT_WALL + 1) {
         return Choice.of(Material.none);
     } else if (place.wall >= CRYPT_WALL - 1) {
@@ -543,12 +564,12 @@ Choice undercroftChoice(ref const Room room, ref const Place place) {
     int bottom = FLOOR - CRYPT_DEPTH - 1;
     if (place.wall >= CRYPT_WALL + 1 + LEDGE && isColumn(place)) {
         if (place.level == FLOOR - 1) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else {
             return Choice.of(palette.rib);
         }
     } else if (place.radius < BRAZIER && place.level == bottom + 2) {
-        return Choice.of(materials.brazier);
+        return Choice.of(room.materials.brazier);
     } else if (place.radius < DAIS && place.level == bottom + 1) {
         return Choice.of(palette.accent);
     } else if (place.wall >= CRYPT_WALL + 1) {
@@ -564,13 +585,13 @@ Choice shellChoice(ref const Room room, Place place) {
     Palette palette = room.palette;
     if (place.wall < WALL && isPassage(room, place)) {
         if (place.level == PASSAGE_FLOOR) {
-            return Choice.of(materials.runner);
+            return Choice.of(room.materials.runner);
         } else {
             return Choice.of(Material.none);
         }
     } else if (room.spire == Spire.shikhara && place.radius < spireRadius(room, place)) {
         if (place.rise >= GALLERY + FINIAL_ABOVE_GALLERY) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else {
             return Choice.of(palette.accent);
         }
@@ -582,9 +603,9 @@ Choice shellChoice(ref const Room room, Place place) {
         } else if (place.wall >= INNER_WALL && isNiche(room, place)) {
             return Choice.of(Material.none);
         } else if (place.wall < INNER_WALL && isNicheLamp(room, place)) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else if (place.wall >= INNER_WALL && isOnRib(place) && place.rise >= room.wallTop - 1) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else if (place.level == 0 || place.level == GALLERY - 1) {
             return Choice.of(palette.inlay);
         } else {
@@ -602,7 +623,7 @@ Choice vaultChoice(ref const Room room, ref const Place place) {
         return Choice.keep();
     } else if (isOnRib(place) && place.rise >= surface - RIB_DEPTH) {
         if (place.radius < KEYSTONE && place.rise < surface) {
-            return Choice.of(materials.lamp);
+            return Choice.of(room.materials.lamp);
         } else {
             return Choice.of(palette.rib);
         }
@@ -684,7 +705,7 @@ bool isCourt(ref const Space space, Point p) {
 void hall(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, face));
     Space space = spaceOf(corners[0]);
-    Room made = roomOf(corners, space);
+    Room made = roomOf(corners, space, *vaultsIn(data));
     foreach (index, corner; corners) {
         uint quarter = cast(uint) index;
         Clearing clearing = clearingAt(corner);
@@ -732,16 +753,17 @@ void route(ref const Turtle[FACE_CORNERS] corners, ref const Room made) {
 }
 
 void world(const(Api)* api, Site site, const(void)* data) {
-    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, VAULT_TAG, &hall, null, 0);
+    const(Vaults)* vaults = cast(const(Vaults)*) dataOf!Entered(data).state;
+    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, VAULT_TAG, &hall, &vaults, vaults.sizeof);
     api.rooted(api, kind);
     api.look(api, kind, LOOK);
-    api.portRule(api, KindTag.of(VAULT_TAG), tuning.portShare, &portAt, null, 0);
+    api.portRule(api, KindTag.of(VAULT_TAG), vaults.tuning.portShare, &portAt, &vaults, vaults.sizeof);
     api.tileReach(api, KindTag.of(VAULT_TAG), TOP + 1, CRYPT_BELOW);
     api.worldLook(api, LOOK);
     Turtle(api, site).build("underground");
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, site));
     Space space = spaceOf(corners[0]);
-    Room made = roomOf(corners, space);
+    Room made = roomOf(corners, space, *vaults);
     route(corners, made);
     Turtle facing = upright(corners[(made.stair + SPAWN_EDGE) % FACE_CORNERS]).rollLeft();
     Flat door = doorBefore(Flat(facing.gridKlein(SPAWN_FROM_WALL), -space.klein));
@@ -799,32 +821,25 @@ double gridAt(Turtle frame, double klein) {
     return (low + high) / 2;
 }
 
-double signedKleinOf(Turtle frame, double grid) {
-    if (grid < 0) {
-        return -frame.gridKlein(-grid);
-    } else {
-        return frame.gridKlein(grid);
-    }
-}
-
-immutable Connection ROUTED = Connection.forced(Style.hidden, Routing.routed);
 enum uint RIG_EDGES = 2;
 
 void risenVaults(const(Api)* api, Site site, const(void)* data) {
-    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, VAULT_TAG, &hall, null, 0);
-    api.foot(api, VAULT_TAG, &footTile, &ROUTED, Connection.sizeof, 0);
+    const(Vaults)* vaults = cast(const(Vaults)*) dataOf!Entered(data).state;
+    Connection routed = Connection.forced(Style.hidden, Routing.routed, &vaults.connector);
+    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, VAULT_TAG, &hall, &vaults, vaults.sizeof);
+    api.foot(api, VAULT_TAG, &footTile, &routed, Connection.sizeof, 0);
     api.look(api, kind, LOOK);
     api.tileReach(api, KindTag.of(VAULT_TAG), TOP + 1, CRYPT_BELOW);
     api.openHorosphere(api, site, kind, RIG_EDGES);
 }
 
 immutable Dependency[3] NEEDS = [dependencyOn(BASE), dependencyOn("connector"), dependencyOn("caves")];
-immutable Manifest MANIFEST = Manifest("vaults", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/vaults/settings.conf"), import("plugins/vaults/vaults.decl"), import("plugins/vaults/vaults.content"));
+immutable Manifest MANIFEST = Manifest("vaults", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/vaults/settings.conf"), import("plugins/vaults/vaults.decl"), import("plugins/vaults/vaults.content"), Vaults.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "vaults", "Vaults", &world);
     registry.addDebug(registry, "risenvaults", "Risen vaults", &risenVaults);
-    RisingKind rising = RisingKind(RISING_SHARE, HorosphereForm.solid, VAULT_TAG, &hall, null, 0, LOOK, 0, &portShare, &portAt, TOP + 1, CRYPT_BELOW, &footTile, null, 0, RISING_HEIGHTS);
+    RisingKind rising = {share: RISING_SHARE, form: HorosphereForm.solid, tag: VAULT_TAG, tile: &hall, look: LOOK, mostPorts: &portShare, ports: &portAt, above: TOP + 1, below: CRYPT_BELOW, foot: &foot, heights: RISING_HEIGHTS};
     registry.addKind(registry, "vaults", &rising);
 }

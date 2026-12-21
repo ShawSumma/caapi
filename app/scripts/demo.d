@@ -9,8 +9,8 @@ import common.character.controller : MovementMode;
 import common.position : Position;
 import core.stdc.math : acos, fabs;
 import geometry.lorentz : Point, Vec4;
-import plugins.game.game : Key;
-import plugins.game.hud : Growth;
+import plugins.game.disk : DiskReach;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 
 enum float PENTAGON_SIDE = 1.0613f;
@@ -64,7 +64,7 @@ void demoGrowth(ref Script world) {
     world.structure("city");
     world.live();
     world.wait(GROWTH_SECONDS);
-    Growth growth;
+    DiskReach growth;
     growth.update(world.game.world);
     foreach (step; GROWTH_FIRST_STEP .. GROWTH_LAST_STEP + 1) {
         double rate = cast(double) growth.within[step] / growth.within[step - 1];

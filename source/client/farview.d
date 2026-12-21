@@ -7,19 +7,18 @@ import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI;
-import base.vector3 : Vec3;
-import common.graph : Graph, NodeId;
 import base.parallel : ParallelJob;
+import base.vector3 : Vec3;
 import client.farfield : SurfaceColors;
-import client.farlands : LandPlanes, LandSample, LandUniforms, MOST_KEPT_SAMPLES, MOST_LAND_PLANES, groundIndexOf, isListed, isLookKnown, landSampleOf;
+import client.farlands : LandPlanes, LandSample, LandUniforms, MOST_KEPT_SAMPLES, MOST_LAND_PLANES, groundIndexOf, hasPlaneOf, isLookKnown, landSampleOf;
 import client.world : LocalWorld;
+import common.graph : Graph, NodeId;
 import common.material : materialCount;
 import common.position : Position;
 import common.worldgen.farmap : CellBatch, CellInput, CellShape, FarMap, FarMoments, Filling, GenerationVariances, GroundFrame, LAND_ABSENT, LAND_AZIMUTHS, LAND_MAP_REACH, LAND_RING_STEP, LandMap, MOST_CELL_DEPTH, MOST_TABLED_GENERATIONS, MaterialColors, Refined, Refining, Shaping, apartOf, cellInputOf, cellMomentsJob, coveringCells, groundFrameOf, sampleAzimuth, settleHeights, startLandMap, startRootLandMap;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : Ground, GroundKey, Grounds, HorosphereId, ROOT, ensureGroundNode, ensureGrounds;
-import geometry.lorentz : Motion, Normal, Point, Vec4;
-import client.graphics.matrices : flatten;
+import geometry.lorentz : Motion, Normal, Point, Vec4, flatten;
 
 enum uint FAR_VIEW_RINGS = 8;
 enum uint FAR_VIEW_GENERATIONS = 3;
@@ -54,10 +53,10 @@ Maybe!(Motion!float) meshToWorld(ref const LocalWorld world, NodeId node) {
         return Maybe!(Motion!float).init;
     } else {
         MaybeIndex!uint index = world.nearby[world.published].indexOf(slot.value);
-        if (!index.exists) {
-            return Maybe!(Motion!float).init;
-        } else {
+        if (index.exists) {
             return Maybe!(Motion!float).of(world.cachedNodes[index.value].transform);
+        } else {
+            return Maybe!(Motion!float).init;
         }
     }
 }
@@ -106,7 +105,7 @@ struct PlacedLands {
         MaybeIndex!uint slot = slotOf(land.ground);
         uint free = 0;
         while (!slot.exists && free < MOST_LAND_PLANES) {
-            if (((filled >> free) & 1) == 0 || !isListed(planes, grounds[free])) {
+            if (((filled >> free) & 1) == 0 || !hasPlaneOf(planes, grounds[free])) {
                 slot = MaybeIndex!uint.of(free);
             }
             free += 1;
@@ -127,8 +126,7 @@ struct PlacedLands {
     void place(ref LandUniforms lands, ref const LocalWorld world, ref const LandPlanes planes) const {
         lands.mapRings = LAND_RINGS;
         lands.mapAzimuths = LAND_AZIMUTHS;
-        lands.mapStep = cast(float) LAND_RING_STEP;
-        foreach (plane, ref listed; planes.planes[0 .. planes.count]) {
+        lands.mapStep = cast(float) LAND_RING_STEP;        foreach (plane, ref listed; planes.planes[0 .. planes.count]) {
             MaybeIndex!uint slot = slotOf(listed.ground);
             if (slot.exists) {
                 Maybe!(Motion!float) toWorld = meshToWorld(world, frames[slot.value].node);
@@ -165,7 +163,7 @@ struct FarView {
     FarStage stage;
 
     void begin(ref LocalWorld world, uint pixelsTall, float halfVerticalField, ref const SurfaceColors surfaces) {
-        foreach (id; 1 .. materialCount()) {
+        foreach (id; 1 .. world.graph.materials().materialCount()) {
             colors[id][0] = surfaces.colors.ptr[id].red;
             colors[id][1] = surfaces.colors.ptr[id].green;
             colors[id][2] = surfaces.colors.ptr[id].blue;
@@ -328,7 +326,7 @@ struct FarView {
 
     void sampleFrom(ref LocalWorld world, Deadline deadline, ref const LandPlanes planes, ref PlacedLands placed) {
         while (sampled < land.azimuths && !deadline.hasPassed(nowMilliseconds())) {
-            sampleAzimuth(map, covering.slice(), moments.slice(), land, sampled);
+            sampleAzimuth(world.graph.palette(), map, covering.slice(), moments.slice(), land, sampled);
             sampled += 1;
         }
         if (sampled == land.azimuths) {
@@ -401,7 +399,7 @@ struct GroundLands {
         } else {
             Maybe!LandSample made;
             if (isLookKnown(ground)) {
-                made = Maybe!LandSample.of(landSampleOf(ground, graph.view.ensureState(slot).climate, graph.idAt(slot).spice() ^ land.ground.bits, surfaces));
+                made = Maybe!LandSample.of(landSampleOf(graph.palette(), ground, graph.view.ensureState(slot).climate, graph.idAt(slot).spice() ^ land.ground.bits, surfaces));
             }
             kept.insert(key, made);
             return made;

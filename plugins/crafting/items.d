@@ -2,9 +2,9 @@ module plugins.crafting.items;
 
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import common.content.content : content;
-import common.material : ByteColor, MATERIAL_KIND, materialColors, materialCount, materialNames;
-import plugins.api.api : Material;
+import common.content.graph : ContentGraph;
+import common.material : ByteColor, MATERIAL_KIND, Materials, materialCount;
+import contract.material : MOST_MATERIALS, Material;
 
 enum string WARE_KIND = "ware";
 
@@ -12,8 +12,6 @@ struct WareInfo {
     const(char)[] name;
     ByteColor color;
 }
-
-__gshared Array!WareInfo wareTable;
 
 enum ItemKind : ubyte {
     nothing,
@@ -27,7 +25,7 @@ struct Item {
     ItemKind kind() const {
         if (id == 0) {
             return ItemKind.nothing;
-        } else if (id < materialCount()) {
+        } else if (id < MOST_MATERIALS) {
             return ItemKind.block;
         } else {
             return ItemKind.ware;
@@ -41,16 +39,14 @@ struct Item {
 
     uint ware() const {
         assert(kind == ItemKind.ware);
-        return id - materialCount();
+        return id - MOST_MATERIALS;
     }
 }
 
-uint itemCount() {
-    return materialCount() + cast(uint) wareTable.length;
-}
-
-uint wareCount() {
-    return cast(uint) wareTable.length;
+struct Items {
+    Array!WareInfo wares;
+    const(Materials)* materials;
+    const(ContentGraph)* graph;
 }
 
 Item itemOf(Material material) {
@@ -58,17 +54,30 @@ Item itemOf(Material material) {
 }
 
 Item wareItem(uint ware) {
-    return Item(cast(ushort)(materialCount() + ware));
+    return Item(cast(ushort)(MOST_MATERIALS + ware));
 }
 
-ByteColor colorOf(Item item) {
+Item itemAt(ref const Items items, uint index) {
+    uint blocks = (*items.materials).materialCount();
+    if (index < blocks) {
+        return Item(cast(ushort) index);
+    } else {
+        return wareItem(index - blocks);
+    }
+}
+
+uint itemCount(ref const Items items) {
+    return (*items.materials).materialCount() + cast(uint) items.wares.length;
+}
+
+ByteColor colorOf(ref const Items items, Item item) {
     final switch (item.kind) {
         case ItemKind.nothing:
             return ByteColor(0, 0, 0);
         case ItemKind.block:
-            return materialColors.ptr[item.block.id];
+            return items.materials.colors.ptr[item.block.id];
         case ItemKind.ware:
-            return wareTable.ptr[item.ware].color;
+            return items.wares.ptr[item.ware].color;
     }
 }
 
@@ -80,31 +89,31 @@ Material placedBlock(Item item) {
     }
 }
 
-const(char)[] contentNameOf(Item item) {
+const(char)[] contentNameOf(ref const Items items, Item item) {
     final switch (item.kind) {
         case ItemKind.nothing:
             return null;
         case ItemKind.block:
-            return materialNames.ptr[item.block.id];
+            return items.materials.names.ptr[item.block.id];
         case ItemKind.ware:
-            return wareTable.ptr[item.ware].name;
+            return items.wares.ptr[item.ware].name;
     }
 }
 
-Maybe!Item itemNamed(const(char)[] name) {
-    MaybeIndex!uint node = content().nodeNamed(name);
+Maybe!Item itemNamed(ref const Items items, const(char)[] name) {
+    MaybeIndex!uint node = items.graph.nodeNamed(name);
     if (!node.exists) {
         return Maybe!Item.init;
     } else {
-        return itemOfNode(node.value);
+        return itemOfNode(*items.graph, node.value);
     }
 }
 
-Maybe!Item itemOfNode(uint node) {
-    if (content().isKind(node, MATERIAL_KIND)) {
-        return Maybe!Item.of(Item(cast(ushort) content().ordinalOf(node)));
-    } else if (content().isKind(node, WARE_KIND)) {
-        return Maybe!Item.of(wareItem(content().ordinalOf(node)));
+Maybe!Item itemOfNode(ref const ContentGraph graph, uint node) {
+    if (graph.isKind(node, MATERIAL_KIND)) {
+        return Maybe!Item.of(Item(cast(ushort) graph.ordinalOf(node)));
+    } else if (graph.isKind(node, WARE_KIND)) {
+        return Maybe!Item.of(wareItem(graph.ordinalOf(node)));
     } else {
         return Maybe!Item.init;
     }

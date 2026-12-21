@@ -8,20 +8,28 @@ import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot;
-import client.structures : StructureProblem, collectWaitingGrowth, growthProblem, probeBottom;
-import client.tiles : Census, FootprintCount, footprintCensus, footprintTotal;
+import client.growing : collectWaitingGrowth, growthProblem;
+import client.hosting : probeBottom;
+import client.structures : StructureProblem;
+import client.growing : placeWorldStructure, worldHost;
+import common.worldgen.generation : Worldgen;
+import client.tilepaint : Census, FootprintCount;
+import client.tilework : TileWork;
 import common.character.controller : MovementMode;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph, NodeId, ROOT_NODE;
 import common.node : ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : Gravity, ROOT, edgeOf, ensureGravityAt, ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.gravity : Gravity, ensureGravityAt;
+import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
 import common.worldgen.strokes : PlacedStroke, StrokeForm, StrokeReached, StrokeWalk, placedStroke;
 import core.stdc.math : fabs, floor;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Moved = Motion;
-import plugins.api.api : Material, Turn;
+import contract.material : Material;
+import contract.site : Turn;
 import walk = app.scripts.walk;
 
 enum uint VERTEX_MARK_CELLS = 4;
@@ -46,7 +54,7 @@ size_t loadedCellsOf(ref Script world, Material wanted) {
 }
 
 void structureVertexMarks(ref Script world) {
-    Material mark = materialNamed("base:limestone");
+    Material mark = world.game.materialNamed("base:limestone");
     world.plane(degrees(0));
     walk.spawn(world);
     size_t bare = loadedCellsOf(world, mark);
@@ -57,16 +65,24 @@ void structureVertexMarks(ref Script world) {
 }
 
 void structureFootprint(string name)(ref Script world) {
-    footprintCensus = Census.counting;
-    footprintTotal = FootprintCount.init;
     if (name.length == 0) {
         world.defaultWorld();
     } else {
         world.structure(name);
     }
-    walk.spawn(world);
-    FootprintCount count = footprintTotal;
-    footprintCensus = Census.off;
+    Worldgen chosen = world.game.world.graph.worldgen;
+    world.game.rebuildWorld(chosen);
+    StructureProblem problem = placeWorldStructure(world.game.world.graph, world.game.plugins);
+    world.check(!problem.isPresent && worldHost(world.game.world.graph) !is null, "the world placed again holds no tiles to count");
+    FootprintCount count;
+    if (!world.isFailed) {
+        TileWork* work = &worldHost(world.game.world.graph).tiles;
+        work.census = Census.counting;
+        world.game.placeAtSpawn();
+        walk.spawn(world);
+        count = work.footprint;
+        work.census = Census.off;
+    }
     world.claim(Topic.structures, "Every brush a tile paints near where a world starts lies on a line through one of that tile's own vertices: an edge tile's two ends within the span of edges the brush covers, a face tile's five corners within eight edges beyond that span, a ground's foot tile its foot within the edges that ground rose.", count.brushes > 0 && count.strays == 0, Measure.of("world", name), Measure.of("brushes counted", count.brushes), Measure.of("brushes on no line through the tile's vertices", count.strays));
 }
 
@@ -92,10 +108,10 @@ void structureFinds(ref Script world) {
             count += 3;
         }
     }
-    size_t crystal = loadedCellsOf(world, materialNamed("worlds:crystal"));
-    size_t sieves = loadedCellsOf(world, materialNamed("game:sieve"));
-    size_t labs = loadedCellsOf(world, materialNamed("pharmacology:lab"));
-    size_t spools = loadedCellsOf(world, materialNamed("game:spool"));
+    size_t crystal = loadedCellsOf(world, world.game.materialNamed("worlds:crystal"));
+    size_t sieves = loadedCellsOf(world, world.game.materialNamed("game:sieve"));
+    size_t labs = loadedCellsOf(world, world.game.materialNamed("pharmacology:lab"));
+    size_t spools = loadedCellsOf(world, world.game.materialNamed("game:spool"));
     world.claim(Topic.structures, "Under the default world there are things to dig into near spawn: around the ground vertices nearest spawn lie crystal geodes, bunkers holding a sieve and a spool to tape onto, and labs.", crystal > 0 && sieves > 0 && spools > 0 && labs > 0, Measure.of("ground vertices searched", next), Measure.of("crystal cells", crystal), Measure.of("sieves", sieves), Measure.of("spools", spools), Measure.of("labs", labs));
 }
 
@@ -139,10 +155,10 @@ struct RegionCells {
 }
 
 bool isInUpperVoid(ref Script world, Position at) {
-    import app.voids : brokenTop;
+    import app.voidsites : brokenTop;
     Graph* graph = &world.game.world.graph;
     float edge = graph.view.edgeOf();
-    float top = higherOf(graph.view.ensureUndersideAt(ROOT, at), cast(float)(brokenTop() * edge));
+    float top = higherOf(graph.view.ensureUndersideAt(ROOT, at), cast(float)(brokenTop(*graph) * edge));
     float under = -graph.view.ensurePlaneHeight(ROOT, at) - top;
     return under > REGION_LEAST_DEPTH_EDGES * edge && under < REGION_MOST_DEPTH_EDGES * edge;
 }
@@ -151,7 +167,7 @@ RegionCells regionCellsUnder(ref Script world, SiteFrame site) {
     Graph* graph = &world.game.world.graph;
     SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
     int cells = edgeCells(graph.layout.dimension);
-    RegionCells counted = RegionCells(materialNamed("base:marble"), materialNamed("base:steel"), materialNamed("base:concrete"));
+    RegionCells counted = RegionCells(world.game.materialNamed("base:marble"), world.game.materialNamed("base:steel"), world.game.materialNamed("base:concrete"));
     int z = -REGION_STEP_CELLS;
     int generated = 1;
     while (z > -REGION_DEEPEST_EDGES * cells) {
@@ -280,7 +296,7 @@ BottomFinds findsOnBottom(ref Script world, Material shell, Material heart) {
 
 void structureRuins(ref Script world) {
     world.defaultWorld();
-    BottomFinds ruins = findsOnBottom(world, materialNamed("base:concrete"), materialNamed("worlds:crystal"));
+    BottomFinds ruins = findsOnBottom(world, world.game.materialNamed("base:concrete"), world.game.materialNamed("worlds:crystal"));
     world.claim(Topic.structures, "Below the void there is something to find: on the rock at the bottom, under some of the ground vertices near spawn, stand ruins of concrete with crystal at their heart.", ruins.found > 0, Measure.of("ground vertices searched", ruins.searched), Measure.of("ruins found on the bottom rock", ruins.found), Measure.of("crystal cells in them", ruins.hearts));
 }
 
@@ -319,7 +335,7 @@ enum string INLAID_STONE = "base:limestone";
 void structureInlay(ref Script world) {
     world.structure(INLAY_RIG);
     walk.spawn(world);
-    Material stone = materialNamed(INLAID_STONE);
+    Material stone = world.game.materialNamed(INLAID_STONE);
     Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, stone, INLAY_RINGS);
     world.check(found.exists, "no inlaid stone lies within %u hops of where the rig starts", INLAY_RINGS);
     if (!world.isFailed) {

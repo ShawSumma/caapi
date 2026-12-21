@@ -1,8 +1,8 @@
 module plugins.game.needle;
 
 import base.array : Array;
-import base.flags : Readiness;
 import base.numbers : higherOf;
+import base.readiness : Readiness;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, magnitude, plus, rejectAlong, scaled;
 import common.character.features : CellRange, LocalFrame, visitCells;
@@ -10,12 +10,13 @@ import common.content.graph : ContentGraph;
 import common.graph : Graph;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, isEmpty, materialOfNode;
 import common.node : ChunkSlot, ChunkState, cellIndex;
-import geometry.honeycomb : Face, cubeToNode;
-import geometry.lorentz : Point, Vec4;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
-import plugins.game.game : Game, LEAST_COMPASS_LENGTH, Note, NoteKind;
-import plugins.game.roles : beaconBlock;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
+import geometry.honeycomb : Face;
+import geometry.lorentz : Point;
+import plugins.game.around : cellPointIn;
+import plugins.game.game : Game, LEAST_COMPASS_LENGTH;
+import plugins.game.notes : Note, NoteKind;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
 enum string COMPASS_SECTION = "game:compass";
@@ -24,22 +25,25 @@ enum Time NEEDLE_REFRESH = Time(0.5f);
 enum string TRIMMED = "the compass is trimmed against this beacon: iron no longer turns it";
 enum string NOTHING_TO_TRIM = "the compass reads true here: there is nothing to trim it against";
 
-__gshared Array!float deflections;
-__gshared MaterialSet deflecting;
+struct Iron {
+    Array!float deflections;
+    MaterialSet deflecting;
+}
 
-void buildNeedle(ref ContentGraph graph) {
+void buildNeedle(ref ContentGraph graph, ref Iron made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             float deflects = cast(float) graph.number(ContentRef(node, Holder.node), "deflects");
-            deflections.append(deflects);
+            made.deflections.append(deflects);
             if (deflects > 0) {
-                deflecting = deflecting.including(graph.materialOfNode(node));
+                made.deflecting = made.deflecting.including(graph.materialOfNode(node));
             }
         }
     }
 }
 
 struct IronGatherer {
+    const(Iron)* iron;
     float block = 0;
     Vec3!float pull = ZERO_VECTOR;
 
@@ -53,14 +57,13 @@ struct IronGatherer {
                 foreach (y; range.low.y .. range.high.y + 1) {
                     foreach (z; range.low.z .. range.high.z + 1) {
                         Material material = graph.chunks.at(slot).voxels.at(cellIndex(dimension, x, y, z));
-                        if (deflecting.has(material)) {
-                            Vec3!float cube = graph.layout.cellCenter(Vec3!int(x, y, z));
-                            Point!float seen = frame.toBody * (slot.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+                        if (iron.deflecting.has(material)) {
+                            Point!float seen = frame.toBody * cellPointIn(graph, slot.corner, Vec3!int(x, y, z));
                             Vec3!float toward = seen.v.spatial();
                             float length = toward.magnitude;
                             if (length > 0) {
                                 float away = higherOf(length / block, 1.0f);
-                                pull = pull.plus(toward.scaled(deflections.ptr[material.id] * higherOf(1 / away - 1 / DEFLECT_REACH_BLOCKS, 0.0f) / length));
+                                pull = pull.plus(toward.scaled(iron.deflections.ptr[material.id] * higherOf(1 / away - 1 / DEFLECT_REACH_BLOCKS, 0.0f) / length));
                             }
                         }
                     }
@@ -71,10 +74,10 @@ struct IronGatherer {
 }
 
 Vec3!float needlePullAt(ref const Game game) {
-    if (deflecting.isEmpty) {
+    if (game.tables.iron.deflecting.isEmpty) {
         return ZERO_VECTOR;
     } else {
-        IronGatherer gatherer = IronGatherer(game.blockLength().value);
+        IronGatherer gatherer = IronGatherer(&game.tables.iron, game.blockLength().value);
         visitCells(game.world.graph, game.characterState.position, Length(DEFLECT_REACH_BLOCKS * gatherer.block), gatherer);
         return gatherer.pull;
     }
@@ -98,8 +101,8 @@ Vec3!float needleOf(ref const Game game) {
     }
 }
 
-bool isBeacon(Material material) {
-    return material == beaconBlock;
+bool isBeacon(ref const Game game, Material material) {
+    return material == game.tables.roles.beaconBlock;
 }
 
 void trimCompass(ref Game game) {

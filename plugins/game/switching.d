@@ -4,18 +4,20 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import common.content.graph : ContentGraph, targetOf;
-import common.material : MATERIAL_KIND, MaterialSet, has, including, joined, lettered, materialOfNode;
+import common.material : MATERIAL_KIND, MaterialSet, has, including, joined, materialOfNode;
 import common.node : ChunkId;
 import geometry.cube : DIRECTIONS;
 import client.world : Placement;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.game.around : BlockSearch, BlockSpot, NearBlock, coordsOfBlock, searchAround;
-import plugins.game.game : Game, Held, Label, NameOwner, UiAction, UiKind;
+import plugins.game.game : Game, Held;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.naming : Label, NameOwner;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.screens : actOn, buttonRow, isNaming, titled, typedName;
-import plugins.game.turning : isTurnable, targetedBy, turnedInto;
+import plugins.game.turning : Turning, isTurnable, targetedBy;
+import plugins.game.ui : UiAction, UiKind;
+import plugins.game.widgets : actOn, buttonRow, isNaming, titled, typedName;
 
 enum string CARD_KIND = "switching-card";
 enum string SWITCHING_SECTION = "game:switching";
@@ -47,21 +49,22 @@ struct CardState {
     Label mark;
 }
 
-__gshared Array!SwitchingCard switchingCards;
-__gshared Array!(MaybeIndex!uint) cardOfMaterial;
-__gshared MaterialSet cardBlocks;
-__gshared MaterialSet cardDevices;
-__gshared uint cardScreen;
-
-bool isCard(Material material) {
-    return cardBlocks.has(material);
+struct Switching {
+    Array!SwitchingCard cards;
+    Array!(MaybeIndex!uint) cardOfMaterial;
+    MaterialSet cardBlocks;
+    MaterialSet cardDevices;
 }
 
-const(SwitchingCard)* cardOf(Material material) {
-    return &switchingCards.ptr[cardOfMaterial.ptr[material.id].value];
+bool isCard(ref const Switching switching, Material material) {
+    return switching.cardBlocks.has(material);
 }
 
-void addCard(ref ContentGraph graph, uint node) {
+const(SwitchingCard)* cardOf(ref const Switching switching, Material material) {
+    return &switching.cards.ptr[switching.cardOfMaterial.ptr[material.id].value];
+}
+
+void addCard(ref ContentGraph graph, uint node, ref Switching switching) {
     SwitchingCard made;
     made.title = graph.textAt(ContentRef(node, Holder.node), "title");
     made.dark = targetedBy(graph, node, "dark");
@@ -79,43 +82,43 @@ void addCard(ref ContentGraph graph, uint node) {
             }
         }
     }
-    switchingCards.append(made);
+    switching.cards.append(made);
 }
 
-MaterialSet cycleOf(Material material) {
+MaterialSet cycleOf(ref const Turning turning, Material material) {
     MaterialSet made;
     Material at = material;
     foreach (_; 0 .. MOST_TURNS_IN_A_CYCLE) {
         made = made.including(at);
-        if (isTurnable(at)) {
-            at = turnedInto.ptr[at.id];
+        if (turning.isTurnable(at)) {
+            at = turning.turnedInto.ptr[at.id];
         }
     }
     return made;
 }
 
-void buildSwitching(ref ContentGraph graph) {
+void buildSwitching(ref ContentGraph graph, ref const Turning turning, ref Switching made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, CARD_KIND)) {
-            addCard(graph, node);
+            addCard(graph, node, made);
         }
     }
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             MaybeIndex!uint card = targetOf(graph, node, "card");
             if (card.exists) {
-                cardOfMaterial.append(MaybeIndex!uint.of(graph.ordinalOf(card.value)));
-                cardBlocks = cardBlocks.including(graph.materialOfNode(node));
+                made.cardOfMaterial.append(MaybeIndex!uint.of(graph.ordinalOf(card.value)));
+                made.cardBlocks = made.cardBlocks.including(graph.materialOfNode(node));
             } else {
-                cardOfMaterial.append(MaybeIndex!uint.init);
+                made.cardOfMaterial.append(MaybeIndex!uint.init);
             }
         }
     }
-    foreach (ref card; switchingCards.slice()) {
+    foreach (ref card; made.cards.slice()) {
         foreach (ref step; card.steps[0 .. card.count]) {
-            cardDevices = cardDevices.joined(cycleOf(step.wants));
+            made.cardDevices = made.cardDevices.joined(turning.cycleOf(step.wants));
             if (step.holding != Material.none) {
-                cardDevices = cardDevices.including(step.holding);
+                made.cardDevices = made.cardDevices.including(step.holding);
             }
         }
     }
@@ -126,7 +129,7 @@ Material plateOn(ref const Game game, BlockSpot device) {
     Material plate = Material.none;
     foreach (direction; DIRECTIONS) {
         Maybe!Held beside = game.heldBeside(at, direction);
-        if (beside.exists && lettered.has(beside.value.material)) {
+        if (beside.exists && game.world.graph.materials.lettered.has(beside.value.material)) {
             plate = beside.value.material;
         }
     }
@@ -165,7 +168,7 @@ Maybe!NearBlock nearestUnnamed(ref const Game game, ref const SwitchingCard card
 }
 
 Maybe!NearBlock deviceFor(ref const Game game, ref const SwitchingCard card, ref const BlockSearch devices, CardStep step) {
-    MaterialSet cycle = cycleOf(step.wants);
+    MaterialSet cycle = game.tables.turning.cycleOf(step.wants);
     Maybe!NearBlock named = nearestPlated(game, devices, cycle, step.plate);
     if (named.exists || step.plate == Material.none) {
         return named;
@@ -233,10 +236,10 @@ void restorePower(ref Game game, BlockSpot at, ref const SwitchingCard card) {
 }
 
 void followCard(ref Game game, BlockSpot at, Material held) {
-    const(SwitchingCard)* card = cardOf(held);
+    const(SwitchingCard)* card = game.tables.switching.cardOf(held);
     uint done = stepsDone(game, at);
     uint reached = done;
-    BlockSearch devices = searchAround(game, at, CARD_STEPS, cardDevices);
+    BlockSearch devices = searchAround(game, at, CARD_STEPS, game.tables.switching.cardDevices);
     while (reached < card.count && isStepDone(game, *card, devices, reached)) {
         reached += 1;
     }
@@ -251,7 +254,7 @@ void followCard(ref Game game, BlockSpot at, Material held) {
 }
 
 void followCards(ref Game game, BlockSpot turned) {
-    BlockSearch cards = searchAround(game, turned, CARD_STEPS, cardBlocks);
+    BlockSearch cards = searchAround(game, turned, CARD_STEPS, game.tables.switching.cardBlocks);
     foreach (ref card; cards.found.slice()) {
         followCard(game, card.at, card.material);
     }
@@ -266,10 +269,10 @@ void markSleeve(ref Game game, uint index) {
 void buildCard(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Maybe!Material held = game.materialAt(game.machine, game.machineCell);
-    if (!held.exists || !isCard(held.value)) {
+    if (!held.exists || !game.tables.switching.isCard(held.value)) {
         titled(hud, area, "that card is gone", "close", closing);
     } else {
-        const(SwitchingCard)* card = cardOf(held.value);
+        const(SwitchingCard)* card = game.tables.switching.cardOf(held.value);
         Box content = titled(hud, area, card.title, "close", closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         BlockSpot at = BlockSpot(game.machine, game.machineCell);

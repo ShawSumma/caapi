@@ -1,46 +1,16 @@
 module client.sowing;
 
-import base.array : Array;
 import base.maybe : Maybe;
-import base.splitmix : SplitMix, unitOf;
-import client.structures : ensureRisingTag, probePort;
-import client.tiles : TileCalls;
+import client.calls : SowCall, TileCalls;
+import client.hosting : ensureRisingTag, probePort;
 import common.graph : ParentList;
 import common.view : GraphView;
 import common.worldgen.horospheres : Fill, HorosphereId, HorosphereRef, ROOT, ensureAirSideNode, ensureNeighbors, ensureReliefAt;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : ClaimKey, SiteFrame, ensureSiteHash, frameOf, groundSite, moveToLevel, rootedCorner, sideAxis, siteOf;
+import contract.api : Api;
+import contract.site : Site, SitePart;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import plugins.api.api : Api, Heights, KindTag, Site, SitePart, SowRule, Structure;
-
-enum ulong SOW_SALT = 0x534F_574E_5F31;
-
-struct SowCall {
-    double odds = 0;
-    Heights heights;
-    SowRule rule;
-    Array!ubyte ruleData;
-    Structure structure;
-    Array!ubyte data;
-    KindTag ground;
-
-    bool isRolled(ulong vertex) const {
-        return unitOf(SplitMix(vertex ^ SOW_SALT).next()) < odds;
-    }
-
-    bool isSownOn(ref const GraphView view, HorosphereId over) const {
-        if (ground.exists) {
-            return over != ROOT && view.horospheres.tagOf(over) == ground;
-        } else {
-            return over == ROOT;
-        }
-    }
-
-    void release() {
-        ruleData.release();
-        data.release();
-    }
-}
 
 enum Face ROOT_GROUND = Face.first;
 

@@ -1,10 +1,14 @@
 module plugins.escher.escher;
 
 import core.stdc.math : fabs, floor;
-import plugins.api.api : Api, KindTag, Material, Risen, RoomTag, Site, SitePart, Span, Spot, dataOf, tagNamed;
-import plugins.api.binding : bound, settingsOf;
-import plugins.api.content : Content;
-import plugins.turtle.turtle : Axis, CROSS, Found, Turtle, along, boxOf, higherOf, lowerOf, mixed, near, nearEndOf, riseOf, roll, upwardFrom, verticalOf;
+import contract.api : Api, dataOf;
+import contract.binding : bound, settingsOf;
+import contract.content : Content, stateOf;
+import contract.grounds : Risen;
+import contract.material : Material;
+import contract.site : Site, SitePart, Span, Spot;
+import contract.tags : KindTag, RoomTag, tagNamed;
+import plugins.turtle.turtle : Axis, CROSS, Flight, Found, Tread, Turtle, along, backOf, boxOf, flightAt, floorMod, higherOf, lowerOf, mixed, near, nearEndOf, riseOf, roll, treadAround, upwardFrom, verticalOf, wound;
 
 enum uint ESCHER_TAG = tagNamed("escher:escher");
 enum uint ROOM_AREA = tagNamed("escher:room-area");
@@ -19,7 +23,10 @@ enum int FLOOR = -4;
 enum int CEILING = 3;
 enum int HEAD = -1;
 enum Span DOORWAY = Span(-2, 1);
-enum Span SHAFT = Span(-2, 1);
+enum Span SHAFT = Span(-4, 3);
+enum Span NEWEL = Span(-1, 0);
+enum int STAIR_WIDTH = 3;
+enum int STAIR_TREADS = 8;
 enum ulong ROOM_SALT = 0x524F4F4D;
 enum ulong SIZE_SALT = 0x53495A45;
 enum ulong PASSAGE_SALT = 0x50415353;
@@ -34,8 +41,6 @@ struct Materials {
     Material light;
     Material plaster;
     Material walk;
-    Material flip;
-    Material grounding;
     Material tube;
 }
 
@@ -50,16 +55,22 @@ struct Tuning {
     int mostHalf;
 }
 
-__gshared Materials materials;
-__gshared Tuning tuning;
+struct Escher {
+    Materials materials;
+    Tuning tuning;
+}
 
-void resolveEscher(const(Content)* content) {
-    materials = content.bound!Materials("escher:materials");
-    tuning = content.settingsOf!Tuning("escher");
+Escher escherOf(const(Content)* content) {
+    return Escher(content.bound!Materials("escher:materials"), content.settingsOf!Tuning("escher"));
+}
+
+void resolveEscher(const(Content)* content, void* state) {
+    stateOf!Escher(state) = escherOf(content);
 }
 
 struct Root {
     ulong vertex;
+    const(Escher)* escher;
 }
 
 enum Cube : ubyte {
@@ -104,14 +115,14 @@ Vertex vertexAt(Turtle at, ref const Root root) {
     Found rooted = rootedAt(at, root, levels);
     if (levels * at.edgeCells() < -LEVEL_SLACK) {
         return Vertex(Cube.solid, rooted);
-    } else if (levels < tuning.rockEdges - BAND_SHARE) {
-        if (rooted == Found.some || roll(hash, ROOM_SALT) < tuning.roomOdds) {
+    } else if (levels < root.escher.tuning.rockEdges - BAND_SHARE) {
+        if (rooted == Found.some || roll(hash, ROOM_SALT) < root.escher.tuning.roomOdds) {
             return Vertex(Cube.room, rooted);
         } else {
             return Vertex(Cube.solid, rooted);
         }
-    } else if (levels < tuning.rockEdges + tuning.voidEdges - BAND_SHARE) {
-        if (rooted == Found.some || roll(hash, BOX_SALT) < tuning.boxOdds) {
+    } else if (levels < root.escher.tuning.rockEdges + root.escher.tuning.voidEdges - BAND_SHARE) {
+        if (rooted == Found.some || roll(hash, BOX_SALT) < root.escher.tuning.boxOdds) {
             return Vertex(Cube.box, rooted);
         } else {
             return Vertex(Cube.empty, rooted);
@@ -122,7 +133,7 @@ Vertex vertexAt(Turtle at, ref const Root root) {
 }
 
 bool isShaft(Turtle way, ref const Root root) {
-    Turtle back = way.forward(1).pitchUp().pitchUp();
+    Turtle back = backOf(way);
     if (verticalOf(way) != Axis.z || verticalOf(back) != Axis.z) {
         return false;
     } else {
@@ -133,7 +144,7 @@ bool isShaft(Turtle way, ref const Root root) {
         } else if (here.rooted == Found.some && there.rooted == Found.some) {
             return true;
         } else {
-            return roll(way.probeHash(SitePart.edge), SHAFT_SALT) < tuning.shaftOdds;
+            return roll(way.probeHash(SitePart.edge), SHAFT_SALT) < root.escher.tuning.shaftOdds;
         }
     }
 }
@@ -146,7 +157,7 @@ bool isPassage(Turtle way, ref const Root root) {
     } else if (!isHollow(vertexAt(way, root).cube) || !isHollow(vertexAt(onward, root).cube)) {
         return false;
     } else {
-        return roll(way.probeHash(SitePart.edge), PASSAGE_SALT) < tuning.passageOdds;
+        return roll(way.probeHash(SitePart.edge), PASSAGE_SALT) < root.escher.tuning.passageOdds;
     }
 }
 
@@ -179,7 +190,7 @@ void carve(ref const Half half) {
     layer(half, Material.none, whole, whole, half.own.low, half.own.high);
 }
 
-void passage(ref const Half half, Axis axis, int sign, int side, Cube cube) {
+void passage(ref const Half half, ref const Escher escher, Axis axis, int sign, int side, Cube cube) {
     Span reach = near(sign, side, half.cells - 1);
     Span x = DOORWAY;
     Span y = reach;
@@ -193,36 +204,44 @@ void passage(ref const Half half, Axis axis, int sign, int side, Cube cube) {
         wy = walled;
     }
     if (cube == Cube.room) {
-        layer(half, materials.wall, wx, wy, FLOOR, HEAD + 1);
+        layer(half, escher.materials.wall, wx, wy, FLOOR, HEAD + 1);
     }
     layer(half, Material.none, x, y, FLOOR + 1, HEAD);
-    layer(half, materials.walk, x, y, FLOOR, FLOOR);
+    layer(half, escher.materials.walk, x, y, FLOOR, FLOOR);
 }
 
-void tube(ref const Half half, int low, int high) {
+void tube(ref const Half half, ref const Escher escher, int low, int high) {
     Span wall = Span(SHAFT.low - 1, SHAFT.high + 1);
-    layer(half, materials.tube, wall, wall, low, high);
+    layer(half, escher.materials.tube, wall, wall, low, high);
 }
 
-int sideOf(ulong vertex) {
+void spiral(Turtle foot, Span own, int edge, Material walk) {
+    Flight flight = flightAt(foot);
+    Turtle frame = flight.frame;
+    frame.heights = own;
+    int top = edge + FLOOR;
+    frame.paint(walk, boxOf(NEWEL, NEWEL, Span(FLOOR + 1, top)));
+    foreach (z; FLOOR + 1 .. top + 1) {
+        Tread tread = wound(treadAround(NEWEL.high + 1, STAIR_WIDTH, 1, floorMod(z, STAIR_TREADS)), flight.winding);
+        frame.paint(walk, boxOf(tread.x, tread.y, Span(z, z)));
+    }
+}
+
+int sideOf(ulong vertex, ref const Tuning tuning) {
     return tuning.leastHalf + cast(int)(mixed(vertex, SIZE_SALT) % cast(ulong)(tuning.mostHalf - tuning.leastHalf + 1));
 }
 
 void paintRoom(ref const Half half, ref const Root root, Material wall, Cube cube) {
-    int side = sideOf(half.frame.probeHash(SitePart.vertex));
+    const(Escher)* escher = root.escher;
+    const(Materials)* materials = &escher.materials;
+    int side = sideOf(half.frame.probeHash(SitePart.vertex), escher.tuning);
     Span outer = Span(-side - 1, side);
     Span inner = Span(-side, side - 1);
-    Span low = Span(-side, -side);
-    Span high = Span(side - 1, side - 1);
     layer(half, wall, outer, outer, FLOOR, CEILING);
     layer(half, Material.none, inner, inner, FLOOR + 1, CEILING - 1);
     layer(half, materials.floor, inner, inner, FLOOR, FLOOR);
     layer(half, materials.ceiling, inner, inner, CEILING, CEILING);
-    layer(half, materials.grounding, inner, low, CEILING, CEILING);
-    layer(half, materials.grounding, inner, high, CEILING, CEILING);
-    layer(half, materials.grounding, low, inner, CEILING, CEILING);
-    layer(half, materials.grounding, high, inner, CEILING, CEILING);
-    int quarter = side / 2;
+    int quarter = (side + SHAFT.high + 1) / 2;
     Span[2] lamps = [Span(quarter - 1, quarter), Span(-quarter - 1, -quarter)];
     foreach (x; lamps) {
         foreach (y; lamps) {
@@ -235,26 +254,25 @@ void paintRoom(ref const Half half, ref const Root root, Material wall, Cube cub
         upward = downward;
         downward = half.frame;
     }
-    bool down = isShaft(downward, root);
+    int edge = 2 * half.cells;
     if (isShaft(upward, root)) {
         if (cube == Cube.box) {
-            tube(half, CEILING + 1, half.cells - 1);
+            tube(half, *escher, CEILING + 1, half.cells - 1);
         }
         layer(half, Material.none, SHAFT, SHAFT, CEILING, half.cells - 1);
-        if (!down) {
-            layer(half, materials.flip, SHAFT, SHAFT, FLOOR, FLOOR);
-        }
+        spiral(upward, half.own, edge, materials.walk);
     }
-    if (down) {
+    if (isShaft(downward, root)) {
         if (cube == Cube.box) {
-            tube(half, -half.cells, FLOOR - 1);
+            tube(half, *escher, -half.cells, FLOOR - 1);
         }
         layer(half, Material.none, SHAFT, SHAFT, -half.cells, FLOOR);
+        spiral(backOf(downward), Span(half.own.low + edge, half.own.high + edge), edge, materials.walk);
     }
     foreach (axis; CROSS) {
         foreach (sign; SIGNS) {
             if (isPassage(along(half.frame, axis, sign), root)) {
-                passage(half, axis, sign, side, cube);
+                passage(half, *escher, axis, sign, side, cube);
             }
         }
     }
@@ -271,11 +289,11 @@ void paintHalf(Turtle frame, ref const Root root) {
                 carve(half);
                 break;
             case Cube.room:
-                paintRoom(half, root, materials.wall, vertex.cube);
+                paintRoom(half, root, root.escher.materials.wall, vertex.cube);
                 break;
             case Cube.box:
                 carve(half);
-                paintRoom(half, root, materials.plaster, vertex.cube);
+                paintRoom(half, root, root.escher.materials.plaster, vertex.cube);
                 break;
         }
     }
@@ -287,7 +305,7 @@ RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
     } else {
         Root root = given;
         if (risen.hasRisen) {
-            root = Root(Turtle(edge.api, risen.foot).probeHash(SitePart.vertex));
+            root = Root(Turtle(edge.api, risen.foot).probeHash(SitePart.vertex), given.escher);
         }
         Turtle frame = nearEndOf(edge);
         if (verticalOf(frame) != Axis.z || frame.probeSown()) {
@@ -295,7 +313,7 @@ RoomTag roomAt(Turtle edge, ref const Risen risen, Root given) {
         } else {
             Cube cube = vertexAt(frame, root).cube;
             Spot at = frame.probeSpot();
-            int side = sideOf(frame.probeHash(SitePart.vertex));
+            int side = sideOf(frame.probeHash(SitePart.vertex), root.escher.tuning);
             double height = at.z * halfOf(frame).up;
             bool inside = !(at.x < -side) && at.x < side && !(at.y < -side) && at.y < side && !(height < FLOOR + 1) && height < CEILING;
             if (inside && cube == Cube.room) {
@@ -314,12 +332,12 @@ void edge(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
         Turtle start = Turtle(api, site);
         Root root = dataOf!Root(data);
         if (risen.hasRisen) {
-            root = Root(Turtle(api, risen.foot).probeHash(SitePart.vertex));
+            root = Root(Turtle(api, risen.foot).probeHash(SitePart.vertex), root.escher);
         }
         if (verticalOf(start) == Axis.z) {
             paintHalf(start, root);
         }
-        Turtle back = start.forward(1).pitchUp().pitchUp();
+        Turtle back = backOf(start);
         if (verticalOf(back) == Axis.z) {
             paintHalf(back, root);
         }

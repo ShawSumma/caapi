@@ -1,10 +1,9 @@
 module client.graphics.post;
 
-import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_DEPENDENCY_BY_REGION_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_SUBPASS_CONTENTS_INLINE, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkDeviceMemory, VkExtent2D, VkFramebuffer, VkFramebufferCreateInfo, VkImage, VkImageView, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkRenderPassCreateInfo, VkSampler, VkSamplerCreateInfo, VkShaderModule, VkSubpassDependency, VkSubpassDescription, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkCmdBeginRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdEndRenderPass, vkCmdPushConstants, vkCmdSetScissor, vkCmdSetViewport, vkCreateDescriptorPool, vkCreateFramebuffer, vkCreateRenderPass, vkCreateSampler, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyFramebuffer, vkDestroyImage, vkDestroyImageView, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyRenderPass, vkDestroySampler, vkDestroyShaderModule, vkFreeMemory, vkUpdateDescriptorSets;
-import bindings.platform : VK_SAMPLER_MIPMAP_MODE_NEAREST, VkFormat;
+import bindings.platform : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE, VK_DEPENDENCY_BY_REGION_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, VK_PIPELINE_BIND_POINT_GRAPHICS, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, VkAttachmentDescription, VkAttachmentReference, VkCommandBuffer, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDevice, VkExtent2D, VkFormat, VkFramebuffer, VkImageView, VkPhysicalDevice, VkPipeline, VkPipelineLayout, VkPushConstantRange, VkRenderPass, VkRenderPassCreateInfo, VkSampler, VkSubpassDependency, VkSubpassDescription, VkWriteDescriptorSet, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkCmdEndRenderPass, vkCmdPushConstants, vkCreateRenderPass, vkDestroyDescriptorPool, vkDestroyDescriptorSetLayout, vkDestroyFramebuffer, vkDestroyPipeline, vkDestroyPipelineLayout, vkDestroyRenderPass, vkDestroySampler, vkUpdateDescriptorSets;
 import base.numbers : higherOf;
-import client.graphics.base : FAR_FORMAT, MAX_SWAPCHAIN_IMAGES, SwapchainState;
-import client.graphics.pipeline : Blend, FULLSCREEN_TRIANGLE_VERTICES, GpuImage, Outputs, SUBPASS_EXTERNAL, Shading, allocateSets, beginPass, createDescriptorPool, createPipelineLayout, createSampler, createSetLayout, expectSuccess, framebufferOf, fullscreenPipeline, imageBarrier, imageWrite, layoutBinding, singleRange;
+import client.graphics.base : FAR_FORMAT, MOST_SWAPCHAIN_IMAGES, SwapchainState;
+import client.graphics.pipeline : Blend, FULLSCREEN_TRIANGLE_VERTICES, GpuImage, Outputs, SUBPASS_EXTERNAL, SampleShading, allocateSets, beginPass, createDescriptorPool, createPipelineLayout, createSampler, createSetLayout, expectSuccess, framebufferOf, fullscreenPipeline, imageBarrier, imageWrite, layoutBinding, singleRange;
 import client.graphics.uniforms : PostSettings;
 
 enum string POST_FRAG_SPV = import("post.frag.spv");
@@ -48,7 +47,7 @@ GpuImage sampledTargetOf(VkPhysicalDevice physicalDevice, VkDevice device, VkExt
 
 struct PostChain {
     GpuImage[HISTORY_COUNT] histories;
-    VkFramebuffer[MAX_SWAPCHAIN_IMAGES * HISTORY_COUNT] compositeFramebuffers;
+    VkFramebuffer[MOST_SWAPCHAIN_IMAGES * HISTORY_COUNT] compositeFramebuffers;
     VkDescriptorSet[HISTORY_COUNT] postSets;
     VkRenderPass compositePass;
     VkDescriptorSetLayout postLayout;
@@ -88,7 +87,7 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, GlarePush.sizeof),
         ];
         glarePipelineLayout = createPipelineLayout(device, glareLayouts[], glarePushes[]);
-        glarePipeline = fullscreenPipeline(device, glarePipelineLayout, glarePass, GLARE_FRAG_SPV, 0, Blend.opaque, Outputs.color, VK_SAMPLE_COUNT_1_BIT, Shading.perPixel);
+        glarePipeline = fullscreenPipeline(device, glarePipelineLayout, glarePass, GLARE_FRAG_SPV, 0, Blend.opaque, Outputs.color, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
         compositePass = createCompositePass(device, swapchain);
         VkDescriptorSetLayout[1] postLayouts = [
             postLayout,
@@ -97,7 +96,7 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof),
         ];
         postPipelineLayout = createPipelineLayout(device, postLayouts[], pushConstants[]);
-        postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorAndHistory, VK_SAMPLE_COUNT_1_BIT, Shading.perPixel);
+        postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorAndHistory, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
         rebuild(physicalDevice, device, swapchain);
     }
 

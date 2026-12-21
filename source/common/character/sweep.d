@@ -5,8 +5,8 @@ import core.stdc.math : ceilf;
 import base.array : Array;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
-import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, plus, scaled;
-import common.character.features : Box, Edge, Features, Quad, unit;
+import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, plus, scaled, unit;
+import common.character.features : Box, Edge, Features, Quad;
 
 enum double LEAST_DISPLACEMENT_SQUARED = 1e-16;
 enum float LEAST_CREASE_SINE = 1e-3f;
@@ -193,32 +193,29 @@ struct Candidates {
     Array!uint edges;
     Array!uint corners;
 
-    static Candidates within(ref const Features features, Box box) {
-        Candidates found;
+    void gather(ref const Features features, Box box) {
+        quads.clear();
+        edges.clear();
+        corners.clear();
         foreach (index, ref bounds; features.quadBounds.slice()) {
             if (box.overlaps(bounds)) {
-                found.quads.append(cast(uint) index);
+                quads.append(cast(uint) index);
             }
         }
         foreach (index, ref bounds; features.edgeBounds.slice()) {
             if (box.overlaps(bounds)) {
-                found.edges.append(cast(uint) index);
+                edges.append(cast(uint) index);
             }
         }
         foreach (index, corner; features.corners.slice()) {
             if (box.contains(corner)) {
-                found.corners.append(cast(uint) index);
+                corners.append(cast(uint) index);
             }
         }
-        return found;
-    }
-
-    void release() {
-        quads.release();
-        edges.release();
-        corners.release();
     }
 }
+
+Candidates near;
 
 float slackOf(float distance, float stopRadius) {
     return stopRadius + (distance + stopRadius) * ROUNDING_SLACK;
@@ -231,7 +228,7 @@ Maybe!Contact capsuleContact(ref const Features features, Capsule capsule, Vec3!
     Vec3!float lowest = capsule.sectionCenter(start, 0, count);
     Vec3!float highest = capsule.sectionCenter(start, count - 1, count);
     Box whole = Box.swept(lowest, highest, slackOf(distance, stopRadius)).joined(Box.swept(lowest.plus(travel), highest.plus(travel), slackOf(distance, stopRadius)));
-    Candidates near = Candidates.within(features, whole);
+    near.gather(features, whole);
     Maybe!Contact best;
     foreach (index; 0 .. count) {
         SectionRank rank = SectionRank.upper;
@@ -256,7 +253,6 @@ Maybe!Contact capsuleContact(ref const Features features, Capsule capsule, Vec3!
             }
         }
     }
-    near.release();
     return best;
 }
 

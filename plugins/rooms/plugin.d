@@ -1,7 +1,8 @@
 module plugins.rooms.plugin;
 
-import plugins.api.api : Registry, entryOf;
-import plugins.api.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.api : entryOf;
+import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.registry : Registry;
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("connector")];
 immutable Manifest MANIFEST = Manifest("rooms", FIRST_VERSION, NEEDS[], null, null, null, import("plugins/rooms/settings.conf"), import("plugins/rooms/rooms.decl"), import("plugins/rooms/rooms.content"));

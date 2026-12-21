@@ -15,9 +15,11 @@ import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob, TaskSource, WorkerPool, processorCount;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.farfield : FarImage, FarView, SurfaceColors;
+import client.farfield : FarCamera, FarImage, SurfaceColors;
 import client.png : writePng;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.color : linearToSrgb;
 import common.graph : Graph;
 import common.position : Position;
@@ -37,14 +39,14 @@ enum uint FAR_WIDTH = 640;
 enum uint FAR_HEIGHT = 360;
 enum double FAR_PITCH_DEGREES = 20;
 
-ExitStatus writeFarImage(FILE* output, const(char)* path, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus writeFarImage(ref const Worlds worlds, FILE* output, const(char)* path, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool written = false;
     if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
         fprintf(output, "far-image: this world declares no shell\n");
     } else if (!problem.isPresent) {
-        SurfaceColors surfaces = SurfaceColors.make();
+        SurfaceColors surfaces = SurfaceColors.make(graph.materials());
         double pitch = FAR_PITCH_DEGREES * PI / 180;
         Motion!double turned = Motion!double.identity();
         turned.m.c[1][1] = cos(pitch);
@@ -52,7 +54,7 @@ ExitStatus writeFarImage(FILE* output, const(char)* path, ubyte dimension, World
         turned.m.c[2][1] = sin(pitch);
         turned.m.c[2][2] = cos(pitch);
         double halfTangentY = tan(HALF_FIELD_RADIANS);
-        FarView view = FarView(turned, halfTangentY * FAR_WIDTH / FAR_HEIGHT, halfTangentY, FAR_WIDTH, FAR_HEIGHT);
+        FarCamera view = FarCamera(turned, halfTangentY * FAR_WIDTH / FAR_HEIGHT, halfTangentY, FAR_WIDTH, FAR_HEIGHT);
         FarImage image;
         image.render(graph.structures.blueprint.shell, surfaces, view);
         ubyte[] rgba = (cast(ubyte*) malloc(cast(size_t) FAR_WIDTH * FAR_HEIGHT * 4))[0 .. cast(size_t) FAR_WIDTH * FAR_HEIGHT * 4];
@@ -76,9 +78,9 @@ ExitStatus writeFarImage(FILE* output, const(char)* path, ubyte dimension, World
 enum uint FAR_MAP_RINGS = 5;
 immutable uint[2] FAR_MAP_CELL_RINGS = [2, 3];
 
-ExitStatus checkFarMap(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkFarMap(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     if (!problem.isPresent) {
         FarMap map;
@@ -88,7 +90,7 @@ ExitStatus checkFarMap(FILE* output, ubyte dimension, Worldgen worldgen) {
         Array!FarMoments actual;
         actual.resize(map.nodes.length);
         foreach (index, ref node; map.nodes.slice()) {
-            Climate climate = graph.view.ensureState(node.slot).climate.climate();
+            Climate climate = graph.view.ensureState(node.slot).climate.climate(graph.palette());
             double relief = climate.relief;
             double underside = undersideOf(graph.view.ensureGrounds(node.slot).items[0].crust, climate);
             actual.ptr[index] = FarMoments(relief, relief * relief, underside, underside * underside, 1);
@@ -227,9 +229,9 @@ bool takesNothing(void* context, uint worker) {
     return false;
 }
 
-ExitStatus checkFarRefinement(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkFarRefinement(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool matching = true;
     if (!problem.isPresent) {
         FarMap map;
@@ -314,9 +316,9 @@ enum uint SAMPLED_AZIMUTHS = 64;
 enum double SAMPLED_STEP = 0.5;
 enum double SAMPLED_FARTHEST = 13;
 
-ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkFarSampling(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool matching = true;
     if (!problem.isPresent) {
         FarMap map;
@@ -376,7 +378,7 @@ ExitStatus checkFarSampling(FILE* output, ubyte dimension, Worldgen worldgen) {
                 } else {
                     cells.insert(SlotKey(covering.ptr[*index]), Present.init);
                     FarMoments cell = moments.ptr[covering.ptr[*index]];
-                    double actual = graph.view.ensureState(ground).climate.climate().relief;
+                    double actual = graph.view.ensureState(ground).climate.climate(graph.palette()).relief;
                     scores.add((actual - cell.meanRelief()) / sqrt(higherOf(cell.reliefVariance(), 1e-12)));
                 }
             }
@@ -422,13 +424,13 @@ enum double MESHED_STEP = 4;
 
 bool meshedWithinBounds(FILE* output, ref Graph graph, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, Position eye, double away) {
     GroundFrame frame = groundFrameOf(graph, eye);
-    double relief = reliefBound();
+    double relief = reliefBound(graph.palette());
     uint outside = 0;
     double highest = -double.infinity;
     double lowest = double.infinity;
     LandMap land = startRootLandMap(graph, frame);
     foreach (azimuth; 0 .. land.azimuths) {
-        sampleAzimuth(map, covering, moments, land, azimuth);
+        sampleAzimuth(graph.palette(), map, covering, moments, land, azimuth);
     }
     foreach (ref texel; land.texels.slice()) {
         if (!(texel[3] >= -relief && texel[3] <= relief)) {

@@ -21,18 +21,23 @@ import bindings.platform : VkExtent2D;
 import client.arguments : ExitStatus, REPORT_UNOPENED, StartupError, closeReport, exitStatus, openReport;
 import client.camera : CAMERA_FORWARD;
 import client.farfield : FarColor;
-import client.farlamps : Blocks, CONE_COUNT, CUBE_MEAN_SHADOW, CellKey, FarLamp, FarLamps, LampAgreement, agreementWithin, blocksOf, cellKeyOf, lampSeen;
-import client.graphics.renderer : RenderPace, Renderer;
+import client.farlamps : CONE_COUNT, CUBE_MEAN_SHADOW, CellKey, ChunkBlocks, FarLamp, FarLamps, LampAgreement, agreementWithin, blocksOf, cellKeyOf, lampSeen;
+import client.graphics.farscene : RenderPace;
+import client.graphics.renderer : Renderer;
 import client.graphics.uniforms : HALF_VERTICAL_FOV, PostSettings, materialAtEye, postSettings;
 import client.graphics.voxels.drawlist : ChunkMark, RenderChunk, fineReachOf, subPixelReach;
+import client.growing : growthProblem;
+import client.hosting : cellLengthOf;
 import client.png : writePng;
 import client.streaming : Pacing;
-import client.structures : StructureProblem, cellLengthOf, growthProblem;
+import client.structures : StructureProblem;
 import client.system : makeDirectory;
 import client.world : LocalWorld, contractionOf;
 import common.color : LUMA, srgbToLinear;
 import common.graph : NodeId;
-import common.material : has, materialNames, seeThrough;
+import common.material : isSeeThrough;
+import app.linked : LINKAGE;
+import app.scripts.claims : Ledger;
 import common.node : Chunk, ChunkSlot, ChunkState;
 import common.position : Position;
 import common.settings : CHUNK_DIMENSION;
@@ -40,14 +45,17 @@ import common.worldgen.generation : Worldgen;
 import common.worldgen.shell : MOST_SHELL_REGIONS;
 import common.worldgen.structure : nodeToNode;
 import geometry.honeycomb : CORNER_COUNT;
+import contract.flags : Flags;
+import contract.material : Material;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
-import plugins.api.flags : Flags;
 import plugins.game.config : ClientConfig;
-import plugins.game.game : ChunkSupply, FrameInput, Game, Key, UiAction;
+import plugins.game.game : ChunkSupply, Game;
 import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls;
+import plugins.game.keys : FrameInput, Key;
+import plugins.game.markers : buildMarkers;
 import plugins.game.restart : placeStructure;
+import plugins.game.ui : UiAction;
 
 enum double FAR_LEAST_MATCH = 0.9;
 enum double FAR_SEAM_TOLERANCE = 0.1;
@@ -69,7 +77,7 @@ ExitStatus withOffscreen(alias work)(Arguments arguments, uint width, uint heigh
         if (arguments.renderScale.exists) {
             renderer.swapchain.scaleSetting = arguments.renderScale.value;
         }
-        const(char)* problem = renderer.setupOffscreen(VkExtent2D(width, height), CHUNK_DIMENSION);
+        const(char)* problem = renderer.setupOffscreen(VkExtent2D(width, height), CHUNK_DIMENSION, arguments.worlds.loaded.materials);
         ExitStatus status = ExitStatus.failed;
         if (problem !is null) {
             StartupError(null, problem, null).report(arguments.program);
@@ -86,7 +94,7 @@ ExitStatus withOffscreen(alias work)(Arguments arguments, uint width, uint heigh
 ExitStatus withOnDemandGame(alias work)(Arguments arguments, uint width, uint height) {
     ExitStatus onRenderer(FILE* report, ref Renderer renderer) {
         ClientConfig config;
-        Game game = Game.make(arguments.worldgen, config.reach);
+        Game game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE);
         game.world.renderRadius = arguments.renderRadius;
         game.supply = ChunkSupply.onDemand;
         ExitStatus status = placedStatus(game, arguments);
@@ -103,12 +111,14 @@ ExitStatus renderScreenshot(Arguments arguments) {
     ExitStatus work(FILE* report, ref Renderer renderer, ref Game game) {
         return captureScreenshot(arguments, report, renderer, game);
     }
-    return withOnDemandGame!work(arguments, cast(uint) arguments.benchWidth, cast(uint) arguments.benchHeight);
+    return withOnDemandGame!work(arguments, arguments.benchWidth, arguments.benchHeight);
 }
 
 ExitStatus captureScreenshot(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game) {
-    Script script = Script.make(&game, report);
+    Ledger ledger;
+    Script script = Script.make(&game, report, &ledger);
     ExitStatus ran = script.run(arguments.view.run);
+    ledger.release();
     if (ran != ExitStatus.ok) {
         fprintf(report, "screenshot: not taken, the view failed\n");
         return ExitStatus.failed;
@@ -130,8 +140,8 @@ void makeParentDirectories(const(char)* path) {
 }
 
 ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer renderer, ref Game game, Maybe!UiAction hovered, Maybe!Position aimed) {
-    uint width = cast(uint) arguments.benchWidth;
-    uint height = cast(uint) arguments.benchHeight;
+    uint width = arguments.benchWidth;
+    uint height = arguments.benchHeight;
     SettledFrame frame = SettledFrame.of(renderer, game, report, width, height);
     frame.hovered = hovered;
     ExitStatus settled = frame.render(Time(0));
@@ -144,7 +154,8 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
     fprintf(report, "screenshot: the load around the camera: load radius %.2f, deep radius %.2f\n", game.world.loadRadius(), game.world.deepRadius());
     Maybe!Material aroundEye = materialAtEye(game.world);
     if (aroundEye.exists) {
-        fprintf(report, "screenshot: the eye is in %s\n", materialNames.ptr[aroundEye.value.id].ptr);
+        const(char)[] eyeIn = game.loaded.materials.names.ptr[aroundEye.value.id];
+        fprintf(report, "screenshot: the eye is in %.*s\n", cast(int) eyeIn.length, eyeIn.ptr);
     }
     PostSettings seeing = postSettings(game.world, Time(0));
     double adapted = -1;
@@ -157,7 +168,7 @@ ExitStatus renderSettled(Arguments arguments, FILE* report, ref Renderer rendere
     bool matching = true;
     if (game.world.graph.structures.blueprint.shell.exists) {
         double switchAt = subPixelReach(cast(float) cellLengthOf(game.world.graph.layout), height, HALF_VERTICAL_FOV.value);
-        FarMatch match = farMatch(game.world, renderer.shellColors, renderer.capture(), width, height, switchAt);
+        FarMatch match = farMatch(game.world, renderer.far.shellColors, renderer.capture(), width, height, switchAt);
         matching = match.edgesSeen >= FAR_LEAST_MATCH * match.edges;
         fprintf(report, "screenshot: far field against the CPU's regions: %u of %u predicted borders seen, %u of %u predicted insides even, from %.2f out of the centre\n", match.edgesSeen, match.edges, match.flatsSeen, match.flats, acosh((eyeToAnchorOf(game.world) * Vec4!double.origin()).c[3]));
         HedgeSight sight = hedgeSight(game.world, renderer.capture(), width, height, switchAt);
@@ -280,7 +291,7 @@ Blocker blockerBefore(ref LocalWorld world, Position aimed) {
             const(Chunk)* chunk = world.graph.chunks.at(ChunkSlot(world.graph.slotOf(placed.node).value, key.value.chunk.corner));
             if (chunk.state == ChunkState.populated) {
                 Material held = chunk.voxels.at(key.value.cell);
-                if (held != Material.none && !seeThrough.has(held)) {
+                if (held != Material.none && !world.graph.materials().isSeeThrough(held)) {
                     made = Blocker(travelled, Maybe!Material.of(held));
                 }
             }
@@ -291,7 +302,7 @@ Blocker blockerBefore(ref LocalWorld world, Position aimed) {
 }
 
 void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, const(ubyte)[] pixels, Frame shape, uint width, uint height, float gain) {
-    const(FarLamps)* far = &renderer.farLamps;
+    const(FarLamps)* far = &renderer.far.lamps;
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
     Motion!float toEye = camera.inverse() * far.toNearby;
     uint shown = 0;
@@ -305,7 +316,7 @@ void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, c
     double pixelAngle = 2 * shape.halfTall / height;
     foreach (node; far.nodes.slice()) {
         foreach (lamp; node.lampStart .. node.lampStart + node.lampCount) {
-            bool isBlock = blocksOf(world.graph, renderer.meshes, node.id, far.corners.ptr[lamp]) == Blocks.shown;
+            bool isBlock = blocksOf(world.graph, renderer.meshes, node.id, far.corners.ptr[lamp]) == ChunkBlocks.shown;
             Vec4!float seen = (toEye * far.lamps.ptr[lamp].point).v;
             double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
             if (apart >= world.loadRadius() && isBlock) {
@@ -358,7 +369,8 @@ void reportFarLamps(FILE* report, ref Renderer renderer, ref LocalWorld world, c
 void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Position aimed, uint width, uint height) {
     Blocker blocker = blockerBefore(world, aimed);
     if (blocker.material.exists) {
-        fprintf(report, "aimed: the first opaque cell along the line from the eye is %s at %.3f\n", materialNames.ptr[blocker.material.value.id].ptr, blocker.at);
+        const(char)[] blocking = world.graph.materials().names.ptr[blocker.material.value.id];
+        fprintf(report, "aimed: the first opaque cell along the line from the eye is %.*s at %.3f\n", cast(int) blocking.length, blocking.ptr, blocker.at);
     }
     Vec4!float seen = seenFromEye(world, aimed);
     double apart = asinh(sqrt(seen.c[0] * seen.c[0] + seen.c[1] * seen.c[1] + seen.c[2] * seen.c[2]));
@@ -394,8 +406,8 @@ void reportAimed(FILE* report, ref Renderer renderer, ref LocalWorld world, Posi
         const(char)[] held = "unpopulated";
         if (chunk.state == ChunkState.populated) {
             Material material = chunk.voxels.at(key.value.cell);
-            held = materialNames.ptr[material.id];
-            FarColor color = renderer.farLamps.surfaces.colors.ptr[material.id];
+            held = world.graph.materials().names.ptr[material.id];
+            FarColor color = renderer.far.lamps.surfaces.colors.ptr[material.id];
             radiance = higherOf(color.red, higherOf(color.green, color.blue));
         }
         const(char)* drawn = "not drawn";
@@ -442,7 +454,7 @@ struct SettledFrame {
         ExitStatus settled = settleWorld(*game, report);
         double built = nowSeconds();
         hud.buildMarkers(*game);
-        Controls shown = Controls.make();
+        Controls shown = Controls.make(game.linkage.extras);
         hud.build(*game, shown, width, height);
         if (hovered.exists) {
             size_t spot = 0;
@@ -493,7 +505,7 @@ struct SettleMark {
 }
 
 SettleMark settleMarkOf(ref Renderer renderer) {
-    return SettleMark(renderer.meshBacklog(), renderer.meshes.meshedChunks, renderer.farLamps.nodes.length, renderer.farLamps.quiet, renderer.farView.isShown());
+    return SettleMark(renderer.meshBacklog(), renderer.meshes.meshedChunks, renderer.far.lamps.nodes.length, renderer.far.lamps.quiet, renderer.far.view.isShown());
 }
 
 ExitStatus drawSettled(FILE* report, ref Renderer renderer, ref Game game, ref Hud hud, Time elapsed, ref uint frames) {
@@ -506,7 +518,7 @@ ExitStatus drawSettled(FILE* report, ref Renderer renderer, ref Game game, ref H
     frames = 1;
     uint stalled = 0;
     SettleMark mark = settleMarkOf(renderer);
-    while (stalled < SETTLE_STALL_RENDERS && (renderer.meshBacklog() > 0 || !renderer.farLamps.isSettled() || !renderer.farView.isShown())) {
+    while (stalled < SETTLE_STALL_RENDERS && (renderer.meshBacklog() > 0 || !renderer.far.lamps.isSettled() || !renderer.far.view.isShown())) {
         settleWorld(game, report);
         renderer.beginFrame();
         renderer.render(game.world, game.character.walkSpeed, Time(0));
@@ -521,11 +533,11 @@ ExitStatus drawSettled(FILE* report, ref Renderer renderer, ref Game game, ref H
     }
     game.world.joinAhead();
     if (stalled >= SETTLE_STALL_RENDERS) {
-        fprintf(report, "settle: no progress in %u renders, stopped after %u; still waiting on %u meshes queued, far lamps %s (%u of %u cones quiet, %zu nodes, %u cones cut at the view's cap), far view %s\n", SETTLE_STALL_RENDERS, frames, renderer.meshBacklog(), textFor(renderer.farLamps.isSettled(), "settled", "unsettled"), renderer.farLamps.quiet, CONE_COUNT, renderer.farLamps.nodes.length, renderer.farLamps.cut, textFor(renderer.farView.isShown(), "shown", "not shown"));
+        fprintf(report, "settle: no progress in %u renders, stopped after %u; still waiting on %u meshes queued, far lamps %s (%u of %u cones quiet, %zu nodes, %u cones cut at the view's cap), far view %s\n", SETTLE_STALL_RENDERS, frames, renderer.meshBacklog(), textFor(renderer.far.lamps.isSettled(), "settled", "unsettled"), renderer.far.lamps.quiet, CONE_COUNT, renderer.far.lamps.nodes.length, renderer.far.lamps.cut, textFor(renderer.far.view.isShown(), "shown", "not shown"));
     }
-    if (renderer.farLamps.frame.exists) {
-        LampAgreement agreement = agreementWithin(renderer.farLamps, game.world, renderer.farLamps.inner);
-        printf("far lamps: load radius %.3f, reach %.3f, walked to %.3f, window %.3f, %zu nodes, %zu lamp cells, %u cones cut at the view's cap, after %u frames; inside the load radius %u lie in generated cells, %u of them glowing\n", cast(double) renderer.farLamps.inner, cast(double) renderer.farLamps.reach, cast(double) renderer.farLamps.walkReach(), cast(double) renderer.farLamps.window, renderer.farLamps.nodes.length, renderer.farLamps.lamps.length, renderer.farLamps.cut, frames, agreement.checked, agreement.glowing);
+    if (renderer.far.lamps.frame.exists) {
+        LampAgreement agreement = agreementWithin(renderer.far.lamps, game.world, renderer.far.lamps.inner);
+        printf("far lamps: load radius %.3f, reach %.3f, walked to %.3f, window %.3f, %zu nodes, %zu lamp cells, %u cones cut at the view's cap, after %u frames; inside the load radius %u lie in generated cells, %u of them glowing\n", cast(double) renderer.far.lamps.inner, cast(double) renderer.far.lamps.reach, cast(double) renderer.far.lamps.walkReach(), cast(double) renderer.far.lamps.window, renderer.far.lamps.nodes.length, renderer.far.lamps.lamps.length, renderer.far.lamps.cut, frames, agreement.checked, agreement.glowing);
     }
     return exitStatus(stalled < SETTLE_STALL_RENDERS);
 }
@@ -555,7 +567,7 @@ ExitStatus renderReplay(Arguments arguments) {
 }
 
 ExitStatus replayFrames(Arguments arguments, FILE* report, ref Renderer renderer, CaptureHeader header, const(ubyte)[] bytes) {
-    Game game = Game.make(Worldgen.makeDefault(), header.reach);
+    Game game = Game.make(Worldgen.makeDefault(arguments.worlds.loaded.palette), header.reach, arguments.worlds, &LINKAGE);
     game.comfort = header.comfort;
     game.world.renderRadius = header.renderRadius;
     game.supply = ChunkSupply.onDemand;

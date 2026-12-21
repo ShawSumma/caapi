@@ -3,14 +3,20 @@ module plugins.game.input;
 import base.maybe : Maybe;
 import base.stdio : printed;
 import common.character.controller : MovementMode;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 import plugins.crafting.inventory : Cycle;
-import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, extras, isExtra, isSameKey;
+import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, isExtra, isSameKey;
 import plugins.game.clones : toggleRecording;
 import plugins.game.dropping : DropAmount, dropHeld;
-import plugins.game.game : Game, Key, KeyStroke, Naming, Screen;
+import plugins.game.game : Game;
+import plugins.game.keys : Key, KeyStroke;
+import plugins.game.mapgraph : choiceStepOf, confirmChosen, isMapShown, markHere, removeChosen, renameChosen, stepChoice;
+import plugins.game.marks : leadToNextMark;
+import plugins.game.naming : Naming;
 import plugins.game.screens : toggleInventory;
-import plugins.game.visited : choiceStepOf, confirmChosen, isMapShown, markHere, removeChosen, renameChosen, stepChoice;
+import plugins.game.senses : nextPreset;
+import plugins.game.slots : pickBlock, turnHeldBundle;
+import plugins.game.ui : Screen;
 
 enum string ESCAPE_KEY = "Escape";
 enum string ENTER_KEY = "Return";
@@ -97,8 +103,8 @@ struct Controls {
     Flags!Key held;
     Maybe!Bound awaiting;
 
-    static Controls make() {
-        return Controls(Bindings.defaults());
+    static Controls make(const(Extra)[] extras) {
+        return Controls(Bindings.defaults(extras));
     }
 
     Request keyPressed(ref Game game, const(char)[] name, KeyStroke press, Maybe!char typed) {
@@ -114,7 +120,7 @@ struct Controls {
             return Request.nothing;
         } else if (awaiting.exists) {
             if (!isSameKey(name, ESCAPE_KEY)) {
-                bindings.bind(awaiting.value, name);
+                bindings.bind(game.linkage.extras, awaiting.value, name);
             }
             awaiting = Maybe!Bound.init;
             return Request.bindingsChanged;
@@ -127,7 +133,7 @@ struct Controls {
             confirmChosen(game);
             return Request.nothing;
         } else {
-            Maybe!Bound bound = bindings.boundOf(name, game.rules);
+            Maybe!Bound bound = bindings.boundOf(game.linkage.extras, name, game.rules);
             if (isMapShown(game) && bound.exists && choiceStepOf(bound.value).exists) {
                 stepChoice(game, choiceStepOf(bound.value).value);
                 return Request.nothing;
@@ -144,7 +150,7 @@ struct Controls {
                 return Request.nothing;
             } else if (isExtra(bound.value)) {
                 if (press == KeyStroke.first) {
-                    extraOf(bound.value).press(game);
+                    game.linkage.extras.extraOf(bound.value).press(game);
                 }
                 return Request.nothing;
             } else if (heldKeyOf(cast(Action) bound.value.id).exists) {
@@ -162,9 +168,9 @@ struct Controls {
     }
 
     void keyUp(ref Game game, const(char)[] name) {
-        Maybe!Bound bound = bindings.boundOf(name, game.rules);
+        Maybe!Bound bound = bindings.boundOf(game.linkage.extras, name, game.rules);
         if (bound.exists && isExtra(bound.value)) {
-            letGo(game, extraOf(bound.value));
+            letGo(game, game.linkage.extras.extraOf(bound.value));
         } else if (bound.exists && cast(Action) bound.value.id == Action.use) {
             held.clear(Key.use);
         } else if (bound.exists && heldKeyOf(cast(Action) bound.value.id).exists) {
@@ -174,7 +180,7 @@ struct Controls {
 
     void letGoAll(ref Game game) {
         held = Flags!Key.init;
-        foreach (ref extra; extras.slice()) {
+        foreach (ref extra; game.linkage.extras) {
             letGo(game, extra);
         }
     }

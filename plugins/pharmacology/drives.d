@@ -6,10 +6,10 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import base.units : Ratio;
 import common.content.graph : ContentGraph, targetOf;
+import common.material : Materials;
 import common.perception : Perception, Sense, leveled, levelOf, reportUnread, senseNamed;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
 import plugins.pharmacology.genome : Receptor;
-import plugins.pharmacology.organism : halfNodes;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
 
 enum float FELT_THRESHOLD = 0.2f;
@@ -35,8 +35,6 @@ struct SignalDrive {
     }
 }
 
-__gshared Array!SignalDrive drives;
-
 struct ReceptorDrive {
     uint first;
     uint second;
@@ -48,27 +46,48 @@ struct ReceptorDrive {
     }
 }
 
-__gshared Array!ReceptorDrive receptorDrives;
+struct CatalystDrive {
+    uint first;
+    uint second;
+    float gain;
+    float half;
+    float reach;
 
-uint halfIndexOf(uint node) {
+    bool isOn(ref const Receptor receptor) const {
+        return (receptor.firstHalf == first && receptor.secondHalf == second) || (receptor.firstHalf == second && receptor.secondHalf == first);
+    }
+}
+
+struct HarmDrive {
+    Sense sense;
+    float gain;
+}
+
+struct Drives {
+    Array!SignalDrive signals;
+    Array!ReceptorDrive receptors;
+    Array!CatalystDrive catalysts;
+    Array!HarmDrive harms;
+}
+
+uint halfIndexOf(const(uint)[] halfNodes, uint node) {
     uint index = 0;
-    while (index < halfNodes.length && halfNodes.ptr[index] != node) {
+    while (index < halfNodes.length && halfNodes[index] != node) {
         index += 1;
     }
     return index;
 }
 
-void buildReceptorDrives(ref ContentGraph graph) {
-    receptorDrives.clear();
+void buildReceptorDrives(ref ContentGraph graph, ref const Materials materials, const(uint)[] halfNodes, ref Drives made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, RECEPTOR_DRIVE_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
             const(char)[] target = graph.nameOf(targetOf(graph, node, "drives").value);
-            Maybe!Sense sense = senseNamed(target);
+            Maybe!Sense sense = senseNamed(target, materials);
             if (!sense.exists) {
                 reportUnread(graph, graph.nodes.ptr[node].owner, target);
             } else {
-                receptorDrives.append(ReceptorDrive(halfIndexOf(targetOf(graph, node, "first").value), halfIndexOf(targetOf(graph, node, "second").value), sense.value, graph.number(at, "gain")));
+                made.receptors.append(ReceptorDrive(halfNodes.halfIndexOf(targetOf(graph, node, "first").value), halfNodes.halfIndexOf(targetOf(graph, node, "second").value), sense.value, graph.number(at, "gain")));
             }
         }
     }
@@ -84,9 +103,9 @@ float shownResponse(float response) {
     }
 }
 
-Perception feltThrough(Perception base, const(Receptor)[] receptors, const(Ratio)[] activity) {
+Perception feltThrough(ref const Drives drives, Perception base, const(Receptor)[] receptors, const(Ratio)[] activity) {
     Perception made = base;
-    foreach (ref drive; receptorDrives.slice()) {
+    foreach (ref drive; drives.receptors.slice()) {
         foreach (index, ref receptor; receptors) {
             if (drive.isOn(receptor)) {
                 made = made.leveled(drive.sense, made.levelOf(drive.sense) + Ratio(shownResponse(activity[index].value) * drive.gain));
@@ -96,9 +115,9 @@ Perception feltThrough(Perception base, const(Receptor)[] receptors, const(Ratio
     return made;
 }
 
-Perception lingering(Perception base, const(Receptor)[] receptors, const(Ratio)[] lasting) {
+Perception lingering(ref const Drives drives, Perception base, const(Receptor)[] receptors, const(Ratio)[] lasting) {
     Perception made = base;
-    foreach (ref drive; receptorDrives.slice()) {
+    foreach (ref drive; drives.receptors.slice()) {
         foreach (index, ref receptor; receptors) {
             if (drive.isOn(receptor)) {
                 made = made.leveled(drive.sense, made.levelOf(drive.sense) - Ratio(lasting[index].value * drive.gain));
@@ -108,26 +127,11 @@ Perception lingering(Perception base, const(Receptor)[] receptors, const(Ratio)[
     return made;
 }
 
-struct CatalystDrive {
-    uint first;
-    uint second;
-    float gain;
-    float half;
-    float reach;
-
-    bool isOn(ref const Receptor receptor) const {
-        return (receptor.firstHalf == first && receptor.secondHalf == second) || (receptor.firstHalf == second && receptor.secondHalf == first);
-    }
-}
-
-__gshared Array!CatalystDrive catalystDrives;
-
-void buildCatalystDrives(ref ContentGraph graph) {
-    catalystDrives.clear();
+void buildCatalystDrives(ref ContentGraph graph, const(uint)[] halfNodes, ref Drives made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, CATALYST_DRIVE_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
-            catalystDrives.append(CatalystDrive(halfIndexOf(targetOf(graph, node, "first").value), halfIndexOf(targetOf(graph, node, "second").value), graph.number(at, "gain"), graph.number(at, "half"), graph.number(at, "reach")));
+            made.catalysts.append(CatalystDrive(halfNodes.halfIndexOf(targetOf(graph, node, "first").value), halfNodes.halfIndexOf(targetOf(graph, node, "second").value), graph.number(at, "gain"), graph.number(at, "half"), graph.number(at, "reach")));
         }
     }
 }
@@ -140,9 +144,9 @@ float saturated(float shown, float half) {
     }
 }
 
-float exhaledAt(const(Receptor)[] receptors, const(Ratio)[] activity, float blocksAway) {
+float exhaledAt(ref const Drives drives, const(Receptor)[] receptors, const(Ratio)[] activity, float blocksAway) {
     float catalysis = 0;
-    foreach (ref drive; catalystDrives.slice()) {
+    foreach (ref drive; drives.catalysts.slice()) {
         if (blocksAway < drive.reach) {
             foreach (index, ref receptor; receptors) {
                 if (drive.isOn(receptor)) {
@@ -154,40 +158,32 @@ float exhaledAt(const(Receptor)[] receptors, const(Ratio)[] activity, float bloc
     return higherOf(catalysis, 0.0f);
 }
 
-float exhaledReach() {
+float exhaledReach(ref const Drives drives) {
     float reach = 0;
-    foreach (ref drive; catalystDrives.slice()) {
+    foreach (ref drive; drives.catalysts.slice()) {
         reach = higherOf(reach, drive.reach);
     }
     return reach;
 }
 
-struct HarmDrive {
-    Sense sense;
-    float gain;
-}
-
-__gshared Array!HarmDrive harmDrives;
-
-void buildHarmDrives(ref ContentGraph graph) {
-    harmDrives.clear();
+void buildHarmDrives(ref ContentGraph graph, ref const Materials materials, ref Drives made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, HARM_DRIVE_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
             const(char)[] target = graph.nameOf(targetOf(graph, node, "drives").value);
-            Maybe!Sense sense = senseNamed(target);
+            Maybe!Sense sense = senseNamed(target, materials);
             if (!sense.exists) {
                 reportUnread(graph, graph.nodes.ptr[node].owner, target);
             } else {
-                harmDrives.append(HarmDrive(sense.value, graph.number(at, "gain")));
+                made.harms.append(HarmDrive(sense.value, graph.number(at, "gain")));
             }
         }
     }
 }
 
-Perception ailing(Perception base, Ratio harm) {
+Perception ailing(ref const Drives drives, Perception base, Ratio harm) {
     Perception made = base;
-    foreach (ref drive; harmDrives.slice()) {
+    foreach (ref drive; drives.harms.slice()) {
         made = made.leveled(drive.sense, made.levelOf(drive.sense) + Ratio(harm.value * drive.gain));
     }
     return made;
@@ -209,25 +205,24 @@ MaybeIndex!uint secondSignal(const(char)[] name) {
     }
 }
 
-void buildDrives(ref ContentGraph graph) {
-    drives.clear();
+void buildDrives(ref ContentGraph graph, ref const Materials materials, ref Drives made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, DRIVE_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
             const(char)[] target = graph.nameOf(targetOf(graph, node, "drives").value);
-            Maybe!Sense sense = senseNamed(target);
+            Maybe!Sense sense = senseNamed(target, materials);
             if (!sense.exists) {
                 reportUnread(graph, graph.nodes.ptr[node].owner, target);
             } else {
-                drives.append(SignalDrive(signalNamed(graph.textAt(at, "signal")), secondSignal(graph.textAt(at, "also")), sense.value, graph.number(at, "gain")));
+                made.signals.append(SignalDrive(signalNamed(graph.textAt(at, "signal")), secondSignal(graph.textAt(at, "also")), sense.value, graph.number(at, "gain")));
             }
         }
     }
 }
 
-Perception felt(Perception base, const(Ratio)[] signals) {
+Perception felt(ref const Drives drives, Perception base, const(Ratio)[] signals) {
     Perception made = base;
-    foreach (drive; drives.slice()) {
+    foreach (drive; drives.signals.slice()) {
         made = made.leveled(drive.sense, made.levelOf(drive.sense) + drive.heard(signals) * drive.gain);
     }
     return made;

@@ -1,0 +1,60 @@
+module plugins.game.surroundings;
+
+import base.stdio : printed;
+import common.worldgen.climate : Climate;
+import plugins.game.air : Air, CellReading, LEAST_BURN_THAT_LIGHTS, airAround, cellReadingOf, hasAirCell;
+import plugins.game.game : Game;
+import plugins.game.hud : DIM, Hud, LINE_CAPACITY, Panel, RED, WHITE;
+
+enum float WARM = 0.3f;
+enum float WET = 0.3f;
+
+string warmthWord(float warmth) {
+    if (warmth > WARM) {
+        return "warm";
+    } else if (warmth < -WARM) {
+        return "cold";
+    } else {
+        return "mild";
+    }
+}
+
+string wetnessWord(float wetness) {
+    if (wetness > WET) {
+        return "wet";
+    } else if (wetness < -WET) {
+        return "dry";
+    } else {
+        return "neither wet nor dry";
+    }
+}
+
+void airRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
+    Air air = airAround(game);
+    if (hasAirCell(game)) {
+        CellReading cell = cellReadingOf(air);
+        hud.row(panel, printed(buffer[], "air cell: pressure %.2f, %.0f%% oxygen, %.0f%% residual", cast(double) cell.pressure, 100.0 * cell.oxygen, 100.0 * cell.residual), WHITE);
+    }
+    if (air.burn < LEAST_BURN_THAT_LIGHTS) {
+        hud.row(panel, "a furnace will not light here", RED);
+    } else {
+        hud.row(panel, printed(buffer[], "furnace pace here: x%g", cast(double) air.burn), DIM);
+    }
+}
+
+void surroundingRows(ref Hud hud, ref const Game game, ref Panel panel) {
+    char[LINE_CAPACITY] buffer;
+    uint slot = game.world.graph.slotOf(game.characterState.position.node).value;
+    if (game.world.graph.nodeAt(slot).hasState) {
+        Climate climate = game.world.graph.stateAt(slot).climate.climate(game.loaded.palette);
+        string warmth = warmthWord(climate.warmth(game.loaded.palette));
+        string wetness = wetnessWord(climate.wetness);
+        double cell = game.blockLength().value;
+        hud.row(panel, printed(buffer[], "%.*s and %.*s, %.0f blocks up", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
+        airRows(hud, game, panel);
+        foreach (ref display; game.linkage.displays) {
+            display.surroundings(hud, game, panel, slot);
+        }
+    }
+}

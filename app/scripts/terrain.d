@@ -30,7 +30,7 @@ void terrainShape(ref Script world) {
         foreach (step; 0 .. SHAPE_WALK_STEPS) {
             slot = graph.view.ensureNeighborSlot(slot, cast(Face)(rng.next() % FACE_COUNT));
         }
-        float relief = graph.view.ensureState(slot).climate.climate().relief;
+        float relief = graph.view.ensureState(slot).climate.climate(world.game.loaded.palette).relief;
         highest = higherOf(highest, relief);
         lowest = lowerOf(lowest, relief);
         if (fabs(relief) < PLAIN_RELIEF) {
@@ -56,22 +56,22 @@ void terrainClimate(ref Script world) {
     uint plain = 0;
     double beside = 0;
     double apart = 0;
-    Climate previous = graph.view.ensureState(graph.anchorSlot).climate.climate();
+    Climate previous = graph.view.ensureState(graph.anchorSlot).climate.climate(world.game.loaded.palette);
     foreach (_; 0 .. SHAPE_WALKS) {
         uint slot = graph.anchorSlot;
         foreach (step; 0 .. SHAPE_WALK_STEPS) {
             slot = graph.view.ensureNeighborSlot(slot, cast(Face)(rng.next() % FACE_COUNT));
         }
-        Climate here = graph.view.ensureState(slot).climate.climate();
-        Climate next = graph.view.ensureState(graph.view.ensureNeighborSlot(slot, Face.first)).climate.climate();
+        Climate here = graph.view.ensureState(slot).climate.climate(world.game.loaded.palette);
+        Climate next = graph.view.ensureState(graph.view.ensureNeighborSlot(slot, Face.first)).climate.climate(world.game.loaded.palette);
         beside += fabs(here.wetness - next.wetness) + fabs(here.heat - next.heat);
         apart += fabs(here.wetness - previous.wetness) + fabs(here.heat - previous.heat);
         previous = here;
         if (here.relief > TALL_RELIEF) {
-            highWarmth += here.warmth();
+            highWarmth += here.warmth(world.game.loaded.palette);
             high += 1;
         } else if (fabs(here.relief) < PLAIN_RELIEF) {
-            plainWarmth += here.warmth();
+            plainWarmth += here.warmth(world.game.loaded.palette);
             plain += 1;
         }
     }

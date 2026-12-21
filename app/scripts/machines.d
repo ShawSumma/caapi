@@ -11,18 +11,20 @@ import client.world : Placement;
 import common.node : cellIndex;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : DIRECTIONS;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, placedBlock;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clones : COLLATING_DRAFTS, Clone, deleteClone, slotHolding, startCloneOnSpool, toggleRecording;
-import plugins.game.game : Click, Held, Key;
+import plugins.game.game : Held;
+import plugins.game.ui : Click;
+import plugins.game.keys : Key;
 import plugins.game.restart : placeStructure;
-import plugins.game.roles : spoolItem;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
-import plugins.game.screens : actOn;
-import plugins.game.signals : Playing, choosePlaying;
+import plugins.game.signals : Playing;
+import plugins.game.signalscreen : choosePlaying;
 import plugins.game.tags : Placer;
+import plugins.game.widgets : actOn;
 import app.script : Script, degrees, named;
 import app.scripts.claims : Measure, Topic, claim, link;
 import walk = app.scripts.walk;
@@ -40,7 +42,7 @@ enum uint TOOL_SLOT = SLOT_COUNT;
 enum uint FRAME_SLOT = SLOT_COUNT + 1;
 
 bool put(ref Script world, Placement at, string name) {
-    Item item = named(name);
+    Item item = world.game.named(name);
     Material block = placedBlock(item);
     bool done = world.game.world.setVoxel(at.chunk, at.coords, block);
     if (done) {
@@ -108,7 +110,7 @@ void wiresAndPipes(ref Script world) {
         }
         BlockSpot chest = spotOf(world.game, steppedBy(world, corner, ahead, 6));
         uint held = ensureChest(world.game, chest);
-        world.game.chests.ptr[held].held.gain(Stack(named("base:lava"), BOARD_SIDE));
+        world.game.storeInto(world.game.chests.ptr[held].held, Stack(world.game.named("base:lava"), BOARD_SIDE));
         Placement over = steppedBy(world, steppedBy(world, corner, right, 4), ahead, 4);
         Position at = Position(over.chunk.node, Motion!float.shiftTo(world.game.blockCenter(over.chunk, spotOf(world.game, over).cell)));
         world.wait(BOARD_SECONDS);
@@ -140,10 +142,10 @@ void reload(ref Script world) {
 
 void equipForWork(ref Script world) {
     world.game.inventory = Inventory.init;
-    world.game.inventory.slots[0] = Stack(named("base:wood-planks"), 3);
-    world.game.inventory.slots[1] = Stack(named(TOOL_CHISEL), 1);
-    world.game.inventory.slots[TOOL_SLOT] = Stack(named(TOOL_PICKAXE), 1);
-    world.game.inventory.slots[FRAME_SLOT] = Stack(named(TOOL_FRAME), 1);
+    world.game.inventory.slots[0] = Stack(world.game.named("base:wood-planks"), 3);
+    world.game.inventory.slots[1] = Stack(world.game.named(TOOL_CHISEL), 1);
+    world.game.inventory.slots[TOOL_SLOT] = Stack(world.game.named(TOOL_PICKAXE), 1);
+    world.game.inventory.slots[FRAME_SLOT] = Stack(world.game.named(TOOL_FRAME), 1);
 }
 
 void recordMining(ref Script world) {
@@ -153,10 +155,10 @@ void recordMining(ref Script world) {
 }
 
 void cloneTools(ref Script world) {
-    Item pickaxe = named(TOOL_PICKAXE);
-    Item chisel = named(TOOL_CHISEL);
-    Item glider = named(TOOL_FRAME);
-    Item planks = named("base:wood-planks");
+    Item pickaxe = world.game.named(TOOL_PICKAXE);
+    Item chisel = world.game.named(TOOL_CHISEL);
+    Item glider = world.game.named(TOOL_FRAME);
+    Item planks = world.game.named("base:wood-planks");
     world.plane(degrees(0));
     walk.spawn(world);
     world.look(degrees(0), degrees(MACHINE_PITCH));
@@ -181,7 +183,7 @@ void cloneTools(ref Script world) {
     deleteClone(world.game, digging.id);
     world.claim(Topic.clones, "A tool a clone was given comes back when the clone is deleted.", world.game.inventory.countOf(pickaxe) == 1, Measure.of("pickaxes", world.game.inventory.countOf(pickaxe)));
     equipForWork(world);
-    world.game.inventory.slots[2] = Stack(spoolItem, COLLATING_DRAFTS);
+    world.game.inventory.slots[2] = Stack(world.game.tables.roles.spoolItem, COLLATING_DRAFTS);
     recordMining(world);
     bool unspent = world.game.inventory.countOf(pickaxe) == 1 && world.game.tapes.length == 1 && world.game.tapes.ptr[0].tools.length == 1;
     world.check(unspent, "recording onto a spool left %u pickaxes and %zu tapes", world.game.inventory.countOf(pickaxe), world.game.tapes.length);
@@ -215,11 +217,11 @@ void cloneSpoolModes(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
     world.game.inventory = Inventory.init;
-    world.game.inventory.slots[0] = Stack(spoolItem, 1);
+    world.game.inventory.slots[0] = Stack(world.game.tables.roles.spoolItem, 1);
     toggleRecording(world.game);
     world.press(SPOOL_RECORD_SECONDS, Key.forward);
     toggleRecording(world.game);
-    MaybeIndex!uint written = slotHolding(world.game.inventory, spoolItem);
+    MaybeIndex!uint written = slotHolding(world.game.inventory, world.game.tables.roles.spoolItem);
     world.check(written.exists, "recording with a blank spool wrote none");
     if (!world.isFailed) {
         world.material(written.value + 1);

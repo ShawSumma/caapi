@@ -4,6 +4,7 @@ import core.stdc.math : expf;
 import base.units : Ratio;
 import plugins.pharmacology.molecule : CENTER_CELL, Fragment, GridPoint, Molecule, Property, cellOf, propertyBit, withFragment;
 import common.worldgen.climate : Climate;
+import common.worldgen.palette : Palette;
 
 enum uint GAS_COUNT = 3;
 enum uint ASH_GAS = 2;
@@ -29,6 +30,6 @@ float rising(float value) {
     return 1 / (1 + expf(-AIR_STEEPNESS * value));
 }
 
-AirMix airOf(Climate climate) {
-    return AirMix([Ratio(rising(climate.wetness + climate.heat)), Ratio(rising(-climate.warmth())), Ratio(rising(climate.relief - ASH_RELIEF + climate.strata))]);
+AirMix airOf(ref const Palette palette, Climate climate) {
+    return AirMix([Ratio(rising(climate.wetness + climate.heat)), Ratio(rising(-climate.warmth(palette))), Ratio(rising(climate.relief - ASH_RELIEF + climate.strata))]);
 }

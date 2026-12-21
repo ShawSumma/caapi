@@ -8,14 +8,16 @@ import base.vector3 : Vec3, cross, magnitude, plus, rejectAlong, scaled;
 import common.character.controller : perpendicularTo;
 import common.graph : Graph, NodeId;
 import common.material : MaterialSet, has, including, isOccluding;
-import common.neighbors : CellHop, Lacking, Neighbourhood, hopCell, materialNear;
+import common.neighbors : CellHop, Lacking, Neighborhood, hopCell, materialNear;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
-import common.worldgen.horospheres : ROOT, chunkPointOf, ensureGravityAt, ensureHorosphereHeight, ensurePlaneHeight;
-import common.worldgen.palette : palette;
+import common.worldgen.climatehere : ensureHorosphereHeight, ensurePlaneHeight;
+import common.worldgen.gravity : ensureGravityAt;
+import common.worldgen.horospheres : ROOT, chunkPointOf;
+import common.worldgen.palette : Palette;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Material;
+import contract.material : Material;
 import app.script : Script;
 import app.scripts.claims : Measure, Topic, claim;
 import walk = app.scripts.walk;
@@ -167,7 +169,7 @@ Vec3!int cellAt(size_t axis, int along, int first, int second) {
     return cell;
 }
 
-MaterialSet groundLaid() {
+MaterialSet groundLaid(ref const Palette palette) {
     MaterialSet ground = MaterialSet.init.including(palette.flatFill);
     foreach (ref rule; palette.cover.slice()) {
         ground = ground.including(rule.material);
@@ -199,12 +201,12 @@ Maybe!Material exposedAt(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, 
         foreach (step; STEPS) {
             Vec3!int beside = cell;
             beside[axis] += step;
-            if (!isOccluding(graph.materialNear(chunk, beside, lacking))) {
+            if (!graph.materials.isOccluding(graph.materialNear(chunk, beside, lacking))) {
                 open = true;
             }
         }
     }
-    if (isOccluding(own) && ground.has(own) && open && lacking.read == Neighbourhood.whole) {
+    if (graph.materials.isOccluding(own) &&ground.has(own) && open && lacking.read == Neighborhood.whole) {
         return Maybe!Material.of(own);
     } else {
         return Maybe!Material.init;
@@ -249,7 +251,7 @@ void coverFaces(ref Script world) {
     if (!world.isFailed) {
         world.game.generateWithin(walk.ensureVertex(world.game.world.graph, valley.value.floor), Length(GENERATED_REACH));
         const(Graph)* graph = &world.game.world.graph;
-        MaterialSet ground = groundLaid();
+        MaterialSet ground = groundLaid(graph.palette);
         FaceCount nodes;
         FaceCount walls;
         foreach (slot; 0 .. graph.slotCount) {

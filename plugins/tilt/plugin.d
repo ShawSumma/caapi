@@ -1,24 +1,20 @@
 module plugins.tilt.plugin;
 
 import common.content.content : graphOf;
-import plugins.api.api : Registry;
-import plugins.api.content : Content, Dependency, FIRST_VERSION, Manifest, dependencyOn;
-import plugins.game.game : extend;
+import contract.content : Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
+import contract.registry : Registry;
 import game = plugins.game.plugin;
-import plugins.game.save : sections;
-import plugins.tilt.tilt : EXTENSION, SECTION, buildTilt, defineTilt, guest;
+import plugins.tilt.tilt : TiltTables, buildTilt, defineTilt;
 
 enum string NAME = "tilt";
 
-void resolve(const(Content)* content) {
-    buildTilt(graphOf(content));
+void resolve(const(Content)* content, void* state) {
+    buildTilt(graphOf(content), stateOf!TiltTables(state));
 }
 
 immutable Dependency[1] NEEDS = [dependencyOn(game.NAME)];
-immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineTilt, &resolve, null, null, import("plugins/tilt/tilt.decl"), import("plugins/tilt/tilt.content"));
+immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineTilt, &resolve, null, null, import("plugins/tilt/tilt.decl"), import("plugins/tilt/tilt.content"), TiltTables.sizeof);
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    guest = extend(EXTENSION);
-    sections.append(SECTION);
 }

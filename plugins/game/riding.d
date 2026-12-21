@@ -10,13 +10,15 @@ import common.character.controller : Footing;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND;
 import common.position : Position;
+import contract.content : ContentRef, Holder;
+import contract.flags : Flags;
+import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import geometry.lorentz : Motion;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
-import plugins.api.flags : Flags;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotAt, spotOf;
-import plugins.game.game : Beacon, Game, Held, Key;
+import plugins.game.beacons : Beacon, sightingOf;
+import plugins.game.game : Game, Held;
+import plugins.game.keys : Key;
 import plugins.game.turning : targetedBy;
 
 enum uint LAUNCH_STEPS = 2;
@@ -35,20 +37,22 @@ struct Onward {
     float toward = 0;
 }
 
-__gshared Array!float carSpeeds;
-__gshared Array!Material carRails;
+struct Cars {
+    Array!float speeds;
+    Array!Material rails;
+}
 
-void buildRiding(ref ContentGraph graph) {
+void buildRiding(ref ContentGraph graph, ref Cars made) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
-            carSpeeds.append(cast(float) graph.number(ContentRef(node, Holder.node), "car-speed"));
-            carRails.append(targetedBy(graph, node, "rides"));
+            made.speeds.append(cast(float) graph.number(ContentRef(node, Holder.node), "car-speed"));
+            made.rails.append(targetedBy(graph, node, "rides"));
         }
     }
 }
 
-bool isCar(Material material) {
-    return carSpeeds.ptr[material.id] > 0 && carRails.ptr[material.id] != Material.none;
+bool isCar(ref const Cars cars, Material material) {
+    return cars.speeds.ptr[material.id] > 0 && cars.rails.ptr[material.id] != Material.none;
 }
 
 Maybe!BlockSpot carUnder(ref const Game game) {
@@ -60,7 +64,7 @@ Maybe!BlockSpot carUnder(ref const Game game) {
             return Maybe!BlockSpot.init;
         } else {
             Maybe!Material there = game.materialAt(under.value.chunk, under.value.cell);
-            if (there.exists && isCar(there.value)) {
+            if (there.exists && game.tables.cars.isCar(there.value)) {
                 return under;
             } else {
                 return Maybe!BlockSpot.init;
@@ -105,7 +109,7 @@ void launch(ref Game game) {
 void carry(ref Game game, Time each) {
     BlockSpot car = game.ride.car.value;
     Material riding = game.materialAt(car.chunk, car.cell).value;
-    Material rail = carRails.ptr[riding.id];
+    Material rail = game.tables.cars.rails.ptr[riding.id];
     Onward onward = onwardFrom(game, car, rail);
     if (!onward.next.exists) {
         if (game.ride.moved > 0) {
@@ -132,7 +136,7 @@ void stepRide(ref Game game, Flags!Key held, Time dt) {
         if (!game.ride.car.exists || game.ride.car.value != under.value) {
             game.ride = Ride(under);
         }
-        Time each = Time(1 / carSpeeds.ptr[game.materialAt(under.value.chunk, under.value.cell).value.id]);
+        Time each = Time(1 / game.tables.cars.speeds.ptr[game.materialAt(under.value.chunk, under.value.cell).value.id]);
         game.ride.owed = game.ride.owed + dt;
         while (game.ride.car.exists && game.ride.owed >= each) {
             game.ride.owed = game.ride.owed - each;

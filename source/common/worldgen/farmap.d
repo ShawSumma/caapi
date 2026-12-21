@@ -1,28 +1,25 @@
 module common.worldgen.farmap;
 
+import core.stdc.math : acosh, cos, cosh, fabs, pow, sin, sinh, sqrt;
+import core.stdc.string : memcpy;
 import base.array : Array;
 import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap;
-import common.graph : Graph;
-import common.view : GraphView, SlotKey;
-import common.worldgen.climate : ClimateSpread, ReliefMoments, addInnovationWeights, addSurfaceShares, climateSpread, innovationVariance, reliefMoments, reliefMomentsExact;
-import common.worldgen.palette : DRIFT_COUNT, Drift, palette;
-import common.worldgen.climate : NodeClimate;
-import core.stdc.math : acosh, cos, cosh, fabs, pow, sin, sinh, sqrt;
-import base.numbers : PI;
-import base.vector3 : Vec3;
+import base.numbers : PI, higherOf, lowerOf;
+import base.vector3 : Vec3, cross, unit;
+import common.graph : Graph, NodeId;
 import common.position : Position;
-import common.worldgen.plane : Plane;
-import geometry.lorentz : Motion;
-import core.stdc.string : memcpy;
-import common.graph : NodeId;
-import base.numbers : higherOf, lowerOf;
+import common.view : GraphView, SlotKey;
+import common.worldgen.climate : NodeClimate;
+import common.worldgen.climatestats : ClimateSpread, ReliefMoments, addInnovationWeights, addSurfaceShares, climateSpread, innovationVariance, reliefMoments, reliefMomentsExact;
 import common.worldgen.generation : anchorMotionOf;
-import geometry.lorentz : Vec4;
 import common.worldgen.horospheres : Crust, HorosphereId, ROOT, UndersideSpread, ensureGroundNode, ensureGrounds, undersideSpread;
+import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
+import common.worldgen.plane : Plane, footOn;
 import common.worldgen.structure : GROUND_RING, ensureGroundRing, isBeyond;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : Face;
-import plugins.api.api : MOST_MATERIALS, Material;
+import geometry.lorentz : Motion, Vec4;
 
 enum uint NO_PARENT = uint.max;
 enum size_t FAR_NODES_PER_CHECK = 1024;
@@ -114,18 +111,18 @@ FarNode farNodeAt(ref GraphView view, uint slot, uint generations) {
     double hillsVariance = spread.variances[Drift.broad] + spread.variances[Drift.local];
     HashMap!(SlotKey, double) ruggedWeights;
     view.addInnovationWeights(slot, generations, 1, Drift.ruggedness, ruggedWeights);
-    ReliefMoments relief = reliefMomentsExact(spread.mean.broad + spread.mean.local, hillsVariance, spread.mean.ruggedness, ruggedWeights);
+    ReliefMoments relief = view.palette.reliefMomentsExact(spread.mean.broad + spread.mean.local, hillsVariance, spread.mean.ruggedness, ruggedWeights);
     ruggedWeights.release();
     double calm = spread.mean.calm;
     made.own.relief = calm * relief.mean;
     made.own.reliefSquare = calm * calm * relief.square;
-    UndersideSpread under = undersideSpread(spread, view.horospheres.crustOf(ROOT), view.idAt(slot).spice());
+    UndersideSpread under = view.palette.undersideSpread(spread, view.horospheres.crustOf(ROOT), view.idAt(slot).spice());
     made.own.underside = under.depth;
     made.own.undersideSquare = under.depthSquare;
     made.own.nodes = 1;
     made.roof = leadingShares(under.shares);
     double[MOST_MATERIALS] surface = 0;
-    addSurfaceShares(spread, view.idAt(slot).spice(), 1, surface);
+    view.palette.addSurfaceShares(spread, view.idAt(slot).spice(), 1, surface);
     made.surface = leadingShares(surface);
     return made;
 }
@@ -151,16 +148,17 @@ struct GenerationVariances {
         }
         variances[generations][] = 0;
         uint count = 0;
-        for (size_t index = sampled.length - 1; index > 0 && count < VARIANCE_SAMPLES; index -= step) {
+        size_t last = sampled.length - 1;
+        size_t taken = 0;
+        while (taken * step < last && count < VARIANCE_SAMPLES) {
+            size_t index = last - taken * step;
             if (view.depthOf(sampled[index].slot) > generations) {
                 foreach (drift; 0 .. DRIFT_COUNT) {
                     variances[generations][drift] += view.innovationVariance(sampled[index].slot, generations, cast(Drift) drift);
                 }
                 count += 1;
             }
-            if (index < step) {
-                break;
-            }
+            taken += 1;
         }
         foreach (drift; 0 .. DRIFT_COUNT) {
             variances[generations][drift] /= count;
@@ -248,6 +246,7 @@ FarMoments momentsByDepth(ref GraphView view, ref const GenerationVariances tabl
 }
 
 struct CellInput {
+    const(Palette)* palette;
     NodeClimate known;
     Crust crust;
     ulong spice;
@@ -256,6 +255,7 @@ struct CellInput {
 
 CellInput cellInputOf(ref GraphView view, uint root, const(double)[] atDepth) {
     CellInput made;
+    made.palette = &view.palette();
     made.known = view.ensureState(root).climate;
     made.crust = view.horospheres.crustOf(ROOT);
     made.spice = view.idAt(root).spice();
@@ -267,10 +267,10 @@ FarMoments cellMoments(ref const CellInput input, ref const GenerationVariances 
     FarMoments made;
     foreach (depth, members; input.atDepth) {
         if (members > 0) {
-            ClimateSpread spread = spreadFromKnown(input.known, table, depth);
-            ReliefMoments relief = reliefMoments(spread.mean.broad + spread.mean.local, spread.variances[Drift.broad] + spread.variances[Drift.local], spread.mean.ruggedness, spread.variances[Drift.ruggedness]);
+            ClimateSpread spread = (*input.palette).spreadFromKnown(input.known, table, depth);
+            ReliefMoments relief = (*input.palette).reliefMoments(spread.mean.broad + spread.mean.local, spread.variances[Drift.broad] + spread.variances[Drift.local], spread.mean.ruggedness, spread.variances[Drift.ruggedness]);
             double calm = spread.mean.calm;
-            UndersideSpread under = undersideSpread(spread, input.crust, input.spice);
+            UndersideSpread under = (*input.palette).undersideSpread(spread, input.crust, input.spice);
             made.relief += members * calm * relief.mean;
             made.reliefSquare += members * calm * calm * relief.square;
             made.underside += members * under.depth;
@@ -278,7 +278,7 @@ FarMoments cellMoments(ref const CellInput input, ref const GenerationVariances 
             made.nodes += members;
             if (colors !is null) {
                 double[MOST_MATERIALS] surface = 0;
-                addSurfaceShares(spread, input.spice, 1, surface);
+                (*input.palette).addSurfaceShares(spread, input.spice, 1, surface);
                 foreach (id; 0 .. MOST_MATERIALS) {
                     foreach (part; 0 .. COLOR_PARTS) {
                         made.surface[part] += members * surface[id] * (*colors)[id][part];
@@ -305,28 +305,25 @@ void cellMomentsJob(void* context, size_t index, uint worker) {
 
 double reliefVarianceFromRoot(ref GraphView view, ref const GenerationVariances table, uint root, double depthBelow) {
     ClimateSpread spread = spreadFromRoot(view, table, root, depthBelow);
-    ReliefMoments relief = reliefMoments(spread.mean.broad + spread.mean.local, spread.variances[Drift.broad] + spread.variances[Drift.local], spread.mean.ruggedness, spread.variances[Drift.ruggedness]);
+    ReliefMoments relief = view.palette.reliefMoments(spread.mean.broad + spread.mean.local, spread.variances[Drift.broad] + spread.variances[Drift.local], spread.mean.ruggedness, spread.variances[Drift.ruggedness]);
     double calm = spread.mean.calm;
     return calm * calm * (relief.square - relief.mean * relief.mean);
 }
 
 ClimateSpread spreadFromRoot(ref GraphView view, ref const GenerationVariances table, uint root, double depthBelow) {
-    return spreadFromKnown(view.ensureState(root).climate, table, depthBelow);
+    return view.palette.spreadFromKnown(view.ensureState(root).climate, table, depthBelow);
 }
 
-ClimateSpread spreadFromKnown(NodeClimate known, ref const GenerationVariances table, double depthBelow) {
+ClimateSpread spreadFromKnown(ref const Palette palette, NodeClimate known, ref const GenerationVariances table, double depthBelow) {
     ClimateSpread spread;
-    spread.mean = known;
-    spread.mean.broad = pow(palette.shape.keep[Drift.broad], depthBelow) * known.broad;
-    spread.mean.local = pow(palette.shape.keep[Drift.local], depthBelow) * known.local;
-    spread.mean.heat = pow(palette.shape.keep[Drift.heat], depthBelow) * known.heat;
-    spread.mean.wetness = pow(palette.shape.keep[Drift.wetness], depthBelow) * known.wetness;
-    spread.mean.strata = pow(palette.shape.keep[Drift.strata], depthBelow) * known.strata;
-    spread.mean.ruggedness = pow(palette.shape.keep[Drift.ruggedness], depthBelow) * known.ruggedness;
-    spread.mean.shield = pow(palette.shape.keep[Drift.shield], depthBelow) * known.shield;
+    float[DRIFT_COUNT] held = known.drifts();
+    float[DRIFT_COUNT] kept;
     foreach (index; 0 .. DRIFT_COUNT) {
+        kept[index] = pow(palette.shape.keep[index], depthBelow) * held[index];
         spread.variances[index] = table.at(cast(Drift) index, depthBelow);
     }
+    spread.mean = NodeClimate.ofDrifts(kept);
+    spread.mean.calm = known.calm;
     return spread;
 }
 
@@ -631,21 +628,17 @@ struct GroundFrame {
     static GroundFrame of(Plane surface, Vec4!double eye) {
         GroundFrame made;
         made.eye = eye;
-        double cosine = cosh(surface.height);
-        made.normal = Vec4!double([surface.up.x * cosine, surface.up.y * cosine, surface.up.z * cosine, -sinh(surface.height)]);
-        double above = made.normal.minkowski(eye);
-        foreach (part; 0 .. 4) {
-            made.foot.c[part] = (eye.c[part] - above * made.normal.c[part]) / sqrt(1 + above * above);
-        }
-        made.atFoot = Motion!float.shiftTo(Vec4!float([cast(float) made.foot.c[0], cast(float) made.foot.c[1], cast(float) made.foot.c[2], cast(float) made.foot.c[3]]).toPoint());
+        made.normal = surface.unitNormal();
+        made.foot = footOn(made.normal, eye);
+        made.atFoot = Motion!float.shiftTo(made.foot.as!float().toPoint());
         Vec4!double local = made.atFoot.inverse().as!double() * made.normal;
-        made.up = unitOf(Vec3!double(local.c[0], local.c[1], local.c[2]));
+        made.up = Vec3!double(local.c[0], local.c[1], local.c[2]).unit();
         Vec3!double helper = Vec3!double(1, 0, 0);
         if (fabs(made.up.x) > PLANE_FLIP) {
             helper = Vec3!double(0, 1, 0);
         }
-        made.first = unitOf(crossOf(made.up, helper));
-        made.second = crossOf(made.up, made.first);
+        made.first = made.up.cross(helper).unit();
+        made.second = made.up.cross(made.first);
         return made;
     }
 
@@ -657,15 +650,6 @@ struct GroundFrame {
         Vec4!double local = Vec4!double([direction.x * sinh(reach), direction.y * sinh(reach), direction.z * sinh(reach), cosh(reach)]);
         return atFoot.as!double() * local;
     }
-}
-
-Vec3!double unitOf(Vec3!double v) {
-    double length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-    return Vec3!double(v.x / length, v.y / length, v.z / length);
-}
-
-Vec3!double crossOf(Vec3!double a, Vec3!double b) {
-    return Vec3!double(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
 
 LandMap startLandMap(ref const GroundFrame frame, HorosphereId ground) {
@@ -691,7 +675,7 @@ GroundFrame groundFrameOf(ref Graph graph, Position eye) {
     return made;
 }
 
-float[4] landTexelOf(ref const FarMoments cell) {
+float[4] landTexelOf(ref const Palette palette, ref const FarMoments cell) {
     float[4] made = 0;
     foreach (part; 0 .. COLOR_PARTS) {
         made[part] = cast(float)(cell.surface[part] / cell.nodes);
@@ -700,12 +684,12 @@ float[4] landTexelOf(ref const FarMoments cell) {
     return made;
 }
 
-void sampleAzimuth(ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, ref LandMap made, uint azimuth) {
+void sampleAzimuth(ref const Palette palette, ref const FarMap map, const(uint)[] covering, const(FarMoments)[] moments, ref LandMap made, uint azimuth) {
     Vec3!double direction = made.frame.toward(2 * PI * azimuth / made.azimuths);
     uint near = 0;
     foreach (ring; 0 .. made.rings) {
         near = map.nearestTo(near, made.toAnchor * made.frame.pointAt(direction, ring * LAND_RING_STEP));
-        made.texels.ptr[cast(size_t) ring * made.azimuths + azimuth] = landTexelOf(moments[covering[near]]);
+        made.texels.ptr[cast(size_t) ring * made.azimuths + azimuth] = palette.landTexelOf(moments[covering[near]]);
     }
 }
 

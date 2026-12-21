@@ -7,17 +7,18 @@ import base.vector3 : Vec3, cross, dot, magnitude, negated, scaled;
 import common.character.controller : Footing, GravityShift, MovementMode, Shift, movedBy, perpendicularTo, shifted, wayTo;
 import common.graph : Graph, NodeId;
 import common.position : Position;
-import common.worldgen.horospheres : Gravity, ensureGravityAt;
+import common.worldgen.gravity : Gravity, ensureGravityAt;
 import common.worldgen.structure : SiteFrame, forwarded, moveToLevel, rootSite, turnSite;
 import geometry.cube : Cell;
 import geometry.lorentz : Motion, Point;
 import app.script : Script, degrees, materialNamed, named;
-import plugins.api.api : Turn;
+import contract.site : Turn;
 import plugins.crafting.inventory : Stack;
 import app.scripts.claims : Measure, Topic, claim;
 import plugins.game.around : BlockSpot, spotAt;
+import plugins.game.beacons : sightingOfPlace;
 import plugins.game.clones : Clone, toggleRecording;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 import common.worldgen.generation : Worldgen;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Writer, applyEdits, applyState, readGame, writeGame;
@@ -32,7 +33,7 @@ bool setUnderFoot(ref Script world, string material) {
     if (under.exists) {
         ubyte dimension = world.game.world.graph.layout.dimension;
         uint cell = under.value.cell;
-        world.game.world.setVoxel(under.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed(material));
+        world.game.world.setVoxel(under.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), world.game.materialNamed(material));
     }
     return under.exists;
 }
@@ -111,7 +112,7 @@ void saved(ref Script world) {
 
 void plumb(ref Script world) {
     standOnPlane(world);
-    world.game.inventory.slots[0] = Stack(named("tilt:plumb"), 1);
+    world.game.inventory.slots[0] = Stack(world.game.named("tilt:plumb"), 1);
     world.material(1);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
     world.interact();

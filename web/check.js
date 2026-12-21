@@ -115,27 +115,27 @@ const check = () => {
     }
     game.attach(new WebAssembly.Instance(module, game.imports));
     const started = performance.now();
-    game.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
-    game.exports.web_enter(FIRST_WORLD);
+    game.start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+    game.exports.web_enter(game.session, FIRST_WORLD);
     note("started in " + Math.round(performance.now() - started) + "ms");
-    game.exports.web_capture(1);
+    game.exports.web_capture(game.session, 1);
     const renderer = game.gl.getExtension("WEBGL_debug_renderer_info");
     if (renderer !== null) {
         note("renderer: " + game.gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL));
     }
 
-    const keyDown = (code) => game.exports.web_key_down(game.name(keyNameOf(code)), 0);
-    const keyUp = (code) => game.exports.web_key_up(game.name(keyNameOf(code)));
+    const keyDown = (code) => game.exports.web_key_down(game.session,game.name(keyNameOf(code)), 0);
+    const keyUp = (code) => game.exports.web_key_up(game.session,game.name(keyNameOf(code)));
     const click = (button) => {
-        game.exports.web_button(button, 0, 0);
-        game.exports.web_button_up(button);
+        game.exports.web_button(game.session,button, 0, 0);
+        game.exports.web_button_up(game.session,button);
     };
 
     const memoryMegabytes = () => Math.round(game.exports.memory.buffer.byteLength / BYTES_PER_MEGABYTE);
 
     const runFrames = (count) => {
         for (let frame = 0; frame < count; frame += 1) {
-            game.exports.web_frame();
+            game.exports.web_frame(game.session);
         }
     };
 
@@ -180,7 +180,7 @@ const check = () => {
             drawCell(context, world, world + " " + worldName());
             keyDown("BracketRight");
             keyUp("BracketRight");
-            game.exports.web_frame();
+            game.exports.web_frame(game.session);
         }
         note("toured " + worlds + " worlds, memory " + memoryMegabytes() + "MB, gl error " + game.gl.getError());
     };
@@ -207,19 +207,19 @@ const check = () => {
         keyDown("KeyW");
         runFrames(frames);
         keyUp("KeyW");
-        game.exports.web_save();
+        game.exports.web_save(game.session);
         const written = savedTexts();
         note("flew " + frames + " frames, saved " + written.length + " world(s), " + written.map((text) => text.length).join(", ") + " chars");
         const again = createGame(document.createElement("canvas"), (text) => {
             lastStatus = text;
         }, failures.show, {antialias: false, alpha: false, depth: false, stencil: false});
         again.attach(new WebAssembly.Instance(module, again.imports));
-        again.exports.web_start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
-        again.exports.web_enter(FIRST_WORLD);
+        again.start(checkWidth, checkHeight, renderRadiusFromAddress(), CREATIVE);
+        again.exports.web_enter(again.session, FIRST_WORLD);
         for (let frame = 0; frame < SETTLE_FRAMES; frame += 1) {
-            again.exports.web_frame();
+            again.exports.web_frame(again.session);
         }
-        again.exports.web_save();
+        again.exports.web_save(again.session);
         const rewritten = savedTexts();
         note("a second game loaded it and " + (rewritten.join() !== written.join() ? "saved it again, so the save was accepted" : "did not save it again, so the save was refused"));
         note("failure: " + (failures.failed ? "yes" : "none"));
@@ -229,12 +229,12 @@ const check = () => {
         const context = makeSheet(13);
         runFrames(SETTLE_FRAMES);
         drawCell(context, 0, "start");
-        game.exports.web_motion(0, LOOK_DOWN_COUNTS);
+        game.exports.web_motion(game.session,0, LOOK_DOWN_COUNTS);
         runFrames(30);
         drawCell(context, 1, "look down");
-        game.exports.web_button(LEFT_BUTTON, 0, 0);
+        game.exports.web_button(game.session,LEFT_BUTTON, 0, 0);
         runFrames(MINING_FRAMES);
-        game.exports.web_button_up(LEFT_BUTTON);
+        game.exports.web_button_up(game.session,LEFT_BUTTON);
         runFrames(ACTION_FRAMES);
         drawCell(context, 2, "mined a block");
         click(RIGHT_BUTTON);
@@ -243,7 +243,7 @@ const check = () => {
         pressed("KeyE", 30, "inventory (E)", context, 12);
         keyDown("KeyE");
         keyUp("KeyE");
-        game.exports.web_motion(0, -LOOK_DOWN_COUNTS);
+        game.exports.web_motion(game.session,0, -LOOK_DOWN_COUNTS);
         runFrames(30);
         pressed("KeyW", ACTION_FRAMES, "walked forward", context, 4);
         pressed("Space", 30, "jumped", context, 5);
@@ -289,14 +289,14 @@ const check = () => {
         for (let step = 0; step < steps; step += 1) {
             keyDown("BracketRight");
             keyUp("BracketRight");
-            game.exports.web_frame();
+            game.exports.web_frame(game.session);
         }
     };
 
     const world = () => {
         const frames = parseInt(parameters.get("frames")) || CHECK_FRAMES;
         stepWorlds();
-        game.exports.web_motion(parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
+        game.exports.web_motion(game.session,parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
         keyDown("KeyW");
         runFrames(parseInt(parameters.get("walk")) || 0);
         keyUp("KeyW");
@@ -315,7 +315,7 @@ const check = () => {
 
     const pixel = new Uint8Array(PIXEL_CHANNELS);
 
-    const frameReport = () => new Float64Array(game.exports.memory.buffer, game.exports.web_frame_report(), FRAME_REPORT_WORDS).slice();
+    const frameReport = () => new Float64Array(game.exports.memory.buffer, game.exports.web_frame_report(game.session), FRAME_REPORT_WORDS).slice();
 
     const timedFrame = (samples) => {
         phase.uploads = 0;
@@ -324,7 +324,7 @@ const check = () => {
         phase.inFinish = 0;
         phase.inOthers = 0;
         phase.frameStart = performance.now();
-        game.exports.web_frame();
+        game.exports.web_frame(game.session);
         const frameEnd = performance.now();
         game.gl.readPixels(0, 0, 1, 1, game.gl.RGBA, game.gl.UNSIGNED_BYTE, pixel);
         const gpuEnd = performance.now();
@@ -372,7 +372,7 @@ const check = () => {
     const bench = () => {
         note("extensions: " + game.gl.getSupportedExtensions().join(" "));
         stepWorlds();
-        game.exports.web_frame();
+        game.exports.web_frame(game.session);
         note("world: " + worldName());
         const loading = newSamples();
         let quiet = 0;
@@ -407,8 +407,8 @@ const check = () => {
 
     const clickAt = (name, fallback) => {
         const [x, y] = pointOf(name, fallback);
-        game.exports.web_button(LEFT_BUTTON, x, y);
-        game.exports.web_button_up(LEFT_BUTTON);
+        game.exports.web_button(game.session,LEFT_BUTTON, x, y);
+        game.exports.web_button_up(game.session,LEFT_BUTTON);
         runFrames(2);
     };
 
@@ -429,7 +429,7 @@ const check = () => {
         drawCell(context, 2, "lens taken");
         keyDown("KeyI");
         keyUp("KeyI");
-        game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || LOOK_DOWN_COUNTS);
+        game.exports.web_motion(game.session,0, parseFloat(parameters.get("pitch")) || LOOK_DOWN_COUNTS);
         runFrames(30);
         drawCell(context, 3, "looking down");
         click(RIGHT_BUTTON);
@@ -441,8 +441,8 @@ const check = () => {
     };
 
     const clickPoint = (point, button) => {
-        game.exports.web_button(button, point[0], point[1]);
-        game.exports.web_button_up(button);
+        game.exports.web_button(game.session,button, point[0], point[1]);
+        game.exports.web_button_up(game.session,button);
         runFrames(2);
     };
 
@@ -479,7 +479,7 @@ const check = () => {
         });
         drawCell(context, 0, "blocks taken");
         tapped("KeyI");
-        game.exports.web_motion(0, parseFloat(parameters.get("pitch")) || SIGNAL_LOOK_COUNTS);
+        game.exports.web_motion(game.session,0, parseFloat(parameters.get("pitch")) || SIGNAL_LOOK_COUNTS);
         runFrames(30);
         placed(2);
         drawCell(context, 1, "lever off");
@@ -504,7 +504,7 @@ const check = () => {
         if (stopped("shown")) {
             return;
         }
-        game.exports.web_motion(parseFloat(parameters.get("turn")) || PIPE_TURN_COUNTS, 0);
+        game.exports.web_motion(game.session,parseFloat(parameters.get("turn")) || PIPE_TURN_COUNTS, 0);
         runFrames(30);
         placed(CHEST_SLOT);
         drawCell(context, 6, "chest set down");
@@ -543,7 +543,7 @@ const check = () => {
             return;
         }
         clickAt("sight", UPPER_VOID);
-        game.exports.web_motion(parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
+        game.exports.web_motion(game.session,parseFloat(parameters.get("turn")) || 0, parseFloat(parameters.get("pitch")) || 0);
         runFrames(parseInt(parameters.get("frames")) || CHECK_FRAMES);
         note("status: " + lastStatus);
         note("gl error " + game.gl.getError());

@@ -12,15 +12,18 @@ import common.worldgen.horospheres : HorosphereId, ROOT, Rise, ensureHorosphereO
 import common.worldgen.structure : SiteFrame, forwarded, groundSite, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : HorosphereForm, KindTag, Turn, tagNamed;
-import plugins.game.game : Key, RouteWaypoint;
+import contract.grounds : HorosphereForm;
+import contract.site : Turn;
+import contract.tags : KindTag, tagNamed;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import app.script : Script, degrees;
 import app.scripts.structure_climb : STRAIGHT_SCENE;
 import app.scripts.structure_straight : LEAST_SWEEP_STOPS, SweepPath;
 import app.scripts.tests : nthSweep;
 import app.scripts.views : SPAWN_GROUNDS, aimAt, followRoute, noclip;
 import climb = app.scripts.climb;
-import client.structures : ensureRisingTag;
+import client.hosting : ensureRisingTag;
 import walk = app.scripts.walk : FLY_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
 
 enum float LANDMARK_APART = 1.5f;

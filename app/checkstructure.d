@@ -8,7 +8,9 @@ import base.clock : nowMilliseconds;
 import base.hashmap : HashMap, Present;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, NodeId;
 import common.node : cellIndex;
@@ -19,9 +21,10 @@ import common.worldgen.generation : ChunkParams, GeneratedVoxels, Worldgen;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.store : dropTile;
 import common.worldgen.structure : ColumnSpot, SiteFrame, altitude, columnPoint, edgeLength, forwarded, rootSite, sitePlacement, turnSite;
+import contract.material : Material;
+import contract.site : Turn;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
 import geometry.lorentz : Motion, Point;
-import plugins.api.api : Material, Turn;
 
 enum uint SLICE_QUARTERS_AROUND = 4;
 enum uint SLICE_QUARTERS_OF_FACE = 5;
@@ -48,9 +51,9 @@ size_t countFilled(ref Graph graph, uint slot) {
     return filled;
 }
 
-ExitStatus dumpStructure(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus dumpStructure(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         NearbyScratch scratch;
         NearbyNode[] nearby = scratch.collectAll(graph, Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), STRUCTURE_DUMP_RADIUS);
@@ -70,9 +73,9 @@ ExitStatus dumpStructure(FILE* output, ubyte dimension, Worldgen worldgen) {
     return status;
 }
 
-ExitStatus checkRepaint(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkRepaint(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     uint differing = 0;
     if (!problem.isPresent) {
         NearbyScratch scratch;
@@ -139,9 +142,9 @@ void hashStructured(ref Graph graph, const(NearbyNode)[] nearby, ref HashMap!(No
     }
 }
 
-ExitStatus checkForget(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkForget(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     uint differing = 0;
     uint forgotten = 0;
     if (!problem.isPresent) {
@@ -213,9 +216,9 @@ ExitStatus checkForget(FILE* output, ubyte dimension, Worldgen worldgen) {
     return exitStatus(!problem.isPresent && differing == 0 && forgotten > 0);
 }
 
-ExitStatus printSlices(FILE* output, ubyte dimension, Worldgen worldgen, int height) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printSlices(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen, int height) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         SiteFrame root = rootSite(graph.anchorSlot);
         SiteFrame[2] vertices = [root, forwarded(root, 1)];
@@ -276,7 +279,7 @@ ulong hashGenerated(ref Graph graph, uint slot) {
     ulong hash = 0;
     foreach (cornerIndex; 0 .. CORNER_COUNT) {
         GeneratedVoxels generated = ChunkParams.make(graph.view, slot, cast(Corner) cornerIndex).generateVoxels();
-        hash += ContentHashes.fromVoxels(cast(Corner) cornerIndex, generated.voxels, graph.layout.dimension).materials.first;
+        hash += ContentHashes.fromVoxels(graph.materials(), cast(Corner) cornerIndex, generated.voxels, graph.layout.dimension).materials.first;
         generated.voxels.release();
     }
     return hash;

@@ -2,8 +2,9 @@ module common.worldgen.blueprint;
 
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
+import base.limbo : Limbo;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : clamped, higherOf, lowerOf;
+import base.numbers : clamped, floorDivision, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
@@ -13,8 +14,10 @@ import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
 import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
+import contract.material : MOST_MATERIALS, Material;
+import contract.site : Down, Extent, Repeat, Span, Weight;
+import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
-import plugins.api.api : Down, Extent, KindTag, MOST_MATERIALS, Material, Repeat, RoomTag, Span, Weight;
 
 enum ulong PLACED_RANK = 0;
 enum ulong TILE_RANK_BIT = 1;
@@ -493,28 +496,28 @@ struct Blueprint {
     uint restoredTiles;
     ubyte dimension;
 
-    static Blueprint make(ubyte chunkDimension) {
+    static Blueprint make(ubyte chunkDimension, Limbo* retired) {
         Blueprint blueprint;
         blueprint.dimension = chunkDimension;
-        blueprint.lines.admitReaders();
-        blueprint.lineStates.admitReaders();
-        blueprint.runsOn.admitReaders();
-        blueprint.linePins.admitReaders();
-        blueprint.tiles.admitReaders();
-        blueprint.route.admitReaders();
-        blueprint.flats.admitReaders();
-        blueprint.unders.admitReaders();
-        blueprint.zones.admitReaders();
-        blueprint.zonesOn.admitReaders();
-        blueprint.rooms.admitReaders();
-        blueprint.roomsOn.admitReaders();
-        blueprint.spun.admitReaders();
-        blueprint.authors.admitReaders();
-        blueprint.materials.admitReaders();
-        blueprint.lineIndex.admitReaders();
-        blueprint.touchedEdges.admitReaders();
-        blueprint.claims.admitReaders();
-        blueprint.calms.admitReaders();
+        blueprint.lines.admitReaders(retired);
+        blueprint.lineStates.admitReaders(retired);
+        blueprint.runsOn.admitReaders(retired);
+        blueprint.linePins.admitReaders(retired);
+        blueprint.tiles.admitReaders(retired);
+        blueprint.route.admitReaders(retired);
+        blueprint.flats.admitReaders(retired);
+        blueprint.unders.admitReaders(retired);
+        blueprint.zones.admitReaders(retired);
+        blueprint.zonesOn.admitReaders(retired);
+        blueprint.rooms.admitReaders(retired);
+        blueprint.roomsOn.admitReaders(retired);
+        blueprint.spun.admitReaders(retired);
+        blueprint.authors.admitReaders(retired);
+        blueprint.materials.admitReaders(retired);
+        blueprint.lineIndex.admitReaders(retired);
+        blueprint.touchedEdges.admitReaders(retired);
+        blueprint.claims.admitReaders(retired);
+        blueprint.calms.admitReaders(retired);
         blueprint.authors.append(Author.init);
         return blueprint;
     }
@@ -993,7 +996,7 @@ struct BlueprintBuilder {
         CellBox canonical = canonicalBox(box, found.transform, dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            blueprint.addBrush(PaintOwner.init, author, found.line,Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover)));
+            blueprint.addBrush(PaintOwner.init, author, found.line, Brush(canonical, canonicalRhythm(rhythm, found.transform, dimension), blueprint.takeOrders(1), Paint(blueprint.ensurePaint(material), cover)));
         }
         return result;
     }
@@ -1003,13 +1006,8 @@ struct BlueprintBuilder {
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            Zone made = Zone(canonical, canonicalDown(down, found.transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin, canonicalTurn(turn, box, found.transform, graph.layout.dimension));
-            if (found.transform.zSign < 0) {
-                made.weightAtLow = cast(float) weight.atHigh;
-                made.weightAtHigh = cast(float) weight.atLow;
-            }
             blueprint.zonesOn.ptr[found.line].append(cast(uint) blueprint.zones.length);
-            blueprint.zones.append(made);
+            blueprint.zones.append(canonicalZone(box, canonical, found.transform, graph.layout.dimension, down, weight, author, spin, turn));
         }
         return result;
     }
@@ -1136,6 +1134,15 @@ bool probeLineAhead(alias isClosed)(ref GraphView view, ref SiteLine found, Line
     }
 }
 
+Zone canonicalZone(CellBox box, CellBox canonical, LineTransform transform, ubyte dimension, Down down, Weight weight, uint author, Spin spin, ZoneTurn turn) {
+    Zone made = Zone(canonical, canonicalDown(down, transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin, canonicalTurn(turn, box, transform, dimension));
+    if (transform.zSign < 0) {
+        made.weightAtLow = cast(float) weight.atHigh;
+        made.weightAtHigh = cast(float) weight.atLow;
+    }
+    return made;
+}
+
 Down canonicalDown(Down local, LineTransform transform) {
     uint axis = local / 2;
     uint toward = local % 2;
@@ -1195,12 +1202,4 @@ Rhythm canonicalRhythm(Rhythm local, LineTransform transform, ubyte dimension) {
 
 int edgeOf(int height, ubyte dimension) {
     return floorDivision(height, edgeCells(dimension));
-}
-
-int floorDivision(int value, int divisor) {
-    int quotient = value / divisor;
-    if (value % divisor != 0 && value < 0) {
-        quotient -= 1;
-    }
-    return quotient;
 }

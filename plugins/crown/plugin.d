@@ -1,26 +1,24 @@
 module plugins.crown.plugin;
 
-import plugins.api.api : Api, Box, Material, Registry, Rhythm, Site, Span, entryOf;
-import plugins.api.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
+import contract.api : Api, dataOf, entryOf;
+import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
+import contract.material : Material;
+import contract.registry : Entered, Registry;
+import contract.site : Box, Rhythm, Site, Span;
 import box = plugins.box.box;
-import plugins.turtle.turtle : Along, FACE_CORNERS, Turtle, boxOf, cornersOf, upright;
+import plugins.turtle.turtle : Along, FACE_CORNERS, SKY_LOOK, STORY, Turtle, boxOf, cornersOf, line, upright;
 
-enum string LOOK = "base:sky";
 enum int HEIGHT_EDGES = 2;
-enum int HALL_ROOF = 2 * box.STORY;
+enum int HALL_ROOF = 2 * STORY;
 enum int HALL_WINDOW_OFFSET = 2;
 enum int FIRST_BALCONY_STORY = 3;
 enum int BALCONY_DEPTH = 2;
 enum int BALCONY_WIDTH = 4;
-enum float ARCH_STOP_CELLS = box.STORY;
+enum float ARCH_STOP_CELLS = STORY;
 enum size_t MOST_ARCH_STOPS = 16;
 
 Box strip(Along along, int from, int to, int low, int high) {
-    if (along == Along.x) {
-        return boxOf(Span(from, to), Span(0, 0), Span(low, high));
-    } else {
-        return boxOf(Span(0, 0), Span(from, to), Span(low, high));
-    }
+    return line(along, Span(from, to), Span(low, high));
 }
 
 void hallWall(Turtle tower, box.Palette palette, Along along) {
@@ -70,9 +68,9 @@ Box onFace(Along along, Span outward, Span sideways, Span heights) {
 }
 
 void balcony(Turtle tower, box.Palette palette, Along along, int sideLow, int story, int top) {
-    int everyOtherStory = 2 * box.STORY;
-    int floor = (story % 2) * box.STORY;
-    Span heights = Span(story * box.STORY, top - 1);
+    int everyOtherStory = 2 * STORY;
+    int floor = (story % 2) * STORY;
+    Span heights = Span(story * STORY, top - 1);
     Box slab = onFace(along, Span(-box.HALF_WIDTH - BALCONY_DEPTH, -box.HALF_WIDTH - 1), Span(sideLow, sideLow + BALCONY_WIDTH - 1), heights);
     Box door = onFace(along, Span(-box.HALF_WIDTH, -box.HALF_WIDTH), Span(sideLow + 1, sideLow + BALCONY_WIDTH - 2), heights);
     tower.paint(palette.floor, slab, Rhythm(everyOtherStory, floor, 1));
@@ -116,9 +114,14 @@ void archRoute(Turtle from, Turtle to) {
     }
 }
 
+void resolve(const(Content)* content, void* state) {
+    stateOf!(box.Palettes)(state) = box.palettesOf(content);
+}
+
 void landmark(const(Api)* api, Site root, const(void)* data) {
+    const(box.Palettes)* palettes = cast(const(box.Palettes)*) dataOf!Entered(data).state;
     Turtle site = Turtle(api, root);
-    box.Palette palette = box.palette(site);
+    box.Palette palette = box.palette(site, *palettes);
     int top = box.top(site, HEIGHT_EDGES);
     int bridgeFloor = site.edgeCells();
     Turtle[FACE_CORNERS] corners = cornersOf(site);
@@ -151,12 +154,12 @@ void landmark(const(Api)* api, Site root, const(void)* data) {
 void world(const(Api)* api, Site root, const(void)* data) {
     Turtle site = Turtle(api, root);
     landmark(api, root, data);
-    api.worldLook(api, LOOK);
+    api.worldLook(api, SKY_LOOK);
     site.entrance(0, 1, site.edgeCells() / 2);
 }
 
 immutable Dependency[2] NEEDS = [dependencyOn(BASE), dependencyOn("box")];
-immutable Manifest MANIFEST = Manifest("crown", FIRST_VERSION, NEEDS[], null, &box.resolveBox);
+immutable Manifest MANIFEST = Manifest("crown", FIRST_VERSION, NEEDS[], null, &resolve, null, null, null, null, box.Palettes.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);

@@ -3,16 +3,16 @@ module app.drive;
 import core.stdc.stdio : FILE, fflush, fprintf;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND;
-import base.flags : Readiness;
 import base.maybe : Maybe;
 import base.names : textFor;
+import base.readiness : Readiness;
 import client.frames : FrameRecord, FrameSummary, MouseCounts, MouseMotion, RenderTimes, cameraStep;
 import client.images : ImageDifference, PixelOrder, RGBA_BYTES, copyAsRgba, differenceOf;
 import client.png : writePng;
 import client.system : makeDirectory;
 import common.graph : Graph;
 import common.position : Position;
-import plugins.api.flags : Flags;
+import contract.flags : Flags;
 
 enum uint LEFT_BUTTON = 1;
 enum uint RIGHT_BUTTON = 3;

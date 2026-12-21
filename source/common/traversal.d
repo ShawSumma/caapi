@@ -4,14 +4,14 @@ import core.atomic : atomicExchange;
 import core.stdc.math : acoshf, coshf, fabs;
 import base.array : Array;
 import base.clock : Allowance, Deadline, nowMilliseconds;
-import base.flags : Bits;
+import base.bits : Bits;
 import base.maybe : MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import common.graph : Graph, NodeContent, Overlap;
-import common.worldgen.store : AheadStart;
 import common.position : Position;
-import common.worldgen.horospheres : probeDeep, probeMayHoldContent;
+import common.worldgen.burial : probeDeep, probeMayHoldContent;
+import common.worldgen.store : AheadStart;
 import geometry.honeycomb : FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, mirror;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -106,7 +106,6 @@ struct NearbyNode {
     uint slot;
 }
 
-
 struct MissingSide {
     uint index;
     Face side;
@@ -197,7 +196,7 @@ struct KeepJob {
             toPrevious.c[column] = -previous.minkowski(transform.m.column(column));
         }
         uint face = 0;
-        while (face < FACE_COUNT && !isNewlyInReach(dot(toCamera, MIRRORED_ORIGINS[face]), dot(toPrevious, MIRRORED_ORIGINS[face]))) {
+        while (face < FACE_COUNT && !isNewlyInReach(toCamera.dot(MIRRORED_ORIGINS[face]), toPrevious.dot(MIRRORED_ORIGINS[face]))) {
             face += 1;
         }
         return face < FACE_COUNT;
@@ -211,10 +210,6 @@ struct KeepJob {
 bool isOffHyperboloid(Vec4!float center) {
     Vec4!double exact = center.as!double();
     return fabs(-exact.minkowski(exact) - 1) > SHELL_FLOOR + SHELL_ROUNDING * exact.c[3] * exact.c[3];
-}
-
-float dot(Vec4!float a, Vec4!float b) {
-    return a.c[0] * b.c[0] + a.c[1] * b.c[1] + a.c[2] * b.c[2] + a.c[3] * b.c[3];
 }
 
 immutable Vec4!float[FACE_COUNT] MIRRORED_ORIGINS = mirroredOrigins();
@@ -358,6 +353,7 @@ struct NearbyScratch {
     Array!DeriveStep claimed;
     Array!uint departed;
     Bits rederived;
+    Bits walked;
     KeepJob keeping;
     Point!float startPoint;
     Point!float deriveCenter;
@@ -397,6 +393,7 @@ struct NearbyScratch {
         claimed.release();
         departed.release();
         rederived.release();
+        walked.release();
     }
 
     MaybeIndex!uint indexOf(uint slot) const {
@@ -503,6 +500,8 @@ struct NearbyScratch {
     void walkAround(ref Graph graph, uint first, Point!float camera, float coshReach) {
         around.clear();
         around.append(first);
+        walked.cover(nodes.length);
+        walked.set(first);
         size_t head = 0;
         while (head < around.length) {
             NearbyNode current = nodes.ptr[around.ptr[head]];
@@ -518,12 +517,17 @@ struct NearbyScratch {
                     } else {
                         collect(graph, NearbyNode(transform, neighbor));
                     }
-                    if (!isListed(around.slice(), position)) {
+                    walked.cover(position + 1);
+                    if (!walked.has(position)) {
+                        walked.set(position);
                         around.append(position);
                     }
                 }
             }
             head += 1;
+        }
+        foreach (position; around.slice()) {
+            walked.clear(position);
         }
     }
 
@@ -603,8 +607,7 @@ struct NearbyScratch {
     }
 
     bool isWithinReach(NearbyNode current, Face side) const {
-        Vec4!float mirroredOrigin = side.mirror.m.column(3);
-        return !(-startPoint.minkowski(current.transform * mirroredOrigin) > coshThreshold);
+        return !(-startPoint.minkowski(current.transform * MIRRORED_ORIGINS[side]) > coshThreshold);
     }
 
     bool isInner(NearbyNode current) const {
@@ -686,22 +689,28 @@ struct NearbyScratch {
     }
 
     void continueKeeping(ref const NearbyScratch finished, Deadline deadline, Executor executor) {
-        while (isKeeping()) {
-            keeping.from = finished.nodes.ptr;
-            keeping.scratch = &this;
-            keeping.blocks = blocks.ptr;
-            keeping.base = keptBlocks;
-            ParallelJob job = ParallelJob(&sortKept, &keeping, deadline, blocks.length - keptBlocks);
-            if (keepPass == KeepPass.copying) {
-                job.run = &copyKept;
-            }
-            executor.run(&job);
-            keptBlocks += job.count;
-            if (keptBlocks == blocks.length) {
-                finishPass();
-            } else {
-                break;
-            }
+        Drain drained = Drain.flowing;
+        while (isKeeping() && drained == Drain.flowing) {
+            drained = keepBlocks(finished, deadline, executor);
+        }
+    }
+
+    Drain keepBlocks(ref const NearbyScratch finished, Deadline deadline, Executor executor) {
+        keeping.from = finished.nodes.ptr;
+        keeping.scratch = &this;
+        keeping.blocks = blocks.ptr;
+        keeping.base = keptBlocks;
+        ParallelJob job = ParallelJob(&sortKept, &keeping, deadline, blocks.length - keptBlocks);
+        if (keepPass == KeepPass.copying) {
+            job.run = &copyKept;
+        }
+        executor.run(&job);
+        keptBlocks += job.count;
+        if (keptBlocks == blocks.length) {
+            finishPass();
+            return Drain.flowing;
+        } else {
+            return Drain.stalled;
         }
     }
 

@@ -10,10 +10,11 @@ import base.units : Time;
 import common.content.graph : ContentGraph;
 import common.edits : ChunkEdits;
 import common.material : MATERIAL_KIND;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Game, Label;
+import plugins.game.game : Game;
+import plugins.game.naming : Label;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
 enum string TAGS_SECTION = "game:tags";
@@ -55,10 +56,7 @@ struct Laying {
     float over = 0;
 }
 
-__gshared Array!Laying layings;
-
-void buildTags(ref ContentGraph graph) {
-    layings.clear();
+void buildTags(ref ContentGraph graph, ref Array!Laying layings) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
@@ -74,8 +72,8 @@ float yearsAt(Laying laying, BlockSpot at) {
 
 Tag madeTag(ref const Game game, BlockSpot at) {
     Maybe!Material material = game.materialAt(at.chunk, at.cell);
-    if (material.exists && layings.ptr[material.value.id].who.length > 0) {
-        Laying laying = layings.ptr[material.value.id];
+    if (material.exists && game.tables.layings.ptr[material.value.id].who.length > 0) {
+        Laying laying = game.tables.layings.ptr[material.value.id];
         return Tag(Origin.laid, Placing.init, laying.who, yearsAt(laying, at));
     } else {
         return Tag(Origin.asMade);

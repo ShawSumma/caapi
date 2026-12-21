@@ -3,8 +3,8 @@ module common.worldgen.aggregate;
 import core.stdc.math : cosh, sqrt;
 import base.maybe : Maybe;
 import common.worldgen.shell : RegionOdds, WorldShell;
+import contract.material : Material;
 import geometry.lorentz : Vec4;
-import plugins.api.api : Material;
 
 enum uint MOST_MIXED = 32;
 

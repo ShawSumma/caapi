@@ -8,17 +8,20 @@ import base.hashmap : HashMap, Present;
 import base.names : ENUM_NAMES;
 import base.splitmix : SplitMix;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
-import common.material : materialCount, materialNames;
+import common.material : materialCount;
 import common.view : SlotKey;
 import common.worldgen.climate : Climate, openAt;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.horospheres : CornerKey, ROOT, Rise, ensureGroundNode, ensurePeakAround, ensureRise, ensureVertexClimate;
-import common.worldgen.palette : laidBy, palette;
+import common.worldgen.palette : Palette, laidBy;
 import common.worldgen.structure : GROUND_RING, ensureGroundRing, groundSite, rootedCorner, sideAxis;
+import contract.grounds : HorosphereForm;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
-import plugins.api.api : HorosphereForm, MOST_MATERIALS, Material;
 
 enum uint HEIGHT_CENSUS_PATCHES = 24;
 enum size_t HEIGHT_CENSUS_PATCH = 2500;
@@ -59,12 +62,13 @@ struct HeightCensus {
     size_t[HEIGHT_BINS][ubyte.max] risen;
 
     void visit(ref Graph graph, uint slot, Corner corner) {
+        const(Palette)* palette = &graph.palette();
         Climate here = graph.view.ensureVertexClimate(slot, corner);
         size_t bin = heightBinOf(RELIEF_BIN_TOPS, here.relief);
         vertices[bin] += 1;
-        Material surface = openAt(here.relief, here);
+        Material surface = (*palette).openAt(here.relief, here);
         if (surface == Material.none) {
-            surface = palette.cover.slice().laidBy(here.warmth(), here.wetness, here.relief);
+            surface = palette.cover.slice().laidBy(here.warmth(*palette), here.wetness, here.relief);
         }
         surfaces[bin][surface.id] += 1;
         size_t around = heightBinOf(PEAK_BIN_TOPS, graph.view.ensurePeakAround(groundSite(slot, corner, Face.first)));
@@ -80,13 +84,13 @@ struct HeightCensus {
         printBinTops(output, "relief at the vertex below", RELIEF_BIN_TOPS);
         printBinCounts(output, vertices);
         fprintf(output, "the surface seen from above, percent of the bin's vertices:\n");
-        foreach (id; 0 .. materialCount()) {
+        foreach (id; 0 .. graph.materials.materialCount()) {
             size_t total = 0;
             foreach (bin; 0 .. HEIGHT_BINS) {
                 total += surfaces[bin][id];
             }
             if (total > 0) {
-                const(char)[] name = materialNames.ptr[id];
+                const(char)[] name = graph.materials.names.ptr[id];
                 fprintf(output, "%-34.*s", cast(int) name.length, name.ptr);
                 foreach (bin; 0 .. HEIGHT_BINS) {
                     fprintf(output, "%8.1f", 100 * averageOf(surfaces[bin][id], vertices[bin]));
@@ -158,9 +162,9 @@ void countPatch(ref Graph graph, uint first, ref HeightCensus census, ref HashMa
     seen.release();
 }
 
-ExitStatus printHeightCensus(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus printHeightCensus(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         HeightCensus* census = cast(HeightCensus*) malloc(HeightCensus.sizeof);
         *census = HeightCensus.init;

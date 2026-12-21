@@ -9,9 +9,9 @@ import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf;
 import client.graphics.renderer : FrameTimes, Listing, UpdatePart;
 import client.graphics.voxels.drawlist : MeshKind, MeshTally;
+import client.growing : TileCounts, tileCounts;
 import client.meshpass : PassTally;
 import client.streaming : DriveTimes;
-import client.structures : TileCounts, tileCounts;
 import client.world : LocalWorld, NearbyStats, StepPhases, StepTimes;
 import common.chunks : Wake;
 import common.graph : Graph;
@@ -216,7 +216,8 @@ void printStuckTiles(FILE* report, ref const LocalWorld world) {
 
 void printTileCounts(FILE* report, ref const LocalWorld world) {
     TileCounts tiles = tileCounts(world.graph);
-    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning; %u grown structures waiting for someone to come near\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned, tiles.sprouts);}
+    fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning; %u grown structures waiting for someone to come near\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned, tiles.sprouts);
+}
 
 void printWorldStats(FILE* report, ref const LocalWorld world) {
     fprintf(report, "evicted %u nodes, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.evictor.evicted, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);

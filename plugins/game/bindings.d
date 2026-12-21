@@ -107,12 +107,12 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.nextPreset: ActionInfo("next perception preset", "p", Rules.creative),
     Action.mark: ActionInfo("map and marks", "m", Rules.survival),
     Action.nextMark: ActionInfo("lead to the next mark", "g", Rules.survival),
-    Action.zoom: ActionInfo("zoom in (hold); let go holding a lens to glide there", "z", Rules.survival),
-    Action.record: ActionInfo("record a clone; again to set it going", "r", Rules.survival),
+    Action.zoom: ActionInfo("zoom in (hold), let go holding a lens to glide there", "z", Rules.survival),
+    Action.record: ActionInfo("record a clone, again to set it going", "r", Rules.survival),
     Action.cheats: ActionInfo("cheats", "c", Rules.creative),
     Action.clones: ActionInfo("your clones", "k", Rules.survival),
-    Action.turnBundle: ActionInfo("turn the bundle you hold; the wheel turns one under the cursor", "b", Rules.survival),
-    Action.drop: ActionInfo("drop one of what you hold; crouch drops the stack", "q", Rules.survival),
+    Action.turnBundle: ActionInfo("turn the bundle you hold, the wheel turns one under the cursor", "b", Rules.survival),
+    Action.drop: ActionInfo("drop one of what you hold, crouch drops the stack", "q", Rules.survival),
     Action.guide: ActionInfo("guide", "h", Rules.survival),
     Action.pick: ActionInfo("pick the block you look at", "button2", Rules.creative),
     Action.catalog: ActionInfo("catalog of every block and ware", "i", Rules.creative),
@@ -125,8 +125,6 @@ struct Extra {
     void function(ref Game game) release;
 }
 
-__gshared Array!Extra extras;
-
 struct Bound {
     ubyte id;
 
@@ -135,13 +133,7 @@ struct Bound {
     }
 }
 
-Bound addAction(Extra extra) {
-    assert(extras.length < MOST_EXTRAS);
-    extras.append(extra);
-    return Bound(cast(ubyte)(ACTION_COUNT + extras.length - 1));
-}
-
-uint boundCount() {
+uint boundCount(const(Extra)[] extras) {
     return ACTION_COUNT + cast(uint) extras.length;
 }
 
@@ -149,32 +141,32 @@ bool isExtra(Bound bound) {
     return bound.id >= ACTION_COUNT;
 }
 
-ref const(Extra) extraOf(Bound bound) {
-    return extras.ptr[bound.id - ACTION_COUNT];
+ref const(Extra) extraOf(const(Extra)[] extras, Bound bound) {
+    return extras[bound.id - ACTION_COUNT];
 }
 
-ActionInfo infoOf(Bound bound) {
+ActionInfo infoOf(const(Extra)[] extras, Bound bound) {
     if (isExtra(bound)) {
-        return extraOf(bound).info;
+        return extras.extraOf(bound).info;
     } else {
         return ACTIONS[bound.id];
     }
 }
 
-const(char)[] nameOf(Bound bound) {
+const(char)[] nameOf(const(Extra)[] extras, Bound bound) {
     if (isExtra(bound)) {
-        return extraOf(bound).name;
+        return extras.extraOf(bound).name;
     } else {
         return ENUM_NAMES!Action[bound.id];
     }
 }
 
-Maybe!Bound boundNamed(const(char)[] name) {
+Maybe!Bound boundNamed(const(Extra)[] extras, const(char)[] name) {
     uint id = 0;
-    while (id < boundCount() && nameOf(Bound(cast(ubyte) id)) != name) {
+    while (id < extras.boundCount() && extras.nameOf(Bound(cast(ubyte) id)) != name) {
         id += 1;
     }
-    if (id < boundCount()) {
+    if (id < extras.boundCount()) {
         return Maybe!Bound.of(Bound(cast(ubyte) id));
     } else {
         return Maybe!Bound.init;
@@ -219,45 +211,45 @@ bool isSameKey(const(char)[] a, const(char)[] b) {
     return index == a.length && index == b.length;
 }
 
-bool isAllowed(Bound bound, Rules rules) {
-    return infoOf(bound).needs == Rules.survival || rules == Rules.creative;
+bool isAllowed(const(Extra)[] extras, Bound bound, Rules rules) {
+    return extras.infoOf(bound).needs == Rules.survival || rules == Rules.creative;
 }
 
 struct Bindings {
     KeyName[MOST_BOUND] keys;
 
-    static Bindings defaults() {
+    static Bindings defaults(const(Extra)[] extras) {
         Bindings made;
-        foreach (id; 0 .. boundCount()) {
-            made.keys[id] = KeyName.of(infoOf(Bound(cast(ubyte) id)).key);
+        foreach (id; 0 .. extras.boundCount()) {
+            made.keys[id] = KeyName.of(extras.infoOf(Bound(cast(ubyte) id)).key);
         }
         return made;
     }
 
-    Maybe!Bound boundOf(const(char)[] name, Rules rules) const {
+    Maybe!Bound boundOf(const(Extra)[] extras, const(char)[] name, Rules rules) const {
         uint id = 0;
-        while (id < boundCount() && !(keys[id].length > 0 && isSameKey(keys[id].slice(), name) && isAllowed(Bound(cast(ubyte) id), rules))) {
+        while (id < extras.boundCount() && !(keys[id].length > 0 && isSameKey(keys[id].slice(), name) && extras.isAllowed(Bound(cast(ubyte) id), rules))) {
             id += 1;
         }
-        if (id < boundCount()) {
+        if (id < extras.boundCount()) {
             return Maybe!Bound.of(Bound(cast(ubyte) id));
         } else {
             return Maybe!Bound.init;
         }
     }
 
-    void bind(Bound bound, const(char)[] name) {
-        foreach (id; 0 .. boundCount()) {
-            if (isSameKey(keys[id].slice(), name) && infoOf(Bound(cast(ubyte) id)).needs == infoOf(bound).needs) {
+    void bind(const(Extra)[] extras, Bound bound, const(char)[] name) {
+        foreach (id; 0 .. extras.boundCount()) {
+            if (isSameKey(keys[id].slice(), name) && extras.infoOf(Bound(cast(ubyte) id)).needs == extras.infoOf(bound).needs) {
                 keys[id] = KeyName.init;
             }
         }
         keys[bound.id] = KeyName.of(name);
     }
 
-    void apply(ConfigEntry entry) {
+    void apply(const(Extra)[] extras, ConfigEntry entry) {
         if (entry.key.length > BINDING_PREFIX.length && entry.key[0 .. BINDING_PREFIX.length] == BINDING_PREFIX) {
-            Maybe!Bound bound = boundNamed(entry.key[BINDING_PREFIX.length .. $]);
+            Maybe!Bound bound = extras.boundNamed(entry.key[BINDING_PREFIX.length .. $]);
             if (bound.exists) {
                 keys[bound.value.id] = KeyName.of(entry.value);
             }

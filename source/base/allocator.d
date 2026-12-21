@@ -14,7 +14,7 @@ struct FreeRange {
     MaybeIndex!uint next;
 }
 
-struct Offset {
+struct RangeBound {
     uint value;
 
     size_t toHash() const {
@@ -25,8 +25,8 @@ struct Offset {
 struct RangeAllocator {
     Array!FreeRange ranges;
     Array!uint spare;
-    HashMap!(Offset, uint) starts;
-    HashMap!(Offset, uint) ends;
+    HashMap!(RangeBound, uint) starts;
+    HashMap!(RangeBound, uint) ends;
     MaybeIndex!uint[SIZE_CLASSES] heads;
     uint capacity;
     uint available;
@@ -62,13 +62,13 @@ struct RangeAllocator {
     void release(uint offset, uint count) {
         uint start = offset;
         uint end = offset + count;
-        const(uint)* before = ends.find(Offset(start));
+        const(uint)* before = ends.find(RangeBound(start));
         if (before !is null) {
             uint index = *before;
             start = ranges.ptr[index].offset;
             unlink(index);
         }
-        const(uint)* after = starts.find(Offset(end));
+        const(uint)* after = starts.find(RangeBound(end));
         if (after !is null) {
             uint index = *after;
             end = ranges.ptr[index].offset + ranges.ptr[index].count;
@@ -93,8 +93,8 @@ struct RangeAllocator {
             ranges.ptr[heads[size].value].previous = MaybeIndex!uint.of(index);
         }
         heads[size] = MaybeIndex!uint.of(index);
-        starts.insert(Offset(offset), index);
-        ends.insert(Offset(offset + count), index);
+        starts.insert(RangeBound(offset), index);
+        ends.insert(RangeBound(offset + count), index);
     }
 
     void unlink(uint index) {
@@ -107,8 +107,8 @@ struct RangeAllocator {
         if (range.next.exists) {
             ranges.ptr[range.next.value].previous = range.previous;
         }
-        starts.remove(Offset(range.offset));
-        ends.remove(Offset(range.offset + range.count));
+        starts.remove(RangeBound(range.offset));
+        ends.remove(RangeBound(range.offset + range.count));
         spare.append(index);
     }
 

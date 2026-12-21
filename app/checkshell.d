@@ -7,7 +7,9 @@ import base.array : Array;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
-import client.structures : StructureProblem, growthProblem, placeWorldStructure;
+import client.growing : growthProblem, placeWorldStructure;
+import client.plugins : Worlds;
+import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.node : Voxels, cellIndex;
 import common.position : Position;
@@ -17,10 +19,10 @@ import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels
 import common.worldgen.horospheres : chunkPointOf;
 import common.worldgen.plane : cubePoint;
 import common.worldgen.shell : WorldShell;
-import common.worldgen.store : Standing;
+import common.worldgen.store : Membership;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
 import plugins.turtle.turtle : PI;
 
 enum uint SHELL_SAMPLES = 400;
@@ -88,9 +90,9 @@ void countShellChunk(ref const ChunkParams params, const Voxels voxels, ref Shel
     }
 }
 
-ExitStatus checkShell(FILE* output, ubyte dimension, Worldgen worldgen) {
-    Graph graph = Graph.make(dimension, worldgen);
-    StructureProblem problem = graph.placeWorldStructure();
+ExitStatus checkShell(ref const Worlds worlds, FILE* output, ubyte dimension, Worldgen worldgen) {
+    Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(&worlds);
     bool fitting = true;
     ShellCount count;
     if (!problem.isPresent && !graph.structures.blueprint.shell.exists) {
@@ -134,7 +136,7 @@ ExitStatus checkShell(FILE* output, ubyte dimension, Worldgen worldgen) {
         foreach (sample, at; targets.slice()) {
             uint slot = view.slotOf(at.node).value;
             Corner corner = chunkPointOf(at.local * Point!float.origin()).corner;
-            ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Standing.outside));
+            ChunkParams params = ChunkParams.made(*view, slot, corner, ChunkStructure(null, Membership.outside));
             if (view.isBlocked) {
                 view.forget();
                 count.blocked += 1;

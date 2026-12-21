@@ -16,23 +16,27 @@ import common.perception : effectiveFor;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
-import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.lineage : Heft;
 import common.worldgen.structure : nodeToNode;
+import contract.flags : Flags;
+import contract.material : Material;
 import geometry.cube : Cell;
 import geometry.honeycomb : cubeToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
-import plugins.api.flags : Flags;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, Wears, isAmong, wearsOf;
 import plugins.crafting.items : Item, ItemKind, placedBlock;
+import plugins.game.beacons : Beacon, sightingOfPlace;
 import plugins.game.bindings : Rules;
 import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
 import plugins.game.guide : noticeCloned;
-import plugins.game.game : Beacon, Game, Key, Label, Mineable, Mining, NOTE_CAPACITY, Note, NoteKind, STATION_REACH, axisValue, extensions, levelMoveOf, tierOf;
+import plugins.game.game : Game, Mineable, Mining, STATION_REACH, levelMoveOf;
+import plugins.game.keys : Key, axisValue;
+import plugins.game.mining : tierOf;
+import plugins.game.naming : Label;
+import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.chipping : chipStep;
-import plugins.game.roles : chiselItem, spoolItem;
 import plugins.game.around : BlockSpot;
 import plugins.game.signals : isSpoolPlaying;
 import plugins.game.tags : Placer;
@@ -241,7 +245,7 @@ void toggleRecording(ref Game game) {
             CharacterConfig body = game.character.effectiveFor(game.perception);
             body.solid = game.bodySolid();
             game.recording = Tape(game.characterState, game.camera, body, Maybe!Ratio.of(weight), 0, offCellCenter(game));
-            foreach (ref extension; extensions.slice()) {
+            foreach (extension; game.linkage.extensions) {
                 extension.taped(game, game.recording);
             }
             game.taping = Taping.recording;
@@ -260,14 +264,14 @@ Vec3!float offCellCenter(ref const Game game) {
     return toward.rejectAlong(game.characterState.up).negated;
 }
 
-bool isTool(Item item) {
-    return tierOf(item) > 0 || wearsOf(item) != Wears.nothing || item == chiselItem;
+bool isTool(ref const Game game, Item item) {
+    return game.tables.mining.tierOf(item) > 0 || game.tables.worn().wearsOf(item) != Wears.nothing || item == game.tables.roles.chiselItem;
 }
 
 void setAside(ref Game game) {
     game.aside = game.inventory;
     foreach (slot, ref stack; game.inventory.slots) {
-        if (!stack.isEmpty && isTool(stack.item)) {
+        if (!stack.isEmpty && game.isTool(stack.item)) {
             game.aside.slots[slot] = Stack.init;
         } else {
             stack = Stack.init;
@@ -280,7 +284,7 @@ void bringTogether(ref Game game, Inventory aside) {
     game.inventory = aside;
     game.inventory.selected = gathered.selected;
     foreach (slot, ref stack; gathered.slots) {
-        if (!stack.isEmpty && isTool(stack.item) && game.inventory.slots[slot].isEmpty) {
+        if (!stack.isEmpty && game.isTool(stack.item) && game.inventory.slots[slot].isEmpty) {
             game.inventory.slots[slot] = stack;
             stack = Stack.init;
         }
@@ -319,7 +323,7 @@ void handTools(ref Game game, ref Inventory giver, ref Clone clone) {
     foreach (tool; clone.tape.tools.slice()) {
         MaybeIndex!uint slot = slotHolding(giver, tool);
         if (slot.exists) {
-            clone.inventory.gain(giver.slots[slot.value].draw(1));
+            clone.inventory.gain(giver.slots[slot.value].draw(1), game.tables.worn());
         } else {
             Note told = {kind: NoteKind.lacksTool, item: tool, amount: clone.id};
             game.post(told);
@@ -356,9 +360,9 @@ void finishRecording(ref Game game) {
     }
     if (game.recording.frames.length == 0) {
         game.recording.release();
-    } else if (game.inventory.spendKind(Stack(spoolItem, 1))) {
+    } else if (game.inventory.spendKind(Stack(game.tables.roles.spoolItem, 1))) {
         game.tapes.append(game.recording);
-        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        game.store(game.writtenSpool(cast(uint) game.tapes.length - 1));
         game.post(NoteKind.spooled);
     } else {
         handTools(game, game.inventory, *startClone(game, game.recording));
@@ -379,8 +383,6 @@ void recordFrame(ref Game game, Angle yaw, Angle pitch, Flags!Key held, Time dt)
     game.pendingUse = Use.none;
 }
 
-__gshared uint spoolEditorScreen;
-
 MaybeIndex!uint heldTape(ref const Game game) {
     return game.inventory.slots[game.inventory.selected].tape;
 }
@@ -391,12 +393,12 @@ bool copySpool(ref Game game) {
         Note told = {kind: NoteKind.told, label: NO_SPOOL_HELD};
         game.post(told);
         return false;
-    } else if (game.inventory.spendKind(Stack(spoolItem, 1))) {
+    } else if (game.inventory.spendKind(Stack(game.tables.roles.spoolItem, 1))) {
         CharacterConfig plain = game.character;
         plain.solid = game.bodySolid();
         Tape made = game.tapes.ptr[held.tape.value].worn(plain);
         game.tapes.append(made);
-        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        game.store(game.writtenSpool(cast(uint) game.tapes.length - 1));
         game.post(NoteKind.spooled);
         return true;
     } else {
@@ -415,13 +417,14 @@ void retimeHeld(ref Game game, uint seconds) {
 
 bool collateSpool(ref Game game) {
     Stack held = game.inventory.slots[game.inventory.selected];
-    if (held.tape.exists && !(game.inventory.countOfKind(Stack(spoolItem, 1)) < COLLATING_DRAFTS)) {
+    Stack blank = Stack(game.tables.roles.spoolItem, 1);
+    if (held.tape.exists && !(game.inventory.countOfKind(blank) < COLLATING_DRAFTS)) {
         foreach (draft; 0 .. COLLATING_DRAFTS) {
-            game.inventory.spendKind(Stack(spoolItem, 1));
+            game.inventory.spendKind(blank);
         }
         Tape made = game.tapes.ptr[held.tape.value].copy();
         game.tapes.append(made);
-        game.store(writtenSpool(cast(uint) game.tapes.length - 1));
+        game.store(game.writtenSpool(cast(uint) game.tapes.length - 1));
         Note told = {kind: NoteKind.told, label: COLLATED};
         game.post(told);
         return true;
@@ -432,8 +435,8 @@ bool collateSpool(ref Game game) {
     }
 }
 
-Stack writtenSpool(uint tape) {
-    Stack made = Stack(spoolItem, 1);
+Stack writtenSpool(ref const Game game, uint tape) {
+    Stack made = Stack(game.tables.roles.spoolItem, 1);
     made.tape = MaybeIndex!uint.of(tape);
     return made;
 }
@@ -465,7 +468,7 @@ void startCloneOnSpool(ref Game game, uint index, ChunkId chunk, Cell coords, Pl
 
 bool isDosedBy(ref Game game, ref const Tape tape, Placer by, uint clone) {
     uint refused = 0;
-    foreach (ref extension; extensions.slice()) {
+    foreach (extension; game.linkage.extensions) {
         if (!extension.dosing(game, tape, by, clone)) {
             refused += 1;
         }
@@ -528,7 +531,7 @@ void actAs(ref Game game, ref Clone clone, CloneFrame at) {
     if (hit.exists && at.use == Use.used) {
         useAs(game, hit.value);
     }
-    if (hit.exists && at.use == Use.chipping && clone.inventory.countOf(chiselItem) > 0) {
+    if (hit.exists && at.use == Use.chipping && clone.inventory.countOf(game.tables.roles.chiselItem) > 0) {
         chipStep(game, clone.inventory, clone.chipping, hit.value.chunk, hit.value.voxelCoords, at.dt);
     } else {
         clone.chipping = Maybe!Mining.init;

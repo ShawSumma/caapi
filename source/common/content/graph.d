@@ -3,12 +3,12 @@ module common.content.graph;
 import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy;
 import base.array : Array;
-import base.hashmap : HashMap;
+import base.hashmap : FIBONACCI_MULTIPLIER, HashMap;
 import base.maybe : Maybe, MaybeIndex;
 import base.murmur : murmurHash3;
 import base.stdio : printed;
 import common.content.declarations : AFTER_KEY, BEFORE_KEY, Declarations, FieldDecl, ORDER_KEY, Ordering, ValueType, checkContent, fillDefaults;
-import plugins.api.content : ContentRef, Holder, Need;
+import contract.content : ContentRef, Holder, Need;
 
 enum size_t PROBLEM_CAPACITY = 256;
 enum string ENGINE_OWNER = "engine";
@@ -79,6 +79,20 @@ struct Attribute {
     ValueKind value;
 }
 
+struct HeldKey {
+    uint holder;
+    uint key;
+    Holder holding;
+
+    size_t toHash() const {
+        return cast(size_t)((holder * 2UL + holding) * FIBONACCI_MULTIPLIER + key);
+    }
+
+    bool opEquals(ref const HeldKey other) const {
+        return holder == other.holder && key == other.key && holding == other.holding;
+    }
+}
+
 enum size_t INTERPOLATED_CAPACITY = 2048;
 immutable string[13] NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
@@ -116,6 +130,7 @@ struct ContentGraph {
     Array!ContentNode nodes;
     Array!ContentEdge edges;
     Array!Attribute attributes;
+    HashMap!(HeldKey, uint) attributeIndex;
     Array!Problem problems;
     Declarations declarations;
     Array!Constant constants;
@@ -124,6 +139,8 @@ struct ContentGraph {
     Array!uint fromEdges;
     Array!uint toOffsets;
     Array!uint toEdges;
+    Array!uint lapsedOffsets;
+    Array!uint lapsedEdges;
     Array!Range nodeAttributes;
     Array!Range edgeAttributes;
     Array!uint kindCounts;
@@ -264,47 +281,64 @@ struct ContentGraph {
     }
 
     const(Attribute)* findAttribute(ContentRef target, uint key) const {
-        size_t index = 0;
-        while (index < attributes.length && !(attributes.ptr[index].holder == target.index && attributes.ptr[index].holding == target.holding && attributes.ptr[index].key == key)) {
-            index += 1;
-        }
-        if (index < attributes.length) {
-            return &attributes.ptr[index];
+        const(uint)* found = attributeIndex.find(HeldKey(target.index, key, target.holding));
+        if (found !is null) {
+            return &attributes.ptr[*found];
         } else {
             return null;
         }
     }
 
-    void orderKinds() {
-        foreach (ref kind; declarations.kinds.slice()) {
-            if (kind.ordering == Ordering.ordered) {
-                orderKind(kind.name);
-            }
-        }
+    void addAttribute(Attribute made) {
+        attributeIndex.insert(HeldKey(made.holder, made.key, made.holding), cast(uint) attributes.length);
+        attributes.append(made);
     }
 
-    MaybeIndex!uint besideOf(uint node, const(char)[] key) const {
+    void orderKinds() {
+        Array!(MaybeIndex!uint) after;
+        Array!(MaybeIndex!uint) before;
+        after.resize(nodes.length);
+        before.resize(nodes.length);
+        after.slice()[] = MaybeIndex!uint.init;
+        before.slice()[] = MaybeIndex!uint.init;
+        foreach (ref edge; edges.slice()) {
+            if (edge.standing == Standing.kept && textOf(edge.kind) == AFTER_KEY && !after.ptr[edge.from].exists) {
+                after.ptr[edge.from] = MaybeIndex!uint.of(edge.to);
+            } else if (edge.standing == Standing.kept && textOf(edge.kind) == BEFORE_KEY && !before.ptr[edge.from].exists) {
+                before.ptr[edge.from] = MaybeIndex!uint.of(edge.to);
+            }
+        }
+        foreach (ref kind; declarations.kinds.slice()) {
+            if (kind.ordering == Ordering.ordered) {
+                orderKind(kind.name, after.slice(), before.slice());
+            }
+        }
+        after.release();
+        before.release();
+    }
+
+    MaybeIndex!uint keptEdgeFrom(uint node, const(char)[] key) const {
         size_t index = 0;
         while (index < edges.length && !(edges.ptr[index].standing == Standing.kept && edges.ptr[index].from == node && textOf(edges.ptr[index].kind) == key)) {
             index += 1;
         }
         if (index < edges.length) {
-            return MaybeIndex!uint.of(edges.ptr[index].to);
+            return MaybeIndex!uint.of(cast(uint) index);
         } else {
             return MaybeIndex!uint.init;
         }
     }
 
-    void orderKind(uint kind) {
+    void orderKind(uint kind, const(MaybeIndex!uint)[] afters, const(MaybeIndex!uint)[] befores) {
         Array!uint placed;
         foreach (node; 0 .. cast(uint) nodes.length) {
-            if (nodes.ptr[node].standing == Standing.kept && nodes.ptr[node].kind == kind && !besideOf(node, AFTER_KEY).exists && !besideOf(node, BEFORE_KEY).exists) {
+            if (nodes.ptr[node].standing == Standing.kept && nodes.ptr[node].kind == kind && !afters[node].exists && !befores[node].exists) {
                 placed.append(node);
             }
         }
         foreach (node; 0 .. cast(uint) nodes.length) {
-            MaybeIndex!uint after = besideOf(node, AFTER_KEY);
-            MaybeIndex!uint before = besideOf(node, BEFORE_KEY);
+            MaybeIndex!uint after = afters[node];
+            MaybeIndex!uint before = befores[node];
             if (nodes.ptr[node].standing == Standing.kept && nodes.ptr[node].kind == kind && (after.exists || before.exists)) {
                 size_t at = placed.length;
                 foreach (index, other; placed.slice()) {
@@ -403,12 +437,9 @@ struct ContentGraph {
         if (end == path.length) {
             held = findAttribute(ContentRef(node, Holder.node), intern(path));
         } else {
-            size_t index = 0;
-            while (index < edges.length && !(edges.ptr[index].standing == Standing.kept && edges.ptr[index].from == node && textOf(edges.ptr[index].kind) == path[0 .. end])) {
-                index += 1;
-            }
-            if (index < edges.length) {
-                held = findAttribute(ContentRef(cast(uint) index, Holder.edge), intern(path[end + 1 .. $]));
+            MaybeIndex!uint edge = keptEdgeFrom(node, path[0 .. end]);
+            if (edge.exists) {
+                held = findAttribute(ContentRef(edge.value, Holder.edge), intern(path[end + 1 .. $]));
             }
         }
         if (held is null || held.value != ValueKind.number) {
@@ -420,18 +451,17 @@ struct ContentGraph {
 
     Attribute* attributeFor(ContentRef target, uint key) {
         assert(phase == Phase.defining);
-        uint index = 0;
-        while (index < attributes.length && !(attributes.ptr[index].holder == target.index && attributes.ptr[index].holding == target.holding && attributes.ptr[index].key == key)) {
-            index += 1;
-        }
-        if (index == attributes.length) {
+        const(uint)* found = attributeIndex.find(HeldKey(target.index, key, target.holding));
+        if (found !is null) {
+            return &attributes.ptr[*found];
+        } else {
             Attribute made;
             made.holder = target.index;
             made.holding = target.holding;
             made.key = key;
-            attributes.append(made);
+            addAttribute(made);
+            return &attributes.ptr[attributes.length - 1];
         }
-        return &attributes.ptr[index];
     }
 
     void freeze() {
@@ -443,6 +473,7 @@ struct ContentGraph {
         interpolate();
         numberKinds();
         index();
+        attributeIndex.release();
         phase = Phase.frozen;
     }
 
@@ -506,7 +537,7 @@ struct ContentGraph {
             made.text = field.fallbackText;
             made.value = ValueKind.text;
         }
-        attributes.append(made);
+        addAttribute(made);
     }
 
     void numberKinds() {
@@ -555,6 +586,34 @@ struct ContentGraph {
         }
         fromFill.release();
         toFill.release();
+        indexLapsed();
+    }
+
+    void indexLapsed() {
+        lapsedOffsets.resize(nodes.length + 1);
+        lapsedOffsets.slice()[] = 0;
+        foreach (ref edge; edges.slice()) {
+            if (edge.standing == Standing.lapsed) {
+                lapsedOffsets.ptr[edge.from + 1] += 1;
+            }
+        }
+        foreach (index; 1 .. nodes.length + 1) {
+            lapsedOffsets.ptr[index] += lapsedOffsets.ptr[index - 1];
+        }
+        lapsedEdges.resize(lapsedOffsets.ptr[nodes.length]);
+        Array!uint fill;
+        fill.appendAll(lapsedOffsets.slice()[0 .. nodes.length]);
+        foreach (index, ref edge; edges.slice()) {
+            if (edge.standing == Standing.lapsed) {
+                lapsedEdges.ptr[fill.ptr[edge.from]] = cast(uint) index;
+                fill.ptr[edge.from] += 1;
+            }
+        }
+        fill.release();
+    }
+
+    const(uint)[] lapsedFrom(uint node) const return {
+        return lapsedEdges.slice()[lapsedOffsets.ptr[node] .. lapsedOffsets.ptr[node + 1]];
     }
 
     void indexAttributes() {
@@ -586,6 +645,10 @@ struct ContentGraph {
         }
         attributes.release();
         attributes = sorted;
+        attributeIndex.clear();
+        foreach (index, ref attribute; attributes.slice()) {
+            attributeIndex.insert(HeldKey(attribute.holder, attribute.key, attribute.holding), cast(uint) index);
+        }
     }
 
     inout(Array!Range)* rangesOf(Holder holding) inout return {
@@ -620,7 +683,7 @@ struct ContentGraph {
 
     const(uint)[] edgesFrom(uint node) const return {
         assert(phase == Phase.frozen);
-        return fromEdges.slice()[fromOffsets.ptr[node] .. fromOffsets.ptr[node + 1]];
+        return outgoing(node);
     }
 
     const(uint)[] edgesTo(uint node) const return {
@@ -638,16 +701,7 @@ struct ContentGraph {
         if (!name.exists) {
             return null;
         } else {
-            Range range = rangesOf(target.holding).ptr[target.index];
-            uint index = range.first;
-            while (index < range.end && attributes.ptr[index].key != name.value) {
-                index += 1;
-            }
-            if (index < range.end) {
-                return &attributes.ptr[index];
-            } else {
-                return null;
-            }
+            return attributeIn(target, name.value);
         }
     }
 
@@ -694,6 +748,7 @@ struct ContentGraph {
         nodes.release();
         edges.release();
         attributes.release();
+        attributeIndex.release();
         problems.release();
         declarations.release();
         constants.release();
@@ -702,6 +757,8 @@ struct ContentGraph {
         fromEdges.release();
         toOffsets.release();
         toEdges.release();
+        lapsedOffsets.release();
+        lapsedEdges.release();
         nodeAttributes.release();
         edgeAttributes.release();
         kindCounts.release();

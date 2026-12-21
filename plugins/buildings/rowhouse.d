@@ -1,6 +1,6 @@
 module plugins.buildings.rowhouse;
 
-import plugins.api.api : Box;
+import contract.site : Box;
 import plugins.buildings.building : Form, Lots, Palette, Part, Parts, Spec, Split, Tier, Traits, chimney, crown, enter, footprint, isEmpty, makeParts, pickCrown, punched, roof, shell, tiers;
 
 enum int PIER_SPACING = 2;

@@ -8,6 +8,7 @@ enum string CULL_COMP_SPV = import("cull.comp.spv");
 enum uint CULL_WORKGROUP = 64;
 enum uint CULL_STORAGE_BINDINGS = 6;
 enum uint COMMON_BINDING = 0;
+enum uint FIRST_STORAGE_BINDING = COMMON_BINDING + 1;
 
 struct CullPush {
     uint drawableCount;
@@ -21,10 +22,10 @@ struct CullPipeline {
     VkPipeline pipeline;
 
     void setup(VkDevice device, VkBuffer commonUbo) {
-        VkDescriptorSetLayoutBinding[CULL_STORAGE_BINDINGS + 1] bindings;
+        VkDescriptorSetLayoutBinding[FIRST_STORAGE_BINDING + CULL_STORAGE_BINDINGS] bindings;
         bindings[COMMON_BINDING] = layoutBinding(COMMON_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_COMPUTE_BIT);
-        foreach (i; 1 .. CULL_STORAGE_BINDINGS + 1) {
-            bindings[i] = layoutBinding(cast(uint) i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_COMPUTE_BIT);
+        foreach (i; FIRST_STORAGE_BINDING .. FIRST_STORAGE_BINDING + CULL_STORAGE_BINDINGS) {
+            bindings[i] = layoutBinding(i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_SHADER_STAGE_COMPUTE_BIT);
         }
         setLayout = createSetLayout(device, bindings[]);
         VkDescriptorPoolSize[2] sizes = [
@@ -59,7 +60,7 @@ struct CullPipeline {
         ];
         VkWriteDescriptorSet[CULL_STORAGE_BINDINGS] writes;
         foreach (i; 0 .. CULL_STORAGE_BINDINGS) {
-            writes[i] = bufferWrite(set, cast(uint) i + 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &infos[i]);
+            writes[i] = bufferWrite(set, FIRST_STORAGE_BINDING + i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &infos[i]);
         }
         vkUpdateDescriptorSets(device, writes.length, writes.ptr, 0, null);
     }

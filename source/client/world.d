@@ -17,27 +17,29 @@ import common.graph : Graph, MeshReach, Overlap, Quiet;
 import common.look : Look;
 import common.neighbors : chunkNeighborId, needsMesh, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
-import common.material : MaterialSet, glowing, has, including, joined, without;
-import common.perception : ViewEffects, lensMaterials;
+import common.content.load : Loaded;
+import common.material : MaterialSet, has, including, isGlowing, joined, without;
+import common.perception : Lenses, ViewEffects, isLens;
 import perception = common.perception;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit, rayCast;
 import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS, fittedTo;
 import common.worldgen.blueprint : Below, Under;
 import common.worldgen.generation : Worldgen;
-import common.worldgen.horospheres : lookAt, underAt;
+import common.worldgen.gravity : lookAt, underAt;
 import common.worldgen.store : AheadPass, AheadStart;
+import contract.material : Material;
 import geometry.cube : Cell, Direction, boundaryOf;
 import geometry.honeycomb : NODE_RADIUS;
 import geometry.lorentz : Motion, Point, Vec4;
 import geometry.ray : Ray;
-import plugins.api.api : Material;
 
 enum float NEARBY_PADDING = 0.05f;
 enum float NEARBY_REBUILD_DISTANCE = 0.25f;
 enum double REBUILD_NARROW_TRAVEL = 4 * NEARBY_REBUILD_DISTANCE;
 enum double REBUILD_ABANDON_TRAVEL = FULL_RADIUS - CAMERA_REACH;
 enum float REBUILD_GROWTH = 0.25f;
+enum float CUT_PER_OVERRUN_LOG = 0.5f;
 enum float REBASE_DISTANCE = NODE_RADIUS + 1.0f;
 enum float REDERIVE_RADIUS = 6.0f;
 enum double TELEPORT_TRAVEL = 1.0e3;
@@ -186,9 +188,9 @@ struct LocalWorld {
     double frameBegan = 0;
     double frameWork = 0;
 
-    static LocalWorld make(ubyte dimension, Worldgen worldgen, float tanhReach) {
+    static LocalWorld make(ubyte dimension, Worldgen worldgen, float tanhReach, const(Loaded)* loaded) {
         LocalWorld world;
-        world.graph = Graph.make(dimension, worldgen);
+        world.graph = Graph.make(dimension, worldgen, loaded);
         world.graph.bindView();
         world.streamer = Streamer.make();
         world.cameraPosition = Position.origin();
@@ -627,7 +629,7 @@ struct LocalWorld {
 
     void cutRadius(double traveled) {
         if (traveled > NEARBY_REBUILD_DISTANCE) {
-            radiusCut += 0.5f * logf(cast(float)(traveled / NEARBY_REBUILD_DISTANCE));
+            radiusCut += CUT_PER_OVERRUN_LOG * logf(cast(float)(traveled / NEARBY_REBUILD_DISTANCE));
         } else if (traveled < NEARBY_REBUILD_DISTANCE / 2) {
             radiusCut -= REBUILD_GROWTH;
         }
@@ -732,14 +734,15 @@ struct LocalWorld {
     }
 
     Maybe!Material lensSeenMaterial() const {
+        const(Lenses)* lenses = &graph.loaded.lenses;
         Maybe!GraphCastHit first = castCenterRay();
-        if (!first.exists || !lensMaterials.has(materialAtHit(first.value))) {
+        if (!first.exists || !(*lenses).isLens(materialAtHit(first.value))) {
             return Maybe!Material.init;
         } else {
             Material lens = materialAtHit(first.value);
-            MaterialSet through = view.visible.joined(perception.lenses.ptr[lens.id].reveals).without(MaterialSet.init.including(lens));
+            MaterialSet through = view.visible.joined(lenses.lenses.ptr[lens.id].reveals).without(MaterialSet.init.including(lens));
             Maybe!GraphCastHit behind = graph.rayCast(cameraPosition, forwardRay(), tanhReach, through);
-            if (behind.exists && perception.lenses.ptr[lens.id].reveals.has(materialAtHit(behind.value))) {
+            if (behind.exists && lenses.lenses.ptr[lens.id].reveals.has(materialAtHit(behind.value))) {
                 return Maybe!Material.of(materialAtHit(behind.value));
             } else {
                 return Maybe!Material.init;
@@ -790,7 +793,7 @@ struct LocalWorld {
         } else {
             Chunk* chunk = graph.chunks.existing(slot);
             graph.edits.record(chunkId, cast(uint) cellIndex(dimension, coords.x, coords.y, coords.z), material);
-            lenses.refresh(graph.edits);
+            lenses.refresh(graph.loaded.lenses, graph.edits);
             if (chunk.hasDeferredMaterials) {
                 graph.resolveMaterials(slot);
             }
@@ -805,7 +808,7 @@ struct LocalWorld {
         Chunk* chunk = graph.chunks.existing(slot);
         Material[] cells = chunk.denseVoxels(dimension);
         cells[cellIndex(dimension, coords.x, coords.y, coords.z)] = material;
-        if (glowing.has(material)) {
+        if (graph.materials.isGlowing(material)) {
             chunk.glow = Glow.shown;
         }
         if (!chunk.isQueued && graph.needsMesh(slot)) {

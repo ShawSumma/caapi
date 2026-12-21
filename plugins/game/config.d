@@ -8,7 +8,7 @@ import base.names : textFor;
 import base.numbers : clamped;
 import base.stdio : FILE, fclose, fgets, fopen, printed;
 import base.units : Angle, AngularSpeed, Length, Ratio;
-import plugins.game.bindings : BINDING_PREFIX, Bindings, Bound, boundCount, nameOf;
+import plugins.game.bindings : BINDING_PREFIX, Bindings, Bound, Extra, boundCount, nameOf;
 
 enum size_t CONFIG_LINE_CAPACITY = 256;
 
@@ -48,7 +48,7 @@ immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
     Setting.sensitivity: SettingRange("mouse sensitivity", 0.0002f, 0.005f, SettingScale.logarithmic),
     Setting.menuOpacity: SettingRange("menu opacity", 0.2f, 1.0f, SettingScale.linear),
     Setting.backdropShade: SettingRange("darkening behind menus", 0.0f, 0.95f, SettingScale.linear),
-    Setting.renderScale: SettingRange("render scale", 1.0f, 2.0f, SettingScale.linear),
+    Setting.renderScale: SettingRange("render scale: pixels drawn per screen pixel, higher is smoother and slower", 1.0f, 2.0f, SettingScale.linear),
 ];
 
 float shareOf(Setting setting, float value) {
@@ -114,14 +114,14 @@ struct ClientConfig {
         }
     }
 
-    static ClientConfig make() {
+    static ClientConfig make(const(Extra)[] extras) {
         ClientConfig config;
-        config.bindings = Bindings.defaults();
+        config.bindings = Bindings.defaults(extras);
         return config;
     }
 
-    static ClientConfig fromFile(const(char)* path) {
-        ClientConfig config = ClientConfig.make();
+    static ClientConfig fromFile(const(Extra)[] extras, const(char)* path) {
+        ClientConfig config = ClientConfig.make(extras);
         FILE* file = fopen(path, "r");
         if (file is null) {
             return config;
@@ -129,7 +129,7 @@ struct ClientConfig {
             char[CONFIG_LINE_CAPACITY] line;
             const(char)* read = fgets(line.ptr, cast(int) line.length, file);
             while (read !is null) {
-                config.apply(ConfigEntry.fromLine(line[0 .. strlen(line.ptr)]));
+                config.apply(extras, ConfigEntry.fromLine(line[0 .. strlen(line.ptr)]));
                 read = fgets(line.ptr, cast(int) line.length, file);
             }
             fclose(file);
@@ -137,21 +137,21 @@ struct ClientConfig {
         }
     }
 
-    static ClientConfig fromText(const(char)[] text) {
-        ClientConfig config = ClientConfig.make();
+    static ClientConfig fromText(const(Extra)[] extras, const(char)[] text) {
+        ClientConfig config = ClientConfig.make(extras);
         size_t start = 0;
         while (start < text.length) {
             size_t end = start;
             while (end < text.length && text[end] != '\n') {
                 end += 1;
             }
-            config.apply(ConfigEntry.fromLine(text[start .. end]));
+            config.apply(extras, ConfigEntry.fromLine(text[start .. end]));
             start = end + 1;
         }
         return config;
     }
 
-    void write(ref Array!char text) const {
+    void write(const(Extra)[] extras, ref Array!char text) const {
         char[CONFIG_LINE_CAPACITY] line;
         text.appendAll(printed(line[], "mouse_sensitivity = %g\n", cast(double) mouseTurnPerCount.value));
         text.appendAll(printed(line[], "turn_speed = %g\n", cast(double) keyTurnRate.value));
@@ -161,15 +161,15 @@ struct ClientConfig {
         text.appendAll(printed(line[], "backdrop_shade = %g\n", cast(double) backdropShade.value));
         text.appendAll(printed(line[], "render_scale = %g\n", cast(double) renderScale.value));
         text.appendAll(printed(line[], "invert_y = %s\n", textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
-        foreach (id; 0 .. boundCount()) {
-            const(char)[] action = nameOf(Bound(cast(ubyte) id));
+        foreach (id; 0 .. extras.boundCount()) {
+            const(char)[] action = extras.nameOf(Bound(cast(ubyte) id));
             const(char)[] key = bindings.keys[id].slice();
             text.appendAll(printed(line[], "%s%.*s = %.*s\n", BINDING_PREFIX.ptr, cast(int) action.length, action.ptr, cast(int) key.length, key.ptr));
         }
     }
 
-    void apply(ConfigEntry entry) {
-        bindings.apply(entry);
+    void apply(const(Extra)[] extras, ConfigEntry entry) {
+        bindings.apply(extras, entry);
         if (entry.key == "mouse_sensitivity") {
             mouseTurnPerCount = Angle(strtof(entry.value.ptr, null));
         } else if (entry.key == "turn_speed") {

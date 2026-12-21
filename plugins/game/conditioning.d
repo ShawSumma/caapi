@@ -6,7 +6,7 @@ import base.numbers : clamped;
 import base.units : Time;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
 import plugins.game.game : Game;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
@@ -23,12 +23,10 @@ enum Time STRIP_LASTS = Time(600);
 enum float STRIP_JUMP_SHARE = 0.8f;
 enum string STRIP_WORN = "a motion strip is on: no turnsick, and a lower jump";
 
-__gshared Array!float conditioningPaces;
-
-void buildConditioning(ref ContentGraph graph) {
+void buildConditioning(ref ContentGraph graph, ref Array!float paces) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
-            conditioningPaces.append(cast(float) graph.number(ContentRef(node, Holder.node), "conditions"));
+            paces.append(cast(float) graph.number(ContentRef(node, Holder.node), "conditions"));
         }
     }
 }

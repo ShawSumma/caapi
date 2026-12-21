@@ -6,13 +6,14 @@ import base.splitmix : SplitMix;
 import base.units : Ratio, Time;
 import common.perception : CHANNEL_COUNT, DIALS, Perception;
 import common.worldgen.lineage : Lineage;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.pharmacology.breeding : productOf;
-import plugins.pharmacology.drives : ailing, felt, feltThrough;
+import plugins.pharmacology.drives : Drives, ailing, felt, feltThrough;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.molecule : Molecule;
-import plugins.pharmacology.organism : Dose, Organism, starterGenome;
+import plugins.pharmacology.organism : Dose, Organism;
 import plugins.pharmacology.signaling : SIGNAL_COUNT;
+import plugins.pharmacology.tables : PharmacologyTables;
 
 enum uint MEAL_SECONDS = 90;
 enum float LEAST_EFFECT_SHOWN = 0.05f;
@@ -48,7 +49,7 @@ struct Meal {
     }
 }
 
-Meal eaten(ref Organism body, Molecule molecule, Digestion digestion) {
+Meal eaten(ref const Drives drives, ref Organism body, Molecule molecule, Digestion digestion) {
     final switch (digestion) {
         case Digestion.whole:
             break;
@@ -61,7 +62,7 @@ Meal eaten(ref Organism body, Molecule molecule, Digestion digestion) {
     foreach (second; 0 .. MEAL_SECONDS) {
         body.advance(Time(1));
         Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
-        Perception made = ailing(feltThrough(felt(Perception.init, signals[]), body.receptors.slice(), body.activity.slice()), body.harm);
+        Perception made = drives.ailing(drives.feltThrough(drives.felt(Perception.init, signals[]), body.receptors.slice(), body.activity.slice()), body.harm);
         if (body.harm.value > meal.harm) {
             meal.harm = body.harm.value;
         }
@@ -75,9 +76,13 @@ Meal eaten(ref Organism body, Molecule molecule, Digestion digestion) {
     return meal;
 }
 
-Meal mealOf(Molecule molecule, Digestion digestion) {
-    Organism body = Organism.make(starterGenome());
-    Meal meal = eaten(body, molecule, digestion);
+Organism starterBody(ref const PharmacologyTables tables) {
+    return Organism.make(tables.starter.genome, tables.starter.vital);
+}
+
+Meal mealOf(ref const PharmacologyTables tables, Molecule molecule, Digestion digestion) {
+    Organism body = tables.starterBody();
+    Meal meal = tables.drives.eaten(body, molecule, digestion);
     body.release();
     return meal;
 }
@@ -115,10 +120,10 @@ struct MealTally {
     uint[CHANNEL_COUNT] raised;
     uint[CHANNEL_COUNT] lowered;
 
-    void add(Molecule product) {
-        Organism body = Organism.make(starterGenome());
-        Meal meal = eaten(body, product, Digestion.whole);
-        Meal again = eaten(body, product, Digestion.whole);
+    void add(ref const PharmacologyTables tables, Molecule product) {
+        Organism body = tables.starterBody();
+        Meal meal = tables.drives.eaten(body, product, Digestion.whole);
+        Meal again = tables.drives.eaten(body, product, Digestion.whole);
         body.release();
         uint effects = meal.effects(LEAST_EFFECT_SHOWN);
         meals += 1;
@@ -132,7 +137,7 @@ struct MealTally {
         if (meal.harm > LEAST_EFFECT_SHOWN) {
             harmful += 1;
         }
-        if (effects > 0 && mealOf(product, Digestion.unchanged).effects(LEAST_EFFECT_SHOWN) == 0) {
+        if (effects > 0 && tables.mealOf(product, Digestion.unchanged).effects(LEAST_EFFECT_SHOWN) == 0) {
             prodrugs += 1;
         }
         foreach (channel; 0 .. CHANNEL_COUNT) {
@@ -144,14 +149,14 @@ struct MealTally {
         }
     }
 
-    void addSpecies(Material species, uint count) {
+    void addSpecies(ref const PharmacologyTables tables, Material species, uint count) {
         SplitMix draw = SplitMix(MEAL_SALT ^ species.id);
         foreach (sample; 0 .. count) {
             Lineage genes;
             foreach (ref seed; genes.seeds) {
                 seed = draw.next();
             }
-            add(productOf(species, genes));
+            add(tables, tables.habits.productOf(species, genes));
         }
     }
 

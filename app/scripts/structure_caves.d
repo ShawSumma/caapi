@@ -15,12 +15,15 @@ import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.node : ChunkSlot, ChunkState;
 import common.position : Position;
-import common.worldgen.horospheres : ROOT, edgeOf, ensurePlaneHeight, ensureReliefAt, ensureUndersideAt;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.horospheres : ROOT, edgeOf, ensureReliefAt;
 import common.worldgen.structure : SiteFrame, edgeCells, edgeSitesOf, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
 import core.stdc.math : ceil, fabs;
 import geometry.honeycomb : CORNER_COUNT;
-import plugins.api.api : Material, SitePart, Turn;
-import plugins.game.game : Key, RouteWaypoint;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -36,7 +39,7 @@ uint deckCellsAt(ref Script world, SiteFrame up, int z) {
     uint found = 0;
     foreach (x; WAY_DOWN_DECK_LOW .. WAY_DOWN_DECK_HIGH + 1) {
         foreach (y; WAY_DOWN_DECK_LOW .. WAY_DOWN_DECK_HIGH + 1) {
-            if (walk.isMaterial(walk.generatedAt(world, walk.cellPosition(world, up, x, y, z)), WAY_DOWN_WOOD)) {
+            if (walk.isMaterial(world,walk.generatedAt(world, walk.cellPosition(world, up, x, y, z)), WAY_DOWN_WOOD)) {
                 found += 1;
             }
         }
@@ -162,14 +165,14 @@ void structureForcedRoute(ref Script world) {
         Position at = world.game.characterState.position;
         float depth = -graph.view.ensurePlaneHeight(ROOT, at);
         float underside = graph.view.ensureUndersideAt(ROOT, at);
-        world.claim(Topic.structures, "Near spawn the default world lays a route from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
+        world.claim(Topic.structures, "Near spawn the default world lays a route from a sinkhole's chamber down through its caves to a drain: a body let go at the top of that drain's chute falls through it and stands where the rock ends, within half an edge of the underside.", world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge, Measure.of("stops under the ground", path.length), Measure.of("standing on", walk.nameOf(world,walk.lookBelow(world))), Measure.of("depth in edges", depth / edge), Measure.of("underside there in edges", underside / edge));
         world.passage(Place.caves, Place.underRock, Way.fell, world.isOnGround() && fabs(depth - underside) < FORCED_ROUTE_SLACK_EDGES * edge);
     }
     path.release();
 }
 
 uint placesOf(ref Script world, Position from, string material) {
-    if (walk.nearestAround(world, from, materialNamed(material)).exists) {
+    if (walk.nearestAround(world, from, world.game.materialNamed(material)).exists) {
         return 1;
     } else {
         return 0;
@@ -276,9 +279,9 @@ enum float SKIN_REACH = 1.6f;
 enum uint SKIN_VERTICES = 243;
 immutable string[2] TOP_CAVE_FLOORS = ["base:ice-slush", "base:cave-grass"];
 
-bool isTopCaveFloor(Material held) {
+bool isTopCaveFloor(ref Script world, Material held) {
     uint index = 0;
-    while (index < TOP_CAVE_FLOORS.length && held != materialNamed(TOP_CAVE_FLOORS[index])) {
+    while (index < TOP_CAVE_FLOORS.length && held != world.game.materialNamed(TOP_CAVE_FLOORS[index])) {
         index += 1;
     }
     return index < TOP_CAVE_FLOORS.length;
@@ -289,7 +292,7 @@ immutable string[2] MOUTH_MATERIALS = ["base:gravel", "base:limestone"];
 
 bool isUnderMouth(ref Script world, Position floor) {
     foreach (name; MOUTH_MATERIALS) {
-        Maybe!Position found = walk.nearestAround(world, floor, materialNamed(name));
+        Maybe!Position found = walk.nearestAround(world, floor, world.game.materialNamed(name));
         if (found.exists && apartOn(world, floor, found.value) < MOUTH_NEAR) {
             return true;
         }
@@ -354,7 +357,7 @@ OpenFloors exposedUnder(ref Script world, SiteFrame valley) {
         ChunkSlot slot = ChunkSlot.fromIndex(index);
         if (graph.chunks.at(slot).state == ChunkState.populated && graph.nodeAt(slot.slot).hasState && !graph.chunks.at(slot).voxels.isUniform()) {
             foreach (cell; 0 .. dimension * dimension * dimension) {
-                if (isTopCaveFloor(graph.chunks.at(slot).voxels.at(cell))) {
+                if (isTopCaveFloor(world, graph.chunks.at(slot).voxels.at(cell))) {
                     CaveCell at = CaveCell(slot, Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
                     Maybe!CaveCell above = (*graph).overOf(at);
                     if (above.exists && (*graph).isOpenCell(above.value)) {
@@ -462,8 +465,8 @@ void structureWell(ref Script world) {
     if (!world.isFailed) {
         WellDrop drop = dropIntoWell(world, port.value);
         Maybe!Material below = walk.lookBelow(world);
-        const(char)[] name = walk.nameOf(below);
-        world.claim(Topic.structures, "Under a port in the city's streets a stair well runs down through the rock: a body let go in it most of an edge below the street drops less than one turn of the stair and lands on a steel tread, the city's own.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isMaterial(below, WELL_STAIR), Measure.of("let go this far below the street", -drop.from), Measure.of("dropped", drop.fell), Measure.of("one turn of the stair", WELL_TURN), Measure.of("landed on", name));
+        const(char)[] name = walk.nameOf(world,below);
+        world.claim(Topic.structures, "Under a port in the city's streets a stair well runs down through the rock: a body let go in it most of an edge below the street drops less than one turn of the stair and lands on a steel tread, the city's own.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isMaterial(world,below, WELL_STAIR), Measure.of("let go this far below the street", -drop.from), Measure.of("dropped", drop.fell), Measure.of("one turn of the stair", WELL_TURN), Measure.of("landed on", name));
     }
 }
 
@@ -476,8 +479,8 @@ void structureVaultWell(ref Script world) {
     if (!world.isFailed) {
         WellDrop drop = dropIntoWell(world, port.value);
         Maybe!Material below = walk.lookBelow(world);
-        const(char)[] name = walk.nameOf(below);
-        world.claim(Topic.structures, "A well's stair is made of its ground's own stone: under the vaults a body let go in a port's well lands on a marble tread.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isMaterial(below, VAULT_WELL_STAIR), Measure.of("let go this far below the floor", -drop.from), Measure.of("dropped", drop.fell), Measure.of("landed on", name));
+        const(char)[] name = walk.nameOf(world,below);
+        world.claim(Topic.structures, "A well's stair is made of its ground's own stone: under the vaults a body let go in a port's well lands on a marble tread.", world.isOnGround() && drop.fell > 0 && drop.fell < WELL_TURN && walk.isMaterial(world,below, VAULT_WELL_STAIR), Measure.of("let go this far below the floor", -drop.from), Measure.of("dropped", drop.fell), Measure.of("landed on", name));
     }
 }
 
@@ -494,7 +497,7 @@ void structureWellStair(ref Script world) {
     size_t reached = climb.follow(world, Maybe!size_t.init);
     world.wait(walk.SETTLE_SECONDS);
     float descended = (start - world.altitude().value) / world.game.world.graph.view.edgeOf();
-    const(char)[] below = walk.nameOf(walk.lookBelow(world));
+    const(char)[] below = walk.nameOf(world,walk.lookBelow(world));
     world.claim(Topic.structures, "A well's stair can be walked down past the joints between its edges: a body follows it on foot from the mouth to its last tread three edges down.", !world.routeWaypoint(reached + 1).exists && world.isOnGround() && descended > WELL_RIG_EDGES - WELL_RIG_SHORT, Measure.of("stops reached", reached), Measure.of("edges descended", descended), Measure.of("standing on", below));
 }
 
@@ -525,7 +528,7 @@ void checkFlight(ref Script world, string stair) {
             float crust = graph.view.ensureUndersideAt(ROOT, walk.ensureVertex(*graph, port.value)) / graph.view.edgeOf();
             deepest = lowerOf(deepest, cast(int)(crust * cells));
         }
-        Material material = materialNamed(stair);
+        Material material = world.game.materialNamed(stair);
         walk.TreadSeen above = walk.treadIn(world, up, material, -1);
         double way = 0;
         uint broken = 0;
@@ -551,7 +554,7 @@ void checkFlight(ref Script world, string stair) {
             above = here;
             z -= 1;
         }
-        world.claim(Topic.structures, "A well's stair is one flight: going down its shaft a cell at a time through the rock, the tread moves on round the shaft by one step, the same way round every time, across the joints between the edges it is painted in.", broken == 0, Measure.of("stair", stair), Measure.of("cells down the shaft read", deepest), Measure.of("steps that broke the flight", broken), Measure.of("first broken this many cells down", firstBroken), Measure.of("tread cells there", brokenCells), Measure.of("also there", walk.nameOf(brokenBy)));
+        world.claim(Topic.structures, "A well's stair is one flight: going down its shaft a cell at a time through the rock, the tread moves on round the shaft by one step, the same way round every time, across the joints between the edges it is painted in.", broken == 0, Measure.of("stair", stair), Measure.of("cells down the shaft read", deepest), Measure.of("steps that broke the flight", broken), Measure.of("first broken this many cells down", firstBroken), Measure.of("tread cells there", brokenCells), Measure.of("also there", walk.nameOf(world,brokenBy)));
     }
 }
 

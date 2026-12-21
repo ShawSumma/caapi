@@ -2,7 +2,7 @@ module client.graphics.compose;
 
 import bindings.platform : VK_PIPELINE_BIND_POINT_GRAPHICS, VK_SAMPLE_COUNT_1_BIT, VkCommandBuffer, VkDescriptorSet, VkDescriptorSetLayout, VkDevice, VkPipeline, VkPipelineLayout, VkRenderPass, vkCmdBindDescriptorSets, vkCmdBindPipeline, vkCmdDraw, vkDestroyPipeline, vkDestroyPipelineLayout;
 import client.graphics.core : SCENE_SAMPLES;
-import client.graphics.pipeline : Blend, FULLSCREEN_TRIANGLE_VERTICES, Outputs, Shading, createPipelineLayout, fullscreenPipeline;
+import client.graphics.pipeline : Blend, FULLSCREEN_TRIANGLE_VERTICES, Outputs, SampleShading, createPipelineLayout, fullscreenPipeline;
 
 enum string COMPOSE_FRAG_SPV = import("compose.frag.spv");
 enum string FAR_FRAG_SPV = import("far.frag.spv");
@@ -20,8 +20,8 @@ struct ComposePipeline {
             landLayout,
         ];
         pipelineLayout = createPipelineLayout(device, setLayouts[], null);
-        pipeline = fullscreenPipeline(device, pipelineLayout, renderPass, COMPOSE_FRAG_SPV, COMPOSE_SUBPASS, Blend.transmittance, Outputs.color, SCENE_SAMPLES, Shading.perSample);
-        farPipeline = fullscreenPipeline(device, pipelineLayout, renderPass, FAR_FRAG_SPV, FAR_SUBPASS, Blend.opaque, Outputs.color, VK_SAMPLE_COUNT_1_BIT, Shading.perPixel);
+        pipeline = fullscreenPipeline(device, pipelineLayout, renderPass, COMPOSE_FRAG_SPV, COMPOSE_SUBPASS, Blend.transmittance, Outputs.color, SCENE_SAMPLES, SampleShading.perSample);
+        farPipeline = fullscreenPipeline(device, pipelineLayout, renderPass, FAR_FRAG_SPV, FAR_SUBPASS, Blend.opaque, Outputs.color, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
     }
 
     void drawFar(VkCommandBuffer commands, VkDescriptorSet commonSet, VkDescriptorSet landSet) {

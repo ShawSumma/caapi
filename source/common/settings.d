@@ -31,7 +31,7 @@ struct CharacterConfig {
         return Speed(sqrtf((gravity * jumpHeight * 2.0f).value));
     }
 
-    float minSupportCosine() const {
+    float leastSupportCosine() const {
         return 1.0f / sqrtf(1.0f + (footFriction * footFriction).value);
     }
 

@@ -12,7 +12,7 @@ Item fillerOf(ref ContentGraph graph, const(char)[] role) {
     Item filler;
     uint fillers = 0;
     foreach (edge; graph.edgesTo(graph.nodeNamed(role).value)) {
-        Maybe!Item item = itemOfNode(graph.edges.ptr[edge].from);
+        Maybe!Item item = itemOfNode(graph, graph.edges.ptr[edge].from);
         if (graph.isEdgeKind(edge, FILLS) && item.exists) {
             filler = item.value;
             fillers += 1;

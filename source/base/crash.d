@@ -12,17 +12,14 @@ version (Windows) {
     enum uint WATCH_MILLISECONDS = 250;
 
     shared double hangDeadline = double.infinity;
-    __gshared void* watcher;
 
     void reportCrashes() {
         SetUnhandledExceptionFilter(&printCrash);
+        CreateThread(null, 0, &watchForHang, null, 0, null);
     }
 
     void reportHangAfter(uint seconds) {
         atomicStore(hangDeadline, nowSeconds() + seconds);
-        if (watcher is null) {
-            watcher = CreateThread(null, 0, &watchForHang, null, 0, null);
-        }
     }
 
     extern (Windows) int printCrash(EXCEPTION_POINTERS* raised) nothrow @nogc {

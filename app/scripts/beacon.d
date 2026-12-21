@@ -7,7 +7,8 @@ import app.scripts.tests : AHEAD_DEGREES;
 import walk = app.scripts.walk;
 import base.numbers : RADIANS_PER_DEGREE;
 import common.character.controller : MovementMode;
-import plugins.game.game : BeaconSighting, Key;
+import plugins.game.beacons : BeaconSighting, sightingOf;
+import plugins.game.keys : Key;
 
 enum uint BEACON_SLOT = 9;
 enum float BEACON_AWAY = 6.0f;

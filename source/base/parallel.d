@@ -3,7 +3,6 @@ module base.parallel;
 import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import core.stdc.stdlib : calloc, free;
 import base.clock : Deadline, nowMilliseconds;
-import base.limbo : limbo;
 import base.numbers : higherOf, lowerOf;
 
 enum uint MAIN_WORKER = 0;
@@ -487,7 +486,6 @@ struct WorkerPool {
         }
         free(hazards);
         hazards = null;
-        limbo.empty();
     }
 }
 

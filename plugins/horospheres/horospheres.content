@@ -1,5 +1,5 @@
-look city { air -> base:sky-air }
-look backrooms { air -> base:sky-air }
+look city { }
+look backrooms { }
 
 area wild-area { title: "wild ground", ground: horospheres:wild }
 area city-area { title: "city", ground: horospheres:city }

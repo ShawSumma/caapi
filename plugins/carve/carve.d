@@ -1,11 +1,11 @@
 module plugins.carve.carve;
 
 import core.stdc.math : asin, floor, sin, sqrt;
-import plugins.api.api : Material, SitePart, Span;
-import plugins.turtle.turtle : Drawing, HALF_TURN, MIX, PI, QUARTER_TURN, Turtle, UNIT_SHIFT, UNIT_STEPS, boxOf, hashed;
+import contract.material : Material;
+import contract.site : SitePart, Span;
+import plugins.turtle.turtle : Drawing, HALF_TURN, MIX, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, UNIT_SHIFT, UNIT_STEPS, boxOf, hashed, smoothed;
 
 enum uint WAY_COUNT = 6;
-enum double RADIANS_PER_DEGREE = PI / 180;
 enum uint MOST_ROW = 24;
 enum uint MOST_RUNS = MOST_ROW * MOST_ROW;
 enum ulong LATTICE_X = MIX;
@@ -34,6 +34,10 @@ double dot(Vec a, Vec b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
+Vec crossed(Vec a, Vec b) {
+    return Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
 double squared(Vec a) {
     return a.dot(a);
 }
@@ -60,10 +64,6 @@ Vec combined(Vec a, Vec b, Vec c, Vec weights) {
 
 ulong latticeHash(ulong seed, long x, long y, long z) {
     return hashed(seed ^ (x * LATTICE_X) ^ (y * LATTICE_Y) ^ (z * LATTICE_Z), seed);
-}
-
-double smoothed(double share) {
-    return share * share * (3 - 2 * share);
 }
 
 double noiseAt(ulong seed, Vec at, double scale) {

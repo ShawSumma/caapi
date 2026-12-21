@@ -7,7 +7,5 @@ kind escher-materials {
     light: one -> material
     plaster: one -> material
     walk: one -> material
-    flip: one -> material
-    grounding: one -> material
     tube: one -> material
 }

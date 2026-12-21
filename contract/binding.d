@@ -1,7 +1,8 @@
-module plugins.api.binding;
+module contract.binding;
 
-import plugins.api.api : Material, MaybeIndex, tagNamed;
-import plugins.api.content : Content, ContentRef, EdgeView, FieldShape, Holder, Misfit, settingAt;
+import contract.content : Content, ContentRef, EdgeView, FieldShape, Holder, Misfit, settingAt;
+import contract.material : Material;
+import contract.tags : MaybeIndex, tagNamed;
 
 enum string MATERIAL_KIND = "material";
 enum string LOWER = "abcdefghijklmnopqrstuvwxyz";

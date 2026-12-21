@@ -7,21 +7,25 @@ import base.numbers : PI, RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : Length, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cross, magnitude, plus, rejectAlong, scaled;
 import client.camera : Camera;
+import client.hosting : ensureRisingTag;
 import client.sights : nearestBlock;
-import client.structures : ensureRisingTag, probeWorldPort;
+import client.growing : probeWorldPort;
 import common.character.controller : Footing, MovementMode, movedBy, perpendicularTo;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.graph : Graph;
-import common.material : isSeeThrough, materialNames;
+import common.material : isSeeThrough;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGravityAt, ensureGroundNode, ensureHorosphereOver, ensurePlaneHeight, ensureRise, ensureUndersideAt, ensureVertexClimate;
-import common.worldgen.palette : palette;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.gravity : ensureGravityAt;
+import common.worldgen.horospheres : HorosphereId, ROOT, Rise, edgeOf, ensureAirSideNode, ensureGroundNode, ensureHorosphereOver, ensureRise, ensureVertexClimate;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, ensureGroundRing, forwarded, groundSite, moveToLevel, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Point, Shift = Motion;
-import plugins.api.api : KindTag, Material, Turn, tagNamed;
-import plugins.game.game : Key;
+import contract.material : Material;
+import contract.site : Turn;
+import contract.tags : KindTag, tagNamed;
+import plugins.game.keys : Key;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 
@@ -166,21 +170,21 @@ struct Across {
     float climbed = 0;
 }
 
-const(char)[] nameOf(Maybe!Material target) {
+const(char)[] nameOf(ref const Script world, Maybe!Material target) {
     if (target.exists) {
-        return materialNames.ptr[target.value.id];
+        return world.game.loaded.materials.names.ptr[target.value.id];
     } else {
         return "nothing";
     }
 }
 
-bool isMaterial(Maybe!Material target, const(char)[] name) {
-    return target.exists && materialNames.ptr[target.value.id] == name;
+bool isMaterial(ref const Script world, Maybe!Material target, const(char)[] name) {
+    return target.exists && world.game.loaded.materials.names.ptr[target.value.id] == name;
 }
 
-bool isOneOf(Maybe!Material target, const(string)[] names) {
+bool isOneOf(ref const Script world, Maybe!Material target, const(string)[] names) {
     size_t index = 0;
-    while (index < names.length && !isMaterial(target, names[index])) {
+    while (index < names.length && !world.isMaterial(target, names[index])) {
         index += 1;
     }
     return index < names.length;
@@ -253,7 +257,7 @@ Maybe!Valley ensureValley(ref Script world) {
             if (sideAxis(corner, Face.first) < 3) {
                 SiteFrame floor = groundSite(ground, corner, Face.first);
                 float relief = (*graph).reliefAtSite(floor);
-                if (relief > palette.shape.waterLevel + VALLEY_DRY) {
+                if (relief > world.game.loaded.palette.shape.waterLevel + VALLEY_DRY) {
                     SiteFrame turned = floor;
                     SiteFrame slope = floor;
                     float highest = -float.infinity;
@@ -295,7 +299,7 @@ Position liftedAlong(ref Script world, Position from, Vec3!float up, float heigh
 
 bool isSolidAt(ref Script world, Position at) {
     Maybe!Material held = generatedAt(world, at);
-    return held.exists && held.value != Material.none && !isSeeThrough(held.value);
+    return held.exists && held.value != Material.none && !world.game.loaded.materials.isSeeThrough(held.value);
 }
 
 float surfaceAlong(ref Script world, Position vertex, float expected) {
@@ -510,7 +514,7 @@ struct PoleStair {
 
 Maybe!PoleStair ensurePoleStair(ref Script world) {
     Graph* graph = &world.game.world.graph;
-    Material step = materialNamed(POLE_STEP);
+    Material step = world.game.materialNamed(POLE_STEP);
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame[MOST_PORT_SITES] sites;
     sites[0] = rootSite(graph.anchorSlot);
@@ -570,7 +574,7 @@ struct Sided {
 
     bool holds(ref Script world, int x, int y, int z, string material) const {
         Maybe!Material held = generatedAt(world, cellPosition(world, site, mirroredCell(mirror, x), y, z));
-        return held.exists && held.value == materialNamed(material);
+        return held.exists && held.value == world.game.materialNamed(material);
     }
 
     bool isFilled(ref Script world, int x, int y, int z) const {
@@ -758,7 +762,7 @@ Maybe!Position ensureMazeDeck(ref Script world, HorosphereId maze) {
     Maybe!Position found;
     size_t index = 0;
     while (!found.exists && index < ways.length) {
-        found = nearestAround(world, (*graph).ensureOnMaze(ways[index], ColumnSpot(MAZE_ASIDE, MAZE_ASIDE, MAZE_ALONG)), materialNamed(MAZE_DECK));
+        found = nearestAround(world, (*graph).ensureOnMaze(ways[index], ColumnSpot(MAZE_ASIDE, MAZE_ASIDE, MAZE_ALONG)), world.game.materialNamed(MAZE_DECK));
         index += 1;
     }
     return found;
@@ -811,14 +815,14 @@ float forward(ref Script world, double seconds, float minFraction) {
     world.press(seconds, Key.forward);
     float walked = world.traveled().value - start;
     float free = SPEED * seconds;
-    const(char)[] facing = nameOf(world.targetMaterial());
+    const(char)[] facing = world.nameOf(world.targetMaterial());
     world.check(walked >= minFraction * free, "walked %.4f of an unobstructed %.4f, facing %.*s", walked, free, cast(int) facing.length, facing.ptr);
     return walked;
 }
 
 bool probeOnStep(ref Script world, float standing) {
     Maybe!Material below = lookBelow(world);
-    return world.isOnGround() && world.altitude().value - standing > LEAST_BLOCK_EDGE / 2 && isMaterial(below, BUILD_LAYERS[0].material);
+    return world.isOnGround() && world.altitude().value - standing > LEAST_BLOCK_EDGE / 2 && world.isMaterial(below, BUILD_LAYERS[0].material);
 }
 
 bool probeReached(ref Script world, ClimbGoal goal, float standing) {
@@ -896,8 +900,8 @@ void checkOnStep(ref Script world, float standing, const(char)* what) {
     float rise = world.altitude().value - standing;
     world.check(rise > LEAST_BLOCK_EDGE / 2, "%s: rose %.4f", what, rise);
     Maybe!Material below = lookBelow(world);
-    const(char)[] name = nameOf(below);
-    world.check(isMaterial(below, BUILD_LAYERS[0].material), "%s: standing on %.*s", what, cast(int) name.length, name.ptr);
+    const(char)[] name = world.nameOf(below);
+    world.check(world.isMaterial(below, BUILD_LAYERS[0].material),"%s: standing on %.*s", what, cast(int) name.length, name.ptr);
 }
 
 void checkStanding(ref Script world, const(char)* what) {
@@ -934,7 +938,7 @@ void buildLayer(ref Script world, string below, Key key, uint steps) {
     uint step = 0;
     while (step <= steps && !world.isFailed) {
         world.look(degrees(0), degrees(STRAIGHT_DOWN_DEGREES));
-        if (isMaterial(world.targetMaterial(), below)) {
+        if (world.isMaterial(world.targetMaterial(), below)) {
             bool placed = world.placeBlock();
             world.check(placed, "placed a block on %.*s %u steps along the row", cast(int) below.length, below.ptr, step);
         }
@@ -1022,7 +1026,7 @@ Across acrossSlope(ref Script world, double tilt, double heading, double seconds
     climbForward(world, seconds, world.timestep, ClimbGoal.timed, 0);
     float walked = world.traveled().value - before;
     float free = SPEED * seconds;
-    const(char)[] facing = nameOf(world.targetMaterial());
+    const(char)[] facing = world.nameOf(world.targetMaterial());
     world.check(walked >= minFraction * free, "walked %.4f of an unobstructed %.4f, facing %.*s", walked, free, cast(int) facing.length, facing.ptr);
     world.wait(LANDING_SECONDS);
     world.onStep(StepHook.init);

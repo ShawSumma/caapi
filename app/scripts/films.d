@@ -13,18 +13,18 @@ import base.vector3 : Vec3, scaled;
 import client.camera : CAMERA_FORWARD;
 import common.character.controller : movedBy;
 import common.worldgen.blueprint : RouteStop;
-import common.worldgen.horospheres : gravityAt;
+import common.worldgen.gravity : gravityAt;
 import client.farlamps : CellKey, cellKeyOf;
-import client.structures : cellLengthOf;
+import client.hosting : cellLengthOf;
 import client.world : LocalWorld;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
-import common.material : has, isOccluding, seeThrough;
+import common.material : has, isOccluding;
 import common.node : Chunk, ChunkSlot, ChunkState;
 import common.position : Position;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Material;
-import plugins.game.game : Key;
+import contract.material : Material;
+import plugins.game.keys : Key;
 import app.scripts.views : eyeOf, seenFromEye;
 import walk = app.scripts.walk;
 import app.scripts.walk : NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
@@ -199,7 +199,7 @@ bool isFlatGrass(ref Script shot, Position face) {
             Position on = (*graph).ensureNormalized(onFace(face, ways, first * cell, second * cell));
             Vec3!float up = gravityAt(*graph, on).up;
             Maybe!Material under = materialAt(shot, (*graph).movedBy(on, up.scaled(-half)));
-            flat = flat && under.exists && under.value == materialNamed(PATCH_GRASS) && isOpenAbove(shot, (*graph).movedBy(on, up.scaled(-half)));
+            flat = flat && under.exists && under.value == shot.game.materialNamed(PATCH_GRASS) && isOpenAbove(shot, (*graph).movedBy(on, up.scaled(-half)));
         }
     }
     return flat;
@@ -211,7 +211,7 @@ Maybe!Position sunlitGrass(ref Script shot, double yaw, float blocks) {
     Position ahead = aheadOf(shot, blocks * shot.game.blockLength().value);
     shot.look(degrees(-yaw), degrees(0));
     shot.step();
-    Maybe!Position grass = walk.ensureNearest(shot, ahead, materialNamed(PATCH_GRASS), PATCH_RINGS);
+    Maybe!Position grass = walk.ensureNearest(shot, ahead, shot.game.materialNamed(PATCH_GRASS), PATCH_RINGS);
     Maybe!Position made;
     if (grass.exists && isOpenAbove(shot, grass.value)) {
         Graph* graph = &shot.game.world.graph;
@@ -431,12 +431,12 @@ Position aheadOf(ref Script shot, float apart) {
 
 bool isSolidAt(ref Script shot, Position placed) {
     Maybe!Material held = materialAt(shot, placed);
-    return held.exists && held.value != Material.none && !seeThrough.has(held.value);
+    return held.exists && held.value != Material.none && !shot.game.loaded.materials.seeThrough.has(held.value);
 }
 
 bool isOccludingAt(ref Script shot, Position placed) {
     Maybe!Material held = materialAt(shot, placed);
-    return held.exists && isOccluding(held.value);
+    return held.exists && shot.game.loaded.materials.isOccluding(held.value);
 }
 
 Maybe!Material materialAt(ref Script shot, Position placed) {
@@ -532,7 +532,7 @@ void faceAround(float rise, double pitch)(ref Script shot) {
 void faceNear(string material, float lift, float rise, double pitch)(ref Script shot) {
     shot.defaultWorld();
     walk.spawn(shot);
-    Maybe!Position found = walk.ensureNearest(shot, shot.game.characterState.position, materialNamed(material), FACE_SEARCH_RINGS);
+    Maybe!Position found = walk.ensureNearest(shot, shot.game.characterState.position, shot.game.materialNamed(material), FACE_SEARCH_RINGS);
     shot.check(found.exists, "no %s lies within %u hops of spawn", material.ptr, FACE_SEARCH_RINGS);
     if (found.exists) {
         shot.mode(MovementMode.noclip);

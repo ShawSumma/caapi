@@ -5,7 +5,7 @@ import core.stdc.stdlib : free, malloc;
 import app.bench : BENCH_FLIGHT_LEGS, benchLoad;
 import app.drive : NamedDrive;
 import app.film : renderFilm;
-import app.linked : LINKED;
+import app.linked : LINKAGE, LINKED;
 import app.script : NamedScript, named;
 import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
@@ -17,7 +17,7 @@ import base.crash : reportCrashes;
 import base.maybe : Maybe;
 import base.units : Angle;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, NO_WORLDS, OUTPUT_OPTION, OptionSpec, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, numberIn, parseOptions, sliceOf, usageOf;
-import client.plugins : gatherWorlds, worldCount;
+import client.plugins : Worlds, gatherWorlds;
 import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
@@ -25,6 +25,7 @@ import plugins.game.config : ClientConfig, PitchAxis;
 
 enum uint SCREENSHOT_WIDTH = 640;
 enum uint SCREENSHOT_HEIGHT = 360;
+enum float MOST_COUNT = 1 << 20;
 enum string DEFAULT_CONFIG = "caapi.cfg";
 template PlaceNamesFrom(size_t index) {
     static if (index + 1 == LOAD_PLACES.length) {
@@ -36,7 +37,7 @@ template PlaceNamesFrom(size_t index) {
 
 enum string PLACE_NAMES = PlaceNamesFrom!0;
 enum string UNKNOWN_PLACE = "unknown place, the places are " ~ PLACE_NAMES ~ ", not";
-enum string USAGE ="usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
+enum string USAGE = "usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
 
 enum Option : ubyte {
     worldgen,
@@ -139,9 +140,9 @@ struct Arguments {
     Maybe!float sensitivity;
     float renderRadius = RENDER_RADIUS;
     float flightSpeed = 0;
-    float flightLegs = BENCH_FLIGHT_LEGS;
-    float benchWidth = SCREENSHOT_WIDTH;
-    float benchHeight = SCREENSHOT_HEIGHT;
+    uint flightLegs = BENCH_FLIGHT_LEGS;
+    uint benchWidth = SCREENSHOT_WIDTH;
+    uint benchHeight = SCREENSHOT_HEIGHT;
     Maybe!float renderScale;
     PitchAxis pitchAxis;
     RunKind kind;
@@ -149,14 +150,16 @@ struct Arguments {
     Detail detail;
     Rules rules;
     WorldChoice worldChoice;
+    Worlds* worlds;
 
     bool isWorldGiven() const {
         return worldChoice == WorldChoice.given || savePath !is null;
     }
 
-    static Arguments fromArgv(int argc, char** argv) {
+    static Arguments fromArgv(Worlds* worlds, int argc, char** argv) {
         Arguments arguments = Arguments(StartupError.init, argv[0]);
-        arguments.worldgen = Worldgen.makeDefault();
+        arguments.worlds = worlds;
+        arguments.worldgen = Worldgen.makeDefault(worlds.loaded.palette);
         arguments.parseOptions!Option(OPTIONS[], argc, argv);
         return arguments;
     }
@@ -212,13 +215,13 @@ struct Arguments {
                 parsePositive(flightSpeed, option, cursor.next());
                 break;
             case Option.legs:
-                parsePositive(flightLegs, option, cursor.next());
+                parsePositiveCount(flightLegs, option, cursor.next());
                 break;
             case Option.width:
-                parsePositive(benchWidth, option, cursor.next());
+                parsePositiveCount(benchWidth, option, cursor.next());
                 break;
             case Option.height:
-                parsePositive(benchHeight, option, cursor.next());
+                parsePositiveCount(benchHeight, option, cursor.next());
                 break;
             case Option.renderScale:
                 float scale = 0;
@@ -264,7 +267,7 @@ struct Arguments {
     }
 
     void parseWorldgen(ref ArgumentCursor cursor) {
-        WorldgenArgument parsed = WorldgenArgument.from(cursor);
+        WorldgenArgument parsed = WorldgenArgument.from(cursor, *worlds);
         worldgen = parsed.worldgen;
         error = parsed.error;
         worldChoice = WorldChoice.given;
@@ -297,6 +300,15 @@ struct Arguments {
             into = number.value;
         } else {
             error = StartupError(null, "needs a positive number, got", text, OPTIONS[option].name);
+        }
+    }
+
+    void parsePositiveCount(ref uint into, Option option, const(char)* text) {
+        Maybe!float number = numberIn(text);
+        if (number.exists && number.value >= 1 && number.value <= MOST_COUNT && cast(uint) number.value == number.value) {
+            into = cast(uint) number.value;
+        } else {
+            error = StartupError(null, "needs a positive whole number, got", text, OPTIONS[option].name);
         }
     }
 
@@ -361,7 +373,7 @@ ExitStatus runWindowed(Arguments arguments) {
     stopOnSignals();
     Session* session = cast(Session*) malloc(Session.sizeof);
     *session = Session.init;
-    session.config = ClientConfig.fromFile(arguments.configPath);
+    session.config = ClientConfig.fromFile(LINKAGE.extras, arguments.configPath);
     session.configPath = arguments.configPath;
     session.controls.bindings = session.config.bindings;
     session.chosenSave = arguments.savePath;
@@ -382,8 +394,8 @@ ExitStatus runWindowed(Arguments arguments) {
 
 extern (C) int main(int argc, char** argv) {
     reportCrashes();
-    gatherWorlds(LINKED[]);
-    Arguments arguments = Arguments.fromArgv(argc, argv);
+    Worlds* worlds = gatherWorlds(LINKED[]);
+    Arguments arguments = Arguments.fromArgv(worlds, argc, argv);
     if (arguments.error.isPresent()) {
         arguments.error.report(argv[0]);
         return ExitStatus.usage;
@@ -393,7 +405,7 @@ extern (C) int main(int argc, char** argv) {
     } else if (arguments.kind == RunKind.showVersion) {
         printf("%s", VERSION_TEXT.ptr);
         return ExitStatus.ok;
-    } else if (worldCount() == 0) {
+    } else if (worlds.worldCount() == 0) {
         StartupError(null, NO_WORLDS).report(argv[0]);
         return ExitStatus.failed;
     } else if (arguments.kind == RunKind.benchLoad) {

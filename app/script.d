@@ -2,30 +2,39 @@ module app.script;
 
 import core.stdc.math : acosf, fabsf, floor;
 import core.stdc.stdio : FILE, fclose, fopen, fprintf, snprintf, stderr;
+import app.probes : UnloadedCount, isLoadedAround, probeFrameDrift, unloadedWithin;
+import app.scripts.claims : Ledger;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
-import base.numbers : RADIANS_PER_DEGREE, clamped;
+import base.numbers : RADIANS_PER_DEGREE, clamped, smoothStep;
 import base.units : Angle, AngularSpeed, Length, Speed, Time;
 import base.vector3 : dot, magnitude, rejectAlong;
 import client.arguments : ExitStatus, StructureName, choiceNamed, exitStatus;
-import client.plugins : registry;
 import client.streaming : Pacing;
-import client.structures : StructureProblem, growthProblem;
+import client.growing : growthProblem;
+import client.structures : StructureProblem;
 import common.character.controller : Footing, MovementMode;
-import common.perception : presetNamed, presets;
+import common.perception : presetNamed;
 import common.position : Position;
 import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
-import plugins.api.api : Material;
-import plugins.api.flags : Flags;
-import plugins.crafting.crafting : Insight, Station, Upgrade, insights, recipes, stations, upgrades;
+import contract.flags : Flags;
+import contract.material : Material;
+import plugins.crafting.crafting : Insight, Station, Upgrade;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, itemNamed, itemOf;
 import plugins.game.bindings : Bound, boundNamed, extraOf, isExtra;
-import plugins.game.game : ChunkSupply, FrameInput, Game, KEY_COUNT, Key, RouteWaypoint, Screen, UiAction, UiKind, UnloadedCount;
+import plugins.game.game : ChunkSupply, Game, RouteWaypoint;
 import plugins.game.input : letGo;
+import plugins.game.keys : FrameInput, KEY_COUNT, Key;
 import plugins.game.restart : restartGame;
-import plugins.pharmacology.player : EAT, EAT_TIME, crossChosen, doseNext, spliceChosen;
-import plugins.pharmacology.synthesis : Synthesis, syntheses;
+import plugins.game.senses : perceive;
+import plugins.game.ui : Screen, UiAction, UiKind;
+import plugins.pharmacology.bench : crossChosen, spliceChosen;
+import plugins.pharmacology.compounds : doseNext;
+import plugins.pharmacology.eating : EAT_TIME;
+import plugins.pharmacology.player : EAT;
+import plugins.pharmacology.state : pharmacy;
+import plugins.pharmacology.synthesis : Synthesis;
 
 enum Time DEFAULT_TIMESTEP = Time(0.016f);
 enum Time ONE_SECOND = Time(1.0f);
@@ -57,16 +66,16 @@ const(char)[] takeWord(ref const(char)[] rest) {
     return word;
 }
 
-Material materialNamed(const(char)[] name) {
-    return named(name).block;
+Material materialNamed(ref const Game game, const(char)[] name) {
+    return game.named(name).block;
 }
 
 void reportMissing(const(char)[] name) {
     fprintf(stderr, "nothing is named '%.*s'\n", cast(int) name.length, name.ptr);
 }
 
-Item named(const(char)[] name) {
-    Maybe!Item found = itemNamed(name);
+Item named(ref const Game game, const(char)[] name) {
+    Maybe!Item found = game.crafting.items.itemNamed(name);
     if (!found.exists) {
         reportMissing(name);
     }
@@ -86,34 +95,34 @@ uint indexNamed(T)(const(T)[] rows, const(char)[] name) {
     return index;
 }
 
-uint recipeNamed(const(char)[] name) {
-    return indexNamed(recipes(), name);
+uint recipeNamed(ref const Game game, const(char)[] name) {
+    return indexNamed(game.crafting.recipes.slice(), name);
 }
 
-Synthesis synthesisNamed(const(char)[] name) {
-    return Synthesis(cast(ubyte) indexNamed(syntheses(), name));
+Synthesis synthesisNamed(ref const Game game, const(char)[] name) {
+    return Synthesis(cast(ubyte) indexNamed(game.pharmacy.syntheses.rules.slice(), name));
 }
 
-float extractOf(const(char)[] synthesis) {
-    return syntheses()[synthesisNamed(synthesis).id].extract;
+float extractOf(ref const Game game, const(char)[] synthesis) {
+    return game.pharmacy.syntheses.rules.ptr[game.synthesisNamed(synthesis).id].extract;
 }
 
-Upgrade upgradeNamed(const(char)[] name) {
-    return Upgrade(cast(ubyte) indexNamed(upgrades(), name));
+Upgrade upgradeNamed(ref const Game game, const(char)[] name) {
+    return Upgrade(cast(ubyte) indexNamed(game.crafting.upgrades.slice(), name));
 }
 
-Insight insightNamed(const(char)[] name) {
-    return Insight(cast(ubyte) indexNamed(insights(), name));
+Insight insightNamed(ref const Game game, const(char)[] name) {
+    return Insight(cast(ubyte) indexNamed(game.crafting.insights.slice(), name));
 }
 
-Station stationNamed(const(char)[] name) {
-    return Station(cast(ubyte) indexNamed(stations(), name));
+Station stationNamed(ref const Game game, const(char)[] name) {
+    return Station(cast(ubyte) indexNamed(game.crafting.stations.slice(), name));
 }
 
-Inventory stockedInventory() {
+Inventory stockedInventory(ref const Game game) {
     Inventory inventory;
     foreach (slot, material; STOCKED_HOTBAR) {
-        inventory.slots[slot] = Stack(named(material), STOCKED_COUNT);
+        inventory.slots[slot] = Stack(game.named(material), STOCKED_COUNT);
     }
     return inventory;
 }
@@ -139,13 +148,10 @@ Angle degrees(double value) {
     return Angle(cast(float)(value * RADIANS_PER_DEGREE));
 }
 
-float smoothStep(float share) {
-    return share * share * (3 - 2 * share);
-}
-
 struct Script {
     Game* played;
     FILE* report;
+    Ledger* ledger;
     Time timestep = DEFAULT_TIMESTEP;
     AngularSpeed yawRate;
     AngularSpeed pitchRate;
@@ -158,9 +164,9 @@ struct Script {
     Flags!Key held;
     HookState hookState;
 
-    static Script make(Game* played, FILE* report) {
-        played.inventory = stockedInventory();
-        return Script(played, report);
+    static Script make(Game* played, FILE* report, Ledger* ledger) {
+        played.inventory = stockedInventory(*played);
+        return Script(played, report, ledger);
     }
 
     ref inout(Game) game() inout {
@@ -266,7 +272,7 @@ struct Script {
     }
 
     void defaultWorld() {
-        worldgen(Worldgen.makeDefault());
+        worldgen(Worldgen.makeDefault(game.loaded.palette));
     }
 
     void plane(Angle tilt) {
@@ -276,11 +282,11 @@ struct Script {
     void structure(const(char)[] text) {
         const(char)[] rest = text;
         const(char)[] name = takeWord(rest);
-        StructureName found = StructureName.fromText(name);
+        StructureName found = StructureName.fromText(name, *game.plugins);
         if (found.problem !is null) {
             fail("%s '%.*s'", found.problem, cast(int) name.length, name.ptr);
         } else {
-            foreach (index, ref parameter; registry().parametersOf(name)) {
+            foreach (index, ref parameter; game.plugins.parametersOf(name)) {
                 const(char)[] pick = takeWord(rest);
                 Maybe!ubyte chosen = choiceNamed(parameter.choices, pick);
                 check(chosen.exists, "'%.*s' has no choice '%.*s'", cast(int) text.length, text.ptr, cast(int) pick.length, pick.ptr);
@@ -394,7 +400,7 @@ struct Script {
     }
 
     void perceive(const(char)[] name) {
-        MaybeIndex!uint chosen = presetNamed(name);
+        MaybeIndex!uint chosen = game.loaded.lenses.presetNamed(name);
         if (!chosen.exists) {
             fail("no mod defines the perception preset '%.*s'", cast(int) name.length, name.ptr);
         } else {
@@ -428,20 +434,20 @@ struct Script {
     }
 
     void pressed(const(char)[] name) {
-        Maybe!Bound bound = boundNamed(name);
+        Maybe!Bound bound = game.linkage.extras.boundNamed(name);
         if (!bound.exists || !isExtra(bound.value)) {
             fail("no plugin registers the action '%.*s'", cast(int) name.length, name.ptr);
         } else {
-            extraOf(bound.value).press(game);
+            game.linkage.extras.extraOf(bound.value).press(game);
         }
     }
 
     void released(const(char)[] name) {
-        Maybe!Bound bound = boundNamed(name);
+        Maybe!Bound bound = game.linkage.extras.boundNamed(name);
         if (!bound.exists || !isExtra(bound.value)) {
             fail("no plugin registers the action '%.*s'", cast(int) name.length, name.ptr);
         } else {
-            letGo(game, extraOf(bound.value));
+            letGo(game, game.linkage.extras.extraOf(bound.value));
         }
     }
 

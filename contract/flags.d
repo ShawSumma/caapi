@@ -1,4 +1,4 @@
-module plugins.api.flags;
+module contract.flags;
 
 struct Flags(E) {
     static if (E.max < 8) {

@@ -5,10 +5,10 @@ import core.stdc.stdlib : strtof;
 import core.stdc.string : strlen;
 import base.maybe : Maybe;
 import base.names : enumNamed;
-import client.plugins : registry;
+import client.plugins : Worlds;
 import common.worldgen.generation : PlaneWorld, STRUCTURE_NAME_CAPACITY, StructureWorld, Worldgen, WorldgenKind, degreesToRadians;
 
-enum string VERSION = "0.0.2";
+enum string VERSION = "0.0.3";
 enum string VERSION_TEXT = "caapi " ~ VERSION ~ "\n";
 enum string UNKNOWN_OPTION = "unknown option";
 enum string NOT_A_NUMBER = "needs a number, got";
@@ -171,26 +171,26 @@ struct WorldgenArgument {
     StartupError error;
     Worldgen worldgen;
 
-    static WorldgenArgument from(ref ArgumentCursor cursor) {
+    static WorldgenArgument from(ref ArgumentCursor cursor, ref const Worlds worlds) {
         const(char)* kindText = cursor.next();
         Maybe!WorldgenKind kind = enumNamed!WorldgenKind(sliceOf(kindText));
         if (sliceOf(kindText) == DEBUG_WORD) {
-            return WorldgenArgument.debugStructure(cursor);
+            return WorldgenArgument.debugStructure(cursor, worlds);
         } else if (!kind.exists) {
             return WorldgenArgument(StartupError(WORLDGEN_WORDS[], "unknown worldgen", kindText), Worldgen.init);
         } else {
-            return WorldgenArgument.ofKind(cursor, kind.value);
+            return WorldgenArgument.ofKind(cursor, kind.value, worlds);
         }
     }
 
-    static WorldgenArgument ofKind(ref ArgumentCursor cursor, WorldgenKind kind) {
+    static WorldgenArgument ofKind(ref ArgumentCursor cursor, WorldgenKind kind, ref const Worlds worlds) {
         WorldgenArgument parsed = void;
         final switch (kind) {
             case WorldgenKind.plane:
                 parsed = WorldgenArgument.plane(cursor);
                 break;
             case WorldgenKind.structure:
-                parsed = WorldgenArgument.structure(cursor);
+                parsed = WorldgenArgument.structure(cursor, worlds);
                 break;
         }
         return parsed;
@@ -210,30 +210,30 @@ struct WorldgenArgument {
         }
     }
 
-    static WorldgenArgument structure(ref ArgumentCursor cursor) {
+    static WorldgenArgument structure(ref ArgumentCursor cursor, ref const Worlds worlds) {
         if (!cursor.hasMore) {
-            return WorldgenArgument(StartupError(registry().allNames(), "structure needs a world name"), Worldgen.init);
+            return WorldgenArgument(StartupError(worlds.allNames(), "structure needs a world name"), Worldgen.init);
         } else {
             const(char)* text = cursor.next();
-            return WorldgenArgument.named(StructureName.ofWorld(sliceOf(text)), text);
+            return WorldgenArgument.named(StructureName.ofWorld(sliceOf(text), worlds), text);
         }
     }
 
-    static WorldgenArgument debugStructure(ref ArgumentCursor cursor) {
+    static WorldgenArgument debugStructure(ref ArgumentCursor cursor, ref const Worlds worlds) {
         if (!cursor.hasMore) {
-            return WorldgenArgument(StartupError(registry().allDebugNames(), "debug needs a structure name"), Worldgen.init);
+            return WorldgenArgument(StartupError(worlds.allDebugNames(), "debug needs a structure name"), Worldgen.init);
         } else {
             const(char)* text = cursor.next();
-            return WorldgenArgument.chosen(cursor, StructureName.ofDebug(sliceOf(text)), text);
+            return WorldgenArgument.chosen(cursor, StructureName.ofDebug(sliceOf(text), worlds), text, worlds);
         }
     }
 
-    static WorldgenArgument chosen(ref ArgumentCursor cursor, StructureName name, const(char)* text) {
+    static WorldgenArgument chosen(ref ArgumentCursor cursor, StructureName name, const(char)* text, ref const Worlds worlds) {
         if (name.problem !is null) {
             return WorldgenArgument.named(name, text);
         } else {
             StructureName made = name;
-            foreach (index, ref parameter; registry().parametersOf(name.world.name())) {
+            foreach (index, ref parameter; worlds.parametersOf(name.world.name())) {
                 if (!cursor.hasMore) {
                     return WorldgenArgument(StartupError(parameter.choices, "needs another choice for", text), Worldgen.init);
                 }
@@ -274,31 +274,31 @@ struct StructureName {
     const(string)[] choices;
     const(char)* problem;
 
-    static StructureName fromText(const(char)[] text) {
+    static StructureName fromText(const(char)[] text, ref const Worlds worlds) {
         if (text.length > STRUCTURE_NAME_CAPACITY) {
             return StructureName(StructureWorld.init, null, "structure name is too long");
-        } else if (registry().find(text) is null) {
-            return StructureName(StructureWorld.init, registry().allNames(), "unknown structure");
+        } else if (worlds.find(text).structure is null) {
+            return StructureName(StructureWorld.init, worlds.allNames(), "unknown structure");
         } else {
             return StructureName(StructureWorld.fromName(text), null, null);
         }
     }
 
-    static StructureName ofWorld(const(char)[] text) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && registry().findWorld(text) is null && registry().findDebug(text) !is null) {
+    static StructureName ofWorld(const(char)[] text, ref const Worlds worlds) {
+        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).structure is null && worlds.findDebug(text).structure !is null) {
             return StructureName(StructureWorld.init, null, "this is a debug structure, so it goes after --worldgen debug:");
-        } else if (text.length <= STRUCTURE_NAME_CAPACITY && registry().findWorld(text) is null) {
-            return StructureName(StructureWorld.init, registry().allNames(), "unknown world");
+        } else if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).structure is null) {
+            return StructureName(StructureWorld.init, worlds.allNames(), "unknown world");
         } else {
-            return StructureName.fromText(text);
+            return StructureName.fromText(text, worlds);
         }
     }
 
-    static StructureName ofDebug(const(char)[] text) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && registry().findDebug(text) is null) {
-            return StructureName(StructureWorld.init, registry().allDebugNames(), "unknown debug structure");
+    static StructureName ofDebug(const(char)[] text, ref const Worlds worlds) {
+        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findDebug(text).structure is null) {
+            return StructureName(StructureWorld.init, worlds.allDebugNames(), "unknown debug structure");
         } else {
-            return StructureName.fromText(text);
+            return StructureName.fromText(text, worlds);
         }
     }
 }

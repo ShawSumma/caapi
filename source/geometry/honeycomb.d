@@ -2,7 +2,7 @@ module geometry.honeycomb;
 
 import core.math : sqrt;
 import base.numbers : acoshAtCompileTime, asinhAtCompileTime, higherOf;
-import base.vector3 : Vec3;
+import base.vector3 : Vec3, rejectAlong, unit;
 import geometry.cube : AxisMap;
 import geometry.lorentz : Mat4, Motion, Normal, Point, Vec4;
 
@@ -50,9 +50,7 @@ struct Honeycomb {
             h.normals[face] = normals[face].as!float();
             h.exactMirrors[face] = Motion!double.reflection(normals[face]);
             h.mirrors[face] = h.exactMirrors[face].as!float();
-            Vec3!double spatial = normals[face].v.spatial();
-            double length = sqrt(spatial.x * spatial.x + spatial.y * spatial.y + spatial.z * spatial.z);
-            h.directions[face] = Vec3!float(cast(float)(spatial.x / length), cast(float)(spatial.y / length), cast(float)(spatial.z / length));
+            h.directions[face] = normals[face].v.spatial().unit().as!float();
             h.sinhFaceDistance = cast(float)(normals[face].v.c[3]);
             foreach (other; 0 .. FACE_COUNT) {
                 double product = normals[face].minkowski(normals[other].v);
@@ -188,11 +186,7 @@ Motion!double cornerFrame(Normal!double a, Normal!double b, Normal!double c) {
 }
 
 Vec3!float referenceIn(Vec3!float direction, Point!double corner) {
-    Vec3!double point = corner.v.spatial();
-    double along = point.x * direction.x + point.y * direction.y + point.z * direction.z;
-    Vec3!double reference = Vec3!double(point.x - along * direction.x, point.y - along * direction.y, point.z - along * direction.z);
-    double length = sqrt(reference.x * reference.x + reference.y * reference.y + reference.z * reference.z);
-    return Vec3!float(cast(float)(reference.x / length), cast(float)(reference.y / length), cast(float)(reference.z / length));
+    return corner.v.spatial().rejectAlong(direction.as!double()).unit().as!float();
 }
 
 bool isSameFaceSet(Face[3] a, Face[3] b) {

@@ -3,7 +3,7 @@ module geometry.ray;
 import base.maybe : Maybe;
 import geometry.lorentz : Motion, Normal, Point, Vec4;
 
-enum float MAX_TANH_DISTANCE = 0.999f;
+enum float MOST_TANH_DISTANCE = 0.999f;
 
 struct Ray {
     Point!float start;

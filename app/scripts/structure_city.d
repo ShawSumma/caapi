@@ -9,12 +9,15 @@ import base.units : Length;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
-import client.structures : ensureRisingTag;
-import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureHorosphereOver, ensurePlaneHeight;
+import client.hosting : ensureRisingTag;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.horospheres : HorosphereId, ROOT, edgeOf, ensureHorosphereOver;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
-import plugins.api.api : KindTag, Material, Turn, tagNamed;
-import plugins.game.game : Key;
-import plugins.pharmacology.player : SEALED_GAIN, sealedGainAt;
+import contract.material : Material;
+import contract.site : Turn;
+import contract.tags : KindTag, tagNamed;
+import plugins.game.keys : Key;
+import plugins.pharmacology.collector : SEALED_GAIN, sealedGainAt;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -223,8 +226,8 @@ void structureCity(ref Script world) {
     world.structure("city");
     walk.spawn(world);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] spawned = walk.nameOf(world.targetMaterial());
-    world.check(walk.isOneOf(world.targetMaterial(), walk.STREET_MATERIALS[]), "spawned on %.*s instead of the street", cast(int) spawned.length, spawned.ptr);
+    const(char)[] spawned = walk.nameOf(world,world.targetMaterial());
+    world.check(walk.isOneOf(world,world.targetMaterial(), walk.STREET_MATERIALS[]), "spawned on %.*s instead of the street", cast(int) spawned.length, spawned.ptr);
     world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
@@ -248,8 +251,8 @@ void structureEndless(ref Script world) {
         world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
         world.step();
         Maybe!Material below = world.targetMaterial();
-        const(char)[] name = walk.nameOf(below);
-        world.claim(Topic.structures, "Flying over the city there is always city below, and never bare ground.", below.exists && !walk.isMaterial(below, walk.GROUND), Measure.of("flown", sample * ENDLESS_FLIGHT / ENDLESS_SAMPLES), Measure.of("below", name));
+        const(char)[] name = walk.nameOf(world,below);
+        world.claim(Topic.structures, "Flying over the city there is always city below, and never bare ground.", below.exists && !walk.isMaterial(world,below, walk.GROUND), Measure.of("flown", sample * ENDLESS_FLIGHT / ENDLESS_SAMPLES), Measure.of("below", name));
         world.look(degrees(0), degrees(-walk.STRAIGHT_DOWN_DEGREES));
     }
 }
@@ -263,8 +266,8 @@ void structureRoad(ref Script world) {
     world.check(world.isOnGround(), "standing on the road after %zu waypoints", reached);
     world.check(!world.routeWaypoint(reached + 1).exists, "stopped after %zu waypoints", reached);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world.targetMaterial());
-    world.check(walk.isOneOf(world.targetMaterial(), walk.STREET_MATERIALS[]), "standing on %.*s instead of the road", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world,world.targetMaterial());
+    world.check(walk.isOneOf(world,world.targetMaterial(), walk.STREET_MATERIALS[]), "standing on %.*s instead of the road", cast(int) below.length, below.ptr);
     world.claim(Topic.structures, "A road can be walked to its end along its route, standing on its paving.", !world.isFailed, Measure.of("waypoints", reached), Measure.of("standing on", below));
 }
 
@@ -285,8 +288,8 @@ void structureTrail(ref Script world) {
     float walked = world.traveled().value - start;
     world.check(back < MOST_STRAIGHTNESS * walked, "the trail ran straight: %.3f back to its start after walking %.3f", back, walked);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] below = walk.nameOf(world.targetMaterial());
-    world.check(walk.isMaterial(world.targetMaterial(), "base:gravel"), "standing on %.*s instead of the trail", cast(int) below.length, below.ptr);
+    const(char)[] below = walk.nameOf(world,world.targetMaterial());
+    world.check(walk.isMaterial(world,world.targetMaterial(), "base:gravel"), "standing on %.*s instead of the trail", cast(int) below.length, below.ptr);
     world.claim(Topic.structures, "A trail grows as it is walked, winds rather than running straight, and is gravel underfoot.", !world.isFailed, Measure.of("stops walked", reached), Measure.of("stops built at first", built), Measure.of("now", stopCount(world)), Measure.of("back to its start", back), Measure.of("walked", walked));
 }
 
@@ -298,7 +301,7 @@ void structureCityPort(ref Script world) {
     Maybe!Position port = walk.ensurePort(world);
     world.check(port.exists, "found no port among the vertices nearest the city's start");
     if (!world.isFailed) {
-        Maybe!Position steel = walk.ensureNearest(world, port.value, materialNamed(PORT_FRAME), 0);
+        Maybe!Position steel = walk.ensureNearest(world, port.value, world.game.materialNamed(PORT_FRAME), 0);
         float away = float.infinity;
         if (steel.exists) {
             away = apartOn(world, port.value, steel.value);

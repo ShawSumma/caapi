@@ -7,7 +7,8 @@ import app.scripts.caves : faceToward;
 import app.scripts.views : noclip;
 import app.scripts.walk : ensureVertex;
 import app.scripts.wilds : WILD_SETTLE_SECONDS, WILD_STEP;
-import app.voids : MOST_PLACE_SAMPLES, RegionRule, Regioned, Sample, kindNameOf, sampleVoid, seedUnderSpawn;
+import app.voidregions : MOST_PLACE_SAMPLES, RegionRule, Regioned, kindNameOf;
+import app.voidsites : Sample, sampleVoid, seedUnderSpawn;
 import base.array : Array;
 import base.clock : nowMilliseconds;
 import base.maybe : Maybe;
@@ -22,18 +23,23 @@ import common.position : Position;
 import common.worldgen.palette : isGroundForPlant;
 import common.worldgen.structure : SiteFrame;
 import geometry.honeycomb : Face;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : itemOf;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.clones : Clone, deleteClone, toggleRecording;
-import plugins.game.game : Key, RouteWaypoint;
+import plugins.game.game : RouteWaypoint;
+import plugins.game.keys : Key;
 import climb = app.scripts.climb;
 import plugins.game.tags : Placer;
 import plugins.pharmacology.branching : Body, BodyCell, MOST_LIMBS, Tissue, absolute, bodyOf, depthOf, eachCell, endOf, hasChildren, isLaidTip, planOf, stirred, tipsAtBound, tipsAtFirst;
 import plugins.pharmacology.breeding : budOf, isBodyOf;
-import plugins.pharmacology.life : BodyAt, Branched, BranchedCell, WildChunk, bodyAtOf, branchedAt, octantsOf, tendWild, wildBranchedOf;
-import plugins.pharmacology.player : GROWN_SECONDS, PLANTED_RECORD, blockPosition, pharma;
+import plugins.pharmacology.bodies : BodyAt, Branched, BranchedCell, bodyAtOf, branchedAt, octantsOf, wildBranchedOf;
+import plugins.pharmacology.cycles : WildChunk;
+import plugins.pharmacology.life : tendWild;
+import plugins.game.records : PLANTED_RECORD;
+import plugins.pharmacology.living : GROWN_SECONDS, blockPosition;
+import plugins.pharmacology.state : pharma, pharmacy;
 import plugins.turtle.turtle : Found, PI;
 import core.stdc.math : atan2;
 
@@ -78,14 +84,14 @@ Maybe!ChunkId nearestStalkChunk(ref Script world) {
     if (first.exists) {
         Array!Sample samples;
         sampleVoid(*graph, first.value, MOST_PLACE_SAMPLES, samples);
-        RegionRule rule = RegionRule.make();
-        Material stalk = materialNamed(STALK);
+        RegionRule rule = RegionRule.make(world.game.loaded);
+        Material stalk = world.game.materialNamed(STALK);
         size_t index = 0;
         uint read = 0;
         while (!found.exists && index < samples.length && read < MOST_BLOCKS_READ) {
             Sample sample = samples.ptr[index];
             Regioned region = rule.regionOf(*graph, sample.at, sample.vertex);
-            if (region.kind < rule.weights.kinds.count && kindNameOf(region.kind, rule.weights.kinds.count) == ROCKS && region.distance <= LEAST_CORE_DISTANCE) {
+            if (region.kind < rule.weights.kinds.count && kindNameOf(&rule.api, region.kind, rule.weights.kinds.count) == ROCKS && region.distance <= LEAST_CORE_DISTANCE) {
                 found = stalkChunkAround(world, sample.up, stalk);
                 read += 1;
             }
@@ -134,7 +140,7 @@ Position stalkCellOf(ref Script world, ref const Branched organism, int above) {
 
 bool isOrganismSeen(ref Script view, ref const Branched organism) {
     Maybe!Material seen = view.targetMaterial();
-    return seen.exists && (seen.value == organism.species || seen.value == budOf(organism.species));
+    return seen.exists && (seen.value == organism.species || seen.value == view.game.pharmacy.habits.budOf(organism.species));
 }
 
 void lookAt(ref Script view, ref const Branched organism, double yaw, double rise, float back) {
@@ -318,7 +324,7 @@ bool isListed(ref const Array!BodyAt seen, BodyAt at) {
 
 void tipsOf(ref Script world, ref const Branched organism, ref Array!Tip tips) {
     ubyte dimension = world.game.world.graph.layout.dimension;
-    Material bud = budOf(organism.species);
+    Material bud = world.game.pharmacy.habits.budOf(organism.species);
     Array!BodyAt seen;
     tips.clear();
     void visit(BodyCell cell) {
@@ -342,7 +348,7 @@ uint fleshOf(ref Script world, ref const Branched organism) {
         Maybe!BodyAt at = bodyAtOf(organism, dimension, cell.at);
         if (at.exists && !isListed(seen, at.value)) {
             seen.append(at.value);
-            if (isBodyOf(organism.species, heldAtBody(world, at.value))) {
+            if (world.game.pharmacy.habits.isBodyOf(organism.species, heldAtBody(world, at.value))) {
                 flesh += 1;
             }
         }
@@ -403,7 +409,7 @@ uint budsAt(ref Script world, ref const Branched organism, uint limb) {
     uint buds = 0;
     foreach (child; 2 * limb + 1 .. 2 * limb + 3) {
         Maybe!BodyAt end = endAt(world, organism, child);
-        if (end.exists && heldAtBody(world, end.value) == budOf(organism.species)) {
+        if (end.exists && heldAtBody(world, end.value) == world.game.pharmacy.habits.budOf(organism.species)) {
             buds += 1;
         }
     }
@@ -429,7 +435,7 @@ void tipCut(ref Script world) {
         world.material(1);
         cutAt(world, tip.value.at, world.game.inventory);
         Stack held = world.game.inventory.slots[0];
-        bool gained = !held.isEmpty && held.item == itemOf(budOf(organism.species)) && held.genes.exists;
+        bool gained = !held.isEmpty && held.item == itemOf(world.game.pharmacy.habits.budOf(organism.species)) && held.genes.exists;
         Material left = heldAtBody(world, tip.value.at);
         Time cutAt = world.time();
         double growing = growingOf(organism);
@@ -531,7 +537,7 @@ Maybe!Placement plantingSpot(ref Script world, ref const Branched organism, int 
 
 bool isGroundUnder(ref Script world, ref const Branched organism, int[3] at) {
     Maybe!BodyAt below = bodyCellAt(world, organism, [at[0] - 1, at[1], at[2]]);
-    return below.exists && isGroundForPlant(organism.species, heldAtBody(world, below.value));
+    return below.exists && world.game.loaded.palette.isGroundForPlant(organism.species, heldAtBody(world, below.value));
 }
 
 bool isOpenColumn(ref Script world, ref const Branched organism, int[3] from, int room) {
@@ -554,7 +560,7 @@ void plantedGrows(ref Script world) {
     }
     if (!world.isFailed) {
         Branched organism = found.value;
-        Material bud = budOf(organism.species);
+        Material bud = world.game.pharmacy.habits.budOf(organism.species);
         world.game.inventory.slots[0] = Stack.init;
         world.material(1);
         cutAt(world, tip.value.at, world.game.inventory);
@@ -625,11 +631,11 @@ bool isStandCandidate(ref Script world, ref const Branched organism, int[3] at) 
         open = open && isOpenAt(world, organism, [at[0] + above, at[1], at[2]]);
     }
     Maybe!BodyAt below = bodyCellAt(world, organism, [at[0] - 1, at[1], at[2]]);
-    return open && below.exists && !isBodyOf(organism.species, heldAtBody(world, below.value));
+    return open && below.exists && !world.game.pharmacy.habits.isBodyOf(organism.species, heldAtBody(world, below.value));
 }
 
 void layFloor(ref Script world, ref const Branched organism, int[3] at, ref Array!BodyAt laid) {
-    Material floor = materialNamed(FLOOR);
+    Material floor = world.game.materialNamed(FLOOR);
     foreach (a; -1 .. 2) {
         foreach (b; -1 .. 2) {
             int[3] cell = [at[0] - 1, at[1] + a, at[2] + b];
@@ -702,7 +708,7 @@ void cloneCut(ref Script world) {
     }
     if (!world.isFailed) {
         Branched organism = found.value;
-        Material bud = budOf(organism.species);
+        Material bud = world.game.pharmacy.habits.budOf(organism.species);
         Position budAt = blockPosition(world.game, tip.value.at.chunk, tip.value.at.cell);
         int budHeight = endOf(organism.body.limbs[tip.value.limb])[0];
         Position watching = world.game.characterState.position;
@@ -762,7 +768,7 @@ void manyheadKept(ref Script world) {
         }
         cutAt(world, tip.value.at, world.game.inventory);
         Maybe!BodyAt blocked = bodyAtOf(organism, world.game.world.graph.layout.dimension, organism.body.limbs[2 * limb + 1].start);
-        Material planks = materialNamed(IN_THE_WAY);
+        Material planks = world.game.materialNamed(IN_THE_WAY);
         world.game.world.setVoxel(blocked.value.chunk, coordsOfBlock(world.game, BlockSpot(blocked.value.chunk, blocked.value.cell)), planks);
         double growing = growingOf(organism);
         world.wait(KEPT_SHARE * growing, WILD_STEP);
@@ -781,7 +787,7 @@ void manyheadKept(ref Script world) {
         Maybe!BodyAt open = endAt(world, organism, 2 * limb + 2);
         bool kept = heldAtBody(world, blocked.value) == planks;
         bool stopped = barred.exists && heldAtBody(world, barred.value) == Material.none;
-        bool grew = open.exists && heldAtBody(world, open.value) == budOf(organism.species);
+        bool grew = open.exists && heldAtBody(world, open.value) == world.game.pharmacy.habits.budOf(organism.species);
         world.claim(Topic.plants, "A manyhead is a function of place, time and its recorded cuts, and edits in its way are kept: with a bud cut and planks set where one new limb would start, its chunks dropped and generated again show the same cells at the same time as the life the body watched, after the body was away and came back and after the game was saved and loaded, and a growing time on the planks still stand, the barred limb has not grown past them and the other has its bud.", !world.isFailed && stayed.lived > 0 && stayed.differing == 0 && returned.lived > 0 && returned.differing == 0 && loaded == 0 && kept && stopped && grew, Measure.of("chunks watched", watched.chunks.length), Measure.of("cells life had changed from generation, body beside", stayed.lived), Measure.of("differing after generating again", stayed.differing), Measure.of("cells life had changed, after coming back", returned.lived), Measure.of("differing after generating again", returned.differing), Measure.of("cells differing after saving and loading", loaded));
         watched.release();
     }

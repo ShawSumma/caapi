@@ -14,7 +14,9 @@ import common.graph : Graph;
 import common.material : isOccluding;
 import common.node : cellIndex;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereId, edgeOf, ensureGravityAt, ensurePlaneHeight;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.gravity : ensureGravityAt;
+import common.worldgen.horospheres : HorosphereId, edgeOf;
 import common.worldgen.structure : edgeCells;
 import common.worldgen.lineage : Lineage;
 import core.stdc.math : fabs;
@@ -22,15 +24,19 @@ import core.stdc.stdlib : free, malloc;
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Shift = Motion;
 import lorentz = geometry.lorentz;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.crafting : stationOf;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
+import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.around : BlockSpot, spotAt;
+import plugins.game.beacons : Beacon, sightingOfPlace;
 import plugins.game.bindings : Rules;
-import plugins.game.game : Beacon, Held, Key;
+import plugins.game.game : Held;
+import plugins.game.keys : Key;
 import plugins.pharmacology.breeding : mixtureOf;
-import plugins.pharmacology.player : wildGenesAt;
+import plugins.pharmacology.harvest : wildGenesAt;
+import plugins.pharmacology.state : pharmacy;
 import walk = app.scripts.walk;
 
 enum uint MOST_WAY_CELLS = 16384;
@@ -81,7 +87,7 @@ float overOf(ref Script world, HorosphereId moon, Placement at) {
 bool isOpenCell(ref Script world, Placement at) {
     ubyte dimension = world.game.world.graph.layout.dimension;
     Maybe!Material held = world.game.materialAt(at.chunk, cast(uint) cellIndex(dimension, at.coords.x, at.coords.y, at.coords.z));
-    return held.exists && !isOccluding(held.value);
+    return held.exists && !world.game.loaded.materials.isOccluding(held.value);
 }
 
 Maybe!Placement besideCell(ref Script world, Placement at, Direction direction) {
@@ -281,7 +287,7 @@ void ochreTowerStair(ref Script world) {
         }
         world.wait(walk.SETTLE_SECONDS);
         float climbed = (graph.view.ensurePlaneHeight(moon, world.game.characterState.position) - started) / block;
-        const(char)[] floor = walk.nameOf(walk.lookBelow(world));
+        const(char)[] floor = walk.nameOf(world, walk.lookBelow(world));
         world.claim(Topic.structures, "A body in survival walks that way up an Ochre tower, from the ground floor to the roof.", climbed > roof - WAY_ARRIVED_BLOCKS && world.isOnGround(), Measure.of("cells on the way", length), Measure.of("blocks climbed", climbed), Measure.of("hops", hops), Measure.of("standing on", floor));
         free(ways.cells);
     }
@@ -316,25 +322,25 @@ void anvilBeside(ref Script world) {
     float block = world.game.blockLength().value;
     Position under = (*graph).ensureNormalized(Position(body.node, body.local * Shift!float.shift(Vec3!float(0, -2 * block, 0))));
     Maybe!BlockSpot spot = spotAt(world.game, under);
-    Material anvil = materialNamed("game:anvil");
+    Material anvil = world.game.materialNamed("game:anvil");
     if (spot.exists) {
         uint cell = spot.value.cell;
         ubyte dimension = graph.layout.dimension;
         world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), anvil);
-        world.game.usedStations[stationOf(anvil).value.id] = Maybe!Beacon.of(Beacon(spot.value.chunk, cell));
+        world.game.usedStations[world.game.crafting.stationOf(anvil).value.id] = Maybe!Beacon.of(Beacon(spot.value.chunk, cell));
     }
 }
 
 uint lensesMadeAt(ref Script world, Position at) {
-    Item lens = named("ship:rising-lens");
+    Item lens = world.game.named("ship:rising-lens");
     world.game.mode = MovementMode.noclip;
     world.game.placeAt(at, Length(0));
     anvilBeside(world);
     world.game.inventory = Inventory.init;
-    world.game.inventory.gain(Stack(named("base:glass"), 3));
-    world.game.inventory.gain(Stack(named("game:iron-bar"), 1));
-    world.game.craft(recipeNamed(AURORA_LENS));
-    world.wait(secondsOf(AURORA_LENS) + AURORA_SLACK_SECONDS);
+    world.game.store(Stack(world.game.named("base:glass"), 3));
+    world.game.store(Stack(world.game.named("game:iron-bar"), 1));
+    world.game.craft(world.game.recipeNamed(AURORA_LENS));
+    world.wait(secondsOf(world, AURORA_LENS) + AURORA_SLACK_SECONDS);
     uint made = world.game.inventory.countOf(lens);
     while (world.game.crafts.length > 0) {
         world.game.cancelCraft(0);
@@ -380,7 +386,7 @@ void ochreKickFrame(ref Script world) {
             world.wait(1);
             waited += 1;
         }
-        Maybe!Position wall = nearestBlock(world.game.world.graph, world.game.characterState.position, materialNamed("base:dolomite"), Length(KICK_REACH));
+        Maybe!Position wall = nearestBlock(world.game.world.graph, world.game.characterState.position, world.game.materialNamed("base:dolomite"), Length(KICK_REACH));
         world.check(wall.exists, "no tower stone found within %f of an edge over the moon, after %u seconds loading", cast(double) KICK_REACH, waited);
         if (wall.exists) {
             MoonWalker tower = walker;
@@ -405,7 +411,7 @@ void moonBlooms(ref Script world) {
     world.structure("ship");
     MoonWalker walker = ontoMoonUnder(world, trunkUpFrom(world, middleArmBeyond(world, ShipFoot.scene)));
     if (!world.isFailed) {
-        Material bloom = materialNamed("ship:vent-bloom");
+        Material bloom = world.game.materialNamed("ship:vent-bloom");
         Maybe!Position found = walk.ensureNearest(world, walker.at, bloom, BLOOM_RINGS);
         bool exotic = false;
         if (found.exists) {
@@ -413,7 +419,7 @@ void moonBlooms(ref Script world) {
             if (spot.exists) {
                 Lineage genes = wildGenesAt(world.game, spot.value.chunk, spot.value.cell, bloom);
                 Lineage beside = wildGenesAt(world.game, spot.value.chunk, spot.value.cell + 1, bloom);
-                exotic = mixtureOf(bloom, genes).molecules[0] != mixtureOf(bloom, beside).molecules[0];
+                exotic = mixtureOf(world.game.pharmacy.habits, bloom, genes).molecules[0] != mixtureOf(world.game.pharmacy.habits, bloom, beside).molecules[0];
             }
         }
         world.link(Topic.structures, Topic.plants, "Blooms of its own grow on the toxic moon's vents, and what one makes is not what the bloom a cell away would make.", found.exists && exotic, Measure.of("hops searched", BLOOM_RINGS), Measure.of("bloom found", found.exists), Measure.of("its compound differs from a neighbor's", exotic));

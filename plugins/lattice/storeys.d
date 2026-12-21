@@ -17,6 +17,8 @@ enum double UPRIGHT_SHARE = 0.96;
 
 struct WaySettings {
     double wayOdds = 0;
+    double wayFade = 0;
+    double wayLeast = 0;
     double[STOREYS] wayStoreys = 0;
     double wayBand = 0;
     double wayLean = 0;
@@ -104,8 +106,18 @@ bool isLevelEdge(W, S)(ref W walker, S edge) {
     return isSameStorey(near, far, walker.cells, walker.ways) && fabs(near - far) <= walker.ways.wayLean && walker.isOpenAt(edge, near) && walker.isOpenAt(back, far);
 }
 
+double wayOddsOn(W, S)(ref W walker, S edge) {
+    double near = walker.wayShareAt(edge);
+    double far = walker.wayShareAt(walker.backOf(edge));
+    if (far < near) {
+        return walker.ways.wayOdds * far;
+    } else {
+        return walker.ways.wayOdds * near;
+    }
+}
+
 bool isRawWalk(W, S)(ref W walker, S edge) {
-    return unitRoll(walker.edgeHashOf(edge), WALK_SALT) < walker.ways.wayOdds && isLevelEdge(walker, edge);
+    return isLevelEdge(walker, edge) && unitRoll(walker.edgeHashOf(edge), WALK_SALT) < wayOddsOn(walker, edge);
 }
 
 uint rawWalksAt(W, S)(ref W walker, S vertex, ulong except) {

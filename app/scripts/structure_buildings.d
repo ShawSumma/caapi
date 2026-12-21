@@ -7,9 +7,9 @@ import base.maybe : Maybe;
 import base.units : Length;
 import common.character.controller : MovementMode;
 import common.position : Position;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.finding : startAtSight;
-import plugins.game.game : Key;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -19,7 +19,7 @@ enum uint WATCH_RINGS = 8;
 void structureWatchtower(ref Script world) {
     world.defaultWorld();
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(WATCH_LAMP), WATCH_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(WATCH_LAMP), WATCH_RINGS);
     float above = 0;
     if (found.exists) {
         world.mode(MovementMode.noclip);
@@ -39,7 +39,7 @@ void structureHiddenVaults(ref Script world) {
     world.wait(walk.SETTLE_SECONDS);
     float start = world.altitude().value;
     Maybe!Material door = walk.lookBelow(world);
-    const(char)[] doorName = walk.nameOf(door);
+    const(char)[] doorName = walk.nameOf(world,door);
     world.claim(Topic.structures, "Nothing plain is laid at the foot of a hidden stair: the body stands on its own ground or on mist stone.", door.exists && doorName != "base:concrete", Measure.of("under the lower door", doorName));
     climb.follow(world, Maybe!size_t.init);
     world.takeFailure();
@@ -58,7 +58,7 @@ void structureHiddenVaultsClimb(ref Script world) {
     climb.follow(world, Maybe!size_t.init);
     world.wait(walk.SETTLE_SECONDS);
     float dosed = world.altitude().value - start;
-    const(char)[] floor = walk.nameOf(walk.lookBelow(world));
+    const(char)[] floor = walk.nameOf(world,walk.lookBelow(world));
     world.claim(Topic.structures, "With mist sight a body follows the hidden stair up and stands on the vaults.", world.isOnGround() && dosed > VAULTS_RISE,Measure.of("height gained", dosed), Measure.of("standing on", floor));
     world.passage(Place.flatGround, Place.risenVaults, Way.walked, world.isOnGround() && dosed > VAULTS_RISE);
 }
@@ -85,10 +85,10 @@ void checkBackroomsAround(ref Script world) {
     Maybe!Material below = world.targetMaterial();
     world.look(degrees(0), degrees(-2 * walk.STRAIGHT_DOWN_DEGREES));
     Maybe!Material above = world.targetMaterial();
-    const(char)[] floor = walk.nameOf(below);
-    const(char)[] ceiling = walk.nameOf(above);
-    world.check(walk.isOneOf(below, walk.BACKROOMS_FLOORS[]), "standing on %.*s instead of the backrooms' floor", cast(int) floor.length, floor.ptr);
-    world.check(walk.isOneOf(above, walk.BACKROOMS_CEILINGS[]), "under %.*s instead of the backrooms' ceiling", cast(int) ceiling.length, ceiling.ptr);
+    const(char)[] floor = walk.nameOf(world,below);
+    const(char)[] ceiling = walk.nameOf(world,above);
+    world.check(walk.isOneOf(world,below, walk.BACKROOMS_FLOORS[]), "standing on %.*s instead of the backrooms' floor", cast(int) floor.length, floor.ptr);
+    world.check(walk.isOneOf(world,above, walk.BACKROOMS_CEILINGS[]), "under %.*s instead of the backrooms' ceiling", cast(int) ceiling.length, ceiling.ptr);
 }
 
 void structureBackrooms(ref Script world) {
@@ -139,11 +139,11 @@ void structureCrown(ref Script world) {
     float walked = world.traveled().value - start;
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
     Maybe!Material below = world.targetMaterial();
-    const(char)[] name = walk.nameOf(below);
+    const(char)[] name = walk.nameOf(world,below);
     world.check(world.isOnGround(), "standing in the hall");
     world.check(walked >= CROWN_LEAST_WALKED * walk.SPEED * CROWN_WALK_SECONDS, "walked only %.3f toward the hall door", walked);
     world.check(world.altitude().value - ground > walk.LEAST_BLOCK_EDGE / 2, "rose %.3f, not over the door's threshold", world.altitude().value - ground);
-    world.check(walk.isOneOf(below, walk.TOWER_MATERIALS[]), "standing on %.*s instead of the hall floor", cast(int) name.length, name.ptr);
+    world.check(walk.isOneOf(world,below, walk.TOWER_MATERIALS[]), "standing on %.*s instead of the hall floor", cast(int) name.length, name.ptr);
     world.claim(Topic.structures, "The crown's hall is walked into from where the body starts: over its threshold and onto its floor.", !world.isFailed, Measure.of("walked", walked), Measure.of("standing on", name));
 }
 
@@ -160,8 +160,8 @@ void structureHamlet(ref Script world) {
     world.press(HAMLET_WALK_SECONDS, Key.forward);
     world.wait(walk.SETTLE_SECONDS);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] name = walk.nameOf(world.targetMaterial());
-    world.check(walk.isMaterial(world.targetMaterial(), "base:wood-planks"), "standing on %.*s instead of the first hut's floor", cast(int) name.length, name.ptr);
+    const(char)[] name = walk.nameOf(world,world.targetMaterial());
+    world.check(walk.isMaterial(world,world.targetMaterial(), "base:wood-planks"), "standing on %.*s instead of the first hut's floor", cast(int) name.length, name.ptr);
     world.check(world.altitude().value - ground > walk.LEAST_BLOCK_EDGE / 2, "stepped over the hut's threshold");
     world.claim(Topic.structures, "A hamlet has a stair route for each of its huts and nothing else, and its first hut is walked into from the start.", !world.isFailed, Measure.of("huts", HUTS), Measure.of("standing on", name));
 }
@@ -183,11 +183,11 @@ void structureTower(ref Script world) {
     float free = walk.SPEED * TOWER_WALK_SECONDS;
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
     Maybe!Material below = world.targetMaterial();
-    const(char)[] name = walk.nameOf(below);
+    const(char)[] name = walk.nameOf(world,below);
     world.check(world.isOnGround(), "standing inside the tower");
     world.check(world.altitude().value - ground > walk.LEAST_BLOCK_EDGE / 2, "rose %.3f, not onto the ground floor through the door", world.altitude().value - ground);
     world.check(highest - ground < walk.MOST_BLOCK_EDGE, "climbed %.3f, more than the door's threshold", highest - ground);
     world.check(walked < TOWER_MOST_WALKED_FRACTION * free, "walked %.3f of %.3f without reaching the far wall", walked, free);
-    world.check(walk.isOneOf(below, walk.TOWER_MATERIALS[]), "standing on %.*s instead of the ground floor", cast(int) name.length, name.ptr);
+    world.check(walk.isOneOf(world,below, walk.TOWER_MATERIALS[]), "standing on %.*s instead of the ground floor", cast(int) name.length, name.ptr);
     world.claim(Topic.structures, "A tower's door is walked through onto its ground floor, over a threshold no higher than a block, and its far wall stops the walk.", !world.isFailed, Measure.of("walked", walked), Measure.of("highest over the ground", highest - ground), Measure.of("standing on", name));
 }

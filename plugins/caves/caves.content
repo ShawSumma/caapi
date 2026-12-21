@@ -1,7 +1,7 @@
 let built-second = 2.9
 let built-third = 3.9
 
-look look { air -> base:sky-air }
+look look { }
 
 area caves-area { title: "caves", under: caves:look }
 

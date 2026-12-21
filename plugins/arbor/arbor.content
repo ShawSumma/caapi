@@ -1,4 +1,4 @@
-look look { air -> base:sky-air }
+look look { }
 
 area deck-area { title: "deck", within -> horospheres:great-tree-area }
 area stair-area { title: "stair", within -> horospheres:great-tree-area }

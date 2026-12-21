@@ -1,148 +1,113 @@
 module plugins.game.game;
 
-import core.stdc.math : asinh, asinhf, atan2f, atanhf, ceilf, coshf, expf, fabs, fabsf, floorf, log, sinh, sinhf, sqrt, sqrtf, tanhf;
-import core.stdc.string : memcpy;
+import core.stdc.math : atan2f, atanhf, ceilf, coshf, expf, fabsf, floorf, sinhf, sqrtf, tanhf;
 import base.array : Array;
-import base.flags : Bits, Readiness;
-import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
+import base.bits : Bits;
+import base.hashmap : HashMap, Present;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
-import base.splitmix : SplitMix;
+import base.readiness : Readiness;
 import base.units : Acceleration, Angle, AngularSpeed, Blocks, Length, Rate, Ratio, Speed, Time;
-import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, minus, negated, plus, rejectAlong, scaled;
+import base.vector3 : Vec3, ZERO_VECTOR, cross, dot, magnitude, negated, plus, rejectAlong, scaled;
 import client.arrivals : generateNow;
 import client.camera : CAMERA_FORWARD, Camera, Quaternion;
+import client.growing : growthProblem;
+import client.plugins : Worlds;
 import client.rooms : Rooms;
 import client.streaming : Pacing;
-import client.sights : sightAt, sightCount;
-import client.structures : StructureProblem, placeWorldStructure, worldgenAt;
 import client.world : Adapting, LocalWorld, Placement;
 import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Grip, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
-import common.character.features : CellOverlap, CellRange, Features, LocalFrame, MaterialOverlap, RequiredChunks, gridPoint, isInsideGrid, visitCells;
+import common.character.features : CellOverlap, Features, MaterialOverlap, RequiredChunks, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
-import common.content.content : fire, keptText, readApi;
-import common.edits : BlockRecord, RecordTag;
-import common.graph : Graph, NodeId;
-import common.material : MaterialSet, climbable, families, has, including, isEmpty, joined, materialCount, materialNames, passable, plainSolid, within, without;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
-import common.worldgen.palette : oreFor;
-import common.perception : CHANNEL_COUNT, Channel, DIALS, Perception, Reveal, effectiveFor, joinedWith, leveled, presets, viewOf;
+import common.content.content : contentApi, fire, keptText;
+import common.content.load : Loaded;
+import common.edits : BlockRecord;
+import common.graph : NodeId;
+import common.material : MaterialSet, has, joined, without;
+import common.neighbors : CellHop, hopCell, indexIn, isInside;
+import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
+import common.perception : CHANNEL_COUNT, Perception, Reveal, effectiveFor, viewOf;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CHUNK_DIMENSION, CharacterConfig;
-import common.traversal : NearbyNode, NearbyScratch;
-import common.worldgen.blueprint : RouteStop;
-import common.worldgen.generation : NodeState, Worldgen;
-import common.worldgen.horospheres : ChunkPoint, Gravity, Hold, chunkPointOf, ensureGravityAt, ensureGravityKnown, gravityAt, isGravityKnown;
+import common.worldgen.blueprint : RouteStop, Spin;
+import common.worldgen.generation : Worldgen;
+import common.worldgen.gravity : Gravity, Hold, ensureGravityAt, ensureGravityKnown;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.spawn : collectChunksNear, findSpawnPosition;
-import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, pathBetween, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
-import common.neighbors : CellHop, hopCell, indexIn, isInside;
-import geometry.cube : Cell, DIRECTIONS, Direction, Sign;
-import geometry.honeycomb : CORNER_COUNT, Corner, Face, cornerToNode, cubeToNode, mirror, nodeToCorner;
+import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
+import contract.binding : settingsOf;
+import contract.content : Content, Happening;
+import contract.flags : Flags;
+import contract.material : Material;
+import contract.site : Turn;
+import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : Choices, Material, SightKind, Turn;
-import plugins.api.binding : settingsOf;
-import plugins.api.content : Happening;
-import plugins.api.flags : Flags;
-import plugins.crafting.crafting : HAND, IdSet, Insight, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Trigger, Upgrade, canCraft, insights, jobFor, planRecipe, recipes, stationOf, stations, takeIngredients, upgrades;
-import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Section, Stack, fitsIn, isAmong, isSameKind, sectionOf;
-import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock, wareItem;
-import plugins.game.air : airAround, airBoardScreen, isAirBoard, isUnlit, paceOf;
-import plugins.game.needle : isBeacon, needleOf, stepNeedle, trimCompass;
-import plugins.game.riding : Ride, stepRide;
-import plugins.game.spinning : SpinSetting, isSpinControl, openSpinControl, stepSpins;
-import plugins.game.stacking : KeptStack, isStackConsole, stackScreen;
-import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer, openChest, openedChest;
-import plugins.game.dropping : Dropped, stepDropped;
-import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, canTradeWith, cloneInView, cloneIndexOf, collateSpool, noteTool, recordFrame, releaseClones, spoolEditorScreen, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
-import plugins.game.config : ClientConfig, pitchSign;
-import plugins.game.mining : breakSeconds, miningTiers, toolTiers, unbreakable;
-import plugins.game.play : BROKE, CRAFTED, PLACED, Play;
-import plugins.game.plugin : NAME;
-import plugins.game.around : BlockSpot, spotAt;
-import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN, conditioningPaces;
-import plugins.game.switching : CardState, cardScreen, followCards, isCard;
-import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
+import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
+import plugins.crafting.inventory : Inventory, Stack, isAmong;
+import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
+import plugins.game.areas : Areas, Arrival, closedMap, openedMap, stepAreas;
+import plugins.game.around : BlockSpot, cellPointIn, spotAt;
+import plugins.game.beacons : Beacon, addBeacon, removeBeacon;
+import plugins.game.bindings : Extra, Rules;
+import plugins.game.cheats : Cheat;
 import plugins.game.chipping : CHIP_SECONDS, chipStep;
-import plugins.game.roles : beaconBlock, chiselItem, collatingDeskBlock, lensItem, motionStripItem, spoolEditorBlock, tagReaderItem;
-import plugins.game.turning : isSprung, isTurnable, turnedInto, turningTogether;
-import plugins.game.holding : keepSprung, releaseUnheld;
-import plugins.game.equipment : Power, hasPower, slotGiving;
-import plugins.game.craftable : noticeCraftable;
-import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
 import plugins.game.clockworks : Clockwork, removeClockwork, stepClockworks;
-import plugins.game.ranging : takeRange;
-import plugins.game.signals : SignalWork, forgetSignalBlock, isKeptWhenSet, isLaidInLines, keepLine, keepSignalBlock, openSignals, opensSignals, restingForm, stepSignals;
+import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
+import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN;
+import plugins.game.craftable : noticeCraftable;
+import plugins.game.crafts : Crafting, advanceCrafting, cancelSeveral, cancelsFor, craftSeveral;
+import plugins.game.dropping : Dropped, stepDropped;
+import plugins.game.equipment : Power, hasPower, slotGiving;
 import plugins.game.finding : SightVisit;
 import plugins.game.found : foundSpool, isFoundSpool;
-import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeMade, noticeOpened, noticePlaced, noticeUsed;
-import plugins.game.landing : grantEarned, noticeStanding;
-import plugins.game.areas : AreaId, Areas, Arrival, closedMap, openedMap, stepAreas;
-import plugins.game.altars : isAltar, offerAtAltar;
+import plugins.game.gliding : Dolly, DollyStage, glide, zoomWith;
+import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeOpened, noticePlaced, noticeUsed;
+import plugins.game.holding : keepSprung, releaseUnheld;
+import plugins.game.hud : Display;
 import plugins.game.journal : Journal, closedJournal, openedJournal;
+import plugins.game.keys : FrameInput, Key, axisValue;
+import plugins.game.landing : grantEarned, noticeStanding;
+import plugins.game.marks : Mark, keepHome;
+import plugins.game.mining : highestMiningTier, requiredTierOf, tierInUse, toolFor, toolInUse;
+import plugins.game.naming : Label, NameOwner, Naming;
+import plugins.game.needle : needleOf, stepNeedle;
+import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
+import plugins.game.oresight : seekOres;
+import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
+import plugins.game.play : BROKE, PLACED, Play;
+import plugins.game.plugin : NAME;
+import plugins.game.ranging : takeRange;
+import plugins.game.records : SPOOL_RECORD;
+import plugins.game.restart : listStarts;
+import plugins.game.riding : Ride, stepRide;
+import plugins.game.rumors : rumorAt;
+import plugins.game.save : Section;
+import plugins.game.screens : LinkedScreen, ScreenBuild;
+import plugins.game.senses : sensed, settleReveal;
+import plugins.game.signals : SignalWork, forgetSignalBlock, isKeptWhenSet, isLaidInLines, keepLine, keepSignalBlock, stepSignals;
+import plugins.game.slots : clickCloneSlot, clickSlot, clickTrash, takeFromCatalog;
+import plugins.game.spinning : SpinSetting, stepSpins;
+import plugins.game.stacking : KeptStack;
+import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer;
+import plugins.game.switching : CardState, followCards;
+import plugins.game.tables : GameTables;
+import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
+import plugins.game.turning : isSprung, isTurnable, restingForm;
+import plugins.game.ui : Click, Screen, UiAction, UiKind, craftsFor;
+import plugins.game.usables : USABLES, isUsable, usableOf;
+import plugins.game.worldmenu : DEFAULT_WORLD, Deleting, MOST_CHOICES, MenuStage, PickKind, Unfolded, WorldMenu, WorldPick;
 
 enum uint MOST_BODY_SECTIONS = 64;
 enum float MOST_SETTLE_EDGES = 2;
-enum double SIGHTING_REBASE = 1e6;
-enum double MOST_DIRECTION_REACH = 30;
-enum Length THROWN_STEP = Length(0.02f);
 enum float LEAST_COMPASS_LENGTH = 1e-3f;
 enum double MOST_STEP_SECONDS = 0.1;
 enum size_t MOST_NOTES = 4;
 enum Time NOTE_SECONDS = Time(5);
 enum Time CREATIVE_BREAK = Time(0.15f);
 enum Time HAND_BREAK = Time(1.5f);
-enum size_t NOTE_CAPACITY = 128;
 enum size_t MOST_GUESTS = 4;
-enum uint FEW_CRAFTS = 3;
-enum ulong RUMOR_SALT = 0x52_554D_4F52;
-enum uint CORNER_SHIFT = 32;
-enum uint MOST_CRAFTS_AT_ONCE = 81;
-
-enum NoteKind : ubyte {
-    revealed,
-    faded,
-    inventoryFull,
-    crafted,
-    upgraded,
-    missingIngredients,
-    needsTier,
-    upgradeQueued,
-    learned,
-    told,
-    written,
-    marked,
-    unmarked,
-    marksFull,
-    leading,
-    needsLens,
-    recording,
-    cloned,
-    spooled,
-    cloneDeleted,
-    worldMissing,
-    lacksTool,
-    reached,
-}
-
-struct Note {
-    Time at;
-    float amount = 0;
-    const(char)[] label;
-    Item item;
-    Material material;
-    uint family;
-    uint code;
-    NoteKind kind;
-    ubyte length;
-    char[NOTE_CAPACITY] text;
-
-    const(char)[] written() const return {
-        return text[0 .. length];
-    }
-}
 
 struct BodySettings {
     float noclipSpeed;
@@ -169,31 +134,7 @@ CharacterConfig characterOf(BodySettings body) {
 }
 
 enum Length STATION_REACH = Length(0.6f);
-enum Length MARK_REACH = Length(0.2f);
-enum Ratio LEAST_ZOOM = Ratio(0.08f);
-enum Rate ZOOM_RATE = Rate(1.5f);
-enum Length ZOOM_REACH = Length(6.0f);
-enum Length MOST_GLIDE_REACH = Length(8.0f);
-enum Speed GLIDE_SPEED = Speed(2.5f);
-enum Length GLIDE_DONE = Length(1e-3f);
-enum float GLIDE_BLOCKED = 0.5f;
-enum uint MOST_SOUGHT = 729;
-enum Length SIGHT_REACH = Length(1.2f);
-enum Time SIGHT_REFRESH = Time(0.5f);
-enum uint MOST_MARKS = 27;
 enum size_t MOST_LEAF_BLOCKS = 81;
-
-Length glideReachIn(float pressure) {
-    return lowerOf(ZOOM_REACH * pressure, MOST_GLIDE_REACH);
-}
-
-int stepOf(Sign sign) {
-    if (sign == Sign.plus) {
-        return 1;
-    } else {
-        return -1;
-    }
-}
 
 bool isListed(const(Placement)[] spots, Placement wanted) {
     size_t index = 0;
@@ -202,6 +143,7 @@ bool isListed(const(Placement)[] spots, Placement wanted) {
     }
     return index < spots.length;
 }
+
 struct Held {
     Placement at;
     Material material;
@@ -218,150 +160,90 @@ enum float MINING_SPEEDUP = 0.4f;
 
 enum size_t MOST_STATIONS = 32;
 
-uint requiredTierOf(Material material) {
-    return miningTiers.ptr[material.id];
-}
-
-uint highestMiningTier() {
-    uint highest = 0;
-    foreach (tier; toolTiers.slice()) {
-        highest = higherOf(highest, tier);
-    }
-    return highest;
-}
-
-uint tierOf(Item item) {
-    if (item.kind == ItemKind.ware) {
-        return toolTiers.ptr[item.ware];
-    } else {
-        return 0;
-    }
-}
-
-Item toolInUse(ref const Inventory inventory) {
-    Item best = inventory.held();
-    foreach (ref stack; inventory.slots[SLOT_COUNT .. $]) {
-        if (!stack.isEmpty && tierOf(stack.item) > tierOf(best)) {
-            best = stack.item;
-        }
-    }
-    return best;
-}
-
-uint tierInUse(ref const Inventory inventory) {
-    return tierOf(toolInUse(inventory));
-}
-
-Item toolFor(uint tier) {
-    uint index = 0;
-    while (index < toolTiers.length && toolTiers.ptr[index] != tier) {
-        index += 1;
-    }
-    if (tier > 0 && index < toolTiers.length) {
-        return wareItem(index);
-    } else {
-        return Item.init;
-    }
-}
-
 void playGive(const(Play)* play, const(char)[] item, uint count) {
-    Maybe!Item found = itemNamed(item);
+    Game* game = cast(Game*) play.host;
+    Maybe!Item found = game.crafting.items.itemNamed(item);
     if (found.exists) {
-        (cast(Game*) play.host).store(Stack(found.value, count));
+        game.store(Stack(found.value, count));
     }
 }
 
 void playLearn(const(Play)* play, const(char)[] insight) {
+    Game* game = cast(Game*) play.host;
+    const(InsightRule)[] insights = game.crafting.insights.slice();
     size_t index = 0;
-    while (index < insights().length && insights()[index].name != insight) {
+    while (index < insights.length && insights[index].name != insight) {
         index += 1;
     }
-    if (index < insights().length) {
-        (cast(Game*) play.host).learn(Insight(cast(ubyte) index));
+    if (index < insights.length) {
+        game.learn(Insight(cast(ubyte) index));
     }
 }
 
 void playNote(const(Play)* play, const(char)[] text) {
-    Note made = {kind: NoteKind.told, label: keptText(text)};
-    (cast(Game*) play.host).post(made);
+    Game* game = cast(Game*) play.host;
+    Note made = {kind: NoteKind.told, label: keptText(game.loaded.graph, text)};
+    game.post(made);
 }
 
-enum CraftKind : ubyte {
-    recipe,
-    work,
+void leaveGame(ref Game game) {
 }
 
-struct Work {
-    const(char)[] function(ref const Crafting crafting) name;
-    Station function(ref const Crafting crafting) station;
-    Time function(ref const Crafting crafting) time;
-    void function(ref Game game, ref const Crafting crafting) finish;
-    void function(ref Game game, ref const Crafting crafting) cancel;
-    const(char)[] function(ref const Crafting crafting, char[] buffer) label;
+void leaveStep(ref Game game, Time dt) {
 }
 
-struct Crafting {
-    Taken taken;
-    Time left;
-    uint index;
-    CraftKind kind;
-    Readiness started;
-    uint job;
-    Step step;
-    const(Work)* work;
-    ulong[2] payload;
-    Stack held;
-    uint order;
+Perception feelAsFelt(ref const Game game, Perception felt) {
+    return felt;
 }
 
-Station craftStationOf(ref const Crafting crafting) {
-    final switch (crafting.kind) {
-        case CraftKind.recipe:
-            return recipes()[crafting.index].station;
-        case CraftKind.work:
-            return crafting.work.station(crafting);
-    }
+bool leaveBroken(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) {
+    return false;
 }
 
-bool isSameCraft(ref const Crafting a, ref const Crafting b) {
-    return a.kind == b.kind && a.work is b.work && a.index == b.index && a.payload == b.payload && a.held.item == b.held.item;
+void leavePlaced(ref Game game, ChunkId chunk, uint cell, Stack placed) {
 }
 
-Time timeOf(ref const Crafting crafting) {
-    final switch (crafting.kind) {
-        case CraftKind.recipe:
-            return recipes()[crafting.index].time;
-        case CraftKind.work:
-            return crafting.work.time(crafting);
-    }
+bool leaveUnused(ref Game game, Material target) {
+    return false;
+}
+
+void leaveAim(ref Game game, ref const GraphCastHit hit, Material target) {
+}
+
+void leaveTape(ref const Game game, ref Tape tape) {
+}
+
+bool allowDosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
+    return true;
 }
 
 struct Extension {
-    void function(ref Game game) attach;
-    void function(ref Game game) detach;
-    void function(ref Game game) startOver;
-    void function(ref Game game, Time dt) step;
-    Perception function(ref const Game game, Perception felt) feel;
-    bool function(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) broke;
-    void function(ref Game game, ChunkId chunk, uint cell, Stack placed) placed;
-    bool function(ref Game game, Material target) use;
-    void function(ref Game game, ref const GraphCastHit hit, Material target) aim;
-    void function(ref Game game) upgraded;
-    void function(ref const Game game, ref Tape tape) taped;
-    bool function(ref Game game, ref const Tape tape, Placer by, uint clone) dosing;
+    string plugin;
+    void function(ref Game game) attach = &leaveGame;
+    void function(ref Game game) detach = &leaveGame;
+    void function(ref Game game) startOver = &leaveGame;
+    void function(ref Game game, Time dt) step = &leaveStep;
+    Perception function(ref const Game game, Perception felt) feel = &feelAsFelt;
+    bool function(ref Game game, ref Inventory into, ChunkId chunk, uint cell, Material broken) broke = &leaveBroken;
+    void function(ref Game game, ChunkId chunk, uint cell, Stack placed) placed = &leavePlaced;
+    bool function(ref Game game, Material target) use = &leaveUnused;
+    void function(ref Game game, ref const GraphCastHit hit, Material target) aim = &leaveAim;
+    void function(ref Game game) upgraded = &leaveGame;
+    void function(ref const Game game, ref Tape tape) taped = &leaveTape;
+    bool function(ref Game game, ref const Tape tape, Placer by, uint clone) dosing = &allowDosing;
 }
 
-__gshared Array!Extension extensions;
-
-uint extend(Extension extension) {
-    assert(extensions.length < MOST_GUESTS);
-    extensions.append(extension);
-    return cast(uint) extensions.length - 1;
+struct Linkage {
+    const(Extension*)[] extensions;
+    const(Section)[] sections;
+    const(Cheat)[] cheats;
+    const(Extra)[] extras;
+    const(Display)[] displays;
+    const(LinkedScreen)[] linked;
 }
 
-
-bool isCatalogued(Item item) {
-    return item.kind == ItemKind.ware || (item.kind == ItemKind.block && restingForm(item.block) == item.block);
+bool isCatalogued(ref const Game game, Item item) {
+    return item.kind == ItemKind.ware || (item.kind == ItemKind.block && game.tables.turning.restingForm(item.block) == item.block);
 }
 
 enum AimKind : ubyte {
@@ -372,255 +254,10 @@ enum AimKind : ubyte {
     clone,
 }
 
-bool isReadIn(uint insight, Item item) {
-    return insights()[insight].trigger == Trigger.read && item.isAmong(insights()[insight].noticed);
-}
-
-uint rumorsIn(Item item) {
-    uint count = 0;
-    foreach (index; 0 .. insights().length) {
-        if (isReadIn(cast(uint) index, item)) {
-            count += 1;
-        }
-    }
-    return count;
-}
-
-Maybe!Insight rumorAt(Material held, ChunkId chunk, uint cell) {
-    Item item = itemOf(held);
-    uint count = rumorsIn(item);
-    if (count == 0) {
-        return Maybe!Insight.init;
-    } else {
-        ulong place = (cast(ulong) chunk.corner << CORNER_SHIFT) | cell;
-        ulong left = SplitMix(chunk.node.spice() ^ RUMOR_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER)).next() % count;
-        uint index = 0;
-        while (!(isReadIn(index, item) && left == 0)) {
-            if (isReadIn(index, item)) {
-                left -= 1;
-            }
-            index += 1;
-        }
-        return Maybe!Insight.of(Insight(cast(ubyte) index));
-    }
-}
-
-enum Screen : ubyte {
-    none,
-    inventory,
-    added,
-    catalog,
-    station,
-    journal,
-    menu,
-    controls,
-    newWorld,
-    cheats,
-    map,
-    clones,
-    clone,
-    senses,
-    settings,
-    guide,
-}
-
-enum MenuStage : ubyte {
-    playing,
-    opening,
-}
-
-enum DialTurn : ubyte {
-    down,
-    up,
-}
-
-enum Deleting : ubyte {
-    idle,
-    asked,
-}
-
-enum size_t WORLD_NAME_CAPACITY = 64;
-enum size_t SAVE_NAME_CAPACITY = 48;
-
-enum SaveState : ubyte {
-    playable,
-    otherVersion,
-}
-
-struct SaveName {
-    char[SAVE_NAME_CAPACITY] text;
-    ubyte length;
-
-    static SaveName of(const(char)[] name) {
-        SaveName made;
-        made.length = cast(ubyte) lowerOf(name.length, SAVE_NAME_CAPACITY);
-        memcpy(made.text.ptr, name.ptr, made.length);
-        return made;
-    }
-
-    const(char)[] slice() const return {
-        return text[0 .. length];
-    }
-}
-
-struct SaveEntry {
-    SaveName name;
-    char[WORLD_NAME_CAPACITY] world;
-    Time time;
-    double savedAt = 0;
-    Rules rules;
-    SaveState state;
-
-    const(char)[] worldName() const return {
-        size_t length = 0;
-        while (length < world.length && world[length] != 0) {
-            length += 1;
-        }
-        return world[0 .. length];
-    }
-}
-
-enum Saving : ubyte {
-    enabled,
-    refused,
-    scene,
-}
-
-enum PickKind : ubyte {
-    world,
-    scene,
-}
-
-struct WorldPick {
-    uint index;
-    PickKind kind;
-    Choices choices;
-
-    bool isSameEntry(WorldPick other) const {
-        return index == other.index && kind == other.kind;
-    }
-}
-
-enum uint MOST_CHOICES = 256;
-enum uint DEFAULT_WORLD = 0;
-
-struct StartTitle {
-    char[WORLD_NAME_CAPACITY] text;
-    ubyte length;
-    SightKind kind;
-
-    static StartTitle of(const(char)[] title, SightKind kind) {
-        StartTitle made;
-        made.length = cast(ubyte) lowerOf(title.length, WORLD_NAME_CAPACITY);
-        memcpy(made.text.ptr, title.ptr, made.length);
-        made.kind = kind;
-        return made;
-    }
-
-    const(char)[] slice() const return {
-        return text[0 .. length];
-    }
-}
-
-enum Unfolded : ubyte {
-    places,
-    otherWorlds,
-    scenes,
-}
-
-struct WorldMenu {
-    Flags!Unfolded unfolded;
-    Array!SaveEntry saves;
-    Array!StartTitle starts;
-    MaybeIndex!uint startAt;
-    MaybeIndex!uint current;
-    MaybeIndex!uint pickedSave;
-    Maybe!WorldPick picked;
-    Rules newRules;
-    Deleting deleting;
-    Saving saving;
-    MenuStage stage;
-    StructureProblem failure;
-}
-
-enum Click : ubyte {
-    primary,
-    secondary,
-    quick,
-}
-
-uint craftsFor(Click click) {
-    final switch (click) {
-        case Click.primary:
-            return 1;
-        case Click.secondary:
-            return FEW_CRAFTS;
-        case Click.quick:
-            return MOST_CRAFTS_AT_ONCE;
-    }
-}
-
-enum UiKind : ubyte {
-    slot,
-    craft,
-    cancelCraft,
-    close,
-    rebind,
-    resetBindings,
-    takeItem,
-    open,
-    pickSave,
-    continueSave,
-    askDelete,
-    deleteSave,
-    pickWorld,
-    pickScene,
-    pickChoice,
-    pickRules,
-    pickStart,
-    startWorld,
-    act,
-    cloneSlot,
-    chestSlot,
-    setting,
-    trashSlot,
-}
-
-alias Act = void function(ref Game game, uint index);
-
-struct UiAction {
-    uint index;
-    UiKind kind;
-    Act act;
-}
-
 struct Mining {
     ChunkId chunk;
     Cell cell;
     Time spent;
-}
-
-enum Key : ubyte {
-    forward,
-    back,
-    left,
-    right,
-    up,
-    down,
-    yawLeft,
-    yawRight,
-    pitchUp,
-    pitchDown,
-    mine,
-    zoom,
-    use,
-}
-
-enum uint KEY_COUNT = Key.max + 1;
-
-enum KeyStroke : ubyte {
-    first,
-    repeated,
 }
 
 enum ChunkSupply : ubyte {
@@ -628,160 +265,9 @@ enum ChunkSupply : ubyte {
     onDemand,
 }
 
-struct FrameInput {
-    Angle yaw;
-    Angle pitch;
-    Flags!Key held;
-}
-
-float axisValue(Flags!Key held, Key key) {
-    if (held.has(key)) {
-        return 1.0f;
-    } else {
-        return 0.0f;
-    }
-}
-
-FrameInput frameInputOf(ref const ClientConfig config, Flags!Key held, double mouseDx, double mouseDy, Time dt) {
-    AngularSpeed yawRate = config.keyTurnRate * (axisValue(held, Key.yawRight) - axisValue(held, Key.yawLeft));
-    AngularSpeed pitchRate = config.keyTurnRate * (axisValue(held, Key.pitchDown) - axisValue(held, Key.pitchUp));
-    Angle yaw = yawRate * dt + config.mouseTurnPerCount * cast(float) mouseDx;
-    Angle pitch = pitchRate * dt + config.mouseTurnPerCount * cast(float) mouseDy * pitchSign(config.pitchAxis);
-    return FrameInput(yaw, pitch, held);
-}
-
-struct UnloadedCount {
-    uint fresh;
-    uint generating;
-    uint dropped;
-    uint missingNodes;
-    uint awaitingBuilding;
-
-    void visitMissingNode(uint, Face) {
-        missingNodes += 1;
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame, ChunkSlot slot, CellRange) {
-        final switch (graph.chunks.at(slot).state) {
-            case ChunkState.fresh:
-                if (graph.structures.at(slot.slot).isBuildingQueued) {
-                    awaitingBuilding += 1;
-                } else {
-                    fresh += 1;
-                }
-                break;
-            case ChunkState.generating:
-                generating += 1;
-                break;
-            case ChunkState.dropped:
-                dropped += 1;
-                break;
-            case ChunkState.populated:
-                break;
-        }
-    }
-}
-
-struct SolidProbe {
-    MaterialSet solid;
-    uint solidCells;
-
-    void visitMissingNode(uint, Face) {
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange) {
-        Vec3!float grid = gridPoint(graph.layout, slot.corner.nodeToCorner * frame.toBody.inverse());
-        if (isInsideGrid(grid, graph.layout.dimension) && graph.chunks.at(slot).state == ChunkState.populated) {
-            size_t cell = cellIndex(graph.layout.dimension, cast(int) floorf(grid.x), cast(int) floorf(grid.y), cast(int) floorf(grid.z));
-            if (solid.has(graph.chunks.at(slot).voxels.at(cell))) {
-                solidCells += 1;
-            }
-        }
-    }
-}
-
-struct SoughtCells {
-    MaterialSet ores;
-    Array!Position found;
-
-    void visitMissingNode(uint, Face) {
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame, ChunkSlot slot, CellRange range) {
-        const(Chunk)* chunk = graph.chunks.at(slot);
-        if (chunk.state == ChunkState.populated && !chunk.voxels.isUniform()) {
-            ubyte dimension = graph.layout.dimension;
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        if (found.length < MOST_SOUGHT && ores.has(chunk.voxels.at(cellIndex(dimension, x, y, z)))) {
-                            Vec3!float cube = graph.layout.cellCenter(Vec3!int(x, y, z));
-                            Point!float inNode = (slot.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
-                            found.append(Position(graph.idAt(slot.slot), Motion!float.shiftTo(inNode)));
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 Vec3!float levelMoveOf(ref const Camera camera, float moveX, float moveZ) {
     return camera.heading.rotate(Vec3!float(1, 0, 0)).scaled(moveX).plus(camera.heading.rotate(Vec3!float(0, 0, 1)).scaled(moveZ));
 }
-
-MaterialSet oreMaterials() {
-    MaterialSet ores;
-    foreach (id; 1 .. materialCount()) {
-        Material ore = oreFor(Material(cast(ubyte) id));
-        if (ore != Material.none) {
-            ores = ores.including(ore);
-        }
-    }
-    return ores;
-}
-
-enum ThrownMotion : ubyte {
-    flying,
-    resting,
-    gone,
-}
-
-ThrownMotion flown(ref const Graph graph, ref Position position, ref Vec3!float velocity, MaterialSet solid, Acceleration gravity, Time dt) {
-    uint substeps = higherOf(cast(uint) ceilf(velocity.magnitude * dt.value / THROWN_STEP.value), 1u);
-    float each = dt.value / substeps;
-    uint step = 0;
-    ThrownMotion motion = ThrownMotion.flying;
-    while (step < substeps && motion == ThrownMotion.flying) {
-        MaybeIndex!uint slot = graph.slotOf(position.node);
-        if (!slot.exists) {
-            motion = ThrownMotion.gone;
-        } else {
-            if (graph.isGravityKnown(slot.value)) {
-                Gravity pull = graph.gravityAt(position);
-                velocity = velocity.minus(pull.up.scaled(pull.strength * gravity.value * each));
-            }
-            Position next = graph.movedBy(position, velocity.scaled(each));
-            SolidProbe probe = SolidProbe(solid);
-            visitCells(graph, next, Length(0), probe);
-            if (probe.solidCells > 0) {
-                motion = ThrownMotion.resting;
-            } else {
-                position = next;
-            }
-        }
-        step += 1;
-    }
-    return motion;
-}
-
-struct Beacon {
-    ChunkId chunk;
-    uint cell;
-}
-
-enum RecordTag BEACON_RECORD = RecordTag(0);
-enum RecordTag SPOOL_RECORD = RecordTag(4);
 
 struct Aim {
     Material material;
@@ -790,79 +276,10 @@ struct Aim {
     Maybe!BlockSpot spot;
 }
 
-enum size_t LABEL_CAPACITY = 48;
-
-struct Label {
-    char[LABEL_CAPACITY] text = 0;
-    ubyte length;
-
-    const(char)[] slice() const return {
-        return text[0 .. length];
-    }
-
-    void append(char added) {
-        if (length < LABEL_CAPACITY) {
-            text[length] = added;
-            length += 1;
-        }
-    }
-
-    void erase() {
-        if (length > 0) {
-            length -= 1;
-            text[length] = 0;
-        }
-    }
-}
-
-struct Mark {
-    Position at;
-    Label name;
-    Maybe!AreaId area;
-}
-
-enum NameOwner : ubyte {
-    mark,
-    clone,
-    cardMark,
-    search,
-    program,
-}
-
-struct Naming {
-    Label text;
-    uint id;
-    NameOwner owner;
-}
-
-struct RecipePlan {
-    Shortfall shortfall;
-    uint steps;
-}
-
 enum Mineable : ubyte {
     yes,
     tooHard,
     never,
-}
-
-struct BeaconSighting {
-    Vec3!float direction;
-    Length distance;
-}
-
-enum DollyStage : ubyte {
-    idle,
-    zooming,
-    gliding,
-}
-
-struct Dolly {
-    Ratio zoom = Ratio(1);
-    Length left;
-    Length toTarget;
-    float held = 0;
-    DollyStage stage;
 }
 
 struct RouteWaypoint {
@@ -966,7 +383,7 @@ struct Game {
     Maybe!Beacon[MOST_STATIONS] usedStations;
     ChunkId machine;
     uint machineCell;
-    uint addedScreen;
+    ScreenBuild addedScreen;
     Maybe!BlockSpot offering;
     Array!CardState cardStates;
     Array!KeptStack stacks;
@@ -1001,20 +418,46 @@ struct Game {
     ChunkSupply supply;
     Readiness cameraVelocity;
     Flags!Key lastHeld;
+    Worlds* plugins;
+    Loaded* loaded;
+    const(GameTables)* tables;
+    const(Linkage)* linkage;
+    const(void)*[MOST_GUESTS] guestTables;
 
-    static Game make(Worldgen worldgen, Length reach) {
+    static Game make(Worldgen worldgen, Length reach, Worlds* plugins, const(Linkage)* linkage) {
         Game game;
-        game.world = LocalWorld.make(CHUNK_DIMENSION, worldgen, tanhf(reach.value));
+        Loaded* loaded = &plugins.loaded;
+        game.plugins = plugins;
+        game.loaded = loaded;
+        game.tables = cast(const(GameTables)*) loaded.stateNamed(NAME);
+        game.linkage = linkage;
+        foreach (index, extension; linkage.extensions) {
+            game.guestTables[index] = loaded.stateNamed(extension.plugin);
+        }
+        game.world = LocalWorld.make(CHUNK_DIMENSION, worldgen, tanhf(reach.value), loaded);
         game.world.graph.bindView();
-        game.character = characterOf((&readApi).settingsOf!BodySettings(NAME));
+        Content api = contentApi(loaded);
+        game.character = characterOf((&api).settingsOf!BodySettings(NAME));
         game.camera = Camera.make(game.character.eyeOffset);
-        game.character.solid = plainSolid.without(passable);
-        game.character.climbable = climbable;
+        game.character.solid = loaded.materials.plainSolid.without(loaded.materials.passable);
+        game.character.climbable = loaded.materials.climbable;
         game.areas.rooms = Rooms.make();
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             extension.attach(game);
         }
         return game;
+    }
+
+    ref const(CraftingTables) crafting() const return {
+        return *tables.crafting;
+    }
+
+    uint guestOf(const(Extension)* extension) const {
+        uint index = 0;
+        while (linkage.extensions[index] !is extension) {
+            index += 1;
+        }
+        return index;
     }
 
     Length bodyExtent() const {
@@ -1090,7 +533,7 @@ struct Game {
         }
         updateView();
         resetCompass();
-        keepHome(characterState.position);
+        keepHome(this, characterState.position);
         return footing;
     }
 
@@ -1111,12 +554,7 @@ struct Game {
         return yawToward(needleOf(this));
     }
 
-    Length glideReach() const {
-        return glideReachIn(airAround(this).pressure);
-    }
-
     Footing settleToGround() {
-        import client.structures : growthProblem;
         float fall = MOST_SETTLE_EDGES * edgeLength(world.graph.layout).value + higherOf(ensureAltitude().value, 0.0f);
         if (world.graph.structures.blueprint.shell.exists) {
             fall = higherOf(fall, cast(float) world.graph.structures.blueprint.shell.outermost());
@@ -1283,7 +721,7 @@ struct Game {
         dolly = Dolly.init;
         reveal.touchable = MaterialSet.init;
         world.release();
-        world = LocalWorld.make(dimension, worldgen, tanhReach);
+        world = LocalWorld.make(dimension, worldgen, tanhReach, loaded);
         world.graph.bindView();
         world.renderRadius = renderRadius;
         world.epoch = epoch + 1;
@@ -1304,14 +742,14 @@ struct Game {
         reached.clear();
         areas.forget();
         journal = Journal.init;
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             extension.startOver(this);
         }
         time = Time(0);
     }
 
     void release() {
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             extension.detach(this);
         }
         beacons.release();
@@ -1349,7 +787,7 @@ struct Game {
     }
 
     void storeInto(ref Inventory into, Stack stack) {
-        uint lost = into.gain(stack);
+        uint lost = into.gain(stack, tables.worn());
         if (lost > 0) {
             Note made = {kind: NoteKind.inventoryFull, item: stack.item, amount: lost};
             post(made);
@@ -1358,9 +796,9 @@ struct Game {
 
     uint miningTierOf(ref const Inventory carrying) const {
         if (rules == Rules.creative) {
-            return highestMiningTier();
+            return tables.mining.highestMiningTier();
         } else {
-            return tierInUse(carrying);
+            return tables.mining.tierInUse(carrying);
         }
     }
 
@@ -1373,9 +811,9 @@ struct Game {
     }
 
     Mineable mineableWith(Material material, uint tier) const {
-        if (rules == Rules.survival && unbreakable.has(material)) {
+        if (rules == Rules.survival && tables.mining.unbreakable.has(material)) {
             return Mineable.never;
-        } else if (requiredTierOf(material) <= tier) {
+        } else if (tables.mining.requiredTierOf(material) <= tier) {
             return Mineable.yes;
         } else {
             return Mineable.tooHard;
@@ -1390,7 +828,7 @@ struct Game {
         if (rules == Rules.creative) {
             return CREATIVE_BREAK;
         } else {
-            Time unhurried = Time(breakSeconds.ptr[material.id]) / (1 + MINING_SPEEDUP * tier);
+            Time unhurried = Time(tables.mining.breakSeconds.ptr[material.id]) / (1 + MINING_SPEEDUP * tier);
             if (isSpun()) {
                 return unhurried * conditioning.miningSlowing(characterState.pull.magnitude);
             } else {
@@ -1410,14 +848,14 @@ struct Game {
     float footingPace() const {
         Maybe!BlockSpot spot = spotAt(this, underFoot());
         if (spot.exists) {
-            return higherOf(conditioningPaces.ptr[materialAt(spot.value.chunk, spot.value.cell).value.id], 1.0f);
+            return higherOf(tables.conditioningPaces.ptr[materialAt(spot.value.chunk, spot.value.cell).value.id], 1.0f);
         } else {
             return 1;
         }
     }
 
     bool wearStrip() {
-        if (inventory.held() != motionStripItem) {
+        if (inventory.held() != tables.roles.motionStripItem) {
             return false;
         } else {
             inventory.spendHeld();
@@ -1464,7 +902,7 @@ struct Game {
         } else {
             mining = Maybe!Mining.of(Mining(hit.value.chunk, hit.value.voxelCoords, Time(0)));
             if (mineableOf(target.value) == Mineable.tooHard) {
-                Note made = {kind: NoteKind.needsTier, material: target.value, item: toolFor(requiredTierOf(target.value))};
+                Note made = {kind: NoteKind.needsTier, material: target.value, item: tables.mining.toolFor(tables.mining.requiredTierOf(target.value))};
                 post(made);
             }
         }
@@ -1472,215 +910,14 @@ struct Game {
 
     void learn(Insight insight) {
         if (!noticed.has(insight.id)) {
+            const(InsightRule)* rule = &crafting.insights.ptr[insight.id];
             noticed.add(insight);
-            Note made = {kind: NoteKind.learned, label: insights()[insight.id].title};
+            Note made = {kind: NoteKind.learned, label: rule.title};
             post(made);
-            if (insights()[insight.id].earns.exists) {
-                grantEarned(this, insights()[insight.id].earns.value);
+            if (rule.earns.exists) {
+                grantEarned(this, rule.earns.value);
             }
         }
-    }
-
-    bool hasStation(Station station) const {
-        return station == HAND || rules == Rules.creative || keptStation(station).exists;
-    }
-
-    IdSet usableStations() const {
-        IdSet usable;
-        foreach (index; 0 .. cast(uint) stations().length) {
-            if (hasStation(Station(cast(ubyte) index))) {
-                usable.set(index);
-            }
-        }
-        return usable;
-    }
-
-    RecipePlan planOf(uint recipe) const {
-        Inventory stock = inventory;
-        Array!uint plan;
-        IdSet usable = usableStations();
-        Shortfall shortfall = planRecipe(stock, recipe, 1, plan, 0, usable);
-        RecipePlan made = RecipePlan(shortfall, cast(uint) plan.length);
-        plan.release();
-        return made;
-    }
-
-    bool hasOrQueued(Upgrade upgrade) const {
-        uint index = 0;
-        while (index < crafts.length && !(crafts.ptr[index].kind == CraftKind.recipe && recipes()[crafts.ptr[index].index].made.product == Product.upgrade && recipes()[crafts.ptr[index].index].made.upgrade == upgrade)) {
-            index += 1;
-        }
-        return owned.has(upgrade.id) || index < crafts.length;
-    }
-
-    bool isRepeatedUpgrade(uint recipe) const {
-        return recipes()[recipe].made.product == Product.upgrade && hasOrQueued(recipes()[recipe].made.upgrade);
-    }
-
-    bool craft(uint recipe) {
-        Inventory stock = inventory;
-        Array!uint plan;
-        IdSet usable = usableStations();
-        Shortfall shortfall = planRecipe(stock, recipe, 1, plan, 0, usable);
-        bool queued = !isRepeatedUpgrade(recipe) && shortfall.count == 0;
-        if (isRepeatedUpgrade(recipe)) {
-            Note made = {kind: NoteKind.upgradeQueued, label: upgrades()[recipes()[recipe].made.upgrade.id].title};
-            post(made);
-        } else if (shortfall.count > 0) {
-            Note made = {kind: NoteKind.missingIngredients, label: shortfall.label, amount: shortfall.count};
-            post(made);
-        } else {
-            enqueue(plan.slice());
-        }
-        plan.release();
-        return queued;
-    }
-
-    bool canQueue(uint recipe) const {
-        return !isRepeatedUpgrade(recipe) && planOf(recipe).shortfall.count == 0;
-    }
-
-    uint craftSeveral(uint recipe, uint wanted) {
-        uint queued = 0;
-        while (queued < wanted && canQueue(recipe)) {
-            craft(recipe);
-            queued += 1;
-        }
-        if (queued == 0) {
-            craft(recipe);
-        }
-        return queued;
-    }
-
-    void enqueue(const(uint)[] plan) {
-        lastJob += 1;
-        jobs.append(jobFor(inventory, plan, lastJob));
-        foreach (at, index; plan) {
-            Step step = Step.last;
-            if (at + 1 < plan.length) {
-                step = Step.feeding;
-            }
-            queue(Crafting(Taken.init, recipes()[index].time, index, CraftKind.recipe, Readiness.pending, lastJob, step));
-        }
-    }
-
-    void queue(Crafting crafting) {
-        lastQueued += 1;
-        Crafting made = crafting;
-        made.order = lastQueued;
-        crafts.append(made);
-    }
-
-    void requeue(Crafting crafting) {
-        size_t at = crafts.length;
-        while (at > 0 && crafts.ptr[at - 1].order > crafting.order) {
-            at -= 1;
-        }
-        crafts.append(crafting);
-        foreach_reverse (later; at + 1 .. crafts.length) {
-            crafts.ptr[later] = crafts.ptr[later - 1];
-        }
-        crafts.ptr[at] = crafting;
-    }
-
-    uint jobIndexOf(uint id) const {
-        uint index = 0;
-        while (index < jobs.length && jobs.ptr[index].id != id) {
-            index += 1;
-        }
-        assert(index < jobs.length);
-        return index;
-    }
-
-    void closeJob(uint id) {
-        uint index = jobIndexOf(id);
-        Inventory left = jobs.ptr[index].held;
-        foreach (later; index + 1 .. jobs.length) {
-            jobs.ptr[later - 1] = jobs.ptr[later];
-        }
-        jobs.length -= 1;
-        foreach (ref stack; left.slots) {
-            if (!stack.isEmpty) {
-                store(stack);
-            }
-        }
-    }
-
-    void cancelJob(uint id) {
-        size_t index = crafts.length;
-        while (index > 0) {
-            index -= 1;
-            Crafting step = crafts.ptr[index];
-            if (step.kind == CraftKind.recipe && step.job == id) {
-                if (step.started == Readiness.ready) {
-                    giveBack(recipes()[step.index], step.taken);
-                }
-                removeCraft(index);
-            }
-        }
-        closeJob(id);
-    }
-
-    void giveBack(ref const Recipe recipe, ref const Taken taken) {
-        foreach (need, ref ingredient; recipe.needs[0 .. recipe.needed]) {
-            foreach (option, item; ingredient.accepted) {
-                if (taken.counts[need][option] > 0) {
-                    store(Stack(item, taken.counts[need][option]));
-                }
-            }
-        }
-    }
-
-    void cancelCraft(uint index) {
-        if (index < crafts.length) {
-            Crafting crafting = crafts.ptr[index];
-            final switch (crafting.kind) {
-                case CraftKind.recipe:
-                    cancelJob(crafting.job);
-                    break;
-                case CraftKind.work:
-                    crafting.work.cancel(this, crafting);
-                    removeCraft(index);
-                    break;
-            }
-        }
-    }
-
-    uint cancelsFor(Click click) const {
-        final switch (click) {
-            case Click.primary:
-                return 1;
-            case Click.secondary:
-                return FEW_CRAFTS;
-            case Click.quick:
-                return cast(uint) crafts.length;
-        }
-    }
-
-    MaybeIndex!uint lastLike(ref const Crafting like) const {
-        size_t index = crafts.length;
-        while (index > 0 && !isSameCraft(crafts.ptr[index - 1], like)) {
-            index -= 1;
-        }
-        if (index > 0) {
-            return MaybeIndex!uint.of(cast(uint) index - 1);
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    uint cancelSeveral(uint index, uint wanted) {
-        uint cancelled = 0;
-        if (index < crafts.length) {
-            Crafting like = crafts.ptr[index];
-            MaybeIndex!uint next = MaybeIndex!uint.of(index);
-            while (cancelled < wanted && next.exists) {
-                cancelCraft(next.value);
-                cancelled += 1;
-                next = lastLike(like);
-            }
-        }
-        return cancelled;
     }
 
     Maybe!Material materialAt(ChunkId chunk, uint cell) const {
@@ -1689,38 +926,6 @@ struct Game {
             return Maybe!Material.init;
         } else {
             return Maybe!Material.of(world.graph.chunks.at(ChunkSlot(slot.value, chunk.corner)).voxels.at(cell));
-        }
-    }
-
-    Maybe!Beacon keptStation(Station station) const {
-        if (!usedStations[station.id].exists) {
-            return Maybe!Beacon.init;
-        } else {
-            Beacon spot = usedStations[station.id].value;
-            Maybe!Material there = materialAt(spot.chunk, spot.cell);
-            if (there.exists && there.value != stations()[station.id].block) {
-                return Maybe!Beacon.init;
-            } else {
-                return Maybe!Beacon.of(spot);
-            }
-        }
-    }
-
-    bool isNearStation(Station station) const {
-        Maybe!Beacon spot = keptStation(station);
-        return spot.exists && materialAt(spot.value.chunk, spot.value.cell).exists && !(sightingOf(spot.value).distance > STATION_REACH);
-    }
-
-    bool isStationReady(Station station) const {
-        return station == HAND || rules == Rules.creative || isNearStation(station);
-    }
-
-    bool canStart(ref const Crafting crafting) const {
-        final switch (crafting.kind) {
-            case CraftKind.recipe:
-                return jobs.ptr[jobIndexOf(crafting.job)].held.canCraft(recipes()[crafting.index]);
-            case CraftKind.work:
-                return true;
         }
     }
 
@@ -1734,302 +939,9 @@ struct Game {
         }
     }
 
-    bool isPlaceReady(ref const Crafting crafting) const {
-        final switch (crafting.kind) {
-            case CraftKind.recipe:
-                MaterialSet within = recipes()[crafting.index].within;
-                return within.isEmpty || rules == Rules.creative || isBodyIn(within);
-            case CraftKind.work:
-                return true;
-        }
-    }
-
-    bool isWorkable(ref const Crafting crafting) const {
-        return isStationReady(craftStationOf(crafting)) && isPlaceReady(crafting) && !isUnlit(this, craftStationOf(crafting)) && (crafting.started == Readiness.ready || canStart(crafting));
-    }
-
-    void start(ref Crafting crafting) {
-        final switch (crafting.kind) {
-            case CraftKind.recipe:
-                crafting.taken = jobs.ptr[jobIndexOf(crafting.job)].held.takeIngredients(recipes()[crafting.index]).value;
-                break;
-            case CraftKind.work:
-                break;
-        }
-        crafting.started = Readiness.ready;
-    }
-
-    void finish(Crafting crafting) {
-        final switch (crafting.kind) {
-            case CraftKind.recipe:
-                const(Recipe)* recipe = &recipes()[crafting.index];
-                final switch (crafting.step) {
-                    case Step.feeding:
-                        jobs.ptr[jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield));
-                        break;
-                    case Step.last:
-                        grant(recipe.made, recipe.yield);
-                        closeJob(crafting.job);
-                        break;
-                }
-                noticeCrafted(*recipe);
-                break;
-            case CraftKind.work:
-                noticeWorking(craftStationOf(crafting));
-                crafting.work.finish(this, crafting);
-                happen(CRAFTED, crafting.work.name(crafting));
-                break;
-        }
-    }
-
-    void noticeCrafted(ref const Recipe recipe) {
-        noticeWorking(recipe.station);
-        noticeMade(this, recipe.made.item);
-        happen(CRAFTED, recipe.name);
-    }
-
-    void grant(Reward reward, uint count) {
-        final switch (reward.product) {
-            case Product.item:
-                store(Stack(reward.item, count));
-                Note made = {kind: NoteKind.crafted, item: reward.item, amount: count};
-                post(made);
-                break;
-            case Product.upgrade:
-                if (!owned.has(reward.upgrade.id)) {
-                    owned.set(reward.upgrade.id);
-                    foreach (ref extension; extensions.slice()) {
-                        extension.upgraded(this);
-                    }
-                    Note granted = {kind: NoteKind.upgraded, label: upgrades()[reward.upgrade.id].title};
-                    post(granted);
-                }
-                break;
-        }
-    }
-
-    MaybeIndex!uint activeCraft() const {
-        uint index = 0;
-        while (index < crafts.length && !isWorkable(crafts.ptr[index])) {
-            index += 1;
-        }
-        if (index < crafts.length) {
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    void advanceCrafting(Time dt) {
-        Time unspent = dt;
-        MaybeIndex!uint active = activeCraft();
-        while (active.exists && unspent > Time(0)) {
-            uint index = active.value;
-            Crafting* crafting = &crafts.ptr[index];
-            if (crafting.started == Readiness.pending) {
-                start(*crafting);
-            }
-            float pace = paceOf(this, craftStationOf(*crafting));
-            Time needed = crafting.left / pace;
-            Time spent = lowerOf(unspent, needed);
-            if (spent < needed) {
-                crafting.left = crafting.left - spent * pace;
-            } else {
-                crafting.left = Time(0);
-            }
-            unspent = unspent - spent;
-            if (crafting.left <= Time(0)) {
-                Crafting done = *crafting;
-                removeCraft(index);
-                finish(done);
-            }
-            active = activeCraft();
-        }
-    }
-
-    void removeCraft(size_t index) {
-        foreach (later; index + 1 .. crafts.length) {
-            crafts.ptr[later - 1] = crafts.ptr[later];
-        }
-        crafts.length -= 1;
-    }
-
-    bool turnBundleAt(Maybe!UiAction under, Cycle direction) {
-        if (under.exists && under.value.kind == UiKind.slot && inventory.slots[under.value.index].isBundle) {
-            inventory.slots[under.value.index].turn(direction);
-            return true;
-        } else if (under.exists && under.value.kind == UiKind.cloneSlot && tradingClone().exists && clones.ptr[tradingClone().value].inventory.slots[under.value.index].isBundle) {
-            clones.ptr[tradingClone().value].inventory.slots[under.value.index].turn(direction);
-            return true;
-        } else {
-            return false;
-        }
-    }
-
-    void turnHeldBundle() {
-        if (!carried.isEmpty) {
-            carried.turn(Cycle.ahead);
-        } else {
-            inventory.slots[inventory.selected].turn(Cycle.ahead);
-        }
-    }
-
-    void clickSlot(uint slot, Click click) {
-        MaybeIndex!uint trading = tradingClone();
-        MaybeIndex!uint chest = openedChest(this);
-        if (click == Click.quick && trading.exists) {
-            moveStack(inventory.slots[slot], clones.ptr[trading.value].inventory);
-        } else if (click == Click.quick && chest.exists) {
-            moveStack(inventory.slots[slot], chests.ptr[chest.value].held);
-        } else {
-            clickStack(inventory.slots[slot], slot, click);
-        }
-    }
-
-    void clickCloneSlot(uint slot, Click click) {
-        MaybeIndex!uint trading = tradingClone();
-        if (!trading.exists) {
-            return;
-        } else if (click == Click.quick) {
-            moveStack(clones.ptr[trading.value].inventory.slots[slot], inventory);
-        } else {
-            clickStack(clones.ptr[trading.value].inventory.slots[slot], slot, click);
-        }
-    }
-
-    void clickTrash(Click click) {
-        if (click == Click.quick) {
-            moveStack(trash, inventory);
-        } else {
-            clickStack(trash, 0, click);
-        }
-    }
-
-    MaybeIndex!uint tradingClone() const {
-        MaybeIndex!uint shown = cloneIndexOf(this, shownClone);
-        if (screen == Screen.clone && shown.exists && canTradeWith(this, *clones.ptr[shown.value])) {
-            return shown;
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    void moveStack(ref Stack from, ref Inventory into) {
-        Stack moving = from;
-        from = Stack.init;
-        into.receive(moving);
-        from = moving;
-    }
-
     void openClone(uint id) {
         openScreen(Screen.clone);
         shownClone = id;
-    }
-
-    void clickEquipment(ref Stack clicked, uint slot, Click click) {
-        final switch (click) {
-            case Click.primary:
-            case Click.secondary:
-                if (carried.isEmpty) {
-                    carried = clicked;
-                    clicked = Stack.init;
-                } else if (fitsIn(carried.item, slot) && clicked.isEmpty) {
-                    clicked = carried.draw(1);
-                } else if (fitsIn(carried.item, slot) && carried.count == 1) {
-                    Stack swapped = clicked;
-                    clicked = carried;
-                    carried = swapped;
-                }
-                break;
-            case Click.quick:
-                Stack moving = clicked;
-                clicked = Stack.init;
-                inventory.pourWithin(0, SLOT_COUNT, moving);
-                clicked = moving;
-                break;
-        }
-    }
-
-    void clickStack(ref Stack clicked, uint slot, Click click) {
-        Stack* stack = &clicked;
-        if (slot >= SLOT_COUNT) {
-            clickEquipment(clicked, slot, click);
-            return;
-        }
-        final switch (click) {
-            case Click.primary:
-                uint held = carried.count;
-                if (!carried.isEmpty && !stack.isEmpty) {
-                    carried.pourInto(*stack);
-                }
-                if (carried.count == held) {
-                    Stack swapped = *stack;
-                    *stack = carried;
-                    carried = swapped;
-                }
-                break;
-            case Click.secondary:
-                if (carried.isEmpty && !stack.isEmpty) {
-                    carried = stack.drawTop();
-                } else if (!carried.isEmpty) {
-                    Stack one = carried.draw(1);
-                    one.pourInto(*stack);
-                    one.pourInto(carried);
-                }
-                break;
-            case Click.quick:
-                if (!stack.isEmpty) {
-                    inventory.equip(*stack);
-                    Section other = Section.hotbar;
-                    if (sectionOf(slot) == Section.hotbar) {
-                        other = Section.pack;
-                    }
-                    Stack moving = *stack;
-                    *stack = Stack.init;
-                    inventory.pour(other, moving);
-                    *stack = moving;
-                }
-                break;
-        }
-    }
-
-    void takeFromCatalog(Item item, Click click) {
-        uint count = STACK_LIMIT;
-        if (click == Click.secondary) {
-            count = 1;
-        }
-        if (!carried.isEmpty && !carried.isSameKind(Stack(item, count))) {
-            store(carried);
-        }
-        carried = Stack(item, count);
-    }
-
-    void pickBlock() {
-        Maybe!Material target = world.targetMaterial();
-        if (target.exists && target.value != Material.none) {
-            Stack picked = Stack(itemOf(restingForm(target.value)), STACK_LIMIT);
-            uint slot = 0;
-            while (slot < HOTBAR_SLOTS && !(inventory.slots[slot].count > 0 && inventory.slots[slot].isSameKind(picked))) {
-                slot += 1;
-            }
-            if (slot == HOTBAR_SLOTS) {
-                slot = 0;
-                while (slot < HOTBAR_SLOTS && !inventory.slots[slot].isEmpty) {
-                    slot += 1;
-                }
-                if (slot == HOTBAR_SLOTS) {
-                    slot = inventory.selected;
-                }
-                Stack displaced = inventory.slots[slot];
-                inventory.slots[slot] = picked;
-                inventory.pourWithin(HOTBAR_SLOTS, SLOT_COUNT, displaced);
-                if (!displaced.isEmpty) {
-                    Note made = {kind: NoteKind.inventoryFull, item: displaced.item, amount: displaced.count};
-                    post(made);
-                }
-            }
-            inventory.select(slot);
-        }
     }
 
     void turnAside(Angle yaw, Angle pitch) {
@@ -2050,7 +962,7 @@ struct Game {
         mining = Maybe!Mining.init;
         if (chosen == Screen.newWorld) {
             worlds.picked = Maybe!WorldPick.of(WorldPick(DEFAULT_WORLD, PickKind.world));
-            listStarts(DEFAULT_WORLD);
+            listStarts(this, DEFAULT_WORLD);
         } else if (chosen == Screen.map) {
             openedMap(this);
         } else if (chosen == Screen.journal) {
@@ -2153,7 +1065,7 @@ struct Game {
         post(made);
     }
 
-    void openAdded(uint chosen) {
+    void openAdded(ScreenBuild chosen) {
         openScreen(Screen.added);
         addedScreen = chosen;
     }
@@ -2173,12 +1085,13 @@ struct Game {
     }
 
     void happen(const(char)[] event, const(char)[] subject) {
-        Play play = Play(&this, &readApi, &playGive, &playLearn, &playNote);
-        fire(&play, Happening(subject, event));
+        Content api = contentApi(loaded);
+        Play play = Play(&this, &api, &playGive, &playLearn, &playNote);
+        fire(loaded.hooks.slice(), &play, Happening(subject, event));
     }
 
     void noticeBreaking(Material material) {
-        foreach (index, ref rule; insights()) {
+        foreach (index, ref rule; crafting.insights.slice()) {
             if (rule.trigger == Trigger.broke && itemOf(material).isAmong(rule.noticed)) {
                 learn(Insight(cast(ubyte) index));
             }
@@ -2186,7 +1099,7 @@ struct Game {
     }
 
     void noticeWorking(Station station) {
-        foreach (index, ref rule; insights()) {
+        foreach (index, ref rule; crafting.insights.slice()) {
             if (rule.trigger == Trigger.worked && rule.station == station) {
                 learn(Insight(cast(ubyte) index));
             }
@@ -2194,7 +1107,7 @@ struct Game {
     }
 
     void noticeConfirming(uint family) {
-        foreach (index, ref rule; insights()) {
+        foreach (index, ref rule; crafting.insights.slice()) {
             if (rule.trigger == Trigger.confirmed && rule.family == family) {
                 learn(Insight(cast(ubyte) index));
             }
@@ -2202,7 +1115,7 @@ struct Game {
     }
 
     void noticeRevealing(uint family) {
-        foreach (index, ref rule; insights()) {
+        foreach (index, ref rule; crafting.insights.slice()) {
             if (rule.trigger == Trigger.revealed && rule.family == family) {
                 learn(Insight(cast(ubyte) index));
             }
@@ -2211,37 +1124,37 @@ struct Game {
 
     void collectBroken(ref Inventory into, ChunkId chunk, uint cell, Material broken) {
         uint yielded = 0;
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             if (extension.broke(this, into, chunk, cell, broken)) {
                 yielded += 1;
             }
         }
         BlockRecord* record = world.graph.edits.recordAt(chunk, cell);
         if (yielded == 0 && record !is null && record.tag == SPOOL_RECORD) {
-            storeInto(into, writtenSpool(cast(uint) record.lineage.seeds[0]));
+            storeInto(into, writtenSpool(this, cast(uint) record.lineage.seeds[0]));
             world.graph.edits.dropRecord(chunk, cell);
             stopClonesFrom(this, chunk, cell);
         } else if (yielded == 0 && isFoundSpool(this, BlockSpot(chunk, cell), broken)) {
             storeInto(into, foundSpool(this, BlockSpot(chunk, cell)));
         } else if (yielded == 0) {
-            storeInto(into, Stack(itemOf(restingForm(broken)), 1));
+            storeInto(into, Stack(itemOf(tables.turning.restingForm(broken)), 1));
         }
         breakPipe(this, into, BlockSpot(chunk, cell));
         removeClockwork(this, into, BlockSpot(chunk, cell));
         forgetSignalBlock(this, BlockSpot(chunk, cell));
         noticeBreaking(broken);
         noticeBroke(this, broken);
-        happen(BROKE, materialNames.ptr[broken.id]);
-        if (broken == beaconBlock) {
-            removeBeacon(chunk, cell);
+        happen(BROKE, loaded.materials.names.ptr[broken.id]);
+        if (broken == tables.roles.beaconBlock) {
+            removeBeacon(this, chunk, cell);
         }
-        if (isContainer(broken)) {
+        if (tables.storage.isContainer(broken)) {
             emptyChest(this, into, BlockSpot(chunk, cell));
         }
     }
 
     bool readTag(BlockSpot at) {
-        if (inventory.held().kind != ItemKind.nothing || !inventory.isWearing(tagReaderItem)) {
+        if (inventory.held().kind != ItemKind.nothing || !inventory.isWearing(tables.roles.tagReaderItem)) {
             return false;
         } else {
             char[TAG_CAPACITY] buffer;
@@ -2260,18 +1173,18 @@ struct Game {
             world.graph.edits.keepRecord(spot.chunk, BlockRecord(written, time, cell, SPOOL_RECORD));
             startCloneOnSpool(this, kind.tape.value, spot.chunk, spot.coords, by);
         }
-        if (isKeptWhenSet(held)) {
+        if (tables.signals.isKeptWhenSet(held)) {
             keepSignalBlock(this, BlockSpot(spot.chunk, cell), held);
         }
         keepPipe(this, BlockSpot(spot.chunk, cell), held);
-        if (held == beaconBlock) {
-            addBeacon(spot.chunk, cell);
+        if (held == tables.roles.beaconBlock) {
+            addBeacon(this, spot.chunk, cell);
         }
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             extension.placed(this, spot.chunk, cell, kind);
         }
         noticePlaced(this, held);
-        happen(PLACED, materialNames.ptr[held.id]);
+        happen(PLACED, loaded.materials.names.ptr[held.id]);
     }
 
     bool breakBlock() {
@@ -2281,8 +1194,8 @@ struct Game {
         if (done) {
             Cell coords = hit.value.voxelCoords;
             uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
-            if (tierInUse(inventory) > 0) {
-                noteTool(this, toolInUse(inventory));
+            if (tables.mining.tierInUse(inventory) > 0) {
+                noteTool(this, tables.mining.toolInUse(inventory));
             }
             collectBroken(inventory, hit.value.chunk, cell, broken.value);
             sweepClones(this);
@@ -2300,12 +1213,12 @@ struct Game {
             Cell coords = hit.value.voxelCoords;
             BlockSpot spot = BlockSpot(hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z));
             aim.spot = Maybe!BlockSpot.of(spot);
-            if (isUsable(target.value)) {
+            if (isUsable(this, target.value)) {
                 aim.kind = AimKind.usable;
-            } else if (rumorAt(target.value, spot.chunk, spot.cell).exists) {
+            } else if (rumorAt(this, target.value, spot.chunk, spot.cell).exists) {
                 aim.kind = AimKind.readable;
             }
-            foreach (ref extension; extensions.slice()) {
+            foreach (extension; linkage.extensions) {
                 extension.aim(this, hit.value, target.value);
             }
         }
@@ -2337,9 +1250,9 @@ struct Game {
             Cell coords = hit.value.voxelCoords;
             machine = hit.value.chunk;
             machineCell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
-            MaybeIndex!uint usable = usableOf(target.value);
+            MaybeIndex!uint usable = usableOf(this, target.value);
             Material inHand = placedBlock(inventory.held());
-            if (isLaidInLines(target.value) && inHand != Material.none && isLaidInLines(inHand)) {
+            if (tables.signals.isLaidInLines(target.value) && inHand != Material.none && tables.signals.isLaidInLines(inHand)) {
                 return placeBlock();
             } else if (usable.exists) {
                 USABLES[usable.value].use(this);
@@ -2349,7 +1262,7 @@ struct Game {
                 pendingUse = Use.used;
                 used += 1;
             }
-            foreach (ref extension; extensions.slice()) {
+            foreach (extension; linkage.extensions) {
                 if (used == 0 && extension.use(this, target.value)) {
                     used += 1;
                 }
@@ -2366,13 +1279,13 @@ struct Game {
     }
 
     bool turn(ChunkId chunk, Cell coords, Material target) {
-        if (!isTurnable(target)) {
+        if (!tables.turning.isTurnable(target)) {
             return false;
         } else {
-            Material into = turnedInto.ptr[target.id];
+            Material into = tables.turning.turnedInto.ptr[target.id];
             Array!Placement leaf;
             leaf.append(Placement(chunk, coords));
-            if (turningTogether.has(target)) {
+            if (tables.turning.turningTogether.has(target)) {
                 gatherLeaf(leaf, target);
             }
             bool turned = !(character.solid.has(into) && isBodyInAny(leaf.slice()));
@@ -2384,7 +1297,7 @@ struct Game {
             leaf.release();
             if (turned) {
                 BlockSpot spot = BlockSpot(chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z));
-                if (isSprung(into)) {
+                if (tables.turning.isSprung(into)) {
                     keepSprung(this, spot);
                 }
                 followCards(this, spot);
@@ -2419,7 +1332,7 @@ struct Game {
         ubyte dimension = world.graph.layout.dimension;
         ChunkSlot slot = ChunkSlot(world.graph.slotOf(from.chunk.node).value, from.chunk.corner);
         Vec3!int cell = Vec3!int(from.coords.x, from.coords.y, from.coords.z);
-        cell[direction.axis] += stepOf(direction.sign);
+        cell[direction.axis] += direction.sign;
         CellHop reached = CellHop(Maybe!ChunkSlot.of(slot), cell, ChunkState.populated);
         if (!isInside(dimension, cell)) {
             reached = world.graph.hopCell(slot, cell, direction.axis);
@@ -2433,11 +1346,11 @@ struct Game {
     }
 
     bool read(Material held, ChunkId chunk, uint cell) {
-        Maybe!Insight rumor = rumorAt(held, chunk, cell);
+        Maybe!Insight rumor = rumorAt(this, held, chunk, cell);
         if (!rumor.exists) {
             return false;
         } else if (noticed.has(rumor.value.id)) {
-            Note made = {kind: NoteKind.told, label: insights()[rumor.value.id].title};
+            Note made = {kind: NoteKind.told, label: crafting.insights.ptr[rumor.value.id].title};
             post(made);
             return true;
         } else {
@@ -2446,33 +1359,19 @@ struct Game {
         }
     }
 
-    void listStarts(uint world) {
-        worlds.starts.clear();
-        worlds.startAt = MaybeIndex!uint.init;
-        Graph scratch = Graph.make(this.world.graph.layout.dimension, worldgenAt(world));
-        scratch.bindView();
-        StructureProblem problem = placeWorldStructure(scratch);
-        if (!problem.isPresent) {
-            foreach (index; 0 .. sightCount(scratch)) {
-                worlds.starts.append(StartTitle.of(sightAt(scratch, index).title, sightAt(scratch, index).kind));
-            }
-        }
-        scratch.release();
-    }
-
     void apply(UiAction action, Click click) {
         final switch (action.kind) {
             case UiKind.slot:
-                clickSlot(action.index, click);
+                clickSlot(this, action.index, click);
                 break;
             case UiKind.cloneSlot:
-                clickCloneSlot(action.index, click);
+                clickCloneSlot(this, action.index, click);
                 break;
             case UiKind.craft:
-                craftSeveral(action.index, craftsFor(click));
+                craftSeveral(this, action.index, craftsFor(click));
                 break;
             case UiKind.cancelCraft:
-                cancelSeveral(action.index, cancelsFor(click));
+                cancelSeveral(this, action.index, cancelsFor(this, click));
                 break;
             case UiKind.close:
                 leaveScreen();
@@ -2481,7 +1380,7 @@ struct Game {
                 action.act(this, action.index);
                 break;
             case UiKind.takeItem:
-                takeFromCatalog(Item(cast(ushort) action.index), click);
+                takeFromCatalog(this, Item(cast(ushort) action.index), click);
                 break;
             case UiKind.open:
                 openScreen(cast(Screen) action.index);
@@ -2495,7 +1394,7 @@ struct Game {
                 break;
             case UiKind.pickWorld:
                 worlds.picked = Maybe!WorldPick.of(WorldPick(action.index, PickKind.world));
-                listStarts(action.index);
+                listStarts(this, action.index);
                 break;
             case UiKind.pickStart:
                 worlds.startAt = MaybeIndex!uint.init;
@@ -2520,7 +1419,7 @@ struct Game {
                 clickChestSlot(this, action.index, click);
                 break;
             case UiKind.trashSlot:
-                clickTrash(click);
+                clickTrash(this, click);
                 break;
             case UiKind.setting:
             case UiKind.rebind:
@@ -2532,165 +1431,9 @@ struct Game {
         }
     }
 
-    void addBeacon(ChunkId chunk, uint cell) {
-        world.graph.reference(world.graph.slotOf(chunk.node).value);
-        beacons.append(Beacon(chunk, cell));
-        world.graph.edits.keepRecord(chunk, BlockRecord(Lineage.init, time, cell, BEACON_RECORD));
-    }
-
-    void removeBeacon(ChunkId chunk, uint cell) {
-        size_t index = 0;
-        while (index < beacons.length && !(beacons.ptr[index].chunk == chunk && beacons.ptr[index].cell == cell)) {
-            index += 1;
-        }
-        if (index < beacons.length) {
-            world.graph.unreference(world.graph.slotOf(chunk.node).value);
-            beacons.ptr[index] = beacons.ptr[beacons.length - 1];
-            beacons.length -= 1;
-            world.graph.edits.dropRecord(chunk, cell);
-        }
-    }
-
     Point!float blockCenter(ChunkId chunk, uint cell) const {
         ubyte dimension = world.graph.layout.dimension;
-        Vec3!float cube = world.graph.layout.cellCenter(Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
-        return (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
-    }
-
-    BeaconSighting sightingOf(Beacon beacon) const {
-        return sightingAcross(world.graph.slotOf(beacon.chunk.node).value, blockCenter(beacon.chunk, beacon.cell));
-    }
-
-    BeaconSighting sightingOfPlace(Position place) const {
-        return sightingAcross(world.graph.slotOf(place.node).value, place.local * Point!float.origin());
-    }
-
-    BeaconSighting sightingAcross(uint slot, Point!float inNode) const {
-        uint bodySlot = world.graph.slotOf(characterState.position.node).value;
-        Array!Face path = world.graph.ownView.pathBetween(slot, bodySlot);
-        Vec4!double carried = inNode.v.as!double();
-        double grown = 0;
-        foreach_reverse (side; path.slice()) {
-            carried = side.mirror.as!double() * carried;
-            if (carried.c[3] > SIGHTING_REBASE) {
-                grown += log(carried.c[3]);
-                carried = carried / carried.c[3];
-            }
-        }
-        path.release();
-        Vec4!double inBody = characterState.position.local.inverse().as!double() * carried;
-        double across = sqrt(inBody.c[0] * inBody.c[0] + inBody.c[1] * inBody.c[1] + inBody.c[2] * inBody.c[2]);
-        double distance = asinh(across);
-        if (grown > 0) {
-            distance = log(2 * inBody.c[3]) + grown;
-        }
-        Vec3!float direction = ZERO_VECTOR;
-        if (across > 0) {
-            double reach = sinh(lowerOf(distance, MOST_DIRECTION_REACH));
-            direction = Vec3!float(cast(float)(inBody.c[0] / across * reach), cast(float)(inBody.c[1] / across * reach), cast(float)(inBody.c[2] / across * reach));
-        }
-        return BeaconSighting(direction, Length(cast(float) distance));
-    }
-
-    Maybe!Position placeOf(uint index) const {
-        if (index == 0) {
-            return home;
-        } else {
-            return Maybe!Position.of(marks.ptr[index - 1].at);
-        }
-    }
-
-    Maybe!Position ledTo() const {
-        if (led.exists) {
-            return placeOf(led.value);
-        } else {
-            return Maybe!Position.init;
-        }
-    }
-
-    Maybe!BeaconSighting route() const {
-        Maybe!Position target = ledTo();
-        if (!target.exists) {
-            return Maybe!BeaconSighting.init;
-        } else {
-            return Maybe!BeaconSighting.of(sightingOfPlace(target.value));
-        }
-    }
-
-    MaybeIndex!uint markWithin(Length reach) const {
-        uint index = 0;
-        while (index < marks.length && sightingOfPlace(marks.ptr[index].at).distance > reach) {
-            index += 1;
-        }
-        if (index < marks.length) {
-            return MaybeIndex!uint.of(index);
-        } else {
-            return MaybeIndex!uint.init;
-        }
-    }
-
-    void removeMark(uint index) {
-        world.graph.unreference(world.graph.slotOf(marks.ptr[index].at.node).value);
-        foreach (later; index + 1 .. marks.length) {
-            marks.ptr[later - 1] = marks.ptr[later];
-        }
-        marks.length -= 1;
-        areas.forgetMark(index);
-        if (led == MaybeIndex!uint.of(index + 1)) {
-            led = MaybeIndex!uint.init;
-        } else if (led.exists && led.value > index + 1) {
-            led = MaybeIndex!uint.of(led.value - 1);
-        }
-        naming = Maybe!Naming.init;
-        Note made = {kind: NoteKind.unmarked, amount: index + 1};
-        post(made);
-    }
-
-    void toggleMark() {
-        MaybeIndex!uint near = markWithin(MARK_REACH);
-        if (near.exists) {
-            removeMark(near.value);
-        } else if (marks.length < MOST_MARKS) {
-            keepMark(characterState.position, areas.current.leaf());
-            Note made = {kind: NoteKind.marked, amount: marks.length};
-            post(made);
-        } else {
-            Note made = {kind: NoteKind.marksFull, amount: MOST_MARKS};
-            post(made);
-        }
-    }
-
-    void keepMark(Position at, Maybe!AreaId area) {
-        world.graph.reference(world.graph.slotOf(at.node).value);
-        marks.append(Mark(at, Label.init, area));
-    }
-
-    void leadToNextMark() {
-        if (!led.exists) {
-            leadTo(MaybeIndex!uint.of(0));
-        } else if (led.value < marks.length) {
-            leadTo(MaybeIndex!uint.of(led.value + 1));
-        } else {
-            leadTo(MaybeIndex!uint.init);
-        }
-    }
-
-    void leadTo(MaybeIndex!uint place) {
-        led = place;
-        Note made = {kind: NoteKind.leading};
-        if (place.exists) {
-            made.amount = place.value;
-            made.code = 1;
-        }
-        post(made);
-    }
-
-    void keepHome(Position at) {
-        if (home.exists) {
-            world.graph.unreference(world.graph.slotOf(home.value.node).value);
-        }
-        world.graph.reference(world.graph.slotOf(at.node).value);
-        home = Maybe!Position.of(at);
+        return cellPointIn(world.graph, chunk.corner, Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
     }
 
     bool placeBlock() {
@@ -2736,7 +1479,7 @@ struct Game {
     void updateView() {
         world.cameraPosition = camera.orientedPosition();
         world.cameraUp = camera.orientation.inverted().rotate(characterState.up);
-        world.view = viewOf(perception, time, reveal.revealed, comfort);
+        world.view = viewOf(perception, time, reveal.revealed, comfort, loaded.materials);
         world.view.fieldTangentScale = Ratio(world.view.fieldTangentScale.value * dolly.zoom.value);
         float sick = turnsick.value * comfort.value;
         world.view.warp.strength += TURNSICK_WARP.value * sick;
@@ -2744,7 +1487,6 @@ struct Game {
     }
 
     bool isSpun() const {
-        import common.worldgen.blueprint : Spin;
         return characterState.hold == Hold.declared && characterState.spin == Spin.spinning && !(characterState.pull.magnitude < SPUN_FROM_WEIGHT);
     }
 
@@ -2765,114 +1507,11 @@ struct Game {
         foreach (axis; 0 .. 3) {
             cell[axis] = clamped(cast(int) floorf(world.graph.layout.cubeToGrid(inChunk.coords[axis])), 0, dimension - 1);
         }
-        Vec3!float cube = world.graph.layout.cellCenter(cell);
-        Point!float inNode = (inChunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
-        return Position(at.node, Motion!float.shiftTo(inNode));
-    }
-
-    void seekOres(Time dt) {
-        if (!(world.view.oreSight.strength > 0)) {
-            sought.clear();
-            soughtAge = SIGHT_REFRESH;
-        } else {
-            soughtAge = soughtAge + dt;
-            if (soughtAge >= SIGHT_REFRESH) {
-                SoughtCells cells = SoughtCells(oreMaterials());
-                visitCells(world.graph, characterState.position, SIGHT_REACH, cells);
-                sought.release();
-                sought = cells.found;
-                soughtAge = Time(0);
-            }
-        }
-    }
-
-    bool hasLens() const {
-        return rules == Rules.creative || inventory.countOf(lensItem) > 0;
-    }
-
-    bool hasGlider(ref const Inventory carrying) const {
-        return rules == Rules.creative || hasPower(carrying, Power.glides);
-    }
-
-    bool canGlide() const {
-        return hasGlider(inventory);
-    }
-
-    void zoomWith(Flags!Key held, Time dt) {
-        final switch (dolly.stage) {
-            case DollyStage.idle:
-                if (held.has(Key.zoom) && canGlide() && taping == Taping.idle) {
-                    dolly.stage = DollyStage.zooming;
-                }
-                break;
-            case DollyStage.zooming:
-                if (held.has(Key.zoom)) {
-                    dolly.zoom = Ratio(higherOf(LEAST_ZOOM.value, dolly.zoom.value * expf(-ZOOM_RATE.value * dt.value)));
-                } else {
-                    startGlide();
-                }
-                break;
-            case DollyStage.gliding:
-                break;
-        }
-    }
-
-    void startGlide() {
-        Maybe!GraphCastHit hit = world.castViewRay(tanhf(glideReach().value));
-        if (!hit.exists || !(dolly.zoom.value < 1)) {
-            dolly = Dolly.init;
-        } else if (!hasLens()) {
-            dolly = Dolly.init;
-            post(NoteKind.needsLens);
-        } else {
-            if (rules == Rules.survival) {
-                inventory.spend(lensItem, 1);
-            }
-            float toTarget = atanhf(hit.value.tanhDistance);
-            float held = sinhf(toTarget) * dolly.zoom.value;
-            dolly = Dolly(dolly.zoom, Length(toTarget - asinhf(held)), Length(toTarget), held, DollyStage.gliding);
-        }
-    }
-
-    Stepped glide(CharacterConfig effective, Time dt) {
-        CharacterConfig gliding = effective;
-        float wanted = lowerOf(GLIDE_SPEED.value * dt.value, dolly.left.value);
-        gliding.flySpeed = Speed(wanted / dt.value);
-        gliding.upTurnRate = AngularSpeed(0);
-        Stepped stepped = runCharacter(gliding, CharacterInput(camera.orientation.rotate(CAMERA_FORWARD), MovementMode.fly), dt);
-        dolly.left = dolly.left - stepped.traveled;
-        dolly.toTarget = dolly.toTarget - stepped.traveled;
-        dolly.zoom = Ratio(lowerOf(1.0f, dolly.held / sinhf(dolly.toTarget.value)));
-        if (!(dolly.left > GLIDE_DONE) || stepped.traveled.value < GLIDE_BLOCKED * wanted) {
-            dolly = Dolly.init;
-        }
-        return stepped;
+        return Position(at.node, Motion!float.shiftTo(cellPointIn(world.graph, inChunk.corner, cell)));
     }
 
     MaterialSet bodySolid() const {
         return character.solid.joined(reveal.touchable);
-    }
-
-    void settleReveal() {
-        MaterialSet before = reveal.revealed;
-        reveal.update(perception);
-        foreach (index, ref family; families.slice()) {
-            bool was = !family.members.within(before).isEmpty;
-            bool now = !family.members.within(reveal.revealed).isEmpty;
-            if (now && !was) {
-                Note made = {kind: NoteKind.revealed, family: cast(uint) index};
-                post(made);
-                noticeRevealing(cast(uint) index);
-            } else if (was && !now) {
-                Note made = {kind: NoteKind.faded, family: cast(uint) index};
-                post(made);
-            }
-        }
-        foreach (ref family; families.slice()) {
-            if (!family.members.within(reveal.revealed).isEmpty && family.members.within(reveal.touchable).isEmpty && !isBodyInside(family.members)) {
-                reveal.touchable = reveal.touchable.joined(family.members);
-            }
-        }
     }
 
     bool isBodyInside(MaterialSet materials) const {
@@ -2891,87 +1530,6 @@ struct Game {
         return characterState.gripOf(character, world.graph);
     }
 
-    Perception sensed() const {
-        Perception felt;
-        foreach (index, ref preset; presets.slice()) {
-            if (seeing.has(cast(uint) index)) {
-                felt = felt.joinedWith(preset.perception);
-            }
-        }
-        foreach (ref extension; extensions.slice()) {
-            felt = extension.feel(this, felt);
-        }
-        foreach (channel, ref level; felt.level) {
-            level = level + dialed[channel];
-        }
-        return felt;
-    }
-
-    void dial(Channel channel, DialTurn turned) {
-        float step = DIALS[channel].step;
-        final switch (turned) {
-            case DialTurn.down:
-                dialed[channel] = Ratio(higherOf(dialed[channel].value - step, DIALS[channel].least));
-                break;
-            case DialTurn.up:
-                dialed[channel] = Ratio(lowerOf(dialed[channel].value + step, DIALS[channel].most));
-                break;
-        }
-        if (fabsf(dialed[channel].value) < step / 2) {
-            dialed[channel] = Ratio(0);
-        }
-        feelAgain();
-    }
-
-    void undial(Channel channel) {
-        dialed[channel] = Ratio(0);
-        feelAgain();
-    }
-
-    void undialAll() {
-        dialed[] = Ratio(0);
-        feelAgain();
-    }
-
-    void feelAgain() {
-        perception = sensed();
-        settleReveal();
-        updateView();
-    }
-
-    void perceive(uint chosen) {
-        seeing = IdSet.init;
-        if (chosen != 0) {
-            seeing.set(chosen);
-        }
-        feelAgain();
-    }
-
-    void toggleSense(uint chosen) {
-        if (chosen == 0) {
-            seeing = IdSet.init;
-        } else {
-            seeing.flip(chosen);
-        }
-        feelAgain();
-    }
-
-    bool isSeeing(uint chosen) const {
-        if (chosen == 0) {
-            return seeing == IdSet.init;
-        } else {
-            return seeing.has(chosen);
-        }
-    }
-
-    void nextPreset() {
-        uint last = cast(uint) presets.length - 1;
-        while (last > 0 && !seeing.has(last)) {
-            last -= 1;
-        }
-        perceive(cast(uint)((last + 1) % presets.length));
-    }
-
     void step(FrameInput given, Time dt) {
         world.joinAhead();
         FrameInput input = given;
@@ -2988,11 +1546,11 @@ struct Game {
         float moveX = axisValue(input.held, Key.right) - axisValue(input.held, Key.left);
         float moveY = axisValue(input.held, Key.up) - axisValue(input.held, Key.down);
         float moveZ = axisValue(input.held, Key.back) - axisValue(input.held, Key.forward);
-        foreach (ref extension; extensions.slice()) {
+        foreach (extension; linkage.extensions) {
             extension.step(this, dt);
         }
-        perception = sensed();
-        settleReveal();
+        perception = sensed(this);
+        settleReveal(this);
         CharacterConfig effective = character.effectiveFor(perception);
         effective.solid = bodySolid();
         if (conditioning.isStripWorn()) {
@@ -3000,12 +1558,12 @@ struct Game {
         }
         Stepped stepped;
         if (dolly.stage == DollyStage.gliding) {
-            stepped = glide(effective, dt);
+            stepped = glide(this, effective, dt);
         } else {
             stepped = runCharacter(effective, characterInput(moveX, moveY, moveZ, jumpFrom(input.held)), dt);
-            zoomWith(input.held, dt);
+            zoomWith(this, input.held, dt);
         }
-        MaybeIndex!uint kicking = slotGiving(inventory, Power.kicks);
+        MaybeIndex!uint kicking = tables.equipment.slotGiving(inventory, Power.kicks);
         if (stepped.kicks > 0 && kicking.exists) {
             noteTool(this, inventory.slots[kicking.value].item);
         }
@@ -3030,7 +1588,7 @@ struct Game {
         noticeCraftable(this);
         stepClones(this);
         releaseUnheld(this, input.held);
-        seekOres(dt);
+        seekOres(this, dt);
         updateAim();
         if (input.held.has(Key.mine)) {
             mine(dt);
@@ -3038,10 +1596,10 @@ struct Game {
             mining = Maybe!Mining.init;
         }
         Maybe!GraphCastHit chipped = world.castCenterRay();
-        if (input.held.has(Key.use) && inventory.held() == chiselItem && chipped.exists) {
+        if (input.held.has(Key.use) && inventory.held() == tables.roles.chiselItem && chipped.exists) {
             chipStep(this, inventory, chipping, chipped.value.chunk, chipped.value.voxelCoords, dt);
             if (chipping.exists) {
-                noteTool(this, chiselItem);
+                noteTool(this, tables.roles.chiselItem);
             }
             if (pendingUse == Use.none) {
                 pendingUse = Use.chipping;
@@ -3049,49 +1607,12 @@ struct Game {
         } else {
             chipping = Maybe!Mining.init;
         }
-        advanceCrafting(dt);
+        advanceCrafting(this, dt);
         trackCameraAcceleration(altitude + camera.eyeOffset, dt);
         if (supply == ChunkSupply.streamed) {
             world.update(pacing);
         }
         time = time + dt;
-    }
-
-    Length probeFrameDrift(Length radius) {
-        NearbyScratch scratch;
-        NearbyNode[] fresh = scratch.collectAll(world.graph, world.cameraPosition, radius.value);
-        const(NearbyScratch)* drawn = &world.nearby[world.published];
-        Motion!float fromFrame = world.cameraInNearbyFrame().inverse();
-        Motion!float fromNode = world.cameraPosition.local.inverse();
-        double most = 0;
-        foreach (node; fresh) {
-            MaybeIndex!uint index = drawn.indexOf(node.slot);
-            if (index.exists) {
-                Motion!float drawnToCamera = fromFrame * drawn.nodes.ptr[index.value].transform;
-                Motion!float freshToCamera = fromNode * node.transform;
-                foreach (corner; 0 .. CORNER_COUNT) {
-                    Motion!float toNode = (cast(Corner) corner).cornerToNode;
-                    Vec4!double apart = (drawnToCamera * toNode * Point!float.origin()).v.as!double() - (freshToCamera * toNode * Point!float.origin()).v.as!double();
-                    most = higherOf(sqrt(fabs(apart.minkowski(apart))), most);
-                }
-            }
-        }
-        scratch.release();
-        return Length(cast(float) most);
-    }
-
-    UnloadedCount unloadedWithin(Length radius) const {
-        UnloadedCount counted;
-        visitCells(world.graph, characterState.position, radius, counted);
-        return counted;
-    }
-
-    bool isLoadedAround() const {
-        Features features;
-        features.collect(world.graph, characterState.position, regionReach(character), bodySolid());
-        uint unloaded = features.unloaded;
-        features.release();
-        return unloaded == 0;
     }
 
     Stepped runCharacter(ref const CharacterConfig config, CharacterInput input, Time dt) {
@@ -3147,7 +1668,7 @@ struct Game {
     }
 
     Kick kickOf(ref const Inventory carrying) const {
-        if (rules == Rules.creative || hasPower(carrying, Power.kicks)) {
+        if (rules == Rules.creative || tables.equipment.hasPower(carrying, Power.kicks)) {
             return Kick.able;
         } else {
             return Kick.unable;
@@ -3177,78 +1698,4 @@ struct Game {
             mode = toggled;
         }
     }
-}
-
-struct Usable {
-    bool function(Material material) matches;
-    void function(ref Game game) use;
-    string verb;
-}
-
-bool isSpoolEditor(Material material) {
-    return material == spoolEditorBlock;
-}
-
-bool isCollatingDesk(Material material) {
-    return material == collatingDeskBlock;
-}
-
-void openSpoolEditor(ref Game game) {
-    game.openAdded(spoolEditorScreen);
-}
-
-void openCard(ref Game game) {
-    game.openAdded(cardScreen);
-}
-
-void openAirBoard(ref Game game) {
-    game.openAdded(airBoardScreen);
-}
-
-void openStackConsole(ref Game game) {
-    game.openAdded(stackScreen);
-}
-
-void collating(ref Game game) {
-    collateSpool(game);
-}
-
-bool isStationBlock(Material material) {
-    return stationOf(material).exists;
-}
-
-void useStation(ref Game game) {
-    game.workstation = stationOf(game.materialAt(game.machine, game.machineCell).value).value;
-    game.usedStations[game.workstation.id] = Maybe!Beacon.of(Beacon(game.machine, game.machineCell));
-    game.openScreen(Screen.station);
-}
-
-immutable Usable[11] USABLES = [
-    Usable(&isSpinControl, &openSpinControl, "set"),
-    Usable(&isBeacon, &trimCompass, "trim the compass against"),
-    Usable(&opensSignals, &openSignals, "open"),
-    Usable(&isSpoolEditor, &openSpoolEditor, "open"),
-    Usable(&isCollatingDesk, &collating, "use"),
-    Usable(&isCard, &openCard, "read"),
-    Usable(&isAirBoard, &openAirBoard, "read"),
-    Usable(&isStackConsole, &openStackConsole, "open"),
-    Usable(&isContainer, &openChest, "open"),
-    Usable(&isStationBlock, &useStation, "open"),
-    Usable(&isAltar, &offerAtAltar, "lay a votive on"),
-];
-
-MaybeIndex!uint usableOf(Material material) {
-    uint index = 0;
-    while (index < USABLES.length && !USABLES[index].matches(material)) {
-        index += 1;
-    }
-    if (index < USABLES.length) {
-        return MaybeIndex!uint.of(index);
-    } else {
-        return MaybeIndex!uint.init;
-    }
-}
-
-bool isUsable(Material material) {
-    return isTurnable(material) || usableOf(material).exists;
 }

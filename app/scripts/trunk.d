@@ -10,11 +10,13 @@ import base.numbers : higherOf;
 import base.units : Length;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.horospheres : ensureGravityAt;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, turnSite;
-import plugins.api.api : Material, Turn;
+import contract.material : Material;
+import contract.site : Turn;
 import plugins.crafting.inventory : Inventory, Stack;
-import plugins.game.game : Key, highestMiningTier, toolFor;
+import plugins.game.keys : Key;
+import plugins.game.mining : MiningRules, highestMiningTier, toolFor;
 
 enum uint TRUNK_BANDS = 4;
 enum uint TRUNK_SEAM_FIRST = 10;
@@ -63,7 +65,7 @@ bool isTrunkWall(ref Script world, float cell, float across, const(char)[] mater
     Position at = walk.columnPosition(world, near, TRUNK_WALL_X, across, cell - edge * cells + 0.5f);
     world.game.generateWithin(at, Length(world.game.blockLength().value));
     Maybe!Material held = walk.generatedAt(world, at);
-    return held.exists && walk.nameOf(held) == material;
+    return held.exists && walk.nameOf(world,held) == material;
 }
 
 void trunkLandingNumbers(ref Script world) {
@@ -95,15 +97,16 @@ void trunkHull(ref Script world) {
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     world.game.inventory = Inventory.init;
-    world.game.inventory.gain(Stack(toolFor(highestMiningTier()), 1));
+    const(MiningRules)* mining = &world.game.tables.mining;
+    world.game.store(Stack((*mining).toolFor((*mining).highestMiningTier()), 1));
     uint turns = 0;
-    while (turns < HULL_TURNS && !walk.isMaterial(world.targetMaterial(), "ship:hull")) {
+    while (turns < HULL_TURNS && !walk.isMaterial(world, world.targetMaterial(), "ship:hull")) {
         world.look(degrees(HULL_TURN_DEGREES), degrees(0));
         world.step();
         turns += 1;
     }
-    world.check(walk.isMaterial(world.targetMaterial(), "ship:hull"), "no hull within reach of the trunk's door");
+    world.check(walk.isMaterial(world, world.targetMaterial(), "ship:hull"), "no hull within reach of the trunk's door");
     uint tier = world.game.miningTier();
     world.press(HULL_MINE_SECONDS, Key.mine);
-    world.claim(Topic.blocks, "A ship's hull cannot be broken with any tool.", walk.isMaterial(world.targetMaterial(), "ship:hull") && tier > 0 && world.game.inventory.countOf(named("ship:hull")) == 0, Measure.of("mining tier held", tier), Measure.of("seconds spent mining it", HULL_MINE_SECONDS));
+    world.claim(Topic.blocks, "A ship's hull cannot be broken with any tool.", walk.isMaterial(world, world.targetMaterial(), "ship:hull") && tier > 0 && world.game.inventory.countOf(world.game.named("ship:hull")) == 0, Measure.of("mining tier held", tier), Measure.of("seconds spent mining it", HULL_MINE_SECONDS));
 }

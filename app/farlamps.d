@@ -9,26 +9,34 @@ import base.maybe : Maybe;
 import base.numbers : PI, higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
+import app.linked : LINKAGE;
 import app.script : Script;
+import app.scripts.claims : Ledger;
+import client.plugins : Worlds;
 import app.scripts.walk : Beneath, ensureBelowVertex, ensureStart, ensureUnderGround;
 import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import client.arguments : ExitStatus, exitStatus;
 import client.farlamps : CellKey, MOST_BATCH_VIEW_NODES, cellKeyOf, emitNodes, lampHost, releaseHost;
-import client.structures : StructureProblem, cellLengthOf, growthProblem;
-import client.tiles : LampCell, TaskEnd, TileHost;
+import client.growing : growthProblem;
+import client.hosting : cellLengthOf;
+import client.structures : StructureProblem;
+import client.tilepaint : TaskEnd;
+import client.tiles : LampCell, TileHost;
 import common.graph : Graph, NodeId;
-import common.material : glowing, has, materialNames;
+import common.material : Materials, isGlowing;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, NearbyScratch;
 import common.view : Foresight, GraphView, ViewNode;
 import common.worldgen.generation : Worldgen;
-import common.worldgen.horospheres : ChunkPoint, ROOT, chunkPointOf, edgeOf, ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.horospheres : ChunkPoint, ROOT, chunkPointOf, edgeOf;
 import common.worldgen.store : TileKey;
 import common.worldgen.structure : SiteFrame;
+import contract.material : MOST_MATERIALS, Material;
+import contract.tags : KindTag;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cornerToNode;
 import geometry.lorentz : Motion, Point, Vec4;
-import plugins.api.api : KindTag, MOST_MATERIALS, Material;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
@@ -129,7 +137,7 @@ size_t countOf(K, V)(ref HashMap!(K, V) map) {
     return count;
 }
 
-ExitStatus checkFarLamps(FILE* output, Worldgen worldgen, Maybe!float reach, Maybe!float samples) {
+ExitStatus checkFarLamps(FILE* output, Worlds* worlds, Worldgen worldgen, Maybe!float reach, Maybe!float samples) {
     float outer = FAR_REACH;
     if (reach.exists) {
         outer = reach.value;
@@ -143,12 +151,13 @@ ExitStatus checkFarLamps(FILE* output, Worldgen worldgen, Maybe!float reach, May
         return ExitStatus.usage;
     }
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool fitting = false;
     if (!problem.isPresent) {
-        Script script = Script.make(&game, stderr);
+        Ledger ledger;
+        Script script = Script.make(&game, stderr, &ledger);
         Graph* graph = &game.world.graph;
         Maybe!Position under = ensureUnderGround(script, Beneath.open);
         if (!under.exists) {
@@ -165,6 +174,7 @@ ExitStatus checkFarLamps(FILE* output, Worldgen worldgen, Maybe!float reach, May
             }
         }
         problem = growthProblem(*graph);
+        ledger.release();
     }
     printProblem(output, problem);
     game.release();
@@ -173,6 +183,8 @@ ExitStatus checkFarLamps(FILE* output, Worldgen worldgen, Maybe!float reach, May
 
 bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position camera, double inner) {
     SiteFrame start = ensureStart(script);
+    const(Materials)* materials = &graph.materials();
+    const(const(char)[])[] materialNames = materials.names.slice();
     HashMap!(NodeId, uint) sampled;
     Array!uint slots;
     NearbyScratch near;
@@ -220,17 +232,17 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
     foreach (slot; slots.slice()) {
         foreach (index; 0 .. CORNER_COUNT) {
             const(Chunk)* chunk = graph.chunks.at(ChunkSlot(slot, cast(Corner) index));
-            if (chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !glowing.has(chunk.voxels.fill))) {
+            if (chunk.state == ChunkState.populated && !(chunk.voxels.isUniform() && !(*materials).isGlowing(chunk.voxels.fill))) {
                 foreach (cell; 0 .. cast(uint) dimension * dimension * dimension) {
                     Material material = chunk.voxels.at(cell);
                     CellKey key = CellKey(ChunkId(graph.idAt(slot), cast(Corner) index), cell);
                     Maybe!CellKey back = cellKeyOf(graph, key.chunk.node, cellPoint(graph, key.chunk.corner, cell));
-                    if (glowing.has(material) && !(back.exists && back.value == key)) {
+                    if ((*materials).isGlowing(material) && !(back.exists && back.value == key)) {
                         unmapped += 1;
                     }
-                    if (glowing.has(material) && isInCrust(graph, key)) {
+                    if ((*materials).isGlowing(material) && isInCrust(graph, key)) {
                         crusted += 1;
-                    } else if (glowing.has(material)) {
+                    } else if ((*materials).isGlowing(material)) {
                         generated.insert(key, material);
                     }
                 }
@@ -315,17 +327,17 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
     fprintf(output, "glowing cells generated %zu, emitted in the sampled nodes %zu: matched %u missing %u extra %u (of which in air %u)\n", countOf(generated), countOf(emitted), count.matched, count.missing, count.extra, count.extraInAir);
     foreach (id; 0 .. MOST_MATERIALS) {
         if (count.missingOf[id] > 0) {
-            fprintf(output, "  missing %-28.*s %u\n", cast(int) materialNames.ptr[id].length, materialNames.ptr[id].ptr, count.missingOf[id]);
+            fprintf(output, "  missing %-28.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.missingOf[id]);
         }
         if (count.extraOver[id] > 0) {
             const(char)[] name = "air";
             if (id > 0) {
-                name = materialNames.ptr[id];
+                name = materialNames[id];
             }
             fprintf(output, "  extra over %-25.*s %u\n", cast(int) name.length, name.ptr, count.extraOver[id]);
         }
         if (count.extraOf[id] > 0) {
-            fprintf(output, "  extra of %-27.*s %u\n", cast(int) materialNames.ptr[id].length, materialNames.ptr[id].ptr, count.extraOf[id]);
+            fprintf(output, "  extra of %-27.*s %u\n", cast(int) materialNames[id].length, materialNames[id].ptr, count.extraOf[id]);
         }
     }
     foreach (ref const node, ref mismatch; mismatches) {
@@ -341,7 +353,7 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
             fprintf(output, "\n    in the missing cells' chunks:");
             foreach (id; 1 .. MOST_MATERIALS) {
                 if (mismatch.around[id]) {
-                    fprintf(output, " %.*s", cast(int) materialNames.ptr[id].length, materialNames.ptr[id].ptr);
+                    fprintf(output, " %.*s", cast(int) materialNames[id].length, materialNames[id].ptr);
                 }
             }
             fprintf(output, "\n");

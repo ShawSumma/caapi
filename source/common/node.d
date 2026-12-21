@@ -6,9 +6,9 @@ import core.stdc.stdlib : free, malloc;
 import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import common.graph : NodeId;
-import common.material : isSeeThrough;
+import common.material : MaterialTable = Materials, isGlowing, isSeeThrough;
+import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, NODE_RADIUS, cubeScale;
-import plugins.api.api : MOST_MATERIALS, Material;
 
 enum ubyte GROUND_PART = CORNER_COUNT + FACE_COUNT;
 enum ubyte RELIEF_PART = GROUND_PART + 1;
@@ -143,8 +143,8 @@ struct Voxels {
         return bits == material.id;
     }
 
-    bool isOpaqueFill() const {
-        return isUniform() && !isSeeThrough(Material(cast(ubyte) bits));
+    bool isOpaqueFill(ref const MaterialTable materials) const {
+        return isUniform() && !materials.isSeeThrough(Material(cast(ubyte) bits));
     }
 
     Material fill() const {
@@ -214,6 +214,23 @@ enum Occupancy : ubyte {
 enum Glow : ubyte {
     none,
     shown,
+}
+
+Glow glowOf(ref const MaterialTable materials, const(Voxels) voxels, ubyte dimension) {
+    if (voxels.isUniform()) {
+        if (materials.isGlowing(voxels.fill)) {
+            return Glow.shown;
+        } else {
+            return Glow.none;
+        }
+    } else {
+        foreach (material; voxels.cells(dimension)) {
+            if (materials.isGlowing(material)) {
+                return Glow.shown;
+            }
+        }
+        return Glow.none;
+    }
 }
 
 enum Materials : ubyte {

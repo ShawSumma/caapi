@@ -1,31 +1,36 @@
 module client.rooms;
 
 import core.stdc.math : floorf;
-import core.stdc.stdlib : calloc, free;
+import core.stdc.stdlib : free;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.numbers : clamped;
 import base.vector3 : Vec3;
-import client.plugins : registry;
+import client.growing : worldHost;
+import client.plugins : NamedRooms;
 import client.structures : StructureHost;
-import client.tiles : FACE_CORNERS, TileHost, spotIn, tileApi;
+import client.tilepaint : FACE_CORNERS;
+import client.tiles : TileHost, makeTileHost, spotIn;
 import common.graph : Graph;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.horospheres : ChunkPoint, Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds, ensureSegmentSite, isGravityKnown;
-import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, isOnTouch, turnSite;
+import common.worldgen.gravity : isGravityKnown;
+import common.worldgen.horospheres : Fill, Grounds, HorosphereId, HorosphereRef, ROOT, chunkPointOf, ensureGroundNode, ensureGrounds;
+import common.worldgen.measure : ensureSegmentSite;
+import common.worldgen.structure : ColumnChunk, ColumnSpot, GROUND_RING, SiteFrame, edgeCells, edgeLength, edgeSite, ensureGroundRing, faceSite, forwarded, turnSite;
+import common.worldgen.zones : eachColumnAt, gridSpotOf;
+import contract.site : Spot, Turn;
+import contract.tags : RoomTag;
 import geometry.honeycomb : Corner, Face;
 import geometry.lorentz : Point;
-import plugins.api.api : RoomRule, RoomTag, Spot, Turn;
 
 struct RuledColumn {
     HorosphereRef near;
-    RoomRule rule;
+    NamedRooms rooms;
 }
 
 struct RuledPlane {
     HorosphereId over;
-    RoomRule rule;
+    NamedRooms rooms;
 }
 
 struct Quarter {
@@ -43,9 +48,7 @@ struct Rooms {
 
     static Rooms make() {
         Rooms made;
-        made.host = cast(TileHost*) calloc(1, TileHost.sizeof);
-        *made.host = TileHost.init;
-        made.host.api = tileApi(made.host);
+        made.host = makeTileHost(null, null);
         return made;
     }
 
@@ -54,10 +57,11 @@ struct Rooms {
         Point!float point = position.local * Point!float.origin();
         RoomsHere found;
         found.room = namedRoomAt(graph, slot, point);
-        if (graph.isGravityKnown(slot) && graph.structures.grower.context !is null) {
-            StructureHost* structures = cast(StructureHost*) graph.structures.grower.context;
+        StructureHost* structures = worldHost(graph);
+        if (graph.isGravityKnown(slot) && structures !is null) {
             host.calls = &structures.calls;
             host.running = &structures.calls;
+            host.worlds = structures.worlds;
             host.aim(&graph.view(), slot, point);
             if (!found.room.exists) {
                 found.room = groundRoomAt(graph, slot, point);
@@ -78,17 +82,17 @@ struct Rooms {
         Array!RuledColumn columns;
         Array!RuledPlane planes;
         if (graph.horospheres.tagOf(ROOT).exists) {
-            RoomRule rule = registry().roomsOf(graph.horospheres.tagOf(ROOT).value);
-            if (rule !is null) {
-                planes.append(RuledPlane(ROOT, rule));
+            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(ROOT).value);
+            if (rooms.rule !is null) {
+                planes.append(RuledPlane(ROOT, rooms));
             }
         }
         foreach (near; graph.horospheres.horospheresAt(slot)) {
-            RoomRule rule = registry().roomsOf(graph.horospheres.tagOf(near.horosphere).value);
-            if (rule !is null && graph.horospheres.isUpright(near.horosphere)) {
-                columns.append(RuledColumn(near, rule));
-            } else if (rule !is null) {
-                planes.append(RuledPlane(near.horosphere, rule));
+            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere).value);
+            if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere)) {
+                columns.append(RuledColumn(near, rooms));
+            } else if (rooms.rule !is null) {
+                planes.append(RuledPlane(near.horosphere, rooms));
             }
         }
         size_t index = 0;
@@ -118,7 +122,7 @@ struct Rooms {
             site = graph.view.ensureSegmentSite(near.horosphere, segment);
             spot = graph.view.spotIn(site, slot, point);
         }
-        return host.askRoom(column.rule, near.horosphere, site, segment, Spot(spot.x, spot.y, spot.z));
+        return host.askRoom(column.rooms.rule, column.rooms.state, near.horosphere, site, segment, Spot(spot.x, spot.y, spot.z));
     }
 
     RoomTag askPlane(ref Graph graph, RuledPlane plane, uint slot, Point!float point) {
@@ -145,7 +149,7 @@ struct Rooms {
         }
         if (quarter.exists) {
             ColumnSpot spot = quarter.value.spot;
-            found = host.askRoom(plane.rule, plane.over, quarter.value.corner, 0, Spot(spot.x, spot.y, spot.z));
+            found = host.askRoom(plane.rooms.rule, plane.rooms.state, plane.over, quarter.value.corner, 0, Spot(spot.x, spot.y, spot.z));
         }
         return found;
     }
@@ -183,24 +187,15 @@ struct Rooms {
 
 RoomTag namedRoomAt(ref const Graph graph, uint slot, Point!float point) {
     RoomTag found;
-    if (graph.structures.blueprint.rooms.length > 0) {
-        ChunkPoint at = chunkPointOf(point);
-        ubyte dimension = graph.layout.dimension;
-        Vec3!int cell = void;
-        foreach (axis; 0 .. 3) {
-            cell[axis] = clamped(cast(int) floorf(graph.layout.cubeToGrid(clamped(at.coords[axis], 0.0f, 1.0f))), 0, dimension - 1);
-        }
-        foreach (touch; graph.structures.touchesAt(slot)) {
-            if (isOnTouch(touch, graph.structures.blueprint.lines.ptr[touch.line], at.corner)) {
-                ColumnChunk column = ColumnChunk.fromTouch(touch, graph.structures.blueprint.lines.ptr[touch.line], at.corner, dimension);
-                Vec3!int inColumn = column.columnOf(cell);
-                foreach (index; graph.structures.blueprint.roomsOn.ptr[touch.line].slice()) {
-                    if (graph.structures.blueprint.rooms.ptr[index].box.contains(inColumn)) {
-                        found = graph.structures.blueprint.rooms.ptr[index].room;
-                    }
-                }
+    void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
+        foreach (index; graph.structures.blueprint.roomsOn.ptr[line].slice()) {
+            if (graph.structures.blueprint.rooms.ptr[index].box.contains(inColumn)) {
+                found = graph.structures.blueprint.rooms.ptr[index].room;
             }
         }
+    }
+    if (graph.structures.blueprint.rooms.length > 0) {
+        eachColumnAt!choose(graph, slot, graph.gridSpotOf(point));
     }
     return found;
 }

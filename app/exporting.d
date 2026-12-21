@@ -1,4 +1,4 @@
-module common.content.exporting;
+module app.exporting;
 
 import core.stdc.math : fabs, floor;
 import core.stdc.stdlib : strtod;
@@ -7,7 +7,7 @@ import base.stdio : FILE, fprintf, snprintf;
 import common.content.declarations : FieldDecl, Presence, ValueType;
 import common.content.graph : Attribute, ContentEdge, ContentGraph, Range, Standing, ValueKind;
 import common.content.settings : MOD_KIND;
-import plugins.api.content : ContentRef, Holder, Need;
+import contract.content : ContentRef, Holder, Need;
 
 enum uint MOST_DIGITS = 17;
 enum size_t NUMBER_CAPACITY = 32;
@@ -195,12 +195,12 @@ const(char)[] arrowOf(Need need) {
     }
 }
 
-bool isListed(ref const ContentGraph graph, uint edge) {
+bool isBare(ref const ContentGraph graph, uint edge) {
     return graph.edgeAttributes.ptr[edge].first == graph.edgeAttributes.ptr[edge].end;
 }
 
 bool isSameRun(ref const ContentGraph graph, uint a, uint b) {
-    return graph.edges.ptr[a].kind == graph.edges.ptr[b].kind && graph.edges.ptr[a].need == graph.edges.ptr[b].need && graph.edges.ptr[a].owner == graph.edges.ptr[b].owner && isListed(graph, a) && isListed(graph, b);
+    return graph.edges.ptr[a].kind == graph.edges.ptr[b].kind && graph.edges.ptr[a].need == graph.edges.ptr[b].need && graph.edges.ptr[a].owner == graph.edges.ptr[b].owner && isBare(graph, a) && isBare(graph, b);
 }
 
 void writeEdges(FILE* output, ref const ContentGraph graph, uint node, const(char)[][] mods) {

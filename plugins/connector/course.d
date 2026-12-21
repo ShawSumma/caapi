@@ -1,6 +1,6 @@
 module plugins.connector.course;
 
-import plugins.api.api : Span;
+import contract.site : Span;
 import plugins.turtle.turtle : Offset, Tread, floorMod, middle, negated;
 
 enum uint QUARTERS = 4;

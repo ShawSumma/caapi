@@ -3,14 +3,15 @@ module plugins.game.holding;
 import base.maybe : Maybe;
 import common.node : cellIndex;
 import common.raycast.graph : GraphCastHit;
+import contract.flags : Flags;
+import contract.material : Material;
 import geometry.cube : Cell;
-import plugins.api.api : Material;
-import plugins.api.flags : Flags;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.clones : Clone, CloneLife;
-import plugins.game.game : Game, Key;
+import plugins.game.game : Game;
+import plugins.game.keys : Key;
 import plugins.game.switching : followCards;
-import plugins.game.turning : isSprung, sprungBack;
+import plugins.game.turning : isSprung;
 
 bool isLookedAt(ref const Game game, Maybe!GraphCastHit hit, BlockSpot spot) {
     if (!hit.exists || hit.value.chunk != spot.chunk) {
@@ -52,10 +53,10 @@ void releaseUnheld(ref Game game, Flags!Key held) {
     foreach (index; 0 .. game.sprung.length) {
         BlockSpot spot = game.sprung.ptr[index];
         Maybe!Material shown = game.materialAt(spot.chunk, spot.cell);
-        if (!shown.exists || (isSprung(shown.value) && isHeldDown(game, held, spot))) {
+        if (!shown.exists || (game.tables.turning.isSprung(shown.value) && isHeldDown(game, held, spot))) {
             game.sprung.ptr[kept] = spot;
             kept += 1;
-        } else if (isSprung(shown.value) && game.world.setVoxel(spot.chunk, coordsOfBlock(game, spot), sprungBack.ptr[shown.value.id])) {
+        } else if (game.tables.turning.isSprung(shown.value) && game.world.setVoxel(spot.chunk, coordsOfBlock(game, spot), game.tables.turning.sprungBack.ptr[shown.value.id])) {
             followCards(game, spot);
         }
     }

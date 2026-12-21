@@ -11,9 +11,10 @@ import common.graph : Graph;
 import common.material : MaterialSet, has;
 import common.node : ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
+import contract.material : Material;
 import geometry.cube : Cell, DIRECTIONS;
-import geometry.honeycomb : Face;
-import plugins.api.api : Material;
+import geometry.honeycomb : Corner, Face, cubeToNode;
+import geometry.lorentz : Point, Vec4;
 import plugins.game.game : Game, Held;
 
 struct BlockSpot {
@@ -37,6 +38,11 @@ struct BlockSearch {
     void release() {
         found.release();
     }
+}
+
+Point!float cellPointIn(ref const Graph graph, Corner corner, Vec3!int cell) {
+    Vec3!float cube = graph.layout.cellCenter(cell);
+    return (corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
 }
 
 Cell coordsOfBlock(ref const Game game, BlockSpot spot) {

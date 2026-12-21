@@ -7,11 +7,12 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
-import common.material : ByteColor, MATERIAL_KIND, MaterialSet, familyNamed, including;
-import plugins.api.api : Material, tagNamed;
-import plugins.api.content : ContentRef, Holder;
-import plugins.crafting.inventory : Inventory, Stack, isAmong;
-import plugins.crafting.items : Item, WARE_KIND, WareInfo, itemOfNode, wareTable;
+import common.material : ByteColor, MATERIAL_KIND, MaterialSet, Materials, familyNamed, including;
+import contract.content : ContentRef, Holder;
+import contract.material : Material;
+import contract.tags : tagNamed;
+import plugins.crafting.inventory : Inventory, Stack, Wears, isAmong;
+import plugins.crafting.items : Item, Items, WARE_KIND, WareInfo, itemOfNode;
 
 enum uint MOST_INGREDIENTS = 2;
 enum uint MOST_OPTIONS = 32;
@@ -122,6 +123,7 @@ struct Pending {
 }
 
 struct CraftingTables {
+    Items items;
     Array!Recipe recipes;
     Array!Item pool;
     Array!StationInfo stations;
@@ -129,25 +131,7 @@ struct CraftingTables {
     Array!InsightRule insights;
 }
 
-__gshared CraftingTables tables;
-
-const(Recipe)[] recipes() {
-    return tables.recipes.slice();
-}
-
-const(StationInfo)[] stations() {
-    return tables.stations.slice();
-}
-
-const(UpgradeInfo)[] upgrades() {
-    return tables.upgrades.slice();
-}
-
-const(InsightRule)[] insights() {
-    return tables.insights.slice();
-}
-
-Maybe!Station stationOf(Material material) {
+Maybe!Station stationOf(ref const CraftingTables tables, Material material) {
     uint index = 1;
     while (index < tables.stations.length && tables.stations.ptr[index].block != material) {
         index += 1;
@@ -167,28 +151,30 @@ ContentRef edgeRef(uint edge) {
     return ContentRef(edge, Holder.edge);
 }
 
-void buildCrafting(ref ContentGraph graph) {
-    buildWares(graph);
-    buildStations(graph);
-    buildUpgrades(graph);
+void buildCrafting(ref ContentGraph graph, ref const Materials materials, ref CraftingTables tables) {
+    tables.items.materials = &materials;
+    tables.items.graph = &graph;
+    buildWares(graph, tables);
+    buildStations(graph, tables);
+    buildUpgrades(graph, tables);
     Array!Pending pending;
-    buildInsights(graph, pending);
-    buildRecipes(graph, pending);
-    settlePool(pending);
+    buildInsights(graph, materials, tables, pending);
+    buildRecipes(graph, tables, pending);
+    settlePool(tables, pending);
     pending.release();
 }
 
-void buildWares(ref ContentGraph graph) {
+void buildWares(ref ContentGraph graph, ref CraftingTables tables) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, WARE_KIND)) {
             ContentRef at = nodeRef(cast(uint) node);
             ByteColor color = ByteColor(cast(ubyte) graph.number(at, "red"), cast(ubyte) graph.number(at, "green"), cast(ubyte) graph.number(at, "blue"));
-            wareTable.append(WareInfo(graph.nameOf(cast(uint) node), color));
+            tables.items.wares.append(WareInfo(graph.nameOf(cast(uint) node), color));
         }
     }
 }
 
-void buildStations(ref ContentGraph graph) {
+void buildStations(ref ContentGraph graph, ref CraftingTables tables) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, STATION_KIND)) {
             if (tables.stations.length == HAND.id && graph.nameOf(cast(uint) node) != HAND_NAME) {
@@ -206,7 +192,7 @@ void buildStations(ref ContentGraph graph) {
     }
 }
 
-void buildUpgrades(ref ContentGraph graph) {
+void buildUpgrades(ref ContentGraph graph, ref CraftingTables tables) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, UPGRADE_KIND)) {
             tables.upgrades.append(UpgradeInfo(graph.nameOf(cast(uint) node), graph.textAt(nodeRef(cast(uint) node), "title")));
@@ -214,15 +200,15 @@ void buildUpgrades(ref ContentGraph graph) {
     }
 }
 
-Pending poolMembers(ref ContentGraph graph, uint target) {
+Pending poolMembers(ref ContentGraph graph, ref CraftingTables tables, uint target) {
     uint first = cast(uint) tables.pool.length;
-    Maybe!Item single = itemOfNode(target);
+    Maybe!Item single = itemOfNode(graph, target);
     if (single.exists) {
         tables.pool.append(single.value);
     } else {
         foreach (edge; graph.edgesFrom(target)) {
             if (graph.isEdgeKind(edge, "member")) {
-                Maybe!Item member = itemOfNode(graph.edges.ptr[edge].to);
+                Maybe!Item member = itemOfNode(graph, graph.edges.ptr[edge].to);
                 if (member.exists) {
                     tables.pool.append(member.value);
                 }
@@ -248,7 +234,7 @@ const(char)[] labelOf(ref const ContentGraph graph, uint target) {
     }
 }
 
-void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
+void buildInsights(ref ContentGraph graph, ref const Materials materials, ref CraftingTables tables, ref Array!Pending pending) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, "insight")) {
             ContentRef at = nodeRef(cast(uint) node);
@@ -263,16 +249,16 @@ void buildInsights(ref ContentGraph graph, ref Array!Pending pending) {
                 rule.station = Station(cast(ubyte) graph.ordinalOf(station.value));
                 rule.trigger = Trigger.worked;
             } else if (noticed.exists) {
-                items = poolMembers(graph, noticed.value);
+                items = poolMembers(graph, tables, noticed.value);
                 rule.trigger = Trigger.broke;
             } else if (read.exists) {
-                items = poolMembers(graph, read.value);
+                items = poolMembers(graph, tables, read.value);
                 rule.trigger = Trigger.read;
             } else if (revealing.exists) {
-                rule.family = familyNamed(graph.nameOf(revealing.value)).value;
+                rule.family = materials.familyNamed(graph.nameOf(revealing.value)).value;
                 rule.trigger = Trigger.revealed;
             } else if (confirming.exists) {
-                rule.family = familyNamed(graph.nameOf(confirming.value)).value;
+                rule.family = materials.familyNamed(graph.nameOf(confirming.value)).value;
                 rule.trigger = Trigger.confirmed;
             } else if (graph.textAt(at, "landed").length > 0) {
                 rule.ground = tagNamed(graph.textAt(at, "landed"));
@@ -292,19 +278,19 @@ Reward rewardOf(ref ContentGraph graph, uint target) {
     if (graph.isKind(target, UPGRADE_KIND)) {
         return Reward(Item.init, Upgrade(cast(ubyte) graph.ordinalOf(target)), Product.upgrade);
     } else {
-        return Reward(itemOfNode(target).value, Upgrade.init, Product.item);
+        return Reward(itemOfNode(graph, target).value, Upgrade.init, Product.item);
     }
 }
 
-void buildRecipes(ref ContentGraph graph, ref Array!Pending pending) {
+void buildRecipes(ref ContentGraph graph, ref CraftingTables tables, ref Array!Pending pending) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, "recipe")) {
-            buildRecipe(graph, cast(uint) node, pending);
+            buildRecipe(graph, tables, cast(uint) node, pending);
         }
     }
 }
 
-void buildRecipe(ref ContentGraph graph, uint node, ref Array!Pending pending) {
+void buildRecipe(ref ContentGraph graph, ref CraftingTables tables, uint node, ref Array!Pending pending) {
     Recipe recipe;
     recipe.name = graph.nameOf(node);
     recipe.time = Time(cast(float) graph.number(nodeRef(node), "seconds"));
@@ -326,7 +312,7 @@ void buildRecipe(ref ContentGraph graph, uint node, ref Array!Pending pending) {
             recipe.made = rewardOf(graph, target);
             recipe.yield = cast(uint) graph.number(edgeRef(edge), "yield");
         } else if (graph.isEdgeKind(edge, "consumes")) {
-            pending.append(poolMembers(graph, target));
+            pending.append(poolMembers(graph, tables, target));
             recipe.needs[recipe.needed] = Ingredient(null, labelOf(graph, target), cast(uint) graph.number(edgeRef(edge), "count"));
             recipe.needed += 1;
         }
@@ -334,7 +320,7 @@ void buildRecipe(ref ContentGraph graph, uint node, ref Array!Pending pending) {
     tables.recipes.append(recipe);
 }
 
-void settlePool(ref Array!Pending pending) {
+void settlePool(ref CraftingTables tables, ref Array!Pending pending) {
     size_t next = 0;
     foreach (ref rule; tables.insights.slice()) {
         Pending items = pending.ptr[next];
@@ -411,7 +397,7 @@ struct Shortfall {
     uint count;
 }
 
-Job jobFor(ref Inventory inventory, const(uint)[] plan, uint id) {
+Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)[] plan, uint id, const(Wears)[] worn) {
     Job job = Job(id);
     Inventory coming;
     foreach (step, index; plan) {
@@ -419,18 +405,18 @@ Job jobFor(ref Inventory inventory, const(uint)[] plan, uint id) {
         foreach (ref need; recipe.needs[0 .. recipe.needed]) {
             uint made = lowerOf(need.count, coming.countAmong(need.accepted));
             coming.spendAmong(need.accepted, made);
-            inventory.moveAmong(job.held, need.accepted, need.count - made);
+            inventory.moveAmong(job.held, need.accepted, need.count - made, worn);
         }
         if (step + 1 < plan.length) {
-            coming.gain(Stack(recipe.made.item, recipe.yield));
+            coming.gain(Stack(recipe.made.item, recipe.yield), worn);
         }
     }
     return job;
 }
 
-uint makersOf(Item item, ref uint[MOST_MAKERS] makers) {
+uint makersOf(ref const CraftingTables tables, Item item, ref uint[MOST_MAKERS] makers) {
     uint count = 0;
-    foreach (index, ref recipe; recipes()) {
+    foreach (index, ref recipe; tables.recipes.slice()) {
         if (count < MOST_MAKERS && recipe.made.product == Product.item && recipe.made.item == item) {
             uint at = count;
             while (at > 0 && tables.recipes.ptr[makers[at - 1]].yield < recipe.yield) {
@@ -444,11 +430,11 @@ uint makersOf(Item item, ref uint[MOST_MAKERS] makers) {
     return count;
 }
 
-Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!uint plan, uint depth, ref const IdSet usable) {
+Shortfall planNeed(ref const CraftingTables tables, ref Inventory stock, Item item, Shortfall missing, ref Array!uint plan, uint depth, ref const IdSet usable, const(Wears)[] worn) {
     uint[MOST_MAKERS] makers;
     uint count = 0;
     if (depth < MOST_PLAN_DEPTH) {
-        count = makersOf(item, makers);
+        count = tables.makersOf(item, makers);
     }
     Shortfall reported = missing;
     uint reportedFrom = cast(uint) tables.recipes.length;
@@ -457,7 +443,7 @@ Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!
             Inventory trial = stock;
             size_t mark = plan.length;
             uint batches = cast(uint) ceilf(cast(float) missing.count / tables.recipes.ptr[maker].yield);
-            Shortfall inner = planRecipe(trial, maker, batches, plan, depth + 1, usable);
+            Shortfall inner = tables.planRecipe(trial, maker, batches, plan, depth + 1, usable, worn);
             if (inner.count == 0) {
                 stock = trial;
                 return Shortfall.init;
@@ -472,13 +458,13 @@ Shortfall planNeed(ref Inventory stock, Item item, Shortfall missing, ref Array!
     return reported;
 }
 
-Shortfall planRecipe(ref Inventory stock, uint recipe, uint times, ref Array!uint plan, uint depth, ref const IdSet usable) {
+Shortfall planRecipe(ref const CraftingTables tables, ref Inventory stock, uint recipe, uint times, ref Array!uint plan, uint depth, ref const IdSet usable, const(Wears)[] worn) {
     const(Recipe)* chosen = &tables.recipes.ptr[recipe];
     foreach (ref need; chosen.needs[0 .. chosen.needed]) {
         uint wanted = need.count * times;
         uint have = stock.countAmong(need.accepted);
         if (have < wanted) {
-            Shortfall inner = planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth, usable);
+            Shortfall inner = tables.planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth, usable, worn);
             if (inner.count > 0) {
                 return inner;
             }
@@ -491,7 +477,7 @@ Shortfall planRecipe(ref Inventory stock, uint recipe, uint times, ref Array!uin
         plan.append(recipe);
     }
     if (chosen.made.product == Product.item) {
-        stock.gain(Stack(chosen.made.item, chosen.yield * times));
+        stock.gain(Stack(chosen.made.item, chosen.yield * times), worn);
     }
     return Shortfall.init;
 }

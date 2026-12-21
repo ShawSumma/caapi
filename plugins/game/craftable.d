@@ -1,7 +1,8 @@
 module plugins.game.craftable;
 
 import base.array : Array;
-import plugins.crafting.crafting : Station, recipes;
+import plugins.crafting.crafting : Recipe, Station;
+import plugins.game.crafts : canQueue, isRepeatedUpgrade;
 import plugins.game.game : Game;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
@@ -36,7 +37,7 @@ Craftable standingOf(ref const Game game, uint recipe) {
 
 Array!Listing listingsAt(ref const Game game, Station station) {
     Array!Listing found;
-    foreach (index, ref recipe; recipes()) {
+    foreach (index, ref recipe; game.crafting.recipes.slice()) {
         if (recipe.station == station) {
             found.append(Listing(cast(uint) index, standingOf(game, cast(uint) index)));
         }
@@ -56,9 +57,10 @@ string headingOf(Craftable standing) {
 }
 
 void noticeCraftable(ref Game game) {
-    if (recipes().length > 0) {
-        game.beenCraftable.cover(recipes().length);
-        game.nextCraftable = (game.nextCraftable + 1) % cast(uint) recipes().length;
+    size_t count = game.crafting.recipes.length;
+    if (count > 0) {
+        game.beenCraftable.cover(count);
+        game.nextCraftable = (game.nextCraftable + 1) % cast(uint) count;
         if (!game.beenCraftable.has(game.nextCraftable) && game.canQueue(game.nextCraftable)) {
             game.beenCraftable.set(game.nextCraftable);
         }
@@ -66,14 +68,15 @@ void noticeCraftable(ref Game game) {
 }
 
 void writeCraftable(ref const Game game, ref Writer writer) {
+    const(Recipe)[] recipes = game.crafting.recipes.slice();
     uint count = 0;
-    foreach (index; 0 .. cast(uint) recipes().length) {
+    foreach (index; 0 .. cast(uint) recipes.length) {
         if (hasBeenCraftable(game, index)) {
             count += 1;
         }
     }
     writer.put(count);
-    foreach (index, ref recipe; recipes()) {
+    foreach (index, ref recipe; recipes) {
         if (hasBeenCraftable(game, cast(uint) index)) {
             writer.putName(recipe.name);
         }
@@ -85,11 +88,12 @@ void readCraftable(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     uint count;
     bool whole = reader.take(count);
     uint taken = 0;
-    game.beenCraftable.cover(recipes().length);
+    const(Recipe)[] recipes = game.crafting.recipes.slice();
+    game.beenCraftable.cover(recipes.length);
     while (whole && taken < count) {
         const(char)[] name;
         whole = reader.takeName(name);
-        foreach (index, ref recipe; recipes()) {
+        foreach (index, ref recipe; recipes) {
             if (whole && recipe.name == name) {
                 game.beenCraftable.set(index);
             }

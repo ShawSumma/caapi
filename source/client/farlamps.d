@@ -9,23 +9,27 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : ParallelJob;
 import base.units : Speed;
+import base.vector3 : Vec3, dot, magnitude, unit;
 import client.farfield : FarColor, SurfaceColors;
-import client.structures : cellLengthOf, lampCallsOf, tileCallsOf;
+import client.growing : lampCallsOf, tileCallsOf;
+import client.hosting : cellLengthOf;
 import client.texels : CHANNEL_MOST;
-import client.tiles : TaskEnd, TileHost, TileMode, tileApi;
+import client.tilepaint : TaskEnd;
+import client.tiles : TileHost, TileMode, tileApi;
 import client.world : LocalWorld, Rider;
 import common.color : SRGB_LINEAR_SLOPE;
 import common.graph : Graph, NodeId;
-import common.material : glowing, has, materialCount;
+import common.material : Materials, isGlowing, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyScratch;
 import common.view : Foresight, GraphView, sproutUnsprouted;
-import common.worldgen.horospheres : ChunkPoint, chunkPointOf, underAt;
+import common.worldgen.gravity : underAt;
+import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.store : TileKey;
+import contract.material : Material;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, NODE_RADIUS, mirror;
 import geometry.lorentz : Mat4, Motion, Point;
-import plugins.api.api : Material;
 
 enum size_t MOST_BATCH_VIEW_NODES = 8192;
 enum size_t MOST_CONE_VIEW_NODES = MOST_BATCH_VIEW_NODES / 2;
@@ -34,11 +38,12 @@ enum size_t MOST_FAR_NODES = 1 << 17;
 enum uint CUBE_FACES = 6;
 enum uint CONE_SIDE = 6;
 enum uint CONE_COUNT = CUBE_FACES * CONE_SIDE * CONE_SIDE;
+enum uint CONE_CORNERS = 4;
 enum double FAR_LAMP_MILLISECONDS = 2;
 enum float SWEEP_TRAVEL = 0.1f;
 enum float DROPPED_SHARE = 0.25f;
 enum float REFILL_SHARE = 0.25f;
-enum float REBASE_DISTANCE = NODE_RADIUS;
+enum float LAMP_REBASE_DISTANCE = NODE_RADIUS;
 enum float WINDOW_SECONDS = 2;
 enum float LAMP_SPAN = 1;
 enum double LAMP_DEPTH = 0.85;
@@ -56,24 +61,24 @@ struct FarLampPush {
     float leastAngle;
 }
 
-enum Blocks : ubyte {
+enum ChunkBlocks : ubyte {
     none,
     coming,
     shown,
 }
 
-Blocks blocksOf(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
+ChunkBlocks blocksOf(Meshes)(ref const Graph graph, ref const Meshes meshes, NodeId id, Corner corner) {
     MaybeIndex!uint slot = graph.slotOf(id);
     if (meshes.isDrawn(graph, id, corner)) {
         if (meshes.faceCountOf(graph.chunks.blockOf(slot.value), corner) > 0) {
-            return Blocks.shown;
+            return ChunkBlocks.shown;
         } else {
-            return Blocks.coming;
+            return ChunkBlocks.coming;
         }
     } else if (slot.exists && graph.chunks.has(slot.value) && graph.chunks.at(ChunkSlot(slot.value, corner)).state == ChunkState.populated) {
-        return Blocks.coming;
+        return ChunkBlocks.coming;
     } else {
-        return Blocks.none;
+        return ChunkBlocks.none;
     }
 }
 
@@ -161,7 +166,7 @@ LampAgreement agreementWithin(ref const FarLamps far, ref LocalWorld world, floa
                 const(Chunk)* chunk = world.graph.chunks.at(ChunkSlot(world.graph.slotOf(at.node).value, key.value.chunk.corner));
                 if (chunk.state == ChunkState.populated) {
                     made.checked += 1;
-                    if (glowing.has(chunk.voxels.at(key.value.cell))) {
+                    if (world.graph.materials.isGlowing(chunk.voxels.at(key.value.cell))) {
                         made.glowing += 1;
                     }
                 }
@@ -264,7 +269,7 @@ struct FarPass {
     ConeWork* works;
     const(HashMap!(NodeId, uint))* held;
     const(SurfaceColors)* surfaces;
-    const(float[3][CONE_COUNT])* centers;
+    const(Vec3!float[CONE_COUNT])* centers;
     const(float[CONE_COUNT])* radii;
     Motion!float toCentered;
     Motion!float toFrame;
@@ -278,17 +283,14 @@ struct FarPass {
     }
 
     bool isInCone(uint cone, Point!float centered) const {
-        float sinhApart = sqrtf(centered.v.c[0] * centered.v.c[0] + centered.v.c[1] * centered.v.c[1] + centered.v.c[2] * centered.v.c[2]);
+        float sinhApart = centered.v.spatial().magnitude();
         if (!(asinhf(sinhApart) - NODE_RADIUS < reach)) {
             return false;
         } else if (sinhApart <= sinhf(NODE_RADIUS)) {
             return true;
         } else {
             float spread = asinf(sinhf(NODE_RADIUS) / sinhApart);
-            float cosine = 0;
-            foreach (axis; 0 .. 3) {
-                cosine += centered.v.c[axis] * (*centers)[cone][axis] / sinhApart;
-            }
+            float cosine = centered.v.spatial().dot((*centers)[cone]) / sinhApart;
             return acosf(clamped(cosine, -1.0f, 1.0f)) < (*radii)[cone] + spread;
         }
     }
@@ -375,7 +377,7 @@ struct FarLamps {
     Array!ChunkId awaiting;
     HashMap!(NodeId, uint) held;
     Array!ConeWork works;
-    float[3][CONE_COUNT] centers;
+    Vec3!float[CONE_COUNT] centers;
     float[CONE_COUNT] radii;
     Maybe!NodeId frame;
     Maybe!uint epoch;
@@ -399,7 +401,7 @@ struct FarLamps {
     uint quiet;
     uint cut;
 
-    static FarLamps make() {
+    static FarLamps make(ref const Materials materials) {
         FarLamps made;
         foreach (cone; 0 .. CONE_COUNT) {
             uint face = cone / (CONE_SIDE * CONE_SIDE);
@@ -407,17 +409,13 @@ struct FarLamps {
             float along = -1 + (2 * (cone % CONE_SIDE) + 1.0f) / CONE_SIDE;
             made.centers[cone] = coneDirection(face, across, along);
             float widest = 0;
-            foreach (corner; 0 .. 4) {
-                float[3] at = coneDirection(face, across + (2.0f * (corner & 1) - 1) / CONE_SIDE, along + (2.0f * (corner >> 1) - 1) / CONE_SIDE);
-                float cosine = 0;
-                foreach (axis; 0 .. 3) {
-                    cosine += at[axis] * made.centers[cone][axis];
-                }
-                widest = higherOf(widest, acosf(clamped(cosine, -1.0f, 1.0f)));
+            foreach (corner; 0 .. CONE_CORNERS) {
+                Vec3!float at = coneDirection(face, across + (2.0f * (corner & 1) - 1) / CONE_SIDE, along + (2.0f * (corner >> 1) - 1) / CONE_SIDE);
+                widest = higherOf(widest, acosf(clamped(at.dot(made.centers[cone]), -1.0f, 1.0f)));
             }
             made.radii[cone] = widest;
         }
-        made.settleColors();
+        made.settleColors(materials);
         return made;
     }
 
@@ -512,10 +510,10 @@ struct FarLamps {
         }
     }
 
-    void settleColors() {
-        surfaces = SurfaceColors.make();
-        foreach (id; 1 .. materialCount()) {
-            if (glowing.has(Material(cast(ubyte) id))) {
+    void settleColors(ref const Materials materials) {
+        surfaces = SurfaceColors.make(materials);
+        foreach (id; 1 .. materials.materialCount()) {
+            if (materials.isGlowing(Material(cast(ubyte) id))) {
                 FarColor color = surfaces.colors.ptr[id];
                 radiance = higherOf(radiance, higherOf(color.red, higherOf(color.green, color.blue)));
             }
@@ -536,7 +534,7 @@ struct FarLamps {
         } else {
             toNearby = near.nodes.ptr[frameIndex.value].transform;
             Point!float camera = toNearby.inverse() * (world.cameraInNearbyFrame() * Point!float.origin());
-            if (camera.coshDistance(Point!float.origin()) > coshf(REBASE_DISTANCE)) {
+            if (camera.coshDistance(Point!float.origin()) > coshf(LAMP_REBASE_DISTANCE)) {
                 Motion!float moved = (cameraToNearby.inverse() * toNearby).orthonormalized();
                 foreach (ref node; nodes.slice()) {
                     node.center = moved * node.center;
@@ -588,25 +586,25 @@ struct FarLamps {
         changedFrom = 0;
     }
 
-    void hideIfDrawn(NodeId id, Corner corner, scope Blocks delegate(NodeId, Corner) isDrawn) {
+    void hideIfDrawn(Lists)(NodeId id, Corner corner, ref const Graph graph, ref const Lists drawn) {
         const(uint)* node = held.find(id);
         if (node !is null && *node < settledNodes) {
-            handOver(*node, corner, isDrawn(id, corner));
+            handOver(*node, corner, blocksOf(graph, drawn, id, corner));
         }
     }
 
-    void handOver(uint node, Corner corner, Blocks blocks) {
+    void handOver(uint node, Corner corner, ChunkBlocks blocks) {
         FarNode at = nodes.ptr[node];
         uint waiting = 0;
         foreach (lamp; at.lampStart .. at.lampStart + at.lampCount) {
             if (corners.ptr[lamp] == corner && lamps.ptr[lamp].shown != 0) {
                 final switch (blocks) {
-                    case Blocks.none:
+                    case ChunkBlocks.none:
                         break;
-                    case Blocks.coming:
+                    case ChunkBlocks.coming:
                         waiting += 1;
                         break;
-                    case Blocks.shown:
+                    case ChunkBlocks.shown:
                         hide(lamp, node);
                         break;
                 }
@@ -635,19 +633,19 @@ struct FarLamps {
         }
     }
 
-    void showUndrawn(uint listVersion, scope Blocks delegate(NodeId, Corner) isDrawn) {
+    void showUndrawn(Lists)(uint listVersion, ref const Graph graph, ref const Lists drawn) {
         shownVersion = listVersion;
         size_t kept = 0;
         foreach (entry; hidden.slice()) {
             NodeId id = nodes.ptr[entry.node].id;
-            Blocks blocks = isDrawn(id, corners.ptr[entry.lamp]);
-            if (blocks == Blocks.shown) {
+            ChunkBlocks blocks = blocksOf(graph, drawn, id, corners.ptr[entry.lamp]);
+            if (blocks == ChunkBlocks.shown) {
                 hidden.ptr[kept] = entry;
                 kept += 1;
             } else {
                 lamps.ptr[entry.lamp].shown = 1;
                 changedFrom = lowerOf(changedFrom, cast(size_t) entry.lamp);
-                if (blocks == Blocks.coming) {
+                if (blocks == ChunkBlocks.coming) {
                     await(ChunkId(id, corners.ptr[entry.lamp]));
                 }
             }
@@ -655,12 +653,12 @@ struct FarLamps {
         hidden.length = kept;
     }
 
-    void settleShown(scope Blocks delegate(NodeId, Corner) isDrawn) {
+    void settleShown(Lists)(ref const Graph graph, ref const Lists drawn) {
         foreach (index; settledNodes .. nodes.length) {
             FarNode at = nodes.ptr[index];
             foreach (corner; 0 .. CORNER_COUNT) {
                 if (hasLampAt(at, cast(Corner) corner)) {
-                    handOver(cast(uint) index, cast(Corner) corner, isDrawn(at.id, cast(Corner) corner));
+                    handOver(cast(uint) index, cast(Corner) corner, blocksOf(graph, drawn, at.id, cast(Corner) corner));
                 }
             }
         }
@@ -669,10 +667,10 @@ struct FarLamps {
         foreach (chunk; awaiting.slice()) {
             const(uint)* node = held.find(chunk.node);
             if (node !is null) {
-                Blocks blocks = isDrawn(chunk.node, chunk.corner);
-                if (blocks == Blocks.shown) {
+                ChunkBlocks blocks = blocksOf(graph, drawn, chunk.node, chunk.corner);
+                if (blocks == ChunkBlocks.shown) {
                     handOver(*node, chunk.corner, blocks);
-                } else if (blocks == Blocks.coming) {
+                } else if (blocks == ChunkBlocks.coming) {
                     awaiting.ptr[kept] = chunk;
                     kept += 1;
                 }
@@ -760,9 +758,9 @@ struct FarLamps {
     }
 }
 
-float[3] coneDirection(uint face, float across, float along) {
+Vec3!float coneDirection(uint face, float across, float along) {
     uint axis = face / 2;
-    float[3] made;
+    Vec3!float made;
     if (face % 2 == 0) {
         made[axis] = 1;
     } else {
@@ -770,9 +768,5 @@ float[3] coneDirection(uint face, float across, float along) {
     }
     made[(axis + 1) % 3] = across;
     made[(axis + 2) % 3] = along;
-    float length = sqrtf(made[0] * made[0] + made[1] * made[1] + made[2] * made[2]);
-    foreach (ref part; made) {
-        part /= length;
-    }
-    return made;
+    return made.unit();
 }

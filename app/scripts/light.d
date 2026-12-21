@@ -7,11 +7,12 @@ import app.scripts.caves : CAVES_DEEP_STOP, cavesRim;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
 import common.color : ColorMatrix, Seen;
-import common.material : materialCount;
+import common.material : ByteColor, materialCount;
 import common.perception : Channel;
 import core.stdc.math : fabsf;
-import plugins.api.api : Material;
-import plugins.game.game : DialTurn;
+import contract.material : Material;
+import plugins.game.senses : dial, undial;
+import plugins.game.ui : DialTurn;
 import walk = app.scripts.walk;
 
 enum uint EYE_CURVE_STEPS = 4000;
@@ -87,7 +88,6 @@ bool isGreyKept(Seen seen, float grey) {
 
 void lightEyeColor(ref Script world) {
     import common.color : srgbToLinear;
-    import common.material : materialColors;
     import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR, contractionAt, dialOf;
     import core.stdc.math : expf, logf;
     world.defaultWorld();
@@ -96,8 +96,10 @@ void lightEyeColor(ref Script world) {
     ColorMatrix plain = ColorMatrix.of(world.game.world.view.eye, world.game.world.view.spectrum);
     uint daylightOff = 0;
     uint unequal = 0;
-    foreach (index; 1 .. materialCount()) {
-        Seen linear = [srgbToLinear(materialColors.ptr[index].red / 255.0f), srgbToLinear(materialColors.ptr[index].green / 255.0f), srgbToLinear(materialColors.ptr[index].blue / 255.0f)];
+    const(ByteColor)[] colors = world.game.loaded.materials.colors.slice();
+    uint materials = world.game.loaded.materials.materialCount();
+    foreach (index; 1 .. materials) {
+        Seen linear = [srgbToLinear(colors[index].red / 255.0f), srgbToLinear(colors[index].green / 255.0f), srgbToLinear(colors[index].blue / 255.0f)];
         Seen daylit = plain.seen(linear);
         if (!isSameSeen(seenInLight(world, DAYLIGHT_LEVEL, linear), daylit) || !isSameSeen(seenInLight(world, EYE_COLOR_BRIGHTEST, linear), daylit)) {
             daylightOff += 1;
@@ -146,7 +148,7 @@ void lightEyeColor(ref Script world) {
     foreach (kept; floorKept) {
         inBand = inBand && kept >= FLOOR_CHROMA_LEAST && kept <= FLOOR_CHROMA_MOST;
     }
-    world.claim(Topic.perception, "In the dark the eye's three directions in five-dimensional color space draw toward one direction weighted to green and blue, so color comes out of the projection muted: in daylight every material is seen as before, at the light floor a saturated red, green or blue keeps most of its color, as on a deep overcast day, and only far below anything the world reaches are the three channels equal; a grey is seen as the same grey in any light, no color gains in less light, and red falls darker than blue.", daylightOff == 0 && inBand && unequal == 0 && greyOff == 0 && richer == 0 && blueDark[0] > redDark[0] && dosedKept > floorKept[0], Measure.of("materials compared", materialCount() - 1), Measure.of("seen otherwise in daylight", daylightOff), Measure.of("light floor", LIGHT_FLOOR), Measure.of("directions drawn together there", contractionAt(LIGHT_FLOOR, colorless)), Measure.of("color kept there by red", floorKept[0]), Measure.of("by green", floorKept[1]), Measure.of("by blue", floorKept[2]), Measure.of("light where they meet", colorless), Measure.of("materials unequal there", unequal), Measure.of("red seen there", redDark[0]), Measure.of("green", greenDark[0]), Measure.of("blue", blueDark[0]), Measure.of("greys seen otherwise", greyOff), Measure.of("lights where a primary gained color", richer), Measure.of("color in the dark dialed to", dosedLevel), Measure.of("red kept at the floor then", dosedKept));
+    world.claim(Topic.perception, "In the dark the eye's three directions in five-dimensional color space draw toward one direction weighted to green and blue, so color comes out of the projection muted: in daylight every material is seen as before, at the light floor a saturated red, green or blue keeps most of its color, as on a deep overcast day, and only far below anything the world reaches are the three channels equal; a grey is seen as the same grey in any light, no color gains in less light, and red falls darker than blue.", daylightOff == 0 && inBand && unequal == 0 && greyOff == 0 && richer == 0 && blueDark[0] > redDark[0] && dosedKept > floorKept[0], Measure.of("materials compared", materials - 1), Measure.of("seen otherwise in daylight", daylightOff), Measure.of("light floor", LIGHT_FLOOR), Measure.of("directions drawn together there", contractionAt(LIGHT_FLOOR, colorless)), Measure.of("color kept there by red", floorKept[0]), Measure.of("by green", floorKept[1]), Measure.of("by blue", floorKept[2]), Measure.of("light where they meet", colorless), Measure.of("materials unequal there", unequal), Measure.of("red seen there", redDark[0]), Measure.of("green", greenDark[0]), Measure.of("blue", blueDark[0]), Measure.of("greys seen otherwise", greyOff), Measure.of("lights where a primary gained color", richer), Measure.of("color in the dark dialed to", dosedLevel), Measure.of("red kept at the floor then", dosedKept));
 }
 
 void lightCavesRim(ref Script world) {
@@ -162,24 +164,26 @@ void lightCavesRim(ref Script world) {
     }
 }
 
-enum float WATER_BODY_KEPT = 0.8f;
+enum float WATER_BODY_MOST = 0.8f;
+enum float WATER_BODY_LEAST = 1.0f / 3;
 
 void lightWaterClear(ref Script world) {
     import core.stdc.math : logf, powf;
-    import client.structures : cellLengthOf;
-    import common.material : blockTransmits, refractions;
+    import client.hosting : cellLengthOf;
     world.plane(degrees(0));
-    Material water = materialNamed("base:water");
+    Material water = world.game.materialNamed("base:water");
+    const(float[3])[] blockTransmits = world.game.loaded.materials.blockTransmits.slice();
+    const(float)[] refractions = world.game.loaded.materials.refractions.slice();
     float cell = cast(float) cellLengthOf(world.game.world.graph.layout);
     float body = world.game.character.height.value / cell;
     float[3] halves;
     float[3] keptOverBody;
     foreach (part; 0 .. 3) {
-        float kept = blockTransmits.ptr[water.id][part];
+        float kept = blockTransmits[water.id][part];
         halves[part] = logf(0.5f) / logf(kept);
         keptOverBody[part] = powf(kept, body);
     }
-    float refraction = refractions.ptr[water.id];
+    float refraction = refractions[water.id];
     float reflected = (refraction - 1) * (refraction - 1) / ((refraction + 1) * (refraction + 1));
-    world.claim(Topic.world, "Water is clear over short paths and blue-green over long ones: across as much water as a body is tall every colour keeps at least four fifths of its light, and half the red light is gone over a shorter path than half the green, and the green before the blue.", keptOverBody[0] >= WATER_BODY_KEPT && keptOverBody[1] >= WATER_BODY_KEPT && keptOverBody[2] >= WATER_BODY_KEPT && halves[0] < halves[1] && halves[1] < halves[2], Measure.of("block length, units", cell), Measure.of("body height, blocks", body), Measure.of("blocks to half the red light", halves[0]), Measure.of("green", halves[1]), Measure.of("blue", halves[2]), Measure.of("red kept across a body's height", keptOverBody[0]), Measure.of("green", keptOverBody[1]), Measure.of("blue", keptOverBody[2]), Measure.of("share reflected looking straight at its surface", reflected));
+    world.claim(Topic.world, "Water is murky and blue-green: across as much water as a body is tall every colour loses more than a fifth of its light and keeps more than a third, and half the red light is gone over a shorter path than half the green, and the green before the blue.", keptOverBody[0] > WATER_BODY_LEAST && keptOverBody[2] < WATER_BODY_MOST && keptOverBody[0] < WATER_BODY_MOST && keptOverBody[1] < WATER_BODY_MOST && keptOverBody[1] > WATER_BODY_LEAST && keptOverBody[2] > WATER_BODY_LEAST && halves[0] < halves[1] && halves[1] < halves[2], Measure.of("block length, units", cell), Measure.of("body height, blocks", body), Measure.of("blocks to half the red light", halves[0]), Measure.of("green", halves[1]), Measure.of("blue", halves[2]), Measure.of("red kept across a body's height", keptOverBody[0]), Measure.of("green", keptOverBody[1]), Measure.of("blue", keptOverBody[2]), Measure.of("share reflected looking straight at its surface", reflected));
 }

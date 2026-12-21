@@ -11,12 +11,14 @@ import base.maybe : Maybe;
 import base.units : Length;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.horospheres : HorosphereId, edgeOf, ensurePlaneHeight;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.horospheres : HorosphereId, edgeOf;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
-import app.voids : isSeen;
+import app.voidsites : isSeen;
 import core.stdc.math : ceil, fabs, fmod;
-import plugins.api.api : Material, SitePart, Turn;
-import plugins.game.game : Key;
+import contract.material : Material;
+import contract.site : SitePart, Turn;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk : Motion;
 import climb = app.scripts.climb;
 
@@ -130,8 +132,8 @@ void structureLattice(ref Script world) {
     float standing = world.altitude().value;
     world.check(standing > 0, "standing at altitude %.4f, not below the plane gravity points away from", standing);
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
-    const(char)[] name = walk.nameOf(world.targetMaterial());
-    world.check(walk.isOneOf(world.targetMaterial(), PLATFORMS[]), "standing on %.*s instead of the root platform", cast(int) name.length, name.ptr);
+    const(char)[] name = walk.nameOf(world,world.targetMaterial());
+    world.check(walk.isOneOf(world,world.targetMaterial(), PLATFORMS[]), "standing on %.*s instead of the root platform", cast(int) name.length, name.ptr);
     world.press(world.timestep.value, Key.up);
     world.step();
     world.check(!world.isOnGround(), "jumped off the platform");
@@ -205,7 +207,7 @@ bool isNearAny(ref Script world, Position at, const(Position)[] seen) {
 
 void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wanted) {
     Graph* graph = &world.game.world.graph;
-    Material step = materialNamed(walk.POLE_STEP);
+    Material step = world.game.materialNamed(walk.POLE_STEP);
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame[MOST_POLE_VERTICES] sites;
     Position[POLE_FLIGHTS] lines;
@@ -255,9 +257,9 @@ enum int VOID_FLIGHT_SPAN = 6;
 enum uint VOID_FLIGHTS = 1;
 
 void structureVoidFlight(ref Script world) {
-    import app.voids : brokenTop;
+    import app.voidsites : brokenTop;
     world.defaultWorld();
-    int highest = -1 - cast(int) ceil(brokenTop());
+    int highest = -1 - cast(int) ceil(brokenTop(world.game.world.graph));
     checkPoleFlights(world, Turn.pitchUp, highest - VOID_FLIGHT_SPAN, highest, VOID_FLIGHTS);
 }
 
@@ -271,7 +273,7 @@ enum float MAZE_FELL = 0.1f;
 enum double OFF_DECK_SECONDS = 1;
 
 bool isDeckAt(ref Script world, SiteFrame way, int z) {
-    Material deck = materialNamed(walk.MAZE_DECK);
+    Material deck = world.game.materialNamed(walk.MAZE_DECK);
     world.game.generateWithin(walk.columnPosition(world, way, DECK_ASIDE, 0, z + 0.5f), world.game.blockLength());
     Maybe!Material over = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, 0.5f, z + 0.5f));
     Maybe!Material under = walk.generatedAt(world, walk.columnPosition(world, way, DECK_ASIDE, -0.5f, z + 0.5f));
@@ -330,7 +332,7 @@ void structureMaze(ref Script world) {
             float edges = walked / graph.view.edgeOf();
             float after = heightOver(world, maze.value);
             Maybe!Material below = walk.lookBelow(world);
-            world.claim(Topic.structures, "The hanging maze's walkways run on along the honeycomb's lines: a body walks along one from beside a vertex to beside the vertex two edges on and never leaves the deck.", reached == stops.count && motion.offGround == 0 && world.isOnGround() && walk.isMaterial(below, walk.MAZE_DECK) && after > 0 && after < MAZE_STANDING, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("edges walked", edges), Measure.of("steps off the ground", motion.offGround), Measure.of("over the plane at the end", after));
+            world.claim(Topic.structures, "The hanging maze's walkways run on along the honeycomb's lines: a body walks along one from beside a vertex to beside the vertex two edges on and never leaves the deck.", reached == stops.count && motion.offGround == 0 && world.isOnGround() && walk.isMaterial(world,below, walk.MAZE_DECK) && after > 0 && after < MAZE_STANDING, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("edges walked", edges), Measure.of("steps off the ground", motion.offGround), Measure.of("over the plane at the end", after));
             world.look(climb.waypointTo(world, walk.ensureOnMaze(*graph, way.value, ColumnSpot(OFF_DECK_ASIDE, 0, MAZE_WALK_CELLS - MAZE_STOP_EVERY))).yaw, degrees(0));
             world.press(OFF_DECK_SECONDS, Key.forward);
             world.wait(OFF_DECK_SECONDS);

@@ -1,9 +1,13 @@
 module plugins.ship.trunk;
 
 import core.stdc.math : floor;
-import plugins.api.api : Api, Down, KindId, Material, Rhythm, RoomTag, Site, Span, Weight, tagNamed;
-import plugins.api.content : Content;
-import plugins.ship.materials : materials, resolveMaterials;
+import contract.api : Api;
+import contract.content : Content;
+import contract.grounds : KindId;
+import contract.material : Material;
+import contract.site : Down, Rhythm, Site, Span, Weight;
+import contract.tags : RoomTag, tagNamed;
+import plugins.ship.materials : Materials;
 import plugins.turtle.turtle : Doorstep, PORT, Tread, Turtle, boxOf, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, middle, negated, surfaceCell;
 
 enum int LANDINGS = 43;
@@ -47,10 +51,6 @@ enum uint TETHER_AREA = tagNamed("ship:tether-area");
 enum uint PIVOT_AREA = tagNamed("ship:pivot-area");
 enum uint CABIN_AREA = tagNamed("ship:cabin-area");
 
-void resolveShip(const(Content)* content) {
-    resolveMaterials(content);
-}
-
 struct Leg {
     int x;
     int y;
@@ -63,7 +63,7 @@ enum FootDress : ubyte {
     mast,
 }
 
-Material footStone(FootDress dress, Material usual) {
+Material footStone(FootDress dress, Material usual, ref const Materials materials) {
     final switch (dress) {
         case FootDress.ground:
             return usual;
@@ -159,7 +159,7 @@ int liftTop(Turtle up) {
     return height;
 }
 
-void trunkLift(Turtle up, Span heights, int foot) {
+void trunkLift(Turtle up, Span heights, int foot, ref const Materials materials) {
     int top = liftTop(up);
     Span across = Span(LIFT_ACROSS, LIFT_ACROSS);
     Span rail = Span(LIFT_OUT, LIFT_OUT);
@@ -202,7 +202,7 @@ void trunkZones(Turtle up, Span heights, Weights weights, FootDress dress) {
     }
 }
 
-void mastLauncher(Turtle up, int foot) {
+void mastLauncher(Turtle up, int foot, ref const Materials materials) {
     int from = SHELL + BUTTRESS_STEPS * BUTTRESS_TREAD;
     int ramp = lowerOf(LAUNCH_RAMP, up.column().high - from);
     int level = up.column().high - ramp;
@@ -219,7 +219,7 @@ void mastLauncher(Turtle up, int foot) {
     }
 }
 
-void trunkShell(Turtle up, Span heights, FootDress dress) {
+void trunkShell(Turtle up, Span heights, FootDress dress, ref const Materials materials) {
     Span shaft = Span(-SHELL, SHELL - 1);
     Span inside = Span(-PORT, PORT - 1);
     paintWithin(up, heights, materials.hull, shaft, shaft, heights);
@@ -229,9 +229,9 @@ void trunkShell(Turtle up, Span heights, FootDress dress) {
     paintWithin(up, heights, materials.lamp, Span(-1, 0), Span(SHELL - 1, SHELL - 1), heights, Rhythm(TURN_RISE, LAMP_PHASE, 1));
 }
 
-void trunkStair(Turtle up, Span heights, FootDress dress) {
+void trunkStair(Turtle up, Span heights, FootDress dress, ref const Materials materials) {
     Span dressed = Span(lowerOf(0, heights.low), SEAM_FIRST_LANDING * up.edgeCells() - 1);
-    Material stone = footStone(dress, materials.footStep);
+    Material stone = footStone(dress, materials.footStep, materials);
     foreach (step; 0 .. TURN_RISE) {
         Tread tread = treadOfHeight(step);
         paintWithin(up, heights, materials.deck, tread.x, tread.y, heights, Rhythm(TURN_RISE, step, 1));
@@ -239,7 +239,7 @@ void trunkStair(Turtle up, Span heights, FootDress dress) {
     }
 }
 
-void trunkBands(Turtle up, Span heights, Weights weights) {
+void trunkBands(Turtle up, Span heights, Weights weights, ref const Materials materials) {
     foreach (band; 1 .. weights.bands + 1) {
         int cell = bandCell(up.edgeCells(), weights, band);
         paintWithin(up, heights, materials.band, Span(-SHELL, -SHELL), Span(-PORT, PORT - 1), Span(cell, cell));
@@ -251,7 +251,7 @@ void trunkStencil(Turtle up, Span heights, Material material, int across, int he
     paintWithin(up, heights, material, Span(-SHELL, -SHELL), Span(across, across), Span(height, height));
 }
 
-void trunkNumbers(Turtle up, Span heights) {
+void trunkNumbers(Turtle up, Span heights, ref const Materials materials) {
     int edge = up.edgeCells();
     foreach (landing; 1 .. LANDINGS + 1) {
         int height = (landing - 1) * edge + NUMBER_HEIGHT;
@@ -262,7 +262,7 @@ void trunkNumbers(Turtle up, Span heights) {
     }
 }
 
-void trunkWeightBands(Turtle up, Span heights, Weights weights) {
+void trunkWeightBands(Turtle up, Span heights, Weights weights, ref const Materials materials) {
     foreach (band; 1 .. weights.bands + 1) {
         trunkStencil(up, heights, materials.weightBand, WEIGHT_BAND_ACROSS, bandCell(up.edgeCells(), weights, band) + 1);
     }
@@ -281,7 +281,7 @@ Span joinedToShell(Span leg) {
     }
 }
 
-void trunkLegs(Turtle up, Span heights) {
+void trunkLegs(Turtle up, Span heights, ref const Materials materials) {
     int height = LEG_EDGES * up.edgeCells();
     foreach (leg; LEGS) {
         Span x = Span(leg.x, leg.x + LEG_WIDTH - 1);
@@ -294,7 +294,7 @@ void trunkLegs(Turtle up, Span heights) {
     }
 }
 
-void trunkFootBoard(Turtle up, Material board, int foot) {
+void trunkFootBoard(Turtle up, Material board, int foot, ref const Materials materials) {
     Span x = Span(-SHELL - BOARD_OUT, -SHELL - BOARD_OUT);
     Span y = Span(BOARD_ACROSS, BOARD_ACROSS);
     up.paint(materials.rail, boxOf(x, y, Span(foot, foot)));
@@ -312,8 +312,8 @@ void walkOver(Turtle up, Material paving, Span x, Span y, int foot) {
     up.fill(paving, boxOf(x, y, Span(foot - 1 - SHELL - FOOT_WALK, foot - 2)));
 }
 
-void trunkFoot(Turtle up, FootDress dress, int foot) {
-    Material paving = footStone(dress, materials.plaza);
+void trunkFoot(Turtle up, FootDress dress, int foot, ref const Materials materials) {
+    Material paving = footStone(dress, materials.plaza, materials);
     Span shaft = Span(-SHELL, SHELL - 1);
     int bottom = lowerOf(0, foot) - 1;
     up.paint(paving, boxOf(shaft, shaft, Span(bottom, bottom)));
@@ -338,7 +338,7 @@ void trunkFoot(Turtle up, FootDress dress, int foot) {
     }
 }
 
-void mastButtresses(Turtle up, Span heights) {
+void mastButtresses(Turtle up, Span heights, ref const Materials materials) {
     Span across = Span(-BUTTRESS_HALF, BUTTRESS_HALF - 1);
     foreach (step; 0 .. BUTTRESS_STEPS) {
         Span tall = Span(lowerOf(0, heights.low), (BUTTRESS_STEPS - step) * up.edgeCells() / 2 - 1);
@@ -350,43 +350,43 @@ void mastButtresses(Turtle up, Span heights) {
     }
 }
 
-void mastRails(Turtle up, int foot) {
+void mastRails(Turtle up, int foot, ref const Materials materials) {
     Span run = Span(SHELL + BUTTRESS_STEPS * BUTTRESS_TREAD, up.column().high);
     foreach (track; CATAPULT_TRACKS) {
         walkOver(up, materials.metal, run, Span(track, track), foot);
     }
 }
 
-void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress) {
+void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref const Materials materials) {
     int foot = footLevel(up);
     Span painted = heights;
     if (heights.low == 0) {
         painted.low = lowerOf(0, foot - 1);
     }
-    trunkShell(up, painted, dress);
-    trunkStair(up, painted, dress);
+    trunkShell(up, painted, dress, materials);
+    trunkStair(up, painted, dress, materials);
     if (heights.low == 0) {
-        trunkFoot(up, dress, foot);
+        trunkFoot(up, dress, foot, materials);
     }
     final switch (dress) {
         case FootDress.ground:
-            trunkLegs(up, painted);
+            trunkLegs(up, painted, materials);
             break;
         case FootDress.mast:
-            mastButtresses(up, painted);
+            mastButtresses(up, painted, materials);
             break;
     }
-    trunkBands(up, heights, weights);
-    trunkNumbers(up, heights);
-    trunkWeightBands(up, heights, weights);
+    trunkBands(up, heights, weights, materials);
+    trunkNumbers(up, heights, materials);
+    trunkWeightBands(up, heights, weights, materials);
     trunkDoor(up, painted, foot);
     if (dress == FootDress.ground) {
-        trunkLift(up, painted, foot);
+        trunkLift(up, painted, foot, materials);
     }
     if (heights.low == 0 && dress == FootDress.mast) {
-        mastRails(up, foot);
-        mastLauncher(up, foot);
-        trunkFootBoard(up, materials.airBoard, foot);
+        mastRails(up, foot, materials);
+        mastLauncher(up, foot, materials);
+        trunkFootBoard(up, materials.airBoard, foot, materials);
     }
     trunkZones(up, painted, weights, dress);
     up.room(boxOf(Span(-SHELL, SHELL - 1), Span(-SHELL, SHELL - 1), painted), RoomTag.of(TRUNK_AREA));
@@ -409,6 +409,7 @@ struct Descent {
     KindId ground;
     Weights weights;
     FootDress dress;
+    const(Materials)* materials;
 }
 
 void descentStructure(const(Api)* api, Site at, const(void)* data) {
@@ -416,5 +417,5 @@ void descentStructure(const(Api)* api, Site at, const(void)* data) {
     Turtle site = Turtle(api, at);
     site.dropGround(descent.ground, LANDINGS);
     Turtle up = site.forward(LANDINGS).pitchUp().pitchUp();
-    paintTrunk(up, Span(0, trunkTop(up) - 1), descent.weights, descent.dress);
+    paintTrunk(up, Span(0, trunkTop(up) - 1), descent.weights, descent.dress, *descent.materials);
 }

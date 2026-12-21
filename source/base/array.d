@@ -3,7 +3,7 @@ module base.array;
 import core.atomic : MemoryOrder, atomicLoad, atomicStore;
 import core.stdc.stdlib : free, malloc, realloc;
 import core.stdc.string : memcpy, memset;
-import base.limbo : limbo;
+import base.limbo : Limbo;
 
 enum size_t LEAST_CAPACITY = 8;
 
@@ -27,9 +27,11 @@ struct Array(T) {
     size_t length;
     size_t capacity;
     Readers readers;
+    Limbo* limbo;
 
-    void admitReaders() {
+    void admitReaders(Limbo* retired) {
         readers = Readers.concurrent;
+        limbo = retired;
     }
 
     void reserve(size_t wanted) {

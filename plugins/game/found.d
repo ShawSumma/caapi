@@ -9,15 +9,15 @@ import base.stdio : printed;
 import base.units : Angle, Ratio, Time;
 import client.camera : Camera;
 import common.content.graph : ContentGraph;
-import plugins.api.api : Material;
-import plugins.api.content : ContentRef, Holder;
-import plugins.api.flags : Flags;
+import contract.content : ContentRef, Holder;
+import contract.flags : Flags;
+import contract.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : placedBlock;
 import plugins.game.around : BlockSpot;
 import plugins.game.clones : CloneFrame, LEAST_LOOP_SECONDS, Tape, TapeOrigin, writtenSpool;
-import plugins.game.game : Game, Key, NOTE_CAPACITY;
-import plugins.game.roles : spoolItem;
+import plugins.game.game : Game, Key;
+import plugins.game.notes : NOTE_CAPACITY;
 
 enum string FOUND_KIND = "found-tape";
 enum Time FOUND_STEP = Time(1.0f / 60);
@@ -33,10 +33,7 @@ struct FoundTape {
     float share = 0;
 }
 
-__gshared Array!FoundTape foundTapes;
-
-void buildFound(ref ContentGraph graph) {
-    foundTapes.clear();
+void buildFound(ref ContentGraph graph, ref Array!FoundTape foundTapes) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, FOUND_KIND)) {
             ContentRef at = ContentRef(node, Holder.node);
@@ -45,20 +42,20 @@ void buildFound(ref ContentGraph graph) {
     }
 }
 
-float sharesTogether() {
+float sharesTogether(const(FoundTape)[] foundTapes) {
     float total = 0;
-    foreach (ref found; foundTapes.slice()) {
+    foreach (ref found; foundTapes) {
         total += found.share;
     }
     return total;
 }
 
-MaybeIndex!uint foundAt(BlockSpot at) {
+MaybeIndex!uint foundAt(const(FoundTape)[] foundTapes, BlockSpot at) {
     ulong place = (cast(ulong) at.chunk.corner << FOUND_CORNER_SHIFT) | at.cell;
-    float left = SplitMix(at.chunk.node.spice() ^ FOUND_TAPE_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER)).roll() * sharesTogether();
+    float left = SplitMix(at.chunk.node.spice() ^ FOUND_TAPE_SALT ^ ((place + 1) * FIBONACCI_MULTIPLIER)).roll() * foundTapes.sharesTogether();
     uint index = 0;
-    while (index < foundTapes.length && !(left < foundTapes.ptr[index].share)) {
-        left -= foundTapes.ptr[index].share;
+    while (index < foundTapes.length && !(left < foundTapes[index].share)) {
+        left -= foundTapes[index].share;
         index += 1;
     }
     if (index < foundTapes.length) {
@@ -105,13 +102,14 @@ Tape tapeOf(ref const Game game, ref const FoundTape found) {
 }
 
 bool isFoundSpool(ref const Game game, BlockSpot at, Material broken) {
-    return broken == placedBlock(spoolItem) && game.placingOf.find(at) is null && foundAt(at).exists;
+    return broken == placedBlock(game.tables.roles.spoolItem) && game.placingOf.find(at) is null && game.tables.foundTapes.slice().foundAt(at).exists;
 }
 
 Stack foundSpool(ref Game game, BlockSpot at) {
     char[NOTE_CAPACITY] buffer;
-    const(FoundTape)* found = &foundTapes.ptr[foundAt(at).value];
+    const(FoundTape)[] foundTapes = game.tables.foundTapes.slice();
+    const(FoundTape)* found = &foundTapes[foundTapes.foundAt(at).value];
     game.tapes.append(tapeOf(game, *found));
     game.write(0, printed(buffer[], "this spool is wound already: %.*s", cast(int) found.title.length, found.title.ptr));
-    return writtenSpool(cast(uint) game.tapes.length - 1);
+    return game.writtenSpool(cast(uint) game.tapes.length - 1);
 }

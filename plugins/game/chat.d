@@ -3,8 +3,9 @@ module plugins.game.chat;
 import core.stdc.string : memcpy;
 import base.numbers : lowerOf;
 import base.units : Time;
-import plugins.game.game : Game, NOTE_CAPACITY, Note, NoteKind;
-import plugins.game.hud : LINE_CAPACITY, describe;
+import plugins.game.game : Game;
+import plugins.game.hud : LINE_CAPACITY;
+import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind, describe;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
 enum string CHAT_SECTION = "game:chat";
@@ -15,7 +16,7 @@ void writeChat(ref const Game game, ref Writer writer) {
     foreach (ref note; game.chat.slice()) {
         char[LINE_CAPACITY] buffer;
         writer.put(note.at);
-        writer.putName(describe(note, buffer[]));
+        writer.putName(describe(game, note, buffer[]));
     }
 }
 

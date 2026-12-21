@@ -15,17 +15,18 @@ import common.worldgen.lineage : Lineage;
 import core.stdc.math : fabs;
 import geometry.cube : Cell;
 import geometry.lorentz : Shift = Motion;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.crafting.inventory : Stack;
 import plugins.game.air : airAround;
 import plugins.game.around : BlockSpot, spotAt;
 import plugins.pharmacology.breeding : isLiving, productOf;
-import plugins.pharmacology.drives : feltThrough, felt, receptorDrives, shownResponse;
+import plugins.pharmacology.drives : feltThrough, felt, shownResponse;
 import plugins.pharmacology.kinetics : Body, MOST_SPECIES, Route, Species;
 import plugins.pharmacology.molecule : Fragment, Molecule, rotated, withFragment;
-import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism, starterDoses;
-import plugins.pharmacology.player : PLANT_DOSE, organism;
+import plugins.pharmacology.organism : DOSE_ROOM, Dose, Organism;
+import plugins.pharmacology.compounds : PLANT_DOSE;
 import plugins.pharmacology.pocket : Binding, TRANSDUCER_COUNT, efficacyOf;
+import plugins.pharmacology.state : organism, pharmacy;
 import plugins.pharmacology.signaling : REST_TICK, SIGNAL_COUNT, Signaling;
 import plugins.pharmacology.tape : Run, ran;
 import plugins.pharmacology.wild : cellGenes, speciesGenes;
@@ -43,18 +44,18 @@ enum double DOSE_ONSET = 4;
 
 float familyLevel(ref Script world, string family) {
     Ratio[SIGNAL_COUNT] signals = organism(world.game).signaling.signals();
-    Perception made = felt(Perception.init, signals[]);
-    return made.levelOf(senseNamed(family).value).value;
+    Perception made = felt(world.game.pharmacy.drives, Perception.init, signals[]);
+    return made.levelOf(senseNamed(family, world.game.loaded.materials).value).value;
 }
 
 void biologyTide(ref Script world) {
     world.plane(degrees(0));
     float sober = familyLevel(world, TIDE_FAMILY);
-    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_SWAY]);
     world.wait(DOSE_ONSET);
     float mist = familyLevel(world, MIST_FAMILY);
     float tide = familyLevel(world, TIDE_FAMILY);
-    bool journaled = world.game.noticed.has(insightNamed(SEEN_TIDE).id);
+    bool journaled = world.game.noticed.has(world.game.insightNamed(SEEN_TIDE).id);
     world.claim(Topic.learning, "Seeing a hidden family for the first time puts it in the journal: the dose that shows tide adds the entry about the tide.", journaled, Measure.of("insight", SEEN_TIDE));
     world.link(Topic.body, Topic.perception, "Tide shows to a body whose mist signal is held below rest: a dose that opens sway pushes mist down, and the tide family's level passes the line where a family is revealed while the mist family's stays under it.", sober < REVEAL_ON_LEVEL && tide > REVEAL_ON_LEVEL && mist < REVEAL_ON_LEVEL, Measure.of("tide level sober", sober), Measure.of("seconds after the dose", DOSE_ONSET), Measure.of("tide level", tide), Measure.of("mist level", mist), Measure.of("revealed above", REVEAL_ON_LEVEL));
 }
@@ -68,7 +69,7 @@ void biologyRebound(ref Script world) {
     world.plane(degrees(0));
     float most = -float.infinity;
     foreach (_; 0 .. REBOUND_DOSES) {
-        organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+        organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
         world.wait(REBOUND_GAP);
         most = higherOf(most, familyLevel(world, TIDE_FAMILY));
     }
@@ -89,17 +90,17 @@ void biologyRebound(ref Script world) {
 
 void biologyEmber(ref Script world) {
     world.plane(degrees(0));
-    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
     world.wait(DOSE_ONSET);
     float alone = familyLevel(world, EMBER_FAMILY);
     float mist = familyLevel(world, MIST_FAMILY);
-    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_SWAY]);
     world.wait(DOSE_ONSET);
     float both = familyLevel(world, EMBER_FAMILY);
     world.link(Topic.body, Topic.perception, "Ember does not show to a body that only has mist: the dose that reveals the mist family leaves the ember family under the line where a family is revealed.", mist > REVEAL_ON_LEVEL && alone < REVEAL_ON_LEVEL, Measure.of("mist level", mist), Measure.of("ember level", alone), Measure.of("ember level with sway opened too", both), Measure.of("revealed above", REVEAL_ON_LEVEL));
-    float weakMist = levelUnder(MIST_FAMILY, WEAK_DRIVE);
-    float weakEmber = levelUnder(EMBER_FAMILY, WEAK_DRIVE);
-    float fullEmber = levelUnder(EMBER_FAMILY, 1);
+    float weakMist = levelUnder(world, MIST_FAMILY, WEAK_DRIVE);
+    float weakEmber = levelUnder(world, EMBER_FAMILY, WEAK_DRIVE);
+    float fullEmber = levelUnder(world, EMBER_FAMILY, 1);
     world.link(Topic.body, Topic.perception, "Ember asks more of a compound than mist does: with the first trigger driven part way the mist family passes the line where a family is revealed and ember does not, and with it driven fully ember passes too.", weakMist > REVEAL_ON_LEVEL && weakEmber < REVEAL_ON_LEVEL && fullEmber > REVEAL_ON_LEVEL, Measure.of("first trigger driven at", WEAK_DRIVE), Measure.of("mist level", weakMist), Measure.of("ember level", weakEmber), Measure.of("ember level driven fully", fullEmber), Measure.of("revealed above", REVEAL_ON_LEVEL));
 }
 
@@ -160,20 +161,20 @@ enum uint HETEROMER_DOSES = 2;
 void biologyHeteromer(ref Script world) {
     world.plane(degrees(0));
     foreach (_; 0 .. HETEROMER_DOSES) {
-        organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
-        organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+        organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
+        organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_SWAY]);
     }
     world.wait(DOSE_ONSET);
     const(Organism)* body = &organism(world.game);
     Ratio[SIGNAL_COUNT] signals = body.signaling.signals();
-    Perception bySignals = felt(Perception.init, signals[]);
-    Perception both = feltThrough(bySignals, body.receptors.slice(), body.activity.slice());
+    Perception bySignals = felt(world.game.pharmacy.drives, Perception.init, signals[]);
+    Perception both = feltThrough(world.game.pharmacy.drives, bySignals, body.receptors.slice(), body.activity.slice());
     Sense view = Sense.of(Channel.fieldOfView);
     float added = both.levelOf(view).value - bySignals.levelOf(view).value;
     float predicted = 0;
     uint widening = 0;
     uint narrowing = 0;
-    foreach (ref drive; receptorDrives.slice()) {
+    foreach (ref drive; world.game.pharmacy.drives.receptors.slice()) {
         if (drive.sense == view && drive.gain > 0) {
             widening += 1;
         }
@@ -193,8 +194,8 @@ enum float TURN_AGREES = 1e-5f;
 
 void biologyTape(ref Script world) {
     world.plane(degrees(0));
-    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
-    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_SWAY]);
     world.wait(DOSE_ONSET);
     Organism* body = &organism(world.game);
     uint answering = 0;
@@ -253,8 +254,8 @@ void biologyKeys(ref Script world) {
     Measure[MOST_KEY_MEASURES] measures;
     uint count = 0;
     uint opened = 0;
-    foreach (dose; 0 .. starterDoses.length) {
-        Molecule key = starterDoses.ptr[dose].molecule;
+    foreach (dose; 0 .. world.game.pharmacy.starter.doses.length) {
+        Molecule key = world.game.pharmacy.starter.doses.ptr[dose].molecule;
         float most = 0;
         foreach (ref receptor; body.receptors.slice()) {
             foreach (efficacy; body.cache.bindingOf(receptor.pocket, key).efficacy) {
@@ -268,7 +269,7 @@ void biologyKeys(ref Script world) {
         measures[count + 1] = Measure.of("strongest drive of a transducer", most);
         count += 2;
     }
-    world.claim(Topic.body, "The starter doses are keys found by the machine: run against the receptors, each drives some receptor's transducer at least half way, by what its run rewrites in the trigger or brake cells.", opened == starterDoses.length, measures[0 .. count]);
+    world.claim(Topic.body, "The starter doses are keys found by the machine: run against the receptors, each drives some receptor's transducer at least half way, by what its run rewrites in the trigger or brake cells.", opened == world.game.pharmacy.starter.doses.length, measures[0 .. count]);
 }
 
 enum uint MOST_KEY_MEASURES = 8;
@@ -278,11 +279,11 @@ enum double TOLERANCE_WATCH = 60;
 float leastReserveAfter(ref Script world, uint drinksFirst) {
     world.game.startOver();
     foreach (_; 0 .. drinksFirst) {
-        world.game.inventory.slots[0] = Stack(named("base:water"), 1);
+        world.game.inventory.slots[0] = Stack(world.game.named("base:water"), 1);
         world.material(1);
         world.check(world.eat() && world.game.inventory.slots[0].isEmpty, "holding eat with water did not drink it");
     }
-    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
     world.wait(TOLERANCE_WATCH);
     float least = 1;
     foreach (left; organism(world.game).reserve.slice()) {
@@ -302,11 +303,11 @@ void biologyWater(ref Script world) {
 void biologySunlight(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
-    organism(world.game).dose(starterDoses.ptr[OPENS_MIST]);
-    organism(world.game).dose(starterDoses.ptr[OPENS_SWAY]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_MIST]);
+    organism(world.game).dose(world.game.pharmacy.starter.doses.ptr[OPENS_SWAY]);
     world.wait(ROUTE_WATCH);
     uint before = organism(world.game).body.count;
-    world.game.inventory.slots[0] = Stack(named("base:sunlight"), 1);
+    world.game.inventory.slots[0] = Stack(world.game.named("base:sunlight"), 1);
     world.material(1);
     bool ate = world.eat();
     world.claim(Topic.body, "Eating sunlight clears the body of every compound in it.", ate && before > 0 && organism(world.game).body.count == 0, Measure.of("compounds before", before), Measure.of("after", organism(world.game).body.count));
@@ -316,10 +317,10 @@ enum uint MEALS_PER_SPECIES = 10;
 
 void biologyWildMeals(ref Script world) {
     MealTally tally;
-    foreach (id; 1 .. materialCount()) {
+    foreach (id; 1 .. world.game.loaded.materials.materialCount()) {
         Material material = Material(cast(ubyte) id);
-        if (isLiving(material)) {
-            tally.addSpecies(material, MEALS_PER_SPECIES);
+        if (isLiving(world.game.pharmacy.habits, material)) {
+            tally.addSpecies(world.game.pharmacy, material, MEALS_PER_SPECIES);
         }
     }
     uint precise = tally.breadths[Breadth.precise];
@@ -336,7 +337,7 @@ void biologyEveryEffect(ref Script world) {
     uint driven = 0;
     foreach (channel; 0 .. CHANNEL_COUNT) {
         uint count = 0;
-        foreach (ref drive; receptorDrives.slice()) {
+        foreach (ref drive; world.game.pharmacy.drives.receptors.slice()) {
             if (drive.sense == Sense.of(cast(Channel) channel)) {
                 count += 1;
             }
@@ -353,7 +354,7 @@ void biologyEveryEffect(ref Script world) {
     foreach (ref receptor; body.receptors.slice()) {
         uint count = 0;
         Maybe!DialGroup first;
-        foreach (ref drive; receptorDrives.slice()) {
+        foreach (ref drive; world.game.pharmacy.drives.receptors.slice()) {
             if (drive.isOn(receptor)) {
                 count += 1;
                 if (drive.sense.kind == SenseKind.channel) {
@@ -378,7 +379,7 @@ enum double FLOWER_TICK = 0.5;
 enum Time WILD_TIMESTEP = Time(0.1f);
 
 float mostAfterEating(ref Script world, Lineage genes, Material species, string family, Route route, uint count) {
-    organism(world.game).dose(Dose(productOf(species, genes), PLANT_DOSE * count, route));
+    organism(world.game).dose(Dose(productOf(world.game.pharmacy.habits, species, genes), PLANT_DOSE * count, route));
     float most = -float.infinity;
     double waited = 0;
     while (waited < FLOWER_WATCH) {
@@ -398,8 +399,8 @@ Eaten eatWild(ref Script world, string plant, string family, Route route, uint c
     world.setTimestep(WILD_TIMESTEP);
     Graph* graph = &world.game.world.graph;
     Position here = world.game.characterState.position;
-    Material species = materialNamed(plant);
-    Lineage genes = speciesGenes(graph.stateAt(graph.slotOf(here.node).value).lineage, nameHashOf(species));
+    Material species = world.game.materialNamed(plant);
+    Lineage genes = speciesGenes(graph.stateAt(graph.slotOf(here.node).value).lineage, world.game.loaded.materials.nameHashOf(species));
     ulong spice = here.node.spice();
     Eaten eaten = Eaten(0, -float.infinity);
     foreach (cell; 0 .. WILD_FLOWERS) {
@@ -442,15 +443,15 @@ void biologyWildEmber(ref Script world) {
 enum uint DRIVEN_TICKS = 200;
 enum float WEAK_DRIVE = 0.4f;
 
-float levelUnder(string family, float first) {
+float levelUnder(ref Script world, string family, float first) {
     Signaling body = Signaling.atRest();
     Ratio[TRANSDUCER_COUNT] driven = [Ratio(first), Ratio(0)];
     foreach (_; 0 .. DRIVEN_TICKS) {
         body.advance(driven, REST_TICK, 1);
     }
     Ratio[SIGNAL_COUNT] signals = body.signals();
-    Perception made = felt(Perception.init, signals[]);
-    return made.levelOf(senseNamed(family).value).value;
+    Perception made = felt(world.game.pharmacy.drives, Perception.init, signals[]);
+    return made.levelOf(senseNamed(family, world.game.loaded.materials).value).value;
 }
 
 enum double MOST_ONSET_SECONDS = 30;
@@ -463,11 +464,11 @@ void biologyDosedClimb(ref Script world) {
     world.wait(walk.SETTLE_SECONDS);
     world.dose();
     double waited = 0;
-    while (!world.isFailed && !world.game.reveal.revealed.has(materialNamed("base:mist-stone")) && waited < MOST_ONSET_SECONDS) {
+    while (!world.isFailed && !world.game.reveal.revealed.has(world.game.materialNamed("base:mist-stone")) && waited < MOST_ONSET_SECONDS) {
         world.wait(ONSET_STEP_SECONDS);
         waited += ONSET_STEP_SECONDS;
     }
-    world.link(Topic.body, Topic.perception, "A swallowed dose of the first starter compound raises the mist signal until the hidden mist blocks are revealed.", world.game.reveal.revealed.has(materialNamed("base:mist-stone")), Measure.of("seconds until revealed", waited), Measure.of("mist signal then", world.game.organism.signaling.signalOf(0).value));
+    world.link(Topic.body, Topic.perception, "A swallowed dose of the first starter compound raises the mist signal until the hidden mist blocks are revealed.", world.game.reveal.revealed.has(world.game.materialNamed("base:mist-stone")), Measure.of("seconds until revealed", waited), Measure.of("mist signal then", world.game.organism.signaling.signalOf(0).value));
     size_t reached = climb.follow(world, Maybe!size_t.init);
     world.wait(walk.SETTLE_SECONDS);
     world.link(Topic.perception, Topic.movement, "Blocks that a dose reveals are solid: the body can climb a stair made of them.", !world.routeWaypoint(reached + 1).exists && world.altitude().value > HIDDEN_RISE, Measure.of("climbed to", world.altitude().value), Measure.of("stops reached", reached));
@@ -496,7 +497,7 @@ float harmOnBlock(ref Script world, string ground) {
         if (spot.exists) {
             uint cell = spot.value.cell;
             ubyte dimension = world.game.world.graph.layout.dimension;
-            world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), materialNamed(ground));
+            world.game.world.setVoxel(spot.value.chunk, Cell(cast(ubyte)(cell % dimension), cast(ubyte)(cell / dimension % dimension), cast(ubyte)(cell / (dimension * dimension))), world.game.materialNamed(ground));
         }
     }
     world.wait(FUMES_SECONDS);

@@ -1,7 +1,7 @@
 module plugins.base.forms;
 
 import core.stdc.stdlib : abs;
-import plugins.api.api : Form, Part;
+import contract.registry : Form, Part;
 
 enum int CANOPY_RADIUS = 2;
 enum int SPRUCE_LOWEST_LEAVES = 2;

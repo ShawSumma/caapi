@@ -4,18 +4,19 @@ import base.array : Array;
 import base.maybe : MaybeIndex;
 import common.content.graph : ContentGraph;
 import common.position : Position;
-import common.worldgen.palette : dressNamed;
-import plugins.api.content : ContentRef, Holder;
-import plugins.api.flags : Flags;
+import common.worldgen.palette : Palette, dressNamed;
+import contract.content : ContentRef, Holder;
+import contract.flags : Flags;
 import plugins.crafting.crafting : Insight;
 import plugins.game.air : dressAt;
 import plugins.game.game : Game;
+import plugins.pharmacology.state : pharmacy;
 
 enum string DECOMPRESSION = "pharmacology:decompression";
 enum string GROUND_DRESS_KIND = "ground-dress";
 enum string INSIGHT_KIND = "insight";
 
-enum Mark : ubyte {
+enum CompoundMark : ubyte {
     grown,
     oxidised,
     finished,
@@ -28,47 +29,50 @@ struct Decompression {
 }
 
 struct MarkingGround {
-    Flags!Mark gives;
+    Flags!CompoundMark gives;
     ubyte dress;
 }
 
-__gshared Decompression decompression;
-__gshared Array!MarkingGround markingGrounds;
-__gshared Array!Insight keyedInsights;
+struct Grounds {
+    Decompression decompression;
+    Array!MarkingGround markingGrounds;
+    Array!Insight keyedInsights;
+}
 
-void buildGrounds(ref ContentGraph graph) {
+void buildGrounds(ref ContentGraph graph, ref const Palette palette, ref Grounds grounds) {
     ContentRef rule = ContentRef(graph.nodeNamed(DECOMPRESSION).value, Holder.node);
-    decompression = Decompression(cast(float) graph.number(rule, "settles-seconds"), cast(float) graph.number(rule, "safe-ratio"), cast(float) graph.number(rule, "harm-rate"));
+    grounds.decompression = Decompression(cast(float) graph.number(rule, "settles-seconds"), cast(float) graph.number(rule, "safe-ratio"), cast(float) graph.number(rule, "harm-rate"));
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         ContentRef at = ContentRef(node, Holder.node);
         if (graph.isKind(node, GROUND_DRESS_KIND)) {
-            MarkingGround made = MarkingGround(Flags!Mark.init, dressNamed(graph.nameOf(node)).value);
+            MarkingGround made = MarkingGround(Flags!CompoundMark.init, palette.dressNamed(graph.nameOf(node)).value);
             if (graph.number(at, "ripens-key") != 0) {
-                made.gives.set(Mark.grown);
+                made.gives.set(CompoundMark.grown);
             }
             if (graph.number(at, "oxidising") != 0) {
-                made.gives.set(Mark.oxidised);
+                made.gives.set(CompoundMark.oxidised);
             }
-            markingGrounds.append(made);
+            grounds.markingGrounds.append(made);
         } else if (graph.isKind(node, INSIGHT_KIND) && graph.number(at, "keyed") != 0) {
-            keyedInsights.append(Insight(cast(ubyte) graph.ordinalOf(node)));
+            grounds.keyedInsights.append(Insight(cast(ubyte) graph.ordinalOf(node)));
         }
     }
 }
 
-Flags!Mark marksGivenAt(ref const Game game, Position at) {
+Flags!CompoundMark marksGivenAt(ref const Game game, Position at) {
+    const(MarkingGround)[] markingGrounds = game.pharmacy.grounds.markingGrounds.slice();
     MaybeIndex!ubyte dress = dressAt(game, at);
     size_t index = 0;
-    while (index < markingGrounds.length && !(dress.exists && markingGrounds.ptr[index].dress == dress.value)) {
+    while (index < markingGrounds.length && !(dress.exists && markingGrounds[index].dress == dress.value)) {
         index += 1;
     }
     if (index < markingGrounds.length) {
-        return markingGrounds.ptr[index].gives;
+        return markingGrounds[index].gives;
     } else {
-        return Flags!Mark.init;
+        return Flags!CompoundMark.init;
     }
 }
 
-bool isWhole(Flags!Mark marks) {
-    return marks.has(Mark.grown) && marks.has(Mark.oxidised) && marks.has(Mark.finished);
+bool isWhole(Flags!CompoundMark marks) {
+    return marks.has(CompoundMark.grown) && marks.has(CompoundMark.oxidised) && marks.has(CompoundMark.finished);
 }

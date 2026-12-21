@@ -19,5 +19,4 @@ void main() {
     for (int sample_index = 0; sample_index < SCENE_SAMPLE_COUNT; sample_index++) {
         farthest = max(farthest, voxel_radius(subpassLoad(depth_input, sample_index).x, slope));
     }
-    far_out = land_behind(slope, farthest);
-}
+    far_out = land_behind(slope, farthest);}

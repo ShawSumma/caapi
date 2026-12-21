@@ -1,8 +1,8 @@
 module plugins.rooms.levels;
 
-import plugins.api.api : Material;
-import plugins.api.binding : List, Named, Weighted, onEdge;
-import plugins.connector.connector : Ground;
+import contract.binding : List, Named, Weighted, onEdge;
+import contract.material : Material;
+import plugins.connector.settings : Ground;
 
 enum size_t MOST_ROOM_FLOORS = 8;
 enum size_t MOST_BIOMES = 8;
@@ -159,8 +159,6 @@ struct Rooms {
     List!(Level, MOST_LEVELS) levels;
 }
 
-__gshared Rooms rooms;
-
 struct Tuning {
     double ventOdds;
     double dampOdds;
@@ -171,5 +169,3 @@ struct Tuning {
     double gridDropped;
     double secondPassageOdds;
 }
-
-__gshared Tuning tuning;

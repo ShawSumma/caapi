@@ -6,7 +6,7 @@ import base.stdio : printed;
 import base.maybe : MaybeIndex;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.content.lexer : Parsing, isBlank;
-import plugins.api.content : ContentRef, Holder;
+import contract.content : ContentRef, Holder;
 
 enum string MOD_KIND = "mod";
 enum size_t PATH_CAPACITY = 256;

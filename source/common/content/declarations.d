@@ -6,7 +6,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import common.content.graph : Attribute, ContentEdge, ContentGraph, ContentNode, PROBLEM_CAPACITY, Standing, ValueKind;
 import common.content.lexer : Lexing, Token;
-import plugins.api.content : ContentRef, Holder, Need;
+import contract.content : ContentRef, Holder, Need;
 
 enum uint UNBOUNDED = uint.max;
 enum uint MOST_ALIAS_DEPTH = 8;
@@ -188,15 +188,24 @@ struct Declarations {
             if (target == kind) {
                 return true;
             }
-            uint index = 0;
-            while (index < aliases.length && aliases.ptr[index].name != target) {
-                index += 1;
-            }
-            if (index < aliases.length && depth < MOST_ALIAS_DEPTH && admits(aliases.ptr[index].firstTarget, aliases.ptr[index].targetCount, kind, depth + 1)) {
+            MaybeIndex!uint named = aliasNamed(target);
+            if (named.exists && depth < MOST_ALIAS_DEPTH && admits(aliases.ptr[named.value].firstTarget, aliases.ptr[named.value].targetCount, kind, depth + 1)) {
                 return true;
             }
         }
         return false;
+    }
+
+    MaybeIndex!uint aliasNamed(uint name) const {
+        uint index = 0;
+        while (index < aliases.length && aliases.ptr[index].name != name) {
+            index += 1;
+        }
+        if (index < aliases.length) {
+            return MaybeIndex!uint.of(index);
+        } else {
+            return MaybeIndex!uint.init;
+        }
     }
 
     void release() {
@@ -704,15 +713,15 @@ struct Checking {
             const(char)[] kindName = spelled(record.kind);
             report(record.owner, printed(buffer[], "'%.*s' is a %.*s, which no mod declares", cast(int) name.length, name.ptr, cast(int) kindName.length, kindName.ptr));
             drop(node);
-            return;
-        }
-        bool fits = checkAttributes(Holder.node, node, record.kind, declarations.kinds.ptr[kind.value].openness, name, record.owner);
-        foreach (edge; graph.outgoing(node)) {
-            fits = checkEdge(edge) && fits;
-        }
-        Fit counted = checkCounts(node, record.kind, name);
-        if (!fits || counted != Fit.whole) {
-            drop(node);
+        } else {
+            bool fits = checkAttributes(Holder.node, node, record.kind, declarations.kinds.ptr[kind.value].openness, name, record.owner);
+            foreach (edge; graph.outgoing(node)) {
+                fits = checkEdge(edge) && fits;
+            }
+            Fit counted = checkCounts(node, record.kind, name);
+            if (!fits || counted != Fit.whole) {
+                drop(node);
+            }
         }
     }
 
@@ -746,10 +755,13 @@ struct Checking {
             if (decl.kind == kind) {
                 uint kept = 0;
                 uint lapsed = 0;
-                foreach (ref edge; graph.edges.slice()) {
-                    if (edge.standing == Standing.kept && edge.from == node && edge.kind == decl.edge) {
+                foreach (edge; graph.outgoing(node)) {
+                    if (graph.edges.ptr[edge].standing == Standing.kept && graph.edges.ptr[edge].kind == decl.edge) {
                         kept += 1;
-                    } else if (edge.standing == Standing.lapsed && edge.from == node && edge.kind == decl.edge) {
+                    }
+                }
+                foreach (edge; graph.lapsedFrom(node)) {
+                    if (graph.edges.ptr[edge].kind == decl.edge) {
                         lapsed += 1;
                     }
                 }
@@ -825,11 +837,7 @@ void checkDeclarations(ref ContentGraph graph) {
     }
     foreach (ref edge; graph.declarations.edges.slice()) {
         foreach (target; graph.declarations.pool.slice()[edge.firstTarget .. edge.firstTarget + edge.targetCount]) {
-            uint named = 0;
-            while (named < graph.declarations.aliases.length && graph.declarations.aliases.ptr[named].name != target) {
-                named += 1;
-            }
-            if (!graph.declarations.kindOf(target).exists && named == graph.declarations.aliases.length) {
+            if (!graph.declarations.kindOf(target).exists && !graph.declarations.aliasNamed(target).exists) {
                 const(char)[] spelled = graph.textOf(target);
                 graph.report(edge.owner, printed(buffer[], "an edge declaration names the kind '%.*s', which no mod declares", cast(int) spelled.length, spelled.ptr));
             }

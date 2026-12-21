@@ -8,11 +8,11 @@ import base.vector3 : Vec3, cross, plus, scaled;
 import client.camera : CAMERA_FORWARD;
 import common.color : COLOR_CHANNELS, Spectrum;
 import common.graph : Graph;
-import common.perception : Lens, lenses;
+import common.perception : Lens;
 import common.position : Position;
 import geometry.cube : Cell;
 import geometry.lorentz : Shift = Motion;
-import plugins.api.api : Material;
+import contract.material : Material;
 import plugins.game.around : BlockSpot, spotAt;
 
 enum float LENS_AHEAD = 2.5f;
@@ -69,8 +69,8 @@ bool isAmongSpots(BlockSpot spot, const(BlockSpot)[] spots) {
 }
 
 void lensPlaced(ref Script world) {
-    uint placed = placeLensPanel(world, materialNamed("ship:rising-lens"));
-    world.game.world.lenses.refresh(world.game.world.graph.edits);
+    uint placed = placeLensPanel(world, world.game.materialNamed("ship:rising-lens"));
+    world.game.world.lenses.refresh(world.game.loaded.lenses,world.game.world.graph.edits);
     size_t gathered = world.game.world.lenses.placed.length;
     world.claim(Topic.perception, "A lens block set into the world is one the eye looks through: every lens cell placed is gathered for the view, by where it is and what cut it is.", placed > 0 && gathered == placed, Measure.of("lens cells placed", placed), Measure.of("gathered for the view", gathered));
 }
@@ -87,8 +87,8 @@ float meanBand(Spectrum light) {
 
 void lensCompose(ref Script world) {
     world.plane(degrees(0));
-    const(Lens)* rising = &lenses.ptr[materialNamed("ship:rising-lens").id];
-    const(Lens)* falling = &lenses.ptr[materialNamed("ship:falling-lens").id];
+    const(Lens)* rising = &world.game.loaded.lenses.lenses.ptr[world.game.materialNamed("ship:rising-lens").id];
+    const(Lens)* falling = &world.game.loaded.lenses.lenses.ptr[world.game.materialNamed("ship:falling-lens").id];
     Spectrum green = [0, 1, 0, 0, 0];
     Spectrum once = rising.map.mapped(green);
     Spectrum twice = rising.map.mapped(once);

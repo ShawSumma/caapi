@@ -9,8 +9,8 @@ import app.script : Script, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import base.maybe : Maybe;
 import base.units : Length;
-import plugins.api.api : Material;
-import plugins.game.game : Key;
+import contract.material : Material;
+import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -22,7 +22,7 @@ enum float TUNNEL_LIFT = 0.12f;
 void structureCityTunnel(ref Script world) {
     world.structure("city");
     walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, materialNamed(TUNNEL_MATERIAL), TUNNEL_RINGS);
+    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(TUNNEL_MATERIAL), TUNNEL_RINGS);
     world.check(found.exists, "no track bed lies within %u hops of the city's start", TUNNEL_RINGS);
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
@@ -30,9 +30,9 @@ void structureCityTunnel(ref Script world) {
         world.mode(MovementMode.walk);
         world.wait(walk.LANDING_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
-        const(char)[] floor = walk.nameOf(below);
+        const(char)[] floor = walk.nameOf(world,below);
         float under = -world.altitude().value;
-        world.claim(Topic.structures, "Subway lines run under the city's streets: a body let go over a track lands on its ballast or a rail, below the street.", world.isOnGround() && walk.isOneOf(below, TRACK_MATERIALS[]) && under > 0, Measure.of("standing on", floor), Measure.of("this far under the ground", under));
+        world.claim(Topic.structures, "Subway lines run under the city's streets: a body let go over a track lands on its ballast or a rail, below the street.", world.isOnGround() && walk.isOneOf(world,below, TRACK_MATERIALS[]) && under > 0, Measure.of("standing on", floor), Measure.of("this far under the ground", under));
     }
 }
 
@@ -50,16 +50,16 @@ float standOn(ref Script world, Position at) {
 }
 
 bool isStandingOn(ref Script world, string material) {
-    return world.isOnGround() && walk.isMaterial(walk.lookBelow(world), material);
+    return world.isOnGround() && walk.isMaterial(world,walk.lookBelow(world), material);
 }
 
 void structureSubwayStation(ref Script world) {
     world.structure("city");
     walk.spawn(world);
-    Maybe!Position rim = walk.ensureNearest(world, world.game.characterState.position, materialNamed(PLATFORM_EDGE), SUBWAY_RINGS);
+    Maybe!Position rim = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(PLATFORM_EDGE), SUBWAY_RINGS);
     world.check(rim.exists, "no platform's edge lies within %u hops of the city's start", SUBWAY_RINGS);
     if (!world.isFailed) {
-        Maybe!Position track = walk.ensureNearest(world, rim.value, materialNamed(TUNNEL_MATERIAL), 0);
+        Maybe!Position track = walk.ensureNearest(world, rim.value, world.game.materialNamed(TUNNEL_MATERIAL), 0);
         float bed = -float.infinity;
         if (track.exists) {
             bed = depthAt(world, track.value);
@@ -80,10 +80,10 @@ float depthAt(ref Script world, Position at) {
 void structureSubwayMezzanine(ref Script world) {
     world.structure("city");
     walk.spawn(world);
-    Maybe!Position mezzanine = walk.ensureNearest(world, world.game.characterState.position, materialNamed(MEZZANINE_MATERIAL), SUBWAY_RINGS);
+    Maybe!Position mezzanine = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(MEZZANINE_MATERIAL), SUBWAY_RINGS);
     world.check(mezzanine.exists, "no mezzanine lies within %u hops of the city's start", SUBWAY_RINGS);
     if (!world.isFailed) {
-        Maybe!Position rim = walk.ensureNearest(world, mezzanine.value, materialNamed(PLATFORM_EDGE), 0);
+        Maybe!Position rim = walk.ensureNearest(world, mezzanine.value, world.game.materialNamed(PLATFORM_EDGE), 0);
         float concourse = standOn(world, mezzanine.value);
         bool onConcourse = isStandingOn(world, MEZZANINE_MATERIAL);
         float platform = -float.infinity;
@@ -154,7 +154,7 @@ void structureSubwayWalk(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
         float down = cellsDown(world, street);
-        world.claim(Topic.structures, "A deep subway station is reached on foot from the street: from the sidewalk a body walks down the street entrance's stair to the mezzanine, across it and down the mezzanine's stair onto a platform.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(below, PLATFORM_MATERIALS[]) && down >= LEAST_ENTRANCE_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "A deep subway station is reached on foot from the street: from the sidewalk a body walks down the street entrance's stair to the mezzanine, across it and down the mezzanine's stair onto a platform.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, PLATFORM_MATERIALS[]) && down >= LEAST_ENTRANCE_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -184,7 +184,7 @@ void structureSubwayTransfer(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
         float down = cellsDown(world, bore);
-        world.claim(Topic.structures, "A transfer joins a shallow subway line to the deep line it crosses: a body walks from the shallow line's track down the passage's stair and onto the deep line's track.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(below, DEEP_FLOORS[]) && down >= LEAST_TRANSFER_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "A transfer joins a shallow subway line to the deep line it crosses: a body walks from the shallow line's track down the passage's stair and onto the deep line's track.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, DEEP_FLOORS[]) && down >= LEAST_TRANSFER_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -214,7 +214,7 @@ void structureSubwayWell(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
         float dropped = cellsDown(world, atDoor);
-        world.claim(Topic.structures, "Where a subway line ends short of a port, a doorway leads from its track into the well's shaft, level with a tread of the well's stair: a body walks from the track through the doorway onto the stair without falling.", started && level && reached == stops.count && world.isOnGround() && walk.isMaterial(below, CITY_WELL_STAIR) && dropped < MOST_DOOR_DROP, Measure.of("doorway's floor (cells under the road)", -door), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells dropped past the doorway", dropped), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "Where a subway line ends short of a port, a doorway leads from its track into the well's shaft, level with a tread of the well's stair: a body walks from the track through the doorway onto the stair without falling.", started && level && reached == stops.count && world.isOnGround() && walk.isMaterial(world,below, CITY_WELL_STAIR) && dropped < MOST_DOOR_DROP, Measure.of("doorway's floor (cells under the road)", -door), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells dropped past the doorway", dropped), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -246,7 +246,7 @@ void structureShallowPlatform(ref Script world) {
         size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
-        world.claim(Topic.structures, "A shallow subway platform stands two cells over the ballast with at least four cells clear over it under the street, and a body set on it stands and walks its length.", headroom >= LEAST_HEADROOM && rise == PLATFORM_RISE && stood && reached == stops.count && world.isOnGround() && walk.isOneOf(below, PLATFORM_MATERIALS[]), Measure.of("cells clear over the platform", headroom), Measure.of("platform over the ballast (cells)", rise), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "A shallow subway platform stands two cells over the ballast with at least four cells clear over it under the street, and a body set on it stands and walks its length.", headroom >= LEAST_HEADROOM && rise == PLATFORM_RISE && stood && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, PLATFORM_MATERIALS[]), Measure.of("cells clear over the platform", headroom), Measure.of("platform over the ballast (cells)", rise), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -264,7 +264,7 @@ struct HallCount {
 }
 
 HallCount hallLamps(ref Script world, walk.Sided end, int bed) {
-    Material lamp = materialNamed(HALL_LAMP);
+    Material lamp = world.game.materialNamed(HALL_LAMP);
     HallCount hall;
     foreach (z; HALL_FIRST_Z .. HALL_LAST_Z + 1) {
         foreach (x; HALL_LOW_X .. HALL_HIGH_X + 1) {
@@ -373,7 +373,7 @@ void structureSubwayThrough(ref Script world) {
         size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
-        world.claim(Topic.structures, "A station that continues across a vertex is whole through the joint: for ten cells either side of it nothing but the line's own two rails stands in the four cells over the ballast, both platform edges run unbroken for the four cells either side of it, short of the entrances' stairs, and a body walks the track bed from one edge into the next.", blocked == 0 && missing == 0 && started && reached == stops.count && world.isOnGround() && walk.isOneOf(below, DEEP_FLOORS[]), Measure.of("cells blocked over the track", blocked), Measure.of("platform edge cells missing", missing), Measure.of("ballast (cells under the road)", -bed), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "A station that continues across a vertex is whole through the joint: for ten cells either side of it nothing but the line's own two rails stands in the four cells over the ballast, both platform edges run unbroken for the four cells either side of it, short of the entrances' stairs, and a body walks the track bed from one edge into the next.", blocked == 0 && missing == 0 && started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, DEEP_FLOORS[]), Measure.of("cells blocked over the track", blocked), Measure.of("platform edge cells missing", missing), Measure.of("ballast (cells under the road)", -bed), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -405,6 +405,6 @@ void structureSubwayUnder(ref Script world) {
         size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
-        world.claim(Topic.structures, "Where a deep subway line passes under a shallow one its bore stays walkable: under the shallow line's ballast a body walks the deep track bed through the crossing from one edge into the next.", roofed && started && reached == stops.count && world.isOnGround() && walk.isOneOf(below, DEEP_FLOORS[]), Measure.of("cells clear over the deep ballast at the crossing", headroom), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(below)));
+        world.claim(Topic.structures, "Where a deep subway line passes under a shallow one its bore stays walkable: under the shallow line's ballast a body walks the deep track bed through the crossing from one edge into the next.", roofed && started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, DEEP_FLOORS[]), Measure.of("cells clear over the deep ballast at the crossing", headroom), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("walked", world.traveled().value - start), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }

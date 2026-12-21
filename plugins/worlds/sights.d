@@ -1,16 +1,22 @@
 module plugins.worlds.sights;
 
 import core.stdc.math : floor;
-import plugins.api.api : Api, KindTag, Leg, Material, SightKind, SightRule, Sighting, Sight, Site, SitePart, Spot, dataOf, tagNamed;
-import plugins.api.binding : List, Text;
-import caves = plugins.caves.caves;
+import contract.api : Api, dataOf;
+import contract.binding : List, Text;
+import contract.material : Material;
+import contract.sights : Leg, Sight, SightKind, SightRule, Sighting;
+import contract.site : Site, SitePart, Spot;
+import contract.tags : KindTag, tagNamed;
+import caves = plugins.caves.graph;
 import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
-import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, cornersOf, higherOf, middle, upright;
+import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, middle, upright;
 import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
+import plugins.worlds.homesteads : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
 import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
-import plugins.worlds.plugin : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isMouthAt, isPalaceFace, voidLayers;
+import plugins.worlds.trails : isMouthAt;
+import plugins.worlds.tuning : Land, Worlds;
 
 enum int SIGHT_LIFT = 3;
 enum float BESIDE_MOUTH = 11;
@@ -146,14 +152,14 @@ void declareShips(const(Api)* api) {
 }
 
 Turtle[GROUND_EDGES] quartersAt(Turtle vertex) {
-    return [vertex, vertex.right(), vertex.right().right(), vertex.left()];
+    return aroundCorner(vertex);
 }
 
 bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    const(Land)* land = &dataOf!Land(data);
     Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
     uint index = 0;
-    while (index < GROUND_EDGES && !(isPalaceFace(around[index], *root) && isDoorCorner(around[index]))) {
+    while (index < GROUND_EDGES && !(isPalaceFace(around[index], *land) && isDoorCorner(around[index]))) {
         index += 1;
     }
     if (index < GROUND_EDGES) {
@@ -166,10 +172,10 @@ bool probePalace(const(Api)* api, Site site, Sighting* seen, const(void)* data) 
 }
 
 bool probeCrown(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    const(Land)* land = &dataOf!Land(data);
     Turtle[GROUND_EDGES] around = quartersAt(Turtle(api, site));
     uint index = 0;
-    while (index < GROUND_EDGES && !(!isPalaceFace(around[index], *root) && isCrownFace(around[index], *root))) {
+    while (index < GROUND_EDGES && !(!isPalaceFace(around[index], *land) && isCrownFace(around[index], *land))) {
         index += 1;
     }
     if (index < GROUND_EDGES) {
@@ -183,7 +189,7 @@ bool probeCrown(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 
 bool probeWatchtower(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Turtle vertex = Turtle(api, site);
-    if (homesteadAt(vertex, dataOf!(caves.Root)(data)) != Homestead.watchtower) {
+    if (homesteadAt(vertex, dataOf!Land(data)) != Homestead.watchtower) {
         return false;
     } else {
         float height = groundCells(vertex);
@@ -193,7 +199,7 @@ bool probeWatchtower(const(Api)* api, Site site, Sighting* seen, const(void)* da
 }
 
 bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    const(caves.Root)* root = &dataOf!(caves.Root)(data);
+    const(caves.Root)* root = &dataOf!Land(data).root;
     Turtle vertex = Turtle(api, site);
     ulong hash = vertex.probeHash(SitePart.vertex);
     if (hash == root.spawn || root.forced.contains(hash) || !isMouthAt(vertex, hash, *root)) {
@@ -206,7 +212,7 @@ bool probeSinkhole(const(Api)* api, Site site, Sighting* seen, const(void)* data
 
 struct Sought {
     Find find;
-    caves.Root root;
+    Land land;
 }
 
 bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
@@ -214,8 +220,8 @@ bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Find wanted = sought.find;
     Turtle vertex = Turtle(api, site);
     caves.Memo memo;
-    caves.Bed bed = caves.Bed.ofSurface(&sought.root, &memo);
-    Housed housed = housedUnder(vertex, bed);
+    caves.Bed bed = caves.Bed.ofSurface(&sought.land.root, &memo);
+    Housed housed = housedUnder(vertex, bed, sought.land.worlds.finds);
     if (housed.find != wanted) {
         return false;
     } else {
@@ -234,7 +240,7 @@ bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 
 bool probeRuin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     Turtle vertex = Turtle(api, site);
-    Ruin under = ruinUnder(vertex);
+    Ruin under = ruinUnder(vertex, dataOf!(const(Worlds)*)(data).finds);
     if (under.found != Found.some) {
         return false;
     } else {
@@ -244,7 +250,7 @@ bool probeRuin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 }
 
 bool probeTemple(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    Placed placed = placedUnder(Turtle(api, site));
+    Placed placed = placedUnder(Turtle(api, site), *dataOf!(const(Worlds)*)(data));
     if (placed.found != Found.some) {
         return false;
     } else {
@@ -281,19 +287,20 @@ bool probeBottomRock(const(Api)* api, Site site, Sighting* seen, const(void)* da
     }
 }
 
-void declareSought(const(Api)* api, ref const caves.Root root) {
-    seek(api, "a palace", &probePalace, root);
-    seek(api, "a crown", &probeCrown, root);
-    seek(api, "a watchtower", &probeWatchtower, root);
-    seek(api, "a sinkhole to caves", &probeSinkhole, root);
+void declareSought(const(Api)* api, ref const Land land) {
+    const(Worlds)* worlds = land.worlds;
+    seek(api, "a palace", &probePalace, land);
+    seek(api, "a crown", &probeCrown, land);
+    seek(api, "a watchtower", &probeWatchtower, land);
+    seek(api, "a sinkhole to caves", &probeSinkhole, land);
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
     immutable string[3] titles = ["a buried bunker", "a buried lab", "a crystal geode"];
     foreach (index, kind; kinds) {
-        Sought sought = Sought(kind, root);
+        Sought sought = Sought(kind, land);
         seek(api, titles[index], &probeFind, sought);
     }
     double from = 0;
-    foreach (ref layer; voidLayers.layers.items[0 .. voidLayers.layers.count]) {
+    foreach (ref layer; worlds.voids.layers.slice()) {
         double until = from + VOID_SPAN;
         if (layer.until < until) {
             until = layer.until;
@@ -304,7 +311,7 @@ void declareSought(const(Api)* api, ref const caves.Root root) {
         }
         from = layer.until;
     }
-    seek(api, "a ruin on bottom rock", &probeRuin);
-    seek(api, "a temple on bottom rock", &probeTemple);
+    seek(api, "a ruin on bottom rock", &probeRuin, worlds);
+    seek(api, "a temple on bottom rock", &probeTemple, worlds);
     seek(api, "the bottom rock", &probeBottomRock);
 }
