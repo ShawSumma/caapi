@@ -11,15 +11,17 @@ import contract.sights : SightKind;
 import plugins.game.bindings : Bound, Extra, Rules, boundCount, infoOf, isAllowed;
 import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
 import plugins.game.game : Game;
-import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, RED, WHITE;
+import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RED, WHITE;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.names : NAME_CAPACITY, shownName;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, FOLDED_SIGN, UNFOLDED_SIGN, actOn, choiceGrid, heading, markOf, titleButton, titled;
+import plugins.game.widgets : CHEAT_LABEL_COLUMNS, Choice, FOLDED_SIGN, RowButton, UNFOLDED_SIGN, actOn, choiceGrid, heading, markOf, titled, titledAmong, window;
 import plugins.game.worldmenu : Deleting, MOST_CHOICES, MenuStage, PickKind, SaveEntry, SaveState, Saving, Unfolded, WorldPick;
 
 immutable string[SightKind.max + 1] START_KIND_TITLES = [SightKind.place: "landmarks", SightKind.ground: "kinds of ground", SightKind.sought: "things to find"];
+immutable Setting[3] SETTINGS_SHOWN = [Setting.menuOpacity, Setting.backdropShade, Setting.renderScale];
 enum uint SLIDER_NOTCHES = 40;
+enum uint SLIDER_ROWS = 2;
 enum uint MENU_FIXED_ROWS = 3;
 enum uint WORLDS_FIRST_ROW = 1;
 enum uint NEW_WORLD_FIRST_ROW = 2;
@@ -101,7 +103,7 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
     string resumeLabel = "resume";
     final switch (game.worlds.stage) {
         case MenuStage.opening:
-            title = "caapi: continue a world or start a new one";
+            title = "caapi";
             resumeLabel = "new world";
             UiAction starting = {kind: UiKind.open, index: Screen.newWorld};
             resume = starting;
@@ -109,21 +111,15 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
         case MenuStage.playing:
             break;
     }
-    Box content = titled(hud, area, title, resumeLabel, resume);
-    UiAction controls = {kind: UiKind.open, index: Screen.controls};
+    UiAction cheating = {kind: UiKind.open, index: Screen.cheats};
     UiAction settings = {kind: UiKind.open, index: Screen.settings};
-    float beside = titleButton(hud, resumeLabel, content.w + 2 * pad);
-    float wide = titleButton(hud, "controls", content.w + 2 * pad);
-    float controlsLeft = content.x + content.w - beside - pad - wide;
-    float settingsWide = titleButton(hud, "settings", content.w + 2 * pad);
-    float settingsLeft = controlsLeft - pad - settingsWide;
-    hud.button(Box(controlsLeft, content.y - row - 2 * pad, wide, row), "controls", Maybe!UiAction.of(controls));
-    hud.button(Box(settingsLeft, content.y - row - 2 * pad, settingsWide, row), "settings", Maybe!UiAction.of(settings));
+    UiAction controls = {kind: UiKind.open, index: Screen.controls};
+    RowButton[4] buttons = [RowButton("cheats", cheating), RowButton("settings", settings), RowButton("controls", controls), RowButton(resumeLabel, resume)];
+    uint skipped = 1;
     if (game.rules == Rules.creative) {
-        UiAction cheating = {kind: UiKind.open, index: Screen.cheats};
-        float cheatsWide = titleButton(hud, "cheats", content.w + 2 * pad);
-        hud.button(Box(settingsLeft - pad - cheatsWide, content.y - row - 2 * pad, cheatsWide, row), "cheats", Maybe!UiAction.of(cheating));
+        skipped = 0;
     }
+    Box content = titledAmong(hud, window(hud, area), title, buttons[skipped .. $]);
     savingLine(hud, game, content);
     if (game.worlds.failure.isPresent) {
         Panel told = Panel(content.x, content.y + row, row, content.w, hud.rowsIn(Box(content.x, content.y + row, content.w, content.h - 3 * row)));
@@ -185,12 +181,12 @@ void buildMenu(ref Hud hud, ref const Game game, Box area) {
 const(char)[] settingText(Setting setting, float value, char[] buffer) {
     final switch (setting) {
         case Setting.sensitivity:
-            return printed(buffer, "%.2f milliradians per count", cast(double)(value * 1000));
+            return printed(buffer, "%.2f mrad a count", cast(double)(value * 1000));
         case Setting.menuOpacity:
         case Setting.backdropShade:
             return printed(buffer, "%.0f%%", cast(double)(value * 100));
         case Setting.renderScale:
-            return printed(buffer, "%.2f scene pixels across a screen pixel", cast(double) value);
+            return printed(buffer, "x%.2f", cast(double) value);
     }
 }
 
@@ -207,12 +203,18 @@ void sliderRow(ref Hud hud, ref Panel panel, float value, Setting setting) {
     char[LINE_CAPACITY] valued;
     string label = SETTING_RANGES[setting].label;
     const(char)[] shown = settingText(setting, value, valued[]);
-    hud.row(panel, printed(buffer[], "%.*s: %.*s", cast(int) label.length, label.ptr, cast(int) shown.length, shown.ptr), WHITE);
+    float room = panel.width - hud.textWidth(shown);
+    if (hud.textWidth(label) + hud.columns(1) > room) {
+        hud.row(panel, printed(buffer[], "%.*s: %.*s", cast(int) label.length, label.ptr, cast(int) shown.length, shown.ptr), WHITE);
+    } else if (panel.takes(1)) {
+        hud.put(panel, 0, label, WHITE);
+        hud.put(panel, room, shown, GOLD);
+        panel.advance();
+    }
     if (panel.takes(1)) {
         float notch = panel.width / SLIDER_NOTCHES;
         float high = panel.row - hud.scale;
-        hud.rect(panel.x, panel.y, panel.width, high, RAISED);
-        hud.rect(panel.x, panel.y, panel.width * shareOf(setting, value), high, GOLD);
+        hud.fillBar(panel.x, panel.y, panel.width, shareOf(setting, value), GOLD);
         foreach (index; 0 .. SLIDER_NOTCHES) {
             Box spot = Box(panel.x + index * notch, panel.y, notch, high);
             UiAction choose = {kind: UiKind.setting, index: cast(uint) setting * SLIDER_NOTCHES + index};
@@ -229,10 +231,10 @@ void buildSettings(ref Hud hud, Box area) {
     UiAction back = {kind: UiKind.open, index: Screen.menu};
     Box content = titled(hud, area, "settings", "back", back);
     Panel panel = hud.scrollPanel(content, Column.first);
-    hud.row(panel, "click along a bar to set it", DIM);
-    foreach (setting; 0 .. Setting.max + 1) {
-        sliderRow(hud, panel, hud.config.valueOf(cast(Setting) setting), cast(Setting) setting);
+    foreach (setting; SETTINGS_SHOWN) {
+        sliderRow(hud, panel, hud.config.valueOf(setting), setting);
     }
+    hud.row(panel, "a higher render scale is smoother and slower", DIM);
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -259,8 +261,11 @@ void buildControls(ref Hud hud, ref const Game game, ref const Controls controls
             longestKey = higherOf(longestKey, keyShown(controls, bound).length);
         }
     }
-    hud.clippedText(content.x, content.y, content.w, "click a key, press another. Esc cancels", DIM);
-    Box list = Box(content.x, content.y + row, content.w, content.h - 2 * row - pad);
+    Panel mouse = Panel(content.x, content.y, row, content.w, SLIDER_ROWS);
+    sliderRow(hud, mouse, hud.config.valueOf(Setting.sensitivity), Setting.sensitivity);
+    float keysTop = content.y + SLIDER_ROWS * row;
+    hud.clippedText(content.x, keysTop, content.w, "click a key, press another. Esc cancels", DIM);
+    Box list = Box(content.x, keysTop + row, content.w, content.h - (SLIDER_ROWS + 2) * row - pad);
     Panel panel = hud.scrollPanel(list, Column.first);
     float labelWidth = hud.columns(cast(uint) longestLabel + 1);
     float wanted = labelWidth + hud.columns(cast(uint) longestKey + 2);

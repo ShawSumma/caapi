@@ -10,7 +10,7 @@ import common.content.load : Loaded;
 import common.content.mods : ModOrder, Reason, Refusal, refusedDependencyOf;
 import common.content.settings : MOD_KIND, parseOverrides, parseSettings;
 import common.perception : CHANNEL_NAMES;
-import contract.content : Content, ContentRef, EdgeView, FieldShape, Happening, Holder, Hook, Manifest, Misfit, Need;
+import contract.content : Content, ContentRef, Define, EdgeView, FieldShape, Happening, Holder, Hook, Manifest, Misfit, Need, Play;
 import contract.tags : ContractIndex = MaybeIndex;
 
 enum string AIR = "engine:air";
@@ -23,6 +23,10 @@ kind channel {
 }
 
 kind look {
+    glow: color light "the light the air sends down, as a look straight up through its band gathers it; air with none is dark"
+    strength: number 0.. = 1 "how many times that light it sends"
+    glows-from: number = 4 "the height over the ground its glowing band starts at"
+    glows-to: number = 8 "the height its glowing band ends at"
 }
 `;
 enum string USER_OWNER = "user settings";
@@ -36,32 +40,41 @@ ref ContentGraph graphOf(const(Content)* content) {
     return loadedOf(content).graph;
 }
 
-ContentRef contentNode(const(Content)* content, const(char)[] kind, const(char)[] name) {
-    return graphOf(content).defineNode(kind, name);
+ref ContentGraph graphIn(const(Define)* define) {
+    return *cast(ContentGraph*) define.host;
 }
 
-ContentRef contentEdge(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) {
-    return graphOf(content).defineEdge(kind, from, to, Need.required);
+ContentRef defineNode(const(Define)* define, const(char)[] kind, const(char)[] name) {
+    return graphIn(define).defineNode(kind, name);
 }
 
-ContentRef contentOptionalEdge(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) {
-    return graphOf(content).defineEdge(kind, from, to, Need.optional);
+ContentRef defineEdge(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) {
+    return graphIn(define).defineEdge(kind, from, to, Need.required);
 }
 
-void contentNumber(const(Content)* content, ContentRef target, const(char)[] key, double value) {
-    graphOf(content).setNumber(target, key, value);
+ContentRef defineOptionalEdge(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) {
+    return graphIn(define).defineEdge(kind, from, to, Need.optional);
 }
 
-void contentText(const(Content)* content, ContentRef target, const(char)[] key, const(char)[] value) {
-    graphOf(content).setText(target, key, value);
+void defineNumber(const(Define)* define, ContentRef target, const(char)[] key, double value) {
+    graphIn(define).setNumber(target, key, value);
 }
 
-void contentRemoveNode(const(Content)* content, const(char)[] name) {
-    graphOf(content).removeNode(name);
+void defineText(const(Define)* define, ContentRef target, const(char)[] key, const(char)[] value) {
+    graphIn(define).setText(target, key, value);
 }
 
-void contentRemoveEdges(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) {
-    graphOf(content).removeEdges(kind, from, to);
+void removeNode(const(Define)* define, const(char)[] name) {
+    graphIn(define).removeNode(name);
+}
+
+void removeEdges(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) {
+    graphIn(define).removeEdges(kind, from, to);
+}
+
+Define defineApi(ContentGraph* graph) {
+    Define define = {host: graph, node: &defineNode, edge: &defineEdge, optionalEdge: &defineOptionalEdge, number: &defineNumber, text: &defineText, removeNode: &removeNode, removeEdges: &removeEdges};
+    return define;
 }
 
 ContractIndex!Content contentFind(const(Content)* content, const(char)[] name) {
@@ -206,16 +219,32 @@ void contentMisfit(const(Content)* content, uint node, const(char)[] field, Misf
 }
 
 Content contentApi(Loaded* loaded) {
-    return Content(loaded, &contentNode, &contentEdge, &contentOptionalEdge, &contentNumber, &contentText, &contentRemoveNode, &contentRemoveEdges, &contentFind, &contentNameOf, &contentKindOf, &contentEdgeCount, &contentEdgeAt, &contentNumberOr, &contentTextAt, &contentSetting, &contentSettingText, &contentOrdinalOf, &contentRequire, &contentShapeOf, &contentMisfit);
+    Content content = {
+        host: loaded,
+        find: &contentFind,
+        nameOf: &contentNameOf,
+        kindOf: &contentKindOf,
+        edgeCount: &contentEdgeCount,
+        edgeAt: &contentEdgeAt,
+        numberOr: &contentNumberOr,
+        textAt: &contentTextAt,
+        setting: &contentSetting,
+        settingText: &contentSettingText,
+        ordinalOf: &contentOrdinalOf,
+        require: &contentRequire,
+        shapeOf: &contentShapeOf,
+        misfit: &contentMisfit,
+    };
+    return content;
 }
 
 const(char)[] keptText(ref ContentGraph graph, const(char)[] text) {
     return graph.textOf(graph.intern(text));
 }
 
-void fire(const(Hook)[] hooks, const(void)* host, Happening happening) {
+void fire(const(Hook)[] hooks, const(Play)* play, Happening happening) {
     foreach (hook; hooks) {
-        hook(host, happening);
+        hook(play, happening);
     }
 }
 
@@ -230,7 +259,7 @@ void defineEngine(ref ContentGraph graph) {
 
 void defineMods(ref Loaded loaded, const(Manifest)[] manifests, const(uint)[] order, const(char)[] overrides) {
     ContentGraph* graph = &loaded.graph;
-    Content api = contentApi(&loaded);
+    Define define = defineApi(graph);
     foreach (mod; order) {
         graph.ownedBy(manifests[mod].name);
         declare(*graph, manifests[mod].declarations, manifests[mod].name);
@@ -238,7 +267,7 @@ void defineMods(ref Loaded loaded, const(Manifest)[] manifests, const(uint)[] or
         parseSettings(*graph, made, manifests[mod].settings, manifests[mod].name);
         loadData(*graph, manifests[mod].data, manifests[mod].name);
         if (manifests[mod].define !is null) {
-            manifests[mod].define(&api);
+            manifests[mod].define(&define);
         }
     }
     graph.ownedBy(USER_OWNER);

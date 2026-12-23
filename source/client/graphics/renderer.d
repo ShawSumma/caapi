@@ -257,7 +257,7 @@ struct Renderer {
 
     void setupPipelines() {
         meshes.setup(core.physicalDevice, core.device, dimension);
-        voxels.setup(*materials, core.physicalDevice, core.device, swapchain.renderPass, core.graphicsQueue, swapchain.commandPool, swapchain.depth.view, swapchain.glow.view, swapchain.far.view);
+        voxels.setup(*materials, core.physicalDevice, core.device, swapchain.renderPass, core.graphicsQueue, swapchain.commandPool, swapchain.depth.view, swapchain.through.view, swapchain.far.view);
         cull.setup(core.device, voxels.commonUbo.buffer);
         bindMeshBuffers();
         landMap.setup(core.physicalDevice, core.device);
@@ -490,6 +490,7 @@ struct Renderer {
         VkClearValue[3] clears;
         clears[0].color.float32 = [0, 0, 0, CLEAR_GLOW];
         clears[1].depthStencil.depth = CLEAR_DEPTH;
+        clears[2].color.float32 = [1, 1, 1, 1];
         beginPass(commands, swapchain.renderPass, swapchain.sceneFramebuffer, swapchain.sceneExtent, clears[]);
         if (scene == Scene.world) {
             recordScene(commands, target);
@@ -648,7 +649,7 @@ struct Renderer {
         captureMarks.clear(CaptureMark.copying);
         if (!swapchain.isMinimized()) {
             ensureReadback();
-            voxels.updateInputDescriptors(core.device, swapchain.depth.view, swapchain.glow.view, swapchain.far.view);
+            voxels.updateInputDescriptors(core.device, swapchain.depth.view, swapchain.through.view, swapchain.far.view);
         }
     }
 

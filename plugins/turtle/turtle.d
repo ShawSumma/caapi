@@ -1,11 +1,12 @@
 module plugins.turtle.turtle;
 
-import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
+import core.stdc.math : acosh, atan2, ceil, fabs, floor;
 import contract.api : Api, Structure;
-import contract.grounds : KindId, Risen;
+import contract.grounds : Risen;
 import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, Down, Extent, Pen, Repeat, Rhythm, Section, Site, SitePart, Span, Spot, Turn, Weight;
+import contract.site : Box, ColumnCell, Cover, Down, Extent, Limb, Pen, Pull, Repeat, Rhythm, Section, Site, SitePart, Span, Spin, Spot, Turn, Turning, Weight, ZoneTurn;
 import contract.tags : KindTag, RoomTag, TAG_MIX;
+import plugins.turtle.lorentz : minkowski;
 
 enum double PI = 3.14159265358979323846;
 enum string SKY_LOOK = "base:sky";
@@ -17,8 +18,6 @@ enum double RADIANS_PER_DEGREE = PI / HALF_TURN;
 enum double DEGREES_PER_RADIAN = HALF_TURN / PI;
 enum int TURN_TREADS = 24;
 enum int STORY = 4;
-enum int STAIR_HEADROOM = 4;
-enum int TREAD_THICKNESS = 2;
 enum uint MOST_ROWS = 48;
 enum Rhythm EVERY_HEIGHT = Rhythm(0, 0, 0, Repeat.always);
 enum uint PERCENT = 100;
@@ -51,7 +50,7 @@ double roll()(ulong hash, ulong salt) {
     return (mixed(hash, salt) % PERCENT) / cast(double) PERCENT;
 }
 
-ulong hashed(ulong hash, ulong salt) {
+pragma(inline, true) ulong hashed(ulong hash, ulong salt) {
     ulong value = (hash ^ salt) * MIX;
     value ^= value >> FOLD_SHIFT;
     value *= MIX;
@@ -59,7 +58,7 @@ ulong hashed(ulong hash, ulong salt) {
     return value;
 }
 
-double unitOf(ulong hash, ulong salt) {
+pragma(inline, true) double unitOf(ulong hash, ulong salt) {
     return (hashed(hash, salt) >> UNIT_SHIFT) / cast(double) UNIT_STEPS;
 }
 
@@ -90,7 +89,7 @@ Box alongLine(Span x, Span y) {
     return Box(ColumnCell(x.low, y.low, 0), ColumnCell(x.high, y.high, 0), Extent.endless);
 }
 
-int floorDiv(int value, int divisor) {
+int floorDiv()(int value, int divisor) {
     int quotient = value / divisor;
     if (value % divisor != 0 && (value < 0) != (divisor < 0)) {
         return quotient - 1;
@@ -139,27 +138,57 @@ struct Tread {
     Span y;
 }
 
+struct Switchback {
+    Span near;
+    Span far;
+    int from;
+    int treads;
+
+    int period() const {
+        return 2 * (treads + 1);
+    }
+
+    Span landing() const {
+        return Span(near.low, far.high);
+    }
+
+    Span along(int tread) const {
+        int low = from + TREAD_DEPTH * tread;
+        return Span(low, low + TREAD_DEPTH - 1);
+    }
+
+    Span run() const {
+        return Span(along(-1).low, along(treads).high);
+    }
+
+    Tread treadAt(int index) const {
+        int at = floorMod(index, period());
+        if (at == 0) {
+            return Tread(landing(), along(-1));
+        } else if (at <= treads) {
+            return Tread(near, along(at - 1));
+        } else if (at == treads + 1) {
+            return Tread(landing(), along(treads));
+        } else {
+            return Tread(far, along(period() - 1 - at));
+        }
+    }
+}
+
 Span negated(Span span) {
     return Span(-span.high - 1, -span.low - 1);
 }
 
-Tread treadAround(int inner, int width, int sides, int index) {
-    int at = floorMod(index, 4 * (sides + 1));
-    int step = at % (sides + 1);
-    int depth = 2 * inner / sides;
-    Span ring = Span(inner, inner + width - 1);
-    Tread tread = Tread(ring, ring);
-    if (step > 0) {
-        tread.x = Span(inner - step * depth, inner - (step - 1) * depth - 1);
-    }
-    foreach (_; 0 .. at / (sides + 1)) {
-        tread = Tread(negated(tread.y), tread.x);
-    }
-    return tread;
-}
-
 Rhythm treadRhythm(int treads, int index, int descended) {
     return Rhythm(treads, floorMod(index - descended, treads), 1);
+}
+
+int middleCell(Span span) {
+    return floorDiv(span.low + span.high, 2);
+}
+
+int width(Span span) {
+    return span.high - span.low + 1;
 }
 
 float middle(Span span) {
@@ -170,7 +199,7 @@ bool isWithin(float at, Span span) {
     return !(at < span.low) && at < span.high + 1;
 }
 
-double smoothed(double share) {
+pragma(inline, true) double smoothed(double share) {
     return share * share * (3 - 2 * share);
 }
 
@@ -224,18 +253,12 @@ Rows ringRows(Span column, double inner, double outer) {
     return rows;
 }
 
-Rows discRows(Span column, double centreX, double centreY, double radius) {
-    Rows rows;
-    foreach (y; column.low .. column.high + 1) {
-        foreach (x; column.low .. column.high + 1) {
-            double across = x + 0.5 - centreX;
-            double along = y + 0.5 - centreY;
-            if (across * across + along * along < radius * radius) {
-                rows.add(x, y);
-            }
-        }
+uint wedgeAt(int cellX, int cellY) {
+    double turns = atan2(cellY + 0.5, cellX + 0.5) / (2 * PI);
+    if (turns < 0) {
+        turns += 1;
     }
-    return rows;
+    return lowerOf(cast(uint)(turns * TURN_TREADS), TURN_TREADS - 1);
 }
 
 Rows[TURN_TREADS] wedgeRows(Span column, double inner, double outer) {
@@ -250,14 +273,33 @@ Rows[TURN_TREADS] wedgeRows(Span column, double inner, double outer) {
     return wedges;
 }
 
-Span treadSpan(int tread) {
-    return Span(higherOf(0, tread - TREAD_THICKNESS + 1), tread);
+Rows discRows(Span column, double centreX, double centreY, double radius) {
+    Rows rows;
+    foreach (y; column.low .. column.high + 1) {
+        foreach (x; column.low .. column.high + 1) {
+            double across = x + 0.5 - centreX;
+            double along = y + 0.5 - centreY;
+            if (across * across + along * along < radius * radius) {
+                rows.add(x, y);
+            }
+        }
+    }
+    return rows;
 }
 
 enum Along : ubyte {
     x,
     y,
 }
+
+enum Side : ubyte {
+    xLow,
+    yLow,
+    xHigh,
+    yHigh,
+}
+
+immutable Side[4] SIDES = [Side.xLow, Side.yLow, Side.xHigh, Side.yHigh];
 
 Box line(Along along, Span span, Span z) {
     if (along == Along.x) {
@@ -276,19 +318,6 @@ void grass(Turtle face, Material material) {
 
 void lawn(const(Api)* api, Site face, ref const Risen risen, ref const Material material) {
     grass(Turtle(api, face), material);
-}
-
-uint wedgeAt(int cellX, int cellY) {
-    double turns = atan2(cellY + 0.5, cellX + 0.5) / (2 * PI);
-    if (turns < 0) {
-        turns += 1;
-    }
-    return lowerOf(cast(uint)(turns * TURN_TREADS), TURN_TREADS - 1);
-}
-
-Offset onWedge()(int tread, double radius) {
-    double angle = (floorMod(tread, TURN_TREADS) + 0.5) * 2 * PI / TURN_TREADS;
-    return Offset(cast(float)(radius * cos(angle)), cast(float)(radius * sin(angle)));
 }
 
 Turtle upright(Turtle site) {
@@ -355,10 +384,23 @@ Turtle settled(Turtle start) {
     return hashedAround(start, Around.rolled).lowest();
 }
 
-enum int WELL_TREADS = 8;
+enum int WELL_TREADS = 6;
+enum Span WELL_WHOLE = Span(-PORT, PORT - 1);
+enum Span WELL_FIRST_LANE = Span(0, PORT - 1);
+enum Span WELL_SECOND_LANE = Span(-PORT, -1);
+enum Tread WELL_WALL = Tread(Span(-1, 0), Span(-TREAD_DEPTH, TREAD_DEPTH - 1));
+
+immutable Tread[WELL_TREADS] WELL_FLIGHTS = [
+    Tread(WELL_WHOLE, Span(-PORT, -TREAD_DEPTH - 1)),
+    Tread(WELL_FIRST_LANE, Span(-TREAD_DEPTH, -1)),
+    Tread(WELL_FIRST_LANE, Span(0, TREAD_DEPTH - 1)),
+    Tread(WELL_WHOLE, Span(TREAD_DEPTH, PORT - 1)),
+    Tread(WELL_SECOND_LANE, Span(0, TREAD_DEPTH - 1)),
+    Tread(WELL_SECOND_LANE, Span(-TREAD_DEPTH, -1)),
+];
 
 Tread wellTreadAt(int index) {
-    return treadAround(1, PORT - 1, 1, index);
+    return WELL_FLIGHTS[floorMod(index, WELL_TREADS)];
 }
 
 enum Winding : ubyte {
@@ -469,7 +511,7 @@ struct Turtle {
         return api.column(api);
     }
 
-    void fail(const(char)* message) const {
+    void fail(const(char)[] message) const {
         api.fail(api, message);
     }
 
@@ -508,25 +550,23 @@ struct Turtle {
         return area.extent == Extent.endless || area.low.z <= area.high.z;
     }
 
-    void paint(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
+    void cover(Material material, Box area, Rhythm rhythm, Cover how) const {
         Box kept = withinHeights(area);
         if (isWithinHeights(kept)) {
-            api.paint(api, site, material, kept, rhythm);
+            api.paint(api, site, material, kept, rhythm, how);
         }
+    }
+
+    void paint(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
+        cover(material, area, rhythm, Cover.over);
     }
 
     void fill(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
-        Box kept = withinHeights(area);
-        if (isWithinHeights(kept)) {
-            api.fill(api, site, material, kept, rhythm);
-        }
+        cover(material, area, rhythm, Cover.intoAir);
     }
 
     void replace(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
-        Box kept = withinHeights(area);
-        if (isWithinHeights(kept)) {
-            api.replace(api, site, material, kept, rhythm);
-        }
+        cover(material, area, rhythm, Cover.intoSolid);
     }
 
     void emit(Material material, Box area, Rhythm rhythm = EVERY_HEIGHT) const {
@@ -534,15 +574,15 @@ struct Turtle {
     }
 
     void zone(Box area, Down down, Weight weight) const {
-        api.zone(api, site, area, down, weight);
+        api.zone(api, site, area, Pull(down, weight));
     }
 
     void turningZone(Box area, Down down, Down held, Span ramp, Weight weight) const {
-        api.turningZone(api, site, area, down, held, ramp, weight);
+        api.zone(api, site, area, Pull(down, weight, Spin.still, ZoneTurn(Turning.outward, held, ramp)));
     }
 
     void spinZone(Box area, Down down, Weight weight) const {
-        api.spinZone(api, site, area, down, weight);
+        api.zone(api, site, area, Pull(down, weight, Spin.spinning));
     }
 
     void room(Box area, RoomTag named) const {
@@ -565,18 +605,6 @@ struct Turtle {
         }
     }
 
-    void clearOver(ref const Rows room, int tread) const {
-        int low = higherOf(0, tread + 1);
-        int high = lowerOf(edgeCells() - 1, tread + STAIR_HEADROOM);
-        if (low <= high) {
-            paintRows(Material.none, room, Span(low, high));
-        }
-    }
-
-    Turtle columnSite() const {
-        return Turtle(api, api.columnSite(api, site));
-    }
-
     void stop(float x, float y, float z) const {
         api.stop(api, site, Spot(x, y, z));
     }
@@ -593,8 +621,8 @@ struct Turtle {
         return api.grow(api, site, structure, data, size);
     }
 
-    void dropGround(KindId kind, uint edges) const {
-        api.dropGround(api, site, kind, edges);
+    void dropGround(KindTag dropped, uint edges) const {
+        api.dropGround(api, site, dropped, edges);
     }
 
     bool claim(SitePart part) const {
@@ -611,6 +639,10 @@ struct Turtle {
 
     KindTag probeRising() const {
         return api.probeRising(api, site);
+    }
+
+    bool probeLowerTaken() const {
+        return api.probeLowerTaken(api, site);
     }
 
     bool probePort() const {
@@ -638,10 +670,6 @@ struct Turtle {
         return api.probeBottom(api, site);
     }
 
-    bool build(const(char)* world) const {
-        return api.build(api, world, site);
-    }
-
     Drawing openPen() const {
         return Drawing(api, api.openPen(api, site));
     }
@@ -656,12 +684,24 @@ struct Turtle {
     }
 }
 
-double lorentzOf(Drawing a, size_t first, Drawing b, size_t second) {
-    double product = -a.pen.frame[first + TIME_ROW] * b.pen.frame[second + TIME_ROW];
-    foreach (row; 0 .. TIME_ROW) {
-        product += a.pen.frame[first + row] * b.pen.frame[second + row];
+bool probeFoot(Turtle corner, ref const Risen risen) {
+    ulong own = corner.probeHash(SitePart.vertex);
+    ulong foot = Turtle(corner.api, risen.foot).probeHash(SitePart.vertex);
+    return own == foot;
+}
+
+bool probeTaken(Turtle corner, ref const Risen risen) {
+    bool taken = corner.probeRising().exists;
+    if (!taken && risen.hasRisen) {
+        taken = probeFoot(corner, risen);
     }
-    return product;
+    return taken;
+}
+
+double lorentzOf(Drawing a, size_t first, Drawing b, size_t second) {
+    double[4] one = a.pen.frame[first .. first + 4];
+    double[4] other = b.pen.frame[second .. second + 4];
+    return minkowski(one, other);
 }
 
 Turtle backOf(Turtle start) {
@@ -684,26 +724,73 @@ enum Axis : ubyte {
 
 immutable Axis[2] CROSS = [Axis.x, Axis.y];
 
-Turtle along(Turtle frame, Axis axis, int sign) {
+enum uint WAY_COUNT = 6;
+
+enum Way : ubyte {
+    zPlus,
+    zMinus,
+    xPlus,
+    xMinus,
+    yPlus,
+    yMinus,
+}
+
+immutable Way[WAY_COUNT] WAYS = [Way.zPlus, Way.zMinus, Way.xPlus, Way.xMinus, Way.yPlus, Way.yMinus];
+
+Way wayOf(Axis axis, int sign) {
     final switch (axis) {
         case Axis.x:
             if (sign > 0) {
-                return frame.right();
+                return Way.xPlus;
             } else {
-                return frame.left();
+                return Way.xMinus;
             }
         case Axis.y:
             if (sign > 0) {
-                return frame.pitchUp();
+                return Way.yPlus;
             } else {
-                return frame.pitchDown();
+                return Way.yMinus;
             }
         case Axis.z:
             if (sign > 0) {
-                return frame;
+                return Way.zPlus;
             } else {
-                return frame.pitchUp().pitchUp();
+                return Way.zMinus;
             }
+    }
+}
+
+Way opposite(Way way) {
+    final switch (way) {
+        case Way.zPlus:
+            return Way.zMinus;
+        case Way.zMinus:
+            return Way.zPlus;
+        case Way.xPlus:
+            return Way.xMinus;
+        case Way.xMinus:
+            return Way.xPlus;
+        case Way.yPlus:
+            return Way.yMinus;
+        case Way.yMinus:
+            return Way.yPlus;
+    }
+}
+
+Turtle along(Turtle frame, Way way) {
+    final switch (way) {
+        case Way.zPlus:
+            return frame;
+        case Way.zMinus:
+            return frame.pitchUp().pitchUp();
+        case Way.xPlus:
+            return frame.right();
+        case Way.xMinus:
+            return frame.left();
+        case Way.yPlus:
+            return frame.pitchUp();
+        case Way.yMinus:
+            return frame.pitchDown();
     }
 }
 
@@ -739,7 +826,7 @@ Span near(int sign, int from, int to) {
     }
 }
 
-Axis upOf(Turtle start) {
+Axis steeperAxisOf(Turtle start) {
     if (fabs(riseOf(start, Axis.x)) > fabs(riseOf(start, Axis.y))) {
         return Axis.x;
     } else {
@@ -764,7 +851,6 @@ Box boxAcross(Axis up, Span wide, Span height, Span along) {
 }
 
 enum uint CORNER_WAYS = 4;
-enum uint VERTEX_WAYS = 6;
 
 Turtle[CORNER_WAYS] aroundCorner(Turtle corner) {
     return [corner, corner.right(), corner.right().right(), corner.left()];
@@ -785,12 +871,20 @@ Turtle[FACES_AROUND] facesAround(Turtle site) {
     return faces;
 }
 
-Turtle[VERTEX_WAYS] waysFrom(Turtle end) {
-    return [end, end.right(), end.left(), end.pitchUp(), end.pitchDown(), end.pitchUp().pitchUp()];
+Turtle[WAY_COUNT] waysFrom(Turtle end) {
+    Turtle[WAY_COUNT] ways;
+    foreach (way; WAYS) {
+        ways[way] = along(end, way);
+    }
+    return ways;
+}
+
+bool isPainter(Turtle chunk, ulong edge) {
+    return edge < chunk.right().probeHash(SitePart.edge) && edge < chunk.pitchUp().probeHash(SitePart.edge);
 }
 
 Turtle upwardFrom(Turtle end) {
-    Turtle[VERTEX_WAYS] ways = waysFrom(end);
+    Turtle[WAY_COUNT] ways = waysFrom(end);
     Turtle steepest = end;
     double most = end.openPen().rise();
     foreach (way; ways[1 .. $]) {
@@ -1042,17 +1136,17 @@ struct Drawing {
     }
 
     Drawing limb(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limb(api, pen, material, cells, fromRadius, toRadius);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.solid);
         return forward(cells);
     }
 
     Drawing limbBuilt(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limbBuilt(api, pen, material, cells, fromRadius, toRadius);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.built);
         return forward(cells);
     }
 
     Drawing limbFilled(Material material, double cells, double fromRadius, double toRadius) const {
-        api.limbFilled(api, pen, material, cells, fromRadius, toRadius);
+        api.limb(api, pen, material, cells, fromRadius, toRadius, Limb.filled);
         return forward(cells);
     }
 
@@ -1070,7 +1164,7 @@ struct Drawing {
     }
 
     void leaves(Material material, double radius) const {
-        api.leaves(api, pen, material, radius);
+        api.limb(api, pen, material, 0, radius, radius, Limb.leafy);
     }
 
     double rollUnit() const {

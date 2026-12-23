@@ -1,7 +1,5 @@
-look look { }
-
-area deck-area { title: "deck", within -> horospheres:great-tree-area }
-area stair-area { title: "stair", within -> horospheres:great-tree-area }
+area deck-area { title: "deck", within -> grounds:great-tree-area }
+area stair-area { title: "stair", within -> grounds:great-tree-area }
 
 arbor-materials materials {
     step -> base:spruce-wood
@@ -11,6 +9,7 @@ arbor-materials materials {
     lawn -> base:grass
     bench -> pharmacology:bench
     vine -> base:willow-leaves
+    ladder -> base:hangvine
     hut -> base:birch-wood
     roof -> base:red-sandstone
 }

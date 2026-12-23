@@ -14,6 +14,7 @@ import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import common.graph : Graph;
 import common.neighbors : isInside;
 import common.node : Chunk, ChunkSlot, ChunkState, cellIndex;
@@ -769,7 +770,7 @@ double shareOf(size_t part, size_t whole) {
 
 ExitStatus printBoulderCensus(FILE* output, Worlds* worlds, Worldgen worldgen, Maybe!float samples) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool done = false;

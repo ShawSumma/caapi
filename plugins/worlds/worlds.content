@@ -4,9 +4,9 @@ extend terrain base:terrain {
 
 worlds-grounds grounds {
     grounds -> [
-        { tag: horospheres:wild, under: open, crust: risen }
-        { tag: horospheres:city, under: sealed }
-        { tag: horospheres:backrooms, under: sealed }
+        { tag: grounds:wild, under: open, crust: risen }
+        { tag: grounds:city, under: sealed }
+        { tag: grounds:backrooms, under: sealed }
         { tag: vaults:vaults, under: sealed, crust: risen }
         { tag: skies:terraces, under: sealed, crust: risen }
         { tag: skies:garden, under: sealed, crust: risen }
@@ -24,22 +24,24 @@ worlds-voids voids {
     ]
 }
 
+worlds-library risen-library { ground: library:library, stacks: library:stacks, under: library:books }
+
 worlds-sights sights {
     sights -> [
-        { title: "a wild ground", tag: horospheres:wild }
-        { title: "a city", tag: horospheres:city }
+        { title: "a wild ground", tag: grounds:wild }
+        { title: "a city", tag: grounds:city }
         { title: "a library", tag: library:library }
         { title: "the library's stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
         { title: "a vault", tag: vaults:vaults }
         { title: "terraces", tag: skies:terraces }
         { title: "a sky garden", tag: skies:garden }
         { title: "a trellis", tag: skies:trellis }
-        { title: "a great tree", tag: horospheres:tree }
+        { title: "a great tree", tag: grounds:tree }
         { title: "a hanging maze", tag: lattice:maze }
     ]
 }
 
-look ways { }
+look ways { glow: #7d86b8, strength: 0.8, glows-from: -15, glows-to: -4.5 }
 look upper { }
 look drift { }
 look branch { }

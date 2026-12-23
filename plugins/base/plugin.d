@@ -12,6 +12,6 @@ immutable Manifest MANIFEST = Manifest("base", BASE_VERSION, null, null, null, n
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     foreach (ref named; FORMS) {
-        registry.addForm(registry, named.name.ptr, &named.form);
+        registry.addForm(registry, named.name, &named.form);
     }
 }

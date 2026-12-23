@@ -13,6 +13,7 @@ import common.worldgen.grown : grownPlantAt;
 import common.worldgen.lineage : Heft, Lineage, TENTHS;
 import contract.material : Material;
 import geometry.lorentz : Point;
+import plugins.branching.branching : Tissue;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : ItemKind, itemOf;
 import plugins.game.air : airAt;
@@ -22,7 +23,6 @@ import plugins.game.names : materialName;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.records : COLLECTOR_RECORD, CUT_RECORD, PICKED_RECORD, PLACED_LIVING_RECORD, PLANTED_RECORD;
 import plugins.pharmacology.bodies : Branched, BranchedCell, branchedAt, layBranched, witherBranched;
-import plugins.pharmacology.branching : Tissue;
 import plugins.pharmacology.breeding : branchingPlantOf, expressionIn, hangingPlantOf, isLiving, isPlant, mixtureOf, strandOf;
 import plugins.pharmacology.compounds : PLANT_DOSE, scanReceptors;
 import plugins.pharmacology.cycles : Life, Rooted;
@@ -277,7 +277,7 @@ void plantBud(ref Game game, ChunkId chunk, uint cell, Lineage genes, Heft bred,
     Placement at = Placement(chunk, coordsOfBlock(game, BlockSpot(chunk, cell)));
     NodeGrounds known;
     Maybe!int rising = risingAt(game, known, at);
-    if (rising.exists && game.world.graph.palette.isGroundAt(game.heldBeside(at, downOfRising(rising.value)), species) &&game.world.setVoxel(chunk, at.coords, species)) {
+    if (rising.exists && game.world.graph.palette.isGroundAt(game.heldBeside(at, downOfRising(rising.value)), species) && game.world.setVoxel(chunk, at.coords, species)) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
         game.write(Told.rooted, printed(buffer[], "the %.*s took root: its stalk stands with a bud in %.0fs", cast(int) name.length, name.ptr, ripening));
     } else {

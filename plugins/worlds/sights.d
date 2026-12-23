@@ -1,17 +1,17 @@
 module plugins.worlds.sights;
 
 import core.stdc.math : floor;
-import contract.api : Api, dataOf;
+import contract.api : Api, Declare, dataOf;
 import contract.binding : List, Text;
 import contract.material : Material;
 import contract.sights : Leg, Sight, SightKind, SightRule, Sighting;
 import contract.site : Site, SitePart, Spot;
-import contract.tags : KindTag, tagNamed;
+import contract.tags : KindTag, kindNamed;
 import caves = plugins.caves.graph;
 import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
-import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
-import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, middle, upright;
+import plugins.ship.trunk : LANDINGS, LANDING_STOP, OUTSIDE_STOP;
+import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, upright;
 import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
 import plugins.worlds.homesteads : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
 import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
@@ -49,35 +49,30 @@ KindTag tagOrNone(const(char)[] name) {
     if (name.length == 0) {
         return KindTag.init;
     } else {
-        return KindTag.of(tagNamed(name));
+        return kindNamed(name);
     }
 }
 
-void declare(Turtle at, const(char)[] title, Spot stand, Spot toward) {
-    Sight sight = {title: title, kind: SightKind.place, at: Sighting(at.site, stand, toward)};
-    at.api.sight(at.api, &sight);
-}
-
-void seek(T)(const(Api)* api, const(char)[] title, SightRule rule, ref const T data) {
+void seek(T)(const(Declare)* declare, const(char)[] title, SightRule rule, ref const T data) {
     Sight sight = {title: title, kind: SightKind.sought, rule: rule, data: &data, size: T.sizeof};
-    api.sight(api, &sight);
+    declare.sight(declare, &sight);
 }
 
-void seek(const(Api)* api, const(char)[] title, SightRule rule) {
+void seek(const(Declare)* declare, const(char)[] title, SightRule rule) {
     Sight sight = {title: title, kind: SightKind.sought, rule: rule};
-    api.sight(api, &sight);
+    declare.sight(declare, &sight);
 }
 
-void declareGrounds(const(Api)* api, ref const GroundSights grounds) {
+void declareGrounds(const(Declare)* declare, ref const GroundSights grounds) {
     foreach (ref ground; grounds.sights.slice()) {
         Sight sight = {title: ground.title.text, kind: SightKind.ground, at: Sighting(Site.init, GROUND_STAND, GROUND_MIDDLE), ground: tagOrNone(ground.tag.text), over: tagOrNone(ground.over.text), below: ground.below};
-        api.sight(api, &sight);
+        declare.sight(declare, &sight);
     }
 }
 
-void declareGround(const(Api)* api, const(char)[] title, KindTag ground, Spot stand, Spot toward) {
+void declareGround(const(Declare)* declare, const(char)[] title, KindTag ground, Spot stand, Spot toward) {
     Sight sight = {title: title, kind: SightKind.ground, at: Sighting(Site.init, stand, toward), ground: ground};
-    api.sight(api, &sight);
+    declare.sight(declare, &sight);
 }
 
 float groundCells(Turtle vertex) {
@@ -89,14 +84,13 @@ Sighting mouthSighting(Turtle vertex) {
     return Sighting(upright(vertex).site, Spot(BESIDE_MOUTH, BESIDE_MOUTH, height), Spot(0, 0, height - 2 * SIGHT_LIFT));
 }
 
-void declareMouth(Turtle vertex, const(char)[] title) {
-    Sighting seen = mouthSighting(vertex);
-    declare(upright(vertex), title, seen.stand, seen.toward);
+void declareMouth(const(Declare)* declare, Turtle vertex, const(char)[] title) {
+    Sight sight = {title: title, kind: SightKind.place, at: mouthSighting(vertex)};
+    declare.sight(declare, &sight);
 }
 
 Sighting doorSighting(Turtle up) {
-    float door = middle(treadOfHeight(0).y);
-    return Sighting(up.site, Spot(OUTSIDE_STOP, door, SIGHT_LIFT), Spot(0, door, SIGHT_LIFT));
+    return Sighting(up.site, Spot(OUTSIDE_STOP, -LANDING_STOP, SIGHT_LIFT), Spot(0, -LANDING_STOP, SIGHT_LIFT));
 }
 
 bool probeShipDoor(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
@@ -142,13 +136,13 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
     }
 }
 
-void declareShips(const(Api)* api) {
-    seek(api, "the Ship's trunk door", &probeShipDoor);
-    seek(api, "the Ship's first pivot", &probeShipPivot);
+void declareShips(const(Declare)* declare) {
+    seek(declare, "the Ship's trunk door", &probeShipDoor);
+    seek(declare, "the Ship's first pivot", &probeShipPivot);
     CabinKind light = CabinKind.light;
     CabinKind heavy = CabinKind.heavy;
-    seek(api, "Ochre, a moon", &probeMoon, light);
-    seek(api, "Monu, a moon", &probeMoon, heavy);
+    seek(declare, "Ochre, a moon", &probeMoon, light);
+    seek(declare, "Monu, a moon", &probeMoon, heavy);
 }
 
 Turtle[GROUND_EDGES] quartersAt(Turtle vertex) {
@@ -287,17 +281,17 @@ bool probeBottomRock(const(Api)* api, Site site, Sighting* seen, const(void)* da
     }
 }
 
-void declareSought(const(Api)* api, ref const Land land) {
+void declareSought(const(Declare)* declare, ref const Land land) {
     const(Worlds)* worlds = land.worlds;
-    seek(api, "a palace", &probePalace, land);
-    seek(api, "a crown", &probeCrown, land);
-    seek(api, "a watchtower", &probeWatchtower, land);
-    seek(api, "a sinkhole to caves", &probeSinkhole, land);
+    seek(declare, "a palace", &probePalace, land);
+    seek(declare, "a crown", &probeCrown, land);
+    seek(declare, "a watchtower", &probeWatchtower, land);
+    seek(declare, "a sinkhole to caves", &probeSinkhole, land);
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
     immutable string[3] titles = ["a buried bunker", "a buried lab", "a crystal geode"];
     foreach (index, kind; kinds) {
         Sought sought = Sought(kind, land);
-        seek(api, titles[index], &probeFind, sought);
+        seek(declare, titles[index], &probeFind, sought);
     }
     double from = 0;
     foreach (ref layer; worlds.voids.layers.slice()) {
@@ -307,11 +301,11 @@ void declareSought(const(Api)* api, ref const Land land) {
         }
         Depth depth = Depth((from + until) / 2);
         if (layer.title.text.length > 0) {
-            seek(api, layer.title.text, &probeUnderCrust, depth);
+            seek(declare, layer.title.text, &probeUnderCrust, depth);
         }
         from = layer.until;
     }
-    seek(api, "a ruin on bottom rock", &probeRuin, worlds);
-    seek(api, "a temple on bottom rock", &probeTemple, worlds);
-    seek(api, "the bottom rock", &probeBottomRock);
+    seek(declare, "a ruin on bottom rock", &probeRuin, worlds);
+    seek(declare, "a temple on bottom rock", &probeTemple, worlds);
+    seek(declare, "the bottom rock", &probeBottomRock);
 }

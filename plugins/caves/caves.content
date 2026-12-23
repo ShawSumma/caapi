@@ -18,7 +18,7 @@ caves-materials materials {
 }
 
 caves-stack city-stack {
-    ground: horospheres:city
+    ground: grounds:city
     layers -> [culvert cistern { from: $built-second } slag { from: $built-third }]
 }
 
@@ -30,7 +30,7 @@ caves-theme culvert {
     vein-odds: 0.08
     lit -> base:light-panel
     veined -> base:grey-brick
-    formations: beams { beam -> base:steel }
+    formations -> [steel-beams]
 }
 
 caves-theme cistern {
@@ -41,7 +41,7 @@ caves-theme cistern {
     vein-odds: 0.06
     lit -> base:light-panel
     veined -> base:tide-stone
-    formations: pillars { standing -> base:grey-brick }
+    formations -> [brick-pillars]
 }
 
 caves-theme slag {
@@ -52,11 +52,11 @@ caves-theme slag {
     vein-odds: 0.15
     lit -> base:sunlight
     veined -> base:ember-stone
-    formations: columns { hanging -> base:steel, standing -> base:basalt }
+    formations -> [basalt-columns steel-teeth]
 }
 
 caves-stack backrooms-stack {
-    ground: horospheres:backrooms
+    ground: grounds:backrooms
     layers -> [damp flooded { from: $built-second } boiler { from: $built-third }]
 }
 
@@ -69,7 +69,7 @@ caves-theme damp {
     vein-odds: 0.3
     lit -> base:light-panel
     veined -> base:ceiling-tile
-    formations: pillars { standing -> base:concrete }
+    formations -> [concrete-pillars]
 }
 
 caves-theme flooded {
@@ -80,7 +80,7 @@ caves-theme flooded {
     vein-odds: 0.2
     lit -> base:light-panel
     veined -> base:stained-wallpaper
-    formations: pillars { standing -> base:plaster }
+    formations -> [plaster-pillars]
 }
 
 caves-theme boiler {
@@ -91,7 +91,7 @@ caves-theme boiler {
     vein-odds: 0.1
     lit -> base:sunlight
     veined -> base:mist-stone
-    formations: beams { beam -> base:steel }
+    formations -> [steel-beams]
 }
 
 caves-stack vaults-stack {
@@ -107,7 +107,7 @@ caves-theme crypt {
     vein-odds: 0.08
     lit -> base:sunlight
     veined -> base:mist-stone
-    formations: pillars { standing -> base:marble }
+    formations -> [marble-pillars]
 }
 
 caves-theme reliquary {
@@ -118,7 +118,7 @@ caves-theme reliquary {
     vein-odds: 0.1
     lit -> base:sunlight
     veined -> base:mist-stone
-    formations: chandelier { hanging -> base:limestone, chandelier -> base:glass }
+    formations -> [glass-chandelier limestone-spikes]
 }
 
 caves-theme drowned {
@@ -129,11 +129,11 @@ caves-theme drowned {
     vein-odds: 0.1
     lit -> base:light-panel
     veined -> base:tide-stone
-    formations: columns { hanging -> base:marble, standing -> base:red-sandstone }
+    formations -> [sandstone-columns marble-teeth]
 }
 
 caves-stack wild-stack {
-    ground: horospheres:wild
+    ground: grounds:wild
     over: risen
     layers -> [rooted fungal { from: 1.6 }]
 }
@@ -144,7 +144,7 @@ caves-theme rooted {
     elsewhere -> base:dirt
     ceiling-odds: 0.02
     lit -> base:light-panel
-    formations: roots { hanging -> base:oak-wood, standing -> base:mushroom-stem }
+    formations -> [oak-roots stalks]
     dome: 10.8
 }
 
@@ -157,7 +157,7 @@ caves-theme fungal {
     vein-odds: 0.1
     lit -> base:light-panel
     veined -> base:mushroom-cap
-    formations: roots { hanging -> base:flower-stem, standing -> base:mushroom-stem }
+    formations -> [flower-roots stalks]
 }
 
 let glow-from = 1.2
@@ -174,14 +174,14 @@ caves-stack sealed-stack {
 }
 
 caves-well city-well {
-    ground: horospheres:city
+    ground: grounds:city
     stair -> base:steel
     lining -> base:concrete
     lining-below: 12
 }
 
 caves-well backrooms-well {
-    ground: horospheres:backrooms
+    ground: grounds:backrooms
     stair -> base:concrete
     lining -> base:wet-concrete
     lining-below: 31
@@ -207,7 +207,7 @@ caves-theme sealed-frost {
     vein-odds: 0.06
     lit -> base:light-panel
     veined -> base:mist-stone
-    formations: icicles { hanging -> base:ice }
+    formations -> [icicles]
     dome: 10.8
 }
 
@@ -220,7 +220,7 @@ caves-theme sealed-glow {
     vein-odds: 0.08
     lit -> base:light-panel
     veined -> base:tide-stone
-    formations: dripstone { hanging -> base:tide-stone, standing -> base:tide-stone }
+    formations -> [dripstone tide-stumps]
 }
 
 caves-theme sealed-gypsum {
@@ -230,7 +230,7 @@ caves-theme sealed-gypsum {
     vein-odds: 0.06
     lit -> base:light-panel
     veined -> base:mist-stone
-    formations: chandelier { hanging -> base:mist-stone, chandelier -> base:snow }
+    formations -> [snow-chandelier mist-spikes]
 }
 
 caves-theme sealed-crystal {
@@ -240,7 +240,7 @@ caves-theme sealed-crystal {
     vein-odds: 0.05
     lit -> base:tide-light
     veined -> base:tide-stone
-    formations: beams { beam -> base:glass }
+    formations -> [glass-beams]
 }
 
 caves-theme sealed-ember {
@@ -250,7 +250,7 @@ caves-theme sealed-ember {
     vein-odds: 0.2
     lit -> base:ember-light
     veined -> base:ember-stone
-    formations: columns { hanging -> base:ember-stone, standing -> base:ember-stone }
+    formations -> [ember-columns ember-teeth]
 }
 
 caves-theme frost {
@@ -258,7 +258,7 @@ caves-theme frost {
     patched -> base:ice-slush
     ceiling-odds: 0.015
     lit -> base:light-panel
-    formations: icicles { hanging -> base:ice }
+    formations -> [icicles]
     dome: 10.8
 }
 
@@ -269,7 +269,7 @@ caves-theme glow {
     ceiling-odds: 0.22
     patchiness: 1
     lit -> base:light-panel
-    formations: dripstone { hanging -> base:tide-stone, standing -> base:dolomite }
+    formations -> [dripstone dolomite-stumps]
 }
 
 caves-theme gypsum {
@@ -277,7 +277,7 @@ caves-theme gypsum {
     patched -> base:silty-loam
     ceiling-odds: 0.03
     lit -> base:light-panel
-    formations: chandelier { hanging -> base:marble, chandelier -> base:snow }
+    formations -> [snow-chandelier marble-spikes]
 }
 
 caves-theme crystal {
@@ -285,7 +285,7 @@ caves-theme crystal {
     patched -> base:silt
     ceiling-odds: 0.012
     lit -> base:tide-light
-    formations: beams { beam -> base:glass }
+    formations -> [glass-beams]
 }
 
 caves-theme ember {
@@ -295,5 +295,33 @@ caves-theme ember {
     vein-odds: 0.12
     lit -> base:ember-light
     veined -> base:ember-stone
-    formations: columns { hanging -> base:ember-stone, standing -> base:basalt }
+    formations -> [basalt-columns ember-teeth]
 }
+
+caves-formation icicles { growing: hanging, material -> base:ice, fewest: 7, most: 7, shortest: 2, longest: 5, thinnest: 0.9, thickest: 1.6 }
+caves-formation dripstone { growing: hanging, material -> base:tide-stone, fewest: 4, most: 4, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation steel-teeth { growing: hanging, material -> base:steel, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation marble-teeth { growing: hanging, material -> base:marble, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation ember-teeth { growing: hanging, material -> base:ember-stone, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation limestone-spikes { growing: hanging, material -> base:limestone, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
+caves-formation mist-spikes { growing: hanging, material -> base:mist-stone, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
+caves-formation marble-spikes { growing: hanging, material -> base:marble, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
+caves-formation oak-roots { growing: hanging, material -> base:oak-wood, fewest: 7, most: 7, shortest: 3.2, longest: 8, thinnest: 0.7, thickest: 1.2 }
+caves-formation flower-roots { growing: hanging, material -> base:flower-stem, fewest: 7, most: 7, shortest: 3.2, longest: 8, thinnest: 0.7, thickest: 1.2 }
+
+caves-formation stalks { growing: standing, material -> base:mushroom-stem, fewest: 3, most: 3, shortest: 2.5, longest: 5, thinnest: 1.4, thickest: 1.4 }
+caves-formation tide-stumps { growing: standing, material -> base:tide-stone, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
+caves-formation dolomite-stumps { growing: standing, material -> base:dolomite, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
+caves-formation basalt-columns { growing: standing, material -> base:basalt, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation sandstone-columns { growing: standing, material -> base:red-sandstone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation ember-columns { growing: standing, material -> base:ember-stone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation brick-pillars { growing: standing, material -> base:grey-brick, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
+caves-formation concrete-pillars { growing: standing, material -> base:concrete, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
+caves-formation plaster-pillars { growing: standing, material -> base:plaster, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
+caves-formation marble-pillars { growing: standing, material -> base:marble, fewest: 6, most: 6, shortest: 5.6, longest: 11.2, thinnest: 1.6, thickest: 1.6 }
+
+caves-formation glass-chandelier { growing: chandelier, material -> base:glass, fewest: 6, most: 9, shortest: 3, longest: 7, thinnest: 0.7, thickest: 1.1 }
+caves-formation snow-chandelier { growing: chandelier, material -> base:snow, fewest: 6, most: 9, shortest: 3, longest: 7, thinnest: 0.7, thickest: 1.1 }
+
+caves-formation steel-beams { growing: beam, material -> base:steel, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
+caves-formation glass-beams { growing: beam, material -> base:glass, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }

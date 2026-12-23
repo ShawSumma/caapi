@@ -1,15 +1,5 @@
 module plugins.game.play;
 
-import contract.content : Content;
-
 enum string BROKE = "broke";
 enum string PLACED = "placed";
 enum string CRAFTED = "crafted";
-
-struct Play {
-    void* host;
-    const(Content)* content;
-    void function(const(Play)* play, const(char)[] item, uint count) give;
-    void function(const(Play)* play, const(char)[] insight) learn;
-    void function(const(Play)* play, const(char)[] text) note;
-}

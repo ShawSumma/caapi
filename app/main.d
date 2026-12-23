@@ -11,13 +11,14 @@ import app.scripts.drives : DRIVES;
 import app.scripts.films : FILMS, NamedFilm;
 import app.scripts.tests : LOAD_PLACES;
 import app.scripts.views : VIEWS;
-import app.session : SAVE_DIRECTORY, Session, stopOnSignals;
+import app.session : Session, stopOnSignals;
 import app.shots : renderReplay, renderScreenshot;
 import base.crash : reportCrashes;
 import base.maybe : Maybe;
 import base.units : Angle;
 import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER, NO_WORLDS, OUTPUT_OPTION, OptionSpec, StartupError, UNKNOWN_OPTION, VERSION_OPTION, VERSION_TEXT, WORLDGEN_OPTION, WorldgenArgument, numberIn, parseOptions, sliceOf, usageOf;
 import client.plugins : Worlds, gatherWorlds;
+import client.sampler : Profiling;
 import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
@@ -91,7 +92,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.renderScale: OptionSpec("--render-scale", "<scale>", "the benchmark's scene pixels per image pixel along each axis (default the setting's default)"),
     Option.frames: OptionSpec("--frames", "<prefix>", "write some of the benchmark's frames as they were shown: <prefix>-load<frame>.png at each power of two of the load's frames, <prefix>-flight<frame>.png every second of flight"),
     Option.output: OUTPUT_OPTION,
-    Option.save: OptionSpec("--save", "<file>", "save to this file instead of " ~ SAVE_DIRECTORY ~ "/<world>-<number>.save"),
+    Option.save: OptionSpec("--save", "<file>", "save to this file instead of <world>-<number>.save in the user data folder; with --screenshot, render the spot and view the save holds"),
     Option.creative: OptionSpec("--creative", "", "creative mode: take any block from the catalog, mine fast, fly, noclip, change worlds, test doses"),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
@@ -102,11 +103,6 @@ enum RunKind : ubyte {
     help,
     showVersion,
     benchLoad,
-}
-
-enum Profiling : ubyte {
-    off,
-    on,
 }
 
 enum Detail : ubyte {
@@ -347,8 +343,10 @@ struct Arguments {
             return mixed(Option.screenshot);
         } else if (drive !is null && kind == RunKind.benchLoad) {
             return mixed(Option.benchLoad);
-        } else if (screenshotPath !is null && view is null) {
-            return StartupError(null, "needs a view", null, OPTIONS[Option.screenshot].name);
+        } else if (screenshotPath !is null && view is null && savePath is null) {
+            return StartupError(null, "needs a view, or --save <file> to render the spot a save holds", null, OPTIONS[Option.screenshot].name);
+        } else if (screenshotPath !is null && view !is null && savePath !is null) {
+            return StartupError(null, "renders a view or a save, not both:", viewName, OPTIONS[Option.screenshot].name);
         } else if (replayPath !is null && filmPath is null) {
             return StartupError(null, "needs --film <directory> to say where its frames go", null, OPTIONS[Option.replay].name);
         } else if (replayPath !is null && film !is null) {
@@ -359,8 +357,8 @@ struct Arguments {
             return StartupError(null, "nothing was asked to render this view or film", viewName);
         } else if (!isTool() && reportPath !is null) {
             return StartupError(null, "is only for a tool, not for playing", null, OPTIONS[Option.output].name);
-        } else if (isTool() && savePath !is null) {
-            return StartupError(null, "is only for playing, not for a tool", null, OPTIONS[Option.save].name);
+        } else if (isTool() && screenshotPath is null && savePath !is null) {
+            return StartupError(null, "is only for playing or --screenshot, not for another tool", null, OPTIONS[Option.save].name);
         } else if (isTool() && capturePath !is null) {
             return StartupError(null, "is only for playing, not for a tool", null, OPTIONS[Option.capture].name);
         } else {

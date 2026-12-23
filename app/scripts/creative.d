@@ -5,7 +5,6 @@ import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : SCREEN_SIZES, measureFit;
 import walk = app.scripts.walk;
 import base.maybe : Maybe;
-import base.numbers : higherOf;
 import base.stdio : printed;
 import client.sights : Arrival, Corners, MOST_CORNERS_OF_A_GROUND, arrivalsOf, sightAt, sightCount;
 import common.graph : Graph;
@@ -18,13 +17,18 @@ import contract.material : Material;
 import contract.tags : KindTag, tagNamed;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : ItemKind, itemOf;
+import geometry.cube : Cell;
+import plugins.game.around : BlockSpot, spotAt;
 import plugins.game.bindings : Rules;
-import plugins.game.finding : goToSight, visitOf;
+import plugins.game.cheats : goToArrival, sightAction;
+import plugins.game.finding : firstArrivalOf, goToSight;
 import plugins.game.ui : Screen;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls;
-import plugins.game.keys : KeyStroke;
+import plugins.game.keys : Key, KeyStroke;
 import plugins.game.landing : nearestGroundTag;
+import plugins.game.mapgraph : visitHome, visitMark;
+import plugins.game.marks : toggleMark;
 
 enum double PICK_PITCH = 60;
 enum string PICK_KEY = "button2";
@@ -103,7 +107,6 @@ void creativeSights(ref Script world) {
     uint declared = sightCount(world.game.world.graph);
     uint wanted = 0;
     uint reached = 0;
-    uint longest = 0;
     char[SIGHT_REPORT_CAPACITY] report = 0;
     size_t written = 0;
     foreach (index; 0 .. declared) {
@@ -118,7 +121,6 @@ void creativeSights(ref Script world) {
                 const(char)* short_ = sightShortfall(world, index, cast(Arrival) each);
                 if (short_ is null) {
                     reached += 1;
-                    longest = higherOf(longest, visitOf(world.game, index).corners);
                 } else {
                     written += printed(report[written .. $], "; %.*s (way %u) %s", cast(int) title.length, title.ptr, each, short_).length;
                 }
@@ -126,7 +128,7 @@ void creativeSights(ref Script world) {
         }
     }
     world.check(written == 0, "%.*s", cast(int) written, report.ptr);
-    world.claim(Topic.navigation, "In creative every place, structure and kind of ground the default world declares can be gone to from the map, and the body arrives in the open.", declared >= LEAST_SIGHTS && reached == wanted, Measure.of("sights declared", declared), Measure.of("ways to go", wanted), Measure.of("arrived", reached), Measure.of("most corners searched", longest));
+    world.claim(Topic.navigation, "In creative every place, structure and kind of ground the default world declares can be gone to from the map, and the body arrives in the open.", declared >= LEAST_SIGHTS && reached == wanted, Measure.of("sights declared", declared), Measure.of("ways to go", wanted), Measure.of("arrived", reached));
     if (!world.isFailed) {
         Hud hud;
         Controls controls = Controls.make(world.game.linkage.extras);
@@ -140,6 +142,57 @@ void creativeSights(ref Script world) {
         world.game.rules = Rules.survival;
         world.check(!goToSight(world.game, 0, Arrival.beside), "survival went to a sight");
     }
+}
+
+enum double BETWEEN_VISITS_SECONDS = 0.08;
+
+void fillBody(ref Script world, Material filling) {
+    BlockSpot spot = spotAt(world.game, world.game.characterState.position).value;
+    uint dimension = world.game.world.graph.layout.dimension;
+    Cell cell = Cell(cast(ubyte)(spot.cell % dimension), cast(ubyte)(spot.cell / dimension % dimension), cast(ubyte)(spot.cell / (dimension * dimension)));
+    world.game.world.joinAhead();
+    world.game.world.setVoxel(spot.chunk, cell, filling);
+}
+
+bool isInOpen(ref Script world) {
+    return world.game.screen == Screen.none && !world.game.isBodyInside(world.game.character.solid);
+}
+
+void creativeVisits(ref Script world) {
+    world.defaultWorld();
+    world.live();
+    world.game.rules = Rules.creative;
+    world.game.toggleMark();
+    fillBody(world, world.game.materialNamed("base:grey-brick"));
+    bool filled = world.game.isBodyInside(world.game.character.solid);
+    uint visits = 0;
+    uint open = 0;
+    foreach (index; 0 .. sightCount(world.game.world.graph)) {
+        if (arrivalsOf(world.game.world.graph, index) != Flags!Arrival.init && !world.isFailed) {
+            world.game.openScreen(Screen.cheats);
+            goToArrival(world.game, sightAction(index, firstArrivalOf(world.game, index)));
+            visits += 1;
+            if (isInOpen(world)) {
+                open += 1;
+            }
+            world.press(BETWEEN_VISITS_SECONDS, Key.forward);
+            world.game.openScreen(Screen.map);
+            visitMark(world.game, 0);
+            visits += 1;
+            if (isInOpen(world)) {
+                open += 1;
+            }
+            world.press(BETWEEN_VISITS_SECONDS, Key.forward);
+        }
+    }
+    world.game.openScreen(Screen.map);
+    visitHome(world.game, 0);
+    visits += 1;
+    if (isInOpen(world)) {
+        open += 1;
+    }
+    world.wait(BETWEEN_VISITS_SECONDS);
+    world.claim(Topic.navigation, "In creative the cheats list and the map's buttons go from place to place while the world loads, close their screen, and leave the body in the open even where a mark was built over.", filled && open == visits, Measure.of("visits", visits), Measure.of("in the open", open), Measure.of("the mark was filled", cast(int) filled));
 }
 
 enum uint RARITY_CORNERS = 2187;

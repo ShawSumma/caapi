@@ -1,6 +1,7 @@
 module client.window;
 
 enum uint Button1 = 1;
+enum uint Button2 = 2;
 enum uint Button3 = 3;
 enum uint Button4 = 4;
 enum uint Button5 = 5;

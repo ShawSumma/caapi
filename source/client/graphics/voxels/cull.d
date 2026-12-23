@@ -10,10 +10,6 @@ enum uint CULL_STORAGE_BINDINGS = 6;
 enum uint COMMON_BINDING = 0;
 enum uint FIRST_STORAGE_BINDING = COMMON_BINDING + 1;
 
-struct CullPush {
-    uint drawableCount;
-}
-
 struct CullPipeline {
     VkDescriptorSetLayout setLayout;
     VkDescriptorPool pool;
@@ -42,7 +38,7 @@ struct CullPipeline {
             setLayout,
         ];
         VkPushConstantRange[1] pushConstants = [
-            VkPushConstantRange(VK_SHADER_STAGE_COMPUTE_BIT, 0, CullPush.sizeof),
+            VkPushConstantRange(VK_SHADER_STAGE_COMPUTE_BIT, 0, uint.sizeof),
         ];
         pipelineLayout = createPipelineLayout(device, setLayouts[], pushConstants[]);
         pipeline = createComputePipeline(device, shader, pipelineLayout);
@@ -66,10 +62,9 @@ struct CullPipeline {
     }
 
     void record(VkCommandBuffer commands, uint drawableCount) {
-        CullPush push = CullPush(drawableCount);
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, null);
-        vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, CullPush.sizeof, &push);
+        vkCmdPushConstants(commands, pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, uint.sizeof, &drawableCount);
         vkCmdDispatch(commands, (drawableCount + CULL_WORKGROUP - 1) / CULL_WORKGROUP, 1, 1);
         VkMemoryBarrier barrier;
         barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;

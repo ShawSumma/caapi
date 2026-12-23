@@ -1,6 +1,6 @@
 module plugins.palace.plugin;
 
-import contract.api : Api, dataOf, entryOf;
+import contract.api : Api, Declare, dataOf, entryOf;
 import contract.content : Content, FIRST_VERSION, Manifest, ON_BASE, stateOf;
 import contract.grounds : Risen;
 import contract.material : Material;
@@ -35,20 +35,20 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     }
 }
 
-void landmark(const(Api)* api, Site site, const(void)* data) {
-    Halls built = halls(Turtle(api, site), *palaceIn(data));
+void landmark(const(Declare)* declare, Site site, const(void)* data) {
+    Halls built = halls(Turtle(&declare.api, site), *palaceIn(data));
     float door = middle(DOOR_X);
     Sight sight = {title: "the palace by start", kind: SightKind.place, at: Sighting(built.entranceRun.near.site, Spot(door, -DOOR_AHEAD, GROUND + 2), Spot(door, 1, GROUND + 2))};
-    api.sight(api, &sight);
+    declare.sight(declare, &sight);
 }
 
-void world(const(Api)* api, Site site, const(void)* data) {
+void world(const(Declare)* declare, Site site, const(void)* data) {
     const(Materials)* materials = palaceIn(data);
-    Halls built = halls(Turtle(api, site), *materials);
+    Halls built = halls(Turtle(&declare.api, site), *materials);
     built.entranceRun.near.turn(Turn.rollLeft).entrance(0, -middle(DOOR_X), GROUND);
     Lawn around = Lawn(built.footprint.hashes, materials.lawn);
-    api.tile(api, &lawn, &around, Lawn.sizeof);
-    api.worldLook(api, LOOK);
+    declare.tile(declare, &lawn, &around, Lawn.sizeof);
+    declare.worldLook(declare, LOOK);
 }
 
 immutable Manifest MANIFEST = Manifest("palace", FIRST_VERSION, ON_BASE[], null, &resolve, null, null, import("plugins/palace/palace.decl"), import("plugins/palace/palace.content"), Materials.sizeof);

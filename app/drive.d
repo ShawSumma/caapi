@@ -16,7 +16,7 @@ import contract.flags : Flags;
 
 enum uint LEFT_BUTTON = 1;
 enum uint RIGHT_BUTTON = 3;
-enum string CAPTURE_DIRECTORY = "screenshots";
+enum string CAPTURE_DIRECTORY = "build/screenshots";
 
 enum DriveKey : ubyte {
     w,

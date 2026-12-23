@@ -11,7 +11,7 @@ import contract.material : Material;
 import plugins.crafting.plugin : CRAFTING_NAME = NAME;
 import plugins.crafting.crafting : CraftingTables, HAND, IdSet, Insight, Product, Recipe, Station, StationInfo, Trigger;
 import plugins.crafting.inventory : Wears, wearsOf;
-import plugins.crafting.items : Item, ItemKind, contentNameOf, itemCount, itemOf, wareItem;
+import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemOf, wareItem;
 import plugins.game.plugin : GAME_NAME = NAME;
 import plugins.game.mining : tierOf;
 import plugins.game.pipes : Conveys;
@@ -93,7 +93,7 @@ struct Reach {
     static Reach make(const(Tables)* tables, MaterialSet sources) {
         Reach reach;
         reach.tables = tables;
-        reach.items.cover(tables.crafting.items.itemCount());
+        reach.items.cover(wareItem(cast(uint) tables.crafting.items.wares.length).id);
         reach.recipes.cover(tables.crafting.recipes.length);
         reach.worked.cover(tables.crafting.stations.length);
         reach.sources = sources;
@@ -331,9 +331,9 @@ uint checkReach(ref const Tables tables, ref Reach reach, FILE* report) {
             problems += 1;
         }
     }
-    foreach (id; 1 .. tables.crafting.items.itemCount()) {
-        Item item = Item(cast(ushort) id);
-        if (!reach.items.has(id) && !tables.isPassing(item) && !tables.isUnbreakable(item)) {
+    foreach (index; 1 .. tables.crafting.items.itemCount()) {
+        Item item = tables.crafting.items.itemAt(index);
+        if (!reach.items.has(item.id) && !tables.isPassing(item) && !tables.isUnbreakable(item)) {
             reportName(report, "%.*s is never in hand\n", tables.crafting.items.contentNameOf(item));
             problems += 1;
         }

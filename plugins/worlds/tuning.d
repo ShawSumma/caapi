@@ -6,15 +6,16 @@ import plugins.canopy.canopy : Canopy;
 import caves = plugins.caves.graph;
 import plugins.caves.tables : Caves;
 import plugins.escher.escher : Escher;
-import plugins.horospheres.horospheres : Horospheres;
+import plugins.grounds.grounds : GroundTables;
 import plugins.lattice.weave : Lattice;
 import plugins.palace.palace : PalaceMaterials = Materials;
 import plugins.ship.materials : ShipMaterials = Materials;
 import plugins.staircases.staircases : StairMaterials = Materials;
+import plugins.turtle.turtle : Hashes;
 import plugins.worlds.finds : FindsMaterials;
 import plugins.worlds.sights : GroundSights;
 import plugins.worlds.temples : TempleMaterials;
-import plugins.worlds.underground : GroundRules, Voids;
+import plugins.worlds.underground : GroundRules, RisenLibrary, Voids;
 
 enum Pass : ubyte {
     paint,
@@ -36,7 +37,6 @@ struct Tuning {
     double risenAbyss;
     double libraryCrust;
     double libraryAbyss;
-    double shelfLayer;
     double shipOdds;
     double shipLowest;
     double shipHighest;
@@ -50,7 +50,7 @@ struct Fixtures {
 }
 
 struct Worlds {
-    Horospheres horospheres;
+    GroundTables groundTables;
     box.Palettes palettes;
     Caves caves;
     Lattice lattice;
@@ -64,6 +64,7 @@ struct Worlds {
     Tuning tuning;
     Fixtures fixtures;
     Voids voids;
+    RisenLibrary library;
     GroundRules grounds;
     GroundSights sights;
 }
@@ -71,4 +72,5 @@ struct Worlds {
 struct Land {
     caves.Root root;
     const(Worlds)* worlds;
+    Hashes standing;
 }

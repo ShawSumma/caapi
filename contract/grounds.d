@@ -3,7 +3,7 @@ module contract.grounds;
 import contract.api : Api, Structure, dataOf;
 import contract.material : Material;
 import contract.site : Site, Spot;
-import contract.tags : KindTag, MaybeIndex, RoomTag;
+import contract.tags : KindTag, RoomTag;
 
 enum HorosphereForm : ubyte {
     terrain,
@@ -63,27 +63,47 @@ struct Traced {
 }
 
 alias PortRule = bool function(const(Api)* api, Site vertex, double rolled, const(void)* data);
-alias VoidEdge = void function(const(Api)* api, Site edge, double near, double far, double abyss, const(void)* state);
-alias RoomRule = RoomTag function(const(Api)* api, Site segment, const(Risen)* risen, Spot at, void* state);
+alias VoidEdge = void function(const(Api)* api, Site edge, double nearCells, double farCells, double abyssEdges, ulong ground, const(void)* state, void* memo);
+alias RoomRule = RoomTag function(const(Api)* api, Site segment, const(Risen)* risen, Spot at, const(void)* state, void* memo);
 alias RoomEdge = RoomTag function(const(Api)* api, Site edge, const(Risen)* risen, const(void)* data);
+alias ClearingRule = bool function(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data);
+
+enum Thickness : ubyte {
+    thick,
+    thin,
+}
+
+enum Below : ubyte {
+    ground,
+    crust,
+}
+
+struct GroundKind {
+    KindTag tag;
+    HorosphereForm form;
+    double odds = 0;
+    Tile tile;
+    const(void)* data;
+    size_t size;
+    KindTag under;
+    uint edgesUnder;
+}
 
 struct RisingKind {
     double share;
     HorosphereForm form;
-    uint tag;
+    KindTag tag;
     Tile tile;
     const(char)[] look;
-    uint under;
+    KindTag under;
     double function(const(void)* data) mostPorts;
     PortRule ports;
-    double above = double.infinity;
-    double below = double.infinity;
+    double cellsAbove = double.infinity;
+    double cellsBelow = double.infinity;
     Tile foot;
     Heights heights;
     double footSpread = 0;
 }
-
-alias KindId = MaybeIndex!RisingKind;
 
 alias SowRule = bool function(const(Api)* api, Site vertex, const(void)* data);
 
@@ -106,17 +126,9 @@ struct ShellRegion {
     double share;
 }
 
-struct Shell {
-    double radius;
-    double thickness;
-    const(ShellRegion)* regions;
-    size_t count;
-    double warp;
-    double warpFrequency;
-    double warpGain;
-    Material floor;
+struct ShellMaze {
     double hedgeHeight;
-    double mazePitch;
+    double pitchCells;
     double slope;
     double slopeLength;
     Material stone;
@@ -124,4 +136,15 @@ struct Shell {
     Material water;
     Material flower;
     Material chest;
+}
+
+struct Shell {
+    double radius;
+    double thickness;
+    const(ShellRegion)[] regions;
+    double warp;
+    double warpFrequency;
+    double warpGain;
+    Material floor;
+    ShellMaze maze;
 }

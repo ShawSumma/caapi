@@ -107,6 +107,7 @@ import app.scripts.hollow;
 import app.scripts.items;
 import app.scripts.lens;
 import app.scripts.light;
+import app.scripts.lightfield : lightEdits, lightOrder, lightRocks, lightShaft, lightStreamed;
 import app.scripts.live;
 import app.scripts.mesh;
 import app.scripts.moon;
@@ -116,7 +117,6 @@ import app.scripts.perception;
 import app.scripts.plant;
 import app.scripts.save;
 import app.scripts.ship;
-import app.scripts.signs;
 import app.scripts.sky;
 import app.scripts.slope;
 import app.scripts.structure_buildings;
@@ -142,10 +142,15 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/far-pen-stroke", &farPenStroke),
     NamedScript("mesh/grain", &meshGrain),
     NamedScript("terrain/cover-faces", &coverFaces),
-    NamedScript("light/eye-curve", &lightEyeCurve),
-    NamedScript("light/eye-colour", &lightEyeColor),
+    NamedScript("light/night-sight", &lightNightSight),
+    NamedScript("light/dark-colour", &lightDarkColor),
     NamedScript("light/water-clear", &lightWaterClear),
     NamedScript("light/caves-rim", &lightCavesRim),
+    NamedScript("light/order", &lightOrder),
+    NamedScript("light/edits", &lightEdits),
+    NamedScript("light/streamed", &lightStreamed),
+    NamedScript("light/rocks", &lightRocks),
+    NamedScript("light/shaft", &lightShaft),
     NamedScript("demo/growth", &demoGrowth),
     NamedScript("demo/holonomy", &demoHolonomy),
     NamedScript("moon/ground", &moonGround),
@@ -184,6 +189,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("lens/placed", &lensPlaced),
     NamedScript("lens/compose", &lensCompose),
     NamedScript("movement/wall-kick", &wallKick),
+    NamedScript("movement/wedged", &wedgedInside),
     NamedScript("moon/toxic", &moonToxic),
     NamedScript("moon/blooms", &moonBlooms),
     NamedScript("moon/toxic-caves", &toxicCaves),
@@ -262,10 +268,12 @@ immutable NamedScript[] TESTS = [
     NamedScript("hollow/terraces", &hollowTerraceClimb),
     NamedScript("hollow/chest", &hollowChest),
     NamedScript("mesh/restored", &meshRestored),
+    NamedScript("mesh/relaid", &meshRelaid),
     NamedScript("hidden/reveal-inside", &hiddenRevealInside),
     NamedScript("hidden/unrevealed", &hiddenUnrevealed),
     NamedScript("live/drift", &liveDrift),
     NamedScript("live/edit-kept", &liveEditKept),
+    NamedScript("live/hollow", &liveHollow),
     NamedScript("live/far", &liveFar),
     NamedScript("far/rock", &farRock),
     NamedScript("live/fly", &liveFly),
@@ -323,6 +331,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("signals/marks", &signalsMarks),
     NamedScript("pipes/faster", &pipesFaster),
     NamedScript("structure/straightworlds", &straightWorlds),
+    NamedScript("structure/straightclear", &straightClear),
     NamedScript("pipes/carry", &pipesCarry),
     NamedScript("biology/wild-meals", &biologyWildMeals),
     NamedScript("lost/far", &lostFar),
@@ -341,13 +350,13 @@ immutable NamedScript[] TESTS = [
     NamedScript("live/remade", &liveRemade),
     NamedScript("perception/eye", &perceptionEye),
     NamedScript("perception/dials", &perceptionDials),
-    NamedScript("worlds/every-start",&everyWorldStarts),
+    NamedScript("worlds/every-start", &everyWorldStarts),
     NamedScript("worlds/spawn-point", &worldsSpawnPoint),
     NamedScript("ui/cheats", &uiCheats),
     NamedScript("structure/arbor", &climbing!("arbor", 2.5f, SpawnCheck.checked)),
     NamedScript("structure/arbortop", &structureArborTop),
     NamedScript("structure/arborbench", &structureArborBench),
-    NamedScript("structure/arch", &climbing!("crown", 1.8f, SpawnCheck.skipped)),
+    NamedScript("structure/arch", &climbing!("bastion", 1.8f, SpawnCheck.skipped)),
     NamedScript("structure/axis", &structureAxis),
     NamedScript("structure/babel", &climbing!("babel", 1.2f, SpawnCheck.checked)),
     NamedScript("structure/backrooms", &structureBackrooms),
@@ -357,7 +366,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/backroomsworlds", &structureBackroomsInWorlds),
     NamedScript("structure/chain", &structureChain),
     NamedScript("structure/city", &structureCity),
-    NamedScript("structure/crown", &structureCrown),
+    NamedScript("structure/bastion", &structureBastion),
     NamedScript("structure/endless", &structureEndless),
     NamedScript("structure/hamlet", &structureHamlet),
     NamedScript("structure/inlay", &structureInlay),
@@ -376,15 +385,12 @@ immutable NamedScript[] TESTS = [
     NamedScript("ship/two-hands", &shipTwoHands),
     NamedScript("ship/doors", &shipDoors),
     NamedScript("tags/reader", &tagsReader),
-    NamedScript("signs/lettering", &signsLettering),
-    NamedScript("trunk/numbers", &trunkLandingNumbers),
+    NamedScript("trunk/weight-bands", &trunkWeightBands),
     NamedScript("ship/pivot-rooms", &shipPivotRooms),
     NamedScript("structure/twoedges", &structureTwoEdges),
     NamedScript("structure/cavenetwork", &structureCaveNetwork),
     NamedScript("structure/cavewalk", &structureCaveWalk),
     NamedScript("structure/cavefloor", &structureCaveFloor),
-    NamedScript("structure/mouthstair", &caveMouth!("stair", "A stair sinkhole is a way into the caves that can be walked: from outside, a body goes down its treads into a passage of the network and comes back up.")),
-    NamedScript("structure/mouthpit", &caveMouth!("pit", "A collapsed pit has a ramp of rubble round its wall that can be walked: from the rim a body goes down it into a passage of the network and comes back up.")),
     NamedScript("structure/mouthgully", &caveMouth!("gully", "A gully is a slot cut into the ground whose floor slopes down one side and back down the other: a body walks down it from the open into a passage of the network and comes back up.")),
     NamedScript("structure/mouthadit", &caveMouth!("adit", "A hillside mouth is a level way into a slope: from the low ground a body walks into the hill, down the ramp inside into a passage of the network, and comes back out.")),
     NamedScript("structure/latticeconnected", &structureLatticeConnected),
@@ -402,7 +408,6 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/palace", &climbing!("palace", 0.35f, SpawnCheck.checked)),
     NamedScript("structure/risen", &risen!("stair tower plain city one-way", 1.5f, "base:concrete", "the risen city's paved lot")),
     NamedScript("structure/road", &structureRoad),
-    NamedScript("structure/spiral", &risen!("stair spiral plain city one-way", 1.5f, "base:concrete", "the spiral's landing")),
     NamedScript("structure/straight", &straightFlight!(STRAIGHT_SCENE)),
     NamedScript("structure/hall", &risen!("stair hall plain city one-way", 1.5f, "base:concrete", "the stair hall's landing")),
     NamedScript("structure/paired", &risen!("stair paired plain city one-way", 1.5f, "base:concrete", "the paired connector's landing")),
@@ -410,22 +415,37 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/stackedrooms", &risen!("stair tower backrooms backrooms one-way", 1.5f, "base:concrete", "the connector's landing")),
     NamedScript("structure/stairs", &climbing!("tower", 2.5f, SpawnCheck.skipped)),
     NamedScript("structure/tower", &structureTower),
-    NamedScript("structure/trail", &structureTrail),
+    NamedScript("structure/footpath", &structureFootpath),
     NamedScript("structure/tripcity", &roundTrip!("stair tower plain city round-trip", Place.risenCity)),
     NamedScript("structure/tripwild", &roundTrip!("stair tower plain wild round-trip", Place.risenWilds)),
     NamedScript("structure/triprooms", &roundTrip!("stair tower plain backrooms round-trip", Place.risenBackrooms)),
     NamedScript("structure/tripstacked", &roundTrip!("stair tower backrooms backrooms round-trip")),
     NamedScript("structure/tripcities", &roundTrip!("stair tower city city round-trip")),
     NamedScript("structure/tripwildwild", &roundTrip!("stair tower wild wild round-trip")),
-    NamedScript("structure/tripspiral", &roundTrip!("stair spiral plain wild round-trip")),
     NamedScript("structure/tripstraight", &straightFlight!("stair straight plain wild round-trip")),
     NamedScript("structure/straightreach", &straightReach),
     NamedScript("structure/tripstraightcity", &straightFlight!("stair straight city city round-trip")),
     NamedScript("structure/triphall", &roundTrip!("stair hall city city round-trip")),
     NamedScript("structure/triphallwild", &roundTrip!("stair hall wild wild round-trip")),
-    NamedScript("structure/tripspiralwild", &roundTrip!("stair spiral wild city round-trip")),
+    NamedScript("structure/triphallcity", &roundTrip!("stair hall wild city round-trip")),
     NamedScript("structure/trippaired", &roundTrip!("stair paired wild backrooms round-trip")),
     NamedScript("structure/trippairedwild", &roundTrip!("stair paired wild wild round-trip")),
+    NamedScript("structure/triphallcitywild", &roundTrip!("stair hall city wild round-trip")),
+    NamedScript("structure/triptowerwildcity", &roundTrip!("stair tower wild city round-trip")),
+    NamedScript("structure/triptowerwildrooms", &roundTrip!("stair tower wild backrooms round-trip")),
+    NamedScript("structure/triptowercitywild", &roundTrip!("stair tower city wild round-trip")),
+    NamedScript("structure/triptowercityrooms", &roundTrip!("stair tower city backrooms round-trip")),
+    NamedScript("structure/triptowerroomswild", &roundTrip!("stair tower backrooms wild round-trip")),
+    NamedScript("structure/triptowerroomscity", &roundTrip!("stair tower backrooms city round-trip")),
+    NamedScript("structure/trippairedwildcity", &roundTrip!("stair paired wild city round-trip")),
+    NamedScript("structure/trippairedcitywild", &roundTrip!("stair paired city wild round-trip")),
+    NamedScript("structure/trippairedcities", &roundTrip!("stair paired city city round-trip")),
+    NamedScript("structure/trippairedcityrooms", &roundTrip!("stair paired city backrooms round-trip")),
+    NamedScript("structure/trippairedroomswild", &roundTrip!("stair paired backrooms wild round-trip")),
+    NamedScript("structure/trippairedroomscity", &roundTrip!("stair paired backrooms city round-trip")),
+    NamedScript("structure/trippairedrooms", &roundTrip!("stair paired backrooms backrooms round-trip")),
+    NamedScript("structure/triplibrary", &roundTrip!("risenlibrary")),
+    NamedScript("structure/triplibraries", &roundTrip!("stackedlibraries")),
     NamedScript("structure/treetrunk", &structureTreetrunk),
     NamedScript("structure/wild", &risen!("stair tower plain wild one-way", 2.0f, "base:concrete", "the connector's landing")),
     NamedScript("structure/caves", &structureCaves),
@@ -468,14 +488,10 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/vaultshall", &halls.vaultsHall),
     NamedScript("structure/hiddenvaults", &structureHiddenVaults),
     NamedScript("structure/citytunnel", &structureCityTunnel),
-    NamedScript("structure/subwaystation", &structureSubwayStation),
-    NamedScript("structure/subwaymezzanine", &structureSubwayMezzanine),
     NamedScript("structure/subwaywalk", &structureSubwayWalk),
-    NamedScript("structure/subwaytransfer", &structureSubwayTransfer),
-    NamedScript("structure/shallowplatform", &structureShallowPlatform),
+    NamedScript("structure/subwayreturn", &structureSubwayReturn),
+    NamedScript("structure/subwayaround", &structureSubwayAround),
     NamedScript("structure/subwaywell", &structureSubwayWell),
-    NamedScript("structure/subwaythrough", &structureSubwayThrough),
-    NamedScript("structure/subwayunder", &structureSubwayUnder),
     NamedScript("structure/subwayabandoned", &structureSubwayAbandoned),
     NamedScript("structure/streets", &structureStreets),
     NamedScript("structure/stackedstreets", &structureStackedStreets),
@@ -539,6 +555,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("falls/garden", &fallsSky!("garden")),
     NamedScript("falls/trellis", &fallsSky!("trellis")),
     NamedScript("creative/sights", &creativeSights),
+    NamedScript("creative/visits", &creativeVisits),
     NamedScript("creative/library-rarity", &libraryRarity),
     NamedScript("move/glide-ending", &glideEnding),
     NamedScript("staircases/always-up", &staircases.alwaysUp),
@@ -575,6 +592,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("canopy/riser-climb", &canopy.climbFromCanopy),
     NamedScript("arbor/balcony", &canopy.crossBalcony),
     NamedScript("arbor/vines", &canopy.deckVines),
+    NamedScript("arbor/ladder", &canopy.climbLadder),
     NamedScript("arbor/hut", &canopy.enterDeckHut),
     NamedScript("trees/census", &canopy.treeCensus),
     NamedScript("canopy/bridge", &canopy.crossBridge),
@@ -631,6 +649,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("areas/great-tree", &areas.greatTree),
     NamedScript("areas/arbor", &areas.arborTree),
     NamedScript("areas/city-buildings", &areas.cityBuildings),
+    NamedScript("areas/rooms-forgotten", &areas.roomsForgotten),
     NamedScript("structure/temple", &temples.walkTemples),
     NamedScript("structure/temple-altar", &temples.takenAltar),
     NamedScript("structure/temple-census", &temples.templeCensus),
@@ -908,7 +927,7 @@ SiteFrame onwardArm(ref Script world, SiteFrame pivot, Branch branch, uint arriv
 enum int SHIP_KEEL_EDGE = 14;
 enum uint SHIP_HEAVY = 2;
 enum float SHIP_OUT_X = -22;
-enum float SHIP_DOOR_Y = -2.5f;
+enum float SHIP_DOOR_Y = -3;
 
 SiteFrame otherTrunkUp(ref Script world, ShipFoot foot, uint kind) {
     return trunkUpFrom(world, shipArm(world, foot, kind));
@@ -1217,9 +1236,9 @@ void measureFit(ref Script world, ref Hud hud, ref Controls controls, ref uint b
     foreach (size; SCREEN_SIZES) {
         hud.build(world.game, controls, size[0], size[1]);
         uint overlapping = overlappingControls(hud);
-        if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlapping > 0) {
+        if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlapping > 0 || hud.overruns.semicolons > 0) {
             broken += 1;
-            world.fail("screen %u station %u added %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping", cast(uint) world.game.screen, cast(uint) world.game.workstation.id, world.game.addedScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping);
+            world.fail("screen %u station %u added %u at %ux%u: %u texts cut (first: %s), %u points off the window, %u controls overlapping, %u texts with a semicolon (first: %s)", cast(uint) world.game.screen, cast(uint) world.game.workstation.id, world.game.addedScreen, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, overlapping, hud.overruns.semicolons, hud.overruns.punctuated.ptr);
         }
     }
 }
@@ -2075,7 +2094,7 @@ enum uint STILL_ZONE = 4;
 enum float STILL_ZONE_STAND = -8.5f;
 
 void shipSpins(ref Script world) {
-    import common.worldgen.blueprint : Spin;
+    import contract.site : Spin;
     world.structure("ship");
     walk.spawn(world);
     world.wait(ZONE_SETTLE_SECONDS);
@@ -2090,6 +2109,7 @@ void shipSpins(ref Script world) {
     }
     world.claim(Topic.gravity, "Every zone of the Ship spins: its cabins, pivots, tethers and trunk declare their down as spinning, so turning fast there turns the stomach.", spinning > 0 && still == 0, Measure.of("spinning zones", spinning), Measure.of("still zones", still));
 }
+
 enum double STRIP_WAIT_SECONDS = 600;
 
 float jumpRise(ref Script world, Position stand) {
@@ -2121,6 +2141,7 @@ void bodyStrip(ref Script world) {
     float after = jumpRise(world, stand);
     world.link(Topic.body, Topic.perception, "A motion strip put on stops turnsick and takes a fifth off the height of a jump, uses the strip up, and wears off after ten minutes.", used && left == 0 && sick > 0 && steady == 0 && fabs(lower - bare * 0.8f) < ZONE_JUMP_AGREES && fabs(after - bare) < ZONE_JUMP_AGREES, Measure.of("sliding without", sick), Measure.of("sliding with it", steady), Measure.of("jump before", bare), Measure.of("jump with it", lower), Measure.of("jump once worn off", after));
 }
+
 enum double CONDITIONING_WAIT_SECONDS = 600;
 enum Time CONDITIONING_STEP = Time(0.1f);
 enum double TRACK_WAIT_SECONDS = 60;
@@ -2148,7 +2169,7 @@ void bodyConditioning(ref Script world) {
     float expected = 1 - cast(float) exp(-world.game.time.value / 480);
     float elsewhere = world.game.conditioning.at(HEAVY_ZONE_WEIGHT);
     world.claim(Topic.perception, "Turnsick is at its worst in the first minutes at a weight and fades as the body gets used to it; another weight is still new.", used > 0.5f && later < fresh / 2 && elsewhere == 0, Measure.of("sliding at first", fresh), Measure.of("sliding ten minutes on", later), Measure.of("used to 1.4", used), Measure.of("used to 1.8", elsewhere));
-    world.link(Topic.gravity, Topic.blocks,"In a spun place heavier than a ground, mining is slow until the body is used to the weight.", quicker < slow, Measure.of("seconds for granite at first", slow.value), Measure.of("ten minutes on", quicker.value));
+    world.link(Topic.gravity, Topic.blocks, "In a spun place heavier than a ground, mining is slow until the body is used to the weight.", quicker < slow, Measure.of("seconds for granite at first", slow.value), Measure.of("ten minutes on", quicker.value));
     world.check(fabs(used - expected) < CONDITIONED_AGREES, "after %.0f seconds the body is %.3f used to the weight, and the time says %.3f", world.game.time.value, used, expected);
     float bare = gainedStanding(world, stand);
     Maybe!BlockSpot floor = spotAt(world.game, world.game.underFoot());
@@ -2167,6 +2188,7 @@ float gainedStanding(ref Script world, Position stand) {
     float after = conditionedAfter(world, TRACK_WAIT_SECONDS);
     return (after - before) / (1 - before);
 }
+
 enum double SICK_TURN_DEGREES = 90;
 enum double SICK_FAST_SECONDS = 0.2;
 enum double SICK_SLOW_SECONDS = 3;

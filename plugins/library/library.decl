@@ -1,4 +1,15 @@
 names ground [library:library library:stacks]
+names void [library:books]
+
+kind library-void {
+    shelf: one -> material
+    step: one -> material
+    lamp: one -> material
+    star: one -> material "the lone lamp cells of the void round the shelves"
+    decks: some -> material
+    books: some -> material
+    rocks: some -> material
+}
 
 kind library-piece {
     material: optional -> material

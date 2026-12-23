@@ -13,15 +13,14 @@ import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_F
 import contract.flags : Flags;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory;
-import plugins.game.beacons : sightingOfPlace;
 import plugins.game.crafts : advanceCrafting;
-import plugins.game.finding : SightVisit, goToSight, visitOf;
+import plugins.game.finding : goToSight;
 import plugins.game.game : Game;
-import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.names : displayName;
 import plugins.game.senses : dial, isSeeing, toggleSense, undial, undialAll;
 import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
-import plugins.game.widgets : NameAt, RowButton, actOn, buttonRow, choiceRows, heading, labelledButtons, titled;
+import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, buttonRow, choiceGrid, choiceRows, heading, labelledButtons, markOf, titled, titledIn, windowOf;
 
 enum uint SENSE_COLUMNS = 44;
 enum Time FINISHING_TIME = Time(1e6f);
@@ -41,6 +40,13 @@ immutable Cheat[4] BUILT_IN_CHEATS = [
     Cheat(&fixedName!"notice everything", &noticeEverything),
     Cheat(&fixedName!"own every upgrade", &ownEverything),
 ];
+
+struct CheatScreen {
+    string label;
+    Screen screen;
+}
+
+immutable CheatScreen[2] CHEAT_SCREENS = [CheatScreen("every block and ware", Screen.catalog), CheatScreen("each sense by itself", Screen.senses)];
 
 void emptyInventory(ref Game game) {
     game.inventory = Inventory.init;
@@ -98,13 +104,24 @@ void choosePreset(ref Game game, uint index) {
 }
 
 void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
-    if (sightCount(game.world.graph) > 0) {
-        heading(hud, panel, "go to anything in this world");
-        hud.row(panel, "each goes to the one nearest the start", DIM);
-        foreach (index; 0 .. sightCount(game.world.graph)) {
-            sightRow(hud, game, panel, index);
+    Array!uint offered;
+    foreach (index; 0 .. sightCount(game.world.graph)) {
+        Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
+        foreach (arrival; 0 .. Arrival.max + 1) {
+            if (arrivals.has(cast(Arrival) arrival)) {
+                offered.append(sightAction(index, cast(Arrival) arrival));
+            }
         }
     }
+    if (offered.length > 0) {
+        Choice choiceAt(uint index, char[] buffer) {
+            uint action = offered.ptr[index];
+            return Choice(arrivalTitle(game, action, buffer), actOn(&goToArrival, action), markOf(false));
+        }
+        heading(hud, panel, "go to the nearest");
+        choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
+    }
+    offered.release();
 }
 
 uint sightAction(uint sight, Arrival arrival) {
@@ -117,51 +134,14 @@ void goToArrival(ref Game game, uint index) {
     }
 }
 
-string arrivalLabel(Flags!Arrival offered, Arrival arrival) {
-    final switch (arrival) {
+const(char)[] arrivalTitle(ref const Game game, uint action, char[] buffer) {
+    const(char)[] title = sightAt(game.world.graph, action / (Arrival.max + 1)).title;
+    final switch (cast(Arrival)(action % (Arrival.max + 1))) {
         case Arrival.beside:
-            if (offered.has(Arrival.upon)) {
-                return "way up";
-            } else {
-                return "go to";
-            }
         case Arrival.upon:
-            if (offered.has(Arrival.beside)) {
-                return "on it";
-            } else {
-                return "go to";
-            }
+            return title;
         case Arrival.below:
-            return "its end";
-    }
-}
-
-void sightRow(ref Hud hud, ref const Game game, ref Panel panel, uint index) {
-    Flags!Arrival offered = arrivalsOf(game.world.graph, index);
-    RowButton[Arrival.max + 1] buttons;
-    uint count = 0;
-    foreach (arrival; 0 .. Arrival.max + 1) {
-        if (offered.has(cast(Arrival) arrival)) {
-            buttons[count] = RowButton(arrivalLabel(offered, cast(Arrival) arrival), actOn(&goToArrival, sightAction(index, cast(Arrival) arrival)));
-            count += 1;
-        }
-    }
-    if (count > 0) {
-        char[LINE_CAPACITY] buffer;
-        const(char)[] title = sightAt(game.world.graph, index).title;
-        const(char)[] label = title;
-        SightVisit visit = visitOf(game, index);
-        uint color = WHITE;
-        if (visit.at.exists) {
-            double away = game.sightingOfPlace(visit.at.value).distance.value;
-            color = CYAN;
-            if (visit.corners > 0) {
-                label = printed(buffer[], "%.*s  %.1f away, %u corners searched", cast(int) title.length, title.ptr, away, visit.corners);
-            } else {
-                label = printed(buffer[], "%.*s  %.1f away", cast(int) title.length, title.ptr, away);
-            }
-        }
-        labelledButtons(hud, panel, label, color, buttons[0 .. count]);
+            return printed(buffer, "%.*s, its end", cast(int) title.length, title.ptr);
     }
 }
 
@@ -179,16 +159,18 @@ bool isNeverChosen(ref const Game game, uint index) {
 
 void buildCheats(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "cheats", "close", closing);
+    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "cheats", "close", closing);
     Panel panel = hud.scrollPanel(content, Column.first);
+    Choice screenAt(uint index, char[] buffer) {
+        UiAction opening = {kind: UiKind.open, index: CHEAT_SCREENS[index].screen};
+        return Choice(CHEAT_SCREENS[index].label, opening, markOf(false));
+    }
     choiceRows(hud, game, panel, "move", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
-    choiceRows(hud, game, panel, "see", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
-    choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + game.linkage.cheats.length), &cheatName, &isNeverChosen, &runCheat);
-    UiAction cataloguing = {kind: UiKind.open, index: Screen.catalog};
-    buttonRow(hud, panel, "take any block or ware from the catalog", Maybe!UiAction.of(cataloguing));
-    UiAction dialling = {kind: UiKind.open, index: Screen.senses};
-    buttonRow(hud, panel, "dial each sense by itself", Maybe!UiAction.of(dialling));
+    heading(hud, panel, "take and tune");
+    choiceGrid(hud, panel, 0, "", CHEAT_SCREENS.length, &screenAt);
     buildSights(hud, game, panel);
+    choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + game.linkage.cheats.length), &cheatName, &isNeverChosen, &runCheat);
+    choiceRows(hud, game, panel, "see", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -293,7 +275,7 @@ void buildSenses(ref Hud hud, ref const Game game, Box area) {
     float docked = lowerOf(area.w, hud.columns(SENSE_COLUMNS) + 2 * hud.padding());
     Box content = titled(hud, Box(area.x, area.y, docked, area.h), "senses", "back", back);
     Panel panel = hud.scrollPanel(content, Column.first);
-    hud.row(panel, "what you feel; gold is dialed", DIM);
+    hud.row(panel, "what you feel, gold where dialed", DIM);
     buttonRow(hud, panel, "dial nothing", Maybe!UiAction.of(actOn(&dialAllBack, 0)));
     foreach (group; 0 .. DialGroup.max + 1) {
         groupRows(hud, game, panel, cast(DialGroup) group);

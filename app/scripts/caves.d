@@ -34,24 +34,35 @@ import walk = app.scripts.walk : SETTLE_SECONDS, ensureVertex;
 
 enum uint MOST_FLOOR_TRIES = 256;
 
+Maybe!Position firstIn(ref const Graph graph, ChunkSlot chunk, Material wanted) {
+    ubyte dimension = graph.layout.dimension;
+    int cells = dimension * dimension * dimension;
+    int cell = 0;
+    while (cell < cells && graph.chunks.at(chunk).voxels.at(cell) != wanted) {
+        cell += 1;
+    }
+    if (cell < cells) {
+        Vec3!float cube = graph.layout.cellCenter(Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
+        Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
+        return Maybe!Position.of(Position(graph.idAt(chunk.slot), Motion!float.shiftTo(inNode)));
+    } else {
+        return Maybe!Position.init;
+    }
+}
+
 Maybe!Position firstOf(ref Script view, Material wanted) {
     const(Graph)* graph = &view.game.world.graph;
-    ubyte dimension = graph.layout.dimension;
-    foreach (slot; 0 .. graph.slotCount) {
-        foreach (corner; 0 .. CORNER_COUNT) {
-            ChunkSlot chunk = ChunkSlot(slot, cast(Corner) corner);
-            if (graph.chunks.at(chunk).state == ChunkState.populated) {
-                foreach (cell; 0 .. dimension * dimension * dimension) {
-                    if (graph.chunks.at(chunk).voxels.at(cell) == wanted) {
-                        Vec3!float cube = graph.layout.cellCenter(Vec3!int(cell % dimension, cell / dimension % dimension, cell / (dimension * dimension)));
-                        Point!float inNode = (chunk.corner.cubeToNode * Vec4!float([cube.x, cube.y, cube.z, 1])).toPoint();
-                        return Maybe!Position.of(Position(graph.idAt(slot), Motion!float.shiftTo(inNode)));
-                    }
-                }
-            }
+    size_t chunks = cast(size_t) graph.slotCount * CORNER_COUNT;
+    Maybe!Position found;
+    size_t index = 0;
+    while (!found.exists && index < chunks) {
+        ChunkSlot chunk = ChunkSlot.fromIndex(index);
+        if (graph.chunks.at(chunk).state == ChunkState.populated) {
+            found = firstIn(*graph, chunk, wanted);
         }
+        index += 1;
     }
-    return Maybe!Position.init;
+    return found;
 }
 
 Maybe!Position openFloorOf(ref Script view, Material wanted, float lift, float room) {
@@ -83,7 +94,7 @@ Maybe!Position openFloorOf(ref Script view, Material wanted, float lift, float r
 }
 
 enum double CAVES_LOAD_SECONDS = 4;
-enum size_t CAVES_DEEP_STOP = 28;
+enum size_t CAVES_DEEP_STOP = 13;
 enum float CAVES_RISE = 0.12f;
 enum float CAVES_BACK = 0.45f;
 enum float CAVES_RIM_RISE = 0.3f;
@@ -290,7 +301,8 @@ void islandFound(ref Script view) {
         view.game.placeAt(turf.value, Length(ISLAND_LIFT));
         view.look(degrees(0), degrees(ISLAND_PITCH));
     }
-    view.wait(SETTLE_SECONDS);}
+    view.wait(SETTLE_SECONDS);
+}
 
 void descendBelowUnderside(ref Script view, float edges) {
     Graph* graph = &view.game.world.graph;
@@ -378,7 +390,8 @@ void starField(ref Script view) {
     view.mode(MovementMode.noclip);
     descendBelowUnderside(view, STARS_EDGES);
     view.look(degrees(0), degrees(STARS_PITCH));
-    view.step();}
+    view.step();
+}
 
 enum size_t VIEW_BOULDERS = 12;
 enum float BOULDER_VIEW_REACHES = 2.2f;
@@ -446,7 +459,8 @@ void voidGrowth(string material, double yaw, double rise, float back)(ref Script
             faceToward(view, found.value);
         }
     }
-    view.step();}
+    view.step();
+}
 
 void voidRock(double yaw, double rise, float away = 0)(ref Script view) {
     view.defaultWorld();
@@ -462,11 +476,13 @@ void voidRock(double yaw, double rise, float away = 0)(ref Script view) {
         view.look(degrees(0), degrees(-rise));
         faceToward(view, centre.value);
     }
-    view.step();}
+    view.step();
+}
 
 enum float WINDOW_RISE = 0.6f;
 enum double WINDOW_PITCH = -70;
 enum double UNDERSIDE_PITCH = -15;
+enum double STOREY_PITCH = 50;
 
 void underWindow(float rise, double pitch)(ref Script view) {
     view.defaultWorld();
@@ -478,7 +494,8 @@ void underWindow(float rise, double pitch)(ref Script view) {
         noclip(view, rise, Key.up);
         view.look(degrees(0), degrees(pitch));
     }
-    view.step();}
+    view.step();
+}
 
 enum float PLACE_BACK = 1.5f;
 
@@ -530,7 +547,8 @@ void lampBack(float back)(ref Script view) {
             view.aimed = lamp;
         }
     }
-    view.step();}
+    view.step();
+}
 
 void cavesAlong(size_t stop, size_t toward, double pitch)(ref Script view) {
     view.structure("caves");

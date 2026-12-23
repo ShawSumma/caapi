@@ -11,12 +11,15 @@ import client.structures : KeptSight, StructureHost;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
+import common.worldgen.climatehere : ensurePlaneHeight;
+import common.worldgen.horospheres : ROOT, edgeOf;
 import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, frameOf, moveToLevel, nodeToNode, rootSite, siteOf, sitePlacement, turnSite;
 import geometry.lorentz : Motion, Point;
 import contract.material : Material;
 import contract.sights : Sighting;
 import contract.site : Turn;
-import plugins.worlds.temples : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, Spot3, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
+import plugins.worlds.temples : Layout, MOST_APPROACH, PITCH, SHAFT, STEPS, TREAD, altarSpotOf, columnX, columnY, layoutOf, offeringSpotOf, standOf;
+import plugins.turtle.vectors : Vec;
 import plugins.game.game : Game, RouteWaypoint;
 import plugins.game.ui : Act, Click, Screen, UiAction, UiKind;
 import plugins.game.keys : Key;
@@ -103,7 +106,7 @@ void templesNear(ref Script world, size_t most, ref Array!Seen found) {
             looked += 1;
             Sighting seen;
             host.rules += 1;
-            bool matched = kept.declared.rule(&host.api, siteOf(corner), &seen, kept.data.ptr);
+            bool matched = kept.declared.rule(&host.declare.api,siteOf(corner), &seen, kept.data.ptr);
             host.rules -= 1;
             host.takeRefusal();
             if (matched) {
@@ -118,7 +121,7 @@ SiteFrame besideOf(ref Graph graph, SiteFrame site, Turn toward, Turn back) {
     return graph.view.moveToLevel(graph.view.turnSite(forwarded(graph.view.turnSite(site, toward), 1), back), 0);
 }
 
-Position positionOf(ref Graph graph, ref const Seen seen, Spot3 at) {
+Position positionOf(ref Graph graph, ref const Seen seen, Vec at) {
     int cells = cellsOf(graph);
     double half = cells / 2.0;
     double x = at.x;
@@ -145,8 +148,8 @@ Position positionOf(ref Graph graph, ref const Seen seen, Spot3 at) {
     return graph.ensureNormalized(Position(graph.idAt(site.node), Motion!float.shiftTo(inNode)));
 }
 
-Spot3 cellSpot(int x, int y, int z) {
-    return Spot3(x + 0.5, y + 0.5, z + 0.5);
+Vec cellSpot(int x, int y, int z) {
+    return Vec(x + 0.5, y + 0.5, z + 0.5);
 }
 
 Maybe!Seen nearestTemple(ref Script world) {
@@ -163,21 +166,21 @@ Maybe!Seen nearestTemple(ref Script world) {
 
 enum double PULL_STEP = 0.5;
 
-Spot3 clearEye(ref Script view, ref const Seen seen, Spot3 eye, Spot3 target) {
+Vec clearEye(ref Script view, ref const Seen seen, Vec eye, Vec target) {
     double dx = target.x - eye.x;
     double dy = target.y - eye.y;
     double dz = target.z - eye.z;
     double length = sqrt(dx * dx + dy * dy + dz * dz);
     double along = 0;
-    Spot3 at = eye;
-    while (!view.isFailed && along < length && (isSolidAt(view, seen, at) || isSolidAt(view, seen, Spot3(at.x, at.y, at.z + 1)))) {
+    Vec at = eye;
+    while (!view.isFailed && along < length && (isSolidAt(view, seen, at) || isSolidAt(view, seen, Vec(at.x, at.y, at.z + 1)))) {
         along += PULL_STEP;
-        at = Spot3(eye.x + dx * along / length, eye.y + dy * along / length, eye.z + dz * along / length);
+        at = Vec(eye.x + dx * along / length, eye.y + dy * along / length, eye.z + dz * along / length);
     }
     return at;
 }
 
-void lookFrom(ref Script view, ref const Seen seen, Spot3 eye, Spot3 target) {
+void lookFrom(ref Script view, ref const Seen seen, Vec eye, Vec target) {
     Graph* graph = &view.game.world.graph;
     view.mode(MovementMode.noclip);
     view.game.placeAt(positionOf(*graph, seen, clearEye(view, seen, eye, target)), Length(0));
@@ -207,13 +210,13 @@ struct TempleWalk {
     double door = 0;
 }
 
-double clearRun(ref Script world, ref const Seen seen, Spot3 from, Spot3 step) {
+double clearRun(ref Script world, ref const Seen seen, Vec from, Vec step) {
     Graph* graph = &world.game.world.graph;
     double run = 0;
-    Spot3 at = from;
+    Vec at = from;
     Maybe!Material held = walk.generatedAt(world, positionOf(*graph, seen, at));
     while (run < MOST_SCAN && held.exists && held.value == Material.none) {
-        at = Spot3(at.x + step.x, at.y + step.y, at.z + step.z);
+        at = Vec(at.x + step.x, at.y + step.y, at.z + step.z);
         run += SCAN_STEP;
         held = walk.generatedAt(world, positionOf(*graph, seen, at));
     }
@@ -245,41 +248,41 @@ bool walkToStop(ref Script world, Position stop) {
 
 void loadTemple(ref Script world, ref const Seen seen) {
     Graph* graph = &world.game.world.graph;
-    world.game.generateWithin(positionOf(*graph, seen, Spot3(0, 0, 0)), Length(cast(float)((seen.layout.courtY + LOAD_MARGIN) * cellLengthOf(*graph))));
+    world.game.generateWithin(positionOf(*graph, seen, Vec(0, 0, 0)), Length(cast(float)((seen.layout.courtY + LOAD_MARGIN) * cellLengthOf(*graph))));
 }
 
-Spot3 roomSpotOf(ref const Layout layout) {
-    return Spot3(0, layout.frontWall - 1.5, STOP_HEIGHT);
+Vec roomSpotOf(ref const Layout layout) {
+    return Vec(0, layout.frontWall - 1.5, STOP_HEIGHT);
 }
 
-void standOn(ref Script world, ref const Seen seen, Spot3 floor) {
+void standOn(ref Script world, ref const Seen seen, Vec floor) {
     world.mode(MovementMode.walk);
     world.game.placeAt(positionOf(world.game.world.graph, seen, floor), world.game.bodyExtent() + world.game.character.skin);
     world.wait(walk.SETTLE_SECONDS);
 }
 
-void standOnRock(ref Script world, ref const Seen seen, Spot3 rock) {
-    standOn(world, seen, Spot3(rock.x, rock.y, rock.z + ROCK_RAISE));
+void standOnRock(ref Script world, ref const Seen seen, Vec rock) {
+    standOn(world, seen, Vec(rock.x, rock.y, rock.z + ROCK_RAISE));
     double began = world.time.value;
     while (!world.isFailed && !world.isOnGround() && world.time.value - began < MOST_FALL_SECONDS) {
         world.step();
     }
 }
 
-Spot3 rockSpotOf(ref Script world, ref const Seen seen, double x, double y) {
+Vec rockSpotOf(ref Script world, ref const Seen seen, double x, double y) {
     double z = seen.layout.top;
-    while (!world.isFailed && z < seen.layout.top + seen.layout.footing && (isSolidAt(world, seen, Spot3(x, y, z - 0.5)) || isSolidAt(world, seen, Spot3(x, y, z + 0.5)))) {
+    while (!world.isFailed && z < seen.layout.top + seen.layout.footing && (isSolidAt(world, seen, Vec(x, y, z - 0.5)) || isSolidAt(world, seen, Vec(x, y, z + 0.5)))) {
         z += 1;
     }
-    while (!world.isFailed && z > -seen.layout.footing && !isSolidAt(world, seen, Spot3(x, y, z - 0.5))) {
+    while (!world.isFailed && z > -seen.layout.footing && !isSolidAt(world, seen, Vec(x, y, z - 0.5))) {
         z -= 1;
     }
-    return Spot3(x, y, z);
+    return Vec(x, y, z);
 }
 
-Spot3 rockInFront(ref Script world, ref const Seen seen) {
+Vec rockInFront(ref Script world, ref const Seen seen) {
     double y = seen.layout.courtY + 1 + MOST_APPROACH + ROCK_AHEAD;
-    Spot3 rock = rockSpotOf(world, seen, 0, y);
+    Vec rock = rockSpotOf(world, seen, 0, y);
     while (!world.isFailed && !(rock.z < seen.layout.top + seen.layout.footing) && y > seen.layout.courtY + 1) {
         y -= 1;
         rock = rockSpotOf(world, seen, 0, y);
@@ -295,21 +298,21 @@ TempleWalk walkTemple(ref Script world, ref const Seen seen) {
     double pteron = layout.shaftX - 1.5;
     double around = layout.shaftY - 1.5;
     double behind = layout.backWall - 0.5;
-    Spot3[ROUTE_STOPS] route = [
-        Spot3(0, layout.baseY + COURT_IN, STOP_HEIGHT - STEPS),
-        Spot3(0, layout.stylobateY + 0.5, STOP_HEIGHT),
-        Spot3(0, around, STOP_HEIGHT),
-        Spot3(-pteron, around, STOP_HEIGHT),
-        Spot3(-pteron, behind, STOP_HEIGHT),
-        Spot3(pteron, behind, STOP_HEIGHT),
-        Spot3(pteron, around, STOP_HEIGHT),
-        Spot3(0, around, STOP_HEIGHT),
-        Spot3(0, layout.frontWall + 1.5, STOP_HEIGHT),
+    Vec[ROUTE_STOPS] route = [
+        Vec(0, layout.baseY + COURT_IN, STOP_HEIGHT - STEPS),
+        Vec(0, layout.stylobateY + 0.5, STOP_HEIGHT),
+        Vec(0, around, STOP_HEIGHT),
+        Vec(-pteron, around, STOP_HEIGHT),
+        Vec(-pteron, behind, STOP_HEIGHT),
+        Vec(pteron, behind, STOP_HEIGHT),
+        Vec(pteron, around, STOP_HEIGHT),
+        Vec(0, around, STOP_HEIGHT),
+        Vec(0, layout.frontWall + 1.5, STOP_HEIGHT),
         roomSpotOf(*layout),
         standOf(*layout),
     ];
-    made.gap = clearRun(world, seen, Spot3(0, layout.shaftY + 0.5, SCAN_KNEE), Spot3(SCAN_STEP, 0, 0)) + clearRun(world, seen, Spot3(0, layout.shaftY + 0.5, SCAN_KNEE), Spot3(-SCAN_STEP, 0, 0));
-    made.door = clearRun(world, seen, Spot3(0, layout.frontWall + 0.5, 0.5), Spot3(0, 0, SCAN_STEP)) + 0.5;
+    made.gap = clearRun(world, seen, Vec(0, layout.shaftY + 0.5, SCAN_KNEE), Vec(SCAN_STEP, 0, 0)) + clearRun(world, seen, Vec(0, layout.shaftY + 0.5, SCAN_KNEE), Vec(-SCAN_STEP, 0, 0));
+    made.door = clearRun(world, seen, Vec(0, layout.frontWall + 0.5, 0.5), Vec(0, 0, SCAN_STEP)) + 0.5;
     standOnRock(world, seen, rockInFront(world, seen));
     Climbing climbing;
     bool walking = world.isOnGround();
@@ -342,12 +345,12 @@ Point!float inBody(ref Graph graph, Position body, Position at) {
     return body.local.inverse() * (between * (at.local * Point!float.origin()));
 }
 
-double tiltAt(ref Script world, ref const Seen seen, Spot3 at) {
+double tiltAt(ref Script world, ref const Seen seen, Vec at) {
     Graph* graph = &world.game.world.graph;
     standOn(world, seen, at);
     Position body = world.game.characterState.position;
-    Point!float low = inBody(*graph, body, positionOf(*graph, seen, Spot3(at.x, at.y, at.z - GRID_SPAN)));
-    Point!float high = inBody(*graph, body, positionOf(*graph, seen, Spot3(at.x, at.y, at.z + GRID_SPAN)));
+    Point!float low = inBody(*graph, body, positionOf(*graph, seen, Vec(at.x, at.y, at.z - GRID_SPAN)));
+    Point!float high = inBody(*graph, body, positionOf(*graph, seen, Vec(at.x, at.y, at.z + GRID_SPAN)));
     Vec3!float lowAt = low.v.spatial();
     Vec3!float highAt = high.v.spatial();
     Vec3!float rising = Vec3!float(highAt.x - lowAt.x, highAt.y - lowAt.y, highAt.z - lowAt.z);
@@ -375,8 +378,8 @@ void walkTemples(ref Script world) {
         double door = lowerOf(near.door, far.door) * cellBlocks;
         world.claim(Topic.structures, "A temple on the bottom rock is walked as a Greek temple is, without a jump: from the bottom rock in front of it a body walks onto its court, up its three steps, between the two middle columns of its front, round the cella inside the colonnade, through the porch and the door to the chest before the altar, on two temples.", near.reached == ROUTE_STOPS && far.reached == ROUTE_STOPS && near.climbed > 0 && far.climbed > 0 && door > body && gap > width, Measure.of("columns across", near.columns), Measure.of("stops reached of eleven on the first", near.reached), Measure.of("blocks climbed onto its floor", near.climbed), Measure.of("stops reached on the second", far.reached), Measure.of("blocks climbed onto its floor", far.climbed), Measure.of("tightest gap between front columns at knee height in blocks", gap), Measure.of("body width in blocks", width), Measure.of("lowest doorway in blocks", door), Measure.of("body height in blocks", body));
         const(Layout)* layout = &found.ptr[0].layout;
-        double inside = tiltAt(world, found.ptr[0], Spot3(-(layout.shaftX - 1.5), layout.backWall - 0.5, 0));
-        double outside = tiltAt(world, found.ptr[0], Spot3(0.5 - layout.courtX, layout.courtY + OUTSIDE_BEYOND, OUTSIDE_OVER));
+        double inside = tiltAt(world, found.ptr[0], Vec(-(layout.shaftX - 1.5), layout.backWall - 0.5, 0));
+        double outside = tiltAt(world, found.ptr[0], Vec(0.5 - layout.courtX, layout.courtY + OUTSIDE_BEYOND, OUTSIDE_OVER));
         world.link(Topic.structures, Topic.gravity, "Inside a temple's court on the bottom rock down is the down of the block grid it is built on: a body standing in the far corner of its colonnade has its up within five degrees of the grid's up, while beyond the corner of its court the bottom rock's own gravity stands more than fifteen degrees off that grid.", inside < MOST_INSIDE_TILT && outside > LEAST_OUTSIDE_TILT, Measure.of("degrees off the grid in the colonnade", inside), Measure.of("degrees off the grid beyond the court", outside));
     }
     found.release();
@@ -384,8 +387,9 @@ void walkTemples(ref Script world) {
 
 enum uint TEMPLES_CHECKED = 3;
 enum double ALTAR_LOAD_CELLS = 6;
+enum float TEMPLE_LEAST_EDGES = 5;
 
-bool isHeldAt(ref Script world, ref const Seen seen, Spot3 at, Material wanted) {
+bool isHeldAt(ref Script world, ref const Seen seen, Vec at, Material wanted) {
     Maybe!Material held = walk.generatedAt(world, positionOf(world.game.world.graph, seen, at));
     return held.exists && held.value == wanted;
 }
@@ -397,8 +401,10 @@ void keptAltars(ref Script world) {
     templesNear(world, TEMPLES_CHECKED, found);
     uint altars = 0;
     uint irons = 0;
+    float shallowest = float.infinity;
     foreach (ref seen; found.slice()) {
         const(Layout)* layout = &seen.layout;
+        shallowest = lowerOf(shallowest, -graph.view.ensurePlaneHeight(ROOT, altarOf(*graph, seen)) / graph.view.edgeOf());
         world.game.generateWithin(positionOf(*graph, seen, altarSpotOf(*layout)), Length(cast(float)(ALTAR_LOAD_CELLS * cellLengthOf(*graph))));
         if (isHeldAt(world, seen, altarSpotOf(*layout), world.game.materialNamed("worlds:altar"))) {
             altars += 1;
@@ -407,7 +413,7 @@ void keptAltars(ref Script world) {
             irons += 1;
         }
     }
-    world.claim(Topic.structures, "On the rock at the bottom, under some of the ground vertices near spawn, stand temples, each keeping an altar on a plinth of old iron at the back of its room.", found.length > 0 && altars == found.length && irons == found.length, Measure.of("temples found", found.length), Measure.of("altars where their plan puts them", altars), Measure.of("iron plinths", irons));
+    world.claim(Topic.structures, "On the rock at the bottom, more than five edges under some of the ground vertices near spawn, stand temples, each keeping an altar on a plinth of old iron at the back of its room.", found.length > 0 && altars == found.length && irons == found.length && shallowest > TEMPLE_LEAST_EDGES, Measure.of("temples found", found.length), Measure.of("edges under the ground of the shallowest", shallowest), Measure.of("altars where their plan puts them", altars), Measure.of("iron plinths", irons));
     found.release();
 }
 
@@ -430,7 +436,7 @@ struct Census {
     uint lit;
 }
 
-bool isSolidAt(ref Script world, ref const Seen seen, Spot3 at) {
+bool isSolidAt(ref Script world, ref const Seen seen, Vec at) {
     Graph* graph = &world.game.world.graph;
     Position place = positionOf(*graph, seen, at);
     world.game.generateWithin(place, Length(cast(float) cellLengthOf(*graph)));
@@ -580,14 +586,14 @@ void takenAltar(ref Script world) {
         loadTemple(world, found.value);
         world.game.rules = Rules.survival;
         world.game.inventory = Inventory.init;
-        standOn(world, found.value, Spot3(-1.5, layout.altarY + 1.5, 0));
+        standOn(world, found.value, Vec(-1.5, layout.altarY + 1.5, 0));
         aimAt(world, positionOf(*graph, found.value, altarSpotOf(*layout)));
         bool copper = isAltarTaken(world, found.value, "game:copper-pickaxe");
         bool iron = isAltarTaken(world, found.value, "game:iron-pickaxe");
         bool placed = false;
-        Spot3 setting = Spot3(PLACING_ASIDE + 0.5, layout.stylobateY + 0.5, 0);
+        Vec setting = Vec(PLACING_ASIDE + 0.5, layout.stylobateY + 0.5, 0);
         if (iron) {
-            standOn(world, found.value, Spot3(0, layout.stylobateY + 0.5, 0));
+            standOn(world, found.value, Vec(0, layout.stylobateY + 0.5, 0));
             uint slot = 0;
             while (slot < HOTBAR_SLOTS && world.game.inventory.slots[slot].item != world.game.named("worlds:altar")) {
                 slot += 1;
@@ -600,7 +606,7 @@ void takenAltar(ref Script world) {
                 world.step();
             }
         }
-        bool standing = isHeldAt(world, found.value, Spot3(setting.x, setting.y, 0.5), world.game.materialNamed("worlds:altar"));
+        bool standing = isHeldAt(world, found.value, Vec(setting.x, setting.y, 0.5), world.game.materialNamed("worlds:altar"));
         world.claim(Topic.structures, "A temple's altar can be taken and set down elsewhere: a copper pickaxe does not break it, an iron pickaxe does and gives the altar, and the altar is set down on the temple's floor outside its colonnade.", !copper && iron && placed && standing, Measure.of("taken with a copper pickaxe", copper), Measure.of("taken with an iron pickaxe", iron), Measure.of("set down", placed), Measure.of("altar where it was set", standing));
     }
 }
@@ -629,22 +635,22 @@ void templeView(TempleSight sight)(ref Script view) {
     if (found.exists) {
         const(Layout)* layout = &found.value.layout;
         loadTemple(view, found.value);
-        Spot3 middle = Spot3(0, 0, LOOK_AT);
+        Vec middle = Vec(0, 0, LOOK_AT);
         final switch (sight) {
             case TempleSight.front:
-                lookFrom(view, found.value, Spot3(0, layout.courtY + FRONT_AWAY, FRONT_EYE), middle);
+                lookFrom(view, found.value, Vec(0, layout.courtY + FRONT_AWAY, FRONT_EYE), middle);
                 break;
             case TempleSight.side:
-                lookFrom(view, found.value, Spot3(layout.courtX + SIDE_AWAY, layout.courtY + SIDE_AWAY, SIDE_EYE), middle);
+                lookFrom(view, found.value, Vec(layout.courtX + SIDE_AWAY, layout.courtY + SIDE_AWAY, SIDE_EYE), middle);
                 break;
             case TempleSight.flank:
-                lookFrom(view, found.value, Spot3(layout.courtX + FLANK_AWAY, 0, FRONT_EYE), middle);
+                lookFrom(view, found.value, Vec(layout.courtX + FLANK_AWAY, 0, FRONT_EYE), middle);
                 break;
             case TempleSight.room:
-                lookFrom(view, found.value, Spot3(0, layout.frontWall - ROOM_BACK, 1.5), altarSpotOf(*layout));
+                lookFrom(view, found.value, Vec(0, layout.frontWall - ROOM_BACK, 1.5), altarSpotOf(*layout));
                 break;
             case TempleSight.far:
-                lookFrom(view, found.value, Spot3(layout.courtX + FAR_AWAY / 2, layout.courtY + FAR_AWAY, FAR_EYE), middle);
+                lookFrom(view, found.value, Vec(layout.courtX + FAR_AWAY / 2, layout.courtY + FAR_AWAY, FAR_EYE), middle);
                 break;
         }
     }
@@ -695,8 +701,8 @@ Position blockNear(ref Script world, Position near, string name) {
 }
 
 void standAtAltar(ref Script world, ref const Seen seen) {
-    Spot3 stand = standOf(seen.layout);
-    standOn(world, seen, Spot3(stand.x, stand.y, 0));
+    Vec stand = standOf(seen.layout);
+    standOn(world, seen, Vec(stand.x, stand.y, 0));
     aimAt(world, blockNear(world, altarOf(world.game.world.graph, seen), ALTAR));
 }
 

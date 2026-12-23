@@ -3,7 +3,7 @@ module app.scripts.structure_lattice;
 import app.caves : CaveBand, CaveCell, Ledges, VertexCount, WalkSpread, caveIndexOf, cellFloor, countVertices, standingUnder, walkFrom;
 import app.script : Script, StepHook, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
-import app.scripts.structure_caves : LEAST_TREAD_TURN, turnBetween;
+import app.scripts.structure_caves : LEAST_TREAD_TURN, MOST_TREAD_TURN, turnBetween;
 import app.scripts.structure_subway : Stops, standAt;
 import app.scripts.tests : apartOn;
 import base.array : Array;
@@ -15,10 +15,11 @@ import common.worldgen.climatehere : ensurePlaneHeight;
 import common.worldgen.horospheres : HorosphereId, edgeOf;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
 import app.voidsites : isSeen;
-import core.stdc.math : ceil, fabs, fmod;
+import core.stdc.math : ceil, fabs;
 import contract.material : Material;
 import contract.site : SitePart, Turn;
 import plugins.game.keys : Key;
+import plugins.turtle.turtle : WELL_TREADS;
 import walk = app.scripts.walk : Motion;
 import climb = app.scripts.climb;
 
@@ -146,7 +147,6 @@ void structureLattice(ref Script world) {
 
 enum uint POLE_FLIGHTS = 3;
 enum size_t MOST_POLE_VERTICES = 512;
-enum double TREAD_STEP = 45;
 enum int POLE_JOINT_ROWS = 3;
 
 struct PoleRead {
@@ -162,38 +162,33 @@ bool isNearJoint(int z, int cells) {
 
 PoleRead readPole(ref Script world, SiteFrame up, Material step, int from, int to, int cells) {
     PoleRead read;
-    double start = 0;
-    double turn = 0;
-    int anchor = from;
-    int z = from;
-    while (z <= to) {
-        walk.TreadSeen here = walk.treadIn(world, up, step, z);
-        if (isNearJoint(z, cells)) {
-            z += 1;
-        } else if (read.rows == 0) {
-            start = here.degrees;
-            anchor = z;
-            read.rows = 1;
-            z += 1;
-        } else {
-            if (read.rows == 1) {
-                turn = TREAD_STEP;
-                if (turnBetween(start, here.degrees) < 0) {
-                    turn = -TREAD_STEP;
-                }
+    double[WELL_TREADS] turned = 0;
+    foreach (z; from .. to + 1) {
+        if (!isNearJoint(z, cells)) {
+            walk.TreadSeen here = walk.treadIn(world, up, step, z);
+            if (read.rows < WELL_TREADS) {
+                turned[z % WELL_TREADS] = here.degrees;
             }
-            double off = turnBetween(fmod(start + turn * (z - anchor), 360), here.degrees);
-            if (here.cells == 0 || fabs(off) > LEAST_TREAD_TURN) {
+            if (here.cells == 0 || fabs(turnBetween(turned[z % WELL_TREADS], here.degrees)) > LEAST_TREAD_TURN) {
                 if (read.broken == 0) {
                     read.firstBroken = z;
                 }
                 read.broken += 1;
             }
             read.rows += 1;
-            z += 1;
+        }
+    }
+    foreach (index; 0 .. WELL_TREADS) {
+        if (!isStepOn(turned[index], turned[(index + 1) % WELL_TREADS], turned[0], turned[1])) {
+            read.broken += 1;
         }
     }
     return read;
+}
+
+bool isStepOn(double from, double to, double first, double second) {
+    double turn = turnBetween(from, to);
+    return turn * turnBetween(first, second) > 0 && fabs(turn) >= LEAST_TREAD_TURN && fabs(turn) <= MOST_TREAD_TURN;
 }
 
 bool isNearAny(ref Script world, Position at, const(Position)[] seen) {
@@ -231,7 +226,7 @@ void checkPoleFlights(ref Script world, Turn along, int first, int last, uint wa
             if (pair.exists) {
                 SiteFrame foot = graph.view.moveToLevel(forwarded(line, pair.value), 0);
                 PoleRead read = readPole(world, foot, step, 1, 2 * cells - 2, cells);
-                world.claim(Topic.structures, "A pole stair in the lattice is one flight over the joint between two edges: read a cell at a time along the pole on both sides of the landing at the joint, each tread lies as many steps further round the pole, the same way round, as it lies cells further on.", read.broken == 0, Measure.of("ground vertex searched", next), Measure.of("first edge of the stair, counted along the line from the ground", pair.value), Measure.of("cells read", read.rows), Measure.of("cells off the flight", read.broken), Measure.of("first off this many cells from the stair's foot", read.firstBroken), Measure.of("joint this many cells from the stair's foot", cells));
+                world.claim(Topic.structures, "A pole stair in the lattice is one flight over the joint between two edges: read a cell at a time along the pole on both sides of the landing at the joint, the treads go round the pole's wall one step a cell, always the same way round, and each lies over the one a whole turn under it.", read.broken == 0, Measure.of("ground vertex searched", next), Measure.of("first edge of the stair, counted along the line from the ground", pair.value), Measure.of("cells read", read.rows), Measure.of("cells off the flight", read.broken), Measure.of("first off this many cells from the stair's foot", read.firstBroken), Measure.of("joint this many cells from the stair's foot", cells));
                 lines[flights] = vertex;
                 flights += 1;
             }

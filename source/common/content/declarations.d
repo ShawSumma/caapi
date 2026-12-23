@@ -184,16 +184,16 @@ struct Declarations {
     }
 
     bool admits(uint firstTarget, uint targetCount, uint kind, uint depth) const {
-        foreach (target; pool.slice()[firstTarget .. firstTarget + targetCount]) {
-            if (target == kind) {
-                return true;
-            }
-            MaybeIndex!uint named = aliasNamed(target);
-            if (named.exists && depth < MOST_ALIAS_DEPTH && admits(aliases.ptr[named.value].firstTarget, aliases.ptr[named.value].targetCount, kind, depth + 1)) {
-                return true;
-            }
+        uint index = 0;
+        while (index < targetCount && !isNaming(pool.ptr[firstTarget + index], kind, depth)) {
+            index += 1;
         }
-        return false;
+        return index < targetCount;
+    }
+
+    bool isNaming(uint target, uint kind, uint depth) const {
+        MaybeIndex!uint named = aliasNamed(target);
+        return target == kind || (named.exists && depth < MOST_ALIAS_DEPTH && admits(aliases.ptr[named.value].firstTarget, aliases.ptr[named.value].targetCount, kind, depth + 1));
     }
 
     MaybeIndex!uint aliasNamed(uint name) const {

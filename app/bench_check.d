@@ -77,7 +77,7 @@ void checkJob(void* context, size_t index, uint worker) {
         const(Quad)[] fresh = own.mesher.mesh(*graph, chunk, check.renderer.meshes.levelOf(graph.chunks.blockOf(chunk.slot), chunk.corner)).quads;
         made.lackCount = cast(uint) own.mesher.awaited.length;
         own.lacked.appendAll(own.mesher.awaited.slice());
-        if ((*graph).needsMesh(chunk)) {
+        if ((*graph).needsMesh(chunk) && graph.chunks.lightAt(chunk).isLightable()) {
             made.faces = cast(uint) fresh.length;
         }
     }
@@ -161,7 +161,7 @@ void tallyChecked(FILE* report, ref const Renderer renderer, ref const Graph gra
         if (read == Neighborhood.partial) {
             counts.partials.add(graph, lacked);
         }
-        if (!graph.isComparable(chunk, read, lacked) || graph.chunks.at(chunk).drawn == Drawn.lost) {
+        if (!graph.isComparable(chunk, read, lacked) || graph.chunks.at(chunk).drawn == Drawn.lost || graph.chunks.at(chunk).isQueued) {
             counts.uncompared.add(graph, lacked);
             counts.unknown += 1;
             if (drawn == 0 && expected > 0) {
@@ -315,12 +315,11 @@ bool isComparable(ref const Graph graph, ChunkSlot chunk, Neighborhood drawn, co
     if (drawn == Neighborhood.whole) {
         return lacked.length == 0;
     } else {
-        foreach (awaited; lacked) {
-            if (!graph.chunks.waits.isAwaitingSinceMeshed(awaited, chunk)) {
-                return false;
-            }
+        size_t index = 0;
+        while (index < lacked.length && graph.chunks.waits.isAwaitingSinceMeshed(lacked[index], chunk)) {
+            index += 1;
         }
-        return true;
+        return index == lacked.length;
     }
 }
 
@@ -329,13 +328,15 @@ bool isSettledSolid(ref const Materials materials, const(Chunk)* chunk) {
 }
 
 bool isBesideDropped(ref const Graph graph, ChunkSlot chunk) {
-    foreach (direction; DIRECTIONS) {
-        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
-        if (neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.dropped) {
-            return true;
-        }
+    size_t side = 0;
+    while (side < DIRECTIONS.length && !isDropped(graph, graph.chunkNeighborSlot(chunk, DIRECTIONS[side]))) {
+        side += 1;
     }
-    return false;
+    return side < DIRECTIONS.length;
+}
+
+bool isDropped(ref const Graph graph, Maybe!ChunkSlot chunk) {
+    return chunk.exists && graph.chunks.at(chunk.value).state == ChunkState.dropped;
 }
 
 void printUnsettled(FILE* report, ref const Renderer renderer, ref const LocalWorld world, uint frame) {

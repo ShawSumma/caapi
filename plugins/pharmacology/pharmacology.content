@@ -1,7 +1,7 @@
 extend material [
     base:oak-leaves base:birch-leaves base:spruce-leaves base:jungle-leaves base:acacia-leaves base:cherry-leaves base:maple-leaves base:willow-leaves
     base:grass base:lush-grass base:coarse-grass base:tan-grass base:mud-grass base:cave-grass
-    base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:mushroom-stem base:flower-stem
+    base:oak-wood base:birch-wood base:spruce-wood base:jungle-wood base:acacia-wood base:cherry-wood base:maple-wood base:mushroom-stem base:flower-stem
 ] { living }
 
 decompression decompression { settles-seconds: 60, safe-ratio: 1.6, harm-rate: 0.05 }
@@ -104,7 +104,7 @@ ware polar-graft { color: #5a96e6, icon: vial }
 ware charged-graft { color: #e6783c, icon: vial }
 ware bulky-graft { color: #8c6e5a, icon: vial }
 ware inhaler { color: #bed2e6, icon: vial, about: "Carried, it lets a dose be breathed in, which skips the gut." }
-ware syringe { color: #dce6eb, icon: vial, about: "Carried, it lets a dose be injected; each injection uses one." }
+ware syringe { color: #dce6eb, icon: vial, about: "Carried, it lets a dose be injected. Each injection uses one." }
 
 ware motion-strip {
     color: #78b08c
@@ -229,7 +229,7 @@ insight truth-mist {
 
 insight truth-tide {
     title: "a truth: the tide stones"
-    notice: "Through a lens the assay kit reads the teal stones as solid stone with charge and bulk in it. They stand where they stand; only seeing them comes and goes."
+    notice: "Through a lens the assay kit reads the teal stones as solid stone with charge and bulk in it. They stand where they stand. Only seeing them comes and goes."
     noticed: confirming { confirmed -> base:tide }
     earns -> ember-lens
 }
@@ -438,13 +438,13 @@ goal quest-clockwork { topic: "Pipes", title: "a station that works by itself", 
 guide-page guide-plants {
     title: "living things"
     topic: "Plants"
-    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. Left as long again, it dies and sows the ground beside it, twice where the climate suits it, so a planting spreads. Wild plants live as long and die back too, and new ones come up on the ground beside the living, so a patch drifts but stays as thick; in quick air, as on an Ochre, it turns over in minutes, and a body breathing out catalysis quickens it around itself. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. The plants that grow best where you are are named on the map ({mark}) beside the place you stand in.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes; {turnBundle} changes which strain is on top."
+    text: "Leaves, grass, wood, ferns, flowers, thornbush, moss, cactus and mushrooms are living: each carries genes, and its genes make a compound. Two of one kind need not make the same one.|A plant you set down ripens, sooner or later by the air, and yields more where the climate suits it. Left as long again, it dies and sows the ground beside it, twice where the climate suits it, so a planting spreads. Wild plants live as long and die back too, and new ones come up on the ground beside the living, so a patch drifts but stays as thick. In quick air, as on an Ochre, it turns over in minutes, and a body breathing out catalysis quickens it around itself. A fern wants wet ground, thornbush dry, moss cold. A wild plant gives just one. The plants that grow best where you are are named on the map ({mark}) beside the place you stand in.|Stacks of one species can hold several strains, each with its colored mark. Point at the stack to compare their genes. {turnBundle} changes which strain is on top."
 }
 
 guide-page guide-breeding {
     title: "breeding"
     topic: "Breeding"
-    text: "At a bench, click two plants you carry to choose them. Crossing them mixes their genes; the chance of a change is written there, and is higher in some air and with sulfur carried.|Splicing puts the first plant's enzyme into you, so that your body works on compounds it used to leave alone."
+    text: "At a bench, click two plants you carry to choose them. Crossing them mixes their genes. The chance of a change is written there, and is higher in some air and with sulfur carried.|Splicing puts the first plant's enzyme into you, so that your body works on compounds it used to leave alone."
 }
 
 guide-page guide-chemistry {
@@ -456,17 +456,17 @@ guide-page guide-chemistry {
 guide-page guide-screening {
     title: "reagents, columns and drips"
     topic: "Compounds"
-    text: "Reagents are cheaper than an assay kit: a drop turns on any compound with a piece of its kind, and the body screen ({body}) keeps what each showed. One that turns proves little; one that stays clear rules harm out. A column, made at a lab, gives every compound of a living block whole, the scarce ones too.|A drip, loaded from the body screen and wired like a lamp, feeds your blood while you stand by it and keeps the level in a band. Your receptors still wear under it, so take breaks and water. Heavy use leaves an offset in what a receptor moves that fades only while nothing holds it.|Where you are changes a dose: dense air puts more of a breath in you, a light place clears the blood slower, and air that reacts oxidizes what you inhale."
+    text: "Reagents are cheaper than an assay kit: a drop turns on any compound with a piece of its kind, and the body screen ({body}) keeps what each showed. One that turns proves little. One that stays clear rules harm out. A column, made at a lab, gives every compound of a living block whole, the scarce ones too.|A drip, loaded from the body screen and wired like a lamp, feeds your blood while you stand by it and keeps the level in a band. Your receptors still wear under it, so take breaks and water. Heavy use leaves an offset in what a receptor moves that fades only while nothing holds it.|Where you are changes a dose. Dense air puts more of a breath in you, a light place clears the blood slower, and air that reacts oxidizes what you inhale."
 }
 
 guide-page guide-clone-bodies {
     title: "a clone's body"
     topic: "Clones"
-    text: "A spool keeps what stood in your body at half a dose or more when the recording began. Whoever sets it down hands its clone a dose of each from the compounds held, as tools are handed; without them the clone walks with a plain body and falls through what only an altered eye stands on."
+    text: "A spool keeps what stood in your body at half a dose or more when the recording began. Whoever sets it down hands its clone a dose of each from the compounds held, as tools are handed. Without them the clone walks with a plain body and falls through what only an altered eye stands on."
 }
 
 guide-page guide-body {
     title: "your body"
     topic: "The body"
-    text: "Your body has receptors, each made of two halves. A compound that fits one turns it, and each pair moves something: how fast you walk, what you weigh, how you see. What you feel is listed on the left of the view while it lasts.|The body screen ({body}, or its button beside the inventory) shows what you feel, what is in you with each compound's shape, and each receptor at work with its pocket, what holds it, how far it is turned and the cells the compound in it rewrites in white; beside them the compounds you hold, to dose and test. Receptors grow used to what holds them and rebound when it leaves. Some compounds settle and harm you; harm heals with time. Water slows the wear, and sunlight clears everything out."
+    text: "Your body has receptors, each made of two halves. A compound that fits one turns it, and each pair moves something: how fast you walk, what you weigh, how you see. What you feel is listed on the left of the view while it lasts.|The body screen ({body}, or its button beside the inventory) shows what you feel, what is in you with each compound's shape, and each receptor at work with its pocket, what holds it, how far it is turned and the cells the compound in it rewrites in white, and beside them the compounds you hold, to dose and test. Receptors grow used to what holds them and rebound when it leaves. Some compounds settle and harm you. Harm heals with time. Water slows the wear, and sunlight clears everything out."
 }

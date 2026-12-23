@@ -1,23 +1,22 @@
 module plugins.escher.plugin;
 
-import contract.api : Api, dataOf, entryOf;
+import contract.api : Declare, dataOf, entryOf;
 import contract.content : BASE, Dependency, FIRST_VERSION, Manifest, dependencyOn;
-import contract.grounds : HorosphereForm, KindId;
+import contract.grounds : GroundKind, HorosphereForm;
 import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart;
-import plugins.escher.escher : ARRIVAL, CEILING_CELLS, ESCHER_TAG, Escher, Root, edge, resolveEscher;
+import plugins.escher.escher : ARRIVAL, CEILING_CELLS, ESCHER_TAG, Escher, LOOK, Root, edge, resolveEscher;
 import plugins.turtle.turtle : Turtle, upright;
 
-enum string LOOK = "base:sky";
-
-void world(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
+void world(const(Declare)* declare, Site site, const(void)* data) {
+    Turtle at = Turtle(&declare.api, site);
     Root root = Root(at.probeHash(SitePart.vertex), cast(const(Escher)*) dataOf!Entered(data).state);
-    KindId kind = api.horosphere(api, 0, HorosphereForm.solid, ESCHER_TAG, null, null, 0);
-    api.rooted(api, kind);
-    api.worldLook(api, LOOK);
-    api.tileEdges(api, &edge, &root, Root.sizeof);
-    api.edgeCeiling(api, CEILING_CELLS);
+    GroundKind kind = {tag: ESCHER_TAG, form: HorosphereForm.solid};
+    declare.horosphere(declare, &kind);
+    declare.rooted(declare, ESCHER_TAG);
+    declare.worldLook(declare, LOOK);
+    declare.tileEdges(declare, &edge, &root, Root.sizeof);
+    declare.edgeCeiling(declare, CEILING_CELLS);
     upright(at).entrance(ARRIVAL.x, ARRIVAL.y, ARRIVAL.z);
 }
 

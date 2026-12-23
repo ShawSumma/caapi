@@ -178,12 +178,15 @@ Maybe!CameraStep cameraStep(ref const Graph graph, Position before, Position aft
     } else if (from == to) {
         return Maybe!CameraStep.of(stepBetween(before.local.as!double(), after.local.as!double()));
     } else {
-        foreach (face; 0 .. FACE_COUNT) {
-            if (graph.neighborSlot(to.value, cast(Face) face) == from) {
-                return Maybe!CameraStep.of(stepBetween((cast(Face) face).mirror.as!double() * before.local.as!double(), after.local.as!double()));
-            }
+        uint face = 0;
+        while (face < FACE_COUNT && graph.neighborSlot(to.value, cast(Face) face) != from) {
+            face += 1;
         }
-        return Maybe!CameraStep.init;
+        if (face < FACE_COUNT) {
+            return Maybe!CameraStep.of(stepBetween((cast(Face) face).mirror.as!double() * before.local.as!double(), after.local.as!double()));
+        } else {
+            return Maybe!CameraStep.init;
+        }
     }
 }
 

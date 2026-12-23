@@ -3,23 +3,23 @@ module plugins.ship.trunk;
 import core.stdc.math : floor;
 import contract.api : Api;
 import contract.content : Content;
-import contract.grounds : KindId;
 import contract.material : Material;
 import contract.site : Down, Rhythm, Site, Span, Weight;
-import contract.tags : RoomTag, tagNamed;
+import contract.tags : KindTag, RoomTag, tagNamed;
 import plugins.ship.materials : Materials;
-import plugins.turtle.turtle : Doorstep, PORT, Tread, Turtle, boxOf, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, middle, negated, surfaceCell;
+import plugins.turtle.turtle : Doorstep, PORT, Tread, Turtle, WELL_TREADS, WELL_WALL, boxOf, floorDiv, floorMod, higherOf, layDoorstep, lowerOf, negated, surfaceCell, wellTreadAt;
 
 enum int LANDINGS = 43;
 enum int SEAM_FIRST_LANDING = 10;
 enum int KEEL_FIRST_LANDING = 33;
 enum int SHELL = PORT + 1;
-enum int SIDE_TREADS = 2;
-enum int QUARTER_TREADS = 1 + SIDE_TREADS;
-enum int TURN_RISE = 4 * QUARTER_TREADS;
-enum int FIRST_TREAD = 2 * QUARTER_TREADS;
+enum int FLIGHT_RISE = WELL_TREADS / 2;
+enum float LANE_STOP = 2.5f;
+enum float LANDING_STOP = 3;
+enum float LAST_STOP = 1;
 enum int WINDOW_LOW = 8;
 enum int WINDOW_HIGH = 4;
+enum int LAMP_EVERY = 2 * WELL_TREADS;
 enum int LAMP_PHASE = 2;
 enum int DOOR_HEIGHT = 5;
 enum int KEEL_FLOOR = -12;
@@ -27,9 +27,6 @@ enum float OUTSIDE_STOP = -(SHELL + 2);
 enum int LEG_EDGES = 2;
 enum int LEG_WIDTH = 3;
 enum double BAND_WEIGHT = 0.1;
-enum int NUMBER_HEIGHT = 1;
-enum int TENS_ACROSS = 0;
-enum int UNITS_ACROSS = -1;
 enum int WEIGHT_BAND_ACROSS = 2;
 enum int BOARD_OUT = 3;
 enum int BOARD_ACROSS = 4;
@@ -100,18 +97,23 @@ int bandCell(int edge, Weights weights, int band) {
     return SEAM_FIRST_LANDING * edge + cast(int)(seam * share + 0.5);
 }
 
-Tread treadOfHeight(int height) {
-    int at = (height + FIRST_TREAD) % TURN_RISE;
-    int part = at % QUARTER_TREADS;
-    Span ring = Span(1, PORT - 1);
-    Tread tread = Tread(ring, ring);
-    if (part > 0) {
-        tread.x = Span(1 - part, 1 - part);
+struct StairStop {
+    float x;
+    float y;
+    int height;
+}
+
+void eachStairStop(alias visit)(int from, int until) {
+    foreach (height; from .. until) {
+        int at = floorMod(height, WELL_TREADS);
+        if (at == 0) {
+            visit(StairStop(-LANE_STOP, -LANDING_STOP, height));
+            visit(StairStop(LANE_STOP, -LANDING_STOP, height));
+        } else if (at == FLIGHT_RISE) {
+            visit(StairStop(LANE_STOP, LANDING_STOP, height));
+            visit(StairStop(-LANE_STOP, LANDING_STOP, height));
+        }
     }
-    foreach (_; 0 .. at / QUARTER_TREADS) {
-        tread = Tread(negated(tread.y), tread.x);
-    }
-    return tread;
 }
 
 int trunkTop(Turtle up) {
@@ -147,8 +149,7 @@ void trunkZone(Turtle up, Span heights, Span x, Span y, Span z, double low, doub
 }
 
 bool isLiftTread(int height) {
-    Tread tread = treadOfHeight(height);
-    return tread.x == Span(LIFT_ACROSS, LIFT_ACROSS) && tread.y.high < 0;
+    return wellTreadAt(height).y.low == -PORT;
 }
 
 int liftTop(Turtle up) {
@@ -224,19 +225,19 @@ void trunkShell(Turtle up, Span heights, FootDress dress, ref const Materials ma
     Span inside = Span(-PORT, PORT - 1);
     paintWithin(up, heights, materials.hull, shaft, shaft, heights);
     paintWithin(up, heights, Material.none, inside, inside, heights);
-    paintWithin(up, heights, materials.rail, Span(-1, 0), Span(-1, 0), heights);
     paintWithin(up, heights, materials.window, Span(SHELL - 1, SHELL - 1), Span(-1, 0), Span(firstWindowCell(dress, up.edgeCells()), trunkTop(up) - 1), Rhythm(up.edgeCells(), WINDOW_LOW, WINDOW_HIGH));
-    paintWithin(up, heights, materials.lamp, Span(-1, 0), Span(SHELL - 1, SHELL - 1), heights, Rhythm(TURN_RISE, LAMP_PHASE, 1));
+    paintWithin(up, heights, materials.lamp, Span(-1, 0), Span(SHELL - 1, SHELL - 1), heights, Rhythm(LAMP_EVERY, LAMP_PHASE, 1));
 }
 
 void trunkStair(Turtle up, Span heights, FootDress dress, ref const Materials materials) {
     Span dressed = Span(lowerOf(0, heights.low), SEAM_FIRST_LANDING * up.edgeCells() - 1);
     Material stone = footStone(dress, materials.footStep, materials);
-    foreach (step; 0 .. TURN_RISE) {
-        Tread tread = treadOfHeight(step);
-        paintWithin(up, heights, materials.deck, tread.x, tread.y, heights, Rhythm(TURN_RISE, step, 1));
-        paintWithin(up, heights, stone, tread.x, tread.y, dressed, Rhythm(TURN_RISE, step, 1));
+    foreach (step; 0 .. WELL_TREADS) {
+        Tread tread = wellTreadAt(step);
+        paintWithin(up, heights, materials.deck, tread.x, tread.y, heights, Rhythm(WELL_TREADS, step, 1));
+        paintWithin(up, heights, stone, tread.x, tread.y, dressed, Rhythm(WELL_TREADS, step, 1));
     }
+    paintWithin(up, heights, materials.rail, WELL_WALL.x, WELL_WALL.y, heights);
 }
 
 void trunkBands(Turtle up, Span heights, Weights weights, ref const Materials materials) {
@@ -251,17 +252,6 @@ void trunkStencil(Turtle up, Span heights, Material material, int across, int he
     paintWithin(up, heights, material, Span(-SHELL, -SHELL), Span(across, across), Span(height, height));
 }
 
-void trunkNumbers(Turtle up, Span heights, ref const Materials materials) {
-    int edge = up.edgeCells();
-    foreach (landing; 1 .. LANDINGS + 1) {
-        int height = (landing - 1) * edge + NUMBER_HEIGHT;
-        if (landing >= 10) {
-            trunkStencil(up, heights, materials.digits.items[landing / 10], TENS_ACROSS, height);
-        }
-        trunkStencil(up, heights, materials.digits.items[landing % 10], UNITS_ACROSS, height);
-    }
-}
-
 void trunkWeightBands(Turtle up, Span heights, Weights weights, ref const Materials materials) {
     foreach (band; 1 .. weights.bands + 1) {
         trunkStencil(up, heights, materials.weightBand, WEIGHT_BAND_ACROSS, bandCell(up.edgeCells(), weights, band) + 1);
@@ -269,7 +259,7 @@ void trunkWeightBands(Turtle up, Span heights, Weights weights, ref const Materi
 }
 
 void trunkDoor(Turtle up, Span heights, int foot) {
-    Tread first = treadOfHeight(0);
+    Tread first = wellTreadAt(0);
     paintWithin(up, heights, Material.none, Span(-SHELL, -SHELL), first.y, Span(foot, foot + DOOR_HEIGHT - 1));
 }
 
@@ -303,7 +293,7 @@ void trunkFootBoard(Turtle up, Material board, int foot, ref const Materials mat
 
 int footLevel(Turtle up) {
     int feet = surfaceCell(up.openPen().relief()) + 1;
-    return TURN_RISE * cast(int) floor(cast(double) feet / TURN_RISE + 0.5);
+    return WELL_TREADS * cast(int) floor(cast(double) feet / WELL_TREADS + 0.5);
 }
 
 void walkOver(Turtle up, Material paving, Span x, Span y, int foot) {
@@ -333,7 +323,7 @@ void trunkFoot(Turtle up, FootDress dress, int foot, ref const Materials materia
                 walkOver(up, paving, side, outer, foot);
                 walkOver(up, paving, shaft, side, foot);
             }
-            layDoorstep(up, Doorstep(SHELL, treadOfHeight(0).y, foot - 1, 1, 0, DOOR_HEIGHT, FOOT_STEPS), paving);
+            layDoorstep(up, Doorstep(SHELL, wellTreadAt(0).y, foot - 1, 1, 0, DOOR_HEIGHT, FOOT_STEPS), paving);
             break;
     }
 }
@@ -377,7 +367,6 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
             break;
     }
     trunkBands(up, heights, weights, materials);
-    trunkNumbers(up, heights, materials);
     trunkWeightBands(up, heights, weights, materials);
     trunkDoor(up, painted, foot);
     if (dress == FootDress.ground) {
@@ -393,20 +382,18 @@ void paintTrunk(Turtle up, Span heights, Weights weights, FootDress dress, ref c
 }
 
 void trunkRoute(Turtle up, int top) {
-    Tread first = treadOfHeight(0);
     int foot = footLevel(up);
-    up.stop(OUTSIDE_STOP, middle(first.y), foot);
+    up.stop(OUTSIDE_STOP, -LANDING_STOP, foot);
     int edge = up.edgeCells();
-    foreach (height; foot .. top) {
-        if (floorMod(height + FIRST_TREAD, QUARTER_TREADS) == 0) {
-            Tread tread = treadOfHeight(floorMod(height, TURN_RISE));
-            up.forward(floorDiv(height + 1, edge)).stop(middle(tread.x), middle(tread.y), floorMod(height + 1, edge));
-        }
+    void stopOn(StairStop at) {
+        up.forward(floorDiv(at.height + 1, edge)).stop(at.x, at.y, floorMod(at.height + 1, edge));
     }
+    eachStairStop!stopOn(foot, top);
+    stopOn(StairStop(-LANE_STOP, -LAST_STOP, top - 1));
 }
 
 struct Descent {
-    KindId ground;
+    KindTag ground;
     Weights weights;
     FootDress dress;
     const(Materials)* materials;

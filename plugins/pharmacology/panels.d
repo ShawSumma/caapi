@@ -186,7 +186,7 @@ ScreenPoint assayPoint(float x, float y, float w, float h, uint point, float aff
 }
 
 void assayPlot(ref Hud hud, float x, float y, float w, float h, const(Ratio)[] affinity, const(Ratio)[] efficacy) {
-    hud.rect(x, y, w, h, faded(WHITE, BAR_BACK_SHARE / 2));
+    hud.rect(x, y, w, h, RAISED);
     foreach (index; 0 .. affinity.length) {
         uint color = faded(WHITE, BAR_BACK_SHARE * 2);
         if (efficacy[index].value > 0) {
@@ -448,7 +448,12 @@ void reagentRows(ref Hud hud, ref const Game game, ref Panel panel, ref const Co
         }
         const(char)[] reagent = game.itemName(test.reagent, storage[]);
         const(char)[] result = testResult(compound, cast(uint) index);
-        buttonRow(hud, panel, printed(buffer[], "%.*s: %.*s, %u/1 %.*s", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, lowerOf(game.inventory.countOf(test.reagent), 1u), cast(int) reagent.length, reagent.ptr), trying);
+        uint held = lowerOf(game.inventory.countOf(test.reagent), 1u);
+        const(char)[] shown = printed(buffer[], "%.*s: %.*s, %u/1 %.*s", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, held, cast(int) reagent.length, reagent.ptr);
+        if (hud.textWidth(shown) > panel.width - 2 * hud.padding()) {
+            shown = printed(buffer[], "%.*s: %.*s, %u/1", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, held);
+        }
+        buttonRow(hud, panel, shown, trying);
     }
     hud.row(panel, SCREENING_TEXTS[game.pharmacy.screeningOf(compound.tested, compound.turned)], DIM);
 }
@@ -746,10 +751,9 @@ void receptorRows(ref Hud hud, ref const Game game, ref Panel panel) {
             resting += 1;
         }
     }
+    heading(hud, panel, "receptors");
     if (resting < body.receptors.length) {
-        heading(hud, panel, "receptors: the bar is what holds each, gold how far it is turned, white the cells it rewrites");
-    } else {
-        heading(hud, panel, "receptors");
+        hud.row(panel, "bar: what holds each. Gold: how far it is turned. White: the cells it rewrites", DIM);
     }
     foreach (index; 0 .. body.receptors.length) {
         if (shown == ReceptorsShown.all || isWorking(body, index)) {
@@ -1176,7 +1180,7 @@ void signalRows(ref Hud hud, const(Pharma)* own, ref Panel panel) {
     }
     if (panel.takes(TRACE_ROWS)) {
         Box trace = Box(panel.x, panel.y, panel.width, TRACE_ROWS * panel.row - hud.padding());
-        hud.rect(trace.x, trace.y, trace.w, trace.h, faded(WHITE, BAR_BACK_SHARE / 2));
+        hud.rect(trace.x, trace.y, trace.w, trace.h, RAISED);
         hud.rect(trace.x, trace.y + trace.h / 2, trace.w, hud.scale, faded(WHITE, BAR_BACK_SHARE));
         foreach (signal; 0 .. SIGNAL_COUNT) {
             foreach (sample; 1 .. own.historyCount) {

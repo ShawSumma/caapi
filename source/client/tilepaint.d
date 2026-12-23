@@ -6,8 +6,8 @@ import client.calls : TileCall, TileCalls;
 import client.hosting : isLeastAround;
 import common.graph : Exposure, Graph, NodeId;
 import common.view : GraphView;
-import common.worldgen.blueprint : Brush, CellBox, Cover, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintResult, Rhythm, SiteLine, Spin, Zone, ZoneTurn, canonicalBox, canonicalRhythm, canonicalZone, edgeOf, probeLineAhead;
-import common.worldgen.burial : probePaintedBy, probeReachedBy;
+import common.worldgen.blueprint : Brush, CellBox, LevelRange, LineEdge, LineKey, LineSpec, PLACER, Paint, PaintResult, Rhythm, SiteLine, Zone, canonicalBox, canonicalRhythm, canonicalZone, edgeOf, probeLineAhead;
+import common.worldgen.burial : isOnFootLine, probePaintedBy, probeReachedBy;
 import common.worldgen.gravity : probeBelowBottom;
 import common.worldgen.horospheres : Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, MOST_GROUNDS, ROOT, TileReach, edgeOf, ensureGroundNode, ensureGrounds, ensureHorospheresAt, isInFootCorridor;
 import common.worldgen.measure : RiseMeasure, ensureSegmentSite, ensureSegmentsNear;
@@ -17,7 +17,7 @@ import common.worldgen.strokes : PlacedStroke, Stroke, StrokeForm, StrokeReached
 import common.worldgen.structure : CanonicalSite, ColumnSpot, EDGE_NODES, LineTouch, NODE_EDGES, SiteFrame, SlotTouch, canonicalOf, edgeSitesOf, ensureAroundEdge, ensureGroundRing, ensureSiteHash, faceSite, forwarded, seedTouch, sideAxis, siteOf, turnSite, walkTouch;
 import contract.grounds : Risen, Rising;
 import contract.material : Material;
-import contract.site : Down, SitePart, Span, Turn, Weight;
+import contract.site : Cover, Pull, SitePart, Span, Turn;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, cornerToNode;
 import geometry.lorentz : Point;
 
@@ -262,7 +262,7 @@ struct TilePainter {
         }
     }
 
-    PaintResult zone(ref GraphView view, SiteFrame site, CellBox box, Down down, Weight weight, ZoneTurn turn) {
+    PaintResult zone(ref GraphView view, SiteFrame site, CellBox box, Pull pull) {
         SiteLine* found = ensureLine(view, site);
         ubyte dimension = view.layout.dimension;
         CellBox canonical = canonicalBox(box, found.transform, dimension);
@@ -276,7 +276,7 @@ struct TilePainter {
             if (within == Reached.beyond) {
                 return PaintResult.beyond;
             } else {
-                zones.append(ZoneOutput(found.line, canonicalZone(box, canonical, found.transform, dimension, down, weight, PLACER, Spin.still, turn)));
+                zones.append(ZoneOutput(found.line, canonicalZone(box, canonical, found.transform, dimension, pull, PLACER)));
                 return PaintResult.painted;
             }
         }
@@ -427,6 +427,11 @@ struct TileTask {
     TilePass pass;
 }
 
+enum Heft : ubyte {
+    light,
+    heavy,
+}
+
 struct PlannedTile {
     TileKey key;
     uint start;
@@ -436,6 +441,7 @@ struct PlannedTile {
     SiteFrame site;
     int segment;
     TileSpan span;
+    Heft heft;
 }
 
 struct PlanResult {
@@ -504,9 +510,9 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
                 onTile(view.faceKey(face, Face.first), faceSite(face, Face.first), ROOT, 0, TileSpan.ground);
             }
         }
-        size_t count = view.ensureHorospheresAt(slot).length;
-        foreach (index; 0 .. count) {
-            HorosphereRef near = view.horospheresAt(slot)[index];
+        Array!HorosphereRef around;
+        around.appendAll(view.ensureHorospheresAt(slot));
+        foreach (near; around.slice()) {
             if (!view.isBlocked && isTiledBy(*view.graph, calls, near.horosphere)) {
                 if (view.horospheres.isUpright(near.horosphere)) {
                     Span segments = view.ensureSegmentsNear(near);
@@ -515,19 +521,19 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
                         onTile(view.segmentKey(site), site, near.horosphere, segment, TileSpan.ground);
                     }
                 } else {
-                    bool painted = view.probePaintedBy(slot, near);
-                    if (painted) {
+                    if (callFor(*view.graph, calls, near.horosphere).tile !is null && view.probePaintedBy(slot, near)) {
                         Face label = view.horospheres.horosphere(near.horosphere).label;
                         foreach (face; view.ensureGroundRing(view.ensureGroundNode(slot, near.horosphere), label)) {
                             onTile(view.faceKey(face, label), faceSite(face, label), near.horosphere, 0, TileSpan.ground);
                         }
                     }
-                    if (calls.footCallOf(view.horospheres.tagOf(near.horosphere)).exists && view.horospheres.isInFootCorridor(near, view.edgeOf())) {
+                    if (isNearFoot(view, calls, slot, near)) {
                         visitFootOwner!onTile(view, near.horosphere);
                     }
                 }
             }
         }
+        around.release();
         if (calls.hasEdge) {
             EdgeOwners owners;
             foreach (site; view.edgeSitesOf(slot)) {
@@ -540,6 +546,16 @@ void visitTilesAt(alias onTile)(ref GraphView view, ref const TileCalls calls, u
                 }
             }
         }
+    }
+}
+
+bool isNearFoot(ref const GraphView view, ref const TileCalls calls, uint slot, ref const HorosphereRef near) {
+    if (!calls.footCallOf(view.horospheres.tagOf(near.horosphere)).exists) {
+        return false;
+    } else if (view.horospheres.isInFootCorridor(near, view.edgeOf())) {
+        return true;
+    } else {
+        return callFor(*view.graph, calls, near.horosphere).tile is null && view.isOnFootLine(slot, near.horosphere);
     }
 }
 
@@ -562,6 +578,14 @@ bool isFootOwner(ref GraphView view, SiteFrame face, SiteFrame foot) {
         index += 1;
     }
     return index < FACE_CORNERS;
+}
+
+Heft heftOf(ref GraphView view, ref const TileCalls calls, SiteFrame site, HorosphereId horosphere, TileSpan span) {
+    if (span == TileSpan.ground && horosphere != ROOT && calls.footCallOf(view.horospheres.tagOf(horosphere)).exists && isFootOwner(view, site, view.horospheres.horosphere(horosphere).foot)) {
+        return Heft.heavy;
+    } else {
+        return Heft.light;
+    }
 }
 
 struct OwnerGrounds {

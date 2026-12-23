@@ -1,111 +1,13 @@
 module plugins.carve.carve;
 
-import core.stdc.math : asin, floor, sin, sqrt;
+import core.stdc.math : asin, sin;
 import contract.material : Material;
 import contract.site : SitePart, Span;
-import plugins.turtle.turtle : Drawing, HALF_TURN, MIX, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, UNIT_SHIFT, UNIT_STEPS, boxOf, hashed, smoothed;
+import plugins.turtle.turtle : Drawing, HALF_TURN, QUARTER_TURN, RADIANS_PER_DEGREE, Turtle, WAYS, WAY_COUNT, Way, along, boxOf, opposite;
+import plugins.turtle.vectors : Vec, combined, dot, normalized;
 
-enum uint WAY_COUNT = 6;
 enum uint MOST_ROW = 24;
 enum uint MOST_RUNS = MOST_ROW * MOST_ROW;
-enum ulong LATTICE_X = MIX;
-enum ulong LATTICE_Y = MIX * MIX;
-enum ulong LATTICE_Z = MIX * MIX * MIX;
-
-struct Vec {
-    double x = 0;
-    double y = 0;
-    double z = 0;
-}
-
-Vec plus(Vec a, Vec b) {
-    return Vec(a.x + b.x, a.y + b.y, a.z + b.z);
-}
-
-Vec minus(Vec a, Vec b) {
-    return Vec(a.x - b.x, a.y - b.y, a.z - b.z);
-}
-
-Vec scaled(Vec a, double k) {
-    return Vec(a.x * k, a.y * k, a.z * k);
-}
-
-double dot(Vec a, Vec b) {
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-Vec crossed(Vec a, Vec b) {
-    return Vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-}
-
-double squared(Vec a) {
-    return a.dot(a);
-}
-
-double length(Vec a) {
-    return sqrt(a.squared);
-}
-
-Vec normalized(Vec a) {
-    return a.scaled(1 / a.length);
-}
-
-Vec rejected(Vec a, Vec unit) {
-    return a.minus(unit.scaled(a.dot(unit)));
-}
-
-Vec mixed(Vec a, Vec b, double share) {
-    return a.scaled(1 - share).plus(b.scaled(share));
-}
-
-Vec combined(Vec a, Vec b, Vec c, Vec weights) {
-    return a.scaled(weights.x).plus(b.scaled(weights.y)).plus(c.scaled(weights.z));
-}
-
-ulong latticeHash(ulong seed, long x, long y, long z) {
-    return hashed(seed ^ (x * LATTICE_X) ^ (y * LATTICE_Y) ^ (z * LATTICE_Z), seed);
-}
-
-double noiseAt(ulong seed, Vec at, double scale) {
-    Vec cell = at.scaled(1 / scale);
-    double fx = floor(cell.x);
-    double fy = floor(cell.y);
-    double fz = floor(cell.z);
-    long ix = cast(long) fx;
-    long iy = cast(long) fy;
-    long iz = cast(long) fz;
-    double sx = smoothed(cell.x - fx);
-    double sy = smoothed(cell.y - fy);
-    double sz = smoothed(cell.z - fz);
-    double total = 0;
-    foreach (corner; 0 .. 8) {
-        long dx = corner & 1;
-        long dy = (corner >> 1) & 1;
-        long dz = (corner >> 2) & 1;
-        double weight = weightOf(sx, dx) * weightOf(sy, dy) * weightOf(sz, dz);
-        total += weight * ((latticeHash(seed, ix + dx, iy + dy, iz + dz) >> UNIT_SHIFT) / cast(double) UNIT_STEPS);
-    }
-    return total;
-}
-
-double weightOf(double share, long side) {
-    if (side == 0) {
-        return 1 - share;
-    } else {
-        return share;
-    }
-}
-
-enum Way : ubyte {
-    zPlus,
-    zMinus,
-    xPlus,
-    xMinus,
-    yPlus,
-    yMinus,
-}
-
-immutable Way[WAY_COUNT] WAYS = [Way.zPlus, Way.zMinus, Way.xPlus, Way.xMinus, Way.yPlus, Way.yMinus];
 
 immutable Vec[WAY_COUNT] AXES = [
     Way.zPlus: Vec(0, 0, 1),
@@ -138,40 +40,6 @@ Vec axisOf(Way way) {
 Vec fromAlong(Way way, Vec inAlong) {
     Basis basis = ALONG_AXES[way];
     return combined(basis.x, basis.y, basis.z, inAlong);
-}
-
-Way opposite(Way way) {
-    final switch (way) {
-        case Way.zPlus:
-            return Way.zMinus;
-        case Way.zMinus:
-            return Way.zPlus;
-        case Way.xPlus:
-            return Way.xMinus;
-        case Way.xMinus:
-            return Way.xPlus;
-        case Way.yPlus:
-            return Way.yMinus;
-        case Way.yMinus:
-            return Way.yPlus;
-    }
-}
-
-Turtle along(Turtle frame, Way way) {
-    final switch (way) {
-        case Way.zPlus:
-            return frame;
-        case Way.zMinus:
-            return frame.pitchUp().pitchUp();
-        case Way.xPlus:
-            return frame.right();
-        case Way.xMinus:
-            return frame.left();
-        case Way.yPlus:
-            return frame.pitchUp();
-        case Way.yMinus:
-            return frame.pitchDown();
-    }
 }
 
 Turtle unturned(Turtle frame, Way way) {
@@ -247,7 +115,7 @@ double degreesOf(double sine) {
     return asin(held) / RADIANS_PER_DEGREE;
 }
 
-Vec upOf(Drawing pen) {
+Vec upwardOf(Drawing pen) {
     Vec up = Vec(sineOf(pen.turn(QUARTER_TURN, 0).rise()), sineOf(pen.turn(0, QUARTER_TURN).rise()), sineOf(pen.rise()));
     return up.normalized;
 }
@@ -285,12 +153,11 @@ Triad triadAt(Turtle frame) {
 }
 
 bool isTakenLine(const(Way)[] taken, Way way) {
-    foreach (other; taken) {
-        if (other == way || opposite(other) == way) {
-            return true;
-        }
+    size_t index = 0;
+    while (index < taken.length && taken[index] != way && opposite(taken[index]) != way) {
+        index += 1;
     }
-    return false;
+    return index < taken.length;
 }
 
 bool isOwnedBy(ref const Triad triad, Way own) {
@@ -322,7 +189,7 @@ Slab slabAt(Turtle frame, Way own) {
     }
 }
 
-Vec centerOf(int x, int y, int z) {
+pragma(inline, true) Vec centerOf(int x, int y, int z) {
     return Vec(x + 0.5, y + 0.5, z + 0.5);
 }
 
@@ -466,7 +333,11 @@ struct Closing {
     }
 }
 
-void emit(alias choose)(Slab slab) {
+bool isNeverBlank(int y, int z) {
+    return false;
+}
+
+void emit(alias choose, alias isBlankRow = isNeverBlank)(Slab slab) {
     int width = slab.x.high - slab.x.low + 1;
     assert(width <= MOST_ROW && slab.y.high - slab.y.low < MOST_ROW);
     Runs open;
@@ -478,10 +349,14 @@ void emit(alias choose)(Slab slab) {
     foreach (z; slab.z.low .. slab.z.high + 1) {
         fresh.count = 0;
         foreach (y; slab.y.low .. slab.y.high + 1) {
-            foreach (index; 0 .. width) {
-                row[index] = choose(centerOf(slab.x.low + index, y, z));
-            }
             int start = 0;
+            if (isBlankRow(y, z)) {
+                start = width;
+            } else {
+                foreach (index; 0 .. width) {
+                    row[index] = choose(centerOf(slab.x.low + index, y, z));
+                }
+            }
             while (start < width) {
                 int end = start;
                 while (end + 1 < width && isSame(row[end + 1], row[start])) {

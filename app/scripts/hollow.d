@@ -462,20 +462,21 @@ void hollowCorridorView(ref Script view) {
     }
 }
 
-enum float HOLLOW_MAZE_OUT = 9.9f;
 enum double HOLLOW_LANDING_SECONDS = 3;
 
 void hollowMazeView(ref Script view) {
     view.structure("hollow");
     Graph* graph = &view.game.world.graph;
-    view.mode(MovementMode.noclip);
-    view.game.placeAt(Position(graph.idAt(graph.anchorSlot), Motion!float.identity()), Length(0));
-    noclip(view, HOLLOW_MAZE_OUT, Key.down);
-    view.mode(MovementMode.walk);
-    view.live();
-    view.wait(HOLLOW_LANDING_SECONDS);
-    view.look(degrees(0), degrees(0));
-    view.step();
+    const(WorldShell)* shell = &graph.structures.blueprint.shell;
+    Maybe!Corridor corridor = openCorridorOf(*shell);
+    view.check(corridor.exists, "no open corridor cell in %u tries", MOST_FEATURE_TRIES);
+    if (!view.isFailed) {
+        standInCorridor(view, corridor.value);
+        double[3] onward = corridor.value.onward;
+        double ground = shell.floorAt(onward[0], onward[1], onward[2]);
+        view.look(climb.waypointTo(view, walkedOut(graph, onward, ground - CORRIDOR_DROP_CELLS * shell.cell)).yaw, degrees(0));
+        view.step();
+    }
 }
 
 enum float MAZE_STAND = 0.12f;

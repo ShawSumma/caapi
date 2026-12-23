@@ -16,7 +16,7 @@ import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : Crust, HorosphereId, ROOT, UndersideSpread, ensureGroundNode, ensureGrounds, undersideSpread;
 import common.worldgen.palette : DRIFT_COUNT, Drift, Palette;
 import common.worldgen.plane : Plane, footOn;
-import common.worldgen.structure : GROUND_RING, ensureGroundRing, isBeyond;
+import common.worldgen.structure : GROUND_RING, ensureGroundRing, isBeyond, preciseNodeToNode;
 import contract.material : MOST_MATERIALS, Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion, Vec4;
@@ -422,7 +422,7 @@ enum Filling : ubyte {
     structure,
 }
 
-FarNode farNodeFilled(ref GraphView view, uint slot, uint generations, Filling filling) {
+FarNode farNodeFilled(ref GraphView view, uint slot, Motion!double toAnchor, uint generations, Filling filling) {
     FarNode made;
     final switch (filling) {
         case Filling.moments:
@@ -432,7 +432,7 @@ FarNode farNodeFilled(ref GraphView view, uint slot, uint generations, Filling f
             made.slot = slot;
             break;
     }
-    made.at = view.anchorMotionOf(slot) * Vec4!double.origin();
+    made.at = toAnchor * Vec4!double.origin();
     made.id = view.idAt(slot);
     return made;
 }
@@ -465,7 +465,7 @@ struct FarMap {
         generations = generationCount;
         filling = chosen;
         uint start = graph.view.ensureGroundNode(from, ROOT);
-        nodes.append(farNodeFilled(graph.view, start, generations, filling));
+        nodes.append(farNodeFilled(graph.view, start, graph.view.anchorMotionOf(start), generations, filling));
         placed.insert(SlotKey(start), 0);
     }
 
@@ -493,9 +493,10 @@ struct FarMap {
             }
         }
         if (ring < rings) {
+            Motion!double toAnchor = graph.view.anchorMotionOf(slot);
             foreach (beside; around) {
                 if (placed.find(SlotKey(beside)) is null) {
-                    FarNode made = farNodeFilled(graph.view, beside, generations, filling);
+                    FarNode made = farNodeFilled(graph.view, beside, toAnchor * graph.view.preciseNodeToNode(beside, slot), generations, filling);
                     made.parent = index;
                     made.ring = ring + 1;
                     placed.insert(SlotKey(beside), cast(uint) nodes.length);

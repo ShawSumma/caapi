@@ -1,4 +1,4 @@
-look look { }
+look look { glow: #8ea2c8, strength: 0.9, glows-from: -12, glows-to: 4 }
 
 area maze-area { title: "hanging maze", ground: lattice:maze }
 area lattice-area { title: "lattice void", under: lattice:look }
@@ -40,10 +40,6 @@ lattice-materials lattice:materials {
     beacon -> base:sunlight
     deck -> base:wood-planks
     rafter -> base:spruce-wood
-    shelf -> base:spruce-wood
-    shelf-decks -> [base:wood-planks base:marble base:red-carpet]
-    books -> [base:red-carpet base:acacia-wood base:jungle-wood base:birch-wood base:oak-wood base:carpet base:red-sandstone]
-    rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
 
 lattice-weave lattice:plain { stair-odds: 0.5 }

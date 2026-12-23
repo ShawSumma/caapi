@@ -43,7 +43,7 @@ struct HighlightPipeline {
             Blend.opaque,
             Depth.tested,
             Culling.none,
-            Outputs.colorAndGlow,
+            Outputs.colorKeepingThrough,
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);

@@ -63,7 +63,6 @@ struct Materials {
     List!(Material, MOST_CROPS) crops;
     List!(Material, MOST_SHOP_PIECES) lightShop;
     List!(Material, MOST_SHOP_PIECES) middleShop;
-    List!(Material, DIGITS) digits;
     List!(Material, CABIN_TRIMS) decks;
     List!(Material, CABIN_TRIMS) furnitures;
     List!(Material, CABIN_TRIMS) seats;
@@ -88,7 +87,6 @@ Trim trimOf(uint cabin, ref const Materials materials) {
     return Trim(materials.decks.items[cabin], materials.furnitures.items[cabin], materials.seats.items[cabin], materials.metals.items[cabin], materials.papers.items[cabin]);
 }
 
-enum size_t DIGITS = 10;
 enum size_t MOST_CROPS = 8;
 enum size_t MOST_SHOP_PIECES = 4;
 

@@ -129,8 +129,8 @@ void structureBackroomsInWorlds(ref Script world) {
 enum double CROWN_WALK_SECONDS = 6;
 enum float CROWN_LEAST_WALKED = 0.9f;
 
-void structureCrown(ref Script world) {
-    world.structure("crown");
+void structureBastion(ref Script world) {
+    world.structure("bastion");
     walk.spawn(world);
     float ground = world.altitude().value;
     float start = world.traveled().value;
@@ -144,7 +144,7 @@ void structureCrown(ref Script world) {
     world.check(walked >= CROWN_LEAST_WALKED * walk.SPEED * CROWN_WALK_SECONDS, "walked only %.3f toward the hall door", walked);
     world.check(world.altitude().value - ground > walk.LEAST_BLOCK_EDGE / 2, "rose %.3f, not over the door's threshold", world.altitude().value - ground);
     world.check(walk.isOneOf(world,below, walk.TOWER_MATERIALS[]), "standing on %.*s instead of the hall floor", cast(int) name.length, name.ptr);
-    world.claim(Topic.structures, "The crown's hall is walked into from where the body starts: over its threshold and onto its floor.", !world.isFailed, Measure.of("walked", walked), Measure.of("standing on", name));
+    world.claim(Topic.structures, "The bastion's hall is walked into from where the body starts: over its threshold and onto its floor.", !world.isFailed, Measure.of("walked", walked), Measure.of("standing on", name));
 }
 
 enum size_t HUTS = 5;

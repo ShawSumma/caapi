@@ -19,7 +19,7 @@ enum uint GRAIN_BINDING = 4;
 enum uint STATIC_BINDINGS = 5;
 enum uint COMMON_UBO_BINDING = 0;
 enum uint DEPTH_INPUT_BINDING = 1;
-enum uint GLOW_INPUT_BINDING = 2;
+enum uint THROUGH_INPUT_BINDING = 2;
 enum uint FAR_INPUT_BINDING = 3;
 enum uint MOST_MIPS = 16;
 static assert(TEXTURE_MIPS <= MOST_MIPS);
@@ -49,11 +49,11 @@ struct SurfacePipeline {
     VkSampler textureSampler;
     VkSampler grainSampler;
 
-    void setup(ref const Materials materials, VkPhysicalDevice physicalDevice, VkDevice device, VkRenderPass renderPass, VkQueue queue, VkCommandPool commandPool, VkImageView depthView, VkImageView glowView, VkImageView farView) {
+    void setup(ref const Materials materials, VkPhysicalDevice physicalDevice, VkDevice device, VkRenderPass renderPass, VkQueue queue, VkCommandPool commandPool, VkImageView depthView, VkImageView throughView, VkImageView farView) {
         VkDescriptorSetLayoutBinding[4] commonBindings = [
             layoutBinding(COMMON_UBO_BINDING, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
             layoutBinding(DEPTH_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_SHADER_STAGE_FRAGMENT_BIT),
-            layoutBinding(GLOW_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_SHADER_STAGE_FRAGMENT_BIT),
+            layoutBinding(THROUGH_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_SHADER_STAGE_FRAGMENT_BIT),
             layoutBinding(FAR_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, VK_SHADER_STAGE_FRAGMENT_BIT),
         ];
         commonLayout = createSetLayout(device, commonBindings[]);
@@ -75,7 +75,7 @@ struct SurfacePipeline {
         ubyte[] noise = makeGrainPixels();
         grain = createTextureArray(physicalDevice, device, queue, commandPool, noise, VK_FORMAT_R8G8B8A8_UNORM, GRAIN_SIDE, GRAIN_MIPS, GRAIN_TILES);
         free(noise.ptr);
-        writeDescriptors(device, depthView, glowView, farView);
+        writeDescriptors(device, depthView, throughView, farView);
         createPipeline(device, renderPass);
     }
 
@@ -91,7 +91,7 @@ struct SurfacePipeline {
         staticSet = allocateSet(device, descriptorPool, staticLayout);
     }
 
-    void writeDescriptors(VkDevice device, VkImageView depthView, VkImageView glowView, VkImageView farView) {
+    void writeDescriptors(VkDevice device, VkImageView depthView, VkImageView throughView, VkImageView farView) {
         VkDescriptorBufferInfo commonInfo = VkDescriptorBufferInfo(commonUbo.buffer, 0, WHOLE_SIZE);
         VkDescriptorImageInfo textureInfo = VkDescriptorImageInfo(textureSampler, colors.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkDescriptorImageInfo grainInfo = VkDescriptorImageInfo(grainSampler, grain.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -101,7 +101,7 @@ struct SurfacePipeline {
             imageWrite(staticSet, GRAIN_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &grainInfo),
         ];
         vkUpdateDescriptorSets(device, writes.length, writes.ptr, 0, null);
-        updateInputDescriptors(device, depthView, glowView, farView);
+        updateInputDescriptors(device, depthView, throughView, farView);
     }
 
     void bindStorage(VkDevice device, uint binding, VkBuffer buffer) {
@@ -131,15 +131,16 @@ struct SurfacePipeline {
             Blend.opaque,
             Depth.written,
             Culling.backFaces,
-            Outputs.colorAndGlow,
+            Outputs.colorKeepingThrough,
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);
         settings.depth = Depth.tested;
-        settings.outputs = Outputs.colorKeepingGlow;
+        settings.outputs = Outputs.colorAndThrough;
         settings.blend = Blend.multiplied;
         settings.culling = Culling.none;
         absorbPipeline = createGraphicsPipeline(device, settings);
+        settings.outputs = Outputs.colorKeepingThrough;
         settings.blend = Blend.added;
         sheenPipeline = createGraphicsPipeline(device, settings);
         vkDestroyShaderModule(device, vertexShader, null);
@@ -192,13 +193,13 @@ struct SurfacePipeline {
         vkEndCommandBuffer(commands);
     }
 
-    void updateInputDescriptors(VkDevice device, VkImageView depthView, VkImageView glowView, VkImageView farView) {
+    void updateInputDescriptors(VkDevice device, VkImageView depthView, VkImageView throughView, VkImageView farView) {
         VkDescriptorImageInfo depthInfo = VkDescriptorImageInfo(null, depthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-        VkDescriptorImageInfo glowInfo = VkDescriptorImageInfo(null, glowView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        VkDescriptorImageInfo throughInfo = VkDescriptorImageInfo(null, throughView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkDescriptorImageInfo farInfo = VkDescriptorImageInfo(null, farView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         VkWriteDescriptorSet[3] writes = [
             imageWrite(commonSet, DEPTH_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &depthInfo),
-            imageWrite(commonSet, GLOW_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &glowInfo),
+            imageWrite(commonSet, THROUGH_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &throughInfo),
             imageWrite(commonSet, FAR_INPUT_BINDING, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, &farInfo),
         ];
         vkUpdateDescriptorSets(device, writes.length, writes.ptr, 0, null);

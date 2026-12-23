@@ -6,11 +6,14 @@ import core.stdc.string : memcpy;
 import core.sys.posix.poll : POLLIN, poll, pollfd;
 import core.sys.posix.stdio : open_memstream;
 import core.sys.posix.sys.wait : waitpid;
-import core.sys.posix.unistd : _SC_NPROCESSORS_ONLN, _exit, close, fork, pipe, read, sysconf, write;
+import core.sys.linux.sys.prctl : PR_SET_PDEATHSIG, prctl;
+import core.sys.posix.signal : SIGKILL;
+import core.sys.posix.unistd : _exit, close, fork, pipe, read, write;
+import base.parallel : usableCores;
 import base.array : Array;
 import base.clock : nowSeconds;
 import base.crash : reportHangAfter;
-import base.numbers : lowerOf;
+import base.numbers : higherOf, lowerOf;
 import base.units : Length;
 import client.arguments : ExitStatus, sliceOf;
 import client.structures : StructureProblem;
@@ -20,10 +23,12 @@ import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
 import app.linked : LINKAGE;
 import app.script : NamedScript, Script;
+import app.scripts.walk : nameOf;
 import app.scripts.claims : Claim, Kept, Ledger, Outcome, Passage, Tested, writeClaimLines;
 import client.plugins : Worlds;
 
-enum uint TEST_HANG_SECONDS = 120;
+enum uint TEST_HANG_SECONDS = 300;
+enum uint TEST_WORKERS = 1;
 enum Length EYE_ROOM = Length(0.01f);
 enum size_t READ_BYTES = 1 << 16;
 enum int NO_DESCRIPTOR = -1;
@@ -117,7 +122,7 @@ ExitStatus runTest(ref const NamedScript test, Worlds* worlds, ref Ledger ledger
     fprintf(report, "== %.*s\n", cast(int) test.name.length, test.name.ptr);
     reportHangAfter(TEST_HANG_SECONDS);
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, TEST_WORKERS);
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     ExitStatus status = ExitStatus.failed;
@@ -129,7 +134,8 @@ ExitStatus runTest(ref const NamedScript test, Worlds* worlds, ref Ledger ledger
         Script script = Script.make(&game, report, &ledger);
         status = script.run(test.run);
         if (status == ExitStatus.ok && eye == Eye.clear && !script.isClearAhead(EYE_ROOM)) {
-            fprintf(report, "script error: the camera ends inside a block, which the near plane hides\n");
+            const(char)[] hit = nameOf(script, script.targetMaterial());
+            fprintf(report, "script error: the camera ends inside a block of %.*s, which the near plane hides\n", cast(int) hit.length, hit.ptr);
             status = ExitStatus.failed;
         }
         fprintf(report, "session: steps=%u time=%.2f traveled=%.2f wall=%.1fs%s\n", script.steps, cast(double) game.time.value, cast(double) game.traveled.value, nowSeconds() - start, sessionSuffix(status));
@@ -286,7 +292,7 @@ Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, c
     if (pipe(jobs) != 0) {
         assert(false);
     }
-    uint count = lowerOf(cast(uint) sysconf(_SC_NPROCESSORS_ONLN), cast(uint) chosen.length);
+    uint count = lowerOf(higherOf(usableCores() / (1 + TEST_WORKERS), 1u), cast(uint) chosen.length);
     Array!Worker workers;
     Array!pollfd watched;
     foreach (_; 0 .. count) {
@@ -299,6 +305,7 @@ Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, c
             assert(false);
         }
         if (process == 0) {
+            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
             close(jobs[1]);
             close(results[0]);
             work(jobs[0], results[1], scripts, chosen, worlds, ledger, worldgen, eye);

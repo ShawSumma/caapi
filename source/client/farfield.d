@@ -4,7 +4,6 @@ import core.stdc.math : fabs, sqrt;
 import core.stdc.stdlib : free, malloc;
 import base.array : Array;
 import base.maybe : Maybe;
-import client.stencil : Stencil;
 import client.texels : CHANNEL_MOST, RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillLayer;
 import common.color : srgbToLinear;
 import common.material : Materials, materialCount;
@@ -43,14 +42,13 @@ struct SurfaceColors {
         SurfaceColors made;
         size_t layerBytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
         ubyte[] layer = (cast(ubyte*) malloc(layerBytes))[0 .. layerBytes];
-        Stencil stencil;
         made.colors.resize(materials.materialCount());
         float[cast(size_t) CHANNEL_MOST + 1] decoded;
         foreach (value, ref linear; decoded) {
             linear = srgbToLinear(value / CHANNEL_MOST);
         }
         foreach (id; 1 .. materials.materialCount()) {
-            materials.fillLayer(stencil, Material(cast(ubyte) id), layer);
+            materials.fillLayer(Material(cast(ubyte) id), layer);
             double[RGB_CHANNELS] sums = 0;
             size_t opaque = 0;
             foreach (texel; 0 .. cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE) {
@@ -65,7 +63,6 @@ struct SurfaceColors {
                 made.colors.ptr[id] = FarColor(cast(float)(sums[0] / opaque), cast(float)(sums[1] / opaque), cast(float)(sums[2] / opaque));
             }
         }
-        stencil.release();
         free(layer.ptr);
         return made;
     }

@@ -20,6 +20,7 @@ enum uint MAZE_HALVES = 4;
 enum double HEDGE_CELLS = 2;
 enum double HEDGE_RISE = 2;
 enum uint LAMP_LEVEL = 4;
+enum double LAMP_DEPTH = 2;
 enum double FLOWER_SHARE = 0.02;
 enum uint RELIEF_OCTAVES = 3;
 static assert(HEDGE_CELLS * HEDGE_CELLS >= 2);
@@ -488,7 +489,7 @@ struct WorldShell {
         } else {
             double tall = hedgeHeightIn(spot, garden, wallShare());
             if (tall > 0 && distance >= ground - tall * cell) {
-                if (distance < ground - (tall - 1) * cell && isLampIn(spot, garden)) {
+                if (distance < ground - (tall - LAMP_DEPTH) * cell && isLampIn(spot, garden)) {
                     return light;
                 } else {
                     return materialOf(regionOf(toward[0], toward[1], toward[2]), roll);

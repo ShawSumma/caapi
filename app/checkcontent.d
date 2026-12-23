@@ -3,8 +3,11 @@ module app.checkcontent;
 import core.stdc.math : floor;
 import core.stdc.stdio : FILE, fprintf;
 import app.check : Reach, Tables, checkReach, checkUses, terrainMaterials;
+import app.voidregions : MOST_PLACE_SAMPLES, MOST_REGION_KINDS, RegionRule, Regioned;
+import app.voidsites : Sample, sampleVoid, seedUnderSpawn;
 import app.worldcheck : STRUCTURE_DUMP_RADIUS, growWaiting, printProblem;
 import base.array : Array;
+import base.maybe : Maybe;
 import client.arguments : ExitStatus, exitStatus;
 import client.hosting : probeBottom;
 import client.plugins : Worlds;
@@ -23,13 +26,17 @@ import common.worldgen.structure : ColumnSpot, SiteFrame, columnPoint, edgeCells
 import contract.material : Material;
 import contract.sights : SightKind;
 import contract.site : Turn;
-import geometry.honeycomb : CORNER_COUNT, Corner;
+import geometry.cube : AXIS_COUNT;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Motion, Point;
 import plugins.game.mining : highestMiningTier;
 
 enum uint CHECKED_GROWTH_ROUNDS = 120;
 enum size_t MOST_BOTTOM_SITES = 160;
 enum float FOOT_SAMPLE_RADIUS = 2.5f;
+enum uint FEET_PER_KIND = 2;
+enum uint PLACE_VERTICES = 120;
+enum uint PLACE_CORE_EDGES = 2;
 
 MaterialSet materialsIn(const Voxels voxels, ubyte dimension) {
     MaterialSet found;
@@ -104,9 +111,11 @@ MaterialSet atSoughtSights(ref Graph graph) {
 MaterialSet atDressedFeet(ref Graph graph) {
     MaterialSet found;
     size_t made = graph.horospheres.horospheres.length;
+    uint[ubyte.max + 1] read;
     foreach (index; 0 .. made) {
         const(Horosphere)* ground = &graph.horospheres.horospheres.ptr[index];
-        if (ground.stage != HorosphereStage.free && graph.horospheres.kinds.ptr[ground.kind].dress.exists) {
+        if (ground.stage != HorosphereStage.free && graph.horospheres.kinds.ptr[ground.kind].dress.exists && read[ground.kind] < FEET_PER_KIND) {
+            read[ground.kind] += 1;
             NearbyScratch scratch;
             NearbyNode[] around = scratch.collectAll(graph, Position(graph.idAt(ground.footNode), Motion!float.identity()), FOOT_SAMPLE_RADIUS);
             foreach (node; around) {
@@ -161,14 +170,60 @@ MaterialSet placedBy(ref const Worlds worlds, const(char)[] name, ubyte dimensio
     return placed;
 }
 
-ExitStatus checkContent(ref const Worlds worlds, FILE* output, ubyte dimension) {
+MaterialSet aroundVertex(ref Graph graph, SiteFrame vertex) {
+    MaterialSet found;
+    Face[AXIS_COUNT] sides = [vertex.xSide, vertex.ySide, vertex.zSide()];
+    foreach (octant; 0 .. 1 << AXIS_COUNT) {
+        uint node = vertex.node;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            if (((octant >> axis) & 1) != 0) {
+                node = graph.view.ensureNeighborSlot(node, sides[axis]);
+            }
+        }
+        GeneratedVoxels generated = ChunkParams.make(graph.view, node, vertex.corner).generateVoxels();
+        found = found.joined(materialsIn(generated.voxels, graph.layout.dimension));
+        generated.voxels.release();
+    }
+    return found;
+}
+
+MaterialSet inVoidPlaces(Worlds* worlds, ubyte dimension, FILE* output) {
+    MaterialSet found;
+    Graph graph = Graph.make(dimension, Worldgen.makeDefault(worlds.loaded.palette), &worlds.loaded);
+    StructureProblem problem = graph.placeWorldStructure(worlds);
+    printProblem(output, problem);
+    if (!problem.isPresent) {
+        Maybe!SiteFrame seed = seedUnderSpawn(graph);
+        if (seed.exists) {
+            Array!Sample samples;
+            sampleVoid(graph, seed.value, MOST_PLACE_SAMPLES, samples);
+            RegionRule rule = RegionRule.make(&worlds.loaded);
+            uint[MOST_REGION_KINDS + 1] read;
+            foreach (ref sample; samples.slice()) {
+                Regioned region = rule.regionOf(graph, sample.at, sample.vertex);
+                if ((region.kind == rule.weights.kinds.count || region.distance <= PLACE_CORE_EDGES) && read[region.kind] < PLACE_VERTICES) {
+                    read[region.kind] += 1;
+                    found = found.joined(aroundVertex(graph, sample.up));
+                }
+            }
+            rule.release();
+            samples.release();
+        }
+        problem = growthProblem(graph);
+        printProblem(output, problem);
+    }
+    graph.release();
+    return found;
+}
+
+ExitStatus checkContent(Worlds* worlds, FILE* output, ubyte dimension) {
     Tables tables = Tables.of(worlds.loaded);
-    MaterialSet found = terrainMaterials(worlds.loaded.palette);
+    MaterialSet found = terrainMaterials(worlds.loaded.palette).joined(inVoidPlaces(worlds, dimension, output));
     foreach (name; worlds.allNames()) {
-        found = found.joined(placedBy(worlds, name, dimension, output));
+        found = found.joined(placedBy(*worlds, name, dimension, output));
     }
     foreach (name; worlds.allDebugNames()) {
-        found = found.joined(placedBy(worlds, name, dimension, output));
+        found = found.joined(placedBy(*worlds, name, dimension, output));
     }
     Reach reach = Reach.make(&tables, found);
     reach.settle();

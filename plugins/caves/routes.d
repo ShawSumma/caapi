@@ -1,18 +1,19 @@
 module plugins.caves.routes;
 
-import core.stdc.math : atan2, cos, fabs, sin;
+import core.stdc.math : atan2, fabs;
 import contract.site : SitePart, Spot;
-import plugins.carve.carve : Vec, WAYS, WAY_COUNT, Way, along, axisOf, dot, fromAlong, opposite, plus, scaled;
+import plugins.carve.carve : axisOf, fromAlong;
 import plugins.caves.caves : Helix, Tube, gullyFloor, helixOf, strayAt, tubeTo;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, Ways, daylightOf, downOf, entranceOf, hasDaylightBeside, isLevelWay, isOpenVertex, isOverVoid, isSurface, jointOf, keepsInRock, neighborOf, probeSunk, probeWell, vertexAt;
-import plugins.caves.tables : ADIT_RELIEF, ADIT_STOPS, CHUTE_ENTRY, DOOR_OUT, DRAIN_SALT, Entrance, Form, GULLY_LONG, GULLY_STOPS, Joint, LINK_STOPS, MOST_ADIT_SITES, MOST_DESCENT, MOST_ENTRY_TRIES, MOST_STOPS, RAMP_MIDDLE, RIM_STOP, SURFACE_BAND, TREAD_MIDDLE, TUBE_STOPS, WellShape;
-import plugins.caves.tiles : isInOpen, treadOf;
-import plugins.turtle.turtle : Flight, Found, Hashes, Lie, PI, TURN_TREADS, Tread, Turtle, VERTICAL_SLACK, flightAt, lieOf, middle, unitOf, wound;
+import plugins.caves.tables : ADIT_DOOR, ADIT_RELIEF, ADIT_STOPS, CENTRE_STOP, CHUTE_ENTRY, DOOR_OUT, DRAIN_SALT, Entrance, Form, GULLY_LONG, GULLY_STOPS, Joint, LANDING_STOP, LINK_STOPS, MOST_ADIT_SITES, MOST_DESCENT, MOST_ENTRY_TRIES, MOST_STOPS, SURFACE_BAND, TUBE_STOPS;
+import plugins.caves.tiles : isInOpen;
+import plugins.turtle.turtle : Flight, Found, Hashes, Lie, PI, Tread, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, Way, along, flightAt, lieOf, middle, opposite, unitOf, wellTreadAt, wound;
+import plugins.turtle.vectors : Vec, dot, plus, scaled;
 
-void flightStops(Turtle mouth, WellShape shape, int edges) {
+void flightStops(Turtle mouth, int edges) {
     Flight flight = flightAt(mouth);
     foreach (step; 0 .. edges * mouth.edgeCells()) {
-        Tread tread = wound(treadOf(shape, step), flight.winding);
+        Tread tread = wound(wellTreadAt(step), flight.winding);
         flight.frame.stop(middle(tread.x), middle(tread.y), step);
     }
 }
@@ -125,14 +126,12 @@ struct Stops {
         items[count] = Stop(site, Spot(cast(float) x, cast(float) y, cast(float) z));
         count += 1;
     }
-}
 
-Vec onCircle(Helix helix, double radius, double angle) {
-    return helix.start.scaled(radius * cos(angle)).plus(helix.turn.scaled(radius * sin(angle)));
-}
-
-double wedgeAngle(double wedge) {
-    return (wedge + 0.5) * 2 * PI / TURN_TREADS;
+    void lay() const {
+        foreach (stop; items[0 .. count]) {
+            stop.site.stop(stop.spot.x, stop.spot.y, stop.spot.z);
+        }
+    }
 }
 
 Vec toAlong(Way way, Vec chart) {
@@ -170,12 +169,15 @@ bool isShaftDown(ref const Vertex at, Way way, ref Bed bed) {
     return to.height < at.height && jointOf(at, to, way, bed) == Joint.climb;
 }
 
+enum double SECOND_LANE_SHUNNED = 0.01;
+
 Way clearestBranch(ref const Entry entry, ref const Vertex bottom, Helix helix, ref Bed bed) {
     Way branch = entry.branches.items[0];
     double best = double.infinity;
     foreach (way; entry.branches.items[0 .. entry.branches.count]) {
         Vertex child = neighborOf(bottom, way);
-        double score = fabs(angleOf(helix, entry.down, way) - PI);
+        double angle = angleOf(helix, entry.down, way);
+        double score = fabs(angle - PI) + SECOND_LANE_SHUNNED * angle;
         if (isHoled(child, bed)) {
             score += 2 * PI;
         }
@@ -187,71 +189,57 @@ Way clearestBranch(ref const Entry entry, ref const Vertex bottom, Helix helix, 
     return branch;
 }
 
+void addAcross(ref Stops stops, Turtle shaft, Helix helix, Vec stop, double down) {
+    Vec at = helix.start.scaled(stop.x).plus(helix.turn.scaled(stop.y));
+    stops.add(shaft, at.x, at.y, down);
+}
+
 void descentStops(ref Stops stops, ref const Entry entry, ref const Tube tube, Helix helix, Entrance entrance) {
     Turtle shaft = along(entry.surface.frame, entry.down);
     final switch (entrance) {
-        case Entrance.stair:
-            Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
-            stops.add(shaft, rim.x, rim.y, 0);
-            foreach (tread; 0 .. TURN_TREADS) {
-                Vec at = onCircle(helix, TREAD_MIDDLE, wedgeAngle(tread));
-                stops.add(shaft, at.x, at.y, tread);
-            }
-            break;
-        case Entrance.pit:
-            Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
-            stops.add(shaft, rim.x, rim.y, 0);
-            foreach (tread; 0 .. TURN_TREADS) {
-                Vec at = onCircle(helix, RAMP_MIDDLE, wedgeAngle(tread));
-                stops.add(shaft, at.x, at.y, tread);
-            }
-            break;
         case Entrance.adit:
             Way out_ = daylightOf(entry.surface).way;
             foreach (cell; ADIT_STOPS) {
                 stops.add(along(entry.surface.frame, out_), 0, 0, cell);
             }
-            Vec aim = toAlong(entry.down, tube.start);
-            Vec side = toAlong(entry.down, tube.turn);
-            foreach (tread; 1 .. TURN_TREADS) {
-                Vec at = onCircle(Helix(aim, side), RAMP_MIDDLE, wedgeAngle(tread));
-                stops.add(shaft, at.x, at.y, tread);
-            }
+            addAcross(stops, shaft, helix, ADIT_DOOR, gullyFloor(tube.rim, ADIT_DOOR.x, ADIT_DOOR.y));
             break;
         case Entrance.gully:
-            double top = gullyFloor(tube.rim, -GULLY_LONG - 0.5, GULLY_STOPS[0].y);
-            Vec rim = helix.start.scaled(-GULLY_LONG - 0.5).plus(helix.turn.scaled(GULLY_STOPS[0].y));
-            stops.add(shaft, rim.x, rim.y, top);
-            foreach (stop; GULLY_STOPS) {
-                Vec at = helix.start.scaled(stop.x).plus(helix.turn.scaled(stop.y));
-                stops.add(shaft, at.x, at.y, gullyFloor(tube.rim, stop.x, stop.y));
-            }
+            Vec rim = Vec(-GULLY_LONG - 0.5, GULLY_STOPS[0].y, 0);
+            addAcross(stops, shaft, helix, rim, gullyFloor(tube.rim, rim.x, rim.y));
+            addAcross(stops, shaft, helix, GULLY_STOPS[0], gullyFloor(tube.rim, GULLY_STOPS[0].x, GULLY_STOPS[0].y));
             break;
         case Entrance.none:
             assert(false);
     }
+    foreach (stop; GULLY_STOPS[1 .. $]) {
+        addAcross(stops, shaft, helix, stop, gullyFloor(tube.rim, stop.x, stop.y));
+    }
+}
+
+Helix helixIn(ref const Entry entry, ref const Tube tube) {
+    return Helix(toAlong(entry.down, tube.start), toAlong(entry.down, tube.turn));
+}
+
+void intoCave(ref Stops stops, ref const Entry entry, ref const Tube tube, Way branch, ref Bed bed) {
+    Turtle shaft = along(entry.surface.frame, entry.down);
+    Helix helix = helixIn(entry, tube);
+    descentStops(stops, entry, tube, helix, entranceOf(entry.surface, bed));
+    addAcross(stops, shaft, helix, LANDING_STOP, shaft.edgeCells());
+    if (!(toAlong(entry.down, axisOf(branch)).dot(helix.start) < -0.5)) {
+        addAcross(stops, shaft, helix, CENTRE_STOP, shaft.edgeCells());
+    }
 }
 
 void route(ref const Entry entry, ref const Root root) {
-    Turtle shaft = along(entry.surface.frame, entry.down);
-    int edge = shaft.edgeCells();
+    int edge = entry.surface.frame.edgeCells();
     Memo memo;
     Bed bed = Bed.ofSurface(&root, &memo);
     Vertex bottom = neighborOf(entry.surface, entry.down);
-    Entrance entrance = entranceOf(entry.surface, bed);
     Tube way = tubeTo(entry.surface, bottom, entry.down, Joint.entrance, bed);
-    Helix helix = Helix(toAlong(entry.down, way.start), toAlong(entry.down, way.turn));
+    Way branch = clearestBranch(entry, bottom, helixIn(entry, way), bed);
     Stops stops;
-    descentStops(stops, entry, way, helix, entrance);
-    if (entrance == Entrance.gully) {
-        Vec leaving = helix.start.scaled(-GULLY_LONG + 0.5);
-        stops.add(shaft, leaving.x, leaving.y, edge);
-    } else {
-        Vec foot = onCircle(helix, RAMP_MIDDLE, wedgeAngle(0));
-        stops.add(shaft, foot.x, foot.y, edge);
-        stops.add(shaft, 0, 0, edge);
-    }
-    Way branch = clearestBranch(entry, bottom, helix, bed);
+    intoCave(stops, entry, way, branch, bed);
     Vertex child = neighborOf(bottom, branch);
     Tube passage = tubeTo(bottom, child, branch, Joint.level, bed);
     Turtle tube = along(bottom.frame, branch);
@@ -259,10 +247,7 @@ void route(ref const Entry entry, ref const Root root) {
         Vec at = passageStop(passage, bottom.up, branch, cell, edge);
         stops.add(tube, at.x, at.y, at.z);
     }
-    foreach (index; 0 .. stops.count) {
-        Stop stop = stops.items[index];
-        stop.site.stop(stop.spot.x, stop.spot.y, stop.spot.z);
-    }
+    stops.lay();
     foreach_reverse (index; 0 .. stops.count - 1) {
         Stop stop = stops.items[index];
         stop.site.stop(stop.spot.x, stop.spot.y, stop.spot.z);
@@ -296,26 +281,14 @@ bool hasChuteBelow(ref const Vertex at, ref Bed bed) {
     ulong hash = down.probeHash(SitePart.edge);
     if (!(fabs(fabs(lie.far - lie.near) - edge) < VERTICAL_SLACK && lie.near < -SURFACE_BAND && lie.far < -SURFACE_BAND && lie.far < lie.near)) {
         return false;
-    } else if (!(unitOf(hash, DRAIN_SALT) < bed.tuning.drainOdds) || unitOf(hash, DRAIN_SALT + 1) < bed.tuning.drainStairOdds) {
+    } else if (!(unitOf(hash, DRAIN_SALT) < bed.tuning.drainOdds)) {
         return false;
     } else {
         return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && isOpenVertex(at, bed);
     }
 }
 
-void helixStops(Turtle link, double middle, bool first) {
-    Helix helix = helixOf(link);
-    if (first) {
-        Vec rim = onCircle(helix, RIM_STOP, wedgeAngle(0));
-        link.stop(rim.x, rim.y, 0);
-    }
-    foreach (tread; 0 .. TURN_TREADS) {
-        Vec on = onCircle(helix, middle, wedgeAngle(tread));
-        link.stop(on.x, on.y, tread);
-    }
-}
-
-void gullyStops(Turtle link, ref const Tube tube, Way way) {
+void gullyStops(Turtle link, ref const Tube tube) {
     Helix helix = helixOf(link);
     foreach (index; 0 .. GULLY_STOPS.length) {
         Vec at = helix.start.scaled(GULLY_STOPS[index].x).plus(helix.turn.scaled(GULLY_STOPS[index].y));
@@ -323,7 +296,7 @@ void gullyStops(Turtle link, ref const Tube tube, Way way) {
     }
 }
 
-void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, Joint joint, ref Bed bed, bool first) {
+void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, Joint joint, ref Bed bed) {
     Turtle link = along(upper.frame, way);
     Tube tube = tubeTo(upper, lower, way, joint, bed);
     final switch (tube.form) {
@@ -335,14 +308,8 @@ void linkStops(ref const Vertex upper, ref const Vertex lower, Way way, Joint jo
                 link.stop(at.x, at.y, at.z);
             }
             break;
-        case Form.stair:
-            helixStops(link, TREAD_MIDDLE, first);
-            break;
-        case Form.ramp:
-            helixStops(link, RAMP_MIDDLE, first);
-            break;
         case Form.gully:
-            gullyStops(link, tube, way);
+            gullyStops(link, tube);
             break;
     }
 }
@@ -355,7 +322,12 @@ Found routeToDrain(ref const Entry entry, ref const Root root) {
     reached[0].hash = reached[0].at.frame.probeHash(SitePart.vertex);
     if (!probeSunk(entry.surface, entry.surface.frame.probeHash(SitePart.vertex), bed) || isOverVoid(reached[0].at)) {
         return Found.none;
+    } else {
+        return routeDown(entry, reached, bed);
     }
+}
+
+Found routeDown(ref const Entry entry, ref Descent[MOST_DESCENT] reached, ref Bed bed) {
     uint count = 1;
     uint next = 0;
     while (next < count && !hasChuteBelow(reached[next].at, bed)) {
@@ -380,9 +352,17 @@ Found routeToDrain(ref const Entry entry, ref const Root root) {
             steps += 1;
             at = reached[at].parent;
         }
+        Way first = entry.down;
+        if (steps > 0) {
+            first = reached[path[steps - 1]].way;
+        }
+        Tube tube = tubeTo(entry.surface, reached[0].at, entry.down, Joint.entrance, bed);
+        Stops stops;
+        intoCave(stops, entry, tube, first, bed);
+        stops.lay();
         foreach_reverse (index; 0 .. steps) {
             Descent step = reached[path[index]];
-            linkStops(reached[step.parent].at, step.at, step.way, jointOf(reached[step.parent].at, step.at, step.way, bed), bed, index == steps - 1);
+            linkStops(reached[step.parent].at, step.at, step.way, jointOf(reached[step.parent].at, step.at, step.way, bed), bed);
         }
         Turtle chute = along(reached[next].at.frame, downOf(reached[next].at));
         chute.stop(0, 0, CHUTE_ENTRY);
@@ -398,7 +378,7 @@ Vec gateOf(ref const Entry entry, ref const Root root) {
         return axisOf(daylightOf(entry.surface).way);
     } else {
         Helix helix = helixOf(along(entry.surface.frame, entry.down));
-        return fromAlong(entry.down, helix.start);
+        return fromAlong(entry.down, helix.start).scaled(-1);
     }
 }
 

@@ -5,7 +5,7 @@ import contract.content : Content;
 import contract.material : Material;
 import contract.site : Span;
 
-enum int HALF_WIDTH = 4;
+enum int HALF_WIDTH = 6;
 enum int DOOR_TOP = 3;
 enum Span DOOR = Span(-1, 0);
 enum size_t MOST_PALETTES = 16;
@@ -14,7 +14,6 @@ enum size_t MOST_PAIRS = 64;
 
 enum Style : ubyte {
     tower,
-    spiral,
     straight,
     hall,
     hidden,
@@ -53,7 +52,6 @@ struct Pair {
     Named lower;
     Named upper;
     uint tower;
-    uint spiral;
     uint straight;
     uint hall;
     uint hidden;
@@ -63,8 +61,6 @@ struct Pair {
         final switch (style) {
             case Style.tower:
                 return tower;
-            case Style.spiral:
-                return spiral;
             case Style.straight:
                 return straight;
             case Style.hall:
@@ -77,7 +73,7 @@ struct Pair {
     }
 
     uint total() const {
-        return tower + spiral + straight + hall + hidden + paired;
+        return tower + straight + hall + hidden + paired;
     }
 }
 
@@ -87,11 +83,17 @@ struct Palette {
     Material floor;
 }
 
+struct Sea {
+    double waterLevel = 0;
+}
+
 struct Materials {
     Material landing;
     Material window;
     Material light;
     Material knot;
+    Material rock;
+    Sea sea;
     List!(Palette, MOST_PALETTES) palettes;
     Palette hidden;
     Palette trunk;

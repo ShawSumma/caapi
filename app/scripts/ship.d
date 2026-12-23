@@ -30,6 +30,7 @@ import plugins.game.keys : Key;
 import plugins.game.stacking : FIELD_SIDE, Field, MOST_FRAMES, PlateShift = Shift, REFERENCES, Reference, addExposure, chooseReference, driftOfFrame, frameOfPlate, plateSeed, stackAt, stackedPlate, subjectOf, trueReference;
 import plugins.game.switching : isCard, stepsDone;
 import plugins.game.weighing : weightAt;
+import plugins.ship.trunk : LANE_STOP, StairStop, eachStairStop;
 
 enum uint GARDEN_KIND = 1;
 immutable int[2] GARDEN_EDGES = [17, 18];
@@ -245,7 +246,7 @@ enum int SHIP_SIDE_EDGE = 5;
 enum float SHIP_SIDE_LANDING_X = 2;
 enum float SHIP_SIDE_DOOR_X = 4.5f;
 enum float SHIP_SIDE_INSIDE_X = 8;
-enum float SHIP_SIDE_Y = 2.5f;
+enum float SHIP_SIDE_Y = 8;
 immutable float[SHIP_CABIN_KINDS] SHIP_SIDE_WEIGHTS = [0.7f, 0.85f, 1.2f];
 
 bool walksIntoAnnex(ref Script world, SiteFrame arm, int fromPivot, ref GravityWatch watch) {
@@ -292,9 +293,8 @@ enum float SHIP_DOOR_ROOM = 12;
 enum float SHIP_DOOR_NEAR = 2.5f;
 enum float SHIP_DOOR_CELLS_IN = 2.5f;
 enum int SHIP_STAIR_CELLS_SEEN = 18;
-enum size_t MOST_SPOKE_STOPS = 72;
-enum int SHIP_CORNER_STEPS = 3;
-immutable float[2][4] SHIP_CORNER_TREADS = [[-2.5f, 2.5f], [2.5f, 2.5f], [2.5f, 7.5f], [-2.5f, 7.5f]];
+enum size_t MOST_SPOKE_STOPS = 128;
+enum float SHIP_SPOKE_MIDDLE = 5;
 
 struct SpokeStops {
     Position[MOST_SPOKE_STOPS] items;
@@ -303,15 +303,6 @@ struct SpokeStops {
     void add(Position stop) {
         items[count] = stop;
         count += 1;
-    }
-}
-
-float acrossAt(float x, ShipEnd end) {
-    final switch (end) {
-        case ShipEnd.near:
-            return x;
-        case ShipEnd.far:
-            return -x;
     }
 }
 
@@ -348,20 +339,17 @@ void addDoorStops(ref Script world, SiteFrame arm, ShipEnd end, int cellsUp, ref
             break;
     }
     SiteFrame cabin = shipPath(world, arm, SHIP_FIRST_CABIN_EDGE + within);
-    float lane = acrossAt(SHIP_CORNER_TREADS[0][0], end);
     SiteFrame spoke = spokeAt(world, arm, end);
     world.game.placeAt(walk.columnPosition(world, cabin, SHIP_DOOR_AISLE, shipDeckStand(1), room), Length(DOOR_STAND_LIFT));
     world.wait(walk.SETTLE_SECONDS);
     stops.count = 0;
-    stops.add(walk.columnPosition(world, cabin, lane, shipDeckStand(1), before));
-    int step = 0;
-    while (step < cellsUp - 2) {
-        float[2] tread = SHIP_CORNER_TREADS[step / SHIP_CORNER_STEPS % SHIP_CORNER_TREADS.length];
-        int stand = SHIP_HUB_FLOOR + step + 2;
+    stops.add(walk.columnPosition(world, cabin, SHIP_DOOR_AISLE, shipDeckStand(1), before));
+    void stopOn(StairStop at) {
+        int stand = SHIP_HUB_FLOOR + at.height + 2;
         SiteFrame level = graph.view.moveToLevel(forwarded(spoke, stand / cells), 0);
-        stops.add(walk.columnPosition(world, level, tread[0], tread[1], stand % cells));
-        step += SHIP_CORNER_STEPS;
+        stops.add(walk.columnPosition(world, level, at.x, at.y + SHIP_SPOKE_MIDDLE, stand % cells));
     }
+    eachStairStop!stopOn(0, cellsUp);
 }
 
 bool walksStops(ref Script world, ref SpokeStops stops, ref GravityWatch watch) {
@@ -374,7 +362,7 @@ bool walksStops(ref Script world, ref SpokeStops stops, ref GravityWatch watch) 
 
 enum float SHIP_MOUTH_X = -2.5f;
 enum float SHIP_BESIDE_MOUTH_X = -5.5f;
-enum float SHIP_MOUTH_ALONG = 19.5f;
+enum float SHIP_MOUTH_ALONG = 20;
 enum float SHIP_PAST_MOUTH_ALONG = 11.5f;
 enum float SHIP_HUB_ALONG = 6;
 
@@ -510,11 +498,11 @@ void shipConnected(ref Script world) {
     world.passage(Place.trunk, Place.shipPivot,Way.walked, reached == stops && weight < SHIP_PIVOT_WEIGHT + SHIP_WEIGHT_AGREES);
 }
 
-enum int TREAD_CORNER_CELLS = 9;
+enum int LANDING_CELLS = 16;
 enum float DOOR_OUTSIDE_X = -7;
 enum int CLIMBED_EDGES = 4;
 enum float CLIMBED_SHARE = 0.9f;
-enum size_t MOST_SEEN_STOPS = 64;
+enum size_t MOST_SEEN_STOPS = 128;
 
 void shipDefaultClimb(ref Script world) {
     world.defaultWorld();
@@ -527,23 +515,27 @@ void shipDefaultClimb(ref Script world) {
     size_t count = 0;
     foreach (height; 0 .. TRUNK_CHECKED_CELLS) {
         uint cells = 0;
-        float sumX = 0;
         float sumY = 0;
         foreach (x; 0 .. TRUNK_CROSS) {
             foreach (y; 0 .. TRUNK_CROSS) {
                 if (seen.ptr[(height * TRUNK_CROSS + x) * TRUNK_CROSS + y] == tread) {
                     cells += 1;
-                    sumX += TRUNK_SHELL_LOW + x + 0.5f;
                     sumY += TRUNK_SHELL_LOW + y + 0.5f;
                 }
             }
         }
-        if (cells == TREAD_CORNER_CELLS && count < MOST_SEEN_STOPS) {
-            if (count == 0) {
-                world.game.placeAt(trunkSpot(world, up, DOOR_OUTSIDE_X, sumY / cells, 0), Length(DOOR_STAND_LIFT));
+        if (cells == LANDING_CELLS && count + 2 <= MOST_SEEN_STOPS) {
+            float across = sumY / cells;
+            float lane = LANE_STOP;
+            if (across < 0) {
+                lane = -LANE_STOP;
             }
-            stops[count] = trunkSpot(world, up, sumX / cells, sumY / cells, height + 1);
-            count += 1;
+            if (count == 0) {
+                world.game.placeAt(trunkSpot(world, up, DOOR_OUTSIDE_X, across, 0), Length(DOOR_STAND_LIFT));
+            }
+            stops[count] = trunkSpot(world, up, lane, across, height + 1);
+            stops[count + 1] = trunkSpot(world, up, -lane, across, height + 1);
+            count += 2;
         }
     }
     seen.release();
@@ -555,7 +547,7 @@ void shipDefaultClimb(ref Script world) {
     float gained = world.altitude().value - started;
     float wanted = CLIMBED_EDGES * world.game.world.graph.view.edgeOf() * CLIMBED_SHARE;
     bool climbed = count > 0 && reached == count && world.isOnGround() && gained > wanted;
-    world.claim(Topic.structures, "In Worlds a body standing outside the trunk's door walks in and climbs its stair.", climbed, Measure.of("corner treads climbed", reached), Measure.of("height gained", gained));
+    world.claim(Topic.structures, "In Worlds a body standing outside the trunk's door walks in and climbs its stair.", climbed, Measure.of("landing stops climbed", reached), Measure.of("height gained", gained));
     world.passage(Place.trunkFoot, Place.trunk, Way.walked, climbed);
 }
 
@@ -1257,7 +1249,7 @@ void shipOrder(ref Script world) {
 }
 
 enum int SHIP_TRUNK_CELLS_UNDER = 12;
-enum size_t MOST_TRUNK_STOPS = 400;
+enum size_t MOST_TRUNK_STOPS = 800;
 enum double SHIP_OUT_SECONDS = 4;
 enum int SHIP_GROUND_AWAY = 1;
 enum int SHIP_GROUND_LOW = -28;
@@ -1278,21 +1270,25 @@ void shipOtherTrunk(ref Script world) {
         SiteFrame near = graph.view.moveToLevel(forwarded(up, height / cells), 0);
         world.game.generateWithin(walk.cellPosition(world, near, 0, 0, height % cells), Length(TRUNK_CROSS * world.game.blockLength().value));
         uint treads = 0;
-        float sumX = 0;
         float sumY = 0;
         foreach (x; TRUNK_SHELL_LOW + 1 .. TRUNK_SHELL_HIGH) {
             foreach (y; TRUNK_SHELL_LOW + 1 .. TRUNK_SHELL_HIGH) {
                 Maybe!Material held = walk.generatedAt(world, walk.cellPosition(world, near, x, y, height % cells));
                 if (held.exists && (held.value == deck || held.value == foot)) {
                     treads += 1;
-                    sumX += x + 0.5f;
                     sumY += y + 0.5f;
                 }
             }
         }
-        if (treads == TREAD_CORNER_CELLS && count < MOST_TRUNK_STOPS) {
-            stops[count] = trunkSpot(world, up, sumX / treads, sumY / treads, height + 1);
-            count += 1;
+        if (treads == LANDING_CELLS && count + 2 <= MOST_TRUNK_STOPS) {
+            float across = sumY / treads;
+            float lane = LANE_STOP;
+            if (across > 0) {
+                lane = -LANE_STOP;
+            }
+            stops[count] = trunkSpot(world, up, lane, across, height + 1);
+            stops[count + 1] = trunkSpot(world, up, -lane, across, height + 1);
+            count += 2;
         }
     }
     world.check(count > 0, "found no stair in the heavy cabin's trunk");

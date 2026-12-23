@@ -7,7 +7,7 @@ import core.sys.windows.winbase : GetModuleHandleA;
 import core.sys.windows.windef : HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, UINT, WPARAM;
 import core.sys.windows.winuser;
 import base.maybe : Maybe;
-import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
+import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
 enum string WINDOW_CLASS = "caapi";
 enum uint VIRTUAL_KEY_TO_SCAN_CODE = 0;
@@ -23,7 +23,7 @@ struct NamedKey {
     string name;
 }
 
-immutable NamedKey[11] NAMED_KEYS = [
+immutable NamedKey[22] NAMED_KEYS = [
     NamedKey(VK_SPACE, "space"),
     NamedKey(VK_ESCAPE, "Escape"),
     NamedKey(VK_RETURN, "Return"),
@@ -35,6 +35,17 @@ immutable NamedKey[11] NAMED_KEYS = [
     NamedKey(VK_DOWN, "Down"),
     NamedKey(VK_DELETE, "Delete"),
     NamedKey(VK_LSHIFT, "Shift_L"),
+    NamedKey(VK_F1, "F1"),
+    NamedKey(VK_F2, "F2"),
+    NamedKey(VK_F3, "F3"),
+    NamedKey(VK_F4, "F4"),
+    NamedKey(VK_F5, "F5"),
+    NamedKey(VK_F6, "F6"),
+    NamedKey(VK_F7, "F7"),
+    NamedKey(VK_F8, "F8"),
+    NamedKey(VK_F9, "F9"),
+    NamedKey(VK_F11, "F11"),
+    NamedKey(VK_F12, "F12"),
 ];
 
 struct NamedCharacter {
@@ -208,6 +219,14 @@ struct Win32Window {
             case WM_LBUTTONUP:
                 ReleaseCapture();
                 events.onButton(ButtonEvent(lowCoordinate(second), highCoordinate(second), Button1, KeyAction.released));
+                return true;
+            case WM_MBUTTONDOWN:
+                SetCapture(handle);
+                events.onButton(ButtonEvent(lowCoordinate(second), highCoordinate(second), Button2, KeyAction.pressed));
+                return true;
+            case WM_MBUTTONUP:
+                ReleaseCapture();
+                events.onButton(ButtonEvent(lowCoordinate(second), highCoordinate(second), Button2, KeyAction.released));
                 return true;
             case WM_RBUTTONDOWN:
                 SetCapture(handle);

@@ -45,7 +45,8 @@ struct ShaderHeader {
     string text;
 }
 
-immutable ShaderHeader[15] SHADER_HEADERS = [
+immutable ShaderHeader[16] SHADER_HEADERS = [
+    ShaderHeader("air.h", import("air.h")),
     ShaderHeader("land.h", import("land.h")),
     ShaderHeader("far.h", import("far.h")),
     ShaderHeader("dither.h", import("dither.h")),

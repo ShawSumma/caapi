@@ -6,7 +6,7 @@ import app.linked : LINKAGE;
 import app.script : Script, materialNamed;
 import app.scripts.claims : Ledger, Measure, Topic, claim;
 import climb = app.scripts.climb;
-import app.scripts.structure_caves : turnBetween;
+import app.scripts.structure_caves : LEAST_TREAD_TURN, MOST_TREAD_TURN, turnBetween;
 import walk = app.scripts.walk;
 import app.scripts.walk : ensureVertex;
 import app.trunks : CENSUS_TRUNKS, CLIMB_SETTLE_SECONDS, Climbed, LEAST_STAIR_ROWS, Row, TREAD_STAND, Trunk, TrunkClimb, WELL, climbTrunk, findTrunks, isOnTrunk, isRing, isWell;
@@ -18,6 +18,7 @@ import base.numbers : RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
 import base.units : Length;
 import client.arguments : ExitStatus, exitStatus;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import client.plugins : Worlds;
@@ -48,8 +49,6 @@ enum int LEAST_SLAB = 16;
 enum int LEAST_LANDING = 8;
 enum int GAP_REACH = 2;
 enum int STRAY_MOST = 3;
-enum double TREAD_TURN = 45;
-enum double TREAD_SLACK = 15;
 enum size_t SHOWN = 4;
 
 struct Kinds {
@@ -237,7 +236,7 @@ enum Kind : ubyte {
 immutable string[Kind.max + 1] KIND_NAMES = [
     Kind.blockedTread: "stair treads with a solid cell in the three above them",
     Kind.cappedStair: "stairs ending under a solid floor (top tread blocked by floor at the vertex)",
-    Kind.brokenFlight: "stairs through a vertex whose flight jumps (tread rows not 45 degrees apart the same way)",
+    Kind.brokenFlight: "stairs through a vertex whose flight jumps (tread rows not a step apart the same way)",
     Kind.wellWithoutStair: "floors with the stair well's hole and no stair",
     Kind.stairToNothing: "stairs arriving at a vertex with no floor and no stair on",
     Kind.slabGap: "floors with open cells between floor cells (slots, holes)",
@@ -327,7 +326,7 @@ size_t flightJumps(ref const Window window, ref const Kinds kinds) {
             if (way == 0) {
                 way = turn;
             }
-            if (!(turn * way > 0 && fabs(fabs(turn) - TREAD_TURN) <= TREAD_SLACK)) {
+            if (!(turn * way > 0 && fabs(turn) >= LEAST_TREAD_TURN && fabs(turn) <= MOST_TREAD_TURN)) {
                 jumps += 1;
             }
         } else {
@@ -693,7 +692,7 @@ void printLeans(FILE* output, const(char)* title, const(float)[] leans) {
 
 ExitStatus printVoidCensus(FILE* output, Worlds* worlds, Worldgen worldgen, Maybe!float samples) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool done = false;

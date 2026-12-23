@@ -8,19 +8,19 @@
 #include "warp.h"
 #include "scene.h"
 #include "detail.h"
+#include "air.h"
 
 const uint VERTICES_PER_FACE = 6u;
 const uint WINDOWS_PER_SIDE = 16u;
 const uint FIRST_SOLID_MATERIAL = 1u;
 const uint BITS_PER_WORD = 32u;
 const uint BITS_PER_VECTOR = 128u;
-const float LEVEL_FACE = 0.85;
-const float SCREEN_UP_SHARE = 0.05;
 const float AXIS_SEED = 0.37;
 const float FADE_STARTS = 0.75;
 const float GRAIN_INTERVALS = 16.0;
 const float GRAIN_SIDE = 17.0;
 const uint CLEAR_SOLID = 0u;
+const float SOLID_OVERLAP = 0.001;
 
 STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) flat out float glowing;
@@ -28,12 +28,13 @@ STAGE_LINK(2) flat out vec4 sight_seed;
 STAGE_LINK(3) out vec2 face_uv;
 STAGE_LINK(4) out vec3 grain_uv;
 STAGE_LINK(5) out vec3 recolor;
-STAGE_LINK(6) out vec4 world_point;
+STAGE_LINK(6) centroid out vec4 world_point;
 STAGE_LINK(7) flat out float clearing;
 STAGE_LINK(8) flat out uint exposed;
 STAGE_LINK(9) flat out uint water;
 STAGE_LINK(10) flat out vec4 face_normal;
 STAGE_LINK(11) flat out float water_side;
+STAGE_LINK(12) centroid out vec3 light;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -46,7 +47,8 @@ STAGE_LINK(11) flat out float water_side;
     Face load_face(uint index) {
         ivec2 at = ivec2(index & FACE_COLUMN_MASK, index >> FACE_ROW_SHIFT);
         uvec4 words = texelFetch(face_texture, at, 0);
-        return Face(words.x, words.y, texelFetch(exposed_texture, at, 0).x);
+        uvec4 lit = texelFetch(exposed_texture, at, 0);
+        return Face(words.x, words.y, lit.x, lit.y);
     }
 
     DrawTransform load_draw() {
@@ -101,55 +103,16 @@ float faded(float apart, float farthest) {
     return 1.0 - smoothstep(FADE_STARTS * farthest, farthest, apart);
 }
 
-vec3 cube_of(uvec3 grid) {
+vec3 cube_at(vec3 grid) {
     if (cell_ratio != 1.0) {
-        return (1.0 - pow(vec3(cell_ratio), vec3(grid))) / (1.0 - pow(cell_ratio, float(dimension)));
+        return (1.0 - pow(vec3(cell_ratio), grid)) / (1.0 - pow(cell_ratio, float(dimension)));
+    } else {
+        return grid / float(dimension);
     }
-    return vec3(grid) / float(dimension);
 }
 
-vec3 seen_at(DrawTransform draw, uvec3 grid) {
-    vec4 seen = camera_inverse * (draw.transform * vec4(cube_of(grid), 1.0));
-    return seen.xyz / seen.w;
-}
-
-vec3 within_face(vec3 direction, vec3 normal) {
-    return direction - normal * dot(direction, normal);
-}
-
-vec2 lettering_corner(DrawTransform draw,uvec3 base, uint axis, uvec2 corner) {
-    vec3 origin = seen_at(draw, base);
-    vec3 first = seen_at(draw, base + step_along((axis + 1u) % 3u)) - origin;
-    vec3 second = seen_at(draw, base + step_along((axis + 2u) % 3u)) - origin;
-    vec3 middle = origin + 0.5 * (first + second);
-    vec3 normal = normalize(cross(first, second));
-    if (dot(normal, middle) > 0.0) {
-        normal = -normal;
-    }
-    vec3 up = vec3(up_x, up_y, up_z);
-    vec3 tall = within_face(up, normal);
-    if (abs(dot(up, normal)) > LEVEL_FACE) {
-        tall = within_face(middle, normal) + SCREEN_UP_SHARE * length(middle) * within_face(vec3(0.0, 1.0, 0.0), normal);
-    }
-    vec3 right = cross(tall, normal);
-    vec2 at = vec2(corner);
-    if (abs(dot(normalize(first), right)) >= abs(dot(normalize(second), right))) {
-        if (dot(first, right) < 0.0) {
-            at.x = 1.0 - at.x;
-        }
-        if (dot(second, tall) > 0.0) {
-            at.y = 1.0 - at.y;
-        }
-        return at;
-    }
-    vec2 turned = at.yx;
-    if (dot(second, right) < 0.0) {
-        turned.x = 1.0 - turned.x;
-    }
-    if (dot(first, tall) > 0.0) {
-        turned.y = 1.0 - turned.y;
-    }
-    return turned;
+vec3 cube_of(uvec3 grid) {
+    return cube_at(vec3(grid));
 }
 
 void main() {
@@ -165,17 +128,18 @@ void main() {
     vec2 on_layer = vec2(corner);
     uint window = face_window(face);
     grain_uv = vec3((0.5 + vec2(corner) * GRAIN_INTERVALS) / GRAIN_SIDE, float(window));
-    uint lettered_word = word_of(lettered_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);
-    if (((lettered_word >> (material % BITS_PER_WORD)) & 1u) != 0u) {
-        on_layer = lettering_corner(draw, grid, axis, corner);
-    } else if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
+    if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
         on_layer = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     }
     texcoords = vec3(on_layer, float(material - FIRST_SOLID_MATERIAL));
     sight_seed = vec4(vec3(grid) + vec3(float(axis) * AXIS_SEED), sight);
     face_uv = vec2(corner);
     grid += (step_along((axis + 1u) % 3u) * corner.x + step_along((axis + 2u) % 3u) * corner.y) * face_size(face);
-    vec3 within = cube_of(grid);
+    vec3 reached = vec3(grid);
+    if (clear_pass == CLEAR_SOLID) {
+        reached += SOLID_OVERLAP * (vec3(step_along((axis + 1u) % 3u)) * (2.0 * float(corner.x) - 1.0) + vec3(step_along((axis + 2u) % 3u)) * (2.0 * float(corner.y) - 1.0));
+    }
+    vec3 within = cube_at(reached);
     vec4 placed = vec4(within, 1.0);
     recolor = vec3(0.0);
     if (detail_shown > 0.0 && draw.reversed.y > 0.5) {
@@ -194,7 +158,43 @@ void main() {
     if ((code & REVERSED_BIT) != 0u) {
         water_side = -water_side;
     }
-    exposed = face.exposed;
+    float outside = -sign(dot(plane, beyond));
+    if ((code & REVERSED_BIT) != 0u) {
+        outside = -outside;
+    }
+    vec4 at = point / sqrt(max(-minkowski(point, point), LEAST_LEAD));
+    vec4 lit_normal = face_normal * outside;
+    if (clear_pass != CLEAR_SOLID) {
+        vec3 middle = vec3(face_position(face)) + 0.5 * float(face_size(face)) * vec3(step_along((axis + 1u) % 3u) + step_along((axis + 2u) % 3u));
+        vec3 half_step = 0.5 * float(face_size(face)) * vec3(step_along(axis));
+        vec4 before = draw.transform * vec4(cube_at(middle - half_step), 1.0);
+        vec4 after = draw.transform * vec4(cube_at(middle + half_step), 1.0);
+        float slack = SEA_SLACK;
+        if (is_coarse_face(face)) {
+            slack = COARSE_SEA_SLACK;
+        }
+        uint sea = sea_plane(after, before, slack);
+        if ((code & REVERSED_BIT) != 0u) {
+            sea = sea_plane(before, after, slack);
+        }
+        if (sea < LAND_PLANES) {
+            water_side = sign(sinh(land_bands[sea].z) - minkowski(land_normals[sea], eye));
+            at = laid_on_sea(sea, at);
+            point = at;
+            world_point = at;
+        }
+        lit_normal = sea_normal(at, lit_normal);
+    }
+    vec3 day = day_on(at, lit_normal);
+    exposed = 0u;
+    if (is_coarse_face(face)) {
+        exposed = face.exposed;
+        light = day + dark_light();
+    } else {
+        uint place = corner.x | corner.y << 1u;
+        light = day * face_sky(face, place) + face_glow(face, place) + dark_light();
+        light *= 1.0 - CORNER_SHADE * float(face_closed(face, place));
+    }
     glowing = float((glowing_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u);
     clearing = float(clear_pass);
     uint clear_word = word_of(clear_materials[material / BITS_PER_VECTOR], (material % BITS_PER_VECTOR) / BITS_PER_WORD);

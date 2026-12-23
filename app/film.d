@@ -9,20 +9,18 @@ import app.script : Script, StepHook;
 import app.scripts.films : faceWays, onFace;
 import app.scripts.views : seenFromEye;
 import app.session : PATH_CAPACITY;
-import app.shots : Blocker, SettledFrame, blockerBefore, makeParentDirectories, meanLuminanceOf, withOnDemandGame;
+import app.shots : Blocker, SettledFrame, blockerBefore, meanLuminanceOf, withOnDemandGame;
 import base.array : Array;
 import base.clock : MILLISECONDS_PER_SECOND, nowSeconds;
 import base.maybe : Maybe;
 import base.names : textFor;
 import base.numbers : clamped, higherOf, lowerOf;
-import base.units : Time;
 import client.arguments : ExitStatus, exitStatus;
 import client.graphics.renderer : Renderer;
-import client.graphics.uniforms : PostSettings, postSettings;
 import client.hosting : cellLengthOf;
 import client.png : writePng;
-import client.system : makeDirectory;
-import client.world : LocalWorld, contractionOf;
+import client.system : makeDirectory, makeParentDirectories;
+import client.world : LocalWorld;
 import common.color : LUMA, srgbToLinear;
 import app.scripts.claims : Ledger;
 import common.node : ChunkSlot;
@@ -40,19 +38,13 @@ struct FilmRoll {
     uint written;
     uint failures;
     double light = 0;
-    float gain = 0;
     double largestStep = 0;
-    double largestGainStep = 0;
     Maybe!ChunkSlot eyeChunk;
-    double faceBefore = 0;
-    double faceAfter = 0;
+    double faceShown = 0;
     uint faceStage;
-    double largestBeforeStep = 0;
-    double largestAfterStep = 0;
+    double largestFaceStep = 0;
     uint bordersWritten;
     Array!ubyte previous;
-    float leastGain = float.infinity;
-    float mostGain = 0;
     double patchLeast = double.infinity;
     double patchMost = 0;
     uint patchFrames;
@@ -86,7 +78,7 @@ double ungraded(double shown) {
     return (low + high) / 2;
 }
 
-bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels, float gain) {
+bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels) {
     LocalWorld* world = &roll.frame.game.world;
     Vec4!float seen = seenFromEye(*world, face);
     Frame shape = frameOf(*world, FILM_WIDTH, FILM_HEIGHT);
@@ -110,30 +102,25 @@ bool printFace(ref FilmRoll roll, Position face, const(ubyte)[] pixels, float ga
     Position eye = world.cameraPosition;
     ChunkPoint inChunk = chunkPointOf(eye.local * Point!float.origin());
     ChunkSlot chunk = ChunkSlot(world.graph.slotOf(eye.node).value, inChunk.corner);
-    double before = shown / gain;
-    double beforeStep = 0;
-    double afterStep = 0;
+    double step = 0;
     bool isCrossing = roll.eyeChunk.exists && roll.eyeChunk.value != chunk;
-    if (roll.eyeChunk.exists && shown > 0 && roll.faceAfter > 0) {
-        beforeStep = fabs(log(before / roll.faceBefore));
-        afterStep = fabs(log(shown / roll.faceAfter));
+    if (roll.eyeChunk.exists && shown > 0 && roll.faceShown > 0) {
+        step = fabs(log(shown / roll.faceShown));
     }
-    roll.largestBeforeStep = higherOf(roll.largestBeforeStep, beforeStep);
-    roll.largestAfterStep = higherOf(roll.largestAfterStep, afterStep);
+    roll.largestFaceStep = higherOf(roll.largestFaceStep, step);
     uint stage = roll.frame.renderer.meshes.detailFill.stage;
-    if (!roll.eyeChunk.exists || isCrossing || beforeStep > FACE_SHOWN_STEP || stage != roll.faceStage) {
+    if (!roll.eyeChunk.exists || isCrossing || step > FACE_SHOWN_STEP || stage != roll.faceStage) {
         Blocker blocker = blockerBefore(*world, face);
         const(char)[] hidden = "nothing";
         if (blocker.material.exists) {
             hidden = world.graph.materials().names.ptr[blocker.material.value.id];
         }
-        fprintf(roll.frame.report, "face: frame %u eye node %u chunk %u cell %.2f %.2f %.2f%s, detail stage %u, pixel %d %d, after gain %.5f (log step %.4f), before gain %.5f (log step %.4f), gain %.4f, first opaque cell before the face %.*s at %.3f\n", roll.written, chunk.slot, cast(uint) chunk.corner, world.graph.layout.cubeToGrid(inChunk.coords[0]), world.graph.layout.cubeToGrid(inChunk.coords[1]), world.graph.layout.cubeToGrid(inChunk.coords[2]), textFor(isCrossing, " (crossed)", ""), stage, column, row, shown, afterStep, before, beforeStep, cast(double) gain, cast(int) hidden.length, hidden.ptr, blocker.at);
+        fprintf(roll.frame.report, "face: frame %u eye node %u chunk %u cell %.2f %.2f %.2f%s, detail stage %u, pixel %d %d, shown %.5f (log step %.4f), first opaque cell before the face %.*s at %.3f\n", roll.written, chunk.slot, cast(uint) chunk.corner, world.graph.layout.cubeToGrid(inChunk.coords[0]), world.graph.layout.cubeToGrid(inChunk.coords[1]), world.graph.layout.cubeToGrid(inChunk.coords[2]), textFor(isCrossing, " (crossed)", ""), stage, column, row, shown, step, cast(int) hidden.length, hidden.ptr, blocker.at);
     }
     roll.eyeChunk = Maybe!ChunkSlot.of(chunk);
-    roll.faceBefore = before;
-    roll.faceAfter = shown;
+    roll.faceShown = shown;
     roll.faceStage = stage;
-    return isCrossing || beforeStep > FACE_FRAME_STEP;
+    return isCrossing || step > FACE_FRAME_STEP;
 }
 
 double vignetteAt(int x, int y) {
@@ -225,25 +212,13 @@ void filmFrame(ref Script script, void* context) {
     double light = meanLuminanceOf(pixels, FILM_WIDTH, FILM_HEIGHT);
     double measured = nowSeconds();
     LocalWorld* world = &roll.frame.game.world;
-    PostSettings settings = postSettings(*world, Time(0));
-    float gain = settings.gain;
     double step = 0;
-    double gainStep = 0;
     if (roll.written > 0) {
         step = fabs(light - roll.light);
-        gainStep = fabs(log(gain / roll.gain));
     }
     roll.largestStep = higherOf(roll.largestStep, step);
-    roll.largestGainStep = higherOf(roll.largestGainStep, gainStep);
     roll.light = light;
-    roll.gain = gain;
-    roll.leastGain = lowerOf(roll.leastGain, gain);
-    roll.mostGain = higherOf(roll.mostGain, gain);
-    double adapted = -1;
-    if (world.adaptedLight.exists) {
-        adapted = world.adaptedLight.value;
-    }
-    fprintf(roll.frame.report, "film: frame %u mean luminance %.4f (change from the frame before %.4f), eye's gain %.3f (log change %.4f), its directions drawn together %.3f, eye adapted to light %.4f; step %.2fms, settle %.2fms, %u renders %.2fms, gpu %.2fms, capture %.2fms, luminance %.2fms, eye %.2fms", roll.written, light, step, cast(double) gain, gainStep, cast(double) contractionOf(*world), adapted, stepMs, roll.frame.settleMs, roll.frame.frames, roll.frame.drawMs, roll.frame.renderer.frameTimes.gpu.frameMs, (captured - rendered) * MILLISECONDS_PER_SECOND, (measured - captured) * MILLISECONDS_PER_SECOND, (nowSeconds() - measured) * MILLISECONDS_PER_SECOND);
+    fprintf(roll.frame.report, "film: frame %u mean luminance %.4f (change from the frame before %.4f); step %.2fms, settle %.2fms, %u renders %.2fms, gpu %.2fms, capture %.2fms, luminance %.2fms", roll.written, light, step, stepMs, roll.frame.settleMs, roll.frame.frames, roll.frame.drawMs, roll.frame.renderer.frameTimes.gpu.frameMs, (captured - rendered) * MILLISECONDS_PER_SECOND, (measured - captured) * MILLISECONDS_PER_SECOND);
     if (script.aimed.exists) {
         Maybe!double patch = patchOf(*world, script.aimed.value, pixels);
         if (patch.exists) {
@@ -255,7 +230,7 @@ void filmFrame(ref Script script, void* context) {
             roll.patchMissed += 1;
             fprintf(roll.frame.report, ", aimed patch out of the picture\n");
         }
-        if (printFace(*roll, script.aimed.value, pixels, gain) && roll.bordersWritten < FACE_BORDERS_WRITTEN) {
+        if (printFace(*roll, script.aimed.value, pixels) && roll.bordersWritten < FACE_BORDERS_WRITTEN) {
             writeFilmFrame(*roll, roll.previous.slice(), roll.written - 1);
             writeFilmFrame(*roll, pixels, roll.written);
             roll.bordersWritten += 1;
@@ -303,13 +278,13 @@ ExitStatus filmShots(Arguments arguments, FILE* report, ref Renderer renderer, r
         fprintf(report, "%.*s: %zu frames\n", cast(int) shot.name.length, shot.name.ptr, roll.written - before);
         fflush(report);
     }
-    fprintf(report, "film: %u frames in %s; largest change of mean luminance between frames %.4f, of the eye's gain (log) %.4f; the eye's gain ranged %.4f to %.4f\n", roll.written, arguments.filmPath, roll.largestStep, roll.largestGainStep, cast(double) roll.leastGain, cast(double) roll.mostGain);
+    fprintf(report, "film: %u frames in %s; largest change of mean luminance between frames %.4f\n", roll.written, arguments.filmPath, roll.largestStep);
     fprintf(report, "film: %u frames made no settle progress\n", roll.unsettled);
     if (roll.patchFrames > 0 || roll.patchMissed > 0) {
         fprintf(report, "film: the aimed patch ranged %.4f to %.4f over the %u frames it was in the picture (most over least less one %.4f), out of the picture in %u\n", roll.patchLeast, roll.patchMost, roll.patchFrames, roll.patchMost / roll.patchLeast - 1, roll.patchMissed);
     }
     if (roll.eyeChunk.exists) {
-        fprintf(report, "face: largest log step between frames of the aimed face before the gain %.4f, after it %.4f\n", roll.largestBeforeStep, roll.largestAfterStep);
+        fprintf(report, "face: largest log step between frames of the aimed face %.4f\n", roll.largestFaceStep);
     }
     ledger.release();
     roll.previous.release();

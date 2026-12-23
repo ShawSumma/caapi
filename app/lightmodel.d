@@ -13,9 +13,10 @@ import base.clock : nowMilliseconds;
 import base.hashmap : HashMap;
 import base.maybe : Maybe;
 import base.numbers : higherOf, lowerOf;
-import base.parallel : ParallelJob, TaskSource, WorkerPool, processorCount;
+import base.parallel : ParallelJob, TaskSource, WorkerPool, usableCores;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
+import client.tasks : usableWorkers;
 import client.farfield : FarColor, SurfaceColors;
 import client.hosting : cellLengthOf;
 import client.growing : growthProblem;
@@ -726,7 +727,7 @@ uint findPlaces(ref Game game, ref LightPlace[MOST_PLACES] places) {
 
 bool checkLoadOrder(FILE* output, Worlds* worlds, Worldgen worldgen, ref Graph loaded, const(LightPlace)[] places, ref const SurfaceColors surfaces) {
     ClientConfig config;
-    Game fresh = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game fresh = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     fresh.supply = ChunkSupply.onDemand;
     StructureProblem problem = fresh.placeStructure();
     double most = 0;
@@ -752,13 +753,13 @@ bool checkLoadOrder(FILE* output, Worlds* worlds, Worldgen worldgen, ref Graph l
 
 ExitStatus checkLightModel(Worlds* worlds, FILE* output, Worldgen worldgen) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool fitting = false;
     if (!problem.isPresent) {
         SurfaceColors surfaces = SurfaceColors.make(game.loaded.materials);
-        WorkerPool* pool = WorkerPool.make(cast(uint) lowerOf(processorCount() - 1, cast(long) MOST_SOLVERS - 1), TaskSource(&noTask, null));
+        WorkerPool* pool = WorkerPool.make(lowerOf(usableCores() - 1, MOST_SOLVERS - 1), TaskSource(&noTask, null));
         LightPlace[MOST_PLACES] places;
         uint count = findPlaces(game, places);
         fitting = true;

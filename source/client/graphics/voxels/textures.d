@@ -4,7 +4,6 @@ import core.stdc.stdlib : free, malloc;
 import base.numbers : higherOf;
 import client.marks : MARK_JOINS;
 import client.meshing : WINDOWS_PER_SIDE;
-import client.stencil : Stencil;
 import client.texels : RGB_CHANNELS, TEXEL_BYTES, TEXTURE_CLEAR, TEXTURE_SIZE, fillGrain, fillLayer, grainBytes;
 import common.material : Materials, materialCount;
 import contract.material : Material;
@@ -42,12 +41,10 @@ size_t textureBytes(ref const Materials materials) {
 }
 
 void fillFirstMip(ref const Materials materials, ubyte[] pixels) {
-    Stencil stencil;
     size_t layerBytes = cast(size_t) TEXTURE_SIZE * TEXTURE_SIZE * TEXEL_BYTES;
     foreach (layer; 0 .. materials.textureLayers()) {
-        materials.fillLayer(stencil, Material(cast(ubyte)(layer + 1)), pixels[layer * layerBytes .. (layer + 1) * layerBytes]);
+        materials.fillLayer(Material(cast(ubyte)(layer + 1)), pixels[layer * layerBytes .. (layer + 1) * layerBytes]);
     }
-    stencil.release();
 }
 
 void downsample(uint layers, const(ubyte)[] from, ubyte[] to, uint side) {

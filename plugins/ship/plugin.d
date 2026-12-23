@@ -1,6 +1,6 @@
 module plugins.ship.plugin;
 
-import contract.api : Api, dataOf, entryOf;
+import contract.api : Declare, dataOf, entryOf;
 import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
 import contract.registry : Entered, Registry;
 import contract.site : Site;
@@ -15,10 +15,10 @@ void resolve(const(Content)* content, void* state) {
     stateOf!Materials(state) = shipOf(content);
 }
 
-void scene(const(Api)* api, Site site, const(void)* data) {
-    Turtle ground = Turtle(api, site).forward(SCENE_AHEAD);
-    TrunkEnds ends = trunkEnds(ground, cast(const(Materials)*) dataOf!Entered(data).state);
-    seedShip(api, ground.site, &ends);
+void scene(const(Declare)* declare, Site site, const(void)* data) {
+    Turtle ground = Turtle(&declare.api, site).forward(SCENE_AHEAD);
+    TrunkEnds ends = trunkEnds(declare, cast(const(Materials)*) dataOf!Entered(data).state);
+    seedShip(&declare.api, ground.site, &ends);
     shipRoute(ground);
 }
 

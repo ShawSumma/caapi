@@ -10,9 +10,12 @@ import common.node : ChunkId;
 import common.position : Position;
 import common.worldgen.lineage : Lineage;
 import common.worldgen.structure : pathBetween;
+import contract.material : Material;
 import geometry.honeycomb : Face, mirror;
 import geometry.lorentz : Point, Vec4;
-import plugins.game.game : Game;
+import plugins.crafting.inventory : Inventory;
+import plugins.game.around : BlockSpot;
+import plugins.game.game : Game, System;
 import plugins.game.records : BEACON_RECORD;
 
 enum double SIGHTING_REBASE = 1e6;
@@ -46,6 +49,20 @@ void removeBeacon(ref Game game, ChunkId chunk, uint cell) {
         game.world.graph.edits.dropRecord(chunk, cell);
     }
 }
+
+void beaconBroke(ref Game game, ref Inventory, BlockSpot at, Material broken) {
+    if (broken == game.tables.roles.beaconBlock) {
+        removeBeacon(game, at.chunk, at.cell);
+    }
+}
+
+void beaconPlaced(ref Game game, BlockSpot at, Material placed) {
+    if (placed == game.tables.roles.beaconBlock) {
+        addBeacon(game, at.chunk, at.cell);
+    }
+}
+
+immutable System BEACONS_SYSTEM = {broke: &beaconBroke, placed: &beaconPlaced};
 
 BeaconSighting sightingOf(ref const Game game, Beacon beacon) {
     return game.sightingAcross(game.world.graph.slotOf(beacon.chunk.node).value, game.blockCenter(beacon.chunk, beacon.cell));

@@ -16,6 +16,7 @@ import app.linked : LINKAGE;
 import client.arguments : ExitStatus, exitStatus;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import client.world : Placement;
 import common.character.controller : CharacterState;
 import common.position : Position;
@@ -218,7 +219,7 @@ void timeCollects(FILE* output, ref Game game, const(char)* scene) {
 }
 
 StructureProblem startedGame(ref Game game, Worlds* worlds, Worldgen worldgen) {
-    game = Game.make(worldgen, ClientConfig.make(LINKAGE.extras).reach, worlds, &LINKAGE);
+    game = Game.make(worldgen, ClientConfig.make(LINKAGE.extras).reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     return restartGame(game, worldgen);
 }

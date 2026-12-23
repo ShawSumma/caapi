@@ -23,7 +23,7 @@ import buildings = plugins.buildings.plugin;
 import caves = plugins.caves.plugin;
 import city = plugins.city.plugin;
 import connector = plugins.connector.plugin;
-import crown = plugins.crown.plugin;
+import bastion = plugins.bastion.plugin;
 import escher = plugins.escher.plugin;
 import fixtures = plugins.fixtures.plugin;
 import plugins.game.clicks : clickHud, hudClickOf;
@@ -40,37 +40,35 @@ import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, PickKind, SaveName, WorldPick;
-import horospheres = plugins.horospheres.plugin;
+import grounds = plugins.grounds.plugin;
 import hollow = plugins.hollow.plugin;
 import lattice = plugins.lattice.plugin;
 import library = plugins.library.plugin;
 import palace = plugins.palace.plugin;
 import road = plugins.road.plugin;
-import rooms = plugins.rooms.plugin;
 import ship = plugins.ship.plugin;
 import skies = plugins.skies.plugin;
 import staircases = plugins.staircases.plugin;
 import tower = plugins.tower.plugin;
-import trail = plugins.trail.plugin;
+import footpath = plugins.footpath.plugin;
 import vaults = plugins.vaults.plugin;
 import worlds = plugins.worlds.plugin;
 import web.renderer : WebRenderer;
 
-immutable Linked[28] WORLD_PLUGINS = [
+immutable Linked[27] WORLD_PLUGINS = [
     Linked("base", &base.plugin),
     Linked("blocks", &blocks.plugin),
     Linked("box", &box.plugin),
     Linked("canopy", &canopy.plugin),
     Linked("buildings", &buildings.plugin),
     Linked("connector", &connector.plugin),
-    Linked("horospheres", &horospheres.plugin),
-    Linked("rooms", &rooms.plugin),
+    Linked("grounds", &grounds.plugin),
     Linked("arbor", &arbor.plugin),
     Linked("babel", &babel.plugin),
     Linked("backrooms", &backrooms.plugin),
     Linked("caves", &caves.plugin),
     Linked("city", &city.plugin),
-    Linked("crown", &crown.plugin),
+    Linked("bastion", &bastion.plugin),
     Linked("escher", &escher.plugin),
     Linked("fixtures", &fixtures.plugin),
     Linked("hollow", &hollow.plugin),
@@ -82,7 +80,7 @@ immutable Linked[28] WORLD_PLUGINS = [
     Linked("skies", &skies.plugin),
     Linked("staircases", &staircases.plugin),
     Linked("tower", &tower.plugin),
-    Linked("trail", &trail.plugin),
+    Linked("footpath", &footpath.plugin),
     Linked("vaults", &vaults.plugin),
     Linked("worlds", &worlds.plugin),
 ];
@@ -245,7 +243,7 @@ struct Session {
         renderer.setup(CHUNK_DIMENSION, width, height, worlds.loaded.materials);
         loadConfig();
         flow.current = WorldPick(storedWorld(), PickKind.world);
-        game = Game.make((*worlds).worldgenOf(flow.current), config.reach, worlds, &LINKAGE);
+        game = Game.make((*worlds).worldgenOf(flow.current), config.reach, worlds, &LINKAGE, 0);
         game.comfort = config.comfort;
         game.rules = chosen;
         game.world.graph.bindView();

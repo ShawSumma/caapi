@@ -11,7 +11,7 @@ import common.content.graph : ContentGraph;
 import common.graph : NodeId;
 import common.material : MATERIAL_KIND;
 import common.position : Position;
-import contract.content : Content, ContentRef, Holder;
+import contract.content : ContentRef, Define, Holder;
 import contract.material : Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
@@ -54,8 +54,8 @@ struct TiltTables {
     Item plumbItem;
 }
 
-void defineTilt(const(Content)* content) {
-    content.node(content, ROLE_KIND, PLUMB_ROLE);
+void defineTilt(const(Define)* define) {
+    define.node(define,ROLE_KIND, PLUMB_ROLE);
 }
 
 Tilt tiltNamed(const(char)[] name) {

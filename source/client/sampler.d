@@ -1,5 +1,10 @@
 module client.sampler;
 
+enum Profiling : ubyte {
+    off,
+    on,
+}
+
 version (Windows) {
     import core.stdc.stdio : FILE, fprintf;
 

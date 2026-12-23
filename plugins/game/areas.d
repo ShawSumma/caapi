@@ -13,7 +13,7 @@ import common.worldgen.gravity : isGravityKnown, nearestGround, underAt;
 import contract.content : ContentRef, Holder;
 import contract.tags : KindTag, RoomTag, tagNamed;
 import geometry.lorentz : Point;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
 enum string AREA_KIND = "area";
@@ -122,6 +122,7 @@ struct Areas {
     Time shownAt;
 
     void leave() {
+        rooms.memos.forget();
         current = AreaPath.init;
         candidate = AreaPath.init;
         candidateSince = Time(0);
@@ -366,7 +367,7 @@ void noteLeft(ref Game game, AreaId area) {
     game.areas.left.ptr[area.id] = Maybe!Time.of(game.time);
 }
 
-void stepAreas(ref Game game) {
+void stepAreas(ref Game game, Time) {
     AreaPath here = areaPathAt(game, game.characterState.position);
     if (here != game.areas.candidate) {
         game.areas.candidate = here;
@@ -638,6 +639,7 @@ void readAreas(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System AREAS_SYSTEM = {step: &stepAreas};
 immutable Section AREAS = Section(AREAS_SECTION, &writeAreas, &readAreas);
 
 const(char)[] nameOfArea(const(AreaKind)[] kinds, Maybe!AreaId area) {

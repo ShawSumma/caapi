@@ -49,7 +49,7 @@ size_t directionIndex(Direction direction) {
 
 alias Cell = Vec3!ubyte;
 
-ubyte boundaryOf(ubyte dimension, Sign sign) {
+pragma(inline, true) ubyte boundaryOf(ubyte dimension, Sign sign) {
     if (sign == Sign.plus) {
         return cast(ubyte)(dimension - 1);
     } else {
@@ -57,7 +57,7 @@ ubyte boundaryOf(ubyte dimension, Sign sign) {
     }
 }
 
-int beyondBoundary(ubyte dimension, Sign sign) {
+pragma(inline, true) int beyondBoundary(ubyte dimension, Sign sign) {
     if (sign == Sign.plus) {
         return dimension;
     } else {
@@ -80,7 +80,7 @@ struct AxisMap {
         return map;
     }
 
-    Vec3!T apply(T)(Vec3!T cell) const {
+    pragma(inline, true) Vec3!T apply(T)(Vec3!T cell) const {
         Vec3!T result;
         foreach (i; 0 .. 3) {
             result[to[i]] = cell[i];

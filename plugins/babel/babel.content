@@ -1,5 +1,3 @@
-look look { }
-
 babel-materials materials {
     wall -> base:sandstone
     step -> base:red-sandstone

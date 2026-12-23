@@ -3,16 +3,14 @@ module plugins.lattice.ways;
 import core.stdc.math : fabs;
 import contract.material : Material;
 import contract.site : Box, SitePart, Span;
-import plugins.lattice.regions : unitRoll;
-import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, isWalkway, keep, recalled, runThrough, walkwaysAt;
-import plugins.lattice.weave : HANG_CLEAR, Lattice, POLE_TREADS, Region, Rule, WELL, placeAt, shareOfWaysAt = wayShareAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, Winding, boxAcross, boxOf, downOf, flightAt, isWellVertex, mixed, near, riseOf, treadAround, treadRhythm, upOf, verticalOf, waysFrom, wound;
+import plugins.lattice.regions : EdgeMemo, Laid, unitRoll;
+import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, isWalkway, keep, recalled, runThrough;
+import plugins.lattice.weave : HANG_CLEAR, Lattice, Region, Rule, WELL, leastWayShareOf, placeAt, shareOfWaysAt = wayShareAt;
+import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, WELL_TREADS, WELL_WALL, Winding, boxAcross, boxOf, downOf, flightAt, isWellVertex, mixed, near, riseOf, steeperAxisOf, treadRhythm, waysFrom, wellTreadAt, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
 enum ulong SHOOT_SALT = 0x5753484F;
-enum int STAIR_INNER = 1;
-enum int STAIR_WIDTH = WELL - STAIR_INNER;
 enum int STAIR_HALF = WELL + 2;
 enum int VINE_LANDING = 2;
 enum int VINE_RISE = 4;
@@ -20,16 +18,34 @@ enum int WANDER_EVERY = 6;
 enum double WANDER_ODDS = 0.5;
 enum double SHOOT_ODDS = 0.15;
 enum double STOREY_SLACK = 0.1;
+enum double TIED_DEGREES = 0.1;
+
+struct GroundEdges {
+    EdgeMemo* memo;
+    ulong ground;
+
+    Laid known(ulong hash) const {
+        return memo.known(hash ^ ground);
+    }
+
+    bool keep(ulong hash, bool isLaid) {
+        return memo.keep(hash ^ ground, isLaid);
+    }
+}
 
 struct TileWalker {
     Rule rule;
     WaySettings ways;
     int cells;
     HeightMemo memo;
+    GroundEdges rawWalks;
+    GroundEdges walkways;
 
     static TileWalker make(Turtle at, ref Rule rule) {
         TileWalker made;
         made.rule = rule;
+        made.rawWalks = GroundEdges(&rule.memo.rawWalks, rule.ground);
+        made.walkways = GroundEdges(&rule.memo.walkways, rule.ground);
         made.ways = rule.lattice.wayRules;
         made.cells = at.edgeCells();
         return made;
@@ -49,6 +65,10 @@ struct TileWalker {
 
     double wayShareAt(Turtle vertex) {
         return shareOfWaysAt(vertex, rule);
+    }
+
+    double leastWayShare() const {
+        return leastWayShareOf(rule);
     }
 
     Turtle[EDGES_AT] edgesAt(Turtle vertex) {
@@ -102,12 +122,13 @@ Span wideOf(int width) {
 }
 
 Deck deckOf(Turtle start, ref const Region kind) {
-    Axis up = upOf(start);
+    Axis up = steeperAxisOf(start);
     return Deck(up, -downOf(start, up), wideOf(kind.wayWidth));
 }
 
 bool isUpward(Turtle frame) {
-    return verticalOf(frame) == Axis.z && riseOf(frame, Axis.z) > 0;
+    double least = riseOf(frame, Axis.z) - TIED_DEGREES;
+    return least > fabs(riseOf(frame, Axis.x)) && least > fabs(riseOf(frame, Axis.y));
 }
 
 Ends endsAt(ref TileWalker walker, Turtle up) {
@@ -174,14 +195,7 @@ Landing landingAt(ref TileWalker walker, Turtle up) {
     Landing landing;
     if (isNearStorey(walker, up)) {
         landing.ends = endsAt(walker, up);
-        uint ways = walkwaysAt(walker, up);
-        if (landing.ends.above.climb != Climb.none) {
-            ways += 1;
-        }
-        if (landing.ends.below.climb != Climb.none) {
-            ways += 1;
-        }
-        if (ways >= 2 || landing.ends.above.climb != Climb.none || landing.ends.below.climb != Climb.none) {
+        if (landing.ends.above.climb != Climb.none || landing.ends.below.climb != Climb.none || hasWalkways(walker, up, 2)) {
             landing.found = Found.some;
         }
     }
@@ -196,10 +210,15 @@ Box landingLampOf(ref const Ends ends) {
     }
 }
 
-void emitLanding(ref TileWalker walker, Turtle up) {
-    Landing landing = landingAt(walker, up);
-    if (landing.found == Found.some) {
-        up.emit(walker.rule.lattice.materials.wayLamp, landingLampOf(landing.ends));
+void eachLandingLamp(alias lay)(ref TileWalker walker, Turtle start, Turtle back) {
+    Turtle[2] overs = [walker.reversedOf(start), walker.reversedOf(back)];
+    foreach (up; overs) {
+        if (isUpward(up)) {
+            Landing landing = landingAt(walker, up);
+            if (landing.found == Found.some) {
+                lay(up, landingLampOf(landing.ends));
+            }
+        }
     }
 }
 
@@ -231,7 +250,6 @@ void layLanding(ref TileWalker walker, Turtle up, ref Rule rule) {
     Landing landing = landingAt(walker, up);
     if (landing.found == Found.some) {
         Ends ends = landing.ends;
-        up.paint(rule.lattice.materials.wayLamp, landingLampOf(ends));
         const(Region)* kind = placeAt(up, rule).kind;
         Material floor = kind.wayFloor;
         Span layer = Span(0, 0);
@@ -311,11 +329,12 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
         case Climb.none:
             break;
         case Climb.stair:
-            foreach (index; 0 .. POLE_TREADS) {
-                Tread tread = wound(treadAround(STAIR_INNER, STAIR_WIDTH, 1, index), flight.winding);
-                frame.fill(floor, boxOf(tread.x, tread.y, Span(0, length - 1)), treadRhythm(POLE_TREADS, index, cast(int) run.index * length));
+            Span whole = Span(0, length - 1);
+            foreach (index; 0 .. WELL_TREADS) {
+                Tread tread = wound(wellTreadAt(index), flight.winding);
+                frame.fill(floor, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, cast(int) run.index * length));
             }
-            frame.fill(floor, boxOf(Span(-1, 0), Span(-1, 0), Span(0, length - 1)));
+            frame.fill(walker.rule.lattice.materials.pole, boxOf(WELL_WALL.x, WELL_WALL.y, whole));
             break;
         case Climb.vine:
         case Climb.drop:
@@ -337,24 +356,24 @@ void layWays(Turtle start, ref Rule rule) {
     if (isUpward(back)) {
         layLanding(walker, back, rule);
     }
-    const(Region)* kind = placeAt(start, rule).kind;
+    void layLamp(Turtle up, Box box) {
+        up.paint(rule.lattice.materials.wayLamp, box);
+    }
+    eachLandingLamp!layLamp(walker, start, back);
     if (isWalkway(walker, start)) {
-        layWalkway(walker, start, *kind);
+        layWalkway(walker, start, *placeAt(start, rule).kind);
     } else {
         Run!Turtle run = runThrough(walker, start);
         if (run.climb != Climb.none) {
-            layClimb(walker, run, kind.wayFloor);
+            layClimb(walker, run, placeAt(start, rule).kind.wayFloor);
         }
     }
 }
 
 void emitWays(Turtle start, ref Rule rule) {
     TileWalker walker = TileWalker.make(start, rule);
-    Turtle back = walker.backOf(start);
-    if (isUpward(start)) {
-        emitLanding(walker, start);
+    void emitLamp(Turtle up, Box box) {
+        up.emit(rule.lattice.materials.wayLamp, box);
     }
-    if (isUpward(back)) {
-        emitLanding(walker, back);
-    }
+    eachLandingLamp!emitLamp(walker, start, walker.backOf(start));
 }

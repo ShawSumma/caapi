@@ -11,7 +11,7 @@ import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, IN
 import client.meshing : Quad;
 import common.traversal : NearbyScratch;
 import contract.flags : Flags;
-import geometry.honeycomb : CORNER_COUNT, Corner;
+import geometry.honeycomb : CORNER_COUNT;
 import geometry.lorentz : MATRIX_FLOATS, Vec4;
 
 enum uint INITIAL_STAGING_FACES = 2 ^^ 16;

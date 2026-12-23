@@ -17,7 +17,7 @@ import common.worldgen.horospheres : HorosphereId, ROOT;
 import common.worldgen.strokes : Stroke, StrokeReached, Strokes;
 import common.worldgen.structure : LineTouch;
 import contract.flags : Flags;
-import geometry.honeycomb : CORNER_COUNT, FACE_COUNT;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT;
 
 enum uint TILE_IDLE_SWEEPS = 60;
 
@@ -35,15 +35,22 @@ struct Grower {
     void function(void* context, ref Graph graph, int through) grow;
     void function(void* context, ref Graph graph, uint slot) sprout;
     bool function(void* context, ref GraphView view, uint slot) isSeedDue;
+    bool function(void* context, ref GraphView view, uint slot, Corner chunk, HorosphereId ground) isClearing;
     size_t function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) cover;
     void function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) coverAll;
     AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
     AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
     AheadPass function(void* context, ref Graph graph, Executor executor) finishAhead;
     void function(void* context, ref Graph graph, Executor executor) settleAhead;
+    void function(void* context) forgetAsked;
     bool function(const(void)* context) isAheadSettled;
     void function(void* context) release;
     void* context;
+}
+
+bool isCleared(ref GraphView view, uint slot, Corner chunk, HorosphereId ground) {
+    const(Grower)* grower = &view.graph.structures.grower;
+    return grower.isClearing !is null && grower.isClearing(cast(void*) grower.context, view, slot, chunk, ground);
 }
 
 struct TileKey {
@@ -425,17 +432,26 @@ bool isTileGone(ref const Graph graph, uint tile) {
     if (blueprint.tiles.ptr[tile].isRouted) {
         return false;
     } else {
-        foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
-            const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
-            foreach (index, node; record.nodes) {
-                MaybeIndex!uint slot = graph.slotOf(node);
-                if (slot.exists && graph.structures.at(slot.value).isFinished && !graph.holdsTouch(slot.value, record.touches[index])) {
-                    return false;
-                }
-            }
+        const(LineEdge)[] edges = blueprint.tiles.ptr[tile].edges.slice();
+        size_t index = 0;
+        while (index < edges.length && graph.isEdgeSettled(*blueprint.touchedEdges.find(edges[index]))) {
+            index += 1;
         }
-        return true;
+        return index == edges.length;
     }
+}
+
+bool isEdgeSettled(ref const Graph graph, ref const EdgeRecord record) {
+    size_t index = 0;
+    while (index < record.nodes.length && !graph.isTouchMissing(record.nodes[index], record.touches[index])) {
+        index += 1;
+    }
+    return index == record.nodes.length;
+}
+
+bool isTouchMissing(ref const Graph graph, NodeId node, LineTouch touch) {
+    MaybeIndex!uint slot = graph.slotOf(node);
+    return slot.exists && graph.structures.at(slot.value).isFinished && !graph.holdsTouch(slot.value, touch);
 }
 
 void forgetTile(ref Graph graph, uint tile) {

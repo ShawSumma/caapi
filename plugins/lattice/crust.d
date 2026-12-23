@@ -3,9 +3,9 @@ module plugins.lattice.crust;
 import core.stdc.math : fabs;
 import contract.site : Box, SitePart, Span;
 import plugins.lattice.boulders : isBoulderAt;
-import plugins.lattice.room : QUARTERS, Rising, Room, groundIn, heightOf, isPainter, risingAt, roomOf, undersideAt;
+import plugins.lattice.room : QUARTERS, Rising, Room, groundIn, heightOf, risingAt, roomOf, undersideAt;
 import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_STRAND, Materials, Rule, isFruitAt;
-import plugins.turtle.turtle : Drawing, Turtle, backOf, boxOf, higherOf, isWellVertex, lowerOf, mixed, roll;
+import plugins.turtle.turtle : Drawing, Turtle, backOf, boxOf, higherOf, isPainter, isWellVertex, lowerOf, mixed, roll;
 
 enum ulong CRUST_SALT = 0x43525354;
 enum ulong CRUST_PATCH_SALT = 0x43525054;
@@ -76,10 +76,6 @@ bool isOpenAt(Turtle chunk, Drawing pen, ref const Room room, double[4] ground, 
     return heightOf(room, ground, cellOf(column, along)) < undersideAt(chunk, pen, room, cellOf(column, along));
 }
 
-bool isExactRoot(Turtle chunk, Drawing pen, ref const Room room, double[4] ground, Column column, int along) {
-    return isOpenAt(chunk, pen, room, ground, column, along) && !isOpenAt(chunk, pen, room, ground, column, along + column.sign);
-}
-
 int exactRootNear(Turtle chunk, Drawing pen, ref const Room room, double[4] ground, Column column, int coarse) {
     int highest = lowerOf(coarse + ROOT_WINDOW, room.across - 2 - ROCK_OVER);
     int lowest = higherOf(coarse - ROOT_WINDOW, 0);
@@ -88,8 +84,12 @@ int exactRootNear(Turtle chunk, Drawing pen, ref const Room room, double[4] grou
         lowest = lowerOf(coarse + ROOT_WINDOW, room.across - 1);
     }
     int at = highest;
-    while ((at - lowest) * column.sign >= 0 && !isExactRoot(chunk, pen, room, ground, column, at)) {
+    bool openOver = isOpenAt(chunk, pen, room, ground, column, at + column.sign);
+    bool open = isOpenAt(chunk, pen, room, ground, column, at);
+    while ((at - lowest) * column.sign >= 0 && !(open && !openOver)) {
         at -= column.sign;
+        openOver = open;
+        open = (at - lowest) * column.sign >= 0 && isOpenAt(chunk, pen, room, ground, column, at);
     }
     if ((at - lowest) * column.sign >= 0) {
         return at;

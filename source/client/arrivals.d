@@ -5,6 +5,7 @@ import base.array : Array;
 import base.clock : Deadline;
 import base.maybe : Maybe;
 import base.parallel : Executor, ParallelJob;
+import client.lightpass : beginLight, findAround, isInOpenAir, lapseLight, measureFresh, queueRings, takeRinged;
 import client.tasks : GenKind, GenResult;
 import common.edits : ChunkEdits, applyEdits;
 import common.graph : Graph;
@@ -20,6 +21,8 @@ struct IntegrationOutput {
     Array!ChunkSlot exposed;
     Array!ChunkSlot editedDeferred;
     Array!ChunkSlot relaid;
+    Array!ChunkSlot ringed;
+    Array!ChunkSlot unmeasured;
 
     void clear() {
         relaid.clear();
@@ -31,6 +34,8 @@ struct IntegrationOutput {
     }
 
     void release() {
+        ringed.release();
+        unmeasured.release();
         relaid.release();
         restored.release();
         holders.release();
@@ -81,6 +86,9 @@ struct Integrator {
         }
         foreach (worker; 0 .. participants) {
             foreach (relaid; outputs[worker].relaid.slice()) {
+                graph.lapseLight(relaid);
+                graph.markChanged(relaid);
+                graph.markAbsentBeside(relaid);
                 graph.touchChunksAround(relaid, outputs[worker].holders);
             }
             foreach (holder; outputs[worker].holders.slice()) {
@@ -100,6 +108,18 @@ struct Integrator {
         }
         foreach (arrival; arrivals.slice()) {
             graph.wakeWaiters(awaitedChunk(arrival.chunk));
+            if (arrival.kind == GenKind.resolving) {
+                graph.lapseLight(arrival.chunk);
+            }
+        }
+        runPass(executor, &judgeArrival, &context, arrivals.length);
+        foreach (worker; 0 .. participants) {
+            foreach (fresh; outputs[worker].unmeasured.slice()) {
+                graph.measureFresh(fresh);
+            }
+            graph.queueRings(outputs[worker].ringed.slice());
+            outputs[worker].unmeasured.clear();
+            outputs[worker].ringed.clear();
         }
         arrivals.clear();
     }
@@ -152,6 +172,22 @@ void storeArrival(void* context, size_t item, uint worker) {
         job.outputs[worker].editedDeferred.append(arrival.chunk);
     }
     chunk.state = ChunkState.populated;
+    if (arrival.kind == GenKind.fresh) {
+        beginLight(*job.graph, arrival.chunk);
+    }
+}
+
+void judgeArrival(void* context, size_t item, uint worker) {
+    IntegrationJob* job = cast(IntegrationJob*) context;
+    GenResult arrival = job.arrivals[item];
+    if (arrival.kind == GenKind.fresh) {
+        if (takeRinged(*job.graph, arrival.chunk)) {
+            job.outputs[worker].ringed.append(arrival.chunk);
+        }
+        if (!isInOpenAir(*job.graph, arrival.chunk)) {
+            job.outputs[worker].unmeasured.append(arrival.chunk);
+        }
+    }
 }
 
 enum Edited : ubyte {
@@ -159,11 +195,11 @@ enum Edited : ubyte {
     edited,
 }
 
-Edited install(ref const Graph graph, ChunkSlot at, Chunk* chunk, GeneratedVoxels generated) {
+Edited install(ref Graph graph, ChunkSlot at, Chunk* chunk, GeneratedVoxels generated) {
     chunk.voxels = generated.voxels;
     chunk.materials = generated.materials;
     chunk.unmarkLayered();
-    const(ChunkEdits)* edits = graph.editsAt(at);
+    ChunkEdits* edits = graph.edits.chunks.find(ChunkId(graph.idAt(at.slot), at.corner));
     Edited edited = Edited.untouched;
     if (edits !is null) {
         applyEdits(*edits, chunk, graph.layout.dimension);
@@ -171,10 +207,6 @@ Edited install(ref const Graph graph, ChunkSlot at, Chunk* chunk, GeneratedVoxel
     }
     chunk.glow = glowOf(graph.materials(), chunk.voxels, graph.layout.dimension);
     return edited;
-}
-
-const(ChunkEdits)* editsAt(ref const Graph graph, ChunkSlot chunk) {
-    return graph.edits.editsOf(ChunkId(graph.idAt(chunk.slot), chunk.corner));
 }
 
 void settleArrival(void* context, size_t item, uint worker) {
@@ -188,6 +220,7 @@ void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
         queueMesh(graph, arrival.chunk, output);
     }
     if (arrival.kind == GenKind.fresh) {
+        graph.findAround(arrival.chunk, output.ringed);
         if ((*chunk).isPredictionContradicted()) {
             graph.touchChunksAround(arrival.chunk, output.holders);
         }
@@ -215,6 +248,8 @@ void settle(ref Graph graph, GenResult arrival, ref IntegrationOutput output) {
                     if (other.hasDeferredMaterials && graph.isBorderingVoid(neighbor.value)) {
                         output.exposed.append(neighbor.value);
                     }
+                } else if (arrival.kind == GenKind.resolving && (state == ChunkState.dropped || state == ChunkState.generating)) {
+                    other.markRemesh();
                 }
             }
         }
@@ -259,6 +294,7 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
     target.releaseVoxels();
     generated.materials = Materials.resolved;
     install(graph, chunk, target, generated);
+    graph.lapseLight(chunk);
     graph.markChanged(chunk);
     foreach (direction; DIRECTIONS) {
         Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
@@ -266,5 +302,15 @@ void resolveMaterials(ref Graph graph, ChunkSlot chunk) {
             graph.markChanged(neighbor.value);
         }
     }
+    graph.markAbsentBeside(chunk);
     graph.wakeWaiters(awaitedChunk(chunk));
+}
+
+void markAbsentBeside(ref Graph graph, ChunkSlot chunk) {
+    foreach (direction; DIRECTIONS) {
+        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
+        if (neighbor.exists && (graph.chunks.at(neighbor.value).state == ChunkState.dropped || graph.chunks.at(neighbor.value).state == ChunkState.generating)) {
+            graph.chunks.existing(neighbor.value).markRemesh();
+        }
+    }
 }

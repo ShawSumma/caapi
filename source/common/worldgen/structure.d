@@ -204,12 +204,11 @@ void finalizeStructure(ref Graph graph, uint slot) {
 }
 
 bool hasTouchInRange(ref const Graph graph, const(LineTouch)[] touches) {
-    foreach (touch; touches) {
-        if (isTouchInRange(touch, graph.structures.blueprint.lines.ptr[touch.line])) {
-            return true;
-        }
+    size_t index = 0;
+    while (index < touches.length && !isTouchInRange(touches[index], graph.structures.blueprint.lines.ptr[touches[index].line])) {
+        index += 1;
     }
-    return false;
+    return index < touches.length;
 }
 
 void addUnique(ref Array!LineTouch touches, LineTouch touch) {
@@ -363,21 +362,27 @@ SiteFrame turnSite(ref GraphView view, SiteFrame site, Turn turn) {
 }
 
 Maybe!ParentEntry parentOnCorner(ParentList parents, Corner corner) {
-    foreach (link; parents.links[0 .. parents.count]) {
-        if (sideAxis(corner, link.side) != 3) {
-            return Maybe!ParentEntry.of(link);
-        }
+    uint index = 0;
+    while (index < parents.count && sideAxis(corner, parents.links[index].side) == 3) {
+        index += 1;
     }
-    return Maybe!ParentEntry.init;
+    return parents.linkAt(index);
+}
+
+Maybe!ParentEntry linkAt(ParentList parents, uint index) {
+    if (index < parents.count) {
+        return Maybe!ParentEntry.of(parents.links[index]);
+    } else {
+        return Maybe!ParentEntry.init;
+    }
 }
 
 Maybe!ParentEntry parentThrough(ParentList parents, Face first, Face second) {
-    foreach (link; parents.links[0 .. parents.count]) {
-        if (link.side == first || link.side == second) {
-            return Maybe!ParentEntry.of(link);
-        }
+    uint index = 0;
+    while (index < parents.count && parents.links[index].side != first && parents.links[index].side != second) {
+        index += 1;
     }
-    return Maybe!ParentEntry.init;
+    return parents.linkAt(index);
 }
 
 RootedCorner rootedCorner(ref const GraphView view, uint node, Corner corner) {
@@ -531,13 +536,17 @@ Maybe!SiteFrame crossedFrame(SiteFrame site, Face side, uint node) {
 
 SiteFrame lowerFrame(ref const GraphView view, SiteFrame site) {
     ParentList parents = view.parents(site.node);
-    foreach (link; parents.links[0 .. parents.count]) {
-        Maybe!SiteFrame crossing = crossedFrame(site, link.side, link.slot);
-        if (crossing.exists) {
-            return crossing.value;
-        }
+    Maybe!SiteFrame crossing;
+    uint index = 0;
+    while (index < parents.count && !crossing.exists) {
+        crossing = crossedFrame(site, parents.links[index].side, parents.links[index].slot);
+        index += 1;
     }
-    return site;
+    if (crossing.exists) {
+        return crossing.value;
+    } else {
+        return site;
+    }
 }
 
 CanonicalSite canonicalOf(ref const GraphView view, SiteFrame site) {

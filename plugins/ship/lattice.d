@@ -1,14 +1,13 @@
 module plugins.ship.lattice;
 
 import contract.api : Api;
-import contract.grounds : KindId;
 import contract.material : Material;
 import contract.site : Down, Rhythm, Site, SitePart, Span, Weight;
-import contract.tags : RoomTag;
+import contract.tags : KindTag, RoomTag;
 import plugins.ship.materials : Materials, trimOf;
 import plugins.ship.rooms : GARDENED_ROOMS, Layout, Placed, ROOMS, Room, furnishRoom, layoutOf, roomAt;
-import plugins.ship.tether : Annex, tetherAnnex, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
-import plugins.ship.trunk : CABIN_AREA, DOOR_HEIGHT, Descent, FootDress, LANDINGS, PIVOT_AREA, Weights, descentStructure, treadOfHeight;
+import plugins.ship.tether : Annex, TETHER_DOOR, tetherAnnex, tetherCar, tetherDoor, tetherMouth, tetherShaft, tetherZone;
+import plugins.ship.trunk : CABIN_AREA, DOOR_HEIGHT, Descent, FootDress, LANDINGS, PIVOT_AREA, Weights, descentStructure;
 import plugins.turtle.turtle : Turtle, boxOf, higherOf, negated;
 
 enum int LINK_EDGES = 28;
@@ -91,6 +90,7 @@ Spin spinOfLink(Turtle first) {
         return Spin.usual;
     }
 }
+
 immutable double[CABIN_KINDS] SIDE_ROOM_WEIGHTS = [CabinKind.light: 0.7, CabinKind.middle: 0.85, CabinKind.heavy: 1.2];
 immutable Annex[CABIN_KINDS] SIDE_ANNEXES = [CabinKind.light: Annex.plateStore, CabinKind.middle: Annex.relayRoom, CabinKind.heavy: Annex.gaugeWalk];
 
@@ -119,7 +119,7 @@ immutable double[CABIN_KINDS] LAST_BANDS = [CabinKind.light: 0.9, CabinKind.midd
 immutable int[CABIN_KINDS] BAND_COUNTS = [CabinKind.light: 7, CabinKind.middle: 4, CabinKind.heavy: 1];
 
 struct TrunkEnds {
-    KindId[CABIN_KINDS] grounds;
+    KindTag[CABIN_KINDS] grounds;
     const(Materials)* materials;
 }
 
@@ -499,9 +499,9 @@ void linkEdge(Turtle path, Link link) {
             hatch(path, link.edge);
         }
         if (link.edge == FIRST_CABIN_EDGE) {
-            bulkhead(path, 0, treadOfHeight(0).x, *link.ends.materials);
+            bulkhead(path, 0, TETHER_DOOR, *link.ends.materials);
         } else if (link.edge == PAST_CABIN_EDGE - 1) {
-            bulkhead(path, path.edgeCells() - 1, negated(treadOfHeight(0).x), *link.ends.materials);
+            bulkhead(path, path.edgeCells() - 1, negated(TETHER_DOOR), *link.ends.materials);
         }
     }
 }

@@ -349,21 +349,19 @@ struct Strokes {
 }
 
 bool hasOwner(const(StrokeReach)[] list, PaintOwner owner) {
-    foreach (ref existing; list) {
-        if (existing.owner == owner) {
-            return true;
-        }
+    size_t index = 0;
+    while (index < list.length && list[index].owner != owner) {
+        index += 1;
     }
-    return false;
+    return index < list.length;
 }
 
 bool hasRun(const(StrokeReach)[] list, ref const StrokeReach reach) {
-    foreach (ref existing; list) {
-        if (existing.owner == reach.owner && existing.run == reach.run) {
-            return true;
-        }
+    size_t index = 0;
+    while (index < list.length && !(list[index].owner == reach.owner && list[index].run == reach.run)) {
+        index += 1;
     }
-    return false;
+    return index < list.length;
 }
 
 struct PlacedStroke {

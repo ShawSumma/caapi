@@ -7,12 +7,12 @@
 #include "srgb.h"
 #include "lens.h"
 #include "dither.h"
+#include "air.h"
 
 const float CLEAR_ALPHA = 0.5;
 const float GRAIN_ALPHA_SPAN = 127.0;
 const float BYTE_MOST = 255.0;
 const int LAST_MIP = 8;
-const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec3 HASH_DIRECTION = vec3(12.9898, 78.233, 37.719);
 const float HASH_SCALE = 43758.5453;
 const float CELL_SEED = 7.0;
@@ -26,6 +26,8 @@ const uint CLEAR_SOLID = 0u;
 const uint CLEAR_ABSORBING = 1u;
 const float FRESNEL_POWER = 5.0;
 const float LEAST_SEEN = 1e-6;
+const float MOST_ABSORBED = 10.0;
+const float ABSORBED_FADES = 6.0;
 
 STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) flat in float glowing;
@@ -33,14 +35,15 @@ STAGE_LINK(2) flat in vec4 sight_seed;
 STAGE_LINK(3) in vec2 face_uv;
 STAGE_LINK(4) in vec3 grain_uv;
 STAGE_LINK(5) in vec3 recolor;
-STAGE_LINK(6) in vec4 world_point;
+STAGE_LINK(6) centroid in vec4 world_point;
 STAGE_LINK(7) flat in float clearing;
 STAGE_LINK(8) flat in uint exposed;
 STAGE_LINK(9) flat in uint water;
 STAGE_LINK(10) flat in vec4 face_normal;
 STAGE_LINK(11) flat in float water_side;
+STAGE_LINK(12) centroid in vec3 light;
 layout(location = 0) out vec4 color;
-layout(location = 1) out float glow;
+layout(location = 1) out vec4 through;
 
 BOUND(1, 1) uniform sampler2DArray textures;
 BOUND(1, 4) uniform sampler2DArray grain_noise;
@@ -67,14 +70,15 @@ vec4 grain_at(float scale, float bias) {
 vec4 grain_octaves(float bias) {
     if (grain_scales == vec4(1.0)) {
         return texture(grain_noise, grain_uv, bias) * 2.0 - 1.0;
+    } else {
+        vec4 made = vec4(
+            grain_at(grain_scales.x, bias).x,
+            grain_at(grain_scales.y, bias).y,
+            grain_at(grain_scales.z, bias).z,
+            grain_at(grain_scales.w, bias).w
+        );
+        return made * 2.0 - 1.0;
     }
-    vec4 made = vec4(
-        grain_at(grain_scales.x, bias).x,
-        grain_at(grain_scales.y, bias).y,
-        grain_at(grain_scales.z, bias).z,
-        grain_at(grain_scales.w, bias).w
-    );
-    return made * 2.0 - 1.0;
 }
 
 vec3 surface_at(vec3 flat_color, float amplitude, float bias) {
@@ -97,12 +101,28 @@ float eye_distance(vec4 at) {
 vec4 absorption_of(uint slot) {
     if (slot == 0u) {
         return vec4(0.0);
+    } else {
+        return clear_absorptions[slot - 1u];
     }
-    return clear_absorptions[slot - 1u];
 }
 
 vec3 water_glow(uint slot) {
-    return clear_colors[slot - 1u].rgb;
+    return clear_colors[slot - 1u].rgb * light;
+}
+
+float water_crossed(uint slot, vec4 at) {
+    float crossed = eye_distance(at);
+    if (water_eye != slot) {
+        vec4 away = at + eye * minkowski(at, eye);
+        crossed -= water_start(away / sqrt(max(minkowski(away, away), LEAST_LEAD)));
+    }
+    return crossed;
+}
+
+vec3 kept_over(uint slot, float crossed, float side) {
+    vec3 absorbed = side * absorption_of(slot).rgb * crossed;
+    vec3 held = vec3(1.0) - smoothstep(vec3(ABSORBED_FADES), vec3(MOST_ABSORBED), absorbed);
+    return held * exp(clamp(-absorbed, -MOST_ABSORBED, MOST_ABSORBED));
 }
 
 vec3 seen_signed(vec3 linear) {
@@ -114,42 +134,33 @@ float reflected_share(uint slot, float facing, float side) {
     float index = clear_colors[slot - 1u].w;
     if (side > 0.0 && index * sqrt(max(1.0 - cosine * cosine, 0.0)) > 1.0) {
         return 1.0;
+    } else {
+        float base = absorption_of(slot).w;
+        return base + (1.0 - base) * pow(1.0 - cosine, FRESNEL_POWER);
     }
-    float base = absorption_of(slot).w;
-    return base + (1.0 - base) * pow(1.0 - cosine, FRESNEL_POWER);
 }
 
 vec4 crossing_water(uint pass) {
     vec4 at = on_hyperboloid(world_point);
     vec4 toward = eye + at * minkowski(at, eye);
     toward = toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
-    float facing = minkowski(toward, face_normal);
-    vec4 absorption = absorption_of(water);
+    vec4 normal = sea_normal(at, face_normal);
+    float facing = minkowski(toward, normal);
     float reflected = reflected_share(water, facing, water_side);
-    vec3 kept = exp(-water_side * absorption.rgb * eye_distance(at));
+    vec3 kept = kept_over(water, water_crossed(water, at), water_side);
     if (pass == CLEAR_ABSORBING) {
         return vec4(seen_share(kept) * (1.0 - reflected), 0.0);
-    }
-    if (water_side > 0.0) {
-        if (water_eye != water) {
-            return vec4(0.0);
-        }
+    } else if (water_side > 0.0 && water_eye != water) {
+        return vec4(0.0);
+    } else if (water_side > 0.0) {
         return vec4(seen_color(water_glow(water)) * (vec3(1.0) - seen_share(kept) * (1.0 - reflected)), 0.0);
+    } else {
+        vec3 sky = sky_along(at, 2.0 * facing * normal - toward);
+        return vec4((1.0 - reflected) * seen_color(water_glow(water)) + reflected * seen_color(sky), 0.0);
     }
-    return vec4((1.0 - reflected) * seen_color(water_glow(water)), 0.0);
 }
 
-void main() {
-    uint pass = uint(clearing);
-    if (pass != CLEAR_SOLID) {
-#if !defined(GL_ES)
-        gl_SampleMask[0] = gl_SampleMaskIn[0];
-#endif
-        color = crossing_water(pass);
-        glow = 0.0;
-        write_depth();
-        return;
-    }
+void draw_solid() {
     vec4 texel = texture(textures, texcoords);
 #if defined(GL_ES)
     if (texel.a < CLEAR_ALPHA) {
@@ -189,10 +200,15 @@ void main() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 leaving = surface;
+    vec3 arriving = mix(light, vec3(1.0), glowing);
+    vec3 leaving = drawn_in_dark(surface * arriving, arriving);
     vec3 lit = seen_color(leaving);
+    float crossed = 0.0;
     if (water != 0u) {
-        vec3 kept = exp(-absorption_of(water).rgb * eye_distance(on_hyperboloid(world_point)));
+        crossed = water_crossed(water, on_hyperboloid(world_point));
+    }
+    if (crossed > 0.0) {
+        vec3 kept = kept_over(water, crossed, 1.0);
         vec3 inside = water_glow(water);
         if (water_eye == water) {
             leaving = leaving * kept + inside * (vec3(1.0) - kept);
@@ -212,7 +228,22 @@ void main() {
     if (sight_seed.w > 0.0) {
         lit = seen_with_sight(lit);
     }
-    glow = glowing * (1.0 - sight_seed.w);
-    color = vec4(lit, glow);
+    color = vec4(lit, glowing * (1.0 - sight_seed.w));
+}
+
+void main() {
+    uint pass = uint(clearing);
+    through = vec4(0.0);
+    if (pass == CLEAR_SOLID) {
+        draw_solid();
+    } else {
+#if !defined(GL_ES)
+        gl_SampleMask[0] = gl_SampleMaskIn[0];
+#endif
+        color = crossing_water(pass);
+        if (water_side > 0.0) {
+            through = color;
+        }
+    }
     write_depth();
 }

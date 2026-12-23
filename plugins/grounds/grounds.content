@@ -1,0 +1,10 @@
+look city { glow: #c2d2ea, strength: 0.7 }
+look backrooms { glow: #f2e2a8, strength: 1.2, glows-from: -4, glows-to: 3 }
+
+area wild-area { title: "wild ground", ground: grounds:wild }
+area city-area { title: "city", ground: grounds:city }
+area backrooms-area { title: "backrooms", ground: grounds:backrooms }
+area great-tree-area { title: "great tree" }
+area tree-crown-area { title: "crown", within -> great-tree-area }
+
+grounds-tree tree { bark -> base:oak-wood, leaves -> base:oak-leaves }

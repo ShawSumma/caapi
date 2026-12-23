@@ -6,7 +6,7 @@ import base.splitmix : SplitMix, unitOf;
 import common.view : GraphView;
 import common.worldgen.horospheres : HorosphereId, ROOT;
 import contract.api : Structure;
-import contract.grounds : Heights, PortRule, RoomEdge, SowRule, Tile;
+import contract.grounds : ClearingRule, Heights, PortRule, RoomEdge, SowRule, Tile;
 import contract.tags : KindTag;
 
 enum ulong SOW_SALT = 0x534F_574E_5F31;
@@ -48,6 +48,11 @@ struct RoomCall {
     Array!ubyte data;
 }
 
+struct ClearingCall {
+    ClearingRule rule;
+    Array!ubyte data;
+}
+
 struct PortCall {
     KindTag ground;
     double most;
@@ -56,7 +61,7 @@ struct PortCall {
 }
 
 struct FootCall {
-    uint tag;
+    KindTag ground;
     TileCall call;
 }
 
@@ -70,6 +75,7 @@ struct TileCalls {
     Maybe!float edgeCeiling;
     Array!SowCall sowings;
     RoomCall room;
+    ClearingCall clearing;
 
     bool hasRoot() const {
         return root.tile !is null;
@@ -81,7 +87,7 @@ struct TileCalls {
 
     MaybeIndex!uint footCallOf(KindTag ground) const {
         uint index = 0;
-        while (index < feet.length && !(ground.exists && feet.ptr[index].tag == ground.value)) {
+        while (index < feet.length && feet.ptr[index].ground != ground) {
             index += 1;
         }
         if (index < feet.length) {
@@ -127,5 +133,6 @@ struct TileCalls {
         }
         sowings.release();
         room.data.release();
+        clearing.data.release();
     }
 }

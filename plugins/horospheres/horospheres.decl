@@ -1,6 +1,0 @@
-names ground [horospheres:wild horospheres:city horospheres:backrooms horospheres:tree]
-
-kind horospheres-tree {
-    bark: one -> material
-    leaves: one -> material
-}

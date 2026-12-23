@@ -63,7 +63,7 @@ enum float EXIT_REACH = 8.5f;
 enum float CLEAR_OF_WELL = PORT + 1;
 enum float PLANE_SLACK_CELLS = 0.5f;
 enum int GENERATED_CELLS = 6;
-enum uint MOST_TREAD_CELLS = 12;
+enum uint MOST_TREAD_CELLS = 16;
 
 struct Trunk {
     SiteFrame up;
@@ -159,15 +159,34 @@ bool isOnTrunk(ref Graph graph, SiteFrame up) {
     }
 }
 
+struct ColumnRow {
+    SiteFrame up;
+    int z;
+
+    bool isSolid(ref Script world, int x, int y) const {
+        Maybe!Material held = walk.generatedAt(world, walk.cellPosition(world, up, x, y, z));
+        return held.exists && held.value != Material.none;
+    }
+
+    ColumnRow over(ref Graph graph) const {
+        if (z + 1 < edgeCells(graph.layout.dimension)) {
+            return ColumnRow(up, z + 1);
+        } else {
+            return ColumnRow(graph.view.moveToLevel(forwarded(up, 1), 0), 0);
+        }
+    }
+}
+
 Row ringRow(ref Script world, SiteFrame up, int z) {
     world.game.generateWithin(walk.cellPosition(world, up, 0, 0, z), Length(GENERATED_CELLS * cellOf(world.game.world.graph)));
+    ColumnRow here = ColumnRow(up, z);
+    ColumnRow over = here.over(world.game.world.graph);
     double sumX = 0;
     double sumY = 0;
     Row row;
     foreach (y; -WELL .. WELL) {
         foreach (x; -WELL .. WELL) {
-            Maybe!Material held = walk.generatedAt(world, walk.cellPosition(world, up, x, y, z));
-            if (isRing(x, y) && held.exists && held.value != Material.none) {
+            if (isRing(x, y) && here.isSolid(world, x, y) && !over.isSolid(world, x, y)) {
                 sumX += x + 0.5;
                 sumY += y + 0.5;
                 row.cells += 1;

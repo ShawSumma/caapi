@@ -680,8 +680,9 @@ void toxicVents(const(Api)* api, Site site, ref const Risen risen, ref const Moo
 
 immutable double[STORY] BEAD = [2, 1, 0, 0, 1];
 enum double SHELL = 1.5;
-enum double STAIR_BAND = 3;
 enum uint FLIGHT_TREADS = STORY - 1;
+enum int FLIGHT_FROM = 1;
+enum Span FLIGHT_LANE = Span(2, 3);
 enum uint QUARTER_WEDGES = TURN_TREADS / 4;
 enum double FINIAL = 2.5;
 enum int FINIAL_TALL = 3;
@@ -722,15 +723,12 @@ void tower(Turtle quarter, ulong spot, int low, int floorLevel, int stories, ref
         quarter.paintRows(Material.none, hollow, rise, onStory(floorLevel, cast(int) within));
         quarter.paintRows(materials.towerStone, wall, rise, onStory(floorLevel, cast(int) within));
     }
-    Rows room = discRows(column, 0, 0, core - STAIR_BAND);
-    Rows[TURN_TREADS] band = wedgeRows(column, core - STAIR_BAND, core);
-    Span floors = Span(floorLevel, roof);
-    quarter.paintRows(materials.towerStone, room, floors, onStory(floorLevel, 0));
-    foreach (wedge; FLIGHT_TREADS .. QUARTER_WEDGES) {
-        quarter.paintRows(materials.towerStone, band[wedge], floors, onStory(floorLevel, 0));
-    }
+    Rows room = discRows(column, 0, 0, core);
+    quarter.paintRows(materials.towerStone, room, Span(floorLevel, roof), onStory(floorLevel, 0));
     foreach (tread; 0 .. FLIGHT_TREADS) {
-        quarter.paintRows(materials.towerStone, band[tread], rise, onStory(floorLevel, cast(int) tread + 1));
+        Box step = boxOf(Span(FLIGHT_FROM + tread, FLIGHT_FROM + tread), FLIGHT_LANE, rise);
+        quarter.paint(materials.towerStone, step, onStory(floorLevel, cast(int) tread + 1));
+        quarter.paint(Material.none, boxOf(Span(FLIGHT_FROM + tread, FLIGHT_FROM + tread), FLIGHT_LANE, Span(floorLevel + STORY, roof)), onStory(floorLevel, 0));
     }
     Rows[TURN_TREADS] skin = wedgeRows(column, widest - SHELL, widest);
     foreach (wedge; QUARTER_WEDGES / 2 - 1 .. QUARTER_WEDGES / 2 + 1) {

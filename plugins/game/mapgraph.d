@@ -4,11 +4,11 @@ import core.stdc.math : atan2f, fabsf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, higherOf, lowerOf;
-import base.units : Length;
 import client.drawing : ScreenPoint;
 import plugins.game.altars : travelToMark;
 import plugins.game.areas : AreaId, AreaPath, Place, PlaceKind, foundPathOf, targetArea, wayBetween;
 import plugins.game.bindings : ACTION_COUNT, Action, Bound, Rules, isExtra;
+import plugins.game.finding : arriveAt;
 import plugins.game.game : Game;
 import plugins.game.marks : leadTo, removeMark, toggleMark;
 import plugins.game.naming : NameOwner;
@@ -588,13 +588,15 @@ void removeMarkTwice(ref Game game, uint mark) {
 
 void visitMark(ref Game game, uint mark) {
     if (game.rules == Rules.creative) {
-        game.placeAt(game.marks.ptr[mark].at, Length(0));
+        arriveAt(game, game.marks.ptr[mark].at);
+        game.closeScreen();
     }
 }
 
 void visitHome(ref Game game, uint index) {
     if (game.rules == Rules.creative) {
-        game.placeAt(game.home.value, Length(0));
+        arriveAt(game, game.home.value);
+        game.closeScreen();
     }
 }
 

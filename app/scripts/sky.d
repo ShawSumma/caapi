@@ -8,6 +8,7 @@ import base.units : Length;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
 import common.position : Position;
+import common.worldgen.blueprint : RouteStop;
 import common.worldgen.horospheres : HorosphereId, ROOT, Rise, ensureHorosphereOver, ensureRise, ensureVertexClimate;
 import common.worldgen.structure : SiteFrame, forwarded, groundSite, rootSite, rootedCorner, sideAxis, siteOf, sitePlacement, turnSite;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
@@ -33,17 +34,46 @@ enum float FLIGHT_VIEW_RISE = 0.5f;
 
 void flightAside(string scene, double yaw)(ref Script view) {
     view.structure(scene);
-    view.enterRoute();
-    view.mode(MovementMode.noclip);
-    view.look(degrees(yaw), degrees(0));
-    noclip(view, FLIGHT_VIEW_RISE, Key.up);
-    noclip(view, FLIGHT_VIEW_BACK, Key.back);
-    view.look(degrees(0), degrees(-10));
+    const(RouteStop)[] route = view.game.world.graph.structures.blueprint.route.slice();
+    view.check(route.length > 1, "the %s scene lays no route", scene.ptr);
+    if (!view.isFailed) {
+        RouteStop first = route[0];
+        RouteStop middle = route[route.length / 2];
+        Position start = walk.columnPosition(view, first.site, first.spot.x, first.spot.y, first.spot.z);
+        Position crest = walk.columnPosition(view, middle.site, middle.spot.x, middle.spot.y, middle.spot.z);
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(start, Length(0));
+        RouteWaypoint toward = climb.waypointTo(view, crest);
+        view.look(toward.yaw, degrees(0));
+        noclip(view, toward.horizontal.value / 2, Key.forward);
+        view.look(degrees(90 + yaw), degrees(0));
+        noclip(view, FLIGHT_VIEW_BACK, Key.back);
+        noclip(view, FLIGHT_VIEW_RISE, Key.up);
+        aimAt(view, crest);
+    }
+    view.wait(1);
+}
+
+enum size_t CREST_BACK_STOPS = 5;
+enum float CREST_EYE = 0.09f;
+
+void flightCrest(string scene)(ref Script view) {
+    view.structure(scene);
+    const(RouteStop)[] route = view.game.world.graph.structures.blueprint.route.slice();
+    size_t crest = route.length / 4;
+    view.check(crest > CREST_BACK_STOPS, "the %s scene lays no route over a crest", scene.ptr);
+    if (!view.isFailed) {
+        RouteStop before = route[crest - CREST_BACK_STOPS];
+        RouteStop top = route[crest];
+        view.mode(MovementMode.noclip);
+        view.game.placeAt(walk.columnPosition(view, before.site, before.spot.x, before.spot.y, before.spot.z), Length(CREST_EYE));
+        aimAt(view, walk.columnPosition(view, top.site, top.spot.x, top.spot.y, top.spot.z));
+    }
     view.wait(1);
 }
 
 enum uint SWEEP_VIEW_FLIGHT = 0;
-enum float SWEEP_VIEW_ASIDE = 2.5f;
+enum float SWEEP_VIEW_ASIDE = 1.2f;
 enum uint SWEEP_LANDING_WAITS = 12;
 enum double SWEEP_LANDING_WAIT = 0.5;
 enum size_t SWEEP_INSIDE_AHEAD = 4;
@@ -69,7 +99,7 @@ SweepPath sweepFound(ref Script view, uint flight) {
     return path;
 }
 
-void sweepAside(uint flight)(ref Script view) {
+void sweepAside(uint flight, double yaw)(ref Script view) {
     SweepPath path = sweepFound(view, flight);
     if (!view.isFailed) {
         Position crest = path.stops.ptr[path.crest];
@@ -78,7 +108,7 @@ void sweepAside(uint flight)(ref Script view) {
         RouteWaypoint toward = climb.waypointTo(view, crest);
         view.look(toward.yaw, degrees(0));
         noclip(view, toward.horizontal.value / 2, Key.forward);
-        view.look(degrees(90), degrees(0));
+        view.look(degrees(yaw), degrees(0));
         noclip(view, SWEEP_VIEW_ASIDE, Key.back);
         noclip(view, SWEEP_ASIDE_LIFT, Key.up);
         aimAt(view, crest);
@@ -226,7 +256,7 @@ void overview(ref Script view) {
 }
 
 void arch(ref Script view) {
-    view.structure("crown");
+    view.structure("bastion");
     view.enterRoute();
     climb.follow(view, Maybe!size_t.of(45));
     view.look(view.needWaypoint(50).yaw, degrees(-15));
@@ -323,7 +353,7 @@ void landscape(ref Script view) {
     view.step();
 }
 
-enum uint RISINGS_GROUND = tagNamed("horospheres:city");
+enum uint RISINGS_GROUND = tagNamed("grounds:city");
 
 void risings(float back, double pitch)(ref Script view) {
     view.defaultWorld();
@@ -392,8 +422,8 @@ void tower(ref Script view) {
     view.step();
 }
 
-void trail(ref Script view) {
-    view.structure("trail");
+void footpath(ref Script view) {
+    view.structure("footpath");
     view.enterRoute();
     view.mode(MovementMode.noclip);
     noclip(view, 0.7f, Key.up);

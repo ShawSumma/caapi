@@ -5,9 +5,9 @@ import base.array : Array;
 import base64 : encodeInto;
 import files : Outcome, readFile, writeFile;
 
-enum string WASM_FILE = "obj/web/caapi.wasm";
-enum string CHECK_PAGE = "obj/web/check.html";
-enum string GAME_PAGE = "caapi.html";
+enum string WASM_FILE = "build/web/caapi.wasm";
+enum string CHECK_PAGE = "build/web/check.html";
+enum string GAME_PAGE = "build/caapi.html";
 enum string SHELL_FILE = "web/shell.html";
 enum string GLUE_FILE = "web/glue.js";
 enum string PLAY_FILE = "web/play.js";

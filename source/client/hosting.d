@@ -1,53 +1,43 @@
 module client.hosting;
 
 import core.stdc.math : asin, asinh, atan2, cos, fabsf, sin, sqrt;
-import core.stdc.string : strlen;
+import core.stdc.stdlib : calloc, free;
+import core.stdc.string : memset;
+import base.array : Array;
+import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, clamped;
 import base.splitmix : SplitMix, unitOf;
 import base.vector3 : Vec3;
 import client.calls : PortCall, TileCalls;
-import client.plugins : Found, NamedVoid;
+import client.plugins : NamedVoid;
 import common.node : ChunkLayout;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.blueprint : CellBox, Cover, Rhythm;
+import common.worldgen.blueprint : CellBox, Rhythm;
 import common.worldgen.climate : Climate, Land, coverOf, ensureCubeClimate, soilOf;
 import common.worldgen.climatehere : ensureBottomAt, ensureClimateHere, ensureUndersideAt;
 import common.worldgen.gravity : columnGravityShare, columnUp;
-import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, HorosphereId, ROOT, Rise, chunkPointOf, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
+import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, Horosphere, HorosphereId, ROOT, Rise, chunkPointOf, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, ensureRise;
 import common.worldgen.palette : GroundDress, Palette, shapedBy;
 import common.worldgen.plane : Plane;
 import common.worldgen.strokes : BoxSection, StrokeForm;
 import common.worldgen.structure : ColumnSpot, SiteFrame, edgeCells, edgeLength, ensureSiteHash, forwarded, frameOf, moveToLevel, rootSite, sideAxis, siteOf, sitePlacement, turnSite;
-import contract.api : Api, Structure;
-import contract.registry : Choices, Entered;
+import contract.api : Api;
 import contract.material : Material, Surface;
-import contract.site : Box, ColumnCell, ContractRhythm = Rhythm, Pen, Repeat, Section, Site, SitePart, Span, Turn;
+import contract.site : Box, ColumnCell, ContractRhythm = Rhythm, Limb, Pen, Repeat, Section, Site, SitePart, Span, Turn;
 import contract.tags : KindTag;
-import geometry.honeycomb : Face, faces, nodeToCorner;
+import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face, faces, nodeToCorner;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum size_t MESSAGE_CAPACITY = 1024;
 enum string UNBOUNDED_PAINT = "paints bounded heights: give the box a z range";
-enum string ONLY_WORLD_SHELLS = "only the world's own structure declares a shell around it";
 enum string ONLY_LAMPS_EMIT = "only a lamp tile emits, when the engine asks where the lamps are";
 enum string BOUNDED_ZONE = "a zone covers bounded heights: give its box a z range";
 enum string BAD_PEN_DRAW = "a pen draws a length of at least zero with radii above zero";
 enum string BAD_BOX_DRAW = "a pen draws a box of a length of at least zero, each side's low edge below its high edge";
-enum string ONLY_WORLD_TILES_GROUND = "only the world's own structure tiles the ground, and only once";
-enum string ONLY_WORLD_TILES_EDGES = "only the world's own structure tiles the edges, and only once";
-enum string ONLY_WORLD_TILES_VERTICES = "only the world's own structure tiles the vertices, and only once";
-enum string ONLY_WORLD_FLATTENS = "only the world's own structure flattens the ground";
-enum string ONLY_WORLD_TURNS_GRAVITY = "only the world's own structure turns gravity around";
-enum string ONLY_WORLD_SETS_LOAD_RADIUS = "only the world's own structure sets how far around a body it is loaded";
-enum string ONLY_WORLD_SOWS = "only the world's own structure sows, and only once";
-enum string ONLY_WORLD_GIVES_KINDS = "only the world's own structure gives horospheres their kinds";
-enum string ONLY_WORLD_SETS_LOOK = "only the world's own structure sets how it looks";
-enum string ONLY_WORLD_OPENS = "only the world's own structure opens horospheres";
-enum string ONLY_WORLD_ROOTS = "only the world's own structure gives the root its kind, and only once";
-enum string ONLY_WORLD_SHAPES_GROUND = "only the world's own structure gives a ground its crust, its bottom, its ports or its tile's reach";
 enum string RULE_CANNOT_ROLL = "a port rule cannot roll: whoever asks must get the same answer, so decide from site:hash";
+enum string ONLY_RISEN_HAS_LOWER = "only the tile of a risen ground has a lower ground to ask about";
 enum string ONLY_ROOMS_RETRACE = "only a room rule retraces what a ground's tile drew";
 enum ulong PORT_SALT = 0x504F_5254_5F31;
 enum double HALF_TURN = 3.141592653589793;
@@ -165,10 +155,18 @@ double cellLengthOf(ref const ChunkLayout layout) {
     return edgeLength(layout).value / edgeCells(layout.dimension);
 }
 
-mixin template Refusing() {
-    const(char)* refusal;
+const(char)[] textIn(return ref const(char[MESSAGE_CAPACITY]) buffer) {
+    size_t length = 0;
+    while (length < buffer.length && buffer[length] != 0) {
+        length += 1;
+    }
+    return buffer[0 .. length];
+}
 
-    void refuse(const(char)* message) {
+mixin template Refusing() {
+    const(char)[] refusal;
+
+    void refuse(const(char)[] message) {
         if (refusal is null) {
             refusal = message;
         }
@@ -179,6 +177,45 @@ mixin template Refusing() {
             fail(refusal);
             refusal = null;
         }
+    }
+}
+
+struct Memo {
+    uint tag;
+    size_t size;
+    void* bytes;
+}
+
+struct Memos {
+    Array!Memo items;
+    uint climateEra;
+
+    void forget() {
+        foreach (memo; items.slice()) {
+            memset(memo.bytes, 0, memo.size);
+        }
+    }
+
+    void* of(uint tag, size_t size, uint era) {
+        if (climateEra != era) {
+            forget();
+            climateEra = era;
+        }
+        size_t index = 0;
+        while (index < items.length && items.ptr[index].tag != tag) {
+            index += 1;
+        }
+        if (index == items.length) {
+            items.append(Memo(tag, size, calloc(1, size)));
+        }
+        return items.ptr[index].bytes;
+    }
+
+    void release() {
+        foreach (memo; items.slice()) {
+            free(memo.bytes);
+        }
+        items.release();
     }
 }
 
@@ -198,7 +235,7 @@ CellBox cellBoxOf(Box area) {
     return CellBox(cellOf(area.low), cellOf(area.high), area.extent);
 }
 
-const(char)* boxRefusal(Box area, ContractRhythm rhythm, Span column) {
+const(char)[] boxRefusal(Box area, ContractRhythm rhythm, Span column) {
     if (!isOrdered(area)) {
         return "a box runs from high to low";
     } else if (!area.isWithin(column)) {
@@ -320,23 +357,34 @@ SiteFrame startOf(ref GraphView view, HorosphereId over) {
     }
 }
 
+ulong groundSeedOf(ref const GraphView view, HorosphereId over) {
+    if (over == ROOT) {
+        return 0;
+    } else {
+        const(Horosphere)* ground = &view.horospheres.horosphere(over);
+        ulong feature = (cast(ulong) ground.kind * CORNER_COUNT + ground.foot.corner) * FACE_COUNT + ground.label;
+        return SplitMix(view.idAt(ground.footNode).spice() ^ (feature * FIBONACCI_MULTIPLIER)).next();
+    }
+}
+
 KindTag ensureRisingTag(ref GraphView view, Site site, HorosphereId over) {
     SiteFrame at = view.moveToLevel(frameOf(site), 0);
-    if (sideAxis(at.corner, view.horospheres.labelOf(over)) == 3) {
+    Face label = view.horospheres.labelOf(over);
+    if (sideAxis(at.corner, label) == 3 || !isAlongFace(view.ensurePlaneIn(over, at.node), label)) {
         return KindTag.init;
     } else {
         Rise rise = view.ensureRise(at.node, at.corner, over);
         if (rise.kind.exists) {
-            return KindTag.of(view.horospheres.kinds.ptr[rise.kind.value].tag);
+            return view.horospheres.kinds.ptr[rise.kind.value].tag;
         } else {
             return KindTag.init;
         }
     }
 }
 
-bool isComplete(const Api api) {
+bool isComplete(Table)(const Table table) {
     bool complete = true;
-    foreach (member; api.tupleof) {
+    foreach (member; table.tupleof) {
         static if (is(typeof(member) == F*, F) && is(F == function)) {
             complete = complete && member !is null;
         }
@@ -344,32 +392,35 @@ bool isComplete(const Api api) {
     return complete;
 }
 
-template Signature(string member) {
-    static if (is(typeof(__traits(getMember, Api, member)) == Call*, Call) && is(Call Taken == function) && is(Call Given == return)) {
+template Signature(Table, string member) {
+    static if (is(typeof(__traits(getMember, Table, member)) == Call*, Call) && is(Call Taken == function) && is(Call Given == return)) {
         alias Arguments = Taken;
         alias Result = Given;
     }
 }
 
 template refused(alias hostOf, string member, string message) {
-    Signature!member.Result refused(Signature!member.Arguments arguments) {
-        hostOf(arguments[0]).refuse(message.ptr);
-        static if (!is(Signature!member.Result == void)) {
-            return Signature!member.Result.init;
+    alias Call = Signature!(Api, member);
+
+    Call.Result refused(Call.Arguments arguments) {
+        hostOf(arguments[0]).refuse(message);
+        static if (!is(Call.Result == void)) {
+            return Call.Result.init;
         }
     }
 }
 
-template passed(alias hostOf, string member, string method = member) {
-    Signature!member.Result passed(Signature!member.Arguments arguments) {
+template passed(alias hostOf, string member, string method = member, Table = Api) {
+    alias Call = Signature!(Table, member);
+
+    Call.Result passed(Call.Arguments arguments) {
         return __traits(getMember, *hostOf(arguments[0]), method)(arguments[1 .. $]);
     }
 }
 
 Api sharedApi(alias hostOf)() {
     Api api;
-    api.failure = &apiFailure!hostOf;
-    api.fail = &apiFail!hostOf;
+    api.fail = &passed!(hostOf, "fail", "refuse");
     api.forward = &apiForward;
     api.turn = &apiTurned!hostOf;
     api.column = &apiColumn!hostOf;
@@ -377,16 +428,11 @@ Api sharedApi(alias hostOf)() {
     api.pick = &apiPick!hostOf;
     api.random = &apiRandom!hostOf;
     api.probeHash = &apiHash!hostOf;
-    api.paint = &apiPaint!hostOf;
-    api.fill = &apiFill!hostOf;
-    api.replace = &apiReplace!hostOf;
+    api.paint = &passed!(hostOf, "paint");
+    api.zone = &passed!(hostOf, "zone");
     api.penStop = &passed!(hostOf, "penStop");
     api.limb = &apiLimb!hostOf;
-    api.limbBuilt = &apiLimbBuilt!hostOf;
-    api.limbFilled = &apiLimbFilled!hostOf;
-    api.limbBoxed = &apiLimbBoxed!hostOf;
-    api.leaves = &apiLeaves!hostOf;
-    api.build = &apiBuild!hostOf;
+    api.limbBoxed = &passed!(hostOf, "limbBoxed", "drawBox");
     api.probeRising = &passed!(hostOf, "probeRising", "ensureRisingTagAt");
     api.probePort = &passed!(hostOf, "probePort", "probePortAt");
     api.probeCrust = &passed!(hostOf, "probeCrust", "probeCrustAt");
@@ -412,16 +458,6 @@ Api sharedApi(alias hostOf)() {
     api.penLevel = &apiPenLevel!hostOf;
     api.gridKlein = &passed!(hostOf, "gridKlein", "gridKleinAt");
     return api;
-}
-
-const(char)* apiFailure(alias hostOf)(const(Api)* api) {
-    const(char)* refusal = hostOf(api).refusal;
-    hostOf(api).refusal = null;
-    return refusal;
-}
-
-void apiFail(alias hostOf)(const(Api)* api, const(char)* message) {
-    hostOf(api).refuse(message);
 }
 
 Site apiForward(const(Api)* api, Site site, int edges) {
@@ -454,7 +490,7 @@ bool apiVoid(alias hostOf)(const(Api)* api, uint world, Site edge, double near, 
     if (found.edge is null) {
         return false;
     } else {
-        found.edge(api, edge, near, far, abyss, found.state);
+        found.edge(api, edge, near, far, abyss, hostOf(api).groundSeed(), found.state, hostOf(api).memos.of(world, found.memoBytes, hostOf(api).hostView.graph.climateEra));
         return true;
     }
 }
@@ -466,7 +502,7 @@ bool apiEmitVoid(alias hostOf)(const(Api)* api, uint world, Site edge, double ne
     } else if (found.lamps is null) {
         return true;
     } else {
-        found.lamps(api, edge, near, far, abyss, found.state);
+        found.lamps(api, edge, near, far, abyss, hostOf(api).groundSeed(), found.state, hostOf(api).memos.of(world, found.memoBytes, hostOf(api).hostView.graph.climateEra));
         return true;
     }
 }
@@ -491,7 +527,7 @@ int apiEdgeCells(alias hostOf)(const(Api)* api) {
 }
 
 uint apiPick(alias hostOf)(const(Api)* api, uint count) {
-    const(char)* refused = hostOf(api).rollRefusal();
+    const(char)[] refused = hostOf(api).rollRefusal();
     if (refused !is null) {
         hostOf(api).refuse(refused);
         return 0;
@@ -504,25 +540,13 @@ uint apiPick(alias hostOf)(const(Api)* api, uint count) {
 }
 
 double apiRandom(alias hostOf)(const(Api)* api) {
-    const(char)* refused = hostOf(api).rollRefusal();
+    const(char)[] refused = hostOf(api).rollRefusal();
     if (refused !is null) {
         hostOf(api).refuse(refused);
         return 0;
     } else {
         return hostOf(api).random.unit();
     }
-}
-
-void apiPaint(alias hostOf)(const(Api)* api, Site site, Material material, Box area, ContractRhythm rhythm) {
-    hostOf(api).paint(site, material, area, rhythm, Cover.over);
-}
-
-void apiFill(alias hostOf)(const(Api)* api, Site site, Material material, Box area, ContractRhythm rhythm) {
-    hostOf(api).paint(site, material, area, rhythm, Cover.intoAir);
-}
-
-void apiReplace(alias hostOf)(const(Api)* api, Site site, Material material, Box area, ContractRhythm rhythm) {
-    hostOf(api).paint(site, material, area, rhythm, Cover.intoSolid);
 }
 
 Pen apiPen(alias hostOf)(const(Api)* api, Site site) {
@@ -681,38 +705,23 @@ double apiPenHeight(alias hostOf)(const(Api)* api, Pen pen) {
     return asinh(frame.ground.minkowski(frame.frame.m.column(3))) / hostOf(api).cellLength();
 }
 
-void apiLimb(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) {
-    hostOf(api).draw(pen, cells, fromRadius, toRadius, material, StrokeForm.solid);
+StrokeForm formOf(Limb limb) {
+    final switch (limb) {
+        case Limb.solid:
+            return StrokeForm.solid;
+        case Limb.built:
+            return StrokeForm.built;
+        case Limb.filled:
+            return StrokeForm.filled;
+        case Limb.leafy:
+            return StrokeForm.leafy;
+    }
 }
 
-void apiLimbBuilt(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) {
-    hostOf(api).draw(pen, cells, fromRadius, toRadius, material, StrokeForm.built);
-}
-
-void apiLimbFilled(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius) {
-    hostOf(api).draw(pen, cells, fromRadius, toRadius, material, StrokeForm.filled);
-}
-
-void apiLimbBoxed(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, Section section) {
-    hostOf(api).drawBox(pen, cells, section, material);
+void apiLimb(alias hostOf)(const(Api)* api, Pen pen, Material material, double cells, double fromRadius, double toRadius, Limb limb) {
+    hostOf(api).draw(pen, material, cells, fromRadius, toRadius, formOf(limb));
 }
 
 BoxSection boxSectionOf(Section section, double cell) {
     return BoxSection(cast(float)(section.acrossLow * cell), cast(float)(section.acrossHigh * cell), cast(float)(section.upLow * cell), cast(float)(section.upHigh * cell));
-}
-
-void apiLeaves(alias hostOf)(const(Api)* api, Pen pen, Material material, double radius) {
-    hostOf(api).draw(pen, 0, radius, radius, material, StrokeForm.leafy);
-}
-
-bool apiBuild(alias hostOf)(const(Api)* api, const(char)* world, Site site) {
-    Found found = hostOf(api).worlds.find(world[0 .. strlen(world)]);
-    if (found.structure is null) {
-        hostOf(api).refuse("builds a world no plugin has");
-        return false;
-    } else {
-        Entered entered = Entered(found.state, Choices.init);
-        found.structure(api, site, &entered);
-        return true;
-    }
 }

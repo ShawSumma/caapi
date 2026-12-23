@@ -25,6 +25,10 @@ import common.position : Position;
 import geometry.lorentz : Motion, Point, Vec4;
 import contract.material : Material;
 import plugins.game.keys : Key;
+import core.stdc.stdio : fprintf;
+import plugins.game.bindings : Rules;
+import plugins.game.finding : arriveAtSight, firstArrivalOf;
+import client.sights : sightAt, sightCount;
 import app.scripts.views : eyeOf, seenFromEye;
 import walk = app.scripts.walk;
 import app.scripts.walk : NOCLIP_SPEED, SETTLE_SECONDS, STRAIGHT_DOWN_DEGREES;
@@ -34,7 +38,6 @@ enum float BLOCK_EDGE = 1.0613f;
 enum double LEG_SECONDS = 3;
 enum double TURN_SECONDS = 1;
 enum uint PENTAGON_LEGS = 5;
-enum size_t SPIRAL_WAYPOINTS = 40;
 
 struct NamedFilm {
     string name;
@@ -64,15 +67,6 @@ void cityLap(ref Script shot) {
         shot.ease(degrees(90), degrees(0), TURN_SECONDS);
     }
     shot.wait(2);
-}
-
-void spiralClimb(ref Script shot) {
-    shot.structure("stair spiral plain city one-way");
-    shot.setTimestep(FILM_STEP);
-    shot.enterRoute();
-    shot.wait(SETTLE_SECONDS);
-    shot.roll();
-    climb.follow(shot, Maybe!size_t.of(SPIRAL_WAYPOINTS));
 }
 
 void straightPass(ref Script shot) {
@@ -508,6 +502,7 @@ void faceAround(float rise, double pitch)(ref Script shot) {
     }
     shot.look(degrees(0), degrees(pitch));
     shot.step();
+    shot.game.generateWithin(shot.game.world.cameraPosition, Length(FACE_SEARCH_REACH));
     Maybe!Position face = faceAhead(shot);
     shot.check(face.exists, "no block lies under the crosshair");
     if (face.exists) {
@@ -571,7 +566,6 @@ immutable NamedScript[] SEAM = [
 immutable NamedScript[] TRAILER = [
     NamedScript("trailer/takeoff", &takeOff),
     NamedScript("trailer/citylap", &cityLap),
-    NamedScript("trailer/spiral", &spiralClimb),
     NamedScript("trailer/straight", &straightPass),
     NamedScript("trailer/backrooms", &backrooms),
     NamedScript("trailer/library", &library),
@@ -607,6 +601,23 @@ immutable NamedScript[] ADIT_WALK = [
     NamedScript("aditwalk", &aditWalk),
 ];
 
+void sightTour(ref Script shot) {
+    shot.defaultWorld();
+    shot.game.rules = Rules.creative;
+    shot.setTimestep(FILM_STEP);
+    shot.roll();
+    foreach (index; 0 .. sightCount(shot.game.world.graph)) {
+        const(char)[] title = sightAt(shot.game.world.graph, index).title;
+        fprintf(shot.report, "sighttour: going to %.*s\n", cast(int) title.length, title.ptr);
+        shot.check(arriveAtSight(shot.game, index, firstArrivalOf(shot.game, index)), "found no %.*s", cast(int) sightAt(shot.game.world.graph, index).title.length, sightAt(shot.game.world.graph, index).title.ptr);
+        shot.step();
+    }
+}
+
+immutable NamedScript[] SIGHT_TOUR = [
+    NamedScript("sighttour", &sightTour),
+];
+
 immutable NamedScript[] FLY_AHEAD = [
     NamedScript("flyahead", &flyAhead),
 ];
@@ -621,6 +632,7 @@ immutable NamedFilm[] FILMS = [
     NamedFilm("teleport", TELEPORT),
     NamedFilm("aditwalk", ADIT_WALK),
     NamedFilm("flyahead", FLY_AHEAD),
+    NamedFilm("sighttour", SIGHT_TOUR),
     NamedFilm("hollowseam", SEAM),
     NamedFilm("facespawn", FACE_SPAWN),
     NamedFilm("facevalley", FACE_VALLEY),

@@ -3,15 +3,19 @@ module app.bench_report;
 import core.stdc.stdio : FILE, fprintf;
 import app.bench : FRAME_DEADLINE_MS, SLOW_FRAMES_SHOWN;
 import app.main : Detail;
+import app.memory : BYTES_PER_MEGABYTE, lightBytes;
 import base.clock : PhaseTimes;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES, textFor;
 import base.numbers : higherOf;
 import client.graphics.renderer : FrameTimes, Listing, UpdatePart;
 import client.graphics.voxels.drawlist : MeshKind, MeshTally;
-import client.growing : TileCounts, tileCounts;
+import client.growing : TileCounts, aheadTally, paintTallies, tileCounts;
+import client.lightpass : LightPass, LightStage;
 import client.meshpass : PassTally;
 import client.streaming : DriveTimes;
+import client.tiles : PaintedAs;
+import client.tilework : AheadStage, AheadTally;
 import client.world : LocalWorld, NearbyStats, StepPhases, StepTimes;
 import common.chunks : Wake;
 import common.graph : Graph;
@@ -28,6 +32,14 @@ void printPassTally(FILE* report, const(char)[] name, ref const PassTally tally)
     fprintf(report, "%.*s: meshing: %u of %u frames with a backlog, meshes applied a frame there %.1f; mesh calls %llu, worker time meshing %.1fms a frame, pass open %.2fms a frame; join avg=%.3fms worst=%.3fms over %u joins, meshing past the stop avg=%.3fms worst=%.3fms; paint ahead open across %u frames\n", cast(int) name.length, name.ptr, tally.backlogged, tally.frames, tally.appliedBacklogged / backlogged, tally.calls, tally.workerMilliseconds / frames, tally.openMilliseconds / frames, tally.join.averageMs(), tally.join.worstMs, tally.join.count, tally.tail.averageMs(), tally.tail.worstMs, tally.paintOpen);
 }
 
+void printLight(FILE* report, const(char)[] name, ref const Graph graph, ref const LightPass light) {
+    fprintf(report, "%.*s: light so far: %u frames, %.0fms in all, avg=%.2fms worst=%.2fms;", cast(int) name.length, name.ptr, light.times.count, light.times.totalMs, light.times.averageMs(), light.times.worstMs);
+    foreach (stage, stageName; ENUM_NAMES!LightStage) {
+        fprintf(report, " %.*s %llu solved %llu changed,", cast(int) stageName.length, stageName.ptr, light.solved[stage], light.changed[stage]);
+    }
+    fprintf(report, " %.0fms of it marking meshes; the cells' light now holds %zuMB\n", light.markingMs, lightBytes(graph) / BYTES_PER_MEGABYTE);
+}
+
 struct LateParts {
     uint frames;
     double frame = 0;
@@ -37,6 +49,7 @@ struct LateParts {
     double nearby = 0;
     double streamer = 0;
     double evict = 0;
+    double light = 0;
     double render = 0;
     double fence = 0;
     double update = 0;
@@ -51,6 +64,7 @@ struct LateParts {
         nearby += other.nearby;
         streamer += other.streamer;
         evict += other.evict;
+        light += other.light;
         render += other.render;
         fence += other.fence;
         update += other.update;
@@ -59,7 +73,7 @@ struct LateParts {
 
     void print(FILE* report, const(char)[] name) const {
         double count = higherOf(frames, 1u);
-        fprintf(report, "%.*s: the %u frames over %.1fms, mean of each: frame %.2fms = step %.2f (join ahead %.2f, paint ahead %.2f, nearby %.2f, streamer %.2f, evict %.2f) + render %.2f (fence wait %.2f, chunk update with the mesh apply %.2f); gpu frame %.2f\n", cast(int) name.length, name.ptr, frames, FRAME_DEADLINE_MS, frame / count, step / count, join / count, paint / count, nearby / count, streamer / count, evict / count, render / count, fence / count, update / count, gpu / count);
+        fprintf(report, "%.*s: the %u frames over %.1fms, mean of each: frame %.2fms = step %.2f (join ahead %.2f, paint ahead %.2f, nearby %.2f, streamer %.2f, evict %.2f, light %.2f) + render %.2f (fence wait %.2f, chunk update with the mesh apply %.2f); gpu frame %.2f\n", cast(int) name.length, name.ptr, frames, FRAME_DEADLINE_MS, frame / count, step / count, join / count, paint / count, nearby / count, streamer / count, evict / count, light / count, render / count, fence / count, update / count, gpu / count);
     }
 }
 
@@ -145,6 +159,7 @@ struct SlowFrames {
             parts.nearby += stepped.nearby.lastMs;
             parts.streamer += stepped.streamer.lastMs;
             parts.evict += stepped.evict.lastMs;
+            parts.light += stepped.light.lastMs;
             parts.render += renderMs;
             parts.fence += times.fenceWaitMs;
             parts.update += times.chunkUpdateMs;
@@ -217,10 +232,21 @@ void printStuckTiles(FILE* report, ref const LocalWorld world) {
 void printTileCounts(FILE* report, ref const LocalWorld world) {
     TileCounts tiles = tileCounts(world.graph);
     fprintf(report, "tiles painted ahead on all threads %u, painted when needed %u; because a thread could not see enough, %u tiles painted a second time and %u nodes put off while planning; %u grown structures waiting for someone to come near\n", tiles.prepared, tiles.fallback, tiles.repainted, tiles.replanned, tiles.sprouts);
+    AheadTally ahead = aheadTally(world.graph);
+    foreach (stage; [AheadStage.planning, AheadStage.painting]) {
+        string name = ENUM_NAMES!AheadStage[stage];
+        fprintf(report, "  %.*s ahead: %u jobs of %.0f items, open %.0fms in all (worst %.1fms), done and not yet taken %.0fms, thread time %.0fms; threads done with a job before its last item ended waited %.0fms in all, the slowest item of a job avg %.2fms worst %.1fms\n", cast(int) name.length, name.ptr, ahead.open[stage].count, cast(double) ahead.items[stage] / higherOf(ahead.open[stage].count, 1u), ahead.open[stage].totalMs, ahead.open[stage].worstMs, ahead.unclaimed[stage].totalMs, ahead.busyMs[stage], ahead.tailMs[stage], ahead.slowest[stage].averageMs(), ahead.slowest[stage].worstMs);
+    }
+    fprintf(report, "  painting on all threads:");
+    foreach (kind, tally; paintTallies(world.graph)) {
+        string name = ENUM_NAMES!PaintedAs[kind];
+        fprintf(report, " %.*s %llu tiles in %.0fms,", cast(int) name.length, name.ptr, tally.tiles, tally.ms);
+    }
+    fprintf(report, " painted again included\n");
 }
 
 void printWorldStats(FILE* report, ref const LocalWorld world) {
-    fprintf(report, "evicted %u nodes, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.evictor.evicted, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);
+    fprintf(report, "made %u nodes, evicted %u, %u of them never looked at, dropped %u far chunks and %u tiles, forgot %u tiles\n", world.graph.madeNodes, world.evictor.evicted, world.evictor.unused, world.evictor.dropped, world.evictor.droppedTiles, world.evictor.forgottenTiles);
     fprintf(report, "step phases avg/worst: paint ahead %.2f/%.2fms ", world.phases.paint.averageMs(), world.phases.paint.worstMs);
     fprintf(report, "nearby %.2f/%.2fms (cpu %.2f) ", world.phases.nearby.averageMs(), world.phases.nearby.worstMs, world.phases.nearbyCpu.averageMs());
     fprintf(report, "streamer %.2f/%.2fms (cpu %.2f) ", world.phases.streamer.averageMs(), world.phases.streamer.worstMs, world.phases.streamerCpu.averageMs());

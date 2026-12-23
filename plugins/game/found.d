@@ -16,7 +16,8 @@ import plugins.crafting.inventory : Stack;
 import plugins.crafting.items : placedBlock;
 import plugins.game.around : BlockSpot;
 import plugins.game.clones : CloneFrame, LEAST_LOOP_SECONDS, Tape, TapeOrigin, writtenSpool;
-import plugins.game.game : Game, Key;
+import plugins.game.game : Game;
+import plugins.game.keys : Key;
 import plugins.game.notes : NOTE_CAPACITY;
 
 enum string FOUND_KIND = "found-tape";

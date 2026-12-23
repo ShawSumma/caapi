@@ -1,12 +1,13 @@
 module plugins.connector.course;
 
 import contract.site : Span;
-import plugins.turtle.turtle : Offset, Tread, floorMod, middle, negated;
+import plugins.turtle.turtle : Offset, Tread, floorMod, middle;
 
-enum uint QUARTERS = 4;
 enum uint MOST_PARTS = 2;
 enum uint MOST_WALKS = 2;
 enum uint MOST_STEPS = 16;
+enum int TIGHT_STEPS = 3;
+enum int TIGHT_FROM = -TIGHT_STEPS;
 enum int FLIGHT_STEPS = 6;
 enum int TREAD_RUN = 2;
 enum int FLIGHT_FROM = -FLIGHT_STEPS * TREAD_RUN / 2;
@@ -77,72 +78,29 @@ struct Course {
     }
 }
 
-Offset quartered(Offset at, uint quarters) {
-    Offset turned = at;
-    foreach (_; 0 .. quarters % QUARTERS) {
-        turned = Offset(turned.y, -turned.x);
-    }
-    return turned;
-}
-
-Tread quartered(Tread tread, uint quarters) {
-    Tread turned = tread;
-    foreach (_; 0 .. quarters % QUARTERS) {
-        turned = Tread(turned.y, negated(turned.x));
-    }
-    return turned;
-}
-
-Gate quartered(Gate gate, uint quarters) {
-    if (gate == Gate.none) {
-        return gate;
-    } else {
-        return cast(Gate)(Gate.west + (gate - Gate.west + quarters) % QUARTERS);
-    }
-}
-
 uint quartersOf(Gate gate) {
     assert(gate != Gate.none);
     return gate - Gate.west;
 }
 
-Step quartered(Step step, uint quarters) {
-    Step turned = step;
-    foreach (index; 0 .. step.partCount) {
-        turned.parts[index] = quartered(step.parts[index], quarters);
-    }
-    foreach (index; 0 .. step.walkCount) {
-        turned.walk[index] = quartered(step.walk[index], quarters);
-    }
-    turned.gate = quartered(step.gate, quarters);
-    return turned;
-}
-
-Course turnedAround(const(Step)[] quarter) {
-    Course course;
-    foreach (turn; 0 .. QUARTERS) {
-        foreach (step; quarter) {
-            course.add(quartered(step, turn));
-        }
-    }
-    return course;
+Span tightRun(int step) {
+    int low = TIGHT_FROM + step * TREAD_RUN;
+    return Span(low, low + TREAD_RUN - 1);
 }
 
 Course tightCourse() {
-    Step[2] quarter = [Step.of(Tread(Span(-3, -2), Span(-1, 0)), Gate.west), Step.of(Tread(Span(-3, -2), Span(1, 2)))];
-    return turnedAround(quarter[]);
-}
-
-Course grandCourse() {
-    Span lane = Span(-7, -4);
-    Step[4] quarter = [
-        Step.of(Tread(lane, Span(-1, 0)), Gate.west),
-        Step.of(Tread(lane, Span(1, 2))),
-        Step.of(Tread(lane, Span(3, 6))),
-        Step.of(quartered(Tread(lane, Span(-3, -2)), 1)),
-    ];
-    Course course = turnedAround(quarter[]);
-    course.crossing = 1;
+    Span whole = Span(-5, 4);
+    Span first = Span(-5, -1);
+    Span second = Span(0, 4);
+    Course course;
+    course.add(Step.landing(Tread(Span(-5, -4), whole), Offset(-4, middle(second)), Offset(-4, middle(first)), Gate.west));
+    foreach (step; 0 .. TIGHT_STEPS) {
+        course.add(Step.of(Tread(tightRun(step), first)));
+    }
+    course.add(Step.landing(Tread(Span(3, 4), whole), Offset(4, middle(first)), Offset(4, middle(second)), Gate.east));
+    foreach_reverse (step; 0 .. TIGHT_STEPS) {
+        course.add(Step.of(Tread(tightRun(step), second)));
+    }
     return course;
 }
 
@@ -170,5 +128,4 @@ Course imperialCourse() {
 }
 
 immutable Course TIGHT = tightCourse();
-immutable Course GRAND = grandCourse();
 immutable Course IMPERIAL = imperialCourse();

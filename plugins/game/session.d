@@ -53,6 +53,9 @@ void leaveRefusal(void* host, const(char)* problem) {
 void leaveConfig(void* host) {
 }
 
+void leaveSnapshot(void* host) {
+}
+
 struct SessionHooks {
     void* host;
     void function(void* host, MenuStage stage) menuOpened = &leaveStage;
@@ -63,6 +66,7 @@ struct SessionHooks {
     void function(void* host, StructureProblem problem) stopped = &leaveProblem;
     void function(void* host, const(char)* problem) refused = &leaveRefusal;
     void function(void* host) configChanged = &leaveConfig;
+    void function(void* host) snapshot = &leaveSnapshot;
 }
 
 struct WorldFlow {
@@ -100,6 +104,9 @@ struct WorldFlow {
                 break;
             case Request.bindingsChanged:
                 hooks.configChanged(hooks.host);
+                break;
+            case Request.snapshot:
+                hooks.snapshot(hooks.host);
                 break;
         }
     }

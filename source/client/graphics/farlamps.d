@@ -56,7 +56,7 @@ struct FarLampPipeline {
             Blend.opaque,
             Depth.written,
             Culling.none,
-            Outputs.colorAndGlow,
+            Outputs.colorKeepingThrough,
             SCENE_SAMPLES,
         );
         pipeline = createGraphicsPipeline(device, settings);

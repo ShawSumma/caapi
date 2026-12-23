@@ -9,7 +9,7 @@ import common.character.features : CellRange, LocalFrame, visitCells;
 import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph;
 import common.neighbors : isInside;
-import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Voxels, cellIndex;
+import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
 import common.worldgen.horospheres : Fill, Grounds, ensureGrounds;
@@ -207,51 +207,53 @@ float lifePaceOf(ref const Game game, ChunkId chunk) {
 void capture(ref Game game, ChunkSlot slot, ChunkId chunk) {
     Chunk* held = game.world.graph.chunks.existing(slot);
     held.markLayered();
-    const(ChunkEdits)* edits = game.world.graph.edits.editsOf(chunk);
-    if (edits !is null && edits.cells.length > 0) {
-        ChunkParams params = ChunkParams.make(game.world.graph.view, slot.slot, slot.corner);
-        params.materials = MaterialPass.resolving;
-        GeneratedVoxels generated = params.generateVoxels();
-        captureFrom(game, slot, chunk, generated.voxels);
-        generated.voxels.release();
-    } else {
-        captureFrom(game, slot, chunk, held.voxels);
+    if (!held.voxels.isUniform()) {
+        ubyte dimension = game.world.graph.layout.dimension;
+        const(ChunkEdits)* edits = game.world.graph.edits.editsOf(chunk);
+        if (edits !is null && edits.cells.length > 0) {
+            Array!Material untouched;
+            untouched.appendAll(held.voxels.cells(dimension));
+            foreach (ref edit; edits.cells.slice()) {
+                untouched.ptr[edit.cell] = edit.was.value;
+            }
+            captureFrom(game, slot, chunk, untouched.slice());
+            untouched.release();
+        } else {
+            captureFrom(game, slot, chunk, held.voxels.cells(dimension));
+        }
     }
 }
 
-void captureFrom(ref Game game, ChunkSlot slot, ChunkId chunk, const(Voxels) voxels) {
+void captureFrom(ref Game game, ChunkSlot slot, ChunkId chunk, const(Material)[] cells) {
     ubyte dimension = game.world.graph.layout.dimension;
-    if (!voxels.isUniform()) {
-        const(Material)[] cells = voxels.cells(dimension);
-        Grounds grounds = game.world.graph.view.ensureGrounds(slot.slot);
-        WildChunk wild;
-        foreach (index, material; cells) {
-            Maybe!Material hanging = game.pharmacy.habits.hangingPlantOf(material);
-            if (hanging.exists) {
-                Maybe!WildPlant root = hangingRootAt(game, grounds, slot, cells, cast(uint) index, hanging.value);
-                if (root.exists) {
-                    wild.plants.append(root.value);
-                }
-            } else if (game.pharmacy.habits.isBranching(material)) {
-                Maybe!WildBranched root = branchedRootAt(game, grounds, slot, cells, cast(uint) index, material);
-                if (root.exists) {
-                    wild.branched.append(root.value);
-                }
-            } else if (game.pharmacy.habits.isPlant(material) && !game.pharmacy.habits.branchingPlantOf(material).exists) {
-                Maybe!Direction down = sownDownOf(game, grounds, slot, cells, cast(uint) index);
-                if (down.exists) {
-                    wild.plants.append(WildPlant(cast(uint) index, material, down.value, Time(0), Shape(1, 0)));
-                }
+    Grounds grounds = game.world.graph.view.ensureGrounds(slot.slot);
+    WildChunk wild;
+    foreach (index, material; cells) {
+        Maybe!Material hanging = game.pharmacy.habits.hangingPlantOf(material);
+        if (hanging.exists) {
+            Maybe!WildPlant root = hangingRootAt(game, grounds, slot, cells, cast(uint) index, hanging.value);
+            if (root.exists) {
+                wild.plants.append(root.value);
+            }
+        } else if (game.pharmacy.habits.isBranching(material)) {
+            Maybe!WildBranched root = branchedRootAt(game, grounds, slot, cells, cast(uint) index, material);
+            if (root.exists) {
+                wild.branched.append(root.value);
+            }
+        } else if (game.pharmacy.habits.isPlant(material) && !game.pharmacy.habits.branchingPlantOf(material).exists) {
+            Maybe!Direction down = sownDownOf(game, grounds, slot, cells, cast(uint) index);
+            if (down.exists) {
+                wild.plants.append(WildPlant(cast(uint) index, material, down.value, Time(0), Shape(1, 0)));
             }
         }
-        if (wild.plants.length > 0 || wild.branched.length > 0) {
-            addRootParents(game, wild);
-            addBeds(game.loaded.palette, wild, dimension, cells);
-            wild.pace = lifePaceOf(game, chunk);
-            pharma(game).wilds.insert(chunk, wild);
-        } else {
-            wild.release();
-        }
+    }
+    if (wild.plants.length > 0 || wild.branched.length > 0) {
+        addRootParents(game, wild);
+        addBeds(game.loaded.palette, wild, dimension, cells);
+        wild.pace = lifePaceOf(game, chunk);
+        pharma(game).wilds.insert(chunk, wild);
+    } else {
+        wild.release();
     }
 }
 

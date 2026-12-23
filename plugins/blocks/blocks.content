@@ -1,5 +1,11 @@
 area subway-area { title: "subway" }
 area station-area { title: "station", within -> subway-area }
+area house-area { title: "house", within -> grounds:city-area }
+area apartments-area { title: "apartments", within -> grounds:city-area }
+area shop-area { title: "shop", within -> grounds:city-area }
+area offices-area { title: "offices", within -> grounds:city-area }
+area hall-area { title: "hall", within -> grounds:city-area }
+area warehouse-area { title: "warehouse", within -> grounds:city-area }
 
 blocks-materials blocks:materials {
     road -> base:basalt
@@ -22,17 +28,9 @@ blocks-materials blocks:materials {
     rail -> base:steel
     platform -> base:concrete
     platform-edge -> base:pollen
-    station-wall -> base:white-brick
-    station-ceiling -> base:plaster
-    pillar -> base:steel
-    mezzanine -> base:ceiling-tile
-    railing -> base:steel
     entrance -> base:steel
-    transfer -> base:acacia-wood
     stop -> base:lava
     go -> base:sunlight
-    car -> base:steel
-    window -> base:glass
     bench -> base:wood-planks
     tablet -> base:slate
     letter -> base:white-brick
@@ -50,7 +48,7 @@ subway-palette blocks:crosstown { wall -> base:limestone, band -> base:grey-bric
 subway-palette blocks:abandoned { wall -> base:wet-concrete, band -> base:grey-brick, trim -> base:basalt }
 
 connector-ground blocks:ground {
-    tag: horospheres:city
+    tag: grounds:city
     level: 1
 }
 
@@ -64,8 +62,8 @@ blocks-zoning blocks:zoning {
 }
 
 blocks-district blocks:midtown {
-    rules -> [blocks:corner blocks:slab blocks:wide blocks:around]
-    island -> blocks:island
+    most-stories: 24
+    types -> [buildings:tenement { weight: 2 } buildings:brownstone buildings:rowhouse buildings:warehouse buildings:civic buildings:deco buildings:glass buildings:modern { weight: 2 }]
 }
 
 blocks-district blocks:downtown {
@@ -73,8 +71,8 @@ blocks-district blocks:downtown {
     park-percent: 2
     plaza-percent: 10
     parking-percent: 1
-    rules -> [blocks:tower-corner blocks:tower-slab blocks:tower-wide blocks:tower-around]
-    island -> blocks:tower-island
+    most-stories: 38
+    types -> [buildings:deco buildings:glass { weight: 2 } buildings:modern]
 }
 
 blocks-district blocks:rows {
@@ -82,8 +80,8 @@ blocks-district blocks:rows {
     park-percent: 9
     plaza-percent: 3
     parking-percent: 0
-    rules -> [blocks:row-corner blocks:row-slab blocks:row-wide blocks:row-around]
-    island -> blocks:row-island
+    most-stories: 7
+    types -> [buildings:rowhouse { weight: 2 } buildings:brownstone { weight: 2 } buildings:tenement { weight: 2 } buildings:civic]
 }
 
 blocks-district blocks:works {
@@ -92,8 +90,8 @@ blocks-district blocks:works {
     park-percent: 1
     plaza-percent: 2
     parking-percent: 14
-    rules -> [blocks:works-corner blocks:works-slab blocks:works-wide blocks:works-around]
-    island -> blocks:works-island
+    most-stories: 10
+    types -> [buildings:warehouse { weight: 3 } buildings:tenement { weight: 2 } buildings:modern]
 }
 
 blocks-district blocks:green {
@@ -101,34 +99,6 @@ blocks-district blocks:green {
     park-percent: 30
     plaza-percent: 14
     parking-percent: 0
-    rules -> [blocks:green-corner blocks:green-slab blocks:green-wide blocks:green-around]
-    island -> blocks:green-island
-}
-
-table blocks-lot [lots: shape: most-stories: types ->] {
-    tower-corner [1 corner 26 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
-    tower-slab [2 run 34 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
-    tower-wide [3 run 38 [buildings:deco buildings:glass { weight: 2 } buildings:modern]]
-    tower-around [4 run 38 [buildings:deco buildings:glass buildings:modern]]
-    tower-island [5 run 38 [buildings:deco buildings:glass buildings:modern]]
-    row-corner [1 corner 6 [buildings:rowhouse { weight: 2 } buildings:tenement]]
-    row-slab [2 run 6 [buildings:brownstone { weight: 2 } buildings:rowhouse buildings:tenement]]
-    row-wide [3 run 7 [buildings:tenement { weight: 2 } buildings:civic]]
-    row-around [4 run 7 [buildings:tenement buildings:civic]]
-    row-island [5 run 6 buildings:civic]
-    works-corner [1 corner 8 [buildings:tenement buildings:modern]]
-    works-slab [2 run 6 [buildings:warehouse { weight: 3 } buildings:tenement]]
-    works-wide [3 run 8 [buildings:warehouse { weight: 2 } buildings:modern]]
-    works-around [4 run 10 [buildings:modern buildings:tenement]]
-    works-island [5 run 10 buildings:modern]
-    green-corner [1 corner 6 [buildings:civic { weight: 2 } buildings:rowhouse]]
-    green-slab [2 run 5 [buildings:brownstone buildings:rowhouse]]
-    green-wide [3 run 6 [buildings:civic { weight: 2 } buildings:tenement]]
-    green-around [4 run 6 buildings:civic]
-    green-island [5 run 6 buildings:civic]
-    corner [1 corner 22 [buildings:tenement { weight: 2 } buildings:rowhouse { weight: 2 } buildings:deco buildings:glass buildings:modern buildings:civic]]
-    slab [2 run 30 [buildings:brownstone { weight: 2 } buildings:rowhouse buildings:tenement buildings:warehouse buildings:deco buildings:glass buildings:modern]]
-    wide [3 run 38 [buildings:deco buildings:glass { weight: 2 } buildings:tenement buildings:modern buildings:warehouse buildings:civic]]
-    around [4 run 38 [buildings:deco buildings:glass buildings:tenement buildings:modern buildings:civic]]
-    island [5 run 38 [buildings:deco buildings:glass buildings:modern buildings:civic]]
+    most-stories: 6
+    types -> [buildings:civic { weight: 2 } buildings:rowhouse buildings:brownstone]
 }

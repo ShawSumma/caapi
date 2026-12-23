@@ -1,13 +1,15 @@
 module plugins.worlds.homesteads;
 
 import core.stdc.math : floor;
+import contract.api : Api, dataOf;
+import contract.grounds : Risen;
 import contract.material : Material;
-import contract.site : SitePart, Span, Spot;
+import contract.site : Site, SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
 import box = plugins.box.box;
 import caves = plugins.caves.graph;
 import palace = plugins.palace.palace;
-import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Lie, STORY, Turtle, aroundCorner, backOf, boxOf, cornersOf, higherOf, isWithin, roll, settled, upright;
+import plugins.turtle.turtle : FACE_CORNERS, Found, Lie, STORY, Tread, Turtle, aroundCorner, backOf, boxOf, cornersOf, higherOf, isWithin, roll, settled, upright;
 import plugins.worlds.tuning : Land, Worlds;
 
 enum ulong TOWER_SALT = 0x544F_5752;
@@ -15,8 +17,9 @@ enum ulong CROWN_SALT = 0x4352_4F57;
 enum double CROWN_LEVEL = 5;
 enum Span CROWN_OUTER = Span(5, 11);
 enum Span CROWN_INNER = Span(6, 10);
-enum int CROWN_SIDE = 4;
-enum int CROWN_RING = 4 * CROWN_SIDE;
+enum Span CROWN_NEAR_LANE = Span(6, 7);
+enum Span CROWN_FAR_LANE = Span(9, 10);
+enum int CROWN_FLIGHT = 4;
 enum int CROWN_DECK = 12;
 enum int CROWN_TOP = 16;
 enum int CROWN_FOOTING = 9;
@@ -48,7 +51,7 @@ Homestead homesteadAt(Turtle post, ref const Land land) {
         return Homestead.none;
     } else {
         double relief = post.probeRelief();
-        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !post.probeSown()) {
+        if (relief > TOWER_RAISED && relief < TOWER_HIGHEST && roll(hash, TOWER_SALT) < land.worlds.tuning.towerOdds && !post.probeSown() && !isRisingAt(post.rollLeft().pitchDown())) {
             return Homestead.watchtower;
         } else {
             return Homestead.none;
@@ -149,6 +152,28 @@ bool isKeptClear(Turtle end, ref const Land land) {
     }
 }
 
+bool isStandingAround(Turtle corner, ref const Land land) {
+    Turtle[GROUND_EDGES] around = aroundCorner(corner);
+    uint index = 0;
+    while (index < GROUND_EDGES && !isPalaceFace(around[index], land) && !isCrownFace(around[index], land)) {
+        index += 1;
+    }
+    return index < GROUND_EDGES;
+}
+
+bool isClearing(const(Api)* api, Site vertex, const(Risen)* risen, const(void)* data) {
+    const(Land)* land = &dataOf!Land(data);
+    Turtle corner = Turtle(api, vertex);
+    ulong hash = corner.probeHash(SitePart.vertex);
+    if (corner.probeRising().exists || corner.probePort()) {
+        return true;
+    } else if (risen.hasRisen) {
+        return false;
+    } else {
+        return land.standing.contains(hash) || caves.isRolledMouth(hash, land.root) || homesteadAt(upright(corner), *land) != Homestead.none || isStandingAround(corner, *land);
+    }
+}
+
 enum Homesteads : ubyte {
     allowed,
     refused,
@@ -166,12 +191,11 @@ bool isRisingAt(Turtle corner) {
 
 bool isRisingBeside(Turtle corner) {
     Turtle[GROUND_EDGES] ways = aroundCorner(corner);
-    foreach (way; ways) {
-        if (way.forward(1).probeRising().exists) {
-            return true;
-        }
+    uint index = 0;
+    while (index < GROUND_EDGES && !ways[index].forward(1).probeRising().exists) {
+        index += 1;
     }
-    return false;
+    return index < GROUND_EDGES;
 }
 
 bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
@@ -179,7 +203,7 @@ bool isFreeCorner(Turtle corner, ref const Land land, Footing footing) {
     double relief = corner.probeRelief();
     if (!(relief > footing.lowest && relief < footing.highest)) {
         return false;
-    } else if (land.root.blocked.contains(vertex) || caves.isRolledMouth(vertex, land.root) || isRisingAt(corner)) {
+    } else if (land.root.blocked.contains(vertex) || caves.isRolledMouth(vertex, land.root) || corner.probeRising().exists) {
         return false;
     } else if (corner.probePort() || corner.probeSown()) {
         return false;
@@ -222,18 +246,17 @@ bool isPalaceFace(Turtle face, ref const Land land) {
     }
 }
 
-Cell treadCell(int step) {
-    int place = step % CROWN_RING;
-    int side = place / CROWN_SIDE;
-    int off = place % CROWN_SIDE;
-    if (side == 0) {
-        return Cell(CROWN_INNER.low + off, CROWN_INNER.low);
-    } else if (side == 1) {
-        return Cell(CROWN_INNER.high, CROWN_INNER.low + off);
-    } else if (side == 2) {
-        return Cell(CROWN_INNER.high - off, CROWN_INNER.high);
+Tread crownTread(int step) {
+    int off = step % CROWN_FLIGHT;
+    bool outward = step / CROWN_FLIGHT % 2 == 0;
+    if (off == CROWN_FLIGHT - 1 && outward) {
+        return Tread(Span(CROWN_INNER.high, CROWN_INNER.high), CROWN_INNER);
+    } else if (off == CROWN_FLIGHT - 1) {
+        return Tread(Span(CROWN_INNER.low, CROWN_INNER.low), CROWN_INNER);
+    } else if (outward) {
+        return Tread(Span(CROWN_INNER.low + 1 + off, CROWN_INNER.low + 1 + off), CROWN_FAR_LANE);
     } else {
-        return Cell(CROWN_INNER.low, CROWN_INNER.high - off);
+        return Tread(Span(CROWN_INNER.high - 1 - off, CROWN_INNER.high - 1 - off), CROWN_NEAR_LANE);
     }
 }
 
@@ -250,13 +273,10 @@ void crownQuarter(Turtle quarter, box.Palette palette, Material lamp) {
     quarter.paint(palette.floor, boxOf(inner, inner, Span(0, 0)));
     quarter.paint(palette.floor, boxOf(inner, inner, Span(CROWN_DECK, CROWN_DECK)));
     foreach (step; 0 .. CROWN_DECK) {
-        Cell at = treadCell(step);
-        quarter.paint(palette.trim, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(step + 1, step + 1)));
+        Tread tread = crownTread(step);
+        quarter.paint(palette.trim, boxOf(tread.x, tread.y, Span(step + 1, step + 1)));
     }
-    foreach (step; CROWN_DECK - CROWN_SIDE .. CROWN_DECK) {
-        Cell at = treadCell(step);
-        quarter.paint(Material.none, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(CROWN_DECK, CROWN_DECK)));
-    }
+    quarter.paint(Material.none, boxOf(Span(inner.low, inner.high - 1), CROWN_FAR_LANE, Span(CROWN_DECK, CROWN_DECK)));
     quarter.paint(Material.none, boxOf(Span(outer.low, outer.low), CROWN_DOOR, Span(1, CROWN_DOOR_HEIGHT)));
     quarter.paint(Material.none, boxOf(CROWN_APPROACH, CROWN_DOOR, Span(1, CROWN_LEVEL_CELLS)));
     Span doorway = Span(CROWN_DECK + 1, CROWN_DECK + CROWN_DOOR_HEIGHT);

@@ -122,12 +122,8 @@ struct Finishing {
 }
 
 bool isOnFace(Corner corner, Face face) {
-    foreach (each; corner.faces) {
-        if (each == face) {
-            return true;
-        }
-    }
-    return false;
+    Face[3] around = corner.faces;
+    return around[0] == face || around[1] == face || around[2] == face;
 }
 
 ushort childParentFaces(ushort parentFaces, Face face) {
@@ -173,6 +169,7 @@ struct Graph {
     StructureStore structures;
     Horospheres horospheres;
     GraphView ownView;
+    GraphView risingView;
     ThreadViews threadViews;
     Worldgen worldgen;
     ChunkLayout layout;
@@ -229,7 +226,7 @@ struct Graph {
         return ownView;
     }
 
-    inout(Node)* nodeAt(uint slot) inout {
+    pragma(inline, true) inout(Node)* nodeAt(uint slot) inout {
         return nodes.at(slot);
     }
 
@@ -246,7 +243,7 @@ struct Graph {
         }
     }
 
-    NodeId idAt(uint slot) const {
+    pragma(inline, true) NodeId idAt(uint slot) const {
         return nodeAt(slot).id;
     }
 
@@ -254,7 +251,7 @@ struct Graph {
         return nodeAt(slot).depth;
     }
 
-    MaybeIndex!uint neighborSlot(uint slot, Face face) const {
+    pragma(inline, true) MaybeIndex!uint neighborSlot(uint slot, Face face) const {
         return MaybeIndex!uint(atomicLoad!(MemoryOrder.acq)(nodeAt(slot).neighbors[face].bits));
     }
 
@@ -489,9 +486,22 @@ struct Graph {
         }
     }
 
+    void forgetAsked() {
+        if (structures.grower.forgetAsked !is null) {
+            structures.grower.forgetAsked(structures.grower.context);
+        }
+    }
+
     void markChanged(ChunkSlot chunk) {
         if (!chunks.at(chunk).isQueued && this.needsMesh(chunk)) {
             chunks.queue(chunk);
+        }
+    }
+
+    void bury(uint slot) {
+        if (nodeAt(slot).content != NodeContent.deep) {
+            nodeAt(slot).content = NodeContent.deep;
+            chunks.buried.append(slot);
         }
     }
 
@@ -583,8 +593,12 @@ struct Graph {
         structures.at(slot).marks.set(NodeMark.finished);
     }
 
+    bool hasPainter() const {
+        return structures.grower.paintAhead !is null;
+    }
+
     AheadStart paintAhead(const(uint)[] candidates, Executor executor, Allowance allowance) {
-        if (structures.grower.paintAhead !is null && candidates.length > 0) {
+        if (hasPainter && candidates.length > 0) {
             return structures.grower.paintAhead(structures.grower.context, this, candidates, executor, allowance);
         } else {
             return AheadStart.none;
@@ -604,6 +618,12 @@ struct Graph {
             return structures.grower.finishAhead(structures.grower.context, this, executor);
         } else {
             return AheadPass.none;
+        }
+    }
+
+    void pumpAhead(Executor executor) {
+        if (overlap == Overlap.pipelined) {
+            finishAhead(executor);
         }
     }
 
@@ -654,6 +674,7 @@ struct Graph {
         slots.release();
         freeSlots.release();
         ownView.release();
+        risingView.release();
         threadViews.release();
         limbo.release();
         free(limbo);

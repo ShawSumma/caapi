@@ -12,7 +12,7 @@ import base.clock : Deadline, nowMilliseconds;
 import base.hashmap : HashMap, Present;
 import base.names : textFor;
 import base.numbers : higherOf, lowerOf;
-import base.parallel : Executor, ParallelJob, TaskSource, WorkerPool, processorCount;
+import base.parallel : Executor, ParallelJob, TaskSource, WorkerPool, usableCores;
 import base.vector3 : Vec3;
 import client.arguments : ExitStatus, exitStatus;
 import client.farfield : FarCamera, FarImage, SurfaceColors;
@@ -278,7 +278,7 @@ ExitStatus checkFarRefinement(ref const Worlds worlds, FILE* output, ubyte dimen
         double serial = nowMilliseconds() - started;
         Array!FarMoments pooled;
         pooled.resize(inputs.length);
-        uint helpers = cast(uint) higherOf(processorCount() - 1, 0L);
+        uint helpers = usableCores() - 1;
         WorkerPool* pool = WorkerPool.make(helpers, TaskSource(&takesNothing, null));
         CellBatch batch = CellBatch(inputs.slice(), pooled.slice(), &table);
         ParallelJob job = ParallelJob(&cellMomentsJob, &batch, Deadline.init, inputs.length);

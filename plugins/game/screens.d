@@ -4,7 +4,6 @@ import base.array : Array;
 import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
-import plugins.game.areas : pathText;
 import plugins.game.bindings : Action, Bound, Extra, boundNamed;
 import plugins.game.cheats : buildCheats, buildSenses;
 import plugins.game.clonescreen : buildClone, buildClones;
@@ -14,10 +13,11 @@ import plugins.game.hud : Box, Hud, LINE_CAPACITY;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.itemscreen : buildCatalogScreen, buildInventory, buildStation;
 import plugins.game.journal : buildJournal;
+import plugins.game.mapabout : MapButtons, mapButtonsOf;
 import plugins.game.menuscreen : buildControls, buildMenu, buildNewWorld, buildSettings;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.visited : buildPlaces;
-import plugins.game.widgets : RowButton, centered, closingTitle, frame, titledAmong, titledIn;
+import plugins.game.widgets : RowButton, centered, closingTitle, frame, titledAmong;
 
 enum uint MOST_LINKED = 4;
 
@@ -33,19 +33,14 @@ struct LinkedScreen {
 
 void buildMap(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
     char[LINE_CAPACITY] buffer;
-    char[LINE_CAPACITY] path;
-    UiAction closing = {kind: UiKind.close};
     const(char)[] key = keyLabel(controls.bindings.keys[Action.mark].slice());
-    const(char)[] here = "no named place";
-    if (game.areas.current.count > 0) {
-        here = pathText(game.tables.areaKinds.slice(), game.areas.current, path[]);
-    }
-    const(char)[] title = printed(buffer[], "map: you are in %.*s  (%.*s or Esc closes)", cast(int) here.length, here.ptr, cast(int) key.length, key.ptr);
+    const(char)[] title = closingTitle("map", key, buffer[]);
     if (game.offering.exists) {
         title = "the altar: choose a mark to go to (Esc keeps the votive)";
     }
+    MapButtons buttons = mapButtonsOf(game);
     frame(hud, area);
-    Box content = titledIn(hud, area, title, "close", closing);
+    Box content = titledAmong(hud, area, title, buttons.slice());
     buildPlaces(hud, game, content);
 }
 
@@ -112,7 +107,7 @@ void buildAdded(ref Hud hud, ref const Game game, ref const Controls controls, B
         UiAction inventory = {kind: UiKind.open, index: Screen.inventory};
         UiAction closing = {kind: UiKind.close};
         RowButton[2] buttons = [RowButton(printed(back[], "inventory (%.*s)", cast(int) inventoryKey.length, inventoryKey.ptr), inventory), RowButton("close", closing)];
-        Box box = centered(area, lowerOf(area.w, hud.columns(linked.columns) + 2 * hud.padding()), area.h);
+        Box box = centered(area, lowerOf(area.w, hud.columns(linked.columns) + 2 * hud.inset()), area.h);
         frame(hud, box);
         Box content = titledAmong(hud, box, closingTitle(linked.title, key, titleBuffer[]), buttons[]);
         game.addedScreen(hud, game, content);

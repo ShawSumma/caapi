@@ -28,8 +28,9 @@ float lens_entry(int cell, vec4 point) {
     }
     if (low < high) {
         return low;
+    } else {
+        return -1.0;
     }
-    return -1.0;
 }
 
 float lens_map_at(int cell, int index) {

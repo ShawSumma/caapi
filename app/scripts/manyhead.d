@@ -32,7 +32,7 @@ import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
 import climb = app.scripts.climb;
 import plugins.game.tags : Placer;
-import plugins.pharmacology.branching : Body, BodyCell, MOST_LIMBS, Tissue, absolute, bodyOf, depthOf, eachCell, endOf, hasChildren, isLaidTip, planOf, stirred, tipsAtBound, tipsAtFirst;
+import plugins.branching.branching : Body, BodyCell, MOST_LIMBS, Tissue, absolute, bodyOf, depthOf, eachCell, endOf, hasChildren, isLaidTip, planOf, stirred, tipsAtBound, tipsAtFirst;
 import plugins.pharmacology.breeding : budOf, isBodyOf;
 import plugins.pharmacology.bodies : BodyAt, Branched, BranchedCell, bodyAtOf, branchedAt, octantsOf, wildBranchedOf;
 import plugins.pharmacology.cycles : WildChunk;

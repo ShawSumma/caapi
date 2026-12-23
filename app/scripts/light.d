@@ -4,151 +4,43 @@ import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : landed;
 import app.scripts.caves : CAVES_DEEP_STOP, cavesRim;
-import base.maybe : Maybe;
-import base.numbers : higherOf, lowerOf;
-import common.color : ColorMatrix, Seen;
-import common.material : ByteColor, materialCount;
-import common.perception : Channel;
+import base.units : Ratio, Time;
+import common.color : Seen;
+import common.material : MaterialSet;
+import common.perception : Channel, ViewEffects, darkWeights, viewOf;
 import core.stdc.math : fabsf;
 import contract.material : Material;
 import plugins.game.senses : dial, undial;
 import plugins.game.ui : DialTurn;
 import walk = app.scripts.walk;
 
-enum uint EYE_CURVE_STEPS = 4000;
-enum float EYE_CURVE_BRIGHTEST = 4;
-enum float EYE_CURVE_ROUNDING = 1e-6f;
+enum uint DARK_TURNS = 5;
+enum float GREY_AGREES = 1e-5f;
 
-void lightEyeCurve(ref Script world) {
-    import client.world : eyeGain;
-    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR;
-    import core.stdc.math : expf, logf;
+ViewEffects viewTurned(ref Script world, Channel channel, DialTurn turn) {
+    foreach (_; 0 .. DARK_TURNS) {
+        world.game.dial(channel, turn);
+    }
+    ViewEffects made = world.game.perception.viewOf(Time(0), MaterialSet.init, Ratio(1), world.game.loaded.materials);
+    world.game.undial(channel);
+    return made;
+}
+
+void lightNightSight(ref Script world) {
     world.defaultWorld();
-    float most = world.game.world.view.mostGain;
-    float low = logf(LIGHT_FLOOR);
-    float span = (logf(EYE_CURVE_BRIGHTEST) - low) / EYE_CURVE_STEPS;
-    uint daylitOff = 0;
-    uint shadeOff = 0;
-    uint dimmer = 0;
-    float shownBefore = eyeGain(LIGHT_FLOOR, most) * LIGHT_FLOOR;
-    foreach (step; 1 .. EYE_CURVE_STEPS + 1) {
-        float light = expf(low + step * span);
-        float gain = eyeGain(light, most);
-        float shown = gain * light;
-        if (light >= DAYLIGHT_LEVEL && gain != 1) {
-            daylitOff += 1;
-        }
-        if (light < DAYLIGHT_LEVEL && gain != DAYLIGHT_LEVEL / light) {
-            shadeOff += 1;
-        }
-        if (shown < shownBefore * (1 - EYE_CURVE_ROUNDING)) {
-            dimmer += 1;
-        }
-        shownBefore = shown;
-    }
-    float atFloor = eyeGain(LIGHT_FLOOR, most);
-    float atDaylight = eyeGain(DAYLIGHT_LEVEL, most);
-    world.claim(Topic.world, "The eye's gain is exactly one at and above the daylight level and the daylight level over the light below it, down to the light floor, the darkest the world gets, where it is the eye's most gain: below the daylight level a surface shows as it would in the deepest daylight shade, and a surface never shows brighter in less light.", daylitOff == 0 && shadeOff == 0 && dimmer == 0 && fabsf(atFloor - most) <= EYE_CURVE_ROUNDING * most && atDaylight == 1, Measure.of("lights sampled from the floor up", EYE_CURVE_STEPS), Measure.of("light floor", LIGHT_FLOOR), Measure.of("daylight level", DAYLIGHT_LEVEL), Measure.of("most gain", most), Measure.of("gain at the light floor", atFloor), Measure.of("gain at the daylight level", atDaylight), Measure.of("a floor-lit surface's light times the gain", atFloor * LIGHT_FLOOR), Measure.of("lights at or over the daylight level with a gain other than one", daylitOff), Measure.of("lights under the daylight level with a gain other than the daylight level over the light", shadeOff), Measure.of("steps where more light showed a surface dimmer", dimmer));
+    float plain = world.game.perception.viewOf(Time(0), MaterialSet.init, Ratio(1), world.game.loaded.materials).darkSight;
+    float raised = world.viewTurned(Channel.nightSight, DialTurn.up).darkSight;
+    float lowered = world.viewTurned(Channel.nightSight, DialTurn.down).darkSight;
+    world.claim(Topic.perception, "Night sight scales the faint light that lies on every face: undialed it is as the world has it, dialed up the dark shows more and dialed down it shows less.", plain == 1 && raised > plain && lowered < plain && lowered > 0, Measure.of("dark light undialed, times", plain), Measure.of("dialed up", raised), Measure.of("dialed down", lowered));
 }
 
-enum uint EYE_COLOR_STEPS = 400;
-enum float EYE_COLOR_BRIGHTEST = 1;
-enum float EYE_COLOR_DARKEST = 0.1f;
-enum float FLOOR_CHROMA_LEAST = 0.7f;
-enum float FLOOR_CHROMA_MOST = 0.85f;
-enum float EYE_COLOR_AGREES = 1e-5f;
-enum uint DARK_COLOR_TURNS = 5;
-immutable Seen[3] PRIMARIES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-immutable float[3] EYE_COLOR_GREYS = [0.05f, 0.4f, 1];
-
-Seen seenInLight(ref Script world, float light, Seen linear) {
-    import client.world : seenEye;
-    import common.color : Eye;
-    world.game.world.adaptedLight = Maybe!float.of(light);
-    Eye eye = seenEye(world.game.world);
-    return ColorMatrix.of(eye, world.game.world.view.spectrum).seen(linear);
-}
-
-float chromaOf(Seen seen) {
-    return higherOf(seen[0], higherOf(seen[1], seen[2])) - lowerOf(seen[0], lowerOf(seen[1], seen[2]));
-}
-
-float chromaKeptAt(ref Script world, float light, Seen linear) {
-    import common.perception : DAYLIGHT_LEVEL;
-    return chromaOf(seenInLight(world, light, linear)) / chromaOf(seenInLight(world, DAYLIGHT_LEVEL, linear));
-}
-
-bool isSameSeen(Seen a, Seen b) {
-    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
-}
-
-bool isGreyKept(Seen seen, float grey) {
-    return fabsf(seen[0] - grey) <= EYE_COLOR_AGREES && fabsf(seen[1] - grey) <= EYE_COLOR_AGREES && fabsf(seen[2] - grey) <= EYE_COLOR_AGREES;
-}
-
-void lightEyeColor(ref Script world) {
-    import common.color : srgbToLinear;
-    import common.perception : DAYLIGHT_LEVEL, LIGHT_FLOOR, contractionAt, dialOf;
-    import core.stdc.math : expf, logf;
+void lightDarkColor(ref Script world) {
     world.defaultWorld();
-    Maybe!float adapted = world.game.world.adaptedLight;
-    float colorless = world.game.world.view.colorlessLight;
-    ColorMatrix plain = ColorMatrix.of(world.game.world.view.eye, world.game.world.view.spectrum);
-    uint daylightOff = 0;
-    uint unequal = 0;
-    const(ByteColor)[] colors = world.game.loaded.materials.colors.slice();
-    uint materials = world.game.loaded.materials.materialCount();
-    foreach (index; 1 .. materials) {
-        Seen linear = [srgbToLinear(colors[index].red / 255.0f), srgbToLinear(colors[index].green / 255.0f), srgbToLinear(colors[index].blue / 255.0f)];
-        Seen daylit = plain.seen(linear);
-        if (!isSameSeen(seenInLight(world, DAYLIGHT_LEVEL, linear), daylit) || !isSameSeen(seenInLight(world, EYE_COLOR_BRIGHTEST, linear), daylit)) {
-            daylightOff += 1;
-        }
-        Seen dark = seenInLight(world, colorless, linear);
-        Seen darker = seenInLight(world, colorless * EYE_COLOR_DARKEST, linear);
-        if (chromaOf(dark) > EYE_COLOR_AGREES || chromaOf(darker) > EYE_COLOR_AGREES) {
-            unequal += 1;
-        }
-    }
-    float[3] floorKept;
-    foreach (index, primary; PRIMARIES) {
-        floorKept[index] = chromaKeptAt(world, LIGHT_FLOOR, primary);
-    }
-    float low = logf(colorless * EYE_COLOR_DARKEST);
-    float span = (logf(EYE_COLOR_BRIGHTEST) - low) / EYE_COLOR_STEPS;
-    uint greyOff = 0;
-    uint richer = 0;
-    float[3] keptBefore = 1;
-    foreach (step; 0 .. EYE_COLOR_STEPS + 1) {
-        float light = expf(logf(EYE_COLOR_BRIGHTEST) - step * span);
-        foreach (grey; EYE_COLOR_GREYS) {
-            if (!isGreyKept(seenInLight(world, light, [grey, grey, grey]), grey)) {
-                greyOff += 1;
-            }
-        }
-        foreach (index, primary; PRIMARIES) {
-            float kept = chromaKeptAt(world, light, primary);
-            if (kept > keptBefore[index]) {
-                richer += 1;
-            }
-            keptBefore[index] = kept;
-        }
-    }
-    Seen redDark = seenInLight(world, colorless, PRIMARIES[0]);
-    Seen greenDark = seenInLight(world, colorless, PRIMARIES[1]);
-    Seen blueDark = seenInLight(world, colorless, PRIMARIES[2]);
-    foreach (_; 0 .. DARK_COLOR_TURNS) {
-        world.game.dial(Channel.darkColor, DialTurn.up);
-    }
-    float dosedKept = chromaKeptAt(world, LIGHT_FLOOR, PRIMARIES[0]);
-    float dosedLevel = world.game.perception.dialOf(Channel.darkColor);
-    world.game.undial(Channel.darkColor);
-    world.game.world.adaptedLight = adapted;
-    bool inBand = true;
-    foreach (kept; floorKept) {
-        inBand = inBand && kept >= FLOOR_CHROMA_LEAST && kept <= FLOOR_CHROMA_MOST;
-    }
-    world.claim(Topic.perception, "In the dark the eye's three directions in five-dimensional color space draw toward one direction weighted to green and blue, so color comes out of the projection muted: in daylight every material is seen as before, at the light floor a saturated red, green or blue keeps most of its color, as on a deep overcast day, and only far below anything the world reaches are the three channels equal; a grey is seen as the same grey in any light, no color gains in less light, and red falls darker than blue.", daylightOff == 0 && inBand && unequal == 0 && greyOff == 0 && richer == 0 && blueDark[0] > redDark[0] && dosedKept > floorKept[0], Measure.of("materials compared", materials - 1), Measure.of("seen otherwise in daylight", daylightOff), Measure.of("light floor", LIGHT_FLOOR), Measure.of("directions drawn together there", contractionAt(LIGHT_FLOOR, colorless)), Measure.of("color kept there by red", floorKept[0]), Measure.of("by green", floorKept[1]), Measure.of("by blue", floorKept[2]), Measure.of("light where they meet", colorless), Measure.of("materials unequal there", unequal), Measure.of("red seen there", redDark[0]), Measure.of("green", greenDark[0]), Measure.of("blue", blueDark[0]), Measure.of("greys seen otherwise", greyOff), Measure.of("lights where a primary gained color", richer), Measure.of("color in the dark dialed to", dosedLevel), Measure.of("red kept at the floor then", dosedKept));
+    Seen weights = darkWeights();
+    float plain = world.game.perception.viewOf(Time(0), MaterialSet.init, Ratio(1), world.game.loaded.materials).darkDrawn;
+    float raised = world.viewTurned(Channel.darkColor, DialTurn.up).darkDrawn;
+    float lowered = world.viewTurned(Channel.darkColor, DialTurn.down).darkDrawn;
+    world.claim(Topic.perception, "On a face with only the faint light the colors draw toward one direction weighted to green and blue: a grey stays the same grey, red falls darker than blue, and color in the dark dialed up draws them less and dialed down draws them more, never past grey.", fabsf(weights[0] + weights[1] + weights[2] - 1) <= GREY_AGREES && weights[2] > weights[0] && weights[1] > weights[0] && raised < plain && lowered > plain && raised > 0 && lowered <= 1, Measure.of("share drawn undialed", plain), Measure.of("dialed up", raised), Measure.of("dialed down", lowered), Measure.of("weight of red", weights[0]), Measure.of("green", weights[1]), Measure.of("blue", weights[2]));
 }
 
 void lightCavesRim(ref Script world) {

@@ -1,6 +1,6 @@
 module plugins.lattice.maze;
 
-import contract.api : Api, dataOf;
+import contract.api : Api, Declare, dataOf;
 import contract.grounds : Risen;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag;
@@ -164,7 +164,7 @@ void maze(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     }
 }
 
-void hangMaze(const(Api)* api, KindTag ground) {
-    api.tileReach(api, ground, MAZE_SUPPORT_EDGES * api.edgeCells(api), MAZE_STAR_FARTHEST + 1);
-    api.abyss(api, ground, MAZE_ABYSS_EDGES);
+void hangMaze(const(Declare)* declare, KindTag ground) {
+    declare.tileReach(declare, ground, MAZE_SUPPORT_EDGES * declare.api.edgeCells(&declare.api), MAZE_STAR_FARTHEST + 1);
+    declare.abyss(declare, ground, MAZE_ABYSS_EDGES);
 }

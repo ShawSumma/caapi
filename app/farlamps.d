@@ -16,6 +16,7 @@ import client.plugins : Worlds;
 import app.scripts.walk : Beneath, ensureBelowVertex, ensureStart, ensureUnderGround;
 import app.worldcheck : ChunkPass, printProblem, resolveAllMaterials;
 import client.arguments : ExitStatus, exitStatus;
+import client.tasks : usableWorkers;
 import client.farlamps : CellKey, MOST_BATCH_VIEW_NODES, cellKeyOf, emitNodes, lampHost, releaseHost;
 import client.growing : growthProblem;
 import client.hosting : cellLengthOf;
@@ -27,7 +28,7 @@ import common.material : Materials, isGlowing;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : MIRRORED_ORIGINS, NearbyScratch;
-import common.view : Foresight, GraphView, ViewNode;
+import common.view : Foresight, GraphView, ViewNode, ViewSet;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.horospheres : ChunkPoint, ROOT, chunkPointOf, edgeOf;
@@ -45,8 +46,8 @@ enum int SAMPLE_LEAST_EDGES = 3;
 enum int SAMPLE_MOST_EDGES = 14;
 enum float SAMPLE_RADIUS = 0.5f;
 enum uint MOST_BLOCKED_TRIES = 4;
-enum float FAR_REACH = 4.5f;
-enum float MOST_FAR_REACH = 6;
+enum float FAR_REACH = 6.5f;
+enum float MOST_FAR_REACH = 8;
 enum uint FAR_SAMPLES = 32;
 enum uint MOST_FAR_SAMPLES = 4096;
 enum ulong FAR_SEED = 0x4641524C;
@@ -92,17 +93,17 @@ bool isInCrust(ref Graph graph, CellKey key) {
 }
 
 bool isBesideAir(const(Chunk)* chunk, ubyte dimension, uint cell) {
+    uint cells = cast(uint) dimension * dimension * dimension;
     uint stride = 1;
-    foreach (axis; 0 .. 3) {
-        uint along = cell / stride % dimension;
-        if (along > 0 && chunk.voxels.at(cell - stride) == Material.none) {
-            return true;
-        } else if (along + 1 < dimension && chunk.voxels.at(cell + stride) == Material.none) {
-            return true;
-        }
+    while (stride < cells && !isAirAlong(chunk, dimension, cell, stride)) {
         stride *= dimension;
     }
-    return false;
+    return stride < cells;
+}
+
+bool isAirAlong(const(Chunk)* chunk, ubyte dimension, uint cell, uint stride) {
+    uint along = cell / stride % dimension;
+    return (along > 0 && chunk.voxels.at(cell - stride) == Material.none) || (along + 1 < dimension && chunk.voxels.at(cell + stride) == Material.none);
 }
 
 ref Mismatch mismatchAt(ref HashMap!(NodeId, Mismatch) mismatches, NodeId node) {
@@ -149,9 +150,14 @@ ExitStatus checkFarLamps(FILE* output, Worlds* worlds, Worldgen worldgen, Maybe!
     if (count > MOST_FAR_SAMPLES || !(outer <= MOST_FAR_REACH)) {
         fprintf(output, "check-far-lamps: at most %u samples and a --radius of at most %.1f\n", MOST_FAR_SAMPLES, cast(double) MOST_FAR_REACH);
         return ExitStatus.usage;
+    } else {
+        return checkLampsWithin(output, worlds, worldgen, outer, count);
     }
+}
+
+ExitStatus checkLampsWithin(FILE* output, Worlds* worlds, Worldgen worldgen, float outer, uint count) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool fitting = false;
@@ -252,7 +258,7 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
     double emitting = nowMilliseconds();
     TileHost* host = lampHost(graph);
     HashMap!(TileKey, Present) done;
-    graph.threadViews.begin(graph, 1, Foresight.provisional);
+    graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
     GraphView* view = &graph.threadViews[0];
     bool failed = false;
     uint blocked = 0;
@@ -262,7 +268,7 @@ bool compareLamps(FILE* output, ref Script script, ref Graph graph, Position cam
         while (end == TaskEnd.blocked && tries < MOST_BLOCKED_TRIES) {
             blocked += 1;
             graph.threadViews.finish(graph);
-            graph.threadViews.begin(graph, 1, Foresight.provisional);
+            graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
             end = host.emitAt(graph, view, slot, done);
             tries += 1;
         }
@@ -424,7 +430,7 @@ void sampleFar(FILE* output, ref Graph graph, Position camera, double inner, dou
     HashMap!(CellKey, Present) cells;
     Array!uint slots;
     SplitMix random = SplitMix(FAR_SEED);
-    graph.threadViews.begin(graph, 1, Foresight.provisional);
+    graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
     GraphView* view = &graph.threadViews[0];
     while (sample.nodes < count) {
         Motion!float center = shiftAlong(random, drawnApart(random, inner, outer));

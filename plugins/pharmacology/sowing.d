@@ -138,14 +138,20 @@ void spreadLife(ref Game game, Time dt) {
     }
 }
 
+bool isSupport(ref const Game game, Maybe!Held beside) {
+    return beside.exists && game.loaded.materials.plainSolid.has(beside.value.material);
+}
+
 Maybe!Direction supportOf(ref const Game game, Placement at) {
-    foreach (direction; DIRECTIONS) {
-        Maybe!Held beside = game.heldBeside(at, direction);
-        if (beside.exists && game.loaded.materials.plainSolid.has(beside.value.material)) {
-            return Maybe!Direction.of(direction);
-        }
+    size_t index = 0;
+    while (index < DIRECTIONS.length && !isSupport(game, game.heldBeside(at, DIRECTIONS[index]))) {
+        index += 1;
     }
-    return Maybe!Direction.init;
+    if (index < DIRECTIONS.length) {
+        return Maybe!Direction.of(DIRECTIONS[index]);
+    } else {
+        return Maybe!Direction.init;
+    }
 }
 
 void seedbedsAround(ref const Game game, Placement from, Direction down, Material species, ref Array!Placement beds) {

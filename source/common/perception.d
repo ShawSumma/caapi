@@ -1,12 +1,12 @@
 module common.perception;
 
-import core.stdc.math : cosf, expf, fabsf, log2f, logf, powf;
+import core.stdc.math : cosf, expf, fabsf, log2f, powf;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
 import base.units : Length, Ratio, Time;
-import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, SpectralFilter, Spectrum, SpectrumMap, directionOf;
+import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum, SpectrumMap, directionOf, dotOf, spectrumOf;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
 import common.material : MATERIAL_KIND, MOST_FAMILIES, MaterialSet, Materials, familyNamed, has, including, joined, materialCount, materialOfNode, within, without;
@@ -17,10 +17,7 @@ import contract.material : Material;
 
 enum Length EYE_BACK_PER_LEVEL = Length(1.0f);
 enum Time MOST_AFTERIMAGE_TIME = Time(0.2f);
-enum float LIGHT_FLOOR = 0.0225f;
-enum float DAYLIGHT_LEVEL = 0.1f;
-enum float PLAIN_MOST_GAIN = DAYLIGHT_LEVEL / LIGHT_FLOOR;
-enum float COLORLESS_LIGHT = LIGHT_FLOOR / 50;
+enum float PLAIN_DARK_DRAWN = 0.2f;
 enum float DARK_LOOK_BAND = 2.5f;
 enum float DARK_LOOK_BANDS_WIDE = 2;
 enum float PLAIN_WARP_FREQUENCY = 6;
@@ -424,8 +421,8 @@ struct SoughtHues {
 
 struct ViewEffects {
     Ratio fieldTangentScale = Ratio(1);
-    float mostGain = PLAIN_MOST_GAIN;
-    float colorlessLight = COLORLESS_LIGHT;
+    float darkSight = 1;
+    float darkDrawn = PLAIN_DARK_DRAWN;
     Length eyeBack;
     Warp warp;
     Time warpSeconds;
@@ -694,9 +691,15 @@ Spectrum darkLook() {
     return made;
 }
 
-float contractionAt(float light, float colorless) {
-    float deep = clamped(logf(DAYLIGHT_LEVEL / light) / logf(DAYLIGHT_LEVEL / colorless), 0.0f, 1.0f);
-    return deep * deep * (3 - 2 * deep);
+Seen darkWeights() {
+    Spectrum look = darkLook();
+    Seen made;
+    foreach (input; 0 .. SEEN_CHANNELS) {
+        Seen alone = 0;
+        alone[input] = 1;
+        made[input] = dotOf(look, spectrumOf(alone));
+    }
+    return made;
 }
 
 OreSightLook oreSightOf(ref const Perception perception) {
@@ -711,8 +714,8 @@ OreSightLook oreSightOf(ref const Perception perception) {
 ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revealed, Ratio comfort, ref const Materials materials) {
     ViewEffects made;
     made.fieldTangentScale = Ratio(expf(perception.dialOf(Channel.fieldOfView)));
-    made.mostGain = PLAIN_MOST_GAIN * expf(perception.dialOf(Channel.nightSight));
-    made.colorlessLight = COLORLESS_LIGHT * expf(-perception.dialOf(Channel.darkColor));
+    made.darkSight = expf(perception.dialOf(Channel.nightSight));
+    made.darkDrawn = lowerOf(PLAIN_DARK_DRAWN * expf(-perception.dialOf(Channel.darkColor)), 1.0f);
     made.eyeBack = EYE_BACK_PER_LEVEL * perception.dialOf(Channel.eyeOffset);
     made.warp = perception.warpOf(comfort);
     made.warpSeconds = time;

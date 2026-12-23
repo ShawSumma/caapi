@@ -7,6 +7,7 @@ import base.maybe : Maybe;
 import base.names : enumNamed;
 import client.plugins : Worlds;
 import common.worldgen.generation : PlaneWorld, STRUCTURE_NAME_CAPACITY, StructureWorld, Worldgen, WorldgenKind, degreesToRadians;
+import contract.registry : Parameter;
 
 enum string VERSION = "0.0.3";
 enum string VERSION_TEXT = "caapi " ~ VERSION ~ "\n";
@@ -233,18 +234,33 @@ struct WorldgenArgument {
             return WorldgenArgument.named(name, text);
         } else {
             StructureName made = name;
-            foreach (index, ref parameter; worlds.parametersOf(name.world.name())) {
-                if (!cursor.hasMore) {
-                    return WorldgenArgument(StartupError(parameter.choices, "needs another choice for", text), Worldgen.init);
-                }
-                const(char)* choice = cursor.next();
-                Maybe!ubyte picked = choiceNamed(parameter.choices, sliceOf(choice));
-                if (!picked.exists) {
-                    return WorldgenArgument(StartupError(parameter.choices, "unknown choice", choice), Worldgen.init);
-                }
-                made.world.choices.picked[index] = picked.value;
+            StartupError refusal;
+            const(Parameter)[] parameters = worlds.parametersOf(name.world.name());
+            size_t index = 0;
+            while (index < parameters.length && !refusal.isPresent()) {
+                refusal = pick(cursor, parameters[index].choices, text, made.world.choices.picked[index]);
+                index += 1;
             }
-            return WorldgenArgument.named(made, text);
+            if (refusal.isPresent()) {
+                return WorldgenArgument(refusal, Worldgen.init);
+            } else {
+                return WorldgenArgument.named(made, text);
+            }
+        }
+    }
+
+    static StartupError pick(ref ArgumentCursor cursor, const(string)[] choices, const(char)* text, ref ubyte picked) {
+        if (!cursor.hasMore) {
+            return StartupError(choices, "needs another choice for", text);
+        } else {
+            const(char)* choice = cursor.next();
+            Maybe!ubyte found = choiceNamed(choices, sliceOf(choice));
+            if (!found.exists) {
+                return StartupError(choices, "unknown choice", choice);
+            } else {
+                picked = found.value;
+                return StartupError.init;
+            }
         }
     }
 
@@ -277,7 +293,7 @@ struct StructureName {
     static StructureName fromText(const(char)[] text, ref const Worlds worlds) {
         if (text.length > STRUCTURE_NAME_CAPACITY) {
             return StructureName(StructureWorld.init, null, "structure name is too long");
-        } else if (worlds.find(text).structure is null) {
+        } else if (worlds.find(text).world is null) {
             return StructureName(StructureWorld.init, worlds.allNames(), "unknown structure");
         } else {
             return StructureName(StructureWorld.fromName(text), null, null);
@@ -285,9 +301,9 @@ struct StructureName {
     }
 
     static StructureName ofWorld(const(char)[] text, ref const Worlds worlds) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).structure is null && worlds.findDebug(text).structure !is null) {
+        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).world is null && worlds.findDebug(text).world !is null) {
             return StructureName(StructureWorld.init, null, "this is a debug structure, so it goes after --worldgen debug:");
-        } else if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).structure is null) {
+        } else if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findWorld(text).world is null) {
             return StructureName(StructureWorld.init, worlds.allNames(), "unknown world");
         } else {
             return StructureName.fromText(text, worlds);
@@ -295,7 +311,7 @@ struct StructureName {
     }
 
     static StructureName ofDebug(const(char)[] text, ref const Worlds worlds) {
-        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findDebug(text).structure is null) {
+        if (text.length <= STRUCTURE_NAME_CAPACITY && worlds.findDebug(text).world is null) {
             return StructureName(StructureWorld.init, worlds.allDebugNames(), "unknown debug structure");
         } else {
             return StructureName.fromText(text, worlds);

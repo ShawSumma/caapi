@@ -28,9 +28,9 @@ insight monu-landfall like landfall {
     landed: ship:monu
 }
 
-look ochre-sky { }
-look monu-sky { }
-look toxic-sky { }
+look ochre-sky { glow: #f0c898, strength: 1.1 }
+look monu-sky { glow: #a8b4d0, strength: 0.7 }
+look toxic-sky { glow: #d6dc8c, strength: 0.9 }
 
 material peroxide { color: #0e0d12, grain: 0.02, fluid, break-seconds: 0.7 }
 
@@ -57,16 +57,12 @@ air-layer toxic-air { pressure: 1.4, oxygen: 0.06, helium: 0, burn: 0.2, radiati
 
 material stack-console {
     color: #242c34
-    ink: #c8c8f4
-    lettering: "SUM"
     unbreakable
     fills -> game:stack-console-role
 }
 
 material air-board {
     color: #22282e
-    ink: #e0d696
-    lettering: "AIR"
     unbreakable
     fills -> game:air-board-role
 }
@@ -128,8 +124,12 @@ caves-theme sulfur-galleries {
     vein-odds: 0.25
     lit -> base:light-panel
     veined -> base:sulfur
-    formations: dripstone { hanging -> sulfur-crust, standing -> sulfur-crust }
+    formations -> [sulfur-drips sulfur-stumps]
 }
+
+caves-formation sulfur-drips { growing: hanging, material -> sulfur-crust, fewest: 4, most: 4, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation sulfur-stumps { growing: standing, material -> sulfur-crust, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
+caves-formation sulfur-teeth { growing: hanging, material -> base:sulfur, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 
 caves-theme sulfur-lakes {
     floor-threshold: 0.55
@@ -139,7 +139,7 @@ caves-theme sulfur-lakes {
     vein-odds: 0.3
     lit -> base:sunlight
     veined -> base:sulfur
-    formations: columns { hanging -> base:sulfur, standing -> base:basalt }
+    formations -> [caves:basalt-columns sulfur-teeth]
 }
 
 material kick-frame {
@@ -267,8 +267,13 @@ caves-theme clay-hollows {
     vein-odds: 0.2
     lit -> base:sunlight
     veined -> base:copper-ore
-    formations: dripstone { hanging -> base:clay, standing -> base:red-sandstone }
+    formations -> [clay-drips sandstone-stumps]
 }
+
+caves-formation clay-drips { growing: hanging, material -> base:clay, fewest: 4, most: 4, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation sandstone-stumps { growing: standing, material -> base:red-sandstone, fewest: 3, most: 3, shortest: 2, longest: 4, thinnest: 1.6, thickest: 1.6 }
+caves-formation limestone-columns { growing: standing, material -> base:limestone, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation dolomite-teeth { growing: hanging, material -> base:dolomite, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
 
 caves-theme grottos {
     floor-threshold: 0.6
@@ -278,7 +283,7 @@ caves-theme grottos {
     vein-odds: 0.15
     lit -> base:sunlight
     veined -> base:copper-ore
-    formations: columns { hanging -> base:dolomite, standing -> base:limestone }
+    formations -> [limestone-columns dolomite-teeth]
 }
 
 material meteoric-iron { color: #9c988c, grain: 0.05, break-seconds: 4.5, mining-tier: 3, deflects: 0.05, shields }
@@ -350,7 +355,7 @@ caves-theme vugs {
     vein-odds: 0.3
     lit -> base:light-panel
     veined -> meteoric-iron
-    formations: columns { hanging -> base:basalt, standing -> base:basalt }
+    formations -> [caves:basalt-columns basalt-teeth]
 }
 
 caves-theme seams {
@@ -361,7 +366,7 @@ caves-theme seams {
     vein-odds: 0.4
     lit -> base:light-panel
     veined -> base:copper-ore
-    formations: columns { hanging -> base:slate, standing -> base:iron-ore }
+    formations -> [ore-columns slate-teeth]
 }
 
 caves-theme lode {
@@ -372,7 +377,7 @@ caves-theme lode {
     vein-odds: 0.45
     lit -> base:light-panel
     veined -> meteoric-iron
-    formations: beams { beam -> meteoric-iron }
+    formations -> [meteoric-beams]
 }
 
 caves-theme furnace {
@@ -383,8 +388,15 @@ caves-theme furnace {
     vein-odds: 0.25
     lit -> base:sunlight
     veined -> meteoric-iron
-    formations: chandelier { hanging -> meteoric-iron, chandelier -> base:steel }
+    formations -> [steel-chandelier meteoric-spikes]
 }
+
+caves-formation basalt-teeth { growing: hanging, material -> base:basalt, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation slate-teeth { growing: hanging, material -> base:slate, fewest: 3, most: 3, shortest: 1.6, longest: 4, thinnest: 1.3, thickest: 1.3 }
+caves-formation ore-columns { growing: standing, material -> base:iron-ore, fewest: 4, most: 4, shortest: 3, longest: 6, thinnest: 1.8, thickest: 1.8 }
+caves-formation meteoric-beams { growing: beam, material -> meteoric-iron, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
+caves-formation steel-chandelier { growing: chandelier, material -> base:steel, fewest: 6, most: 9, shortest: 3, longest: 7, thinnest: 0.7, thickest: 1.1 }
+caves-formation meteoric-spikes { growing: hanging, material -> meteoric-iron, fewest: 3, most: 3, shortest: 2, longest: 5, thinnest: 1.2, thickest: 1.2 }
 
 material mesa-sand { color: #2e2422, grain: 0.22, break-seconds: 0.5 }
 
@@ -438,42 +450,26 @@ template hinged { color: #8c7054, unbreakable, turns-together }
 material door like hinged { grain: 0.05, turns -> door-open }
 material door-open like hinged { see-through, passable, turns -> door }
 
-template stencil { color: #a8acb0, grain: 0.03, unbreakable }
-
-material stencil-0 like stencil { lettering: "0" }
-material stencil-1 like stencil { lettering: "1" }
-material stencil-2 like stencil { lettering: "2" }
-material stencil-3 like stencil { lettering: "3" }
-material stencil-4 like stencil { lettering: "4" }
-material stencil-5 like stencil { lettering: "5" }
-material stencil-6 like stencil { lettering: "6" }
-material stencil-7 like stencil { lettering: "7" }
-material stencil-8 like stencil { lettering: "8" }
-material stencil-9 like stencil { lettering: "9" }
-
 material weight-band {
     title: "weight band"
     color: #e2e0d6
-    lettering: "G"
     unbreakable
     weighs
 }
 
-template plate { color: #e4e2da, unbreakable }
+template plate { color: #e4e2da, unbreakable, plate }
 
-material plate-a1 like plate { lettering: "A-1" }
-material plate-a3 like plate { lettering: "A-3" }
-material plate-b2 like plate { lettering: "B-2" }
-material plate-p1 { color: #e8c434, lettering: "P-1", unbreakable }
+material plate-a1 like plate { title: "breaker A-1" }
+material plate-a3 like plate { title: "breaker A-3" }
+material plate-b2 like plate { title: "breaker B-2" }
+material plate-p1 { title: "pivot feed P-1", color: #e8c434, unbreakable, plate }
 
-template handle { color: #d66e1e, unbreakable }
-
-material handle-rest like handle { lettering: "DOWN", turns -> handle-detent }
-material handle-detent like handle { lettering: "DET", turns -> handle-full, springs -> handle-rest }
-material handle-full like handle { lettering: "FULL", turns -> handle-rest }
+material handle-rest { title: "bypass handle, down", color: #d66e1e, unbreakable, turns -> handle-detent }
+material handle-detent { title: "bypass handle, at the detent", color: #e69a3c, unbreakable, turns -> handle-full, springs -> handle-rest }
+material handle-full { title: "bypass handle, full travel", color: #f0c868, unbreakable, turns -> handle-rest }
 
 material dead-lamp { color: #34363a, unbreakable }
-material bus-card { color: #ece6d0, lettering: "CARD", unbreakable, card -> ring-a-card }
+material bus-card { color: #ece6d0, unbreakable, card -> ring-a-card }
 
 switching-card ring-a-card {
     title: "BUS R1-114 - LOSS OF RING A"
@@ -492,7 +488,7 @@ material car-rail { title: "guide rail", color: #9aa0a8, see-through, passable, 
 material car { title: "car", color: #d6a11e, unbreakable, car-speed: 12, rides -> car-rail, about: "Stand on it and hold use: it runs along its rail toward where you look." }
 material car-dead { title: "car without power", color: #5a544a, unbreakable }
 material launch-car { title: "launch car", color: #c23a2a, unbreakable, car-speed: 60, rides -> car-rail, about: "Stand on it and hold use, looking along the rail: where the rail ends you go on at the car's speed." }
-material lift-card { color: #ece6d0, lettering: "CARD", unbreakable, card -> lift-brake-card }
+material lift-card { color: #ece6d0, unbreakable, card -> lift-brake-card }
 
 switching-card lift-brake-card {
     title: "TRUNK LIFT - BRAKE HELD ON LOSS OF FEED"
@@ -504,7 +500,7 @@ switching-card lift-brake-card {
     lit -> car
 }
 
-template spin-dial { color: #2a3240, ink: #e6be5a, lettering: "SPIN", unbreakable }
+template spin-dial { color: #2a3240, unbreakable }
 
 material spin-control like spin-dial { title: "spin control", turn-seconds: 43 }
 material spin-control-slow like spin-dial { title: "spin control", turn-seconds: 45 }
@@ -522,7 +518,6 @@ ship-materials materials {
     bus-card -> bus-card
     air-board -> air-board
     stack-console -> stack-console
-    digits -> [stencil-0 stencil-1 stencil-2 stencil-3 stencil-4 stencil-5 stencil-6 stencil-7 stencil-8 stencil-9]
     weight-band -> weight-band
     decks -> [base:sandstone base:wood-planks base:basalt]
     furnitures -> [base:birch-wood base:oak-wood base:gabbro]

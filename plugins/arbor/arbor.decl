@@ -6,6 +6,7 @@ kind arbor-materials {
     lawn: one -> material
     bench: one -> material
     vine: one -> material
+    ladder: one -> material
     hut: one -> material
     roof: one -> material
 }

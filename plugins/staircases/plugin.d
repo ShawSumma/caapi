@@ -1,6 +1,6 @@
 module plugins.staircases.plugin;
 
-import contract.api : Api, dataOf, entryOf;
+import contract.api : Declare, dataOf, entryOf;
 import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
 import contract.registry : Entered, Registry;
 import contract.site : Site;
@@ -13,11 +13,11 @@ void resolve(const(Content)* content, void* state) {
     stateOf!Materials(state) = staircasesOf(content);
 }
 
-void rig(alias build, alias route)(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
+void rig(alias build, alias route)(const(Declare)* declare, Site site, const(void)* data) {
+    Turtle at = Turtle(&declare.api, site);
     build(at, *cast(const(Materials)*) dataOf!Entered(data).state);
     route(at);
-    api.worldLook(api, LOOK);
+    declare.worldLook(declare, LOOK);
 }
 
 immutable Dependency[3] NEEDS = [dependencyOn(BASE), dependencyOn("game"), dependencyOn("pharmacology")];

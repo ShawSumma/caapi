@@ -15,8 +15,8 @@ import files : Outcome, PATH_CAPACITY, writeFile;
 
 enum ushort MARIONETTE_PORT = 2828;
 enum string LOOPBACK = "127.0.0.1";
-enum string GAME_PAGE = "caapi.html";
-enum string CHECK_PAGE = "obj/web/check.html";
+enum string GAME_PAGE = "build/caapi.html";
+enum string CHECK_PAGE = "build/web/check.html";
 enum string PLAY_COMMAND = "play";
 enum string SCREENS_COMMAND = "screens";
 enum string CHECK_COMMAND = "check";
@@ -90,7 +90,7 @@ enum string LOSE_SCRIPT = "document.getElementById('game').getContext('webgl2').
 enum string RELEASE_SCRIPT = "document.exitPointerLock(); return 'released'";
 enum string REFUSED_SCRIPT = "const c = document.getElementById('game'); const p = document.createElement('div').requestPointerLock(); const kind = (p && typeof p.then === 'function') ? 'returns a promise' : 'returns no promise'; if (p && p.catch) { p.catch(() => 0); } const parent = c.parentNode; const next = c.nextSibling; parent.removeChild(c); c.dispatchEvent(new MouseEvent('mousedown', {button: 0})); parent.insertBefore(c, next); return 'requestPointerLock ' + kind + '; asked for the mouse from a detached canvas'";
 enum string SHOT_START = "{\"full\":false,\"hash\":false}";
-enum string SHOT_DIRECTORY = ".firefox-check/";
+enum string SHOT_DIRECTORY = "build/web/";
 enum string VALUE_MARK = "\"value\":\"";
 
 void pause(uint milliseconds) {
@@ -171,25 +171,33 @@ struct Marionette {
 
     Outcome receive() {
         Maybe!size_t end = frameEnd();
-        while (!end.exists) {
+        ptrdiff_t got = 1;
+        while (!end.exists && got > 0) {
             char[RECEIVE_BYTES] chunk;
-            ptrdiff_t got = recv(connection, chunk.ptr, chunk.length, 0);
-            if (got <= 0) {
-                return Outcome.failed;
+            got = recv(connection, chunk.ptr, chunk.length, 0);
+            if (got > 0) {
+                pending.appendAll(chunk[0 .. got]);
+                end = frameEnd();
             }
-            pending.appendAll(chunk[0 .. got]);
-            end = frameEnd();
         }
+        if (!end.exists) {
+            return Outcome.failed;
+        } else {
+            takeReply(end.value);
+            return Outcome.done;
+        }
+    }
+
+    void takeReply(size_t end) {
         size_t colon = colonInPending();
         reply.clear();
-        reply.appendAll(pending.ptr[colon + 1 .. end.value]);
+        reply.appendAll(pending.ptr[colon + 1 .. end]);
         reply.append('\0');
-        size_t left = pending.length - end.value;
+        size_t left = pending.length - end;
         foreach (index; 0 .. left) {
-            pending.ptr[index] = pending.ptr[end.value + index];
+            pending.ptr[index] = pending.ptr[end + index];
         }
         pending.length = left;
-        return Outcome.done;
     }
 
     Outcome call(const(char)* name, const(char)* parameters) {

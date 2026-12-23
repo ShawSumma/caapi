@@ -14,19 +14,14 @@ import common.worldgen.horospheres : HorosphereId;
 import common.worldgen.shell : WorldShell;
 import common.worldgen.strokes : Stroke, StrokeRun;
 import common.worldgen.structure : AxisOrder, CanonicalSite, ClaimKey, ColumnSpot, EDGE_NODES, LineTouch, LineTransform, PAINT_REACH, SiteFrame, SlotTouch, addPendingTouch, canonicalOf, edgeCells, ensureAroundEdge, isBeyond, isEndless, seedTouch, walkTouch;
+import contract.grounds : Below;
 import contract.material : MOST_MATERIALS, Material;
-import contract.site : Down, Extent, Repeat, Span, Weight;
+import contract.site : Cover, Down, Extent, Pull, Repeat, Span, Spin, Turning, ZoneTurn;
 import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : Corner, FACE_COUNT, Face;
 
 enum ulong PLACED_RANK = 0;
 enum ulong TILE_RANK_BIT = 1;
-
-enum Cover : ubyte {
-    over,
-    intoAir,
-    intoSolid,
-}
 
 struct Paint {
     MaybeIndex!ubyte material;
@@ -131,16 +126,6 @@ struct Brush {
     }
 }
 
-enum Spin : ubyte {
-    still,
-    spinning,
-}
-
-enum Turning : ubyte {
-    none,
-    outward,
-}
-
 struct Zone {
     CellBox box;
     Down down;
@@ -166,12 +151,6 @@ struct Zone {
             return share;
         }
     }
-}
-
-struct ZoneTurn {
-    Turning turning;
-    Down held;
-    Span ramp;
 }
 
 ZoneTurn canonicalTurn(ZoneTurn local, CellBox area, LineTransform transform, ubyte dimension) {
@@ -238,11 +217,6 @@ struct LineEdge {
 struct RouteStop {
     SiteFrame site;
     ColumnSpot spot;
-}
-
-enum Below : ubyte {
-    ground,
-    crust,
 }
 
 struct Under {
@@ -1001,13 +975,13 @@ struct BlueprintBuilder {
         return result;
     }
 
-    PaintResult declareZone(SiteFrame site, CellBox box, Down down, Weight weight, Spin spin, ZoneTurn turn) {
+    PaintResult declareZone(SiteFrame site, CellBox box, Pull pull) {
         SiteLine* found = ensureLine(site);
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
             blueprint.zonesOn.ptr[found.line].append(cast(uint) blueprint.zones.length);
-            blueprint.zones.append(canonicalZone(box, canonical, found.transform, graph.layout.dimension, down, weight, author, spin, turn));
+            blueprint.zones.append(canonicalZone(box, canonical, found.transform, graph.layout.dimension, pull, author));
         }
         return result;
     }
@@ -1119,26 +1093,27 @@ bool probeLineAhead(alias isClosed)(ref GraphView view, ref SiteLine found, Line
         return true;
     } else {
         SlotTouch edge = seedTouch(spec, found.line);
+        bool ahead = true;
         int level = lowEdge;
-        while (level <= highEdge) {
+        while (ahead && level <= highEdge) {
             edge = view.walkTouch(edge, spec, level);
             foreach (around; view.ensureAroundEdge(edge, spec)) {
-                if (isClosed(around)) {
-                    return false;
-                }
+                ahead = ahead && !isClosed(around);
             }
             level += 1;
         }
-        found.open.include(lowEdge, highEdge);
-        return true;
+        if (ahead) {
+            found.open.include(lowEdge, highEdge);
+        }
+        return ahead;
     }
 }
 
-Zone canonicalZone(CellBox box, CellBox canonical, LineTransform transform, ubyte dimension, Down down, Weight weight, uint author, Spin spin, ZoneTurn turn) {
-    Zone made = Zone(canonical, canonicalDown(down, transform), cast(float) weight.atLow, cast(float) weight.atHigh, author, spin, canonicalTurn(turn, box, transform, dimension));
+Zone canonicalZone(CellBox box, CellBox canonical, LineTransform transform, ubyte dimension, Pull pull, uint author) {
+    Zone made = Zone(canonical, canonicalDown(pull.down, transform), cast(float) pull.weight.atLow, cast(float) pull.weight.atHigh, author, pull.spin, canonicalTurn(pull.turn, box, transform, dimension));
     if (transform.zSign < 0) {
-        made.weightAtLow = cast(float) weight.atHigh;
-        made.weightAtHigh = cast(float) weight.atLow;
+        made.weightAtLow = cast(float) pull.weight.atHigh;
+        made.weightAtHigh = cast(float) pull.weight.atLow;
     }
     return made;
 }

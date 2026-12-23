@@ -8,7 +8,7 @@ extend connector-materials connector:materials {
     grounds += ground
 }
 
-look look { }
+look look { glow: #f0dcb4, strength: 1.2, glows-from: -3, glows-to: 3 }
 
 area library-area { title: "library", ground: library:library }
 area stacks-area { title: "stacks", within -> library-area }
@@ -64,17 +64,26 @@ library-materials materials {
     ]
 }
 
+library-void void-materials {
+    shelf -> base:spruce-wood
+    step -> base:wood-planks
+    lamp -> base:light-panel
+    star -> base:light-panel
+    decks -> [base:wood-planks base:marble base:red-carpet]
+    books -> [base:red-carpet base:acacia-wood base:jungle-wood base:birch-wood base:oak-wood base:carpet base:red-sandstone]
+    rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
+}
+
 material thread { color: #eb1e28, glows, unbreakable }
 
-template sign { color: #e8e0c4, ink: #5a0c10, glows, unbreakable }
-template tally { color: #e8e0c4, ink: #141418, unbreakable }
+template sign { title: "copy room", color: #e8e0c4, glows, unbreakable }
 
-material copy-sign like sign { lettering: "COPY" }
-material room-sign like sign { lettering: "ROOM" }
-material tally-none like tally { lettering: "0" }
-material tally-once like tally { lettering: "1" }
-material tally-twice like tally { lettering: "2" }
-material tally-thrice like tally { lettering: "3" }
+material copy-sign like sign { }
+material room-sign like sign { }
+material tally-none { title: "tally: none", color: #e8e0c4, unbreakable }
+material tally-once { title: "tally: one", color: #d8b88c, unbreakable }
+material tally-twice { title: "tally: two", color: #c08050, unbreakable }
+material tally-thrice { title: "tally: three", color: #8c3c20, unbreakable }
 
 material collation-plate {
     color: #a8843c

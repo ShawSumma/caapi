@@ -1,0 +1,3 @@
+footpath-materials materials {
+    path -> base:gravel
+}

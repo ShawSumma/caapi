@@ -1,6 +1,6 @@
 module contract.registry;
 
-import contract.api : Structure;
+import contract.api : World;
 import contract.content : Manifest;
 import contract.grounds : RisingKind, RoomRule, VoidEdge;
 
@@ -36,17 +36,17 @@ struct Entered {
 
 struct Registry {
     void* host;
-    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) add;
-    void function(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) addKind;
-    void function(const(Registry)* registry, const(char)* name, Structure landmark) addLandmark;
+    void function(const(Registry)* registry, string name, string title, World world) add;
+    void function(const(Registry)* registry, string name, const(RisingKind)* kind) addKind;
+    void function(const(Registry)* registry, string name, World landmark) addLandmark;
     void function(const(Registry)* registry, const(Manifest)* manifest) declare;
-    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) addDebug;
-    void function(const(Registry)* registry, const(char)* name, const(Form)* form) addForm;
-    void function(const(Registry)* registry, const(char)* name, VoidEdge edge) addVoid;
-    void function(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) addParametric;
-    void function(const(Registry)* registry, const(char)* name, Structure structure) addRefused;
-    void function(const(Registry)* registry, const(char)* name, VoidEdge lamps) addVoidLamps;
-    void function(const(Registry)* registry, const(char)* ground, RoomRule rule) addRooms;
+    void function(const(Registry)* registry, string name, string title, World world) addDebug;
+    void function(const(Registry)* registry, string name, const(Form)* form) addForm;
+    void function(const(Registry)* registry, string name, VoidEdge edge, size_t memoBytes) addVoid;
+    void function(const(Registry)* registry, string name, string title, World world, const(Parameter)[] parameters) addParametric;
+    void function(const(Registry)* registry, string name, World world) addRefused;
+    void function(const(Registry)* registry, string name, VoidEdge lamps) addVoidLamps;
+    void function(const(Registry)* registry, string ground, RoomRule rule, size_t memoBytes) addRooms;
 }
 
 alias Entry = void function(const(Registry)* registry);

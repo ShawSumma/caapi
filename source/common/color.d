@@ -122,20 +122,6 @@ struct ColorMatrix {
     }
 }
 
-Eye contracted(ref const Eye eye, Spectrum toward, float contraction) {
-    Eye made;
-    foreach (receptor, ref look; made.looks) {
-        float white = 0;
-        foreach (band; 0 .. COLOR_CHANNELS) {
-            white += eye.looks[receptor][band];
-        }
-        foreach (band; 0 .. COLOR_CHANNELS) {
-            look[band] = (1 - contraction) * eye.looks[receptor][band] + contraction * white * toward[band];
-        }
-    }
-    return made;
-}
-
 float dotOf(Spectrum a, Spectrum b) {
     float sum = 0;
     foreach (channel; 0 .. COLOR_CHANNELS) {

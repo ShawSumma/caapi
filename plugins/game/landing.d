@@ -3,6 +3,7 @@ module plugins.game.landing;
 import core.stdc.math : fabsf;
 import base.array : Array;
 import base.numbers : lowerOf;
+import base.units : Time;
 import common.character.controller : Footing, MovementMode;
 import common.content.graph : ContentGraph;
 import common.worldgen.gravity : Hold;
@@ -14,7 +15,7 @@ import contract.tags : KindTag;
 import plugins.crafting.crafting : Insight, InsightRule, Product, Reward, Trigger, UPGRADE_KIND, nodeRef;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : grant;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.notes : Note, NoteKind;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
@@ -81,7 +82,7 @@ void reachPlace(ref Game game, KindTag under) {
     }
 }
 
-void noticeStanding(ref Game game) {
+void noticeStanding(ref Game game, Time) {
     if (isStandingOut(game) && (isLandfallLeft(game) || isPlaceLeft(game))) {
         KindTag under = nearestGroundTag(game);
         foreach (index, ref rule; game.crafting.insights.slice()) {
@@ -116,6 +117,7 @@ void readPlaces(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System LANDING_SYSTEM = {step: &noticeStanding};
 immutable Section PLACES = Section(PLACES_SECTION, &writePlaces, &readPlaces);
 
 struct Earning {

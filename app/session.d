@@ -19,7 +19,11 @@ import client.graphics.core : SurfaceSource;
 import client.graphics.renderer : CaptureMark, FrameTimes, Renderer;
 import client.growing : growthProblem;
 import client.structures : StructureProblem;
-import client.system : handleStopSignals, makeDirectory, visitFiles;
+import client.images : RGBA_BYTES, copyAsRgba;
+import client.png : writePng;
+import client.spare : spendSpare;
+import client.system : dataPathOf, handleStopSignals, makeParentDirectories, visitFiles;
+import client.tasks : usableWorkers;
 import common.settings : CHUNK_DIMENSION;
 import contract.flags : Flags;
 import plugins.game.clicks : HudClick, clickHud, hudClickOf;
@@ -30,7 +34,8 @@ import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName,
 import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
-import plugins.game.notes : NoteKind;
+import plugins.game.notes : NOTE_CAPACITY, NoteKind;
+import base.stdio : printed;
 import plugins.game.restart : pickOf;
 import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
@@ -42,6 +47,7 @@ enum uint WINDOW_HEIGHT = 720;
 enum size_t PATH_CAPACITY = 4096;
 enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
+enum string PICTURE_DIRECTORY = "screenshots";
 
 version (OSX) {
     version = OwnWindow;
@@ -229,6 +235,7 @@ enum SessionMark : ubyte {
     stopped,
     titleStale,
     capturing,
+    pictureAsked,
 }
 
 enum PointerGrab : ubyte {
@@ -291,7 +298,9 @@ uint driveButton(uint button) {
 }
 
 void savePathOf(SaveName name, ref char[PATH_CAPACITY] path) {
-    snprintf(path.ptr, path.length, "%s/%.*s%s", SAVE_DIRECTORY.ptr, cast(int) name.length, name.text.ptr, SAVE_SUFFIX.ptr);
+    char[PATH_CAPACITY] directory = 0;
+    dataPathOf(SAVE_DIRECTORY.ptr, directory[]);
+    snprintf(path.ptr, path.length, "%s/%.*s%s", directory.ptr, cast(int) name.length, name.text.ptr, SAVE_SUFFIX.ptr);
 }
 
 void currentPathOf(ref const Session own, SaveName name, ref char[PATH_CAPACITY] path) {
@@ -308,7 +317,9 @@ void savedNames(void* host, ref Array!SaveName names) {
             names.append(SaveName.of(file[0 .. $ - SAVE_SUFFIX.length]));
         }
     }
-    visitFiles(SAVE_DIRECTORY.ptr, &add);
+    char[PATH_CAPACITY] directory = 0;
+    dataPathOf(SAVE_DIRECTORY.ptr, directory[]);
+    visitFiles(directory.ptr, &add);
 }
 
 size_t savedStart(void* host, SaveName name, ubyte[] into) {
@@ -328,7 +339,7 @@ void saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
     if (!own.isDriven) {
         char[PATH_CAPACITY] path = 0;
         currentPathOf(*own, name, path);
-        makeDirectory(SAVE_DIRECTORY.ptr);
+        makeParentDirectories(path.ptr);
         if (!writeFile(path.ptr, bytes)) {
             fprintf(stderr, "cannot write the save %s\n", path.ptr);
         }
@@ -390,6 +401,17 @@ void refused(void* host, const(char)* problem) {
 void configChanged(void* host) {
     Session* own = cast(Session*) host;
     own.saveConfig();
+}
+
+void pictureAsked(void* host) {
+    Session* own = cast(Session*) host;
+    own.marks.set(SessionMark.pictureAsked);
+}
+
+void picturePathOf(uint number, ref char[PATH_CAPACITY] path) {
+    char[PATH_CAPACITY] directory = 0;
+    dataPathOf(PICTURE_DIRECTORY.ptr, directory[]);
+    snprintf(path.ptr, path.length, "%s/%u.png", directory.ptr, number);
 }
 
 struct Session {
@@ -553,8 +575,8 @@ struct Session {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
         flow.store = SaveStore(&this, &savedNames, &savedStart, &savedGame, &saveGame, &removeSaved);
-        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused, &configChanged);
-        game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE);
+        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused, &configChanged, &pictureAsked);
+        game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
         game.comfort = config.comfort;
         game.rules = flow.rules;
         game.world.graph.bindView();
@@ -1023,6 +1045,38 @@ struct Session {
         }
     }
 
+    void finishPicture() {
+        if (renderer.capturedImage() !is null) {
+            writePicture(renderer.capturedImage());
+        } else if (marks.has(SessionMark.pictureAsked) && !renderer.captureMarks.has(CaptureMark.copying)) {
+            game.write(0, "the picture could not be taken");
+        }
+        marks.clear(SessionMark.pictureAsked);
+    }
+
+    void writePicture(const(ubyte)[] image) {
+        uint width = renderer.capturedExtent.width;
+        uint height = renderer.capturedExtent.height;
+        Array!ubyte pixels;
+        pixels.resize(cast(size_t) width * height * RGBA_BYTES);
+        copyAsRgba(pixels.slice(), image, renderer.capturedOrder());
+        char[PATH_CAPACITY] path = 0;
+        uint number = 1;
+        picturePathOf(number, path);
+        while (isFile(path.ptr)) {
+            number += 1;
+            picturePathOf(number, path);
+        }
+        makeParentDirectories(path.ptr);
+        char[NOTE_CAPACITY] note;
+        if (writePng(path.ptr, width, height, pixels.slice())) {
+            game.write(0, printed(note[], "picture kept as %s", path.ptr));
+        } else {
+            game.write(0, printed(note[], "could not write the picture %s", path.ptr));
+        }
+        pixels.release();
+    }
+
     void updateWindowTitle() {
         char[STATUS_CAPACITY] title = statusLine(game, mouse, meter);
         storeTitle(title.ptr);
@@ -1037,6 +1091,7 @@ struct Session {
         flow.lastSave = started;
         while (isRunning) {
             double waitStart = nowSeconds();
+            spendSpare(game.world);
             renderer.waitForDisplay();
             double now = nowSeconds();
             if (renderer.core.isPresentWaitable()) {
@@ -1079,6 +1134,8 @@ struct Session {
                 if (isDriven) {
                     drive.record(now, dt.value, (stepEnd - stepStart) * MILLISECONDS_PER_SECOND, driven, game.world.cameraPosition, game.world.graph);
                     renderer.captureMarks.put(CaptureMark.wanted, drive.wantsImage());
+                } else {
+                    renderer.captureMarks.put(CaptureMark.wanted, marks.has(SessionMark.pictureAsked));
                 }
                 hud.buildMarkers(game);
                 hud.config = config;
@@ -1098,6 +1155,8 @@ struct Session {
                     if (drive.isDone()) {
                         marks.set(SessionMark.stopped);
                     }
+                } else {
+                    finishPicture();
                 }
                 bool refreshed = meter.tick(now, clock);
                 if (refreshed) {

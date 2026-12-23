@@ -20,6 +20,7 @@ BOUND(0, 0) uniform Common {
     vec4 patch_bands;
     vec4 grain_gains;
     vec4 grain_scales;
+    vec4 dark_look;
     vec2 half_tangents;
     float depth_scale;
     float view_parity;
@@ -45,7 +46,7 @@ BOUND(0, 0) uniform Common {
     float detail_shown;
     float shape_distance;
     float mark_rim;
-    uvec4 lettered_materials[2];
+    float dark_sight;
     uvec4 hazy_materials[2];
     uvec4 clear_materials[2];
     uvec4 lens_only[SET_VECTORS];
@@ -88,6 +89,11 @@ BOUND(0, 0) uniform Common {
     vec4 land_unders[4];
     mat4 land_maps[4];
     vec4 land_map_ranges[4];
+    vec4 land_airs[4];
+    vec4 land_bands[4];
+    vec4 land_deeps[4];
+    vec4 land_deep_bands[4];
+    uvec4 land_waters;
     uint land_mapped;
     uint land_map_rings;
     uint land_map_azimuths;

@@ -71,39 +71,24 @@ enum string POLE_STEP = "base:wood-planks";
 enum int POLE_LINE_EDGES = 4;
 enum string SUBWAY_RAILING = "base:steel";
 enum string SUBWAY_RIM = "base:pollen";
-enum string SUBWAY_MEZZANINE = "base:ceiling-tile";
-enum string SUBWAY_TRANSFER = "base:acacia-wood";
-enum int SUBWAY_RAILING_X = 4;
-enum int SUBWAY_RAILING_Z = 6;
-enum int SUBWAY_RIM_X = 2;
-enum int SUBWAY_MIDDLE = 12;
-enum int SUBWAY_MEZZANINE_X = -3;
-enum int SUBWAY_MEZZANINE_Y = -6;
-enum int SUBWAY_MEZZANINE_Z = 9;
-enum string SUBWAY_RAIL = "base:steel";
-enum int SUBWAY_JUNCTION_X = -1;
-enum int SUBWAY_JUNCTION_Z = 1;
-enum int SUBWAY_TRANSFER_X = 3;
-enum int SUBWAY_TRANSFER_Y = -8;
+enum int SUBWAY_RAILING_X = 3;
+enum int SUBWAY_RAILING_Z = 10;
+enum int SUBWAY_RIM_Z = 9;
+enum int SUBWAY_MIDDLE = 7;
+enum int SUBWAY_WALL_Z = 3;
+enum int SUBWAY_BED = -8;
+enum int SUBWAY_PLATFORM = -5;
 enum uint MAZE_GROUND = tagNamed("lattice:maze");
 enum int MAZE_EDGES_AWAY = 5;
 enum float MAZE_ASIDE = 0.5f;
 enum float MAZE_ALONG = 8;
 enum string MAZE_DECK = "base:wood-planks";
 enum string SUBWAY_BALLAST = "base:gravel";
-enum int LOWEST_BORE = -12;
-enum int SHALLOW_BALLAST = -8;
+enum int LOWEST_DOOR = -11;
 enum int HIGHEST_DOOR = -4;
 enum int DOOR_Z = 4;
 enum int DOOR_RUN = 5;
-enum int DEEP_RIM = -11;
-enum int SHALLOW_RIM = -6;
 enum string SUBWAY_ABANDONED_WALL = "base:wet-concrete";
-enum string SUBWAY_WINDOW = "base:glass";
-enum int SUBWAY_WALL_X = 5;
-enum int SUBWAY_WALL_Y = -2;
-enum int SUBWAY_WINDOW_X = -2;
-enum int SUBWAY_WINDOW_RISE = 3;
 immutable string[2] STREET_MATERIALS =["base:basalt", "base:white-brick"];
 immutable string[7] TOWER_MATERIALS = ["base:concrete", "base:white-brick", "base:grey-brick", "base:sandstone", "base:wood-planks", "base:steel", "base:marble"];
 immutable string[5] BACKROOMS_FLOORS = ["base:carpet", "base:damp-carpet", "base:red-carpet", "base:concrete", "base:marble"];
@@ -583,44 +568,24 @@ struct Sided {
     }
 }
 
+bool isStation(ref Script world, Sided end) {
+    return end.holds(world, SUBWAY_MIDDLE, SUBWAY_PLATFORM, SUBWAY_RIM_Z, SUBWAY_RIM);
+}
+
 bool isEntrance(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_RAILING_X, 1, SUBWAY_RAILING_Z, SUBWAY_RAILING);
-}
-
-bool isStation(ref Script world, Sided end, int rim) {
-    return end.holds(world, SUBWAY_RIM_X, rim, SUBWAY_MIDDLE, SUBWAY_RIM);
-}
-
-bool isDeepEntrance(ref Script world, Sided end) {
-    return isEntrance(world, end) && end.holds(world, SUBWAY_MEZZANINE_X, SUBWAY_MEZZANINE_Y, SUBWAY_MEZZANINE_Z, SUBWAY_MEZZANINE);
-}
-
-bool isShallowStation(ref Script world, Sided end) {
-    return isStation(world, end, SHALLOW_RIM);
+    return end.holds(world, SUBWAY_RIM_Z, SUBWAY_PLATFORM, SUBWAY_MIDDLE, SUBWAY_RIM) && end.holds(world, SUBWAY_RAILING_X, 0, SUBWAY_RAILING_Z, SUBWAY_RAILING);
 }
 
 bool isAbandonedStation(ref Script world, Sided end) {
-    return (isStation(world, end, DEEP_RIM) || isStation(world, end, SHALLOW_RIM)) && end.holds(world, SUBWAY_WALL_X, SUBWAY_WALL_Y, SUBWAY_MIDDLE, SUBWAY_ABANDONED_WALL);
+    return isStation(world, end) && end.holds(world, SUBWAY_MIDDLE, SUBWAY_BED + 1, SUBWAY_WALL_Z, SUBWAY_ABANDONED_WALL);
 }
 
-bool isDeepParkedCar(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_WINDOW_X, LOWEST_BORE + SUBWAY_WINDOW_RISE, SUBWAY_MIDDLE, SUBWAY_WINDOW);
-}
-
-bool isRailJunction(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_JUNCTION_X, LOWEST_BORE + 1, SUBWAY_JUNCTION_Z, SUBWAY_RAIL) && !end.holds(world, SUBWAY_JUNCTION_X, LOWEST_BORE + 1, SUBWAY_JUNCTION_Z + 1, SUBWAY_RAIL) && !isStation(world, end, DEEP_RIM) && end.holds(world, -2, LOWEST_BORE + 1, 5, SUBWAY_RAIL) && end.holds(world, 1, LOWEST_BORE + 1, 5, SUBWAY_RAIL);
-}
-
-bool isTransfer(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_TRANSFER_X, SUBWAY_TRANSFER_Y, 1, SUBWAY_TRANSFER);
-}
-
-bool isContinuedStation(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_RIM_X, DEEP_RIM, 1, SUBWAY_RIM) || end.holds(world, SUBWAY_RIM_X, SHALLOW_RIM, 1, SUBWAY_RIM);
+bool isKeptStation(ref Script world, Sided end) {
+    return isStation(world, end) && !isAbandonedStation(world, end);
 }
 
 int floorUp(ref Script world, Sided end, int z) {
-    int y = LOWEST_BORE;
+    int y = LOWEST_DOOR;
     while (y < HIGHEST_DOOR && end.isFilled(world, 0, y, z)) {
         y += 1;
     }
@@ -628,31 +593,7 @@ int floorUp(ref Script world, Sided end, int z) {
 }
 
 bool isWellDoor(ref Script world, Sided end) {
-    return world.game.world.graph.probeWorldPort(siteOf(end.site)) && (end.holds(world, 0, LOWEST_BORE, DOOR_Z + DOOR_RUN, SUBWAY_BALLAST) || end.holds(world, 0, SHALLOW_BALLAST, DOOR_Z + DOOR_RUN, SUBWAY_BALLAST)) && !end.isFilled(world, 0, floorUp(world, end, DOOR_Z), DOOR_Z);
-}
-
-bool isBesideStation(ref Script world, SiteFrame site, int rim) {
-    Graph* graph = &world.game.world.graph;
-    SiteFrame[2] beside = [graph.view.turnSite(site, Turn.right), graph.view.turnSite(site, Turn.left)];
-    uint found = 0;
-    foreach (way; beside) {
-        foreach (mirror; MIRRORS) {
-            if (isStation(world, Sided(way, mirror), rim)) {
-                found += 1;
-            }
-        }
-    }
-    return found > 0;
-}
-
-bool isEntranceCorner(ref Script world, Sided end) {
-    if (!isEntrance(world, end)) {
-        return false;
-    } else if (isStation(world, end, DEEP_RIM)) {
-        return isBesideStation(world, end.site, DEEP_RIM);
-    } else {
-        return isStation(world, end, SHALLOW_RIM) && isBesideStation(world, end.site, SHALLOW_RIM);
-    }
+    return world.game.world.graph.probeWorldPort(siteOf(end.site)) && end.holds(world, 0, SUBWAY_BED, DOOR_Z + DOOR_RUN, SUBWAY_BALLAST) && !end.isFilled(world, 0, floorUp(world, end, DOOR_Z), DOOR_Z);
 }
 
 Maybe!Sided ensureSided(alias matches)(ref Script world) {

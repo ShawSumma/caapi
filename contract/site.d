@@ -92,6 +92,42 @@ struct Weight {
     double atHigh;
 }
 
+enum Cover : ubyte {
+    over,
+    intoAir,
+    intoSolid,
+}
+
+enum Limb : ubyte {
+    solid,
+    built,
+    filled,
+    leafy,
+}
+
+enum Spin : ubyte {
+    still,
+    spinning,
+}
+
+enum Turning : ubyte {
+    none,
+    outward,
+}
+
+struct ZoneTurn {
+    Turning turning;
+    Down held;
+    Span ramp;
+}
+
+struct Pull {
+    Down down;
+    Weight weight;
+    Spin spin;
+    ZoneTurn turn;
+}
+
 struct Pen {
     double[16] frame;
     double[4] ground;

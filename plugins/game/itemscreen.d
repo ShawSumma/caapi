@@ -16,16 +16,37 @@ import plugins.game.crafts : Crafting, RecipePlan, StationsNear, activeCraft, is
 import plugins.game.game : Game, isCatalogued;
 import plugins.game.guide : aboutOf;
 import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, RED, TRASH, WHITE, craftIcon, craftLabel, faded;
-import plugins.game.icons : TRASH_DRAWING;
+import plugins.game.icons : Icon, TRASH_DRAWING, iconOf;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.mining : toolFor;
 import plugins.game.names : NAME_CAPACITY, displayName, itemName, stationName, toolName;
 import plugins.game.overlays : craftWait;
 import plugins.game.screens : MOST_LINKED, linkLabel, openLinked;
 import plugins.game.ui : FEW_CRAFTS, UiAction, UiKind;
-import plugins.game.widgets : MOST_TIPS, RowButton, Tip, actOn, closingTitle, equipmentRow, heading, itemTooltip, slotGrid, stackTooltip, titled, titledAmong, tooltip, tooltipLines, window;
+import plugins.game.widgets : MOST_TIPS, RowButton, Tip, WIDE_COLUMNS, actOn, closingTitle, equipmentRow, heading, itemTooltip, slotGrid, stackTooltip, titledAmong, titledIn, tooltip, tooltipLines, windowOf;
 
-enum float LEAST_CELL_LINES = 1.4f;
+struct CatalogGroup {
+    Icon icon;
+    string title;
+}
+
+immutable CatalogGroup[12] CATALOG_GROUPS = [
+    CatalogGroup(Icon.made, "building"),
+    CatalogGroup(Icon.stone, "stone and soil"),
+    CatalogGroup(Icon.plant, "plants"),
+    CatalogGroup(Icon.liquid, "liquids"),
+    CatalogGroup(Icon.station, "stations"),
+    CatalogGroup(Icon.storage, "storage"),
+    CatalogGroup(Icon.electrical, "signals and pipes"),
+    CatalogGroup(Icon.tool, "tools"),
+    CatalogGroup(Icon.frame, "frames"),
+    CatalogGroup(Icon.instrument, "instruments"),
+    CatalogGroup(Icon.part, "parts"),
+    CatalogGroup(Icon.vial, "vials"),
+];
+enum uint ITEM_ROWS = 2;
+enum float SLOTS_SHARE = 0.45f;
+enum float LEAST_CELL_LINES = 1.5f;
 enum uint CRAFT_COLUMNS = 34;
 enum float WAITING_SHADE = 0.35f;
 enum float NEVER_SHADE = 0.55f;
@@ -45,7 +66,7 @@ void buildInventory(ref Hud hud, ref const Game game, ref const Controls control
     buttons[count] = RowButton("close", closing);
     count += 1;
     const(char)[] key = keyLabel(controls.bindings.keys[Action.inventory].slice());
-    Box content = titledAmong(hud, window(hud, area), closingTitle("inventory", key, titleBuffer[]), buttons[0 .. count]);
+    Box content = titledAmong(hud, windowOf(hud, area, WIDE_COLUMNS), closingTitle("inventory", key, titleBuffer[]), buttons[0 .. count]);
     buildItems(hud, game, content, HAND);
 }
 
@@ -53,61 +74,91 @@ void buildCatalogScreen(ref Hud hud, ref const Game game, ref const Controls con
     char[LINE_CAPACITY] titleBuffer;
     UiAction closing = {kind: UiKind.close};
     const(char)[] key = keyLabel(controls.bindings.keys[Action.catalog].slice());
-    Box content = titled(hud, area, closingTitle("catalog: every block and ware", key, titleBuffer[]), "close", closing);
+    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), closingTitle("catalog", key, titleBuffer[]), "close", closing);
     buildCatalog(hud, game, content);
 }
 
-uint columnsFor(ref const Hud hud, Box content, float cell) {
-    return cast(uint) higherOf(floorf((content.w + hud.padding()) / (cell + hud.padding())), 1.0f);
+struct CatalogPanes {
+    Box list;
+    Box slots;
+    float cell;
 }
 
-bool isCatalogFitting(ref const Hud hud, Box content, uint shown, float itemCell, float slotCell) {
-    uint columns = columnsFor(hud, content, itemCell);
-    uint itemRows = (shown + columns - 1) / columns;
-    float items = itemRows * (itemCell + hud.padding());
-    float slots = (PACK_ROWS + 1) * (slotCell + hud.padding());
-    return columnsFor(hud, content, slotCell) >= HOTBAR_SLOTS && hud.rowHeight() + items + slots + 2 * hud.padding() <= content.h;
+CatalogPanes catalogPanesOf(ref const Hud hud, Box content) {
+    float pad = hud.padding();
+    float gap = 2 * hud.inset();
+    float beside = lowerOf(hud.hotbarSide(), floorf(content.w * SLOTS_SHARE / HOTBAR_SLOTS) - pad);
+    if (beside >= hud.atlas.lineHeight * LEAST_CELL_LINES) {
+        float wide = HOTBAR_SLOTS * (beside + pad) - pad;
+        Box list = Box(content.x, content.y, content.w - wide - gap, content.h);
+        return CatalogPanes(list, Box(content.x + content.w - wide, content.y, wide, content.h), beside);
+    } else {
+        float cell = lowerOf(hud.hotbarSide(), floorf((content.w + pad) / HOTBAR_SLOTS) - pad);
+        float high = hud.rowHeight() + (PACK_ROWS + 1) * (cell + pad) + pad;
+        Box list = Box(content.x, content.y, content.w, content.h - high - pad);
+        return CatalogPanes(list, Box(content.x, content.y + content.h - high, content.w, high), cell);
+    }
+}
+
+void cataloguedAs(ref const Game game, Icon icon, ref Array!Item items) {
+    items.clear();
+    foreach (index; 1 .. game.crafting.items.itemCount()) {
+        Item item = game.crafting.items.itemAt(index);
+        if (game.isCatalogued(item) && iconOf(*game.tables, item) == icon) {
+            items.append(item);
+        }
+    }
+}
+
+Maybe!Item itemRows(ref Hud hud, ref Panel panel, const(Item)[] items) {
+    float pad = hud.padding();
+    float side = ITEM_ROWS * panel.row - pad;
+    uint across = higherOf(cast(uint) floorf((panel.width + pad) / (side + pad)), 1u);
+    Maybe!Item hovered;
+    size_t first = 0;
+    while (first < items.length) {
+        if (panel.takes(ITEM_ROWS)) {
+            foreach (index; first .. lowerOf(first + across, items.length)) {
+                Box box = Box(panel.x + (index - first) * (side + pad), panel.y, side, side);
+                hud.stackCell(box, Stack(items[index], 1), RAISED);
+                UiAction take = {kind: UiKind.takeItem, index: items[index].id};
+                hud.hotspot(box, take);
+                if (hud.isUnderCursor(box)) {
+                    hud.outline(box, hud.scale, WHITE);
+                    hovered = Maybe!Item.of(items[index]);
+                }
+            }
+            foreach (_; 0 .. ITEM_ROWS) {
+                panel.advance();
+            }
+        }
+        first += across;
+    }
+    return hovered;
 }
 
 void buildCatalog(ref Hud hud, ref const Game game, Box content) {
-    float pad = hud.padding();
-    float row = hud.rowHeight();
-    uint shown = 0;
-    foreach (index; 1 .. game.crafting.items.itemCount()) {
-        if (game.isCatalogued(game.crafting.items.itemAt(index))) {
-            shown += 1;
-        }
-    }
-    float least = hud.atlas.lineHeight * LEAST_CELL_LINES;
-    float cell = hud.hotbarSide();
-    while (cell > least && !isCatalogFitting(hud, content, shown, cell, cell)) {
-        cell -= hud.scale;
-    }
-    float itemCell = cell;
-    while (itemCell > hud.scale && !isCatalogFitting(hud, content, shown, itemCell, cell)) {
-        itemCell -= hud.scale;
-    }
-    uint columns = columnsFor(hud, content, itemCell);
-    hud.clippedText(content.x, content.y, content.w, "click takes a stack, right click takes one. Put it in a slot below", DIM);
+    CatalogPanes panes = catalogPanesOf(hud, content);
+    Panel panel = hud.scrollPanel(panes.list, Column.first);
+    hud.row(panel, "click takes a stack, right click takes one", DIM);
     Maybe!Item hovered;
-    uint placed = 0;
-    foreach (index; 1 .. game.crafting.items.itemCount()) {
-        Item item = game.crafting.items.itemAt(index);
-        if (game.isCatalogued(item)) {
-            Box box = Box(content.x + (placed % columns) * (itemCell + pad), content.y + row + (placed / columns) * (itemCell + pad), itemCell, itemCell);
-            hud.stackCell(box, Stack(item, 1), RAISED);
-            UiAction take = {kind: UiKind.takeItem, index: item.id};
-            hud.hotspot(box, take);
-            if (hud.isUnderCursor(box)) {
-                hud.outline(box, hud.scale, WHITE);
-                hovered = Maybe!Item.of(item);
+    Array!Item items;
+    foreach (ref group; CATALOG_GROUPS) {
+        cataloguedAs(game, group.icon, items);
+        if (items.length > 0) {
+            heading(hud, panel, group.title);
+            Maybe!Item over = itemRows(hud, panel, items.slice());
+            if (over.exists) {
+                hovered = over;
             }
-            placed += 1;
         }
     }
+    items.release();
+    hud.closeScroll(panel, panes.list, Column.first);
+    Panel mine = Panel(panes.slots.x, panes.slots.y, hud.rowHeight(), panes.slots.w, 1);
+    heading(hud, mine, "inventory");
     Maybe!Stack slotHovered;
-    float gridTop = content.y + row + ((placed + columns - 1) / columns) * (itemCell + pad) + pad;
-    slotGrid(hud, game.inventory, UiKind.slot, content.x, gridTop, cell, slotHovered);
+    slotGrid(hud, game.inventory, UiKind.slot, panes.slots.x, mine.y, panes.cell, slotHovered);
     char[NAME_CAPACITY] storage;
     if (hovered.exists) {
         catalogTooltip(hud, game, hovered.value, game.itemName(hovered.value, storage[]));
@@ -129,7 +180,7 @@ void buildStation(ref Hud hud, ref const Game game, Box area) {
     char[NAME_CAPACITY] place;
     UiAction closing = {kind: UiKind.close};
     RowButton[2] buttons = [RowButton("clockwork", actOn(&openClockwork, 0)), RowButton("close", closing)];
-    Box content = titledAmong(hud, window(hud, area), game.stationName(game.workstation, place[]), buttons[]);
+    Box content = titledAmong(hud, windowOf(hud, area, WIDE_COLUMNS), game.stationName(game.workstation, place[]), buttons[]);
     uint built = 0;
     foreach (ref display; game.linkage.displays) {
         if (built == 0 && display.station(hud, game, content, game.workstation)) {
@@ -156,7 +207,7 @@ void trashRow(ref Hud hud, ref const Game game, float x, float y, float cell, re
     hud.button(button, "destroy", clearing);
     hud.stackCell(slot, game.trash, TRASH);
     if (game.trash.isEmpty) {
-        hud.drawIcon(slot, TRASH_DRAWING, TRASH);
+        hud.drawIcon(slot, TRASH_DRAWING, WHITE, TRASH);
     }
     UiAction click = {kind: UiKind.trashSlot};
     hud.hotspot(slot, click);

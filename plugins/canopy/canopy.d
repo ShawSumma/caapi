@@ -7,10 +7,10 @@ import contract.content : Content;
 import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Site, SitePart, Span, Spot;
-import contract.tags : tagNamed;
+import contract.tags : KindTag, kindNamed;
 import plugins.turtle.turtle : Drawing, FACE_CORNERS, Turtle, boxOf, cornersOf, higherOf, lowerOf, mixed, roll, upright;
 
-enum uint CANOPY_TAG = tagNamed("canopy:canopy");
+enum KindTag CANOPY_TAG = kindNamed("canopy:canopy");
 enum string LOOK = "base:sky";
 enum uint PLANE_WAYS = 4;
 enum int LEAST_RADIUS = 5;

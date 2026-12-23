@@ -45,8 +45,10 @@ enum float SWATCH_INSET_SHARE = 0.15f;
 enum char ICON_INK = '#';
 enum float ICON_SHARE = 0.85f;
 enum float ICON_EDGE_SHADE = 0.3f;
+enum float ICON_INK_LIGHT = 0.35f;
 enum size_t COUNT_LABEL_CAPACITY = 12;
 enum float BAR_BACK_SHARE = 0.25f;
+enum float BAR_INSET_SHARE = 0.2f;
 enum size_t LINE_CAPACITY = 128;
 enum uint MOST_NOTE_LINES = 3;
 enum float NEEDLE_THICKNESS = 1.5f;
@@ -60,6 +62,7 @@ enum uint WHITE = rgba(255, 255, 255, 255);
 enum uint BLACK = rgba(0, 0, 0, 255);
 enum uint PANEL = rgba(12, 16, 26, 190);
 enum uint SOLID = rgba(18, 22, 32, 245);
+enum uint TITLE_BAND = rgba(34, 40, 56, 245);
 enum uint RAISED = rgba(48, 56, 74, 235);
 enum uint HOVERED = rgba(78, 90, 118, 245);
 enum uint RIM = rgba(225, 225, 215, 210);
@@ -91,6 +94,13 @@ uint shaded(uint color, float share) {
     uint red = cast(uint)((color & 0xFF) * share);
     uint green = cast(uint)(((color >> 8) & 0xFF) * share);
     uint blue = cast(uint)(((color >> 16) & 0xFF) * share);
+    return rgba(red, green, blue, color >> 24);
+}
+
+uint lightened(uint color, float share) {
+    uint red = cast(uint)((color & 0xFF) * (1 - share) + 255 * share);
+    uint green = cast(uint)(((color >> 8) & 0xFF) * (1 - share) + 255 * share);
+    uint blue = cast(uint)(((color >> 16) & 0xFF) * (1 - share) + 255 * share);
     return rgba(red, green, blue, color >> 24);
 }
 
@@ -292,16 +302,37 @@ struct Panning {
 struct Overruns {
     uint cuts;
     uint strays;
+    uint semicolons;
     char[LINE_CAPACITY] first = 0;
+    char[LINE_CAPACITY] punctuated = 0;
 
     void cut(const(char)[] line) {
         if (cuts == 0) {
-            size_t length = lowerOf(line.length, first.length - 1);
-            memcpy(first.ptr, line.ptr, length);
-            first[length] = 0;
+            kept(first, line);
         }
         cuts += 1;
     }
+
+    void punctuate(const(char)[] line) {
+        if (semicolons == 0) {
+            kept(punctuated, line);
+        }
+        semicolons += 1;
+    }
+}
+
+void kept(ref char[LINE_CAPACITY] into, const(char)[] line) {
+    size_t length = lowerOf(line.length, into.length - 1);
+    memcpy(into.ptr, line.ptr, length);
+    into[length] = 0;
+}
+
+bool hasSemicolon(const(char)[] line) {
+    size_t index = 0;
+    while (index < line.length && line[index] != ';') {
+        index += 1;
+    }
+    return index < line.length;
 }
 
 struct Hud {
@@ -365,6 +396,9 @@ struct Hud {
     void text(float x, float top, const(char)[] line, uint color) {
         float pen = floorf(x);
         float baseline = floorf(top) + atlas.ascent;
+        if (hasSemicolon(line)) {
+            overruns.punctuate(line);
+        }
         foreach (character; line) {
             if (character >= FIRST_CHARACTER && character <= LAST_CHARACTER) {
                 AtlasGlyph glyph = atlas.glyphs[character - FIRST_CHARACTER];
@@ -412,6 +446,10 @@ struct Hud {
 
     float padding() const {
         return TEXT_PADDING * scale;
+    }
+
+    float inset() const {
+        return 2 * padding();
     }
 
     float rowHeight() const {
@@ -585,8 +623,9 @@ struct Hud {
     }
 
     void fillBar(float x, float y, float w, float share, uint color) {
-        rect(x, y, w, atlas.lineHeight, faded(WHITE, BAR_BACK_SHARE));
-        rect(x, y, w * clamped(share, 0.0f, 1.0f), atlas.lineHeight, color);
+        float inset = floorf(atlas.lineHeight * BAR_INSET_SHARE);
+        rect(x, y + inset, w, atlas.lineHeight - 2 * inset, RAISED);
+        rect(x, y + inset, w * clamped(share, 0.0f, 1.0f), atlas.lineHeight - 2 * inset, color);
     }
 
     bool isUnderCursor(Box box) const {
@@ -598,6 +637,15 @@ struct Hud {
     }
 
     void button(Box box, const(char)[] label, Maybe!UiAction action) {
+        float room = box.w - 2 * padding();
+        buttonLabelledAt(box, floorf(higherOf(room - textWidth(label), 0.0f) / 2), label, action);
+    }
+
+    void listButton(Box box, const(char)[] label, Maybe!UiAction action) {
+        buttonLabelledAt(box, 0, label, action);
+    }
+
+    void buttonLabelledAt(Box box, float indent, const(char)[] label, Maybe!UiAction action) {
         uint color = DIM;
         uint fill = PANEL;
         if (action.exists) {
@@ -609,7 +657,7 @@ struct Hud {
             fill = HOVERED;
         }
         rect(box.x, box.y, box.w, box.h, fill);
-        clippedText(box.x + padding(), box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding(), label, color);
+        clippedText(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
     }
 
     void pointAt(float x, float y) {
@@ -735,19 +783,19 @@ struct Hud {
         }
     }
 
-    void drawIcon(Box box, ref const Drawing drawing, uint edge) {
+    void drawIcon(Box box, ref const Drawing drawing, uint ink, uint edge) {
         float pixel = higherOf(floorf(box.w * ICON_SHARE / ICON_SIDE), 1.0f);
         float side = pixel * ICON_SIDE;
         ScreenPoint corner = ScreenPoint(floorf(box.x + (box.w - side) / 2), floorf(box.y + (box.h - side) / 2));
         iconRuns(drawing, corner, pixel, higherOf(floorf(pixel / 2), 1.0f), edge);
-        iconRuns(drawing, corner, pixel, 0, WHITE);
+        iconRuns(drawing, corner, pixel, 0, ink);
     }
 
     void itemIcon(Box box, Item item, float strength) {
         if (item.kind != ItemKind.nothing) {
             uint color = swatchOf(*tables, item);
             rect(box.x, box.y, box.w, box.h, faded(color, strength));
-            drawIcon(box, DRAWINGS[iconOf(*tables, item)], faded(shaded(color, ICON_EDGE_SHADE), strength));
+            drawIcon(box, DRAWINGS[iconOf(*tables, item)], faded(lightened(color, ICON_INK_LIGHT), strength), faded(shaded(color, ICON_EDGE_SHADE), strength));
         }
     }
 

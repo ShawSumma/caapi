@@ -117,7 +117,7 @@ void captureReplay(ref Script world) {
     uint edited = editedCells(world.game);
     world.check(clicked && edited > editedBefore && world.game.inventory.slots[0].isEmpty && !world.game.inventory.slots[HOTBAR_SLOTS].isEmpty, "the captured session did no real work: clicked %d, cells edited %u, slot 0 empty %d", clicked, edited - editedBefore, world.game.inventory.slots[0].isEmpty);
     if (!world.isFailed) {
-        Game replayed = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage);
+        Game replayed = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
         replayed.supply = ChunkSupply.onDemand;
         Replay replay = Replay.of(&replayed, session.capture.written.bytes.slice());
         Advance advanced = replay.next();

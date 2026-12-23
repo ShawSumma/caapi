@@ -1,13 +1,14 @@
 module plugins.caves.caves;
 
-import core.stdc.math : asinh, atan2, ceil, cos, fabs, floor, sin, sqrt, tanh;
+import core.stdc.math : asinh, atan2, ceil, fabs, floor, sin, sqrt, tanh;
 import contract.material : Material, Surface;
 import contract.site : Pen, SitePart;
 import contract.tags : MaybeIndex;
-import plugins.carve.carve : Choice, MOST_ROW, Painting, Slab, Triad, centerOf, Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, chartOf, crossed, dot, edgeHash, fromAlong, latticeHash, length, minus, mixed, noiseAt, normalized, opposite, penCarried, physicalOf, plus, rejected, scaled, squared, triadAt;
+import plugins.carve.carve : Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, centerOf, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
 import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, neighborOf, placeOf, probeWell, themeOf;
-import plugins.caves.tables : ADIT_HALL, ADIT_LEAD, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_CHOICES, ARM_LENGTH, ARM_SALT, ARM_TILT, ARM_WIDTH, BASALT_LENGTH, BASALT_WIDTH, BEAM_CHOICES, BEAM_FLOOR, BEAM_HEIGHT, BEAM_LENGTH, BEAM_ROOT, BEAM_SALT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BEAM_WIDTH, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, DOME_SALT, DOME_SPREAD, DRIPSTONE_LENGTH, DRIPSTONE_WIDTH, EMBER_HANGING, EMBER_STANDING, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, Formations, GATE_AFTER, GATE_BEFORE, GLOW_HANGING, GLOW_STANDING, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, GYPSUM_HANGING, HAND_SKEW, HANG_LENGTH, HANG_REACH, HUB_DROP, ICICLES, ICICLE_LENGTH, ICICLE_WIDTH, JUNCTION_MARGIN, Joint, LEAST_ARMS, LEAST_BEAMS, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_STONES, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LID_FROM, LID_THICKNESS, LOWERED, Lid, MARBLE_LENGTH, MARBLE_SALT, MARBLE_WIDTH, MARKER_HEIGHT, MARKER_LIT, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_WIDE, Mouth, NECK_LIP, NECK_MOST, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GULLY, PAD_UNTIL, PILLARS, PILLAR_WIDTH, PIT_CORE, PIT_RADIUS, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, ROOTS_HANGING, ROOTS_STANDING, ROOT_LENGTH, ROOT_WIDTH, RUBBLE_PATCH, Rules, SALT_STRIDE, SHAFT_RADIUS, SINK_DIP, SINK_THROAT, SKIN, SMOOTH_STEEPEST, SOIL_DEPTH, STAIR_SALT, STALK_LENGTH, STALK_WIDTH, STAND_LENGTH, STAND_REACH, STONE_CHOICES, STONE_FOOT, STONE_GATE, STONE_HEIGHT, STONE_REACH, STONE_RING, STONE_SALT, STONE_TOP, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, Spread, TIGHT_JUNCTION, TREAD_THICKNESS, TUBE_HEIGHT, Top, WALKED_GRADE, WELL_RADIUS, WellPass, choiceOf, pickIn, Caves, Materials, Tuning;
-import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, between, clamped, hashedAround, higherOf, lowerOf, signOf, smoothed, unitOf;
+import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Mouth, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn, Caves, Materials, Tuning;
+import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, WAYS, WAY_COUNT, Way, along, between, clamped, hashedAround, higherOf, lowerOf, opposite, signOf, smoothed, unitOf;
+import plugins.turtle.vectors : Vec, crossed, dot, latticeHash, length, minus, mixed, noiseAt, normalized, plus, rejected, scaled, squared;
 
 struct Tube {
     Vec axis;
@@ -25,11 +26,10 @@ struct Tube {
     double reach = 0;
     Form form;
     Top top;
-    Lid lid;
+    Leads leads;
 }
 
-enum int ALONG_REACH = 2 * MOST_ROW;
-enum uint ALONG_STEPS = 2 * ALONG_REACH;
+enum uint ALONG_STEPS = MOST_ROW + 2;
 
 struct Bent {
     Vec stray;
@@ -43,13 +43,13 @@ struct Bends {
     static Bends of(ref const Tube tube, Vec up, double edge) {
         Bends made;
         foreach (index; 0 .. ALONG_STEPS) {
-            made.steps[index] = bentAt(tube, up, index - ALONG_REACH + 0.5, edge);
+            made.steps[index] = bentAt(tube, up, index + 0.5, edge);
         }
         return made;
     }
 
     Bent at(ref const Tube tube, Vec up, double along, double edge) const {
-        double shifted = along + ALONG_REACH - 0.5;
+        double shifted = along - 0.5;
         if (shifted >= 0 && shifted < ALONG_STEPS && floor(shifted) == shifted) {
             return steps[cast(size_t) shifted];
         } else {
@@ -106,10 +106,6 @@ struct Scene {
     double domeHeight = 0;
     double bowl = 0;
     double edge = 0;
-    double top = 0;
-    int entry;
-    int path;
-    int neck;
     double low = 0;
     double high = 0;
     double wide = 0;
@@ -160,24 +156,8 @@ bool isWalking(Form form) {
         case Form.rift:
         case Form.ledged:
             return true;
-        case Form.stair:
-        case Form.ramp:
         case Form.gully:
             return false;
-    }
-}
-
-Form formOf(Entrance entrance) {
-    final switch (entrance) {
-        case Entrance.stair:
-            return Form.stair;
-        case Entrance.pit:
-        case Entrance.adit:
-            return Form.ramp;
-        case Entrance.gully:
-            return Form.gully;
-        case Entrance.none:
-            assert(false);
     }
 }
 
@@ -223,35 +203,25 @@ void shapePassage(ref Tube tube, ref const Vertex at, ref const Vertex to, Way w
     }
 }
 
-void shapeVertical(ref Tube tube, ref const Vertex at, Way way, Form form) {
-    tube.form = form;
-    final switch (form) {
-        case Form.stair:
-            tube.radius = SHAFT_RADIUS;
-            break;
-        case Form.ramp:
-            tube.radius = PIT_RADIUS;
-            break;
-        case Form.gully:
-            tube.radius = GULLY_LONG;
-            break;
-        case Form.passage:
-        case Form.rift:
-        case Form.ledged:
-            assert(false);
-    }
+void shapeVertical(ref Tube tube, ref const Vertex at, Way way) {
+    tube.form = Form.gully;
+    tube.radius = GULLY_LONG;
     Helix helix = helixOf(along(at.frame, way));
     tube.start = fromAlong(way, helix.start);
     tube.turn = fromAlong(way, helix.turn);
 }
 
 void shapeEntrance(ref Tube tube, ref const Vertex at, Way way, ref const Vertex surface, ref Bed bed) {
-    Entrance entrance = entranceOf(surface, bed);
-    shapeVertical(tube, at, way, formOf(entrance));
-    if (entrance == Entrance.adit) {
-        aimAtDaylight(tube, surface);
-    } else if (entrance == Entrance.gully) {
-        tube.rim = gullyRimOf(surface);
+    shapeVertical(tube, at, way);
+    final switch (entranceOf(surface, bed)) {
+        case Entrance.adit:
+            aimAtDaylight(tube, surface);
+            break;
+        case Entrance.gully:
+            tube.rim = gullyRimOf(surface);
+            break;
+        case Entrance.none:
+            break;
     }
 }
 
@@ -387,9 +357,8 @@ Choice underDressed(ref const Surface ground, double depth) {
 void aimAtDaylight(ref Tube tube, ref const Vertex surface) {
     Vec out_ = axisOf(daylightOf(surface).way);
     Vec aside = handed(crossed(axisOf(downOf(surface)), out_), surface, downOf(surface));
-    double lead = ADIT_LEAD * 2 * PI / TURN_TREADS;
-    tube.start = out_.scaled(cos(lead)).minus(aside.scaled(sin(lead)));
-    tube.turn = out_.scaled(sin(lead)).plus(aside.scaled(cos(lead)));
+    tube.start = out_.scaled(-1);
+    tube.turn = aside;
 }
 
 double reachOf(ref const Tube tube) {
@@ -411,12 +380,8 @@ Tube tubeTo(ref const Vertex at, ref const Vertex to, Way way, Joint joint, ref 
             shapePassage(tube, at, to, way, bed.tuning);
             break;
         case Joint.climb:
-            Form form = Form.ramp;
-            if (unitOf(edgeHash(at.frame, way), STAIR_SALT) < bed.tuning.stairOdds) {
-                form = Form.stair;
-            }
-            shapeVertical(tube, at, way, form);
-            tube.lid = Lid.floored;
+            shapeVertical(tube, at, way);
+            tube.leads = Leads.deeper;
             break;
         case Joint.entrance:
             if (isSurface(at)) {
@@ -490,7 +455,7 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
                 Tube tube = tubeTo(at, to, way, joint, bed);
                 if (isWalking(tube.form) && tube.radius + tube.bulge > widest) {
                     widest = tube.radius + tube.bulge;
-                } else if (joint == Joint.entrance && !isSurface(at)) {
+                } else if (!isWalking(tube.form) && tube.top == Top.far) {
                     scene.landing = MaybeIndex!Tube.of(scene.count);
                 }
                 scene.tubes[scene.count] = tube;
@@ -510,7 +475,7 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
         if (scene.rule.dome > 0) {
             dome = scene.rule.dome;
         }
-        if (scene.landing.exists || isCavern(at, scene.seed, bed.tuning)) {
+        if (hasGully(scene) || isCavern(at, scene.seed, bed.tuning)) {
             dome = MOST_DOME;
         }
         if (dome < widest + JUNCTION_MARGIN) {
@@ -526,18 +491,22 @@ Scene sceneAt(ref const Vertex at, ref Bed bed) {
             scene.domeHeight = highest;
         }
         scene.low = -SKIN;
-        scene.high = MOST_DOME + SKIN;
+        scene.high = scene.domeHeight + scene.bowl * dome * dome + SKIN;
         scene.wide = (dome + SKIN) * (dome + SKIN);
         if (!scene.landing.exists) {
             addFormations(scene);
         }
     } else {
-        scene.low = MOUTH_LOW - STONE_FOOT - SKIN;
-        scene.high = STONE_TOP + SKIN;
+        scene.low = MOUTH_LOW - MOUTH_DEEP - SKIN;
+        scene.high = MOUTH_TOP + SKIN;
         scene.wide = MOUTH_WIDE * MOUTH_WIDE;
         shapeMouth(scene);
     }
     return scene;
+}
+
+bool hasGully(ref const Scene scene) {
+    return entranceTubeOf(scene) < scene.count;
 }
 
 Way[2] levelWaysOf(Way down) {
@@ -560,14 +529,6 @@ void shapeMouth(ref Scene scene) {
         scene.sways[index] = RIM_SWAYS[index] * unitOf(scene.seed, RIM_SALT + index);
         scene.phases[index] = 2 * PI * unitOf(scene.seed, RIM_SALT + RIM_WAVES + index);
     }
-    double centre = clamped(surfaceAt(scene.relief, Vec(0, 0, 0)), MOUTH_LOW, MOUTH_HIGH);
-    if (centre < 0) {
-        scene.entry = cast(int) ceil(-centre);
-    } else {
-        scene.path = cast(int) floor(centre);
-    }
-    scene.top = -scene.entry;
-    scene.neck = lowerOf(scene.entry + SINK_DIP + NECK_LIP, NECK_MOST);
     if (scene.entrance == Entrance.adit) {
         Way outward = daylightOf(scene.at).way;
         scene.cut = cutOf(scene.at.up, outward, edgeHash(scene.at.frame, outward), along(scene.at.frame, outward).forward(1).probeRelief(), scene.edge);
@@ -581,46 +542,6 @@ double rimAt(ref const Scene scene, double turn) {
         rim += scene.sways[index] * sin(RIM_LOBES[index] * angle + scene.phases[index]);
     }
     return rim;
-}
-
-double wallFloorAt(ref const Scene scene, double turn) {
-    double past = turn - scene.entry;
-    if (past < 0) {
-        past += TURN_TREADS;
-    }
-    double end = TURN_TREADS - scene.path;
-    if (past < SINK_DIP) {
-        return scene.top - floor(past);
-    } else if (past < end) {
-        return scene.top - SINK_DIP + (scene.path + SINK_DIP) * (past - SINK_DIP) / (end - SINK_DIP);
-    } else {
-        return scene.top + TURN_TREADS - floor(past);
-    }
-}
-
-bool isInGate(double turn) {
-    return turn < GATE_AFTER || turn >= TURN_TREADS - GATE_BEFORE;
-}
-
-double gateRimOf(double turn, double drop) {
-    if (isInGate(turn)) {
-        return SINK_THROAT + SMOOTH_STEEPEST * drop / WALKED_GRADE;
-    } else {
-        return 0;
-    }
-}
-
-double sinkFloorAt(ref const Scene scene, ref const Tube tube, Vec side, double surface) {
-    double turn = turnOf(tube, side);
-    double wall = lowerOf(wallFloorAt(scene, turn), surface);
-    double rim = higherOf(rimAt(scene, turn), gateRimOf(turn, surface - wall));
-    double reach = side.length;
-    if (!(reach < rim)) {
-        return surface;
-    } else {
-        double share = clamped((reach - SINK_THROAT) / (rim - SINK_THROAT), 0.0, 1.0);
-        return wall + (surface - wall) * smoothed(share);
-    }
 }
 
 enum uint ROOF_VERTICES = 1 + 4 + 4 * 3;
@@ -679,28 +600,33 @@ double rayDistance(Vec point, Vec axis) {
 }
 
 bool isClear(ref const Scene scene, Vec floorPoint) {
-    foreach (index; 0 .. scene.count) {
-        Tube tube = scene.tubes[index];
-        if (rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + fabs(tube.sway) + fabs(tube.lift) + CLEARANCE) {
-            return false;
-        }
+    uint index = 0;
+    while (index < scene.count && !isBesideTube(scene.tubes[index], floorPoint)) {
+        index += 1;
     }
-    return true;
+    return index == scene.count;
+}
+
+bool isBesideTube(ref const Tube tube, Vec floorPoint) {
+    return rayDistance(floorPoint, tube.axis) < tube.radius + tube.bulge + fabs(tube.sway) + fabs(tube.lift) + CLEARANCE;
 }
 
 bool isClearOverhead(ref const Scene scene, Vec foot) {
     Vec floor = floorAt(scene, foot);
     double top = ceilingAt(scene, sqrt(foot.squared)) + CLEARANCE;
-    foreach (index; 0 .. scene.count) {
-        double height = 0;
-        while (scene.tubes[index].top == Top.far && height <= top) {
-            if (tubeSpace(scene, index, floor.plus(scene.at.up.scaled(height))) != Space.rock) {
-                return false;
-            }
-            height += COLUMN_STEP;
-        }
+    uint index = 0;
+    while (index < scene.count && !(scene.tubes[index].top == Top.far && isOpenOver(scene, index, floor, top))) {
+        index += 1;
     }
-    return true;
+    return index == scene.count;
+}
+
+bool isOpenOver(ref const Scene scene, uint tube, Vec floor, double top) {
+    double height = 0;
+    while (height <= top && tubeSpace(scene, tube, floor.plus(scene.at.up.scaled(height))) == Space.rock) {
+        height += COLUMN_STEP;
+    }
+    return height <= top;
 }
 
 double ceilingAt(ref const Scene scene, double across) {
@@ -712,37 +638,38 @@ Vec floorAt(ref const Scene scene, Vec foot) {
     return foot.plus(scene.at.up.scaled(scene.bowl * foot.squared));
 }
 
-void hang(ref Scene scene, ulong salt, Material material, double longest, double width) {
+void hang(ref Scene scene, ulong salt, ref const Growth growth) {
     Vec side = horizontalOf(scene, salt);
     double across = scene.dome * pickIn(scene.seed, salt + 3, HANG_REACH);
     Vec foot = side.scaled(across);
     if (isClearOverhead(scene, foot)) {
         double ceiling = ceilingAt(scene, across);
-        double length = pickIn(scene.seed, salt + 4, HANG_LENGTH) * longest;
+        double length = lengthIn(scene.seed, salt + 4, growth);
         if (length > ceiling - LEAST_TIP_HEIGHT) {
             length = ceiling - LEAST_TIP_HEIGHT;
         }
         if (length > 1) {
             Vec base = floorAt(scene, foot).plus(scene.at.up.scaled(ceiling + 1));
-            scene.add(Formation(base, scene.at.up.scaled(-1), length + 1, width, material, Shape.cone));
+            scene.add(Formation(base, scene.at.up.scaled(-1), length + 1, widthIn(scene.seed, salt + 5, growth), growth.material, Shape.cone));
         }
     }
 }
 
-void stand(ref Scene scene, ulong salt, Material material, double longest, double width) {
+void stand(ref Scene scene, ulong salt, ref const Growth growth) {
     Vec side = horizontalOf(scene, salt);
+    double width = widthIn(scene.seed, salt + 5, growth);
     double across = scene.dome * pickIn(scene.seed, salt + 3, STAND_REACH);
     Vec foot = side.scaled(across);
     if (across >= width + LEAST_STAND_ASIDE && isClear(scene, foot)) {
-        double length = pickIn(scene.seed, salt + 4, STAND_LENGTH) * longest;
+        double length = lengthIn(scene.seed, salt + 4, growth);
         if (length > ceilingAt(scene, across) - 1) {
             length = ceilingAt(scene, across) - 1;
         }
-        scene.add(Formation(floorAt(scene, foot).minus(scene.at.up), scene.at.up, length + 1, width, material, Shape.cone));
+        scene.add(Formation(floorAt(scene, foot).minus(scene.at.up), scene.at.up, length + 1, width, growth.material, Shape.cone));
     }
 }
 
-void chandelier(ref Scene scene, ulong salt) {
+void chandelier(ref Scene scene, ulong salt, uint arms, ref const Growth growth) {
     Vec side = horizontalOf(scene, salt);
     double across = scene.dome * pickIn(scene.seed, salt + 3, CHANDELIER_REACH);
     Vec foot = side.scaled(across);
@@ -750,93 +677,66 @@ void chandelier(ref Scene scene, ulong salt) {
         double ceiling = ceilingAt(scene, across);
         double lowest = ceiling - LEAST_TIP_HEIGHT - HUB_DROP;
         Vec hub = floorAt(scene, foot).plus(scene.at.up.scaled(ceiling - HUB_DROP));
-        uint arms = LEAST_ARMS + cast(uint)(unitOf(scene.seed, salt + 4) * ARM_CHOICES);
         foreach (arm; 0 .. arms) {
             ulong armSalt = salt + ARM_SALT + arm * SALT_STRIDE;
             Vec outward = horizontalOf(scene, armSalt);
             double tilt = pickIn(scene.seed, armSalt + 3, ARM_TILT);
             Vec direction = scene.at.up.scaled(-1).plus(outward.scaled(tilt)).normalized;
-            double length = pickIn(scene.seed, armSalt + 4, ARM_LENGTH);
+            double length = lengthIn(scene.seed, armSalt + 4, growth);
             double sinking = -direction.dot(scene.at.up);
             if (sinking * length > lowest) {
                 length = lowest / sinking;
             }
             if (length > 1) {
-                scene.add(Formation(hub, direction, length, pickIn(scene.seed, armSalt + 5, ARM_WIDTH), scene.rule.chandelier, Shape.cone));
+                scene.add(Formation(hub, direction, length, widthIn(scene.seed, armSalt + 5, growth), growth.material, Shape.cone));
             }
         }
     }
 }
 
-void crystal(ref Scene scene, ulong salt) {
+void crystal(ref Scene scene, ulong salt, ref const Growth growth) {
     Vec side = horizontalOf(scene, salt);
     Vec across = horizontalOf(scene, salt + SALT_STRIDE);
     double height = BEAM_FLOOR + pickIn(scene.seed, salt + 3, BEAM_HEIGHT) * (scene.domeHeight - BEAM_FLOOR);
     double tilt = pickIn(scene.seed, salt + 4, BEAM_TILT);
     Vec base = floorAt(scene, side.scaled(scene.dome * BEAM_ROOT)).plus(scene.at.up.scaled(height));
     Vec direction = side.scaled(-1).plus(across.scaled(BEAM_SKEW)).plus(scene.at.up.scaled(tilt)).normalized;
-    double length = pickIn(scene.seed, salt + 5, BEAM_LENGTH);
-    scene.add(Formation(base, direction, length, pickIn(scene.seed, salt + 6, BEAM_WIDTH), scene.rule.beam, Shape.beam));
+    double length = lengthIn(scene.seed, salt + 5, growth);
+    scene.add(Formation(base, direction, length, widthIn(scene.seed, salt + 6, growth), growth.material, Shape.beam));
 }
 
-void addFormations(ref Scene scene) {
-    Rules rule = *scene.rule;
-    final switch (rule.formations) {
-        case Formations.none:
-            break;
-        case Formations.icicles:
-            foreach (index; 0 .. ICICLES) {
-                ulong salt = FORM_SALT + index * SALT_STRIDE;
-                hang(scene, salt, rule.hanging, ICICLE_LENGTH, pickIn(scene.seed, salt + 5, ICICLE_WIDTH));
+void grow(ref Scene scene, ulong salt, ref const Growth growth) {
+    uint count = countIn(scene.seed, salt + GROWTH_COUNT_SALT, growth);
+    final switch (growth.growing) {
+        case Growing.hanging:
+            foreach (index; 0 .. count) {
+                hang(scene, salt + index * SALT_STRIDE, growth);
             }
             break;
-        case Formations.dripstone:
-            foreach (index; 0 .. GLOW_HANGING) {
-                hang(scene, FORM_SALT + index * SALT_STRIDE, rule.hanging, DRIPSTONE_LENGTH, DRIPSTONE_WIDTH);
-            }
-            foreach (index; GLOW_HANGING .. GLOW_HANGING + GLOW_STANDING) {
-                stand(scene, FORM_SALT + index * SALT_STRIDE, rule.standing, DRIPSTONE_LENGTH, PILLAR_WIDTH);
+        case Growing.standing:
+            foreach (index; 0 .. count) {
+                stand(scene, salt + index * SALT_STRIDE, growth);
             }
             break;
-        case Formations.chandelier:
+        case Growing.chandelier:
             uint attempt = 0;
             uint before = scene.formationCount;
             while (attempt < CHANDELIER_ATTEMPTS && scene.formationCount == before) {
-                chandelier(scene, FORM_SALT + attempt * CHANDELIER_SALT_STEP);
+                chandelier(scene, salt + attempt * CHANDELIER_SALT_STEP, count, growth);
                 attempt += 1;
             }
-            foreach (index; 0 .. GYPSUM_HANGING) {
-                hang(scene, FORM_SALT + MARBLE_SALT + index * SALT_STRIDE, rule.hanging, MARBLE_LENGTH, MARBLE_WIDTH);
+            break;
+        case Growing.beam:
+            foreach (index; 0 .. count) {
+                crystal(scene, salt + index * BEAM_STRIDE, growth);
             }
             break;
-        case Formations.beams:
-            uint beams = LEAST_BEAMS + cast(uint)(unitOf(scene.seed, FORM_SALT) * BEAM_CHOICES);
-            foreach (index; 0 .. beams) {
-                crystal(scene, FORM_SALT + BEAM_SALT + index * BEAM_STRIDE);
-            }
-            break;
-        case Formations.columns:
-            foreach (index; 0 .. EMBER_STANDING) {
-                stand(scene, FORM_SALT + index * SALT_STRIDE, rule.standing, BASALT_LENGTH, BASALT_WIDTH);
-            }
-            foreach (index; EMBER_STANDING .. EMBER_STANDING + EMBER_HANGING) {
-                hang(scene, FORM_SALT + index * SALT_STRIDE, rule.hanging, DRIPSTONE_LENGTH, DRIPSTONE_WIDTH);
-            }
-            break;
-        case Formations.pillars:
-            foreach (index; 0 .. PILLARS) {
-                stand(scene, FORM_SALT + index * SALT_STRIDE, rule.standing, MOST_DOME, PILLAR_WIDTH);
-            }
-            break;
-        case Formations.roots:
-            foreach (index; 0 .. ROOTS_HANGING) {
-                ulong salt = FORM_SALT + index * SALT_STRIDE;
-                hang(scene, salt, rule.hanging, ROOT_LENGTH, pickIn(scene.seed, salt + 5, ROOT_WIDTH));
-            }
-            foreach (index; ROOTS_HANGING .. ROOTS_HANGING + ROOTS_STANDING) {
-                stand(scene, FORM_SALT + index * SALT_STRIDE, rule.standing, STALK_LENGTH, STALK_WIDTH);
-            }
-            break;
+    }
+}
+
+void addFormations(ref Scene scene) {
+    foreach (index, ref growth; scene.rule.formations.slice()) {
+        grow(scene, FORM_SALT + index * GROWTH_STRIDE, growth);
     }
 }
 
@@ -860,20 +760,22 @@ Vec straightened(ref const Tube tube, Vec point, Vec up, double edge) {
 }
 
 bool isUnderRamp(ref const Scene scene, Vec point) {
-    foreach (index; 0 .. scene.count) {
-        Tube tube = scene.tubes[index];
-        if (isWalking(tube.form) && tube.top == Top.far) {
-            double along = point.dot(tube.axis);
-            double reach = tube.radius + tube.bulge + 1;
-            if (along > 0) {
-                Vec straight = straightened(tube, point, scene.at.up, scene.edge);
-                if (straight.minus(tube.axis.scaled(along)).squared < reach * reach && floorHeight(tube, straight, scene.at.up, scene.edge) < 0) {
-                    return true;
-                }
-            }
-        }
+    uint index = 0;
+    while (index < scene.count && !isUnderRampOf(scene, scene.tubes[index], point)) {
+        index += 1;
     }
-    return false;
+    return index < scene.count;
+}
+
+bool isUnderRampOf(ref const Scene scene, ref const Tube tube, Vec point) {
+    double along = point.dot(tube.axis);
+    if (!isWalking(tube.form) || tube.top != Top.far || !(along > 0)) {
+        return false;
+    } else {
+        double reach = tube.radius + tube.bulge + 1;
+        Vec straight = straightened(tube, point, scene.at.up, scene.edge);
+        return straight.minus(tube.axis.scaled(along)).squared < reach * reach && floorHeight(tube, straight, scene.at.up, scene.edge) < 0;
+    }
 }
 
 bool isInCorridor(ref const Tube tube, Vec point, Vec up, double edge) {
@@ -888,10 +790,15 @@ Space passageSpace(ref const Tube tube, ref const Bends bends, Vec point, Vec up
     double core = tube.reach - SKIN;
     if (!(point.squared - along * along < core * core)) {
         return Space.rock;
+    } else {
+        return bentSpace(tube, bends.at(tube, up, along, edge), point, edge);
     }
-    Bent bent = bends.at(tube, up, along, edge);
+}
+
+Space bentSpace(ref const Tube tube, Bent bent, Vec point, double edge) {
+    double core = tube.reach - SKIN;
     Vec straight = point.minus(bent.stray);
-    along = straight.dot(tube.axis);
+    double along = straight.dot(tube.axis);
     Vec across = straight.minus(tube.axis.scaled(along));
     double height = -1;
     if (across.squared < core * core) {
@@ -939,41 +846,6 @@ Vec acrossOf(ref const Tube tube, Vec point) {
     return point.minus(tube.axis.scaled(point.dot(tube.axis)));
 }
 
-bool isOnLid(ref const Tube tube, Vec across, double down) {
-    return tube.lid == Lid.floored && down < LID_THICKNESS && across.squared < tube.radius * tube.radius && (across.squared < PIT_CORE * PIT_CORE || turnOf(tube, across) >= LID_FROM);
-}
-
-Space shaftSpace(ref const Tube tube, Vec across, double down) {
-    double reach = across.squared;
-    if (isOnLid(tube, across, down)) {
-        return Space.ramp;
-    }
-    final switch (tube.form) {
-        case Form.stair:
-            if (reach >= SHAFT_RADIUS * SHAFT_RADIUS) {
-                return Space.rock;
-            } else if (reach < WELL_RADIUS * WELL_RADIUS) {
-                return Space.air;
-            } else {
-                return treadSpace(tube, across, down);
-            }
-        case Form.ramp:
-            if (reach >= PIT_RADIUS * PIT_RADIUS) {
-                return Space.rock;
-            } else if (reach < PIT_CORE * PIT_CORE) {
-                return Space.air;
-            } else {
-                return rampSpace(tube, across, down);
-            }
-        case Form.gully:
-            return gullySpace(tube, across, down);
-        case Form.passage:
-        case Form.rift:
-        case Form.ledged:
-            assert(false);
-    }
-}
-
 Space tubeSpace(ref const Scene scene, uint index, Vec point) {
     const(Tube)* tube = &scene.tubes[index];
     Vec up = scene.at.up;
@@ -990,7 +862,7 @@ Space tubeSpace(ref const Scene scene, uint index, Vec point) {
         if (tube.top == Top.far) {
             down = edge - along;
         }
-        return shaftSpace(*tube, acrossOf(*tube, point), down);
+        return gullySpace(*tube, acrossOf(*tube, point), down);
     }
 }
 
@@ -1000,24 +872,6 @@ double turnOf(ref const Tube tube, Vec across) {
         angle += 2 * PI;
     }
     return angle / (2 * PI) * TURN_TREADS;
-}
-
-Space treadSpace(ref const Tube tube, Vec across, double down) {
-    double wedge = floor(turnOf(tube, across));
-    if (down >= wedge && down < wedge + TREAD_THICKNESS) {
-        return Space.tread;
-    } else {
-        return Space.air;
-    }
-}
-
-Space rampSpace(ref const Tube tube, Vec across, double down) {
-    double under = down - floor(turnOf(tube, across));
-    if (under - TURN_TREADS * floor(under / TURN_TREADS) < RAMP_THICKNESS) {
-        return Space.ramp;
-    } else {
-        return Space.air;
-    }
 }
 
 double gullySlope(double rim, double x, double y) {
@@ -1062,36 +916,6 @@ uint entranceTubeOf(ref const Scene scene) {
         index += 1;
     }
     return index;
-}
-
-double helixDown(ref const Tube tube, Vec point, double height) {
-    if (height > 0) {
-        return TURN_TREADS - height;
-    } else {
-        return higherOf(0.0, point.dot(tube.axis));
-    }
-}
-
-Space sinkAt(ref const Scene scene, ref const Tube tube, Vec point, double height, double surface) {
-    Vec side = acrossOf(tube, point);
-    double throat = SINK_THROAT;
-    if (scene.entrance == Entrance.pit && height < -scene.neck) {
-        throat = PIT_RADIUS;
-    }
-    if (side.squared < throat * throat) {
-        if (height > surface) {
-            return Space.air;
-        } else {
-            return shaftSpace(tube, side, helixDown(tube, point, height));
-        }
-    } else {
-        double floor = sinkFloorAt(scene, tube, side, surface);
-        if (floor < surface - LOWERED && height > floor) {
-            return Space.air;
-        } else {
-            return Space.rock;
-        }
-    }
 }
 
 Space laneAt(ref const Tube tube, double x, double y, double height, double surface) {
@@ -1145,10 +969,10 @@ Space aditAt(ref const Scene scene, ref const Tube tube, Vec point, double heigh
     Vec side = acrossOf(tube, point);
     double along = point.dot(tube.axis);
     if (!(height > 0) && !(along < 0)) {
-        Space shaft = shaftSpace(tube, side, along);
+        Space shaft = gullySpace(tube, side, along);
         if (shaft == Space.rock) {
             return cutSpaceOf(scene.cut, scene.relief, point);
-        } else if (isBuilt(shaft) && height > surface) {
+        } else if (shaft == Space.ramp && height > surface) {
             return Space.air;
         } else {
             return shaft;
@@ -1173,9 +997,6 @@ Space mouthAt(ref const Scene scene, Vec point) {
     } else {
         const(Tube)* tube = &scene.tubes[index];
         final switch (scene.entrance) {
-            case Entrance.stair:
-            case Entrance.pit:
-                return sinkAt(scene, *tube, point, height, surface);
             case Entrance.gully:
                 return gullyAt(scene, *tube, point, height, surface);
             case Entrance.adit:
@@ -1186,37 +1007,41 @@ Space mouthAt(ref const Scene scene, Vec point) {
     }
 }
 
-bool isOnFootPad(ref const Scene scene, Vec point, double height) {
+enum Pad : ubyte {
+    none,
+    under,
+    over,
+}
+
+Pad footPadAt(ref const Scene scene, Vec point, double raw, double height) {
     if (!scene.landing.exists || !(height < 0)) {
-        return false;
+        return Pad.none;
     } else {
-        Tube tube = scene.tubes[scene.landing.value];
-        Vec side = acrossOf(tube, point);
-        if (!(side.squared < PIT_RADIUS * PIT_RADIUS)) {
-            return false;
-        } else if (tube.form == Form.gully) {
-            return side.dot(tube.start) < PAD_GULLY;
+        const(Tube)* tube = &scene.tubes[scene.landing.value];
+        Vec side = acrossOf(*tube, point);
+        double x = side.dot(tube.start);
+        if (!(x < PAD_FROM) || !(fabs(side.dot(tube.turn)) < GULLY_WIDE)) {
+            return Pad.none;
+        } else if (raw < PAD_GRADE * lowerOf(0.0, x - PAD_UNTIL)) {
+            return Pad.under;
+        } else if (raw >= 0 && x > PAD_UNTIL) {
+            return Pad.over;
         } else {
-            double turned = turnOf(tube, side);
-            return turned >= PAD_FROM || turned < PAD_UNTIL;
+            return Pad.none;
         }
     }
 }
 
-bool isBuilt(Space space) {
-    return space == Space.tread || space == Space.ramp;
-}
-
-Space spaceAt(ref const Scene scene, Vec point) {
+Space spaceAt(ref const Scene scene, Vec point, uint near) {
     final switch (scene.place) {
         case Place.mouth:
             return mouthAt(scene, point);
         case Place.chamber:
-            return chamberAt(scene, point);
+            return chamberAt(scene, point, near);
     }
 }
 
-Space chamberAt(ref const Scene scene, Vec point) {
+Space chamberAt(ref const Scene scene, Vec point, uint near) {
     double raw = point.dot(scene.at.up);
     double across = point.squared - raw * raw;
     double height = raw - scene.bowl * across;
@@ -1225,23 +1050,30 @@ Space chamberAt(ref const Scene scene, Vec point) {
         found = Space.air;
     }
     Found ramped = Found.none;
-    bool padded = isOnFootPad(scene, point, height);
-    foreach (index; 0 .. scene.count) {
+    Pad pad = footPadAt(scene, point, raw, height);
+    if (pad == Pad.over) {
+        found = Space.air;
+        ramped = Found.some;
+    }
+    Space inside = Space.rock;
+    uint index = 0;
+    while (index < scene.count && inside != Space.ramp) {
         const(Tube)* tube = &scene.tubes[index];
-        Space inside = tubeSpace(scene, index, point);
-        if (padded && isWalking(tube.form)) {
-            inside = Space.rock;
+        inside = Space.rock;
+        if (isAmong(near, index) && !(pad == Pad.under && isWalking(tube.form))) {
+            inside = tubeSpace(scene, index, point);
         }
-        if (isBuilt(inside)) {
-            return inside;
-        } else if (inside != Space.rock) {
+        if (inside == Space.air) {
             found = Space.air;
             if (!isWalking(tube.form) || tube.top == Top.far || isInCorridor(*tube, point, scene.at.up, scene.edge)) {
                 ramped = Found.some;
             }
         }
+        index += 1;
     }
-    if (found == Space.air && ramped == Found.none && isUnderRamp(scene, point)) {
+    if (inside == Space.ramp) {
+        return Space.ramp;
+    } else if (found == Space.air && ramped == Found.none && isUnderRamp(scene, point)) {
         return Space.rock;
     } else {
         return found;
@@ -1285,7 +1117,7 @@ double cellRoll(ref const Scene scene, Vec point) {
 }
 
 Choice floorChoice(ref const Scene scene, Vec point) {
-    Rules rule = *scene.rule;
+    const(Rules)* rule = scene.rule;
     if (patchAt(scene, point) > rule.floorThreshold) {
         return choiceOf(rule.patched);
     } else {
@@ -1294,7 +1126,7 @@ Choice floorChoice(ref const Scene scene, Vec point) {
 }
 
 Choice ceilingChoice(ref const Scene scene, Vec point) {
-    Rules rule = *scene.rule;
+    const(Rules)* rule = scene.rule;
     double odds = rule.ceilingOdds * (1 - rule.patchiness + rule.patchiness * patchAt(scene, point));
     double roll = cellRoll(scene, point);
     if (roll < odds) {
@@ -1322,7 +1154,7 @@ bool isNear(ref const Tube tube, Vec point, double far) {
     return along > -SKIN && far - along * along < tube.reach * tube.reach;
 }
 
-bool isBeyond(ref const Scene scene, Vec point) {
+bool isBeyond(ref const Scene scene, Vec point, uint near) {
     double far = point.squared;
     double raw = point.dot(scene.at.up);
     if (raw > scene.low && raw < scene.high && far - raw * raw < scene.wide) {
@@ -1331,11 +1163,66 @@ bool isBeyond(ref const Scene scene, Vec point) {
         return false;
     } else {
         uint index = 0;
-        while (index < scene.count && !isNear(scene.tubes[index], point, far)) {
+        while (index < scene.count && !(isAmong(near, index) && isNear(scene.tubes[index], point, far))) {
             index += 1;
         }
         return index == scene.count;
     }
+}
+
+enum int BLOCK = 4;
+enum double BLOCK_REACH = 2.6;
+enum uint BLOCK_ROW = MOST_ROW / BLOCK;
+enum uint EVERY_TUBE = (1 << WAY_COUNT) - 1;
+enum uint CORE = 1 << WAY_COUNT;
+enum int STEPS_BESIDE = BLOCK / 2 + 1;
+enum double ACROSS_REACH = 3;
+static assert(BLOCK_REACH * BLOCK_REACH > 3 * ((BLOCK - 1) / 2.0) * ((BLOCK - 1) / 2.0));
+static assert(ACROSS_REACH * ACROSS_REACH > ((BLOCK + 1) / 2.0) * ((BLOCK + 1) / 2.0) + ((BLOCK - 1) / 2.0) * ((BLOCK - 1) / 2.0));
+
+bool isAmong(uint near, uint tube) {
+    return (near & (1u << tube)) != 0;
+}
+
+double offAxis(Vec point, double along) {
+    return sqrt(higherOf(0.0, point.squared - along * along));
+}
+
+uint nearBlock(ref const Scene scene, Vec middle) {
+    uint made = 0;
+    double raw = middle.dot(scene.at.up);
+    bool level = raw + BLOCK_REACH > scene.low && raw - BLOCK_REACH < scene.high && offAxis(middle, raw) - BLOCK_REACH < sqrt(scene.wide);
+    if (level || middle.length - BLOCK_REACH < scene.beams) {
+        made |= CORE;
+    }
+    foreach (index; 0 .. scene.count) {
+        double along = middle.dot(scene.tubes[index].axis);
+        if (along + BLOCK_REACH > -SKIN && offAxis(middle, along) - BLOCK_REACH < scene.tubes[index].reach && (!isWalking(scene.tubes[index].form) || isByPassage(scene.tubes[index], scene.bends[index], middle, along))) {
+            made |= 1u << index;
+        }
+    }
+    return made;
+}
+
+bool isByPassage(ref const Tube tube, ref const Bends bends, Vec middle, double along) {
+    int step = higherOf(cast(int) floor(along) - STEPS_BESIDE, 0);
+    int end = lowerOf(cast(int) floor(along) + STEPS_BESIDE, cast(int) ALONG_STEPS);
+    Vec across = middle.minus(tube.axis.scaled(along));
+    while (step < end && !isByBent(tube, bends.steps[step], across)) {
+        step += 1;
+    }
+    return step < end;
+}
+
+bool isByBent(ref const Tube tube, ref const Bent bent, Vec across) {
+    Vec straight = across.minus(bent.stray);
+    double height = straight.dot(bent.lifted);
+    double tall = bent.radius * TUBE_HEIGHT;
+    if (tube.form == Form.rift) {
+        tall = RIFT_TALL;
+    }
+    double wide = bent.radius + ACROSS_REACH;
+    return height > -ACROSS_REACH && height < tall + ACROSS_REACH && straight.squared - height * height < wide * wide;
 }
 
 bool isUnderSurface(ref const Scene scene, Vec point) {
@@ -1357,52 +1244,15 @@ bool isInEntrance(ref const Scene scene, Vec point) {
 
 bool isInShaftUp(ref const Scene scene, uint index, Vec point) {
     const(Tube)* tube = &scene.tubes[index];
-    return !isWalking(tube.form) && tube.lid == Lid.open && tube.top == Top.far && tubeSpace(scene, index, point) != Space.rock;
+    return !isWalking(tube.form) && tube.leads == Leads.outside && tube.top == Top.far && tubeSpace(scene, index, point) != Space.rock;
 }
 
 Choice choiceAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
-    if (isBeyond(scene, point) || isInWell(scene, point) || !isUnderSurface(scene, point)) {
+    uint near = grid.nearOf(cellOf(point));
+    if (near == 0 || isBeyond(scene, point, near) || isInWell(scene, point) || !isUnderSurface(scene, point)) {
         return Choice.keep();
     } else {
-        return chosenAt(scene, grid, point);
-    }
-}
-
-bool hasStones(Entrance entrance) {
-    return entrance == Entrance.stair || entrance == Entrance.pit;
-}
-
-Choice stoneAt(ref const Scene scene, Vec point) {
-    double raw = point.dot(scene.at.up);
-    double inner = STONE_RING - STONE_REACH;
-    uint shaft = entranceTubeOf(scene);
-    if (shaft == scene.count || !hasStones(scene.entrance) || point.squared - raw * raw < inner * inner) {
-        return Choice.keep();
-    } else {
-        const(Tube)* tube = &scene.tubes[shaft];
-        Vec gate = tube.start;
-        uint stones = LEAST_STONES + cast(uint)(unitOf(scene.seed, STONE_SALT) * STONE_CHOICES);
-        foreach (index; 0 .. stones) {
-            ulong salt = STONE_SALT + 1 + index * SALT_STRIDE;
-            Vec side = horizontalOf(scene, salt);
-            Vec centre = side.scaled(STONE_RING);
-            Vec offset = point.minus(centre);
-            double height = offset.dot(scene.at.up);
-            double ground = sinkFloorAt(scene, *tube, acrossOf(*tube, centre), surfaceAt(scene.relief, centre));
-            Spread tall = STONE_HEIGHT;
-            if (index == 0) {
-                tall = MARKER_HEIGHT;
-            }
-            double top = clamped(ground + pickIn(scene.seed, salt + 3, tall), ground, STONE_TOP);
-            if (side.dot(gate) < STONE_GATE && offset.squared - height * height < STONE_REACH * STONE_REACH && height > ground - STONE_FOOT && height < top) {
-                if (height >= top - 1 || (index == 0 && height >= top - MARKER_LIT)) {
-                    return Choice.of(scene.caves.materials.opening.lit);
-                } else {
-                    return Choice.of(scene.caves.materials.stair);
-                }
-            }
-        }
-        return Choice.keep();
+        return carvedAt(scene, grid, point);
     }
 }
 
@@ -1439,12 +1289,34 @@ struct SpaceGrid {
     Cell3 up;
     ubyte[MOST_ROW * MOST_ROW * MOST_ROW] known;
     ubyte[MOST_ROW * MOST_ROW * MOST_ROW] caveAir;
+    ubyte[BLOCK_ROW * BLOCK_ROW * BLOCK_ROW] near;
 
     static SpaceGrid of(ref const Scene scene, Slab slab) {
         SpaceGrid grid;
         grid.slab = slab;
         grid.up = nearestStep(scene.at.up);
+        foreach (z; 0 .. BLOCK_ROW) {
+            foreach (y; 0 .. BLOCK_ROW) {
+                foreach (x; 0 .. BLOCK_ROW) {
+                    Vec middle = Vec(slab.x.low + (x + 0.5) * BLOCK, slab.y.low + (y + 0.5) * BLOCK, slab.z.low + (z + 0.5) * BLOCK);
+                    grid.near[(z * BLOCK_ROW + y) * BLOCK_ROW + x] = cast(ubyte) nearBlock(scene, middle);
+                }
+            }
+        }
         return grid;
+    }
+
+    uint nearOf(Cell3 cell) const {
+        return near[((cell.z - slab.z.low) / BLOCK * BLOCK_ROW + (cell.y - slab.y.low) / BLOCK) * BLOCK_ROW + (cell.x - slab.x.low) / BLOCK];
+    }
+
+    bool isBlankRow(int y, int z) const {
+        uint row = ((z - slab.z.low) / BLOCK * BLOCK_ROW + (y - slab.y.low) / BLOCK) * BLOCK_ROW;
+        uint block = 0;
+        while (block < BLOCK_ROW && near[row + block] == 0) {
+            block += 1;
+        }
+        return block == BLOCK_ROW;
     }
 
     bool isInside(Cell3 cell) const {
@@ -1457,11 +1329,11 @@ struct SpaceGrid {
 
     Space spaceOf(ref const Scene scene, Cell3 cell) {
         if (!isInside(cell)) {
-            return spaceAt(scene, cell.center());
+            return spaceAt(scene, cell.center(), EVERY_TUBE);
         } else {
             size_t index = indexOf(cell);
             if (known[index] == 0) {
-                known[index] = cast(ubyte)(spaceAt(scene, cell.center()) + 1);
+                known[index] = cast(ubyte)(spaceAt(scene, cell.center(), nearOf(cell)) + 1);
             }
             return cast(Space)(known[index] - 1);
         }
@@ -1486,42 +1358,32 @@ struct SpaceGrid {
     }
 }
 
-Choice chosenAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
-    final switch (scene.place) {
-        case Place.chamber:
-            return carvedAt(scene, grid, point);
-        case Place.mouth:
-            Choice stone = stoneAt(scene, point);
-            if (stone.painting == Painting.painted) {
-                return stone;
-            } else {
-                return carvedAt(scene, grid, point);
-            }
-    }
-}
-
 Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
     Cell3 cell = cellOf(point);
     Space here = grid.spaceOf(scene, cell);
     final switch (here) {
-        case Space.tread:
-            return Choice.of(scene.caves.materials.stair);
         case Space.ramp:
             return Choice.of(scene.caves.materials.rubble);
         case Space.air:
-            foreach (index; 0 .. scene.formationCount) {
-                if (isInside(scene.formations[index], point)) {
-                    return Choice.dress(scene.formations[index].material);
-                }
+            uint formation = 0;
+            while (formation < scene.formationCount && !isInside(scene.formations[formation], point)) {
+                formation += 1;
             }
-            return Choice.of(Material.none);
+            if (formation < scene.formationCount) {
+                return Choice.dress(scene.formations[formation].material);
+            } else {
+                return Choice.of(Material.none);
+            }
         case Space.rock:
-            foreach (index; 0 .. scene.formationCount) {
-                if (scene.formations[index].shape == Shape.beam && isInside(scene.formations[index], point)) {
-                    return Choice.dress(scene.formations[index].material);
-                }
+            uint beam = 0;
+            while (beam < scene.formationCount && !(scene.formations[beam].shape == Shape.beam && isInside(scene.formations[beam], point))) {
+                beam += 1;
             }
-            return rockAt(scene, grid, cell, point);
+            if (beam < scene.formationCount) {
+                return Choice.dress(scene.formations[beam].material);
+            } else {
+                return rockAt(scene, grid, cell, point);
+            }
     }
 }
 

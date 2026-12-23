@@ -7,10 +7,11 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.stdio : printed;
-import base.units : Length, Time;
+import base.units : Angle, Length, Time;
+import client.camera : Quaternion;
 import base.vector3 : Vec3, ZERO_VECTOR;
 import common.character.controller : CharacterState;
-import common.edits : BlockRecord, CellEdit, ChunkEdits;
+import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph, NodeId, ParentList, ROOT_NODE;
 import common.node : ChunkId;
 import common.position : Position;
@@ -22,15 +23,16 @@ import plugins.crafting.crafting : IdSet, Insight, Job, Recipe, Step, Taken;
 import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, contentNameOf, itemAt, itemCount, itemNamed;
 import plugins.game.bindings : Rules;
-import plugins.game.clones : Clone, CloneFrame, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
+import plugins.game.clones : Clone, MOST_TAPE_CONTENTS, Tape, TapeOrigin, Taping, bringTogether, keepClone;
 import plugins.game.crafts : CraftKind, Crafting, requeue;
-import plugins.game.game : Beacon, Game, Label;
+import plugins.game.beacons : Beacon;
+import plugins.game.game : Game, Label;
 import plugins.game.marks : MOST_MARKS, Mark;
 import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 41;
+enum uint SAVE_FORMAT = 42;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 7;
@@ -130,6 +132,11 @@ struct SavedEdits {
     uint cells;
     uint records;
     Corner corner;
+}
+
+struct SavedCell {
+    uint cell;
+    Material material;
 }
 
 struct SavedBeacon {
@@ -302,51 +309,67 @@ bool takeName(ref Reader reader, ref const(char)[] name) {
     }
 }
 
+bool takeAll(T)(ref Reader reader, uint count, ref Array!T into) {
+    uint taken = 0;
+    T value;
+    while (taken < count && reader.take(value)) {
+        into.append(value);
+        taken += 1;
+    }
+    return taken == count;
+}
+
+MaybeIndex!uint rowNamed(T)(const(T)[] rows, const(char)[] name) {
+    uint index = 0;
+    while (index < rows.length && rows[index].name != name) {
+        index += 1;
+    }
+    if (index < rows.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
 bool takeRows(T)(ref Reader reader, const(T)[] rows, ref Array!(MaybeIndex!uint) map) {
     uint count;
-    if (!reader.take(count) || count > MOST_SAVED_NAMES) {
-        return false;
-    } else {
-        foreach (_; 0 .. count) {
-            const(char)[] name;
-            if (!reader.takeName(name)) {
-                return false;
-            }
-            uint index = 0;
-            while (index < rows.length && rows[index].name != name) {
-                index += 1;
-            }
-            if (index < rows.length) {
-                map.append(MaybeIndex!uint.of(index));
-            } else {
-                map.append(MaybeIndex!uint.init);
-            }
+    bool whole = reader.take(count) && count <= MOST_SAVED_NAMES;
+    uint taken = 0;
+    while (whole && taken < count) {
+        const(char)[] name;
+        whole = reader.takeName(name);
+        if (whole) {
+            map.append(rowNamed(rows, name));
         }
-        return true;
+        taken += 1;
+    }
+    return whole;
+}
+
+void keepItem(ref Remap remap, ref const Game game, Item saved, const(char)[] name) {
+    while (remap.items.length <= saved.id) {
+        remap.items.append(Item.init.id);
+    }
+    Maybe!Item found = game.crafting.items.itemNamed(name);
+    if (found.exists) {
+        remap.items.ptr[saved.id] = found.value.id;
     }
 }
 
 bool takeNameTables(ref Reader reader, ref Remap remap, ref const Game game) {
     uint count;
-    if (!reader.take(count) || count > MOST_SAVED_NAMES) {
-        return false;
-    } else {
-        foreach (_; 0 .. count) {
-            Item saved;
-            const(char)[] name;
-            if (!reader.take(saved) || !reader.takeName(name)) {
-                return false;
-            }
-            while (remap.items.length <= saved.id) {
-                remap.items.append(Item.init.id);
-            }
-            Maybe!Item found = game.crafting.items.itemNamed(name);
-            if (found.exists) {
-                remap.items.ptr[saved.id] = found.value.id;
-            }
+    bool whole = reader.take(count) && count <= MOST_SAVED_NAMES;
+    uint taken = 0;
+    while (whole && taken < count) {
+        Item saved;
+        const(char)[] name;
+        whole = reader.take(saved) && reader.takeName(name);
+        if (whole) {
+            keepItem(remap, game, saved, name);
         }
-        return reader.takeRows(game.crafting.upgrades.slice(), remap.upgrades) && reader.takeRows(game.crafting.insights.slice(), remap.insights) && reader.takeRows(game.crafting.recipes.slice(), remap.recipes);
+        taken += 1;
     }
+    return whole && reader.takeRows(game.crafting.upgrades.slice(), remap.upgrades) && reader.takeRows(game.crafting.insights.slice(), remap.insights) && reader.takeRows(game.crafting.recipes.slice(), remap.recipes);
 }
 
 void remapData(ref SaveData data) {
@@ -389,6 +412,9 @@ struct SaveData {
     Remap remap;
     Array!Face path;
     Motion!float local;
+    Vec3!float up;
+    Quaternion heading;
+    Angle pitch;
     Inventory inventory;
     Taping taping;
     Inventory aside;
@@ -402,7 +428,7 @@ struct SaveData {
     Array!SavedStep steps;
     Array!SavedTaken taken;
     Array!SavedEdits chunks;
-    Array!CellEdit cells;
+    Array!SavedCell cells;
     Array!BlockRecord records;
     Array!SavedBeacon beacons;
     Array!Face beaconPaths;
@@ -597,24 +623,17 @@ void putPlaces(ref Writer writer, ref const Graph graph, const(Position)[] place
 
 bool readPlaces(T)(ref Reader reader, uint most, ref Array!T places, ref Array!Face paths) {
     uint count;
-    bool counted = reader.take(count) && count <= most;
-    if (counted) {
-        foreach (_; 0 .. count) {
-            T saved;
-            if (!reader.take(saved) || saved.faces > MOST_PATH_FACES) {
-                return false;
-            }
+    bool whole = reader.take(count) && count <= most;
+    uint taken = 0;
+    while (whole && taken < count) {
+        T saved;
+        whole = reader.take(saved) && saved.faces <= MOST_PATH_FACES && reader.takeAll(saved.faces, paths);
+        if (whole) {
             places.append(saved);
-            foreach (face; 0 .. saved.faces) {
-                Face along;
-                if (!reader.take(along)) {
-                    return false;
-                }
-                paths.append(along);
-            }
         }
+        taken += 1;
     }
-    return counted;
+    return whole;
 }
 
 void putTape(ref Writer writer, ref const Tape tape) {
@@ -636,56 +655,32 @@ void putTape(ref Writer writer, ref const Tape tape) {
 }
 
 bool takeTape(ref Reader reader, ref Tape tape) {
-    uint count;
-    if (!reader.take(tape.start.velocity) || !reader.take(tape.startCamera) || !reader.take(tape.body) || !reader.take(tape.weight) || !reader.take(tape.copies) || !reader.take(tape.offCenter) || !reader.take(count)) {
-        return false;
-    } else {
-        foreach (_; 0 .. count) {
-            CloneFrame frame;
-            if (!reader.take(frame)) {
-                return false;
-            }
-            tape.frames.append(frame);
-        }
-        uint tools;
-        if (!reader.take(tools)) {
-            return false;
-        }
-        foreach (_; 0 .. tools) {
-            Item tool;
-            if (!reader.take(tool)) {
-                return false;
-            }
-            tape.tools.append(tool);
-        }
-        return reader.take(tape.contents) && reader.take(tape.contentCount) && tape.contentCount <= MOST_TAPE_CONTENTS && reader.take(tape.origin) && tape.origin <= TapeOrigin.max;
-    }
+    uint frames;
+    uint tools;
+    bool begun = reader.take(tape.start.velocity) && reader.take(tape.startCamera) && reader.take(tape.body) && reader.take(tape.weight) && reader.take(tape.copies) && reader.take(tape.offCenter);
+    bool played = begun && reader.take(frames) && reader.takeAll(frames, tape.frames) && reader.take(tools) && reader.takeAll(tools, tape.tools);
+    return played && reader.take(tape.contents) && reader.take(tape.contentCount) && tape.contentCount <= MOST_TAPE_CONTENTS && reader.take(tape.origin) && tape.origin <= TapeOrigin.max;
 }
 
 bool readTapes(ref Reader reader, ref SaveData data) {
     uint count;
-    if (!reader.take(count)) {
-        return false;
-    } else {
-        foreach (_; 0 .. count) {
-            data.tapes.append(Tape.init);
-            if (!reader.takeTape(data.tapes.ptr[data.tapes.length - 1])) {
-                return false;
-            }
-        }
-        if (!readPlaces(reader, uint.max, data.cloneStarts, data.clonePaths)) {
-            return false;
-        }
-        foreach (_; 0 .. data.cloneStarts.length) {
-            SavedClone clone;
-            data.cloneTapes.append(Tape.init);
-            if (!reader.take(clone) || !reader.takeTape(data.cloneTapes.ptr[data.cloneTapes.length - 1])) {
-                return false;
-            }
-            data.clones.append(clone);
-        }
-        return true;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        data.tapes.append(Tape.init);
+        whole = reader.takeTape(data.tapes.ptr[data.tapes.length - 1]);
+        taken += 1;
     }
+    whole = whole && readPlaces(reader, uint.max, data.cloneStarts, data.clonePaths);
+    taken = 0;
+    while (whole && taken < data.cloneStarts.length) {
+        SavedClone clone;
+        data.cloneTapes.append(Tape.init);
+        whole = reader.take(clone) && reader.takeTape(data.cloneTapes.ptr[data.cloneTapes.length - 1]);
+        data.clones.append(clone);
+        taken += 1;
+    }
+    return whole;
 }
 
 Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap) {
@@ -704,6 +699,7 @@ Tape remapped(ref const Tape saved, CharacterState start, ref const Remap remap)
     }
     return made;
 }
+
 void writeGame(ref const Game game, ref Writer writer) {
     SaveHeader header = headerFor(game);
     writer.put(header);
@@ -715,6 +711,9 @@ void writeGame(ref const Game game, ref Writer writer) {
     writer.put(faces);
     writer.putAll(path.slice());
     writer.put(body.local);
+    writer.put(game.characterState.up);
+    writer.put(game.camera.heading);
+    writer.put(game.camera.pitch);
     path.release();
     writer.put(game.inventory);
     writer.put(game.taping);
@@ -735,7 +734,10 @@ void writeGame(ref const Game game, ref Writer writer) {
     foreach (ref const chunk, ref const edits; game.world.graph.edits.chunks) {
         SavedEdits saved = SavedEdits(chunk.node, cast(uint) edits.cells.length, cast(uint) edits.records.length, chunk.corner);
         writer.put(saved);
-        writer.putAll(edits.cells.slice());
+        foreach (ref edit; edits.cells.slice()) {
+            SavedCell cell = SavedCell(edit.cell, edit.material);
+            writer.put(cell);
+        }
         writer.putAll(edits.records.slice());
     }
     uint beaconCount = cast(uint) game.beacons.length;
@@ -803,7 +805,7 @@ const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData da
 const(char)* readBody(ref Reader reader, ref SaveData data) {
     if (!readPath(reader, data)) {
         return "is cut short in the body's place";
-    } else if (!reader.take(data.local) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !readNoticed(reader, data) || !reader.take(data.time)) {
+    } else if (!reader.take(data.local) || !reader.take(data.up) || !reader.take(data.heading) || !reader.take(data.pitch) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !readNoticed(reader, data) || !reader.take(data.time)) {
         return "is cut short in the inventory";
     } else if (!readJobs(reader, data) || !readSteps(reader, data)) {
         return "is cut short in the crafting queue";
@@ -824,71 +826,43 @@ const(char)* readBody(ref Reader reader, ref SaveData data) {
 
 bool readNoticed(ref Reader reader, ref SaveData data) {
     uint count;
-    bool counted = reader.take(count) && count <= MOST_SAVED_NAMES;
-    if (counted) {
-        foreach (_; 0 .. count) {
-            Insight insight;
-            if (!reader.take(insight)) {
-                return false;
-            }
-            data.noticed.append(insight);
-        }
-    }
-    return counted;
+    return reader.take(count) && count <= MOST_SAVED_NAMES && reader.takeAll(count, data.noticed);
 }
 
 bool readMarkNames(ref Reader reader, ref SaveData data) {
-    foreach (_; 0 .. data.marks.length) {
-        Label name;
-        if (!reader.take(name)) {
-            return false;
-        }
-        data.markNames.append(name);
-    }
-    return true;
+    return reader.takeAll(cast(uint) data.marks.length, data.markNames);
 }
 
 bool readJobs(ref Reader reader, ref SaveData data) {
     uint count;
-    bool counted = reader.take(data.lastJob) && reader.take(count);
-    if (counted) {
-        foreach (_; 0 .. count) {
-            SavedJob saved;
-            if (!reader.take(saved) || saved.stacks > SLOT_COUNT) {
-                return false;
-            }
-            Job job = Job(saved.id);
-            foreach (slot; 0 .. saved.stacks) {
-                if (!reader.take(job.held.slots[slot])) {
-                    return false;
-                }
-            }
-            data.jobs.append(job);
+    bool whole = reader.take(data.lastJob) && reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        SavedJob saved;
+        whole = reader.take(saved) && saved.stacks <= SLOT_COUNT;
+        Job job = Job(saved.id);
+        uint slot = 0;
+        while (whole && slot < saved.stacks) {
+            whole = reader.take(job.held.slots[slot]);
+            slot += 1;
         }
+        data.jobs.append(job);
+        taken += 1;
     }
-    return counted;
+    return whole;
 }
 
 bool readSteps(ref Reader reader, ref SaveData data) {
     uint count;
-    bool counted = reader.take(data.lastQueued) && reader.take(count);
-    if (counted) {
-        foreach (_; 0 .. count) {
-            SavedStep saved;
-            if (!reader.take(saved)) {
-                return false;
-            }
-            data.steps.append(saved);
-            foreach (part; 0 .. saved.taken) {
-                SavedTaken taken;
-                if (!reader.take(taken)) {
-                    return false;
-                }
-                data.taken.append(taken);
-            }
-        }
+    bool whole = reader.take(data.lastQueued) && reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        SavedStep saved;
+        whole = reader.take(saved) && reader.takeAll(saved.taken, data.taken);
+        data.steps.append(saved);
+        taken += 1;
     }
-    return counted;
+    return whole;
 }
 
 bool readBeacons(ref Reader reader, ref SaveData data) {
@@ -898,45 +872,20 @@ bool readBeacons(ref Reader reader, ref SaveData data) {
 
 bool readPath(ref Reader reader, ref SaveData data) {
     uint faces;
-    bool counted = reader.take(faces) && faces <= MOST_PATH_FACES;
-    if (counted) {
-        data.path.resize(faces);
-        foreach (index; 0 .. faces) {
-            if (!reader.take(data.path.ptr[index])) {
-                return false;
-            }
-        }
-    }
-    return counted;
+    return reader.take(faces) && faces <= MOST_PATH_FACES && reader.takeAll(faces, data.path);
 }
 
 bool readEdits(ref Reader reader, ref SaveData data) {
-    uint chunkCount;
-    bool counted = reader.take(chunkCount);
-    if (counted) {
-        foreach (_; 0 .. chunkCount) {
-            SavedEdits saved;
-            if (!reader.take(saved)) {
-                return false;
-            }
-            data.chunks.append(saved);
-            foreach (cell; 0 .. saved.cells) {
-                CellEdit edit;
-                if (!reader.take(edit)) {
-                    return false;
-                }
-                data.cells.append(edit);
-            }
-            foreach (record; 0 .. saved.records) {
-                BlockRecord kept;
-                if (!reader.take(kept)) {
-                    return false;
-                }
-                data.records.append(kept);
-            }
-        }
+    uint count;
+    bool whole = reader.take(count);
+    uint taken = 0;
+    while (whole && taken < count) {
+        SavedEdits saved;
+        whole = reader.take(saved) && reader.takeAll(saved.cells, data.cells) && reader.takeAll(saved.records, data.records);
+        data.chunks.append(saved);
+        taken += 1;
     }
-    return counted;
+    return whole;
 }
 
 void applyEdits(ref Game game, ref const SaveData data) {
@@ -945,8 +894,8 @@ void applyEdits(ref Game game, ref const SaveData data) {
     foreach (saved; data.chunks.slice()) {
         ChunkId chunk = ChunkId(saved.node, saved.corner);
         foreach (_; 0 .. saved.cells) {
-            CellEdit edit = data.cells.ptr[cell];
-            game.world.graph.edits.record(chunk, edit.cell, edit.material);
+            SavedCell edit = data.cells.ptr[cell];
+            game.world.graph.edits.record(chunk, edit.cell, edit.material, Maybe!Material.init);
             cell += 1;
         }
         foreach (_; 0 .. saved.records) {
@@ -1099,6 +1048,11 @@ void applyState(ref Game game, ref const SaveData data) {
     game.led = data.led;
     uint slot = replayed(game.world.graph, data.path.slice());
     game.placeAt(Position(game.world.graph.idAt(slot), data.local), Length(0));
+    game.characterState.up = data.up;
+    game.camera.heading = data.heading;
+    game.camera.pitch = data.pitch;
+    game.followBody();
+    game.updateView();
     if (data.taping == Taping.recording) {
         bringTogether(game, data.aside);
     }

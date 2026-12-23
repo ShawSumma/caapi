@@ -1,10 +1,13 @@
 module common.worldgen.climate;
 
+import core.bitop : bsf, bsr;
 import core.stdc.math : fabsf, floorf, sqrtf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : acoshAtCompileTime, clamped, coshAtCompileTime, higherOf, lowerOf, smoothStep, sqrtAtCompileTime;
+import base.readiness : Readiness;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
+import common.graph : NodeId;
 import common.settings : CHUNK_DIMENSION;
 import common.view : GraphView;
 import common.worldgen.horospheres : CornerKey;
@@ -12,7 +15,7 @@ import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette, highe
 import common.worldgen.shell : latticeHash;
 import contract.material : Material;
 import geometry.cube : AXIS_COUNT;
-import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face, HONEYCOMB, cornerToNode, cubeScale, cubeToNode, direction, faces, nodeToCorner;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, FACE_DISTANCE, Face, HONEYCOMB, cornerToNode, cubeScale, cubeToNode, direction, faceBit, faces, nodeToCorner;
 import geometry.lorentz : Mat4, Vec4;
 
 enum float UNDERSIDE_SWING = 0.5f;
@@ -318,6 +321,7 @@ uint mostReached(ref const VertexReach[CORNER_COUNT] reaches) {
 
 immutable VertexReach[CORNER_COUNT] VERTEX_REACHES = vertexReaches();
 enum uint MOST_LEANS = 1 + mostReached(VERTEX_REACHES);
+enum uint LEAN_LANES = (MOST_LEANS + 3) / 4 * 4;
 enum double NODE_COSH = coshAtCompileTime(NODE_REACH);
 enum double VERTEX_COSH = coshAtCompileTime(VERTEX_REACH);
 enum float NODE_KERNEL = cast(float)(1 / (NODE_COSH - 1));
@@ -419,61 +423,127 @@ uint verticesReachedFrom(Corner chunk) {
     return made;
 }
 
-NodeRing ensureRing(ref GraphView view, uint slot, uint vertices) {
-    NodeRing ring;
-    ring.own = view.ensureState(slot).climate.climate(view.palette);
-    ring.spice = view.idAt(slot).spice();
-    uint[FACE_COUNT] beside;
-    foreach (face; 0 .. FACE_COUNT) {
-        beside[face] = view.ensureNeighborSlot(slot, cast(Face) face);
-        ring.beside[face] = view.ensureState(beside[face]).climate.climate(view.palette);
-    }
-    MaybeIndex!uint[FACE_COUNT][FACE_COUNT] edges;
-    foreach (corner; 0 .. CORNER_COUNT) {
-        if ((vertices & (1u << corner)) != 0) {
-            Face[3] sides = (cast(Corner) corner).faces;
-            foreach (crossed; 0 .. AROUND) {
-                uint node = view.crossedFrom(slot, beside, edges, sides, crossed);
-                ring.around[corner][crossed] = view.ensureState(node).climate.climate(view.palette);
-                ring.spices[corner][crossed] = view.idAt(node).spice();
-            }
-        }
-    }
-    return ring;
+struct RingNode {
+    Climate climate;
+    ulong spice;
+    uint slot;
 }
 
-uint crossedFrom(ref GraphView view, uint slot, ref const uint[FACE_COUNT] beside, ref MaybeIndex!uint[FACE_COUNT][FACE_COUNT] edges, Face[3] sides, uint crossed) {
-    Face[AXIS_COUNT] crossings;
-    uint count = 0;
-    foreach (axis; 0 .. AXIS_COUNT) {
-        if ((crossed & (1u << axis)) != 0) {
-            crossings[count] = sides[axis];
-            count += 1;
+RingNode ensureRingNode(ref GraphView view, uint slot) {
+    return RingNode(view.ensureClimate(slot).climate(view.palette), view.idAt(slot).spice(), slot);
+}
+
+struct RingWalk {
+    RingNode[FACE_COUNT][FACE_COUNT] over;
+    ushort[FACE_COUNT] reached;
+
+    void restart() {
+        reached = 0;
+    }
+
+    RingNode ensureOver(ref GraphView view, uint slot, Face first, Face second) {
+        Face low = lowerOf(first, second);
+        Face high = higherOf(first, second);
+        if ((reached[low] & faceBit(high)) == 0) {
+            uint start = slot;
+            if (low != high) {
+                start = ensureOver(view, slot, low, low).slot;
+            }
+            over[low][high] = view.ensureRingNode(view.ensureNeighborSlot(start, high));
+            reached[low] |= faceBit(high);
+        }
+        return over[low][high];
+    }
+
+    RingNode ensureAround(ref GraphView view, uint slot, Corner corner, uint crossed) {
+        Face[AXIS_COUNT] sides = corner.faces;
+        if (crossed == AROUND - 1) {
+            return view.ensureRingNode(view.ensureNeighborSlot(ensureOver(view, slot, sides[0], sides[1]).slot, sides[2]));
+        } else {
+            return ensureOver(view, slot, sides[bsf(crossed)], sides[bsr(crossed)]);
         }
     }
-    if (count == 0) {
-        return slot;
-    } else if (count == 1) {
-        return beside[crossings[0]];
-    } else {
-        if (!edges[crossings[0]][crossings[1]].exists) {
-            uint edge = view.ensureNeighborSlot(beside[crossings[0]], crossings[1]);
-            edges[crossings[0]][crossings[1]] = MaybeIndex!uint.of(edge);
-            edges[crossings[1]][crossings[0]] = MaybeIndex!uint.of(edge);
+}
+
+enum uint KEPT_RINGS = 8;
+
+struct KeptRing {
+    NodeRing ring;
+    RingWalk walk;
+    Maybe!NodeId node;
+    uint vertices;
+}
+
+ref const(NodeRing) ensureRing(return ref GraphView view, uint slot, uint vertices) {
+    view.settleClimateEra();
+    Maybe!NodeId node = Maybe!NodeId.of(view.idAt(slot));
+    KeptRing* kept = &view.keptRings[node.value.spice() % KEPT_RINGS];
+    if (kept.node != node || (vertices & ~kept.vertices) != 0) {
+        if (kept.node != node || view.owner !is null) {
+            kept.walk.restart();
         }
-        uint across = edges[crossings[0]][crossings[1]].value;
-        if (count == 2) {
-            return across;
-        } else {
-            return view.ensureNeighborSlot(across, crossings[2]);
+        if (kept.node != node) {
+            kept.node = node;
+            kept.vertices = 0;
+            kept.ring.own = view.ensureClimate(slot).climate(view.palette);
+            kept.ring.spice = node.value.spice();
+            foreach (face; 0 .. FACE_COUNT) {
+                kept.ring.beside[face] = kept.walk.ensureOver(view, slot, cast(Face) face, cast(Face) face).climate;
+            }
         }
+        foreach (corner; 0 .. CORNER_COUNT) {
+            if ((vertices & ~kept.vertices & (1u << corner)) != 0) {
+                kept.ring.around[corner][0] = kept.ring.own;
+                kept.ring.spices[corner][0] = kept.ring.spice;
+                foreach (crossed; 1 .. AROUND) {
+                    RingNode around = kept.walk.ensureAround(view, slot, cast(Corner) corner, crossed);
+                    kept.ring.around[corner][crossed] = around.climate;
+                    kept.ring.spices[corner][crossed] = around.spice;
+                }
+            }
+        }
+        kept.vertices |= vertices;
+    }
+    return kept.ring;
+}
+
+N[AROUND] nodesAround(alias cross, N)(N node, Corner corner) {
+    Face[AXIS_COUNT] sides = corner.faces;
+    N[AROUND] nodes;
+    nodes[0] = node;
+    foreach (axis; 0 .. AXIS_COUNT) {
+        foreach (crossed; 0 .. 1u << axis) {
+            nodes[crossed | (1u << axis)] = cross(nodes[crossed], sides[axis]);
+        }
+    }
+    return nodes;
+}
+
+uint[AROUND] ensureNodesAround(ref GraphView view, uint slot, Corner corner) {
+    return nodesAround!((uint node, Face side) => view.ensureNeighborSlot(node, side))(slot, corner);
+}
+
+enum uint FIELD_LANES = 8;
+static assert(FIELD_LANES >= CLIMATE_FIELDS);
+
+struct Slopes {
+    float[FIELD_LANES][4] along = 0;
+
+    void set(uint field, Vec4!float slope) {
+        foreach (axis; 0 .. 4) {
+            along[axis][field] = slope.c[axis];
+        }
+    }
+
+    Vec4!float at(uint field) const {
+        return Vec4!float([along[0][field], along[1][field], along[2][field], along[3][field]]);
     }
 }
 
 struct Lean {
     Vec4!float centre;
-    float[CLIMATE_FIELDS] level = 0;
-    Vec4!float[CLIMATE_FIELDS] slopes;
+    float[FIELD_LANES] level = 0;
+    Slopes slopes;
     Vec4!float[AXIS_COUNT] lattice;
     uint seed;
     float kernel = 0;
@@ -496,7 +566,7 @@ Vec4!float[AXIS_COUNT] latticeOf(Mat4!float toFrame, uint flipped, ref const Pal
 Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode, ref const Palette palette) {
     Lean made;
     made.centre = fromNode * Vec4!float.origin();
-    made.level = ring.own.fields();
+    made.level[0 .. CLIMATE_FIELDS] = ring.own.fields();
     float[AXIS_COUNT][CLIMATE_FIELDS] sums = 0;
     foreach (face; 0 .. FACE_COUNT) {
         float[CLIMATE_FIELDS] beside = ring.beside[face].fields();
@@ -508,7 +578,7 @@ Lean nodeLean(ref const NodeRing ring, Mat4!float toNode, Mat4!float fromNode, r
         }
     }
     foreach (field; 0 .. CLIMATE_FIELDS) {
-        made.slopes[field] = fromNode * Vec4!float([NODE_SLOPE * sums[field][0], NODE_SLOPE * sums[field][1], NODE_SLOPE * sums[field][2], 0.0f]);
+        made.slopes.set(field, fromNode * Vec4!float([NODE_SLOPE * sums[field][0], NODE_SLOPE * sums[field][1], NODE_SLOPE * sums[field][2], 0.0f]));
     }
     made.lattice = latticeOf(toNode, 0, palette);
     made.seed = seedOf(ring.spice);
@@ -541,7 +611,7 @@ Lean vertexLean(ref const NodeRing ring, Corner vertex, Mat4!float toNode, Mat4!
     }
     foreach (field; 0 .. CLIMATE_FIELDS) {
         made.level[field] = sums[field] / AROUND;
-        made.slopes[field] = outward * Vec4!float([VERTEX_SLOPE * tilts[field][0], VERTEX_SLOPE * tilts[field][1], VERTEX_SLOPE * tilts[field][2], 0.0f]);
+        made.slopes.set(field, outward * Vec4!float([VERTEX_SLOPE * tilts[field][0], VERTEX_SLOPE * tilts[field][1], VERTEX_SLOPE * tilts[field][2], 0.0f]));
     }
     made.lattice = latticeOf(inward, canonical, palette);
     made.seed = seedOf(spices);
@@ -558,7 +628,7 @@ struct CoverShift {
 
 struct LandWeights {
     Vec4!float point;
-    float[MOST_LEANS] weights = 0;
+    float[LEAN_LANES] weights = 0;
     float total = 0;
 }
 
@@ -575,20 +645,28 @@ struct ClimateSpan {
 
 struct CubeClimate {
     Lean[MOST_LEANS] leans;
+    float[LEAN_LANES][4] centres = 0;
+    float[LEAN_LANES] kernels = -1;
     uint count;
     Climate[AROUND] corners;
     Climate lowest;
     Climate highest;
+    Readiness bounded;
 
     static CubeClimate of(ref const NodeRing ring, Corner chunk, ref const Palette palette) {
         CubeClimate made = leaning(ring, chunk, palette);
-        foreach (index; 0 .. AROUND) {
-            made.corners[index] = made.at(Vec3!float(index & 1, (index >> 1) & 1, (index >> 2) & 1));
-        }
-        ClimateSpan span = spanOf(made.leans[0 .. made.count], Bounding.chunk, palette);
-        made.lowest = span.lowest;
-        made.highest = span.highest;
+        made.bound(palette);
         return made;
+    }
+
+    void bound(ref const Palette palette) {
+        foreach (index; 0 .. AROUND) {
+            corners[index] = at(Vec3!float(index & 1, (index >> 1) & 1, (index >> 2) & 1));
+        }
+        ClimateSpan span = spanOf(leans[0 .. count], Bounding.chunk, palette);
+        lowest = span.lowest;
+        highest = span.highest;
+        bounded = Readiness.ready;
     }
 
     static CubeClimate leaning(ref const NodeRing ring, Corner chunk, ref const Palette palette) {
@@ -602,6 +680,12 @@ struct CubeClimate {
             made.leans[made.count] = vertexLean(ring, cast(Corner) vertex, toNode, fromNode, palette);
             made.count += 1;
         }
+        foreach (index, ref lean; made.leans[0 .. made.count]) {
+            foreach (axis; 0 .. 4) {
+                made.centres[axis][index] = lean.centre.c[axis];
+            }
+            made.kernels[index] = lean.kernel;
+        }
         return made;
     }
 
@@ -613,27 +697,36 @@ struct CubeClimate {
         float inverse = 1 / sqrtf(1 - (x * x + y * y + z * z));
         LandWeights made;
         made.point = Vec4!float([x * inverse, y * inverse, z * inverse, inverse]);
-        foreach (index, ref lean; leans[0 .. count]) {
-            made.weights[index] = kernelAt((-made.point.minkowski(lean.centre) - 1) * lean.kernel);
-            made.total += made.weights[index];
+        float[LEAN_LANES] weights = void;
+        foreach (lane; 0 .. LEAN_LANES) {
+            float near = made.point.c[0] * centres[0][lane] + made.point.c[1] * centres[1][lane] + made.point.c[2] * centres[2][lane] - made.point.c[3] * centres[3][lane];
+            float left = higherOf(1 - (-near - 1) * kernels[lane], 0.0f);
+            weights[lane] = left * left * left;
+        }
+        made.weights = weights;
+        foreach (weight; weights[0 .. count]) {
+            made.total += weight;
         }
         return made;
     }
 
     Climate climateOf(ref const LandWeights weights) const {
-        float[CLIMATE_FIELDS] sums = 0;
+        float[FIELD_LANES] sums = 0;
+        Vec4!float point = weights.point;
         foreach (index, ref lean; leans[0 .. count]) {
             float weight = weights.weights[index];
             if (weight > 0) {
-                foreach (field; 0 .. CLIMATE_FIELDS) {
-                    sums[field] += weight * (lean.level[field] + lean.slopes[field].minkowski(weights.point));
+                const(float[FIELD_LANES])[] along = lean.slopes.along[];
+                foreach (lane; 0 .. FIELD_LANES) {
+                    sums[lane] += weight * (lean.level[lane] + (along[0][lane] * point.c[0] + along[1][lane] * point.c[1] + along[2][lane] * point.c[2] - along[3][lane] * point.c[3]));
                 }
             }
         }
-        foreach (ref sum; sums) {
-            sum /= weights.total;
+        float[CLIMATE_FIELDS] fields = void;
+        foreach (field; 0 .. CLIMATE_FIELDS) {
+            fields[field] = sums[field] / weights.total;
         }
-        return Climate.ofFields(sums);
+        return Climate.ofFields(fields);
     }
 
     float[CHANNELS] channelsOf(ref const LandWeights weights) const {
@@ -671,25 +764,33 @@ struct CubeClimate {
     }
 }
 
-enum uint MOST_KEPT_CLIMATES = 256;
+enum uint MOST_KEPT_CLIMATES = 1024;
 
-CubeClimate ensureCubeClimate(ref GraphView view, uint slot, Corner chunk) {
+CubeClimate* ensureLeaning(ref GraphView view, uint slot, Corner chunk) {
     view.settleClimateEra();
     CornerKey key = CornerKey(view.idAt(slot), chunk);
     const(uint)* kept = view.keptClimateOf.find(key);
     if (kept !is null) {
-        return view.keptClimates.ptr[*kept];
+        return &view.keptClimates.ptr[*kept];
     } else {
-        NodeRing ring = view.ensureRing(slot, verticesReachedFrom(chunk));
-        CubeClimate made = CubeClimate.of(ring, chunk, view.palette);
+        CubeClimate made = CubeClimate.leaning(view.ensureRing(slot, verticesReachedFrom(chunk)), chunk, view.palette);
         if (view.keptClimates.length >= MOST_KEPT_CLIMATES) {
             view.keptClimateOf.clear();
             view.keptClimates.clear();
         }
-        view.keptClimateOf.insert(key, cast(uint) view.keptClimates.length);
+        uint index = cast(uint) view.keptClimates.length;
+        view.keptClimateOf.insert(key, index);
         view.keptClimates.append(made);
-        return made;
+        return &view.keptClimates.ptr[index];
     }
+}
+
+CubeClimate ensureCubeClimate(ref GraphView view, uint slot, Corner chunk) {
+    CubeClimate* kept = view.ensureLeaning(slot, chunk);
+    if (kept.bounded == Readiness.pending) {
+        kept.bound(view.palette);
+    }
+    return *kept;
 }
 
 enum Bounding : ubyte {
@@ -704,7 +805,7 @@ ClimateSpan spanOf(const(Lean)[] leans, Bounding bounding, ref const Palette pal
     float[CLIMATE_FIELDS] high = -float.infinity;
     foreach (ref lean; leans) {
         foreach (field; 0 .. CLIMATE_FIELDS) {
-            Vec4!float slope = lean.slopes[field];
+            Vec4!float slope = lean.slopes.at(field);
             float reach = sqrtf(higherOf(slope.minkowski(slope), 0.0f)) * lean.span;
             float least = -reach;
             float most = reach;

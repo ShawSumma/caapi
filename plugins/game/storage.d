@@ -14,7 +14,7 @@ import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
 import plugins.game.around : BlockSpot;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.hud : Box, DIM, GOLD, Hud;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.signalscreen : openSignals;
@@ -251,4 +251,11 @@ void readChests(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+void chestBroke(ref Game game, ref Inventory into, BlockSpot at, Material broken) {
+    if (game.tables.storage.isContainer(broken)) {
+        emptyChest(game, into, at);
+    }
+}
+
+immutable System CHESTS_SYSTEM = {broke: &chestBroke};
 immutable Section CHESTS = Section(CHESTS_SECTION, &writeChests, &readChests);

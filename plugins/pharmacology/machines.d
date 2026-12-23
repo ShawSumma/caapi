@@ -2,7 +2,7 @@ module plugins.pharmacology.machines;
 
 import base.array : Array;
 import common.content.graph : ContentGraph;
-import contract.content : Content, ContentRef, Holder;
+import contract.content : ContentRef, Define, Holder;
 import contract.material : Material;
 import plugins.crafting.inventory : Inventory;
 import plugins.crafting.items : Item, WARE_KIND, itemOfNode, placedBlock;
@@ -21,11 +21,11 @@ struct Machines {
     Array!Item assayItems;
 }
 
-void defineMachines(const(Content)* content) {
-    content.node(content, ROLE_KIND, COLLECTOR_ROLE);
-    content.node(content, ROLE_KIND, BENCH_ROLE);
-    content.node(content, ROLE_KIND, MUTAGEN_ROLE);
-    content.node(content, ROLE_KIND, CATALOG_ROLE);
+void defineMachines(const(Define)* define) {
+    define.node(define, ROLE_KIND, COLLECTOR_ROLE);
+    define.node(define, ROLE_KIND, BENCH_ROLE);
+    define.node(define, ROLE_KIND, MUTAGEN_ROLE);
+    define.node(define, ROLE_KIND, CATALOG_ROLE);
 }
 
 void buildMachines(ref ContentGraph graph, ref Machines made) {

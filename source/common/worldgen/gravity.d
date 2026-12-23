@@ -8,17 +8,22 @@ import base.readiness : Readiness;
 import base.vector3 : Vec3, cross, dot, magnitude, negated, plus, scaled;
 import common.graph : Graph;
 import common.look : Look;
+import common.node : ChunkSlot;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.blueprint : Below, Spin, Under;
+import common.worldgen.blueprint : Under;
 import common.worldgen.climate : Climate, smoothRamp;
 import common.worldgen.climatehere : ClimateHere, loadedClimateHere;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.horospheres : EdgeLine, Fill, GROUND_REACH, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
+import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
 import common.worldgen.zones : zonedOr;
+import contract.grounds : Below;
+import contract.site : Spin;
 import contract.tags : KindTag;
-import geometry.honeycomb : NODE_RADIUS;
+import geometry.cube : CELL_STEPS;
+import geometry.honeycomb : NODE_RADIUS, cubeCenter;
 import geometry.lorentz : Motion, Point, Vec4;
 
 enum float GRAVITY_REACH = GROUND_REACH - NODE_RADIUS;
@@ -78,17 +83,32 @@ const(Look)* lookOfGround(ref const Graph graph, HorosphereId horosphere) {
 struct NearGround {
     HorosphereId horosphere;
     float altitude;
+    Plane surface;
 }
 
 NearGround nearestGround(ref const Graph graph, uint slot, Point!float point) {
-    NearGround nearest = NearGround(ROOT, graph.stateAt(slot).surface.distanceTo(point));
+    Plane root = graph.stateAt(slot).surface;
+    NearGround nearest = NearGround(ROOT, root.distanceTo(point), root);
     foreach (near; graph.horospheres.horospheresAt(slot)) {
         float altitude = near.plane.distanceTo(point);
         if (!graph.horospheres.isUpright(near.horosphere) && fabsf(altitude) < fabsf(nearest.altitude)) {
-            nearest = NearGround(near.horosphere, altitude);
+            nearest = NearGround(near.horosphere, altitude, near.plane);
         }
     }
     return nearest;
+}
+
+Vec3!int stepUpIn(ref const Graph graph, ChunkSlot chunk) {
+    if (graph.structures.blueprint.shell.exists || !graph.isGravityKnown(chunk.slot)) {
+        return Vec3!int(0, 0, 0);
+    } else {
+        int middle = graph.layout.dimension / 2;
+        Plane surface = graph.nearestGround(chunk.slot, cubeCenter(chunk.corner)).surface;
+        if (graph.horospheres.gravitySign() < 0) {
+            surface = -surface;
+        }
+        return CELL_STEPS[surface.risingNeighbor(chunk.corner, graph.layout, Vec3!int(middle, middle, middle))];
+    }
 }
 
 const(Under)* underAt(ref const Graph graph, Position position) {

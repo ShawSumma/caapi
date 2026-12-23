@@ -124,7 +124,7 @@ size_t cellCount(ubyte dimension) {
     return cast(size_t) dimension * dimension * dimension;
 }
 
-size_t cellIndex(ubyte dimension, uint x, uint y, uint z) {
+pragma(inline, true) size_t cellIndex(ubyte dimension, uint x, uint y, uint z) {
     return x + dimension * (y + cast(size_t) dimension * z);
 }
 
@@ -135,7 +135,7 @@ struct Voxels {
         return Voxels(material.id);
     }
 
-    bool isUniform() const {
+    pragma(inline, true) bool isUniform() const {
         return bits < MOST_MATERIALS;
     }
 
@@ -152,7 +152,7 @@ struct Voxels {
         return Material(cast(ubyte) bits);
     }
 
-    Material at(size_t index) const {
+    pragma(inline, true) Material at(size_t index) const {
         if (isUniform()) {
             return Material(cast(ubyte) bits);
         } else {
@@ -217,18 +217,17 @@ enum Glow : ubyte {
 }
 
 Glow glowOf(ref const MaterialTable materials, const(Voxels) voxels, ubyte dimension) {
-    if (voxels.isUniform()) {
-        if (materials.isGlowing(voxels.fill)) {
-            return Glow.shown;
-        } else {
-            return Glow.none;
-        }
+    size_t count = 1;
+    if (!voxels.isUniform()) {
+        count = cellCount(dimension);
+    }
+    size_t index = 0;
+    while (index < count && !materials.isGlowing(voxels.at(index))) {
+        index += 1;
+    }
+    if (index < count) {
+        return Glow.shown;
     } else {
-        foreach (material; voxels.cells(dimension)) {
-            if (materials.isGlowing(material)) {
-                return Glow.shown;
-            }
-        }
         return Glow.none;
     }
 }
@@ -248,7 +247,7 @@ enum Drawn : ubyte {
 struct Chunk {
     ulong word;
 
-    const(Voxels) voxels() const {
+    pragma(inline, true) const(Voxels) voxels() const {
         return Voxels(cast(size_t)(word & VOXEL_MASK));
     }
 
@@ -270,7 +269,7 @@ struct Chunk {
         return cells;
     }
 
-    ChunkState state() const {
+    pragma(inline, true) ChunkState state() const {
         return cast(ChunkState)((word >> STATE_SHIFT) & FIELD_MASK);
     }
 
@@ -284,15 +283,10 @@ struct Chunk {
 
     bool casState(ChunkState expected, ChunkState wanted) {
         ulong seen = atomicLoad(*cast(shared(ulong)*) &word);
-        while (((seen >> STATE_SHIFT) & FIELD_MASK) == expected) {
-            ulong changed = (seen & ~(FIELD_MASK << STATE_SHIFT)) | (cast(ulong) wanted << STATE_SHIFT);
-            bool won = cas(cast(shared(ulong)*) &word, seen, changed);
-            if (won) {
-                return true;
-            }
+        while (((seen >> STATE_SHIFT) & FIELD_MASK) == expected && !cas(cast(shared(ulong)*) &word, seen, (seen & ~(FIELD_MASK << STATE_SHIFT)) | (cast(ulong) wanted << STATE_SHIFT))) {
             seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
-        return false;
+        return ((seen >> STATE_SHIFT) & FIELD_MASK) == expected;
     }
 
     Occupancy predicted() const {
@@ -353,14 +347,10 @@ struct Chunk {
 
     bool claimQueued() {
         ulong seen = atomicLoad(*cast(shared(ulong)*) &word);
-        while ((seen & QUEUED_BIT) == 0) {
-            bool won = cas(cast(shared(ulong)*) &word, seen, seen | QUEUED_BIT);
-            if (won) {
-                return true;
-            }
+        while ((seen & QUEUED_BIT) == 0 && !cas(cast(shared(ulong)*) &word, seen, seen | QUEUED_BIT)) {
             seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
-        return false;
+        return (seen & QUEUED_BIT) == 0;
     }
 
     Drawn drawn() const {
@@ -425,14 +415,10 @@ struct Chunk {
 
     bool takeRemesh() {
         ulong seen = atomicLoad(*cast(shared(ulong)*) &word);
-        while ((seen & REMESH_BIT) != 0) {
-            bool won = cas(cast(shared(ulong)*) &word, seen, seen & ~REMESH_BIT);
-            if (won) {
-                return true;
-            }
+        while ((seen & REMESH_BIT) != 0 && !cas(cast(shared(ulong)*) &word, seen, seen & ~REMESH_BIT)) {
             seen = atomicLoad(*cast(shared(ulong)*) &word);
         }
-        return false;
+        return (seen & REMESH_BIT) != 0;
     }
 }
 

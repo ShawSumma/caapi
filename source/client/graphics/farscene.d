@@ -6,8 +6,8 @@ import base.maybe : Maybe;
 import base.units : Speed;
 import client.farfield : ShellColors;
 import client.farlamps : FarLamps;
-import client.farlands : FarLands, LandPlanes;
-import client.farview : FAR_MILLISECONDS, FarView, GroundLands, PlacedLands;
+import client.farlands : FarLands, LandPlanes, settleAir;
+import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
 import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, waterUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
 import client.world : LocalWorld;
@@ -22,6 +22,13 @@ enum LandMap : ubyte {
     kept,
     changed,
 }
+
+enum FarLand : ubyte {
+    hidden,
+    shown,
+}
+
+enum FarLand FAR_LAND = FarLand.hidden;
 
 enum FarPart : ubyte {
     lamps,
@@ -62,7 +69,14 @@ struct FarScene {
             world.evictor.releaseHeld();
             view.release();
             view = FarView.init;
-            view.begin(world, pixelsTall, HALF_VERTICAL_FOV.value, lamps.surfaces);
+            final switch (FAR_LAND) {
+                case FarLand.hidden:
+                    view.stage = FarStage.shown;
+                    break;
+                case FarLand.shown:
+                    view.begin(world, pixelsTall, HALF_VERTICAL_FOV.value, lamps.surfaces);
+                    break;
+            }
             placed.release();
             placed = PlacedLands.init;
             ground.release();
@@ -91,11 +105,19 @@ struct FarScene {
         LandPlanes planes = meshes.settlePlanes(world, pacedDeadline(pace, PLANES_MILLISECONDS));
         since = timePart(FarPart.planes, since);
         uint placedBefore = placed.version_;
-        view.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, placed);
-        ground.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, lamps.surfaces, placed);
-        since = timePart(FarPart.view, since);
-        uniforms.lands = lands.uniformsOf(world, planes, lamps.surfaces);
-        placed.place(uniforms.lands, world, planes);
+        final switch (FAR_LAND) {
+            case FarLand.hidden:
+                uniforms.lands = lands.laid(planes);
+                break;
+            case FarLand.shown:
+                view.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, placed);
+                ground.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, lamps.surfaces, placed);
+                since = timePart(FarPart.view, since);
+                uniforms.lands = lands.uniformsOf(world, planes, lamps.surfaces);
+                placed.place(uniforms.lands, world, planes);
+                break;
+        }
+        settleAir(world, planes, uniforms.lands);
         timePart(FarPart.lands, since);
         uniforms.water = waterUniforms(world);
         if (placed.version_ != placedBefore) {

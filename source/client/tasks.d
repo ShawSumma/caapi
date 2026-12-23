@@ -1,6 +1,6 @@
 module client.tasks;
 
-import core.atomic : atomicLoad, atomicOp, atomicStore;
+import core.atomic : atomicLoad, atomicOp, atomicStore, cas;
 import core.stdc.stdlib : calloc;
 import base.heap : WorkHeap;
 import base.numbers : higherOf;
@@ -9,7 +9,7 @@ import common.node : ChunkSlot;
 import common.worldgen.building : Building, BuildingPlan;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, Yield;
 
-enum uint RESERVED_CORES = 2;
+enum uint RESERVED_CORES = 1;
 enum size_t QUEUE_CAPACITY = 1 << 14;
 
 enum GenKind : ubyte {
@@ -43,17 +43,35 @@ struct BuildingResult {
 struct TaskQueues {
     WorkHeap!GenRequest generations;
     WorkHeap!BuildingRequest buildings;
-    ConcurrentQueue!GenResult generated;
-    ConcurrentQueue!BuildingResult built;
+    ConcurrentQueue!GenResult finished;
+    ConcurrentQueue!BuildingResult made;
     WorkerPool* pool;
     shared uint completed;
     shared uint awaiting;
+    shared uint generating;
+    shared uint constructing;
 
     static TaskQueues* make() {
         TaskQueues* queues = cast(TaskQueues*) calloc(1, TaskQueues.sizeof);
-        queues.generated = ConcurrentQueue!GenResult.make(QUEUE_CAPACITY);
-        queues.built = ConcurrentQueue!BuildingResult.make(QUEUE_CAPACITY);
+        queues.finished = ConcurrentQueue!GenResult.make(QUEUE_CAPACITY);
+        queues.made = ConcurrentQueue!BuildingResult.make(QUEUE_CAPACITY);
         return queues;
+    }
+
+    bool popGenerated(ref GenResult result) {
+        bool popped = finished.pop(result);
+        if (popped) {
+            atomicOp!"-="(generating, 1);
+        }
+        return popped;
+    }
+
+    bool popBuilt(ref BuildingResult result) {
+        bool popped = made.pop(result);
+        if (popped) {
+            atomicOp!"-="(constructing, 1);
+        }
+        return popped;
     }
 
     void announce() {
@@ -89,13 +107,49 @@ struct TaskQueues {
             building.plan.release();
             took = buildings.pop(building);
         }
-        drained!dropVoxels(generated);
-        drained!dropBuilding(built);
+        drained!dropVoxels(finished);
+        drained!dropBuilding(made);
         generations.release();
         buildings.release();
-        generated.release();
-        built.release();
+        finished.release();
+        made.release();
     }
+}
+
+bool claimRoom(ref shared uint held) {
+    uint seen = atomicLoad(held);
+    while (seen < QUEUE_CAPACITY && !cas(&held, seen, seen + 1)) {
+        seen = atomicLoad(held);
+    }
+    return seen < QUEUE_CAPACITY;
+}
+
+bool takeBuilding(TaskQueues* queues) {
+    BuildingRequest building;
+    bool took = false;
+    if (claimRoom(queues.constructing)) {
+        took = queues.buildings.pop(building);
+        if (took) {
+            makeBuilding(queues, building);
+        } else {
+            atomicOp!"-="(queues.constructing, 1);
+        }
+    }
+    return took;
+}
+
+bool takeGeneration(TaskQueues* queues, uint worker) {
+    GenRequest request;
+    bool took = false;
+    if (claimRoom(queues.generating)) {
+        took = queues.generations.pop(request);
+        if (took) {
+            generate(queues, request, worker);
+        } else {
+            atomicOp!"-="(queues.generating, 1);
+        }
+    }
+    return took;
 }
 
 void drained(alias drop, T)(ref ConcurrentQueue!T queue) {
@@ -119,26 +173,15 @@ void yieldToJob(void* context) {
 
 bool takeTask(void* context, uint worker) {
     TaskQueues* queues = cast(TaskQueues*) context;
-    BuildingRequest building;
-    GenRequest request;
     bool took = false;
     if (queues.buildings.nearest() <= queues.generations.nearest()) {
-        took = queues.buildings.pop(building);
-        if (took) {
-            makeBuilding(queues, building);
-        }
+        took = takeBuilding(queues);
     }
     if (!took) {
-        took = queues.generations.pop(request);
-        if (took) {
-            generate(queues, request, worker);
-        }
+        took = takeGeneration(queues, worker);
     }
     if (!took) {
-        took = queues.buildings.pop(building);
-        if (took) {
-            makeBuilding(queues, building);
-        }
+        took = takeBuilding(queues);
     }
     if (took) {
         queues.announce();
@@ -147,18 +190,23 @@ bool takeTask(void* context, uint worker) {
 }
 
 void makeBuilding(TaskQueues* queues, BuildingRequest building) {
-    BuildingResult made = BuildingResult(Building.make(building.plan), building.slot);
+    BuildingResult result = BuildingResult(Building.make(building.plan), building.slot);
     building.plan.release();
-    bool accepted = queues.built.push(made);
+    bool accepted = queues.made.push(result);
     assert(accepted);
 }
 
 void generate(TaskQueues* queues, GenRequest request, uint worker) {
     JobHelp help = JobHelp(queues.pool, worker);
-    bool accepted = queues.generated.push(GenResult(request.params.generateVoxels(Yield(&yieldToJob, &help)), request.chunk, request.kind));
+    bool accepted = queues.finished.push(GenResult(request.params.generateVoxels(Yield(&yieldToJob, &help)), request.chunk, request.kind));
     assert(accepted);
 }
 
-uint workerThreadCount(long cores) {
-    return cast(uint) higherOf(cores - RESERVED_CORES, 1L);
+version (WebAssembly) {
+} else {
+    import base.parallel : usableCores;
+
+    uint usableWorkers() {
+        return cast(uint) higherOf(cast(long) usableCores() - RESERVED_CORES, 1L);
+    }
 }

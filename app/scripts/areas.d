@@ -5,14 +5,18 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
 import base.units : Length;
+import base.vector3 : Vec3;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.generation : Worldgen;
 import common.content.load : Loaded;
 import app.script : Script, StepHook;
 import app.scripts.claims : Measure, Topic, claim;
+import app.scripts.structure_caves : wayIntoCaves;
 import app.scripts.structure_library : CopyWell, copyRoomUnder, ensureCopyWell, stopsDownWell;
+import app.scripts.structure_subway : standAt;
 import app.scripts.tests : MENU_HEIGHT, MENU_WIDTH;
+import app.scripts.views : viewColumn;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk;
 import temples = app.scripts.temples;
@@ -25,12 +29,13 @@ import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : HorosphereRef, ensureHorospheresAt;
 import common.worldgen.measure : ensureSegmentSite;
 import contract.material : Material;
-import contract.site : SitePart, Turn;
+import contract.site : SitePart, Span, Turn;
 import contract.tags : KindTag, tagNamed;
 import app.voidregions : MOST_PLACE_SAMPLES, RegionRule, Regioned, kindNameOf;
 import app.voidsites : Sample, VoidSection = Section, VOID_MARGIN_EDGES, axesAt, belowCrust, isInSection, nextVertex, sampleVoid, seedUnderSpawn;
-import plugins.worlds.temples : Layout, Spot3;
-import plugins.ship.trunk : FIRST_TREAD, KEEL_FLOOR, LANDINGS, QUARTER_TREADS;
+import plugins.turtle.vectors : Vec;
+import plugins.worlds.temples : Layout;
+import plugins.ship.trunk : KEEL_FLOOR, LANDINGS, StairStop, eachStairStop;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.areas : AREAS, AREA_QUIET, AreaId, AreaKind, AreaPath, Crossing, Discovery, Finding, PASSAGES, Place, PlaceKind, Toast, areaNamed, areaPathAt, chainOf, crossingIndex, enterArea, hasUnseen, isCrossed, isFound, pathText, wayBetween;
 import base.clock : nowMilliseconds;
@@ -43,7 +48,7 @@ import client.drawing : Marker, ScreenPoint;
 import geometry.lorentz : Point, Vec4;
 import plugins.game.hud : Box, Hud, LINE_CAPACITY, WHEEL_ROWS;
 import plugins.game.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
-import plugins.game.mapabout : PUT_HERE, reachText, wayText;
+import plugins.game.mapabout : wayText;
 import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, isOpened, markHere, markPlace, placeCode, placeOfCode, removeMarkTwice, renameMark, rowOf, rowOfChip, toggleLead;
 import plugins.game.maplayout : MOST_CARD_COLUMNS, Picture, cardWidth, chipWidth, pictureOf, sizesFor;
 import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
@@ -52,7 +57,7 @@ import plugins.game.save : SaveData, Section, Writer, applyEdits, applyState, re
 import plugins.game.ui : Act, Click, Screen, UiKind;
 import plugins.game.visited : Look, Path, Route, pathsOf;
 
-enum string WILD_AREA = "horospheres:wild-area";
+enum string WILD_AREA = "grounds:wild-area";
 enum string CAVES_AREA = "caves:caves-area";
 enum string LIBRARY_AREA = "library:library-area";
 enum string STACKS_AREA = "library:stacks-area";
@@ -62,8 +67,6 @@ enum double SETTLED_SECONDS = 1.5;
 enum double FLICKER_SECONDS = 0.4;
 enum uint FLICKERS = 15;
 enum uint STACKS_TREADS_UP = 12;
-enum float RIM_RISE = 0.1f;
-enum double SINKHOLE_SECONDS = 6;
 
 struct Watched {
     Array!Toast toasts;
@@ -338,21 +341,19 @@ void flicker(ref Script world, Position room, Position stair) {
 
 void underground(ref Script world) {
     world.defaultWorld();
-    Maybe!Position rim = walk.ensureLastFlat(world);
-    world.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
+    Array!Position path = wayIntoCaves(world);
+    standAt(world, path.ptr[0]);
+    world.wait(SETTLED_SECONDS);
+    AreaPath before = world.game.areas.current;
+    climb.followPath(world, path.slice());
+    path.release();
+    world.wait(SETTLED_SECONDS);
     if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(rim.value, Length(0));
-        world.press(RIM_RISE / walk.NOCLIP_SPEED, Key.up);
-        world.wait(SETTLED_SECONDS);
-        AreaPath before = world.game.areas.current;
-        world.mode(MovementMode.walk);
-        world.wait(SINKHOLE_SECONDS);
         char[LINE_CAPACITY] buffer;
-        char[LINE_CAPACITY] fallen;
+        char[LINE_CAPACITY] below;
         bool caves = before == pathOf(world.game,WILD_AREA) && world.game.areas.current == pathOf(world.game,WILD_AREA, CAVES_AREA);
-        world.claim(Topic.navigation, "Over the default world's sinkhole the body is on wild ground; fallen into it, the area says it is in the caves under that ground.", caves, Measure.of("over the sinkhole", shown(world.game,before, buffer[])), Measure.of("fallen in", shown(world.game,world.game.areas.current, fallen[])));
-        world.claim(Topic.navigation, "A fall is a passage: the body set down over the sinkhole and fallen into the caves keeps one link, wild ground to caves.", caves && world.game.areas.crossings.length == 1 && crossedBetween(world, WILD_AREA, CAVES_AREA) == 1, Measure.of("links kept", world.game.areas.crossings.length));
+        world.claim(Topic.navigation, "Outside the default world's way into the caves the body is on wild ground; walked down it, the area says it is in the caves under that ground.", caves, Measure.of("outside", shown(world.game,before, buffer[])), Measure.of("walked in", shown(world.game,world.game.areas.current, below[])));
+        world.claim(Topic.navigation, "Walking into the caves from the open ground keeps one link, wild ground to caves.", caves && world.game.areas.crossings.length == 1 && crossedBetween(world, WILD_AREA, CAVES_AREA) == 1, Measure.of("links kept", world.game.areas.crossings.length));
     }
     Maybe!SiteFrame broken = seedUnderSpawn(world.game.world.graph);
     world.check(broken.exists, "no vertex under a ground vertex near spawn is in the open void below the hanging ways");
@@ -366,7 +367,7 @@ void underground(ref Script world) {
         Array!AreaId way;
         bool joined = wayBetween(world.game, layer, areaOf(world.game,WILD_AREA).value, way);
         way.release();
-        world.claim(Topic.navigation, "A place reached only by being put there has no link and no way back on the map: set down in the open void from the caves, the void's layer has no passage to wild ground, and the map says it was reached by being put there.", isVoidPath(world.game,world.game.areas.current) && !isCrossed(world.game, layer) && !joined && reachText(world.game, layer) == PUT_HERE, Measure.of("links kept", world.game.areas.crossings.length), Measure.of("the map says", reachText(world.game, layer)));
+        world.claim(Topic.navigation, "A place reached only by being put there has no link and no way back on the map: set down in the open void from the caves, the void's layer has no passage to wild ground.", isVoidPath(world.game,world.game.areas.current) && !isCrossed(world.game, layer) && !joined, Measure.of("links kept", world.game.areas.crossings.length));
     }
 }
 
@@ -540,12 +541,11 @@ size_t followFrom(ref Script world, size_t first) {
 
 size_t trunkStops(ref Script world) {
     int top = LANDINGS * edgeCells(world.game.world.graph.layout.dimension) + KEEL_FLOOR;
-    size_t count = 1;
-    foreach (height; 0 .. top) {
-        if ((height + FIRST_TREAD) % QUARTER_TREADS == 0) {
-            count += 1;
-        }
+    size_t count = 2;
+    void tally(StairStop at) {
+        count += 1;
     }
+    eachStairStop!tally(0, top);
     return count;
 }
 
@@ -594,20 +594,15 @@ void shipGraphView(ref Script view) {
     view.game.openScreen(Screen.map);
 }
 
-enum string CITY_AREA = "horospheres:city-area";
+enum string CITY_AREA = "grounds:city-area";
 enum string SUBWAY_AREA = "blocks:subway-area";
 enum string STATION_AREA = "blocks:station-area";
 enum float STAND_OVER = 1.5f;
-enum float PLATFORM_X = 3.5f;
-enum float TRACK_X = -0.5f;
-enum float STREET_X = 0.5f;
-
-bool isKeptStation(ref Script world, walk.Sided end) {
-    return walk.isEntrance(world, end) && (walk.isStation(world, end, walk.DEEP_RIM) || walk.isStation(world, end, walk.SHALLOW_RIM));
-}
+enum float PLATFORM_Z = 8.5f;
+enum int TRACK_Z = 10;
 
 bool isPassingBore(ref Script world, walk.Sided end) {
-    return (end.holds(world, 0, walk.LOWEST_BORE, walk.SUBWAY_MIDDLE, walk.SUBWAY_BALLAST) || end.holds(world, 0, walk.SHALLOW_BALLAST, walk.SUBWAY_MIDDLE, walk.SUBWAY_BALLAST)) && !walk.isStation(world, end, walk.DEEP_RIM) && !walk.isStation(world, end, walk.SHALLOW_RIM);
+    return end.holds(world, walk.SUBWAY_MIDDLE, walk.SUBWAY_BED, TRACK_Z, walk.SUBWAY_BALLAST) && !walk.isStation(world, end);
 }
 
 AreaPath pathStandingAt(ref Script world, Position at) {
@@ -619,22 +614,15 @@ AreaPath pathStandingAt(ref Script world, Position at) {
 
 void cityPlaces(ref Script world) {
     world.structure("city");
-    Maybe!(walk.Sided) station = walk.ensureSided!isKeptStation(world);
+    Maybe!(walk.Sided) station = walk.ensureSided!(walk.isEntrance)(world);
     Maybe!(walk.Sided) passing = walk.ensureSided!isPassingBore(world);
     world.check(station.exists && passing.exists, "no kept station with an entrance, or no tunnel without a station, lies under a street near the city's start");
     if (!world.isFailed) {
-        int rim = walk.SHALLOW_RIM;
-        if (walk.isStation(world, station.value, walk.DEEP_RIM)) {
-            rim = walk.DEEP_RIM;
-        }
-        int ballast = walk.SHALLOW_BALLAST;
-        if (passing.value.holds(world, 0, walk.LOWEST_BORE, walk.SUBWAY_MIDDLE, walk.SUBWAY_BALLAST)) {
-            ballast = walk.LOWEST_BORE;
-        }
         float middle = walk.SUBWAY_MIDDLE + 0.5f;
-        AreaPath street = pathStandingAt(world, station.value.spot(world, STREET_X, STAND_OVER, middle));
-        AreaPath platform = pathStandingAt(world, station.value.spot(world, PLATFORM_X, rim + STAND_OVER, middle));
-        AreaPath tunnel = pathStandingAt(world, passing.value.spot(world, TRACK_X, ballast + STAND_OVER, middle));
+        float track = TRACK_Z + 0.5f;
+        AreaPath street = pathStandingAt(world, station.value.spot(world, track, STAND_OVER, track));
+        AreaPath platform = pathStandingAt(world, station.value.spot(world, middle, walk.SUBWAY_PLATFORM + STAND_OVER, PLATFORM_Z));
+        AreaPath tunnel = pathStandingAt(world, passing.value.spot(world, middle, walk.SUBWAY_BED + STAND_OVER, track));
         char[LINE_CAPACITY] streetShown;
         char[LINE_CAPACITY] platformShown;
         char[LINE_CAPACITY] tunnelShown;
@@ -643,8 +631,8 @@ void cityPlaces(ref Script world) {
     }
 }
 
-enum string BACKROOMS_AREA = "horospheres:backrooms-area";
-immutable string[4] LEVEL_AREAS = ["rooms:offices-area", "rooms:houses-area", "rooms:mazes-area", "rooms:works-area"];
+enum string BACKROOMS_AREA = "grounds:backrooms-area";
+immutable string[4] LEVEL_AREAS = ["backrooms:offices-area", "backrooms:houses-area", "backrooms:mazes-area", "backrooms:works-area"];
 enum int LEVEL_SWEEP_TOP = 40;
 enum int LEVEL_SWEEP_BOTTOM = -120;
 enum float LEVEL_SWEEP_ACROSS = 6.5f;
@@ -675,6 +663,69 @@ void backroomsLevels(ref Script world) {
     }
     world.claim(Topic.navigation, "The backrooms' levels are places in the backrooms: going down the column at the start a cell at a time, the places named within the backrooms are each level in turn and none twice, offices, houses, mazes, works.", matched == LEVEL_AREAS.length && seen.length == LEVEL_AREAS.length, Measure.of("places met going down", seen.length), Measure.of("in the levels' order", matched), Measure.of("lowest", last));
     seen.release();
+}
+
+enum size_t LEVEL_VIEW_FACES = 3;
+enum float LEVEL_EYE_INSET = 0.5f;
+enum int LEVEL_AIM_AHEAD = 5;
+
+struct OpenLine {
+    SiteFrame column;
+    int y;
+    int z;
+    int from;
+    int length;
+}
+
+bool isOnLevel(ref Script world, SiteFrame column, int z, string area) {
+    AreaPath here = areaPathAt(world.game, walk.columnPosition(world, column, LEVEL_SWEEP_ACROSS, LEVEL_SWEEP_ACROSS, z + 0.5f));
+    return here.leaf() == Maybe!AreaId.of(areaOf(world.game, area).value);
+}
+
+OpenLine longestIn(ref Script world, SiteFrame column, int z, OpenLine best) {
+    int half = world.game.world.graph.layout.dimension;
+    OpenLine longest = best;
+    foreach (y; -half .. half) {
+        int run = 0;
+        foreach (x; -half .. half) {
+            if (isOpenCell(world, column, x, y, z)) {
+                run += 1;
+            } else {
+                run = 0;
+            }
+            if (run > longest.length) {
+                longest = OpenLine(column, y, z, x - run + 1, run);
+            }
+        }
+    }
+    return longest;
+}
+
+void levelView(string area)(ref Script view) {
+    view.structure("backrooms");
+    Graph* graph = &view.game.world.graph;
+    SiteFrame start = upright(*graph, walk.ensureStart(view));
+    Array!uint grounds = walk.groundsAround(view, LEVEL_VIEW_FACES);
+    OpenLine longest;
+    foreach (z; LEVEL_SWEEP_BOTTOM .. LEVEL_SWEEP_TOP) {
+        if (isOnLevel(view, start, z, area)) {
+            foreach (ground; grounds.slice()) {
+                SiteFrame corner = faceSite(ground, Face.first);
+                foreach (index; 0 .. FACE_CORNERS) {
+                    longest = longestIn(view, upright(*graph, corner), z, longest);
+                    corner = graph.view.turnSite(forwarded(corner, 1), Turn.right);
+                }
+            }
+        }
+    }
+    grounds.release();
+    view.check(longest.length > 0, "nothing is open at any height the backrooms name %s", area.ptr);
+    if (!view.isFailed) {
+        float across = longest.y + LEVEL_EYE_INSET;
+        float eye = longest.z + LEVEL_EYE_INSET;
+        float from = longest.from + LEVEL_EYE_INSET;
+        viewColumn(view, longest.column, from, across, eye, from + LEVEL_AIM_AHEAD, across, eye);
+    }
 }
 
 SiteFrame upright(ref Graph graph, SiteFrame site) {
@@ -873,6 +924,73 @@ struct Homesteads {
     uint walledCrowns;
     uint palaces;
     uint roofedPalaces;
+    uint leafy;
+    Leaf leaf;
+    bool leafyTower;
+}
+
+enum string LEAVES_SUFFIX = "-leaves";
+enum Span WATCHTOWER_CELLS = Span(0, 5);
+enum Span CROWN_CELLS = Span(5, 11);
+enum Span PALACE_CELLS = Span(0, 11);
+enum int LEAF_TOP = 16;
+
+bool isLeaves(const(char)[] name) {
+    return name.length > LEAVES_SUFFIX.length && name[$ - LEAVES_SUFFIX.length .. $] == LEAVES_SUFFIX;
+}
+
+struct Leaf {
+    const(char)[] name = "none";
+    Vec3!int cell;
+}
+
+Maybe!Leaf leafIn(ref Script world, SiteFrame column, Span across) {
+    Maybe!Leaf found;
+    foreach (z; 0 .. LEAF_TOP) {
+        foreach (y; across.low .. across.high + 1) {
+            foreach (x; across.low .. across.high + 1) {
+                if (!found.exists) {
+                    const(char)[] name = walk.nameOf(world, generatedCell(world, column, x, y, z));
+                    if (isLeaves(name)) {
+                        found = Maybe!Leaf.of(Leaf(name, Vec3!int(x, y, z)));
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
+
+Span groundedOn(bool tower, bool crown) {
+    if (tower) {
+        return WATCHTOWER_CELLS;
+    } else if (crown) {
+        return CROWN_CELLS;
+    } else {
+        return PALACE_CELLS;
+    }
+}
+
+Maybe!SiteFrame quarterNamed(ref Script world, float at, string area) {
+    Graph* graph = &world.game.world.graph;
+    Array!uint grounds = walk.groundsAround(world, HOMESTEAD_GROUNDS);
+    Maybe!SiteFrame found;
+    size_t index = 0;
+    while (index < grounds.length && !found.exists) {
+        SiteFrame corner = faceSite(grounds.ptr[index], Face.first);
+        uint turn = 0;
+        while (turn < FACE_CORNERS && !found.exists) {
+            SiteFrame column = upright(*graph, corner);
+            if (isNamedAt(world, column, at, at, area)) {
+                found = Maybe!SiteFrame.of(column);
+            }
+            corner = graph.view.turnSite(forwarded(corner, 1), Turn.right);
+            turn += 1;
+        }
+        index += 1;
+    }
+    grounds.release();
+    return found;
 }
 
 Maybe!Material generatedCell(ref Script world, SiteFrame column, int x, int y, int z) {
@@ -906,19 +1024,30 @@ void homesteads(ref Script world) {
         SiteFrame corner = faceSite(ground, Face.first);
         foreach (index; 0 .. FACE_CORNERS) {
             SiteFrame column = upright(*graph, corner);
-            if (isNamedAt(world, column, 0.5f, 0.5f, WATCHTOWER_AREA)) {
+            bool tower = isNamedAt(world, column, 0.5f, 0.5f, WATCHTOWER_AREA);
+            bool crown = isNamedAt(world, column, 8.5f, 8.5f, CROWN_AREA);
+            bool palace = isNamedAt(world, column, 5.5f, 5.5f, PALACE_AREA);
+            if (tower || crown || palace) {
+                Maybe!Leaf leaf = leafIn(world, column, groundedOn(tower, crown));
+                if (leaf.exists) {
+                    seen.leafy += 1;
+                    seen.leaf = leaf.value;
+                    seen.leafyTower = tower;
+                }
+            }
+            if (tower) {
                 seen.towers += 1;
                 if (isOpenCell(world, column, 0, 0, ROOM_CELL_Z) && isSolidCell(world, column, -5, -5, 1)) {
                     seen.walledTowers += 1;
                 }
             }
-            if (isNamedAt(world, column, 8.5f, 8.5f, CROWN_AREA)) {
+            if (crown) {
                 seen.crowns += 1;
                 if (isOpenCell(world, column, 8, 8, ROOM_CELL_Z) && isSolidCell(world, column, 5, 10, ROOM_CELL_Z)) {
                     seen.walledCrowns += 1;
                 }
             }
-            if (isNamedAt(world, column, 5.5f, 5.5f, PALACE_AREA)) {
+            if (palace) {
                 seen.palaces += 1;
                 if (isOpenCell(world, column, 5, 5, ROOM_CELL_Z) && isSolidCell(world, column, 5, 5, PALACE_CEILING_Z)) {
                     seen.roofedPalaces += 1;
@@ -929,6 +1058,7 @@ void homesteads(ref Script world) {
     }
     grounds.release();
     world.claim(Topic.navigation, "Watchtowers, crowns and palaces on Worlds' ground are places on it: over the quarters of the faces near the start, where the area names a watchtower the body stands in a walled room of it, where it names a crown in a walled tower of the crown, and where it names a palace in a hall under its ceiling.", seen.towers > 0 && seen.walledTowers == seen.towers && seen.walledCrowns == seen.crowns && seen.roofedPalaces == seen.palaces, Measure.of("quarters in a watchtower", seen.towers), Measure.of("walled", seen.walledTowers), Measure.of("in a crown", seen.crowns), Measure.of("walled", seen.walledCrowns), Measure.of("in a palace", seen.palaces), Measure.of("under its ceiling", seen.roofedPalaces));
+    world.claim(Topic.structures, "No tree grows through a house on Worlds' ground: over the quarters of the faces near the start that a watchtower, a crown or a palace stands on, no cell the building covers, from the ground to sixteen cells up, holds leaves.", seen.leafy == 0, Measure.of("quarters built on", seen.towers + seen.crowns + seen.palaces), Measure.of("with leaves", seen.leafy), Measure.of("the last in a watchtower", seen.leafyTower), Measure.of("its leaves", seen.leaf.name), Measure.of("at x", seen.leaf.cell.x), Measure.of("y", seen.leaf.cell.y), Measure.of("z", seen.leaf.cell.z));
 }
 
 enum int PALACE_CEILING_Z = 10;
@@ -986,7 +1116,7 @@ void temple(ref Script world) {
         char[LINE_CAPACITY] buffer;
         world.claim(Topic.navigation, "Inside a temple on the bottom rock the area is the bottom rock and then temple: the place is a temple because the body stands within the temple's plan, and a toast shows it.", inTemple && toasted, Measure.of("area", shown(world.game,current, buffer[])), Measure.of("toasts", watched.toasts.length));
         watched.release();
-        Position beside = temples.positionOf(*graph, found.value, Spot3(layout.baseX + TEMPLE_BESIDE, 0, temples.STOP_HEIGHT));
+        Position beside = temples.positionOf(*graph, found.value, Vec(layout.baseX + TEMPLE_BESIDE, 0, temples.STOP_HEIGHT));
         world.game.generateWithin(beside, world.game.blockLength());
         AreaPath outside = areaPathAt(world.game, beside);
         char[LINE_CAPACITY] outsideShown;
@@ -1441,8 +1571,9 @@ void view(ref Script world) {
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     uint targets = 0;
     uint matched = 0;
+    Box map = hud.panning.box;
     foreach (index; 0 .. hud.hotspots.length) {
-        if (hud.hotspots.ptr[index].action.act is &choosePlace) {
+        if (hud.hotspots.ptr[index].action.act is &choosePlace && map.holds(ScreenPoint(hud.hotspots.ptr[index].box.x, hud.hotspots.ptr[index].box.y))) {
             targets += 1;
             Place meant = placeOfCode(hud.hotspots.ptr[index].action.index);
             clickAt(world, hud, controls, hud.hotspots.ptr[index].box);
@@ -1704,7 +1835,7 @@ void marksByMouse(ref Script world) {
     pressKey(world, controls, ACTIONS[Action.mark].key);
     clicked = clicked && clickActing(world, hud, controls, &markHere, 0);
     bool second = world.game.marks.length == 2 && chosenPlace(world) == markPlace(1) && isMarkOnRow(world, 1);
-    world.claim(Topic.screens, "Marks are made by mouse on the map: a click on mark where you stand puts a mark on the row of the place the body is in and chooses it, and the close button closes the map.", clicked && first && closed && second, Measure.of("marks", world.game.marks.length));
+    world.claim(Topic.screens, "Marks are made by mouse on the map: a click on mark here puts a mark on the row of the place the body is in and chooses it, and the close button closes the map.", clicked && first && closed && second, Measure.of("marks", world.game.marks.length));
     bool chose = clickChosen(world, hud, controls, markPlace(0));
     bool lead = clickActing(world, hud, controls, &toggleLead, 0);
     bool led = world.game.led == MaybeIndex!uint.of(1) && world.game.areas.target == Maybe!Place.of(markPlace(0));
@@ -1744,11 +1875,11 @@ void lines(ref Script world) {
     hud.release();
 }
 
-enum string GREAT_TREE_AREA = "horospheres:great-tree-area";
-enum string TREE_CROWN_AREA = "horospheres:tree-crown-area";
+enum string GREAT_TREE_AREA = "grounds:great-tree-area";
+enum string TREE_CROWN_AREA = "grounds:tree-crown-area";
 enum string DECK_AREA = "arbor:deck-area";
 enum string STAIR_AREA = "arbor:stair-area";
-enum uint TREE_GROUND = tagNamed("horospheres:tree");
+enum uint TREE_GROUND = tagNamed("grounds:tree");
 enum string BARK = "base:oak-wood";
 enum int LIMB_LOWEST = 11;
 enum int LIMB_HIGHEST = 72;
@@ -1869,7 +2000,7 @@ void arborTree(ref Script world) {
     }
 }
 
-immutable string[6] BUILDING_AREAS = ["horospheres:house-area", "horospheres:apartments-area", "horospheres:shop-area", "horospheres:offices-area", "horospheres:hall-area", "horospheres:warehouse-area"];
+immutable string[6] BUILDING_AREAS = ["blocks:house-area", "blocks:apartments-area", "blocks:shop-area", "blocks:offices-area", "blocks:hall-area", "blocks:warehouse-area"];
 enum size_t BUILDING_FACES = 60;
 enum int ROOM_CELL = 8;
 enum int ROOM_FLOOR_Z = 2;
@@ -1884,6 +2015,8 @@ struct BuildingTally {
     uint open;
     uint plain;
     Maybe!Position first;
+    AreaPath otherwise;
+    uint otherwiseAt;
 }
 
 bool isBuildingPath(ref const Game game, ref const AreaPath path) {
@@ -1914,6 +2047,9 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
         AreaPath here = pathAt(world, standing);
         if (isBuildingPath(world.game,here)) {
             tally.named += 1;
+        } else if (tally.otherwiseAt == 0) {
+            tally.otherwise = here;
+            tally.otherwiseAt = tally.rooms;
         }
         if (!tally.first.exists) {
             tally.first = Maybe!Position.of(standing);
@@ -1924,6 +2060,30 @@ void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column
             tally.plain += 1;
         }
     }
+}
+
+size_t memoBytesKept(ref const Game game) {
+    size_t kept = 0;
+    foreach (ref memo; game.areas.rooms.memos.items.slice()) {
+        foreach (held; cast(const(ubyte)[]) memo.bytes[0 .. memo.size]) {
+            if (held != 0) {
+                kept += 1;
+            }
+        }
+    }
+    return kept;
+}
+
+void roomsForgotten(ref Script world) {
+    world.structure("city");
+    SiteFrame column = upright(world.game.world.graph, walk.ensureStart(world));
+    pathAt(world, walk.columnPosition(world, column, ROOM_CELL + CELL_MIDDLE, ROOM_CELL + CELL_MIDDLE, ROOM_FLOOR_Z + CELL_MIDDLE));
+    size_t asked = memoBytesKept(world.game);
+    Worldgen same = world.game.world.graph.worldgen;
+    world.game.rebuildWorld(same);
+    size_t left = memoBytesKept(world.game);
+    world.check(asked > 0, "asking for a room of the city kept nothing for the next call");
+    world.check(left == 0, "%zu bytes that the room rules kept from the last world were still there in the next", left);
 }
 
 void cityBuildings(ref Script world) {
@@ -1941,7 +2101,8 @@ void cityBuildings(ref Script world) {
         }
     }
     grounds.release();
-    world.claim(Topic.navigation, "The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone.", tally.rooms > 0 && tally.named == tally.rooms && tally.open > 0 && tally.plain == tally.open, Measure.of("standing in a room", tally.rooms), Measure.of("named by a building's use", tally.named), Measure.of("standing under open sky", tally.open), Measure.of("named the city alone", tally.plain));
+    char[LINE_CAPACITY] otherwise;
+    world.claim(Topic.navigation, "The city's buildings are places in the city named by their use: over the quarters of the faces nearest the city's start, wherever the body stands in a room on a building's ground story, under the floor of the story above, the area is city, then house, apartments, shop, offices, hall or warehouse; wherever it stands with open sky over it the area is the city alone.", tally.rooms > 0 && tally.named == tally.rooms && tally.open > 0 && tally.plain == tally.open, Measure.of("standing in a room", tally.rooms), Measure.of("named by a building's use", tally.named), Measure.of("first room named otherwise", tally.otherwiseAt), Measure.of("as", shown(world.game, tally.otherwise, otherwise[])), Measure.of("standing under open sky", tally.open), Measure.of("named the city alone", tally.plain));
     if (tally.first.exists) {
         Cost cost = costAt(world, tally.first.value);
         world.claim(Topic.navigation, "Telling which building the body is in costs a few microseconds a call once the plan of the lots around it is known: in the first building room found by the city's start, the least of five rounds of forty calls.", cost.place < CHECK_MICROSECONDS, Measure.of("microseconds a call", cost.place), Measure.of("places deep", cost.depth));

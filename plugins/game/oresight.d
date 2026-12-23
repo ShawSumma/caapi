@@ -13,7 +13,7 @@ import contract.material : Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Motion;
 import plugins.game.around : cellPointIn;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 
 enum uint MOST_SOUGHT = 729;
 enum Length SIGHT_REACH = Length(1.2f);
@@ -53,6 +53,8 @@ MaterialSet oreMaterials(ref const Game game) {
     }
     return ores;
 }
+
+immutable System ORES_SYSTEM = {step: &seekOres};
 
 void seekOres(ref Game game, Time dt) {
     if (!(game.world.view.oreSight.strength > 0)) {

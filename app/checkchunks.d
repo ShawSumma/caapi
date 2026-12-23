@@ -10,7 +10,7 @@ import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.node : ChunkId;
-import common.view : Foresight, GraphView;
+import common.view : Foresight, GraphView, ViewSet;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
 import common.worldgen.store : Membership;
 import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
@@ -27,7 +27,7 @@ struct VirtualCount {
 }
 
 void hashVirtualChunks(ref Graph graph, ref HashMap!(ChunkId, ulong) hashes, ref VirtualCount count) {
-    graph.threadViews.begin(graph, 1, Foresight.provisional);
+    graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
     GraphView* view = &graph.threadViews[0];
     SplitMix draw = SplitMix(VIRTUAL_SALT);
     foreach (walk; 0 .. VIRTUAL_WALKS) {

@@ -16,7 +16,6 @@ kind ship-materials {
     bus-card: one -> material
     air-board: one -> material
     stack-console: one -> material
-    digits: some -> material
     decks: 3..3 -> material "a light, a middle and a heavy cabin's deck"
     furnitures: 3..3 -> material
     seats: 3..3 -> material

@@ -4,12 +4,14 @@ import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
+import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import client.marks : MARK_SIDES, columnOfJoins;
 import common.graph : Graph;
+import common.lightfield : ChunkLight, GLOW_CHANNELS, LEVEL_BITS, glowIn, skyIn;
 import common.material : MOST_CLEAR_MATERIALS, Materials, clearSlotOf, has, isHidden, isMarkJoined, isSeeThrough, isShownAgainst;
-import common.neighbors : CellHop, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, hopCell, indexIn, isOutside, materialNear;
+import common.neighbors : CellHop, Lacking, Neighborhood, acrossBorder, borderCrossed, chunkNeighborSlot, hopCell, indexIn, isInside, isOutside, materialNear;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Glow, Level, cellIndex, glowOf;
 import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
@@ -37,9 +39,8 @@ enum uint SEEN_BITS = 32;
 enum uint COARSE_BIT = 1 << 4;
 enum uint WATER_SHIFT = 5;
 static assert(MOST_CLEAR_MATERIALS < 1 << (COORD_BITS - WATER_SHIFT));
-enum uint SHADER_COARSE_SIZE = 2;
-static assert(COARSE_SCALE == SHADER_COARSE_SIZE);
-
+enum uint CLOSED_BITS = 2;
+enum uint MOST_CLOSED = (1 << CLOSED_BITS) - 1;
 enum uint SEEN_WORDS = (ubyte.max + 1) / SEEN_BITS;
 
 enum Facing : ubyte {
@@ -51,6 +52,7 @@ struct Quad {
     uint posAxis;
     uint materialWindow;
     uint exposed;
+    uint glow;
 
     static Quad fromVoxel(Vec3!int voxel, size_t axis, Facing facing, Material material, uint window, uint water) {
         uint axisCode = cast(uint) axis | water << WATER_SHIFT;
@@ -194,6 +196,81 @@ uint rankOf(CellClass kind) {
     }
 }
 
+enum uint SKY_BITS = LEVEL_BITS + 1;
+enum uint SKY_SHIFT = CLOSED_BITS * CORNERS_PER_FACE;
+static assert(SKY_SHIFT + SKY_BITS * CORNERS_PER_FACE == uint.sizeof * 8);
+enum uint HUE_BITS = 4;
+enum uint MOST_HUE = (1 << HUE_BITS) - 1;
+enum uint HUE_SHIFT = LEVEL_BITS * CORNERS_PER_FACE;
+static assert(HUE_SHIFT + HUE_BITS * GLOW_CHANNELS == uint.sizeof * 8);
+
+struct CellLevels {
+    uint sky;
+    uint[GLOW_CHANNELS] glow;
+    uint cells;
+
+    void add(CellLevels other) {
+        sky += other.sky;
+        foreach (channel; 0 .. GLOW_CHANNELS) {
+            glow[channel] += other.glow[channel];
+        }
+        cells += other.cells;
+    }
+
+    uint skyShare() const {
+        if (cells == 0) {
+            return 0;
+        } else {
+            return (2 * sky + cells / 2) / cells;
+        }
+    }
+
+    uint[GLOW_CHANNELS] glowShare() const {
+        uint[GLOW_CHANNELS] made = 0;
+        if (cells > 0) {
+            foreach (channel; 0 .. GLOW_CHANNELS) {
+                made[channel] = (glow[channel] + cells / 2) / cells;
+            }
+        }
+        return made;
+    }
+}
+
+CellLevels levelsIn(ref const ChunkLight light, size_t index) {
+    CellLevels made;
+    ushort glow = light.glowAt(index);
+    made.sky = skyIn(light.airAt(index));
+    foreach (channel; 0 .. GLOW_CHANNELS) {
+        made.glow[channel] = glowIn(glow, channel);
+    }
+    made.cells = 1;
+    return made;
+}
+
+struct FaceGlow {
+    uint[GLOW_CHANNELS][CORNERS_PER_FACE] levels;
+
+    uint packed() const {
+        uint made = 0;
+        uint total = 0;
+        uint[GLOW_CHANNELS] sums = 0;
+        foreach (corner; 0 .. CORNERS_PER_FACE) {
+            uint most = 0;
+            foreach (channel; 0 .. GLOW_CHANNELS) {
+                most = higherOf(most, levels[corner][channel]);
+                sums[channel] += levels[corner][channel];
+            }
+            total += most;
+            made |= most << (LEVEL_BITS * corner);
+        }
+        foreach (channel; 0 .. GLOW_CHANNELS) {
+            uint below = lowerOf((total - sums[channel] + CORNERS_PER_FACE / 2) / CORNERS_PER_FACE, MOST_HUE);
+            made |= below << (HUE_SHIFT + HUE_BITS * channel);
+        }
+        return made;
+    }
+}
+
 struct ChunkCells {
     const(CellClass)* classes;
     const(Material)* padded;
@@ -274,6 +351,108 @@ struct ChunkCells {
         }
     }
 
+    bool isClosedAt(Vec3!int cell) {
+        size_t axis = 0;
+        while (axis + 1 < AXIS_COUNT && !isOutside(dimension, cell[axis])) {
+            axis += 1;
+        }
+        return classes[materialBeside(cell, axis).id] == CellClass.plain;
+    }
+
+    CellLevels levelsAt(Vec3!int cell) const {
+        Vec3!int at = cell;
+        ChunkSlot held = chunk;
+        bool isReached = true;
+        while (isReached && !isInside(dimension, at)) {
+            size_t axis = 0;
+            while (!isOutside(dimension, at[axis])) {
+                axis += 1;
+            }
+            CellHop hop = (*graph).hopCell(held, at, axis);
+            isReached = hop.isPopulated;
+            if (isReached) {
+                held = hop.chunk.value;
+                at = hop.cell;
+            }
+        }
+        if (isReached && graph.chunks.lightAt(held).isLightable()) {
+            return levelsIn(*graph.chunks.lightAt(held), indexIn(dimension, at));
+        } else {
+            return CellLevels.init;
+        }
+    }
+
+    bool isSurrounded(Vec3!int open, size_t axis) const {
+        size_t across = (axis + 1) % AXIS_COUNT;
+        size_t along = (axis + 2) % AXIS_COUNT;
+        return !isOutside(dimension, open[axis]) && open[across] > 0 && open[across] < dimension - 1 && open[along] > 0 && open[along] < dimension - 1;
+    }
+
+    void readWithin(Vec3!int open, size_t across, size_t along, ref uint[3][3] closed, ref CellLevels[3][3] lit) const {
+        const(ChunkLight)* light = graph.chunks.lightAt(chunk);
+        size_t side = dimension + 2;
+        size_t[AXIS_COUNT] paddedSteps = [1, side, side * side];
+        size_t[AXIS_COUNT] steps = [1, dimension, cast(size_t) dimension * dimension];
+        size_t firstPadded = paddedIndex(dimension, open) - paddedSteps[across] - paddedSteps[along];
+        size_t first = indexIn(dimension, open) - steps[across] - steps[along];
+        foreach (j; 0 .. 3) {
+            foreach (i; 0 .. 3) {
+                Material beside = padded[firstPadded + i * paddedSteps[across] + j * paddedSteps[along]];
+                if ((i != 1 || j != 1) && classes[beside.id] == CellClass.plain) {
+                    closed[j][i] = 1;
+                } else {
+                    lit[j][i] = levelsIn(*light, first + i * steps[across] + j * steps[along]);
+                }
+            }
+        }
+    }
+
+    void readAround(Vec3!int open, size_t across, size_t along, ref uint[3][3] closed, ref CellLevels[3][3] lit) {
+        foreach (j; 0 .. 3) {
+            foreach (i; 0 .. 3) {
+                Vec3!int beside = open;
+                beside[across] += cast(int) i - 1;
+                beside[along] += cast(int) j - 1;
+                if ((i != 1 || j != 1) && isClosedAt(beside)) {
+                    closed[j][i] = 1;
+                } else {
+                    lit[j][i] = levelsAt(beside);
+                }
+            }
+        }
+    }
+
+    void lightFace(ref Quad quad, Vec3!int voxel, size_t axis, Facing facing) {
+        size_t across = (axis + 1) % AXIS_COUNT;
+        size_t along = (axis + 2) % AXIS_COUNT;
+        Vec3!int open = voxel;
+        open[axis] -= solidSideStep(facing);
+        uint[3][3] closed;
+        CellLevels[3][3] lit;
+        if (isSurrounded(open, axis)) {
+            readWithin(open, across, along, closed, lit);
+        } else {
+            readAround(open, across, along, closed, lit);
+        }
+        FaceGlow glow;
+        foreach (corner; 0 .. CORNERS_PER_FACE) {
+            size_t i = 2 * (corner & 1);
+            size_t j = 2 * (corner >> 1);
+            uint count = closed[1][i] + closed[j][1] + closed[j][i];
+            CellLevels sum = lit[1][1];
+            sum.add(lit[1][i]);
+            sum.add(lit[j][1]);
+            if (closed[1][i] + closed[j][1] == 2) {
+                count = MOST_CLOSED;
+            } else {
+                sum.add(lit[j][i]);
+            }
+            quad.exposed |= count << (CLOSED_BITS * corner) | sum.skyShare() << (SKY_SHIFT + SKY_BITS * corner);
+            glow.levels[corner] = sum.glowShare();
+        }
+        quad.glow = glow.packed();
+    }
+
     uint markWindow(uint window, Vec3!int solid, size_t axis, Material material) {
         uint joined = 0;
         foreach (side; 0 .. MARK_SIDES) {
@@ -298,6 +477,9 @@ struct ChunkCells {
             }
             seen[material.id / SEEN_BITS] |= 1u << (material.id % SEEN_BITS);
             quads[count] = Quad.fromVoxel(voxel, axis, facing, material, window, graph.materials.waterOf(material, besideMaterial(index, step, facing)));
+            if (level == Level.fine) {
+                lightFace(quads[count], voxel, axis, facing);
+            }
             count += 1;
         }
         eachFace!add(this);
@@ -423,9 +605,17 @@ struct Mesher {
     }
 
     Meshed mesh(ref const Graph graph, ChunkSlot chunk, Level level) {
+        gather(graph, chunk);
+        return meshGathered(graph, chunk, level);
+    }
+
+    void gather(ref const Graph graph, ChunkSlot chunk) {
         awaited.clear();
         lacking = Lacking(&awaited, Neighborhood.whole);
         pad(graph, chunk);
+    }
+
+    Meshed meshGathered(ref const Graph graph, ChunkSlot chunk, Level level) {
         ulong seed = graph.idAt(chunk.slot).spice() ^ (cast(ulong) chunk.corner << CHUNK_SEED_SHIFT);
         bool uniform = graph.chunks.at(chunk).voxels.isUniform();
         uint[SEEN_WORDS] seen;
@@ -620,7 +810,7 @@ struct Mesher {
     }
 }
 
-size_t paddedIndex(ubyte dimension, Vec3!int cell) {
+pragma(inline, true) size_t paddedIndex(ubyte dimension, Vec3!int cell) {
     size_t side = dimension + 2;
     return (cell.x + 1) + (cell.y + 1) * side + (cell.z + 1) * side * side;
 }

@@ -3,8 +3,8 @@ module app.bench;
 import core.stdc.math : acosh, coshf;
 import core.stdc.stdio : FILE, fclose, fflush, fopen, fprintf, snprintf, stderr;
 import app.bench_check : CENSUS_RADII, LoadedAround, MeshChecks, checkMeshes, printSettledSet, printUnsettled, printWaits;
-import app.bench_report : LateParts, SlowFrames, StageTimes, printMeshTally, printPassTally, printRebuilds, printStuckTiles, printTileCounts, printWorldStats;
-import app.main : Arguments, Detail, Profiling;
+import app.bench_report : LateParts, SlowFrames, StageTimes, printLight, printMeshTally, printPassTally, printRebuilds, printStuckTiles, printTileCounts, printWorldStats;
+import app.main : Arguments, Detail;
 import app.memory : denseChunkCount, printMemory, printMemoryParts, printShells;
 import app.script : NamedScript, Script, materialNamed;
 import app.session : NULL_DEVICE, PATH_CAPACITY, grownStatus;
@@ -24,16 +24,18 @@ import client.growing : tileCounts;
 import client.meshing : Mesher, signOf;
 import client.meshpass : MeshCost, PassTally;
 import client.png : writePng;
-import client.sampler : Sampler;
+import client.sampler : Profiling, Sampler;
+import client.spare : spendSpare;
 import client.streaming : AwaitedTally;
 import client.system : pauseFor;
+import client.tasks : usableWorkers;
 import client.world : LocalWorld, NearbyStage, NearbyStats, StepPhases;
 import common.character.controller : MovementMode;
 import common.chunks : Wake;
 import common.graph : Graph;
 import common.neighbors : needsMesh;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Level, cellIndex;
-import common.traversal : NearbyScratch;
+import common.traversal : NearbyNode, NearbyScratch;
 import contract.material : Material;
 import geometry.cube : Cell;
 import geometry.honeycomb : CORNER_COUNT, Corner, NODE_RADIUS, cubeCenter, cubeToNode;
@@ -50,7 +52,7 @@ enum uint BENCH_MOVE_FRAMES = 300;
 enum uint BENCH_PLAY_FRAMES = 300;
 enum uint BENCH_FLIGHT_LEGS = 6;
 enum uint BENCH_SETTLE_FRAMES = 3600;
-enum uint BENCH_PROGRESS_FRAMES = 600;
+enum uint BENCH_PROGRESS_FRAMES = 100;
 enum uint SETTLE_SNAPSHOT_FRAMES = 300;
 enum uint CENSUS_INTERVAL = 10;
 enum double FRAME_DEADLINE_MS = 1000.0 / 60.0;
@@ -71,6 +73,7 @@ void sleepUntilFrameEnd(double frameStart) {
 
 void pauseUntilFrameEnd(ref LocalWorld world, double frameStart) {
     paceFrame(world, frameStart);
+    spendSpare(world);
     sleepUntilFrameEnd(frameStart);
 }
 
@@ -166,7 +169,7 @@ ExitStatus benchLoad(Arguments arguments) {
 
 ExitStatus benchLoadWith(Arguments arguments, FILE* report, ref Renderer renderer) {
     ClientConfig config;
-    Game game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE);
+    Game game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
     game.world.renderRadius = arguments.renderRadius;
     ExitStatus status = placedStatus(game, arguments);
     FILE* noise = report;
@@ -256,13 +259,14 @@ enum Finish : ubyte {
 
 struct NearestDone {
     Maybe!uint[NEAR_RADII.length][Finish.max + 1] at;
+    size_t[Finish.max + 1] unfinished;
     double milliseconds = 0;
 
     void note(ref const LocalWorld world, uint frame) {
         double began = nowMilliseconds();
         foreach (finish; [Finish.drawn, Finish.whole]) {
             foreach (index, radius; NEAR_RADII) {
-                if (!at[finish][index].exists && (index == 0 || at[finish][index - 1].exists) && isDrawnWithin(world, radius, finish)) {
+                if (!at[finish][index].exists && (index == 0 || at[finish][index - 1].exists) && isDrawnWithin(world, radius, finish, unfinished[finish])) {
                     at[finish][index] = Maybe!uint.of(frame);
                 }
             }
@@ -277,28 +281,43 @@ struct NearestDone {
     }
 }
 
-bool isDrawnWithin(ref const LocalWorld world, float radius, Finish finish) {
+bool isDrawnWithin(ref const LocalWorld world, float radius, Finish finish, ref size_t unfinished) {
     if (!world.cameraNearbyIndex().exists) {
         return false;
     } else {
-        const(Graph)* graph = &world.graph;
         Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
-        float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
-        foreach (ref node; world.cachedNodes) {
-            if ((node.transform * Point!float.origin()).coshDistance(camera) < coshf(radius + NODE_RADIUS) && graph.chunks.has(node.slot)) {
-                foreach (corner; 0 .. CORNER_COUNT) {
-                    ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) corner);
-                    Point!float centre = (node.transform.m * (cubeToNode(cast(Corner) corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
-                    if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, cast(Corner) corner)) {
-                        const(Chunk)* held = graph.chunks.at(chunk);
-                        if (held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish))) {
-                            return false;
-                        }
-                    }
-                }
-            }
+        size_t count = world.cachedNodes.length;
+        size_t looked = 0;
+        while (looked < count && !hasUnfinishedWithin(world, world.cachedNodes[(unfinished + looked) % count], camera, radius, finish)) {
+            looked += 1;
         }
-        return true;
+        unfinished += looked;
+        return looked == count;
+    }
+}
+
+bool hasUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Point!float camera, float radius, Finish finish) {
+    if ((node.transform * Point!float.origin()).coshDistance(camera) < coshf(radius + NODE_RADIUS) && world.graph.chunks.has(node.slot)) {
+        uint corner = 0;
+        while (corner < CORNER_COUNT && !isUnfinishedWithin(world, node, cast(Corner) corner, camera, radius, finish)) {
+            corner += 1;
+        }
+        return corner < CORNER_COUNT;
+    } else {
+        return false;
+    }
+}
+
+bool isUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Corner corner, Point!float camera, float radius, Finish finish) {
+    const(Graph)* graph = &world.graph;
+    float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
+    Point!float centre = (node.transform.m * (cubeToNode(corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
+    if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, corner)) {
+        ChunkSlot chunk = ChunkSlot(node.slot, corner);
+        const(Chunk)* held = graph.chunks.at(chunk);
+        return held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish));
+    } else {
+        return false;
     }
 }
 
@@ -328,6 +347,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     Maybe!uint nearbyFrame;
     Maybe!uint generatedFrame;
     NearestDone nearest;
+    StageTimes stages;
     game.world.phases = StepPhases.init;
     PhaseTimes stepCpu;
     SlowFrames slow = SlowFrames(LOAD_SLOW_MS);
@@ -347,6 +367,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
         render.add((rendered - stepped) * MILLISECONDS_PER_SECOND);
         frame.add((rendered - frameStart) * MILLISECONDS_PER_SECOND);
         breakdown.add(renderer.frameTimes);
+        stages.add(game.world, renderer.frameTimes);
         slow.note(report, frames, (stepped - frameStart) * MILLISECONDS_PER_SECOND, (rendered - stepped) * MILLISECONDS_PER_SECOND, game.world, before, renderer.frameTimes, detail);
         frames += 1;
         shots.load(renderer, frames);
@@ -358,7 +379,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
             generatedFrame = Maybe!uint.of(frames);
         }
         if (frames % BENCH_PROGRESS_FRAMES == 0) {
-            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog());
+            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued, workers slept %.0fms so far; scanned to %u, %zu nodes passed over until painted, %zu waiting on a building, light to do: room %zu ring %zu light %zu\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog(), game.world.streamer.pool.idleMilliseconds(), game.world.streamer.scanCursor, game.world.streamer.passed.length, game.world.streamer.waiting.length, game.world.graph.chunks.roomless.length, game.world.graph.chunks.unringed.length, game.world.graph.chunks.unlit.length);
             fflush(report);
         }
         pauseUntilFrameEnd(game.world, frameStart);
@@ -369,6 +390,8 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     nearest.print(checks, frames);
     slowest.printSlowest(checks, "load");
     printPassTally(checks, "load", renderer.meshes.batch.tally);
+    stages.print(checks, "load", renderer.meshes.batch.tally);
+    fprintf(checks, "load: parallel jobs %u, main waited %.0fms for other threads to finish them; %u workers slept %.0fms in all with nothing to take\n", game.world.streamer.pool.runs, game.world.streamer.pool.waitedMs, game.world.streamer.pool.workerCount, game.world.streamer.pool.idleMilliseconds());
     summary.loadFrames = frames;
     summary.loadSeconds = elapsed;
     summary.load = PhaseSummary.of(slow.count, renderer.meshes.meshedChunks, renderer.meshes.batch.tally);
@@ -383,7 +406,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
             break;
         case Detail.brief:
         case Detail.checks:
-            printTileCounts(report, game.world);
+            printTileCounts(checks, game.world);
             break;
     }
     fprintf(checks, "frame avg=%.2fms worst=%.2fms, %u over %.0fms\n", frame.averageMs(), frame.worstMs, slow.count, LOAD_SLOW_MS);
@@ -391,6 +414,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     summary.loadWorst = frame.worstMs;
     fprintf(report, "step avg=%.2fms worst=%.2fms, of which main thread cpu avg=%.2fms\n", step.averageMs(), step.worstMs, stepCpu.averageMs());
     fprintf(report, "render avg=%.2fms worst=%.2fms\n", render.averageMs(), render.worstMs);
+    printLight(report, "load", game.world.graph, game.world.light);
     breakdown.print(report);
 }
 
@@ -625,6 +649,7 @@ void measureSettle(FILE* report, FILE* checks, ref Renderer renderer, ref Game g
     around.release();
     summary.settled = checkMeshes(checks, renderer, game.world);
     printWaits(checks, "settle", game.world.graph);
+    printLight(checks, "settle", game.world.graph, game.world.light);
     printMemory(report, game.world);
     if (detail == Detail.full) {
         printMemoryParts(report, game.world, renderer);

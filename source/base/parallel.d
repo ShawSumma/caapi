@@ -49,7 +49,7 @@ version (WebAssembly) {
 
     alias ThreadHandle = HANDLE;
 
-    long processorCount() {
+    long onlineCores() {
         SYSTEM_INFO info;
         GetSystemInfo(&info);
         return info.dwNumberOfProcessors;
@@ -124,7 +124,7 @@ version (Posix) {
 
     alias ThreadHandle = pthread_t;
 
-    long processorCount() {
+    long onlineCores() {
         return sysconf(_SC_NPROCESSORS_ONLN);
     }
 
@@ -139,6 +139,15 @@ version (Posix) {
     extern (C) void* workerMain(void* argument) {
         serveFrom(argument);
         return null;
+    }
+}
+
+enum uint MOST_CORES = 8;
+
+version (WebAssembly) {
+} else {
+    uint usableCores() {
+        return cast(uint) lowerOf(onlineCores(), cast(long) MOST_CORES);
     }
 }
 
@@ -188,19 +197,26 @@ struct ParallelJob {
 
     size_t claim() {
         size_t seen = atomicLoad(claimed);
-        while ((seen & CLOSED) == 0 && seen < count) {
-            bool won = cas(&claimed, seen, seen + grain);
-            if (won) {
-                return seen;
-            }
+        while ((seen & CLOSED) == 0 && seen < count && !cas(&claimed, seen, seen + grain)) {
             seen = atomicLoad(claimed);
         }
-        return count;
+        if ((seen & CLOSED) == 0 && seen < count) {
+            return seen;
+        } else {
+            return count;
+        }
     }
 
     void work(uint worker) {
+        bool worked = workOnce(worker);
+        while (worked && !isYielding()) {
+            worked = workOnce(worker);
+        }
+    }
+
+    bool workOnce(uint worker) {
         size_t first = claim();
-        while (first < count) {
+        if (first < count) {
             size_t end = lowerOf(first + grain, count);
             foreach (index; first .. end) {
                 run(context, index, worker);
@@ -217,10 +233,9 @@ struct ParallelJob {
             if (waiting != 0) {
                 wake(progress);
             }
-            first = count;
-            if (!isYielding()) {
-                first = claim();
-            }
+            return true;
+        } else {
+            return false;
         }
     }
 
@@ -264,8 +279,9 @@ struct ParallelJob {
 }
 
 struct Hazard {
+    double idleMs = 0;
     shared size_t job;
-    ubyte[CACHE_LINE - size_t.sizeof] padding;
+    ubyte[CACHE_LINE - double.sizeof - size_t.sizeof] padding;
 }
 
 struct TaskSource {
@@ -318,6 +334,14 @@ struct WorkerPool {
         return workerCount + 1;
     }
 
+    double idleMilliseconds() const {
+        double idle = 0;
+        foreach (ref hazard; hazards[0 .. participants()]) {
+            idle += hazard.idleMs;
+        }
+        return idle;
+    }
+
     void signal() {
         atomicOp!"+="(epoch, 1);
         uint sleeping = atomicLoad(sleepers);
@@ -339,7 +363,9 @@ struct WorkerPool {
                 uint latest = atomicLoad(epoch);
                 PoolLife standing = atomicLoad(life);
                 if (latest == seen && standing == PoolLife.serving) {
+                    double start = nowMilliseconds();
                     waitWhile(epoch, seen);
+                    hazards[worker].idleMs += nowMilliseconds() - start;
                 }
                 atomicOp!"-="(sleepers, 1);
             }
@@ -371,6 +397,19 @@ struct WorkerPool {
                 }
                 atomicStore(hazards[worker].job, 0);
             }
+        }
+        return worked;
+    }
+
+    bool workAhead() {
+        bool worked = false;
+        uint index = 0;
+        while (index < MOST_OPEN_JOBS && !worked) {
+            ParallelJob* parallel = cast(ParallelJob*) atomicLoad(open[index]);
+            if (parallel !is null && atomicLoad(parallel.rank) == Rank.background) {
+                worked = parallel.workOnce(MAIN_WORKER);
+            }
+            index += 1;
         }
         return worked;
     }
@@ -443,7 +482,7 @@ struct WorkerPool {
     }
 
     void settleGrain(ParallelJob* parallel) {
-        if (!parallel.deadline.isBounded) {
+        if (!parallel.deadline.isBounded && atomicLoad(parallel.rank) == Rank.awaited) {
             parallel.grain = grainFor(parallel.count, participants());
         }
     }
@@ -587,45 +626,41 @@ struct ConcurrentQueue(T) {
         return queue;
     }
 
+    ptrdiff_t aheadBy(size_t position, size_t sequence) const {
+        return cast(ptrdiff_t)(atomicLoad(cells[position & mask].sequence) - sequence);
+    }
+
     bool push(T value) {
         size_t position = atomicLoad(head);
-        while (true) {
+        ptrdiff_t ahead = aheadBy(position, position);
+        while (ahead > 0 || (ahead == 0 && !cas(&head, position, position + 1))) {
+            position = atomicLoad(head);
+            ahead = aheadBy(position, position);
+        }
+        if (ahead == 0) {
             QueueCell!T* cell = &cells[position & mask];
-            ptrdiff_t difference = cast(ptrdiff_t)(atomicLoad(cell.sequence) - position);
-            if (difference == 0) {
-                bool won = cas(&head, position, position + 1);
-                if (won) {
-                    cell.value = value;
-                    atomicStore(cell.sequence, position + 1);
-                    return true;
-                }
-                position = atomicLoad(head);
-            } else if (difference < 0) {
-                return false;
-            } else {
-                position = atomicLoad(head);
-            }
+            cell.value = value;
+            atomicStore(cell.sequence, position + 1);
+            return true;
+        } else {
+            return false;
         }
     }
 
     bool pop(ref T value) {
         size_t position = atomicLoad(tail);
-        while (true) {
+        ptrdiff_t ahead = aheadBy(position, position + 1);
+        while (ahead > 0 || (ahead == 0 && !cas(&tail, position, position + 1))) {
+            position = atomicLoad(tail);
+            ahead = aheadBy(position, position + 1);
+        }
+        if (ahead == 0) {
             QueueCell!T* cell = &cells[position & mask];
-            ptrdiff_t difference = cast(ptrdiff_t)(atomicLoad(cell.sequence) - (position + 1));
-            if (difference == 0) {
-                bool won = cas(&tail, position, position + 1);
-                if (won) {
-                    value = cell.value;
-                    atomicStore(cell.sequence, position + mask + 1);
-                    return true;
-                }
-                position = atomicLoad(tail);
-            } else if (difference < 0) {
-                return false;
-            } else {
-                position = atomicLoad(tail);
-            }
+            value = cell.value;
+            atomicStore(cell.sequence, position + mask + 1);
+            return true;
+        } else {
+            return false;
         }
     }
 

@@ -3,8 +3,8 @@ module plugins.connector.flight;
 import core.stdc.math : acosh, asinh, atan, atan2, cos, cosh, fabs, floor, sin, sinh, sqrt, tanh;
 import contract.material : Material;
 import contract.site : Section;
-import plugins.connector.settings : Materials, Palette, Routing;
-import plugins.turtle.turtle : Drawing, HALF_TURN, PI, QUARTER_TURN, TIME_COLUMN, TIME_ROW, TREAD_DEPTH, Turtle, clamped, higherOf, lorentzOf, lowerOf, smoothed;
+import plugins.connector.settings : Materials, Palette, Routing, Sea;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Drawing, HALF_TURN, QUARTER_TURN, TIME_COLUMN, TIME_ROW, TREAD_DEPTH, Turtle, clamped, higherOf, lorentzOf, lowerOf, smoothed;
 
 enum double FLIGHT_STEP = 2;
 enum double FLIGHT_SPREAD = 2.5;
@@ -14,8 +14,13 @@ immutable double[6] FLOOR_LANES = [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5];
 enum double FLOOR_LEVEL = FLOOR_DOWN - FLOOR_RADIUS;
 enum double INSIDE_HALF = 3.5;
 enum double HEADROOM = 6;
-enum double WALL_OUT = INSIDE_HALF + FLOOR_RADIUS;
-enum double CEILING_UP = HEADROOM - FLOOR_LEVEL + FLOOR_RADIUS;
+enum double PARAPET_OUT = INSIDE_HALF + 1.5;
+enum double PARAPET_HEIGHT = 1;
+enum double OUTCROP_RADIUS = 6;
+enum double OUTCROP_SWAY = 0.5;
+enum double OUTCROP_TURN = 2.3;
+enum double ARCH_HALF = 2.5;
+enum double ARCH_SPRINGS = 4;
 enum double BOX_OVERLAP = FLOOR_RADIUS;
 enum double EDGE_LANE = INSIDE_HALF - FLOOR_RADIUS;
 enum double LAMP_UP = HEADROOM - FLOOR_LEVEL;
@@ -68,11 +73,33 @@ Section around(double radius) {
     return Section(-radius, radius, -radius, radius);
 }
 
+enum uint MOST_FILLED = 2 * (LEVELLING_PIECES + MOST_LANDING_PIECES + 1 + MOST_STEPS + 1);
+enum uint MOST_GAPS = MOST_FILLED * cast(uint)(FLOOR_LANES.length * higherOf(FLIGHT_STEP, cast(double) TREAD_DEPTH) / FILL_EVERY);
+
+struct Gaps {
+    double[MOST_GAPS] values = 0;
+    uint count;
+    uint read;
+
+    double kept(double gap) {
+        values[count] = gap;
+        count += 1;
+        return values[count - 1];
+    }
+
+    double next() {
+        read += 1;
+        return values[read - 1];
+    }
+}
+
 struct Marker {
     Marking marking;
     Knowing knowing;
     Material landing;
     Material light;
+    Material rock;
+    Gaps* gaps;
 
     void built(Drawing pen, Material material, double cells, double fromRadius, double toRadius) {
         final switch (marking) {
@@ -105,6 +132,19 @@ struct Marker {
                 note(pen, cells, section);
                 break;
         }
+    }
+
+    double gapUnder(Drawing top) {
+        final switch (marking) {
+            case Marking.drawn:
+                return gaps.next();
+            case Marking.probed:
+                return gaps.kept(top.clearance());
+        }
+    }
+
+    bool isUnknown() const {
+        return marking == Marking.probed && knowing == Knowing.unknown;
     }
 
     void note(Drawing pen, double cells, Section section) {
@@ -177,16 +217,34 @@ void floorBetween(Drawing from, Drawing to, Material floor, Material edge, doubl
     boxBetween(from, to, edge, sectionOf(EDGE_LANE, INSIDE_HALF, FLOOR_DOWN - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, overlap, marker);
 }
 
-void shellBetween(Drawing from, Drawing to, Material wall, double cell, ref Marker marker) {
-    boxBetween(from, to, wall, sectionOf(-WALL_OUT - FLOOR_RADIUS, WALL_OUT + FLOOR_RADIUS, -CEILING_UP - FLOOR_RADIUS, FLOOR_DOWN + FLOOR_RADIUS), cell, BOTH_ENDS, marker);
+void troughBetween(Drawing from, Drawing to, Material wall, double cell, ref Marker marker) {
+    boxBetween(from, to, wall, sectionOf(-PARAPET_OUT, PARAPET_OUT, FLOOR_LEVEL - PARAPET_HEIGHT, FLOOR_DOWN + FLOOR_RADIUS), cell, BOTH_ENDS, marker);
+}
+
+double outcropRadius(uint index) {
+    return OUTCROP_RADIUS + OUTCROP_SWAY * sin(index * OUTCROP_TURN);
+}
+
+void outcropBetween(Drawing from, Drawing to, uint index, double cell, ref Marker marker) {
+    marker.built(towardOf(from, to), marker.rock, cellsBetween(from, to, cell), outcropRadius(index), outcropRadius(index + 1));
 }
 
 double outerReach() {
-    return sqrt(WALL_OUT * WALL_OUT + CEILING_UP * CEILING_UP) + FLOOR_RADIUS;
+    return OUTCROP_RADIUS + OUTCROP_SWAY;
 }
 
 void boreBetween(Drawing from, Drawing to, double cell, ref Marker marker) {
     boxBetween(from, to, Material.none, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_LEVEL - HEADROOM, FLOOR_LEVEL), cell, BOTH_ENDS, marker);
+}
+
+void archBetween(Drawing from, Drawing to, double cell, ref Marker marker) {
+    boxBetween(from, to, Material.none, sectionOf(-INSIDE_HALF, INSIDE_HALF, FLOOR_LEVEL - ARCH_SPRINGS, FLOOR_LEVEL), cell, BOTH_ENDS, marker);
+    boxBetween(from, to, Material.none, sectionOf(-ARCH_HALF, ARCH_HALF, FLOOR_LEVEL - HEADROOM, FLOOR_LEVEL), cell, BOTH_ENDS, marker);
+}
+
+void parapetLamps(Drawing from, Drawing to, double cell, ref Marker marker) {
+    laneBetween(from, to, -INSIDE_HALF - LAMP_RADIUS, FLOOR_LEVEL - LAMP_RADIUS, marker.light, LAMP_RADIUS, cell, marker);
+    laneBetween(from, to, INSIDE_HALF + LAMP_RADIUS, FLOOR_LEVEL - LAMP_RADIUS, marker.light, LAMP_RADIUS, cell, marker);
 }
 
 double heightOver(Drawing ground, Drawing at, double cell) {
@@ -204,7 +262,7 @@ double eased(double share) {
 }
 
 double degreesOf(double radians) {
-    return radians * HALF_TURN / PI;
+    return radians * DEGREES_PER_RADIAN;
 }
 
 double levellingSlope(double slope, uint piece) {
@@ -299,7 +357,7 @@ void fillUnder(Drawing axis, Material material, double length, double most, ref 
     while (along < length) {
         foreach (lane; FLOOR_LANES) {
             Drawing top = under.forward(along).turn(0, QUARTER_TURN).forward(lane).turn(0, -QUARTER_TURN);
-            double gap = top.clearance();
+            double gap = marker.gapUnder(top);
             if (gap < most) {
                 marker.filled(top.turn(-QUARTER_TURN, 0), material, gap + FLOOR_RADIUS, FLOOR_RADIUS, FLOOR_RADIUS);
             }
@@ -327,7 +385,7 @@ void drawSteps(ref const Sweep sweep, Palette palette, Pass pass, double most, r
                 cutOver(tread, marker);
                 break;
             case Pass.shell:
-                fillUnder(tread, palette.wall, TREAD_DEPTH, most, marker);
+                fillUnder(tread, marker.rock, TREAD_DEPTH, most, marker);
                 break;
             case Pass.floors:
                 lanes(tread, 1, marker.landing, TREAD_DEPTH, marker);
@@ -359,6 +417,11 @@ struct Grounding {
     double cell = 0;
     double edge = 0;
     double reach = 0;
+    double waterLevel = 0;
+
+    bool isDryAt(Drawing at) const {
+        return at.relief() > waterLevel;
+    }
 
     Drawing pointAt(double height, double away) const {
         return foot.turn(outward, 0).forward(away / cell).turn(-outward, 0).forward(height / cell);
@@ -465,7 +528,7 @@ struct Sweep {
 
     bool isDoorAt(Drawing door) const {
         Steps leaving = stepsFrom(door);
-        return leaving.footing == Footing.near && ground.isWithinReach(door.forward((leaving.count + 1) * TREAD_DEPTH)) && isSteppedOff(door, leaving);
+        return leaving.footing == Footing.near && ground.isWithinReach(door.forward((leaving.count + 1) * TREAD_DEPTH)) && ground.isDryAt(door.forward(leaving.count * TREAD_DEPTH + OUTSIDE_RUN)) && isSteppedOff(door, leaving);
     }
 
     void sweepFrom(Grounding chosen, Station crest) {
@@ -506,6 +569,10 @@ struct Sweep {
     bool isLanded() const {
         return ended == Phase.landed && steps.footing == Footing.near;
     }
+
+    int edgesPast() const {
+        return cast(int) floor(axisDistance(ground.foot, end()) / (ground.cell * ground.edge)) + 1;
+    }
 }
 
 struct Sweeps {
@@ -521,14 +588,15 @@ double cellOf(Turtle tower) {
     return tower.edgeLength() / tower.edgeCells();
 }
 
-void sweepsOf(Turtle tower, int plane, ref Sweeps sweeps) {
+void sweepsOf(Turtle tower, int plane, Sea sea, ref Sweeps sweeps) {
     double cell = cellOf(tower);
+    double waterLevel = sea.waterLevel / cell;
     double reach = footSpread() * plane * cell;
     Drawing lower = tower.openPen();
     Drawing upper = tower.openPen().forward(plane).turn(HALF_TURN, 0);
     Station crest = crestOver(plane * cell / 2);
-    sweeps.lower.sweepFrom(Grounding(lower, upper, QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
-    sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach), crest);
+    sweeps.lower.sweepFrom(Grounding(lower, upper, QUARTER_TURN, cell, tower.edgeCells(), reach, waterLevel), crest);
+    sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach, waterLevel), crest);
 }
 
 void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, double most, ref Marker marker) {
@@ -537,12 +605,18 @@ void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, do
     double cell = sweep.ground.cell;
     final switch (pass) {
         case Pass.bore:
-            boreBetween(piece.at, next, cell, marker);
+            if (piece.lay == Lay.landing) {
+                archBetween(piece.at, next, cell, marker);
+            } else {
+                boreBetween(piece.at, next, cell, marker);
+            }
             break;
         case Pass.shell:
-            shellBetween(piece.at, next, palette.wall, cell, marker);
             if (piece.lay == Lay.landing) {
-                fillUnder(piece.at, palette.wall, FLIGHT_STEP, most, marker);
+                outcropBetween(piece.at, next, index, cell, marker);
+                fillUnder(piece.at, marker.rock, FLIGHT_STEP, most, marker);
+            } else {
+                troughBetween(piece.at, next, palette.wall, cell, marker);
             }
             break;
         case Pass.floors:
@@ -554,8 +628,10 @@ void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, do
             }
             break;
         case Pass.lamps:
-            if (index % LAMP_PIECES == 0) {
+            if (index % LAMP_PIECES == 0 && piece.lay == Lay.landing) {
                 laneBetween(piece.at, next, 0, -LAMP_UP, marker.light, LAMP_RADIUS, cell, marker);
+            } else if (index % LAMP_PIECES == 0) {
+                parapetLamps(piece.at, next, cell, marker);
             }
             break;
     }
@@ -576,26 +652,37 @@ void routeSweeps(ref const Sweep from, ref const Sweep to) {
 
 void mark(Palette palette, ref const Sweeps sweeps, ref Marker marker) {
     double most = MOST_STEPS;
-    foreach (pass; Pass.min .. Pass.max + 1) {
-        foreach (index; 0 .. sweeps.lower.count - 1) {
-            drawPiece(sweeps.lower, index, cast(Pass) pass, palette, most, marker);
-        }
-        foreach (index; 0 .. sweeps.upper.count - 1) {
-            drawPiece(sweeps.upper, index, cast(Pass) pass, palette, most, marker);
-        }
-        drawSteps(sweeps.lower, palette, cast(Pass) pass, most, marker);
-        drawSteps(sweeps.upper, palette, cast(Pass) pass, most, marker);
+    uint pass = Pass.min;
+    while (pass <= Pass.max && !marker.isUnknown()) {
+        markPass(palette, sweeps, cast(Pass) pass, most, marker);
+        pass += 1;
     }
 }
 
-bool isKnownThrough(Palette palette, ref const Sweeps sweeps) {
+void markPass(Palette palette, ref const Sweeps sweeps, Pass pass, double most, ref Marker marker) {
+    markPieces(sweeps.lower, pass, palette, most, marker);
+    markPieces(sweeps.upper, pass, palette, most, marker);
+    drawSteps(sweeps.lower, palette, pass, most, marker);
+    drawSteps(sweeps.upper, palette, pass, most, marker);
+}
+
+void markPieces(ref const Sweep sweep, Pass pass, Palette palette, double most, ref Marker marker) {
+    uint index = 0;
+    while (index + 1 < sweep.count && !marker.isUnknown()) {
+        drawPiece(sweep, index, pass, palette, most, marker);
+        index += 1;
+    }
+}
+
+bool isKnownThrough(Palette palette, ref const Sweeps sweeps, ref Gaps gaps) {
     Marker probing = Marker(Marking.probed);
+    probing.gaps = &gaps;
     mark(palette, sweeps, probing);
     return probing.knowing == Knowing.known;
 }
 
-void sweep(Palette palette, ref const Sweeps sweeps, Routing routing, ref const Materials materials) {
-    Marker drawing = Marker(Marking.drawn, Knowing.known, materials.landing, materials.light);
+void sweep(Palette palette, ref const Sweeps sweeps, ref Gaps gaps, Routing routing, ref const Materials materials) {
+    Marker drawing = Marker(Marking.drawn, Knowing.known, materials.landing, materials.light, materials.rock, &gaps);
     mark(palette, sweeps, drawing);
     if (routing != Routing.unrouted) {
         routeSweeps(sweeps.lower, sweeps.upper);

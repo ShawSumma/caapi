@@ -7,7 +7,7 @@ import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import common.chunks : Registration;
-import common.graph : Graph, NodeId, ParentList;
+import common.graph : Graph, NodeContent, NodeId, ParentList;
 import common.neighbors : chunkNeighborSlot;
 import common.node : Awaited, Chunk, ChunkSlot, ChunkState, Drawn;
 import common.traversal : NearbyNode, NearbyScratch;
@@ -40,6 +40,7 @@ struct Evictor {
     uint seenNodes;
     uint debt;
     uint evicted;
+    uint unused;
     uint dropped;
     uint droppedTiles;
     uint forgottenTiles;
@@ -163,6 +164,9 @@ struct Evictor {
             uint current = stack.ptr[stack.length - 1];
             stack.length -= 1;
             ParentList parents = graph.parents(current);
+            if (graph.nodeAt(current).content == NodeContent.unknown) {
+                unused += 1;
+            }
             graph.evictNode(current, unloaded);
             evicted += 1;
             foreach (link; parents.links[0 .. parents.count]) {
@@ -216,7 +220,7 @@ uint dropFarChunks(ref Graph graph, NearbyNode node, Point!float camera, float t
         Corner corner = cast(Corner) index;
         ChunkSlot chunk = ChunkSlot(node.slot, corner);
         const(Chunk)* current = graph.chunks.at(chunk);
-        if (current.state == ChunkState.populated && !current.voxels.isUniform() && !current.isQueued && !current.isResolving && camera.coshDistance(node.transform * corner.cubeCenter) > threshold && graph.areFaceNeighborsSettled(chunk)) {
+        if (current.state == ChunkState.populated && !current.voxels.isUniform() && !current.isQueued && !current.isResolving && !current.isGlowing && graph.chunks.lightAt(chunk).isSettled() && camera.coshDistance(node.transform * corner.cubeCenter) > threshold && graph.areFaceNeighborsSettled(chunk)) {
             Chunk* target = graph.chunks.existing(chunk);
             target.releaseVoxels();
             target.state = ChunkState.dropped;

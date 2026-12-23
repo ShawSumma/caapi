@@ -32,10 +32,6 @@ kind lattice-materials {
     beacon: one -> material "the lamps that spiral up a tall pole"
     deck: one -> material
     rafter: one -> material
-    shelf: one -> material
-    shelf-decks: some -> material
-    books: some -> material
-    rocks: some -> material
 }
 
 kind lattice-weave {

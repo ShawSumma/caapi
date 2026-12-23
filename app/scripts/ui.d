@@ -8,6 +8,7 @@ import app.scripts.tests : AHEAD_DEGREES, Bench, LEAST_FREE_FRACTION, MENU_HEIGH
 import temples = app.scripts.temples;
 import walk = app.scripts.walk;
 import base.array : Array;
+import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
 import base.stdio : printed;
 import base.units : Ratio;
@@ -321,7 +322,7 @@ void uiCatalog(ref Script world) {
     world.game.apply(one, Click.secondary);
     world.check(world.game.inventory.slots[PACK_SLOT] == Stack(lab, STACK_LIMIT) && world.game.carried == Stack(syringe, 1), "dropping the labs and taking one syringe left %u in the slot and %u carried", world.game.inventory.slots[PACK_SLOT].count, world.game.carried.count);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-    uint offered = hotspotsOf(hud, UiKind.takeItem);
+    uint offered = offeredScrolledThrough(world, hud, controls, UiKind.takeItem);
     Item water = world.game.named("base:water");
     UiAction drink = {kind: UiKind.takeItem, index: water.id};
     world.game.apply(drink, Click.primary);
@@ -383,23 +384,25 @@ uint hotspotsOf(ref const Hud hud, UiKind kind) {
     return count;
 }
 
-uint scenesScrolledThrough(ref Script world, ref Hud hud, ref Controls controls) {
-    IdSet seen;
+uint offeredScrolledThrough(ref Script world, ref Hud hud, ref Controls controls, UiKind kind) {
+    Bits seen;
     uint count = 0;
     uint below = 1;
     while (below > 0) {
         foreach (ref spot; hud.hotspots.slice()) {
-            if (spot.action.kind == UiKind.pickScene && !seen.has(spot.action.index)) {
+            seen.cover(spot.action.index + 1);
+            if (spot.action.kind == kind && !seen.has(spot.action.index)) {
                 seen.set(spot.action.index);
                 count += 1;
             }
         }
         below = hud.scrolled[Column.first].below;
-        Box scenes = hud.scrolled[Column.first].box;
-        hud.pointAt(scenes.x + scenes.w / 2, scenes.y + scenes.h / 2);
+        Box list = hud.scrolled[Column.first].box;
+        hud.pointAt(list.x + list.w / 2, list.y + list.h / 2);
         hud.wheel(world.game, Cycle.ahead);
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     }
+    seen.release();
     return count;
 }
 
@@ -432,7 +435,7 @@ void uiScenes(ref Script world) {
     world.game.apply(actOn(&unfold, Unfolded.scenes), Click.primary);
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     worldsListed = hotspotsOf(hud, UiKind.pickWorld);
-    scenesListed = scenesScrolledThrough(world, hud, controls);
+    scenesListed = offeredScrolledThrough(world, hud, controls, UiKind.pickScene);
     world.claim(Topic.screens, "A new world in creative may also be any debug structure, as a scene.", worldsListed == world.game.plugins.worldCount() && scenesListed == world.game.plugins.sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", world.game.plugins.sceneCount()));
     uint scene = sceneNamed(world, SCENE_PICKED);
     world.check(scene < world.game.plugins.sceneCount(), "no debug structure is named %s", SCENE_PICKED.ptr);
@@ -528,7 +531,7 @@ MenuBuilt buildMenuHud(ref Hud hud, ref const Game game, ref const Controls cont
 }
 
 void uiStartMenu(ref Script world) {
-    Game fresh = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage);
+    Game fresh = Game.make(world.game.world.graph.worldgen, ClientConfig.init.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     fresh.supply = ChunkSupply.onDemand;
     WorldFlow flow;
     flow.store = SaveStore(null, &noSaveNames, &noSaveStart, &noSave, &keepNoSave, &removeNoSave);
@@ -626,9 +629,9 @@ uint measurePages(ref Script world, ref Hud hud, ref Controls controls, ref uint
                 hud.scroll(Cycle.ahead);
                 hud.build(world.game, controls, size[0], size[1]);
                 pages += 1;
-                if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlappingControls(hud) > 0) {
+                if (hud.overruns.cuts > 0 || hud.overruns.strays > 0 || overlappingControls(hud) > 0 || hud.overruns.semicolons > 0) {
                     broken += 1;
-                    world.fail("screen %u column %u scrolled by %u rows at %ux%u: %u texts cut (first: %s), %u points off the window", cast(uint) world.game.screen, column, hud.scrolled[column].above, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays);
+                    world.fail("screen %u column %u scrolled by %u rows at %ux%u: %u texts cut (first: %s), %u points off the window, %u texts with a semicolon (first: %s)", cast(uint) world.game.screen, column, hud.scrolled[column].above, size[0], size[1], hud.overruns.cuts, hud.overruns.first.ptr, hud.overruns.strays, hud.overruns.semicolons, hud.overruns.punctuated.ptr);
                 }
             }
         }
@@ -678,6 +681,8 @@ void uiFits(ref Script world) {
     }
     fillBody(world);
     world.game.openAdded(&buildBody);
+    measured += measurePages(world, hud, controls, broken);
+    world.game.openScreen(Screen.catalog);
     measured += measurePages(world, hud, controls, broken);
     world.game.openScreen(Screen.cheats);
     measured += measurePages(world, hud, controls, broken);
@@ -829,19 +834,20 @@ void uiGuide(ref Script world) {
 
 bool isInOrder(const(Listing)[] listings, Station station, ref const Hud hud) {
     uint last = 0;
+    bool ordered = true;
     foreach (ref spot; hud.hotspots.slice()) {
-        if (spot.action.kind == UiKind.craft) {
+        if (ordered && spot.action.kind == UiKind.craft) {
             size_t index = 0;
             while (index < listings.length && listings[index].recipe != spot.action.index) {
                 index += 1;
             }
-            if (index == listings.length || listings[index].standing < last) {
-                return false;
+            ordered = index < listings.length && listings[index].standing >= last;
+            if (ordered) {
+                last = listings[index].standing;
             }
-            last = listings[index].standing;
         }
     }
-    return true;
+    return ordered;
 }
 
 void uiCraftable(ref Script world) {

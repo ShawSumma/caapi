@@ -8,4 +8,6 @@ kind escher-materials {
     plaster: one -> material
     walk: one -> material
     tube: one -> material
+    tread: one -> material
+    beam: one -> material
 }

@@ -1,6 +1,6 @@
 module client.graphics.uniforms;
 
-import core.stdc.math : cosh, expf, logf, powf, sinh, sinhf, tanf;
+import core.stdc.math : cosh, expf, logf, sinh, sinhf, tanf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : RADIANS_PER_DEGREE, clamped, lowerOf;
 import base.units : Angle, Length, Time;
@@ -14,13 +14,13 @@ import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
 import client.hosting : cellLengthOf;
 import client.lenses : PlacedLens;
 import client.texels : OCTAVES;
-import client.world : Adapting, LocalWorld, eyeGain, seenEye;
+import client.world : LocalWorld;
 import common.character.features : CellRange, LocalFrame, visitCells;
-import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, Eye, SEEN_CHANNELS, srgbToLinear;
+import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
 import common.graph : Graph;
 import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, clearSlotOf, has, joined, within, without;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
-import common.perception : DAYLIGHT_LEVEL, GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects;
+import common.perception : GRAIN_OCTAVES, GrainBands, Lens, SHAPE_OCTAVES, ViewEffects, darkWeights;
 import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
@@ -30,8 +30,6 @@ import geometry.honeycomb : CUBE_RADIUS, Face, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
-enum Time BRIGHTENING_TIME = Time(0.25f);
-enum Time DARKENING_TIME = Time(1.0f);
 enum float NEAR_PLANE = 1.0e-4f;
 
 struct CommonUniforms {
@@ -44,7 +42,8 @@ struct CommonUniforms {
     float[4] patchBands;
     float[GRAIN_OCTAVES] grainGains;
     float[GRAIN_OCTAVES] grainScales;
-    Frustum frustum;
+    float[VECTOR_FLOATS] darkLook;
+    Frustum halfTangents;
     float depthScale;
     float viewParity;
     float cullSinhRadius;
@@ -67,7 +66,7 @@ struct CommonUniforms {
     float detailShown;
     float shapeDistance;
     float markRim;
-    align(4 * float.sizeof) MaterialSet letteredMaterials;
+    float darkSight;
     align(4 * float.sizeof) MaterialSet hazyMaterials;
     align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
@@ -81,7 +80,7 @@ static assert(CommonUniforms.lands.offsetof % (4 * float.sizeof) == 0);
 struct WaterUniforms {
     float[4][MOST_CLEAR_MATERIALS] absorptions = 0;
     float[4][MOST_CLEAR_MATERIALS] colors = 0;
-    uint eyeIn;
+    uint eye;
 }
 
 static assert(CommonUniforms.water.offsetof % (4 * float.sizeof) == 0);
@@ -102,7 +101,7 @@ WaterUniforms waterUniforms(ref const LocalWorld world) {
     }
     Maybe!Material atEye = materialAtEye(world);
     if (atEye.exists) {
-        made.eyeIn = (*materials).clearSlotOf(atEye.value);
+        made.eye =(*materials).clearSlotOf(atEye.value);
     }
     return made;
 }
@@ -208,7 +207,6 @@ FarUniforms farUniforms(ref const LocalWorld world, ref const ShellColors colors
     return made;
 }
 
-static assert(CommonUniforms.letteredMaterials.offsetof % (4 * float.sizeof) == 0);
 static assert(CommonUniforms.hazyMaterials.offsetof % (4 * float.sizeof) == 0);
 static assert(CommonUniforms.lenses.offsetof % (4 * float.sizeof) == 0);
 
@@ -343,8 +341,7 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
             count = lowerOf(count + 1, LENS_CELLS);
         }
     }
-    Eye seeing = seenEye(world);
-    BandSeeing body = BandSeeing.of(seeing, world.view.spectrum);
+    BandSeeing body = BandSeeing.of(world.view.eye, world.view.spectrum);
     foreach (band; 0 .. COLOR_CHANNELS) {
         made.bodySeeing[band][0 .. SEEN_CHANNELS] = body.columns[band];
     }
@@ -381,7 +378,6 @@ LensUniforms lensUniforms(ref const LocalWorld world, Point!float eye) {
 
 struct PostSettings {
     float afterimage = 0;
-    float gain = 1;
 }
 
 struct DetailUniforms {
@@ -417,9 +413,8 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
     Motion!float camera = world.cameraInNearbyFrame() * Motion!float.shift(CAMERA_FORWARD.scaled(-world.view.eyeBack.value));
     float[MATRIX_FLOATS] cameraInverse = flatten(camera.inverse().m);
     float[MATRIX_FLOATS] projection = frustum.projection(NEAR_PLANE);
-    Eye seeing = seenEye(world);
     return CommonUniforms(
-        columnsOf(ColorMatrix.of(seeing, world.view.spectrum)),
+        columnsOf(ColorMatrix.of(world.view.eye, world.view.spectrum)),
         projection,
         cameraInverse,
         frustum.planes(),
@@ -428,6 +423,7 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         detail.patches,
         weightedGrain(world.view.grain),
         world.view.grain.scales,
+        darkLookOf(world.view),
         frustum,
         kleinDepthScale(NEAR_PLANE),
         parityOf(determinant(matrixMultiply(projection, cameraInverse))),
@@ -451,12 +447,17 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         detail.shown,
         world.view.shapeDistance,
         world.view.sought.rim,
-        world.graph.materials.lettered,
+        world.view.darkSight,
         world.graph.materials.hazy,
         world.graph.materials.clear,
         lensUniforms(world, camera * Point!float.origin()),
         farUniforms(world, shellColors, pixelsTall, renderScale),
     );
+}
+
+float[VECTOR_FLOATS] darkLookOf(ref const ViewEffects view) {
+    Seen weights = darkWeights();
+    return [weights[0], weights[1], weights[2], view.darkDrawn];
 }
 
 float[GRAIN_OCTAVES] weightedGrain(ref const GrainBands grain) {
@@ -482,25 +483,7 @@ PostSettings postSettings(ref const LocalWorld world, Time frame) {
     if (world.view.afterimageTime.value > 0) {
         settings.afterimage = expf(-frame.value / world.view.afterimageTime.value);
     }
-    if (world.adaptedLight.exists && world.view.mostGain > 1) {
-        settings.gain = eyeGain(world.adaptedLight.value, world.view.mostGain);
-    }
     return settings;
-}
-
-void adaptEye(ref LocalWorld world, float arriving, Time frame) {
-    float target = lowerOf(arriving, DAYLIGHT_LEVEL);
-    if (!world.adaptedLight.exists || world.adapting == Adapting.placed) {
-        world.adaptedLight = Maybe!float.of(target);
-        world.adapting = Adapting.following;
-    } else {
-        Time settling = DARKENING_TIME;
-        if (target > world.adaptedLight.value) {
-            settling = BRIGHTENING_TIME;
-        }
-        float kept = expf(-frame.value / settling.value);
-        world.adaptedLight = Maybe!float.of(target * powf(world.adaptedLight.value / target, kept));
-    }
 }
 
 Maybe!HighlightTarget findHighlightTarget(ref const LocalWorld world) {

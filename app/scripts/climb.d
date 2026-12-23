@@ -17,6 +17,7 @@ import app.scripts.walk : BLOCKED_SPEED, Motion, SETTLE_SECONDS, checkSpeedLimit
 enum float REACHED_DISTANCE = 0.02f;
 enum float REACHED_RISE = 0.02f;
 enum uint MOST_STEPS_PER_WAYPOINT = 400;
+enum float STEPPING_RISE = 1e-4f;
 enum float PASSED_DISTANCE = 0.045f;
 enum float PASSED_RISE = 0.08f;
 enum float LEDGE_DISTANCE = 0.1f;
@@ -47,9 +48,11 @@ Approach approach(ref Script world, RouteWaypoint waypoint, size_t index, ref ui
             world.fail("stuck before waypoint %zu, %.4f away and %.4f up, altitude %.3f, on %.*s facing %.*s, footing %d, pull %.4f", index, waypoint.horizontal.value, rise, world.altitude().value, cast(int) below.length, below.ptr, cast(int) ahead.length, ahead.ptr, cast(int) world.footing(), cast(double) world.game.characterState.pull.magnitude);
         }
         world.look(waypoint.yaw, degrees(0));
+        float before = world.altitude().value;
         world.step();
+        float stepped = world.altitude().value - before;
         world.release(Key.up, Key.down);
-        if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED && rise > REACHED_RISE) {
+        if (world.isOnGround() && world.horizontalSpeed().value < BLOCKED_SPEED && rise > REACHED_RISE && !(stepped > STEPPING_RISE)) {
             world.hold(Key.up);
         } else if (isHolding(world) && rise > REACHED_RISE) {
             world.hold(Key.up);

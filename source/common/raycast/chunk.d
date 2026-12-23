@@ -27,6 +27,12 @@ Maybe!ChunkRayCastHit castThroughChunk(const Voxels voxels, ChunkLayout layout, 
     }
 }
 
+struct Span {
+    float entry;
+    float exit;
+    Maybe!uint axis;
+}
+
 struct GridWalk {
     float[4] start;
     float[4] heading;
@@ -94,64 +100,64 @@ struct GridWalk {
     }
 
     Maybe!ChunkRayCastHit run(ref const Voxels voxels, float limit) const {
-        int dimension = layout.dimension;
-        float entry = 0;
-        float exit = limit;
-        Maybe!uint entryAxis;
-        float size = layout.gridToKlein(dimension);
-        foreach (axis; 0 .. AXIS_COUNT) {
-            float klein = start[axis] / start[3];
-            float past = -klein;
-            float ahead = klein - size;
-            int nearWall = dimension;
-            int farWall = 0;
-            if (steps[axis] > 0) {
-                past = klein - size;
-                ahead = -klein;
-                nearWall = 0;
-                farWall = dimension;
-            }
-            if (steps[axis] == 0) {
-                if (klein < 0 || klein > size) {
-                    return Maybe!ChunkRayCastHit.init;
-                }
-            } else if (past > 0) {
-                return Maybe!ChunkRayCastHit.init;
-            } else {
-                if (ahead > 0) {
-                    Maybe!float near = wallCrossing(axis, nearWall);
-                    if (!near.exists) {
-                        return Maybe!ChunkRayCastHit.init;
-                    } else if (near.value > entry) {
-                        entry = near.value;
-                        entryAxis = Maybe!uint.of(axis);
-                    }
-                }
-                Maybe!float far = wallCrossing(axis, farWall);
-                if (far.exists) {
-                    exit = lowerOf(far.value, exit);
-                }
-            }
+        Span span = Span(0, limit);
+        float size = layout.gridToKlein(layout.dimension);
+        uint crossed = 0;
+        while (crossed < AXIS_COUNT && isMeeting(crossed, size, span)) {
+            crossed += 1;
         }
-        if (!(entry < exit)) {
+        if (crossed < AXIS_COUNT || !(span.entry < span.exit)) {
             return Maybe!ChunkRayCastHit.init;
         } else {
             Vec3!int cell;
             foreach (axis; 0 .. AXIS_COUNT) {
-                cell[axis] = cellAlong(axis, entry);
+                cell[axis] = cellAlong(axis, span.entry);
             }
-            if (entryAxis.exists) {
-                if (steps[entryAxis.value] > 0) {
-                    cell[entryAxis.value] = 0;
-                } else {
-                    cell[entryAxis.value] = dimension - 1;
-                }
-                if (isFilled(voxels, cell)) {
-                    return hitAt(entry, cell, entryAxis.value);
-                }
+            if (span.axis.exists && steps[span.axis.value] > 0) {
+                cell[span.axis.value] = 0;
+            } else if (span.axis.exists) {
+                cell[span.axis.value] = layout.dimension - 1;
             }
-            return walkFrom(voxels, cell, entry, exit);
+            if (span.axis.exists && isFilled(voxels, cell)) {
+                return hitAt(span.entry, cell, span.axis.value);
+            } else {
+                return walkFrom(voxels, cell, span.entry, span.exit);
+            }
         }
+    }
+
+    bool isMeeting(uint axis, float size, ref Span span) const {
+        float klein = start[axis] / start[3];
+        float past = -klein;
+        float ahead = klein - size;
+        int nearWall = layout.dimension;
+        int farWall = 0;
+        if (steps[axis] > 0) {
+            past = klein - size;
+            ahead = -klein;
+            nearWall = 0;
+            farWall = layout.dimension;
+        }
+        if (steps[axis] == 0) {
+            return !(klein < 0 || klein > size);
+        } else if (past > 0) {
+            return false;
+        } else {
+            Maybe!float far = wallCrossing(axis, farWall);
+            if (far.exists) {
+                span.exit = lowerOf(far.value, span.exit);
+            }
+            return !(ahead > 0) || isEntering(axis, nearWall, span);
+        }
+    }
+
+    bool isEntering(uint axis, int wall, ref Span span) const {
+        Maybe!float near = wallCrossing(axis, wall);
+        if (near.exists && near.value > span.entry) {
+            span.entry = near.value;
+            span.axis = Maybe!uint.of(axis);
+        }
+        return near.exists;
     }
 
     Maybe!ChunkRayCastHit walkFrom(ref const Voxels voxels, Vec3!int first, float entry, float exit) const {
@@ -160,22 +166,23 @@ struct GridWalk {
         foreach (axis; 0 .. AXIS_COUNT) {
             next[axis] = nextWall(axis, cell[axis], entry);
         }
-        while (true) {
-            Maybe!uint nearest = nearestOf(next);
-            if (!nearest.exists) {
-                return Maybe!ChunkRayCastHit.init;
-            }
+        Maybe!ChunkRayCastHit hit;
+        Maybe!uint nearest = nearestOf(next);
+        while (nearest.exists) {
             uint axis = nearest.value;
             float t = next[axis].value;
             cell[axis] += steps[axis];
             if (!(t < exit) || cell[axis] < 0 || cell[axis] >= layout.dimension) {
-                return Maybe!ChunkRayCastHit.init;
+                nearest = Maybe!uint.init;
             } else if (isFilled(voxels, cell)) {
-                return hitAt(t, cell, axis);
+                hit = hitAt(t, cell, axis);
+                nearest = Maybe!uint.init;
             } else {
                 next[axis] = nextWall(axis, cell[axis], t);
+                nearest = nearestOf(next);
             }
         }
+        return hit;
     }
 
     bool isFilled(ref const Voxels voxels, Vec3!int cell) const {

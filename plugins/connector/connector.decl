@@ -19,7 +19,6 @@ kind connector-pair {
     lower: name ground
     upper: name ground
     tower: share-of-pair
-    spiral: share-of-pair
     straight: share-of-pair
     hall: share-of-pair
     hidden: share-of-pair
@@ -31,6 +30,8 @@ kind connector-materials {
     window: one -> material
     light: one -> material
     knot: one -> material
+    rock: one -> material
+    sea: one -> terrain "the terrain whose water a straight flight's doors stand clear of"
     palettes: some -> connector-palette
     hidden: one -> connector-palette
     trunk: one -> connector-palette

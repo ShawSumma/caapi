@@ -1,16 +1,20 @@
 module app.scripts.motion;
 
-import core.stdc.math : atanhf, fabs, sinhf, tanhf;
+import core.stdc.math : atanhf, cosf, fabs, sinf, sinhf, tanhf;
 import app.script : Script, degrees, insightNamed, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : sightTitled;
 import walk = app.scripts.walk;
 import base.maybe : Maybe;
-import base.vector3 : Vec3, cross, dot, plus, scaled;
+import base.units : Length;
+import base.vector3 : Vec3, cross, dot, magnitude, plus, rejectAlong, scaled;
 import client.camera : CAMERA_FORWARD;
 import client.sights : Arrival;
-import common.character.controller : MovementMode;
+import common.character.controller : MovementMode, Mover, PlaneSet, SkinRule, clipToPlanes;
+import common.character.features : Features;
+import common.character.sweep : ContactPlane;
 import common.graph : Graph;
+import common.settings : CharacterConfig;
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import geometry.cube : Cell;
@@ -68,6 +72,7 @@ void wallKick(ref Script world) {
     world.wait(walk.LANDING_SECONDS);
     world.game.store(Stack(world.game.tables.roles.gliderItem, 1));
     float kicked = kickedAway(world);
+    float level = world.game.characterState.velocity.rejectAlong(world.game.characterState.up).magnitude;
     float jump = world.game.character.jumpSpeed.value;
     world.wait(walk.LANDING_SECONDS);
     world.press(KICK_WALK_SECONDS, Key.forward);
@@ -79,7 +84,24 @@ void wallKick(ref Script world) {
     float away = -world.game.characterState.velocity.dot(into);
     world.release(Key.forward);
     world.claim(Topic.movement, "The glider never pushes a body off a wall it is walking into: with a movement key held, jumping again beside the wall leaves it at the wall to climb.", away < jump / 10, Measure.of("speed away from the wall with a movement key held", away), Measure.of("with none held", kicked));
-    world.claim(Topic.movement, "A carried glider turns a jump in the air beside a wall into a push off it: jumping again next to a wall sends the body away from it about as fast as a jump leaves the ground, and without the glider the same jump does nothing.", kicked > jump / 2 && plain < jump / 10, Measure.of("speed away from the wall with the glider", kicked), Measure.of("without it", plain), Measure.of("speed of a jump", jump));
+    world.claim(Topic.movement, "A carried glider turns a jump in the air beside a wall into a push off it: jumping again next to a wall sends the body away from it about as fast as a jump leaves the ground, and without the glider the same jump does nothing.", kicked > jump / 10 && level > jump / 2 && plain < jump / 10, Measure.of("speed away from the wall with the glider", kicked), Measure.of("without it", plain), Measure.of("speed of a jump", jump), Measure.of("level speed after the kick", level));
+}
+
+enum float WEDGE_ANGLE = 0.01f;
+
+void wedgedInside(ref Script world) {
+    CharacterConfig character = world.game.character;
+    Features features;
+    Mover mover = Mover.make(character, features, Vec3!float(0, 1, 0), Length(0));
+    float skin = character.skin.value;
+    PlaneSet planes;
+    planes.add(ContactPlane(Vec3!float(0, 1, 0), 0));
+    planes.add(ContactPlane(Vec3!float(sinf(WEDGE_ANGLE), cosf(WEDGE_ANGLE), 0), character.radius.value));
+    planes.add(ContactPlane(Vec3!float(1, 0, 0), skin));
+    Vec3!float wish = Vec3!float(-skin, -skin, 0);
+    float thrown = clipToPlanes(planes.slice(), wish, SkinRule.restore).magnitude;
+    float moved = mover.restored(planes, wish).magnitude;
+    world.claim(Topic.movement, "A body wedged in rock is never thrown out of it: where nearly level faces and a wall overlap it, getting clear moves it no farther than it was going and its own radius.", moved <= (wish.magnitude + character.radius.value) * 1.001f && thrown > 2 * moved, Measure.of("moved", moved), Measure.of("clear of every face at", thrown), Measure.of("the body's radius", character.radius.value));
 }
 
 enum uint DOLLY_WALL_BLOCKS = 2;

@@ -15,4 +15,4 @@ immutable Linked[4] LINKED = [Linked(crafting.NAME, &crafting.plugin), Linked(ga
 immutable Extension*[2] EXTENSIONS = [&PHARMACOLOGY, &TILT];
 immutable Section[game.SECTIONS.length + pharmacology.SECTIONS.length + 1] SECTIONS = game.SECTIONS ~ pharmacology.SECTIONS ~ [TILT_SECTION];
 
-immutable Linkage LINKAGE = Linkage(EXTENSIONS[], SECTIONS[], pharmacology.CHEATS[], pharmacology.EXTRAS[], pharmacology.DISPLAYS[], pharmacology.LINKED[]);
+immutable Linkage LINKAGE = Linkage(game.SYSTEMS[], EXTENSIONS[], SECTIONS[], pharmacology.CHEATS[], pharmacology.EXTRAS[], pharmacology.DISPLAYS[], pharmacology.LINKED[]);

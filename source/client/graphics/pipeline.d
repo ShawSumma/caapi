@@ -4,7 +4,6 @@ import core.stdc.stdlib : free, malloc;
 import core.stdc.string : memcpy, memset;
 import bindings.platform : VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD, VK_COMPARE_OP_GREATER, VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_NONE, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_VIEWPORT, VK_FRONT_FACE_CLOCKWISE, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D_ARRAY, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_POLYGON_MODE_FILL, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_SAMPLE_COUNT_1_BIT, VK_SHADER_STAGE_COMPUTE_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_VERTEX_BIT, VK_SHARING_MODE_EXCLUSIVE, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, VK_SUBPASS_CONTENTS_INLINE, VK_SUCCESS, VkBlendFactor, VkBuffer, VkBufferCreateInfo, VkBufferUsageFlags, VkClearValue, VkCommandBuffer, VkComputePipelineCreateInfo, VkCullModeFlags, VkDescriptorBufferInfo, VkDescriptorImageInfo, VkDescriptorPool, VkDescriptorPoolCreateInfo, VkDescriptorPoolSize, VkDescriptorSet, VkDescriptorSetAllocateInfo, VkDescriptorSetLayout, VkDescriptorSetLayoutBinding, VkDescriptorSetLayoutCreateInfo, VkDescriptorType, VkDevice, VkDeviceMemory, VkDeviceSize, VkDynamicState, VkExtent2D, VkExtent3D, VkFilter, VkFormat, VkFramebuffer, VkFramebufferCreateInfo, VkGraphicsPipelineCreateInfo, VkImage, VkImageAspectFlags, VkImageCreateInfo, VkImageLayout, VkImageMemoryBarrier, VkImageSubresourceRange, VkImageUsageFlags, VkImageView, VkImageViewCreateInfo, VkImageViewType, VkMemoryAllocateInfo, VkMemoryPropertyFlags, VkMemoryRequirements, VkPhysicalDevice, VkPhysicalDeviceMemoryProperties, VkPipeline, VkPipelineColorBlendAttachmentState, VkPipelineColorBlendStateCreateInfo, VkPipelineDepthStencilStateCreateInfo, VkPipelineDynamicStateCreateInfo, VkPipelineInputAssemblyStateCreateInfo, VkPipelineLayout, VkPipelineLayoutCreateInfo, VkPipelineMultisampleStateCreateInfo, VkPipelineRasterizationStateCreateInfo, VkPipelineShaderStageCreateInfo, VkPipelineVertexInputStateCreateInfo, VkPipelineViewportStateCreateInfo, VkPrimitiveTopology, VkPushConstantRange, VkRect2D, VkRenderPass, VkRenderPassBeginInfo, VkResult, VkSampleCountFlagBits, VkSampler, VkSamplerAddressMode, VkSamplerCreateInfo, VkSamplerMipmapMode, VkShaderModule, VkShaderModuleCreateInfo, VkShaderStageFlagBits, VkShaderStageFlags, VkViewport, VkWriteDescriptorSet, vkAllocateDescriptorSets, vkAllocateMemory, vkBindBufferMemory, vkBindImageMemory, vkCmdBeginRenderPass, vkCmdPipelineBarrier, vkCmdSetScissor, vkCmdSetViewport, vkCreateBuffer, vkCreateComputePipelines, vkCreateDescriptorPool, vkCreateDescriptorSetLayout, vkCreateFramebuffer, vkCreateGraphicsPipelines, vkCreateImage, vkCreateImageView, vkCreatePipelineLayout, vkCreateSampler, vkCreateShaderModule, vkDestroyBuffer, vkDestroyImage, vkDestroyImageView, vkDestroyShaderModule, vkFreeMemory, vkGetBufferMemoryRequirements, vkGetImageMemoryRequirements, vkGetPhysicalDeviceMemoryProperties, vkMapMemory;
 
-enum uint COLOR_WRITE_RED = 0x1;
 enum uint COLOR_WRITE_RGB = 0x7;
 enum uint COLOR_WRITE_RGBA = 0xf;
 enum uint MOST_COLOR_ATTACHMENTS = 2;
@@ -132,9 +131,10 @@ enum SampleShading : ubyte {
 
 enum Outputs : ubyte {
     color,
-    colorAndGlow,
+    colorAndThrough,
     colorAndHistory,
-    colorKeepingGlow,
+    colorKeepingThrough,
+    colorOverUnkept,
 }
 
 struct PipelineSettings {
@@ -163,7 +163,7 @@ struct PipelineSettings {
         if (blend == Blend.opaque) {
             return opaqueAttachment();
         } else if (blend == Blend.transmittance) {
-            return blendedAttachment(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_SRC_ALPHA);
+            return blendedAttachment(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_ALPHA);
         } else if (blend == Blend.multiplied) {
             return blendedAttachment(VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_SRC_COLOR);
         } else if (blend == Blend.added) {
@@ -184,10 +184,10 @@ struct PipelineSettings {
     VkPipelineColorBlendAttachmentState secondAttachment() const {
         if (outputs == Outputs.colorAndHistory) {
             return opaqueAttachment();
-        } else if (outputs == Outputs.colorKeepingGlow) {
-            return VkPipelineColorBlendAttachmentState.init;
+        } else if (outputs == Outputs.colorAndThrough) {
+            return blendAttachment();
         } else {
-            return glowAttachment();
+            return VkPipelineColorBlendAttachmentState.init;
         }
     }
 }
@@ -195,12 +195,6 @@ struct PipelineSettings {
 VkPipelineColorBlendAttachmentState opaqueAttachment() {
     VkPipelineColorBlendAttachmentState attachment;
     attachment.colorWriteMask = COLOR_WRITE_RGBA;
-    return attachment;
-}
-
-VkPipelineColorBlendAttachmentState glowAttachment() {
-    VkPipelineColorBlendAttachmentState attachment;
-    attachment.colorWriteMask = COLOR_WRITE_RED;
     return attachment;
 }
 

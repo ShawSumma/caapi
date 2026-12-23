@@ -1,0 +1,87 @@
+type odds = number 0..1
+
+kind rooms-biome {
+    wall: one -> material
+    floor: one -> material
+    ceiling: one -> material
+    light: optional -> material
+    trim: optional -> material
+    damp: optional -> material
+    stair: one -> material
+    shelf: optional -> material
+    boxes: optional -> material
+    room-floors: many -> material {
+        weight: integer 1.. = 1
+    }
+    uses: many -> rooms-use
+    big: odds = 0.25
+    open: odds = 0
+    hall-doors: odds = 0.35
+    box-odds: odds = 0
+    nowhere: odds = 0
+    plans: many -> rooms-plan {
+        weight: number 0..
+    }
+    well: odds = 0
+    grandeur: range 0..1 = 0..1
+    wetness: range 0..1 = 0..1
+    age: range 0..1 = 0..1
+    darkness: range 0..1 = 0..1
+    box-height: integer 0.. = 0
+    vents: "none" | "some" = "none"
+}
+
+kind rooms-hall {
+    floor: one -> material
+    ceiling: one -> material
+    light: one -> material
+}
+
+kind rooms-plan {
+    plan: "rooms" | "pillars" { pillar-every: integer 2..8 = 4 } | "pool" | "court"
+}
+
+kind rooms-use {
+    material: one -> material
+    odds: odds
+    height: integer 1..4 = 1
+}
+
+kind rooms-rare {
+    plan: "rings" | "chapel" | "pillars" | "pool" | "court"
+    one-in: integer 1.. = 27
+}
+
+kind rooms-level {
+    halls: "none" | "grid" | "streets" = "none"
+    hall-width: integer 0.. = 0
+    room: integer 1.. = 4
+    kind: "rooms" | "maze" = "rooms"
+    solid: odds = 0
+    missing: odds = 0
+    rings: odds = 0
+    chapel: odds = 0
+    stairs: odds = 0
+    hall: optional -> rooms-hall
+    biomes: some -> rooms-biome {
+        weight: number 0.. = 1
+    }
+    rare: many -> rooms-rare
+    area: name area? "the place a body is in on this level"
+}
+
+kind backrooms-materials {
+    ground: one -> connector-ground
+    vent: one -> material
+    roof: one -> material
+    window: one -> material
+    sunlight: one -> material
+    mural: one -> material
+    mural-line: one -> material
+    water: one -> material
+    lawn: one -> material
+    trunk: one -> material
+    leaves: one -> material
+    sign: one -> material
+    levels: 2.. -> rooms-level
+}

@@ -14,11 +14,11 @@ import common.material : MATERIAL_KIND, MaterialSet, Materials, has, including, 
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import geometry.cube : DIRECTIONS;
-import plugins.crafting.inventory : Stack;
+import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item, Items, itemOf, placedBlock;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt;
-import plugins.game.game : Game, Held;
+import plugins.game.game : Game, Held, System;
 import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : Label;
 import plugins.game.pipes : parcelAt;
@@ -943,5 +943,16 @@ void readSettings(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+void signalBroke(ref Game game, ref Inventory, BlockSpot at, Material) {
+    forgetSignalBlock(game, at);
+}
+
+void signalPlaced(ref Game game, BlockSpot at, Material placed) {
+    if (game.tables.signals.isKeptWhenSet(placed)) {
+        keepSignalBlock(game, at, placed);
+    }
+}
+
+immutable System SIGNALS_SYSTEM = {step: &stepSignals, broke: &signalBroke, placed: &signalPlaced};
 immutable Section SETTINGS = Section(SETTINGS_SECTION, &writeSettings, &readSettings);
 immutable Section SIGNALS = Section(SIGNALS_SECTION, &writeSignals, &readSignals);

@@ -54,6 +54,7 @@ struct Switching {
     Array!(MaybeIndex!uint) cardOfMaterial;
     MaterialSet cardBlocks;
     MaterialSet cardDevices;
+    MaterialSet plates;
 }
 
 bool isCard(ref const Switching switching, Material material) {
@@ -105,6 +106,9 @@ void buildSwitching(ref ContentGraph graph, ref const Turning turning, ref Switc
     }
     foreach (node; 0 .. cast(uint) graph.nodes.length) {
         if (graph.isKind(node, MATERIAL_KIND)) {
+            if (graph.number(ContentRef(node, Holder.node), "plate") != 0) {
+                made.plates = made.plates.including(graph.materialOfNode(node));
+            }
             MaybeIndex!uint card = targetOf(graph, node, "card");
             if (card.exists) {
                 made.cardOfMaterial.append(MaybeIndex!uint.of(graph.ordinalOf(card.value)));
@@ -129,7 +133,7 @@ Material plateOn(ref const Game game, BlockSpot device) {
     Material plate = Material.none;
     foreach (direction; DIRECTIONS) {
         Maybe!Held beside = game.heldBeside(at, direction);
-        if (beside.exists && game.world.graph.materials.lettered.has(beside.value.material)) {
+        if (beside.exists && game.tables.switching.plates.has(beside.value.material)) {
             plate = beside.value.material;
         }
     }

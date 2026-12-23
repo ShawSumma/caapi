@@ -45,7 +45,7 @@ Maybe!GraphCastHit rayCast(ref const Graph graph, Position position, Ray ray, fl
                     reach = atanhf(lowerOf(best, MOST_TANH_DISTANCE));
                     nodeThreshold = coshf(reach + NODE_RADIUS + CUBE_RADIUS);
                     chunkThreshold = coshf(reach + CUBE_RADIUS);
-                    hit =Maybe!GraphCastHit.of(GraphCastHit(ChunkId(graph.idAt(visit.slot), corner), found.tanhDistance, found.voxelCoords, found.faceAxis, found.faceSign));
+                    hit = Maybe!GraphCastHit.of(GraphCastHit(ChunkId(graph.idAt(visit.slot), corner), found.tanhDistance, found.voxelCoords, found.faceAxis, found.faceSign));
                 }
             }
         }

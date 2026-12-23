@@ -91,7 +91,9 @@ struct Program {
 
 Molecule reworkedBy(ref const Program program, Molecule molecule) {
     ubyte[MOST_PROGRAM + MOLECULE_BYTES] cells = 0;
-    cells[0 .. program.length] = program.bytes[0 .. program.length];
+    foreach (index; 0 .. program.length) {
+        cells[index] = program.bytes[index];
+    }
     foreach (cell; 0 .. GRID_CELLS) {
         cells[program.length + cell] = molecule.fragmentAt(cell).bits;
     }

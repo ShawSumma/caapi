@@ -109,7 +109,7 @@ ref const(Sight) sightAt(ref const Graph graph, uint index) {
 }
 
 Maybe!HorosphereForm formOf(ref const Graph graph, KindTag tag) {
-    MaybeIndex!ubyte kind = kindIndexOf(graph, tag);
+    MaybeIndex!ubyte kind = graph.horospheres.kindTagged(tag);
     if (kind.exists) {
         return Maybe!HorosphereForm.of(graph.horospheres.kinds.ptr[kind.value].form);
     } else {
@@ -125,18 +125,13 @@ Flags!Arrival groundArrivals(ref const Graph graph, ref const Sight sight) {
             case HorosphereForm.terrain:
             case HorosphereForm.solid:
             case HorosphereForm.bare:
-                offered.set(Arrival.beside);
+            case HorosphereForm.hanging:
+            case HorosphereForm.dropped:
                 offered.set(Arrival.upon);
                 break;
             case HorosphereForm.upright:
             case HorosphereForm.sunken:
                 offered.set(Arrival.beside);
-                break;
-            case HorosphereForm.hanging:
-                offered.set(Arrival.upon);
-                break;
-            case HorosphereForm.dropped:
-                offered.set(Arrival.upon);
                 break;
         }
         if (sight.below != Material.none) {
@@ -212,25 +207,13 @@ void searchGround(ref Graph graph, SiteFrame start, HorosphereId over, ref const
     corners.release();
 }
 
-MaybeIndex!ubyte kindIndexOf(ref const Graph graph, KindTag tag) {
-    size_t index = 0;
-    while (index < graph.horospheres.kinds.length && KindTag.of(graph.horospheres.kinds.ptr[index].tag) != tag) {
-        index += 1;
-    }
-    if (index < graph.horospheres.kinds.length) {
-        return MaybeIndex!ubyte.of(cast(ubyte) index);
-    } else {
-        return MaybeIndex!ubyte.init;
-    }
-}
-
 bool isDroppingOver(ref const Graph graph, KindTag risen, MaybeIndex!ubyte dropped) {
-    MaybeIndex!ubyte kind = kindIndexOf(graph, risen);
+    MaybeIndex!ubyte kind = graph.horospheres.kindTagged(risen);
     return kind.exists && dropped.exists && graph.horospheres.kinds.ptr[kind.value].dropsKind == dropped;
 }
 
 void searchDropped(ref Graph graph, ref const Sight sight, Arrival arrival, ref Probed probed) {
-    MaybeIndex!ubyte dropped = kindIndexOf(graph, sight.ground);
+    MaybeIndex!ubyte dropped = graph.horospheres.kindTagged(sight.ground);
     Corners corners = Corners.from(graph.view, rootSite(graph.anchorSlot));
     while (!probed.found.exists && probed.corners < MOST_SOUGHT_CORNERS && corners.hasNext()) {
         SiteFrame corner = corners.ensureNext(graph.view);
@@ -270,7 +253,7 @@ void searchRule(ref Graph graph, StructureHost* host, ref const KeptSight kept, 
         probed.corners += 1;
         Sighting seen;
         host.rules += 1;
-        bool matched = kept.declared.rule(&host.api, siteOf(corner), &seen, kept.data.ptr);
+        bool matched = kept.declared.rule(&host.declare.api,siteOf(corner), &seen, kept.data.ptr);
         host.rules -= 1;
         host.takeRefusal();
         if (matched) {

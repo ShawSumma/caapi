@@ -21,7 +21,7 @@ import common.worldgen.lineage : Lineage, inherited;
 import common.worldgen.palette : GroundDress, Palette, Shape, highestBy, lowestBy, Tree, hasTrees, isGroundFor, isGroundForPlant, laidBy, oreFor, shapedBy, treeAt, treeOf;
 import common.worldgen.plane : Plane, PlaneMeasure, chunkPoint, cubePoint;
 import common.worldgen.shell : SHELL_SALT, WorldShell;
-import common.worldgen.store : Membership;
+import common.worldgen.store : Membership, isCleared;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeLayer, isIntoAir, layerOf;
 import common.worldgen.structure : calmAt, edgeCells, edgeLength, firstSideAmong, pathBetween, ringFaces;
 import contract.material : Material;
@@ -161,12 +161,14 @@ struct NodeState {
         } else {
             NodeClimate[MOST_PARENTS] climates;
             Lineage[MOST_PARENTS] lineages;
-            foreach (index, link; parents.links[0 .. parents.count]) {
-                NodeState parent = view.ensureState(link.slot);
+            NodeState first = view.ensureState(parents.links[0].slot);
+            climates[0] = first.climate;
+            lineages[0] = first.lineage;
+            foreach (index; 1 .. parents.count) {
+                NodeState parent = view.ensureState(parents.links[index].slot);
                 climates[index] = parent.climate;
                 lineages[index] = parent.lineage;
             }
-            NodeState first = view.ensureState(parents.links[0].slot);
             Face side = parents.links[0].side;
             Plane surface = first.surface.reflectAcross(side).snappedToFaces();
             Maybe!Plane reference;
@@ -177,6 +179,17 @@ struct NodeState {
             return NodeState(surface, reference, NodeClimate.fromParents(climates[0 .. parents.count], spice, view.palette), inherited(lineages[0 .. parents.count], spice));
         }
     }
+}
+
+NodeClimate climateFromParents(ref GraphView view, uint slot) {
+    ParentList parents = view.parents(slot);
+    NodeClimate[MOST_PARENTS] climates;
+    foreach (index; 0 .. parents.count) {
+        climates[index] = view.ensureClimate(parents.links[index].slot);
+    }
+    NodeClimate made = NodeClimate.fromParents(climates[0 .. parents.count], view.idAt(slot).spice(), view.palette);
+    made.calm = view.calmAt(slot);
+    return made;
 }
 
 Motion!double anchorMotionOf(ref const GraphView view, uint slot) {
@@ -212,6 +225,11 @@ enum MaterialPass : ubyte {
     resolving,
 }
 
+enum Growth : ubyte {
+    wild,
+    cleared,
+}
+
 struct ChunkParams {
     const(Building)* building;
     const(Stroke)[] strokes;
@@ -230,9 +248,14 @@ struct ChunkParams {
     Motion!double toAnchor;
     CubeClimate[AXIS_COUNT] walls;
     const(Palette)* kept;
+    Growth[MOST_GROUNDS] growth;
 
     ref const(Palette) palette() const return {
         return *kept;
+    }
+
+    bool isWooded(uint index) const {
+        return ground(index).fill == Fill.terrain && !ground(index).dress.exists && palette.hasTrees() && !isClearOf(index) && !isFullOf(index);
     }
 
     bool hasStructure() const {
@@ -265,8 +288,15 @@ struct ChunkParams {
             grownNear(view, slot, chunk, grounds, climate),
         );
         params.kept = &view.palette();
-        foreach (axis; 0 .. AXIS_COUNT) {
-            params.walls[axis] = view.ensureCubeClimate(slot, chunk.across[axis]);
+        foreach (index; 0 .. grounds.count) {
+            if (params.isWooded(index) && view.isCleared(slot, chunk, grounds.items[index].horosphere)) {
+                params.growth[index] = Growth.cleared;
+            }
+        }
+        if (params.isAnyWalled()) {
+            foreach (axis; 0 .. AXIS_COUNT) {
+                params.walls[axis] = view.ensureCubeClimate(slot, chunk.across[axis]);
+            }
         }
         if (view.blueprint.shell.exists) {
             Motion!double toAnchor = view.anchorMotionOf(slot);
@@ -350,6 +380,22 @@ struct ChunkParams {
         } else {
             return highestOver(index).relief;
         }
+    }
+
+    bool hasTerrainCells(uint index) const {
+        return altitudes(index).low <= terrainCeiling(index) && !isBelowCrust(index);
+    }
+
+    bool isWalled(uint index) const {
+        return ground(index).fill == Fill.terrain && hasTerrainCells(index) && (ground(index).dress.exists || lowestOver(index).relief - altitudes(index).high < palette.shape.soilDepth + CERTAIN_SLACK);
+    }
+
+    bool isAnyWalled() const {
+        uint index = 0;
+        while (index < grounds.count && !isWalled(index)) {
+            index += 1;
+        }
+        return index < grounds.count;
     }
 
     float thickestCrust(uint index) const {
@@ -452,7 +498,13 @@ struct ChunkParams {
                 case Fill.terrain:
                     generator.generateTerrain(index);
                     if (!ground(index).dress.exists) {
-                        generator.generateTrees(index);
+                        final switch (growth[index]) {
+                            case Growth.wild:
+                                generator.generateTrees(index);
+                                break;
+                            case Growth.cleared:
+                                break;
+                        }
                         generator.generatePlants(index);
                     } else {
                         generator.generateDressedPlants(index);
@@ -623,7 +675,7 @@ struct TerrainGenerator {
 
     void generateTerrain(uint ground) {
         ValueRange altitudes = params.altitudes(ground);
-        if (altitudes.low <= params.terrainCeiling(ground) && !params.isBelowCrust(ground)) {
+        if (params.hasTerrainCells(ground)) {
             Maybe!Material rock = params.provenUniformRock(ground, altitudes);
             uint rivals = params.rivalsOf(ground);
             bool whole = params.isSolidBand(ground);

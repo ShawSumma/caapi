@@ -16,7 +16,7 @@ struct Flags(E) {
         return Flags(cast(Word)(1u << flag));
     }
 
-    bool has(E flag) const {
+    pragma(inline, true) bool has(E flag) const {
         return (bits & (1u << flag)) != 0;
     }
 

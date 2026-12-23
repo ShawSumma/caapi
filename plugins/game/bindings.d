@@ -54,6 +54,7 @@ enum Action : ubyte {
     guide,
     pick,
     catalog,
+    snapshot,
 }
 
 enum uint ACTION_COUNT = Action.max + 1;
@@ -116,6 +117,7 @@ immutable ActionInfo[ACTION_COUNT] ACTIONS = [
     Action.guide: ActionInfo("guide", "h", Rules.survival),
     Action.pick: ActionInfo("pick the block you look at", "button2", Rules.creative),
     Action.catalog: ActionInfo("catalog of every block and ware", "i", Rules.creative),
+    Action.snapshot: ActionInfo("save this spot to show what you see", "F12", Rules.survival),
 ];
 
 struct Extra {

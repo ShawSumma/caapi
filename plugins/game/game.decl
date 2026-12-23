@@ -6,6 +6,7 @@ extend material {
     turns-together: flag "the blocks touching it turn with it"
     springs: optional -> material "what it falls back to when let go"
     card: optional -> switching-card
+    plate: flag "it is the plate that says which device the one beside it is"
     conditions: number 1.. = 1 "how much faster a body gets used to weight on it"
     burns: flag "it works only in air that burns"
     vents: number 0.. = 0 "the vapor it gives the air around it, falling off with distance"

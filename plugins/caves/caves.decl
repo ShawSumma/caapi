@@ -9,16 +9,19 @@ kind caves-theme {
     vein-odds: odds = 0
     lit: one -> material
     veined: optional -> material
-    formations: "none"
-        | "icicles" { hanging: one -> material }
-        | "dripstone" { hanging: one -> material standing: one -> material }
-        | "chandelier" { hanging: one -> material chandelier: one -> material }
-        | "beams" { beam: one -> material }
-        | "columns" { hanging: one -> material standing: one -> material }
-        | "pillars" { standing: one -> material }
-        | "roots" { hanging: one -> material standing: one -> material }
-        = "none"
+    formations: many -> caves-formation
     dome: number 0.. = 0
+}
+
+kind caves-formation {
+    growing: "hanging" | "standing" | "chandelier" | "beam"
+    material: one -> material
+    fewest: integer 1.. "how many a cave has, or how many arms a chandelier has"
+    most: integer 1..
+    shortest: number 0.. "blocks"
+    longest: number 0.. "blocks"
+    thinnest: number 0.. "blocks from the middle to the side"
+    thickest: number 0.. "blocks from the middle to the side"
 }
 
 kind caves-stack {

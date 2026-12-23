@@ -49,8 +49,9 @@ enum int STREET_REACH = 10;
 enum float PAVED_DEPTH = 1;
 enum float LEAST_UNDER_DEPTH = 2;
 enum float MOST_UNDER_DEPTH = 4;
-immutable float[2] STREET_OFFSETS = [6.5f, -6.5f];
-enum uint CITY_GROUND = tagNamed("horospheres:city");
+immutable float[2] STREET_FAR = [6.5f, -6.5f];
+immutable float[2] STREET_NEAR = [2.5f, -2.5f];
+enum uint CITY_GROUND = tagNamed("grounds:city");
 
 struct StreetSurvey {
     uint columns;
@@ -106,8 +107,8 @@ StreetSurvey surveyStreets(ref Script world, HorosphereId city, SiteFrame foot) 
         SiteFrame site = graph.view.moveToLevel(sites[next], 0);
         next += 1;
         SiteFrame up = graph.view.turnSite(site, Turn.pitchUp);
-        foreach (x; STREET_OFFSETS) {
-            foreach (y; STREET_OFFSETS) {
+        foreach (x; STREET_FAR) {
+            foreach (y; STREET_NEAR) {
                 surveyColumn(world, city, up, x, y, cast(uint) next, survey);
             }
         }
@@ -274,8 +275,8 @@ void structureRoad(ref Script world) {
 enum size_t TRAIL_STOPS = 12;
 enum float MOST_STRAIGHTNESS = 0.8f;
 
-void structureTrail(ref Script world) {
-    world.structure("trail");
+void structureFootpath(ref Script world) {
+    world.structure("footpath");
     size_t built = stopCount(world);
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
@@ -290,7 +291,7 @@ void structureTrail(ref Script world) {
     world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
     const(char)[] below = walk.nameOf(world,world.targetMaterial());
     world.check(walk.isMaterial(world,world.targetMaterial(), "base:gravel"), "standing on %.*s instead of the trail", cast(int) below.length, below.ptr);
-    world.claim(Topic.structures, "A trail grows as it is walked, winds rather than running straight, and is gravel underfoot.", !world.isFailed, Measure.of("stops walked", reached), Measure.of("stops built at first", built), Measure.of("now", stopCount(world)), Measure.of("back to its start", back), Measure.of("walked", walked));
+    world.claim(Topic.structures, "A footpath grows as it is walked, winds rather than running straight, and is gravel underfoot.", !world.isFailed, Measure.of("stops walked", reached), Measure.of("stops built at first", built), Measure.of("now", stopCount(world)), Measure.of("back to its start", back), Measure.of("walked", walked));
 }
 
 enum string PORT_FRAME = "base:steel";

@@ -8,16 +8,16 @@ import base.maybe : MaybeIndex;
 import base.splitmix : SplitMix;
 import base.stdio : snprintf;
 import base.vector3 : Vec3;
-import client.calls : RoomCall, TileCall, TileCalls;
-import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, ONLY_LAMPS_EMIT, ONLY_ROOMS_RETRACE, ONLY_WORLD_FLATTENS, ONLY_WORLD_GIVES_KINDS, ONLY_WORLD_OPENS, ONLY_WORLD_ROOTS, ONLY_WORLD_SETS_LOAD_RADIUS, ONLY_WORLD_SETS_LOOK, ONLY_WORLD_SHAPES_GROUND, ONLY_WORLD_SHELLS, ONLY_WORLD_SOWS, ONLY_WORLD_TILES_EDGES, ONLY_WORLD_TILES_GROUND, ONLY_WORLD_TILES_VERTICES, ONLY_WORLD_TURNS_GRAVITY, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, isComplete, isLeastAround, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf;
+import client.calls : ClearingCall, RoomCall, TileCall, TileCalls;
+import client.hosting : BAD_BOX_DRAW, BAD_PEN_DRAW, BOUNDED_ZONE, MESSAGE_CAPACITY, Memos, ONLY_LAMPS_EMIT, ONLY_RISEN_HAS_LOWER, ONLY_ROOMS_RETRACE, PenFrame, RULE_CANNOT_ROLL, Refusing, SiteSpot, UNBOUNDED_PAINT, boxRefusal, boxSectionOf, cellBoxOf, cellLengthOf, columnOf, engineRhythm, ensureRisingTag, groundSeedOf, isComplete, isLeastAround, passed, penCrust, probeBottom, probeCrust, probePort, probeRelief, refused, sharedApi, siteSpotOf;
 import client.sowing : probeSown;
 import client.plugins : Worlds;
-import client.tilepaint : Burial, CORNER_LINE_LEVELS, Census, FACE_CORNERS, MeasuredRise, PlanEnd, PlanOutputs, PlanResult, PlannedTile, SPAN_NAMES, StopKind, TaskEnd, TilePainter, TilePass, TileSpan, TileTask, callFor, faceKey, isFootOwner, risenOf, segmentKey, slotAlong, visitTilesAt;
+import client.tilepaint : Burial, CORNER_LINE_LEVELS, Census, FACE_CORNERS, Heft, MeasuredRise, PlanEnd, PlanOutputs, PlanResult, PlannedTile, SPAN_NAMES, StopKind, TaskEnd, TileOutput, TilePainter, TilePass, TileSpan, TileTask, callFor, faceKey, heftOf, isFootOwner, risenOf, segmentKey, slotAlong, visitTilesAt;
 import common.graph : Exposure, Graph, NodeContent, NodeId;
 import common.node : ChunkLayout;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.blueprint : Cover, PaintResult, Rhythm, Turning, ZoneTurn;
+import common.worldgen.blueprint : PaintResult, Rhythm;
 import common.worldgen.burial : probeBuried;
 import common.worldgen.horospheres : Fill, Grounds, HorosphereId, ROOT, TileReach, ensureGroundNode, ensureGrounds, ensureHeadroomAlong, ensurePlaneIn;
 import common.worldgen.measure : RiseMeasure, ensureBalanceAlong, ensureMeasure, ensureSegmentSite;
@@ -27,7 +27,7 @@ import common.worldgen.structure : ColumnSpot, GROUND_RING, SiteFrame, columnPoi
 import contract.api : Api, Structure;
 import contract.grounds : Risen, RoomRule, Traced;
 import contract.material : Material;
-import contract.site : Box, ContractRhythm = Rhythm, Down, Pen, Repeat, Section, Site, SitePart, Span, Spot, Turn, Weight;
+import contract.site : Box, ContractRhythm = Rhythm, Cover, Pen, Pull, Repeat, Section, Site, SitePart, Span, Spin, Spot, Turn;
 import contract.tags : KindTag, RoomTag;
 import geometry.honeycomb : CORNER_COUNT, FACE_COUNT, Face;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -67,10 +67,38 @@ struct LampCell {
     Material material;
 }
 
+enum PaintedAs : ubyte {
+    ground,
+    edge,
+    blankEdge,
+}
+
+struct PaintTally {
+    ulong tiles;
+    double ms = 0;
+}
+
+PaintedAs paintedAs(TileSpan span, ref const TileOutput output) {
+    if (span == TileSpan.ground) {
+        return PaintedAs.ground;
+    } else if (output.isBlank) {
+        return PaintedAs.blankEdge;
+    } else {
+        return PaintedAs.edge;
+    }
+}
+
+struct Busy {
+    double ms = 0;
+    double endedMs = 0;
+    double slowestMs = 0;
+}
+
 struct TileHost {
     TilePainter painter;
     PlanOutputs plan;
     HashMap!(ProbeKey, double) probes;
+    Memos memos;
     GraphView* view;
     const(TileCalls)* calls;
     const(TileCalls)* running;
@@ -87,28 +115,35 @@ struct TileHost {
     uint askedSlot;
     Point!float asked;
     TaskEnd taskEnd;
+    Busy planBusy;
+    Busy paintBusy;
+    PaintTally[PaintedAs.max + 1] tallies;
     char[MESSAGE_CAPACITY] failure = 0;
     const(Worlds)* worlds;
 
     mixin Refusing;
 
-    const(char)* rollRefusal() const {
+    const(char)[] rollRefusal() const {
         if (rules > 0) {
-            return RULE_CANNOT_ROLL.ptr;
+            return RULE_CANNOT_ROLL;
         } else {
             return null;
         }
     }
 
-    void fail(const(char)* message) {
+    void fail(const(char)[] message) {
         taskEnd = TaskEnd.failed;
         if (failure[0] == 0) {
-            snprintf(failure.ptr, failure.length, "%s (%s tile over horosphere %u of tag %x, segment %d)", message, SPAN_NAMES[span].ptr, horosphere.bits, view.horospheres.tagOf(horosphere).bits, segment);
+            snprintf(failure.ptr, failure.length, "%.*s (%s tile over horosphere %u of tag %x, segment %d)", cast(int) message.length, message.ptr, SPAN_NAMES[span].ptr, horosphere.bits, view.horospheres.tagOf(horosphere).bits, segment);
         }
     }
 
     ref GraphView hostView() {
         return *view;
+    }
+
+    ulong groundSeed() const {
+        return groundSeedOf(*view, horosphere);
     }
 
     ubyte dimension() const {
@@ -170,6 +205,7 @@ struct TileHost {
         if (view.isBlocked) {
             view.forget();
             probes.clear();
+            memos.forget();
             taskEnd = TaskEnd.blocked;
             if (!failedBefore) {
                 failure[0] = 0;
@@ -244,7 +280,7 @@ struct TileHost {
     }
 
     void emit(Site site, Material material, Box area, ContractRhythm rhythm) {
-        const(char)* wrong = boxRefusal(area, rhythm, column());
+        const(char)[] wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
         } else {
@@ -309,7 +345,7 @@ struct TileHost {
     }
 
     void paint(Site site, Material material, Box area, ContractRhythm rhythm, Cover cover) {
-        const(char)* wrong = boxRefusal(area, rhythm, column());
+        const(char)[] wrong = boxRefusal(area, rhythm, column());
         if (wrong !is null) {
             refuse(wrong);
         } else {
@@ -334,14 +370,16 @@ struct TileHost {
         }
     }
 
-    void zone(Site site, Box area, Down down, Weight weight, ZoneTurn turn) {
-        const(char)* wrong = boxRefusal(area, ContractRhythm(0, 0, 0, Repeat.always), column());
+    void zone(Site site, Box area, Pull pull) {
+        const(char)[] wrong = boxRefusal(area, ContractRhythm(0, 0, 0, Repeat.always), column());
         if (wrong !is null) {
             refuse(wrong);
+        } else if (pull.spin == Spin.spinning) {
+            refuse("only a structure lays a spinning zone, not a tile");
         } else {
             final switch (mode) {
                 case TileMode.painting:
-                    PaintResult result = painter.zone(*view, frameOf(site), cellBoxOf(area), down, weight, turn);
+                    PaintResult result = painter.zone(*view, frameOf(site), cellBoxOf(area), pull);
                     if (result == PaintResult.endless) {
                         refuse(BOUNDED_ZONE);
                     } else if (result == PaintResult.beyond) {
@@ -366,12 +404,12 @@ struct TileHost {
         probes.clear();
     }
 
-    RoomTag askRoom(RoomRule rule, void* state, HorosphereId over, SiteFrame site, int segmentAsked, Spot at) {
+    RoomTag askRoom(RoomRule rule, const(void)* state, void* memo, HorosphereId over, SiteFrame site, int segmentAsked, Spot at) {
         horosphere = over;
         segment = segmentAsked;
         span = TileSpan.ground;
         Risen risen = risenOf(*view.graph, over, segmentAsked);
-        RoomTag found = rule(&api, siteOf(site), &risen, at, state);
+        RoomTag found = rule(&api, siteOf(site), &risen, at, state, memo);
         takeRefusal();
         return found;
     }
@@ -384,6 +422,16 @@ struct TileHost {
         RoomTag found = call.rule(&api, siteOf(edge), &risen, call.data.ptr);
         takeRefusal();
         return found;
+    }
+
+    bool askClearing(ref const ClearingCall call, HorosphereId over, SiteFrame vertex) {
+        horosphere = over;
+        segment = 0;
+        span = TileSpan.ground;
+        Risen risen = risenOf(*view.graph, over, 0);
+        bool clear = call.rule(&api, siteOf(vertex), &risen, call.data.ptr);
+        takeRefusal();
+        return clear;
     }
 
     Spot spotAt(Site site) {
@@ -431,7 +479,7 @@ struct TileHost {
         return Traced(siteOf(site), call.tile, call.data.ptr);
     }
 
-    const(char)* drawRefusal() const {
+    const(char)[] drawRefusal() const {
         final switch (mode) {
             case TileMode.painting:
                 return null;
@@ -443,7 +491,7 @@ struct TileHost {
     }
 
     void stop(Site site, Spot spot, StopKind kind) {
-        const(char)* wrong = drawRefusal();
+        const(char)[] wrong = drawRefusal();
         if (wrong !is null) {
             refuse(wrong);
         } else {
@@ -452,7 +500,7 @@ struct TileHost {
     }
 
     void penStop(Pen pen) {
-        const(char)* wrong = drawRefusal();
+        const(char)[] wrong = drawRefusal();
         if (wrong !is null) {
             refuse(wrong);
         } else {
@@ -474,8 +522,8 @@ struct TileHost {
         return view.layout.gridToKlein(cast(float) grid);
     }
 
-    void draw(Pen pen, double cells, double fromRadius, double toRadius, Material material, StrokeForm form) {
-        const(char)* wrong = drawRefusal();
+    void draw(Pen pen, Material material, double cells, double fromRadius, double toRadius, StrokeForm form) {
+        const(char)[] wrong = drawRefusal();
         if (wrong !is null) {
             refuse(wrong);
         } else if (!(cells >= 0) || !(fromRadius > 0) || !(toRadius > 0)) {
@@ -487,8 +535,8 @@ struct TileHost {
         }
     }
 
-    void drawBox(Pen pen, double cells, Section section, Material material) {
-        const(char)* wrong = drawRefusal();
+    void drawBox(Pen pen, Material material, double cells, Section section) {
+        const(char)[] wrong = drawRefusal();
         if (wrong !is null) {
             refuse(wrong);
         } else if (!(cells >= 0) || !(section.acrossLow < section.acrossHigh) || !(section.upLow < section.upHigh)) {
@@ -511,6 +559,28 @@ struct TileHost {
 
     KindTag ensureRisingTagAt(Site site) {
         return (*view).ensureRisingTag(site, horosphere);
+    }
+
+    bool probeLowerTakenAt(Site vertex) {
+        if (horosphere == ROOT) {
+            refuse(ONLY_RISEN_HAS_LOWER);
+            return false;
+        } else {
+            HorosphereId own = horosphere;
+            int ownSegment = segment;
+            TileSpan ownSpan = span;
+            Site seeded;
+            horosphere = view.horospheres.horosphere(own).parent;
+            bool taken = ensureRisingTagAt(vertex).exists || probePortAt(vertex) || probeSownAt(vertex, &seeded) || isClearedAt(vertex);
+            horosphere = own;
+            segment = ownSegment;
+            span = ownSpan;
+            return taken;
+        }
+    }
+
+    bool isClearedAt(Site vertex) {
+        return calls.clearing.rule !is null && askClearing(calls.clearing, horosphere, frameOf(vertex));
     }
 
     bool probePortAt(Site site) {
@@ -562,8 +632,8 @@ struct TileHost {
         Exposure exposure = Exposure.unjudged;
         if (!graph.isFinished(candidate)) {
             bool buried = false;
-            if (burial == Burial.judged) {
-                NodeContent content = graph.nodeAt(candidate).content;
+            NodeContent content = graph.nodeAt(candidate).content;
+            if (burial == Burial.judged && content != NodeContent.deep) {
                 Exposure judged = graph.nodeAt(candidate).exposure;
                 buried = judged == Exposure.buried;
                 if (judged == Exposure.unjudged && (content == NodeContent.unknown || content == NodeContent.shallow)) {
@@ -613,9 +683,10 @@ struct TileHost {
             plan.usedRecords.append(*known);
         }
         if (known is null || graph.structures.blueprint.tiles.ptr[*known].isDropped) {
+            Heft heft = heftOf(*view, *calls, site, over, span);
             uint pathStart = cast(uint) plan.paths.length;
             uint start = view.pathTo(site.node, plan.paths);
-            plan.tiles.append(PlannedTile(key, start, pathStart, cast(uint) plan.paths.length - pathStart, over, site, segment, span));
+            plan.tiles.append(PlannedTile(key, start, pathStart, cast(uint) plan.paths.length - pathStart, over, site, segment, span, heft));
         }
     }
 
@@ -625,6 +696,7 @@ struct TileHost {
         lamps.release();
         visited.release();
         probes.release();
+        memos.release();
     }
 }
 
@@ -655,68 +727,21 @@ Api tileApi(TileHost* host) {
     api.host = host;
     api.stop = &tileStop;
     api.entrance = &tileEntrance;
-    api.zone = &tileZone;
-    api.turningZone = &tileTurningZone;
     api.probeBalance = &tileBalance;
+    api.probeLowerTaken = &passed!(tileHost, "probeLowerTaken", "probeLowerTakenAt");
     api.probeSpot = &passed!(tileHost, "probeSpot", "spotAt");
     api.retrace = &passed!(tileHost, "retrace");
     api.emit = &passed!(tileHost, "emit");
     api.place = &tilePlace;
     api.grow = &tilePlace;
     api.claim = &tileClaim;
-    api.columnSite = &tileColumnSite;
     api.probeClaimed = &refused!(tileHost, "probeClaimed", "a tile cannot read claims: tiles run in any order, so decide from site:hash");
-    api.landmark = &refused!(tileHost, "landmark", TILE_CANNOT_PLACE);
-    api.tile = &refused!(tileHost, "tile", ONLY_WORLD_TILES_GROUND);
-    api.tileEdges = &refused!(tileHost, "tileEdges", ONLY_WORLD_TILES_EDGES);
-    api.tileVertices = &refused!(tileHost, "tileVertices", ONLY_WORLD_TILES_VERTICES);
-    api.lampEdges = &refused!(tileHost, "lampEdges", ONLY_WORLD_TILES_EDGES);
-    api.roomEdges = &refused!(tileHost, "roomEdges", ONLY_WORLD_TILES_EDGES);
-    api.edgeCeiling = &refused!(tileHost, "edgeCeiling", ONLY_WORLD_TILES_EDGES);
     api.room = &refused!(tileHost, "room", "only a structure names the rooms it builds, not a tile");
-    api.horosphere = &refused!(tileHost, "horosphere", ONLY_WORLD_GIVES_KINDS);
-    api.sunken = &refused!(tileHost, "sunken", ONLY_WORLD_GIVES_KINDS);
-    api.hanging = &refused!(tileHost, "hanging", ONLY_WORLD_GIVES_KINDS);
-    api.foot = &refused!(tileHost, "foot", ONLY_WORLD_GIVES_KINDS);
-    api.lampKind = &refused!(tileHost, "lampKind", ONLY_WORLD_GIVES_KINDS);
-    api.risingKinds = &refused!(tileHost, "risingKinds", ONLY_WORLD_GIVES_KINDS);
-    api.openHorosphere = &refused!(tileHost, "openHorosphere", ONLY_WORLD_OPENS);
-    api.dropGround = &refused!(tileHost, "dropGround", ONLY_WORLD_OPENS);
-    api.dropUnder = &refused!(tileHost, "dropUnder", ONLY_WORLD_OPENS);
-    api.rooted = &refused!(tileHost, "rooted", ONLY_WORLD_ROOTS);
-    api.flatten = &refused!(tileHost, "flatten", ONLY_WORLD_FLATTENS);
-    api.invertGravity = &refused!(tileHost, "invertGravity", ONLY_WORLD_TURNS_GRAVITY);
-    api.loadRadius = &refused!(tileHost, "loadRadius", ONLY_WORLD_SETS_LOAD_RADIUS);
-    api.look = &refused!(tileHost, "look", ONLY_WORLD_SETS_LOOK);
-    api.worldLook = &refused!(tileHost, "worldLook", ONLY_WORLD_SETS_LOOK);
-    api.under = &refused!(tileHost, "under", ONLY_WORLD_SETS_LOOK);
-    api.underCrust = &refused!(tileHost, "underCrust", ONLY_WORLD_SETS_LOOK);
-    api.crust = &refused!(tileHost, "crust", ONLY_WORLD_SHAPES_GROUND);
-    api.thinCrust = &refused!(tileHost, "thinCrust", ONLY_WORLD_SHAPES_GROUND);
-    api.abyss = &refused!(tileHost, "abyss", ONLY_WORLD_SHAPES_GROUND);
-    api.ports = &refused!(tileHost, "ports", ONLY_WORLD_SHAPES_GROUND);
-    api.portRule = &refused!(tileHost, "portRule", ONLY_WORLD_SHAPES_GROUND);
-    api.tileReach = &refused!(tileHost, "tileReach", ONLY_WORLD_SHAPES_GROUND);
-    api.weigh = &refused!(tileHost, "weigh", ONLY_WORLD_SHAPES_GROUND);
-    api.dress = &refused!(tileHost, "dress", ONLY_WORLD_SHAPES_GROUND);
-    api.heights = &refused!(tileHost, "heights", ONLY_WORLD_SHAPES_GROUND);
-    api.bears = &refused!(tileHost, "bears", ONLY_WORLD_SHAPES_GROUND);
-    api.sow = &refused!(tileHost, "sow", ONLY_WORLD_SOWS);
-    api.sight = &refused!(tileHost, "sight", "only a structure declares what can be found, not a tile");
-    api.spinZone = &refused!(tileHost, "spinZone", "only a structure lays a spinning zone, not a tile");
-    api.shell = &refused!(tileHost, "shell", ONLY_WORLD_SHELLS);
+    api.dropGround = &refused!(tileHost, "dropGround", "only a grown structure drops a ground, not a tile");
     return api;
 }
 
 static assert(isComplete(tileApi(null)));
-
-void tileZone(const(Api)* api, Site site, Box area, Down down, Weight weight) {
-    tileHost(api).zone(site, area, down, weight, ZoneTurn.init);
-}
-
-void tileTurningZone(const(Api)* api, Site site, Box area, Down down, Down held, Span ramp, Weight weight) {
-    tileHost(api).zone(site, area, down, weight, ZoneTurn(Turning.outward, held, ramp));
-}
 
 void tileStop(const(Api)* api, Site site, Spot spot) {
     tileHost(api).stop(site, spot, StopKind.route);
@@ -734,11 +759,6 @@ bool tilePlace(const(Api)* api, Site site, Structure structure, const(void)* dat
 bool tileClaim(const(Api)* api, Site site, SitePart part) {
     tileHost(api).refuse("a tile cannot claim: tiles run in any order, so decide from site:hash");
     return true;
-}
-
-Site tileColumnSite(const(Api)* api, Site site) {
-    tileHost(api).refuse("only the world's own structure opens horospheres, so only it asks for their frames");
-    return site;
 }
 
 int tileBalance(const(Api)* api, Site site, int most) {

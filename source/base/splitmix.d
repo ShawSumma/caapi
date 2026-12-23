@@ -13,7 +13,7 @@ enum double UNIT_SCALE = 1.0 / (1UL << 53);
 struct SplitMix {
     ulong state;
 
-    ulong next() {
+    pragma(inline, true) ulong next() {
         state += SPLITMIX_INCREMENT;
         ulong z = state;
         z = (z ^ (z >> 30)) * SPLITMIX_MULTIPLIER_1;

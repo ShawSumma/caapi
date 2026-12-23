@@ -31,7 +31,7 @@ struct Slab(T) {
         blocks.admitReaders(retired);
     }
 
-    inout(T)* at(size_t index) inout {
+    pragma(inline, true) inout(T)* at(size_t index) inout {
         return blocks.ptr[index >> SLAB_SHIFT] + (index & SLAB_MASK);
     }
 
@@ -275,21 +275,20 @@ struct FreeIndices {
     }
 
     bool containsAll(size_t from, size_t to) const {
-        while (from < to) {
-            size_t word = from >> WORD_SHIFT;
-            size_t end = lowerOf((word + 1) << WORD_SHIFT, to);
-            size_t span = end - from;
-            ulong mask = ulong.max;
-            if (span <= WORD_MASK) {
-                mask = (1UL << span) - 1;
-            }
-            mask <<= from & WORD_MASK;
-            if (word >= listed.words.length || (listed.words.ptr[word] & mask) != mask) {
-                return false;
-            }
-            from = end;
+        while (from < to && containsInWord(from, endInWord(from, to))) {
+            from = endInWord(from, to);
         }
-        return true;
+        return from >= to;
+    }
+
+    bool containsInWord(size_t from, size_t end) const {
+        size_t word = from >> WORD_SHIFT;
+        ulong mask = ulong.max;
+        if (end - from <= WORD_MASK) {
+            mask = (1UL << (end - from)) - 1;
+        }
+        mask <<= from & WORD_MASK;
+        return word < listed.words.length && (listed.words.ptr[word] & mask) == mask;
     }
 
     void add(uint index) {
@@ -334,6 +333,10 @@ struct FreeIndices {
         lowestWord = 0;
         count = 0;
     }
+}
+
+size_t endInWord(size_t from, size_t to) {
+    return lowerOf(((from >> WORD_SHIFT) + 1) << WORD_SHIFT, to);
 }
 
 uint runClass(uint length) {

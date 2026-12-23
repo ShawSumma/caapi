@@ -3,7 +3,7 @@ module app.scripts.trunk;
 import core.stdc.math : fabs;
 import app.script : Script, degrees, named;
 import app.scripts.claims : Measure, Topic, claim;
-import app.scripts.tests : ShipFoot, TRUNK_KEEL_CHECKED_FROM, TRUNK_LANDINGS, TRUNK_STAND_X, WEIGHT_BAND, shipGround;
+import app.scripts.tests : ShipFoot, TRUNK_KEEL_CHECKED_FROM, TRUNK_STAND_X, WEIGHT_BAND, shipGround;
 import walk = app.scripts.walk;
 import base.maybe : Maybe;
 import base.numbers : higherOf;
@@ -50,11 +50,7 @@ void trunkWeight(ref Script world) {
 }
 
 enum float TRUNK_WALL_X = -4.5f;
-enum float TRUNK_TENS_Y = 0.5f;
-enum float TRUNK_UNITS_Y = -0.5f;
-enum float TRUNK_BAND_NUMBER_Y = 2.5f;
-enum uint TRUNK_NUMBER_CELL = 1;
-immutable string[10] TRUNK_DIGITS = ["ship:stencil-0", "ship:stencil-1", "ship:stencil-2", "ship:stencil-3", "ship:stencil-4", "ship:stencil-5", "ship:stencil-6", "ship:stencil-7", "ship:stencil-8", "ship:stencil-9"];
+enum float TRUNK_WEIGHT_BAND_Y = 2.5f;
 
 bool isTrunkWall(ref Script world, float cell, float across, const(char)[] material) {
     Graph* graph = &world.game.world.graph;
@@ -68,24 +64,17 @@ bool isTrunkWall(ref Script world, float cell, float across, const(char)[] mater
     return held.exists && walk.nameOf(world,held) == material;
 }
 
-void trunkLandingNumbers(ref Script world) {
+void trunkWeightBands(ref Script world) {
     world.structure("ship");
     uint cells = edgeCells(world.game.world.graph.layout.dimension);
-    uint numbered = 0;
-    foreach (landing; 1 .. TRUNK_LANDINGS + 1) {
-        float cell = (landing - 1) * cells + TRUNK_NUMBER_CELL;
-        if (isTrunkWall(world, cell, TRUNK_UNITS_Y, TRUNK_DIGITS[landing % 10]) && (landing < 10 || isTrunkWall(world, cell, TRUNK_TENS_Y, TRUNK_DIGITS[landing / 10]))) {
-            numbered += 1;
-        }
-    }
     uint weighed = 0;
     foreach (band; 1 .. TRUNK_BANDS + 1) {
         uint cell = TRUNK_SEAM_FIRST * cells + (TRUNK_KEEL_FIRST - TRUNK_SEAM_FIRST) * cells * band / TRUNK_BANDS;
-        if (isTrunkWall(world, cell + 1, TRUNK_BAND_NUMBER_Y, WEIGHT_BAND)) {
+        if (isTrunkWall(world, cell + 1, TRUNK_WEIGHT_BAND_Y, WEIGHT_BAND)) {
             weighed += 1;
         }
     }
-    world.claim(Topic.structures, "Every one of a trunk's 43 landings has its number on the wall in digit blocks, counting up from the foot, and over each of the ground trunk's weight bands is the one weight band block that reads the weight where it stands.", numbered == TRUNK_LANDINGS && weighed == TRUNK_BANDS, Measure.of("landings numbered", numbered), Measure.of("bands with a weight band block", weighed));
+    world.claim(Topic.structures, "Over each of the ground trunk's weight bands is the one weight band block that reads the weight where it stands.", weighed == TRUNK_BANDS, Measure.of("bands with a weight band block", weighed));
 }
 
 enum uint HULL_TURNS = 72;

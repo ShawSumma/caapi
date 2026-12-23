@@ -383,16 +383,14 @@ struct DataParser {
 
     void entry(ContentRef node, ref const Name from) {
         Name key = word();
-        if (!isGoing()) {
-            return;
-        } else if (isSymbol(":")) {
+        if (isGoing() && isSymbol(":")) {
             advance();
             refuseSecond(node, key);
             value(node, key.slice());
             if (isSymbol("{")) {
                 body(node, from);
             }
-        } else if (isSymbol("->") || isSymbol("?->")) {
+        } else if (isGoing() && (isSymbol("->") || isSymbol("?->"))) {
             Need need = Need.required;
             if (isSymbol("?->")) {
                 need = Need.optional;
@@ -400,14 +398,14 @@ struct DataParser {
             advance();
             refuseMore(from, key);
             targets(node, from, key, need);
-        } else if (isSymbol("+")) {
+        } else if (isGoing() && isSymbol("+")) {
             advance();
             expect("=");
             change(node, from, key, Change.add);
-        } else if (isSymbol("=")) {
+        } else if (isGoing() && isSymbol("=")) {
             advance();
             change(node, from, key, Change.replace);
-        } else {
+        } else if (isGoing()) {
             graph.setNumber(node, key.slice(), 1);
         }
     }

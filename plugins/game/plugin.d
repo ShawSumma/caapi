@@ -8,28 +8,32 @@ import contract.registry : Registry;
 import crafting = plugins.crafting.plugin;
 import plugins.crafting.crafting : CraftingTables;
 import plugins.game.air : buildAir;
-import plugins.game.areas : AREAS, PASSAGES, buildAreas;
+import plugins.game.areas : AREAS, AREAS_SYSTEM, PASSAGES, buildAreas;
+import plugins.game.beacons : BEACONS_SYSTEM;
 import plugins.game.chat : CHAT;
 import plugins.game.chipping : buildChipping;
-import plugins.game.clockworks : CLOCKWORKS;
+import plugins.game.clockworks : CLOCKWORKS, CLOCKWORKS_SYSTEM;
+import plugins.game.clones : CLONES_SYSTEM;
 import plugins.game.conditioning : CONDITIONING, buildConditioning;
-import plugins.game.craftable : CRAFTABLE;
-import plugins.game.dropping : DROPPED;
+import plugins.game.craftable : CRAFTABLE, CRAFTABLE_SYSTEM;
+import plugins.game.dropping : DROPPED, DROPPED_SYSTEM;
 import plugins.game.equipment : buildEquipment;
-import plugins.game.guide : GOALS, buildGuide;
+import plugins.game.game : System;
+import plugins.game.guide : GOALS, GOALS_SYSTEM, buildGuide;
 import plugins.game.icons : buildIcons;
-import plugins.game.landing : PLACES, buildEarnings;
+import plugins.game.landing : LANDING_SYSTEM, PLACES, buildEarnings;
 import plugins.game.mining : buildMining;
-import plugins.game.needle : COMPASS, buildNeedle;
-import plugins.game.pipes : PIPES, buildPipes;
-import plugins.game.signals : SETTINGS, SIGNALS, buildSignals;
+import plugins.game.needle : COMPASS, NEEDLE_SYSTEM, buildNeedle;
+import plugins.game.oresight : ORES_SYSTEM;
+import plugins.game.pipes : PIPES, PIPES_SYSTEM, buildPipes;
+import plugins.game.signals : SETTINGS, SIGNALS, SIGNALS_SYSTEM, buildSignals;
 import plugins.game.ranging : buildRanging;
 import plugins.game.riding : buildRiding;
 import plugins.game.roles : buildRoles, defineRoles;
 import plugins.game.save : Section;
 import plugins.game.spinning : SPINS, buildSpinning;
 import plugins.game.stacking : STACKS, buildStacking;
-import plugins.game.storage : CHESTS, buildStorage;
+import plugins.game.storage : CHESTS, CHESTS_SYSTEM, buildStorage;
 import plugins.game.switching : SWITCHING, buildSwitching;
 import plugins.game.tables : GameTables;
 import plugins.game.tags : TAGS, buildTags;
@@ -74,6 +78,8 @@ immutable Dependency[2] NEEDS = [dependencyOn(crafting.NAME), dependencyOn(BASE)
 immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineRoles, &resolve, null, import("plugins/game/settings.conf"), import("plugins/game/game.decl"), import("plugins/game/game.content"), GameTables.sizeof);
 
 immutable Section[18] SECTIONS = [SWITCHING, CONDITIONING, TAGS, STACKS, CHESTS, DROPPED, GOALS, CHAT, PLACES, AREAS, PASSAGES, SIGNALS, SETTINGS, PIPES, CLOCKWORKS, CRAFTABLE, SPINS, COMPASS];
+
+immutable System[13] SYSTEMS = [NEEDLE_SYSTEM, LANDING_SYSTEM, AREAS_SYSTEM, DROPPED_SYSTEM, SIGNALS_SYSTEM, PIPES_SYSTEM, CLOCKWORKS_SYSTEM, CRAFTABLE_SYSTEM, CLONES_SYSTEM, ORES_SYSTEM, GOALS_SYSTEM, BEACONS_SYSTEM, CHESTS_SYSTEM];
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);

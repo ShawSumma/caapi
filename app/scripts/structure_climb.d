@@ -8,6 +8,7 @@ import base.numbers : higherOf, lowerOf;
 import base.vector3 : Vec3, ZERO_VECTOR, magnitude, minus;
 import common.position : Position;
 import core.stdc.math : fabs;
+import plugins.game.game : RouteWaypoint;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
@@ -129,15 +130,17 @@ void straightFlight(string scene)(ref Script world) {
         float start = world.altitude().value;
         PullWatch watch;
         world.onStep(StepHook(&pullWatchHook, &watch));
-        size_t climbed = climb.followPath(world, stops.slice()[0 .. up]);
+        size_t climbed = climb.followPath(world, stops.slice()[0 .. up], climb.Ledges.walked);
+        RouteWaypoint missed = climb.waypointTo(world, stops.ptr[lowerOf(climbed, up - 1)]);
+        const(char)[] ahead = walk.nameOf(world, world.targetMaterial());
         world.wait(walk.SETTLE_SECONDS);
         float risen = world.altitude().value - start;
         bool arrived = climbed == up && world.isOnGround() && walk.isMaterial(world,walk.lookBelow(world), "base:concrete");
         world.look(degrees(0), degrees(0));
-        size_t returned = climb.followPath(world, stops.slice()[up .. $]);
+        size_t returned = climb.followPath(world, stops.slice()[up .. $], climb.Ledges.walked);
         world.wait(walk.SETTLE_SECONDS);
         world.onStep(StepHook.init);
-        world.claim(Topic.structures, "A straight flight arches off the axis between two grounds, from the lower ground over a crest onto the risen one: walked from its lower door it ends on the doorstep at the top, and walked back it ends where it began.", arrived && risen > TRIP_LEAST_RISE && returned == stops.length - up && fabs(world.altitude().value - start) < TRIP_HOME_TOLERANCE, Measure.of("stops up", up), Measure.of("reached going up", climbed), Measure.of("rose", risen), Measure.of("reached coming back", returned));
+        world.claim(Topic.structures, "A straight flight arches off the axis between two grounds, from the lower ground over a crest onto the risen one: walked from its lower door it ends on the doorstep at the top, and walked back it ends where it began.", arrived && risen > TRIP_LEAST_RISE && returned == stops.length - up && fabs(world.altitude().value - start) < TRIP_HOME_TOLERANCE, Measure.of("stops up", up), Measure.of("reached going up", climbed), Measure.of("rose", risen), Measure.of("blocks from the next stop", missed.horizontal.value / world.game.blockLength().value), Measure.of("blocks under it", missed.rise.value / world.game.blockLength().value), Measure.of("facing", ahead), Measure.of("reached coming back", returned));
         world.claim(Topic.gravity, "Through a straight flight the pull of gravity changes gradually, never jumps and never lets go.", watch.largest <= MOST_PULL_PER_STEP && watch.weakest >= LEAST_FLIGHT_PULL, Measure.of("largest change in one step", watch.largest), Measure.of("weakest pull", watch.weakest), Measure.of("rose", watch.highest - start));
     }
     stops.release();

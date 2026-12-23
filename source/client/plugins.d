@@ -8,11 +8,11 @@ import common.content.content : USER_SETTINGS;
 import common.content.load : Loaded, loadContent;
 import common.content.mods : ModOrder, describe, orderMods;
 import common.worldgen.palette : NamedForm;
-import contract.api : ENTRY, Structure;
+import contract.api : ENTRY, World;
 import contract.content : Manifest;
 import contract.grounds : RisingKind, RoomRule, VoidEdge;
 import contract.registry : Choices, Entered, Entry, Form, MOST_PARAMETERS, Parameter, Registry;
-import contract.tags : tagNamed;
+import contract.tags : KindTag, kindNamed, tagNamed;
 
 enum size_t MOST_PLUGINS = 64;
 enum size_t MESSAGE_CAPACITY = 256;
@@ -28,7 +28,7 @@ enum string PLUGIN_DIRECTORY = "lib";
 enum size_t READ_CHUNK = 4096;
 
 struct Listed {
-    Structure structure;
+    World world;
     string title;
     const(Parameter)[] parameters;
 }
@@ -37,17 +37,19 @@ struct NamedVoid {
     uint tag;
     VoidEdge edge;
     VoidEdge lamps;
+    size_t memoBytes;
     const(void)* state;
 }
 
 struct NamedRooms {
-    uint ground;
+    KindTag ground;
     RoomRule rule;
-    void* state;
+    size_t memoBytes;
+    const(void)* state;
 }
 
-struct Found {
-    Structure structure;
+struct FoundWorld {
+    World world;
     const(void)* state;
 }
 
@@ -222,7 +224,7 @@ struct Worlds {
     Registered!(Listed, MOST_STRUCTURES) structures;
     Registered!(Listed, MOST_STRUCTURES) scenes;
     Registered!(RisingKind, MOST_KINDS) kinds;
-    Registered!(Structure, MOST_LANDMARKS) landmarks;
+    Registered!(World, MOST_LANDMARKS) landmarks;
     Registered!(Listed, MOST_REFUSED) refused;
     Registered!(NamedVoid, MOST_VOIDS) voids;
     Registered!(NamedRooms, MOST_ROOM_RULES) rooms;
@@ -297,7 +299,21 @@ struct Worlds {
     }
 
     Registry registryOf() {
-        return Registry(&this, &add, &addKind, &addLandmark, &declare, &addDebug, &addForm, &addVoid, &addParametric, &addRefused, &addVoidLamps, &addRooms);
+        Registry registry = {
+            host: &this,
+            add: &add,
+            addKind: &addKind,
+            addLandmark: &addLandmark,
+            declare: &declare,
+            addDebug: &addDebug,
+            addForm: &addForm,
+            addVoid: &addVoid,
+            addParametric: &addParametric,
+            addRefused: &addRefused,
+            addVoidLamps: &addVoidLamps,
+            addRooms: &addRooms,
+        };
+        return registry;
     }
 
     void settle(const(char)[] overrides) {
@@ -452,33 +468,33 @@ struct Worlds {
         return scenes.allNames();
     }
 
-    Found findWorld(const(char)[] name) const {
+    FoundWorld findWorld(const(char)[] name) const {
         return foundIn(structures, name);
     }
 
-    Found findDebug(const(char)[] name) const {
-        Found scene = foundIn(scenes, name);
-        if (scene.structure !is null) {
+    FoundWorld findDebug(const(char)[] name) const {
+        FoundWorld scene = foundIn(scenes, name);
+        if (scene.world !is null) {
             return scene;
         } else {
             return foundIn(refused, name);
         }
     }
 
-    Found foundIn(size_t capacity)(ref const Registered!(Listed, capacity) listed, const(char)[] name) const {
+    FoundWorld foundIn(size_t capacity)(ref const Registered!(Listed, capacity) listed, const(char)[] name) const {
         size_t index = 0;
         while (index < listed.count && listed.names[index] != name) {
             index += 1;
         }
         if (index < listed.count) {
-            return Found(listed.items[index].structure, states[listed.owners[index]]);
+            return FoundWorld(listed.items[index].world, states[listed.owners[index]]);
         } else {
-            return Found.init;
+            return FoundWorld.init;
         }
     }
 
-    Found landmarkAt(uint index) const {
-        return Found(landmarks.items[index], states[landmarks.owners[index]]);
+    FoundWorld landmarkAt(uint index) const {
+        return FoundWorld(landmarks.items[index], states[landmarks.owners[index]]);
     }
 
     const(void)* kindStateOf(uint index) const {
@@ -511,21 +527,23 @@ struct Worlds {
         }
     }
 
-    NamedRooms roomsOf(uint ground) const {
+    NamedRooms roomsOf(KindTag ground) const {
         size_t index = 0;
         while (index < rooms.count && rooms.items[index].ground != ground) {
             index += 1;
         }
         if (index < rooms.count) {
-            return NamedRooms(rooms.items[index].ground, rooms.items[index].rule, cast(void*) states[rooms.owners[index]]);
+            NamedRooms found = rooms.items[index];
+            found.state = states[rooms.owners[index]];
+            return found;
         } else {
             return NamedRooms.init;
         }
     }
 
-    Found find(const(char)[] name) const {
-        Found world = findWorld(name);
-        if (world.structure !is null) {
+    FoundWorld find(const(char)[] name) const {
+        FoundWorld world = findWorld(name);
+        if (world.world !is null) {
             return world;
         } else {
             return findDebug(name);
@@ -533,113 +551,96 @@ struct Worlds {
     }
 }
 
-void add(const(Registry)* registry, const(char)* name, const(char)* title, Structure world) {
-    Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.structures.isFull()) {
-        fprintf(stderr, "too many worlds, '%s' is left out (at most %zu)\n", name, MOST_STRUCTURES);
-    } else if (worlds.structures.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a world named '%s' is added already, so a second is left out\n", name);
+bool hasRoomFor(T, size_t capacity)(ref const Registered!(T, capacity) listed, string what, string name) {
+    if (listed.isFull()) {
+        fprintf(stderr, "too many %.*ss, '%.*s' is left out (at most %zu)\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr, capacity);
+        return false;
+    } else if (listed.has(name)) {
+        fprintf(stderr, "a %.*s named '%.*s' is added already, so a second is left out\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr);
+        return false;
     } else {
-        worlds.structures.add(cast(string) name[0 .. strlen(name)], Listed(world, cast(string) title[0 .. strlen(title)]), worlds.current());
+        return true;
     }
 }
 
-void addDebug(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure) {
-    addParametric(registry, name, title, structure, null);
+void add(const(Registry)* registry, string name, string title, World world) {
+    Worlds* worlds = cast(Worlds*) registry.host;
+    if (hasRoomFor(worlds.structures, "world", name)) {
+        worlds.structures.add(name, Listed(world, title), worlds.current());
+    }
 }
 
-void addParametric(const(Registry)* registry, const(char)* name, const(char)* title, Structure structure, const(Parameter)[] parameters) {
+void addDebug(const(Registry)* registry, string name, string title, World world) {
+    addParametric(registry, name, title, world, null);
+}
+
+void addParametric(const(Registry)* registry, string name, string title, World world, const(Parameter)[] parameters) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (parameters.length > MOST_PARAMETERS) {
-        fprintf(stderr, "the debug structure '%s' has too many parameters, so it is left out (at most %zu)\n", name, cast(size_t) MOST_PARAMETERS);
-    } else if (worlds.scenes.isFull()) {
-        fprintf(stderr, "too many debug structures, '%s' is left out (at most %zu)\n", name, MOST_STRUCTURES);
-    } else if (worlds.scenes.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a debug structure named '%s' is added already, so a second is left out\n", name);
-    } else {
-        worlds.scenes.add(cast(string) name[0 .. strlen(name)], Listed(structure, cast(string) title[0 .. strlen(title)], parameters), worlds.current());
+        fprintf(stderr, "the debug world '%.*s' has too many parameters, so it is left out (at most %zu)\n", cast(int) name.length, name.ptr, cast(size_t) MOST_PARAMETERS);
+    } else if (hasRoomFor(worlds.scenes, "debug world", name)) {
+        worlds.scenes.add(name, Listed(world, title, parameters), worlds.current());
     }
 }
 
-void addRefused(const(Registry)* registry, const(char)* name, Structure structure) {
+void addRefused(const(Registry)* registry, string name, World world) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.refused.isFull()) {
-        fprintf(stderr, "too many refused structures, '%s' is left out (at most %zu)\n", name, MOST_REFUSED);
-    } else if (worlds.refused.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a refused structure named '%s' is added already, so a second is left out\n", name);
-    } else {
-        worlds.refused.add(cast(string) name[0 .. strlen(name)], Listed(structure), worlds.current());
+    if (hasRoomFor(worlds.refused, "refused world", name)) {
+        worlds.refused.add(name, Listed(world), worlds.current());
     }
 }
 
-void addKind(const(Registry)* registry, const(char)* name, const(RisingKind)* kind) {
+void addKind(const(Registry)* registry, string name, const(RisingKind)* kind) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.kinds.isFull()) {
-        fprintf(stderr, "too many rising kinds, '%s' is left out (at most %zu)\n", name, MOST_KINDS);
-    } else if (worlds.kinds.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a rising kind named '%s' is added already, so a second is left out\n", name);
-    } else {
-        worlds.kinds.add(cast(string) name[0 .. strlen(name)], *kind, worlds.current());
+    if (hasRoomFor(worlds.kinds, "rising kind", name)) {
+        worlds.kinds.add(name, *kind, worlds.current());
     }
 }
 
-void addLandmark(const(Registry)* registry, const(char)* name, Structure landmark) {
+void addLandmark(const(Registry)* registry, string name, World landmark) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.landmarks.isFull()) {
-        fprintf(stderr, "too many landmarks, '%s' is left out (at most %zu)\n", name, MOST_LANDMARKS);
-    } else if (worlds.landmarks.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a landmark named '%s' is added already, so a second is left out\n", name);
-    } else {
-        worlds.landmarks.add(cast(string) name[0 .. strlen(name)], landmark, worlds.current());
+    if (hasRoomFor(worlds.landmarks, "landmark", name)) {
+        worlds.landmarks.add(name, landmark, worlds.current());
     }
 }
 
-void addForm(const(Registry)* registry, const(char)* name, const(Form)* form) {
+void addForm(const(Registry)* registry, string name, const(Form)* form) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (worlds.formCount == MOST_FORMS) {
-        fprintf(stderr, "too many tree forms, '%s' is left out (at most %zu)\n", name, MOST_FORMS);
-    } else if (worlds.hasForm(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a tree form named '%s' is added already, so a second is left out\n", name);
+        fprintf(stderr, "too many tree forms, '%.*s' is left out (at most %zu)\n", cast(int) name.length, name.ptr, MOST_FORMS);
+    } else if (worlds.hasForm(name)) {
+        fprintf(stderr, "a tree form named '%.*s' is added already, so a second is left out\n", cast(int) name.length, name.ptr);
     } else {
-        worlds.forms[worlds.formCount] = NamedForm(name[0 .. strlen(name)], *form);
+        worlds.forms[worlds.formCount] = NamedForm(name, *form);
         worlds.formCount += 1;
     }
 }
 
-void addVoid(const(Registry)* registry, const(char)* name, VoidEdge edge) {
+void addVoid(const(Registry)* registry, string name, VoidEdge edge, size_t memoBytes) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    if (worlds.voids.isFull()) {
-        fprintf(stderr, "too many void worlds, '%s' is left out (at most %zu)\n", name, MOST_VOIDS);
-    } else if (worlds.voids.has(name[0 .. strlen(name)])) {
-        fprintf(stderr, "a void world named '%s' is added already, so a second is left out\n", name);
-    } else {
-        worlds.voids.add(cast(string) name[0 .. strlen(name)], NamedVoid(tagNamed(name[0 .. strlen(name)]), edge, null, null), worlds.current());
+    if (hasRoomFor(worlds.voids, "void world", name)) {
+        worlds.voids.add(name, NamedVoid(tagNamed(name), edge, null, memoBytes), worlds.current());
     }
 }
 
-void addVoidLamps(const(Registry)* registry, const(char)* name, VoidEdge lamps) {
+void addVoidLamps(const(Registry)* registry, string name, VoidEdge lamps) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    uint tag = tagNamed(name[0 .. strlen(name)]);
+    uint tag = tagNamed(name);
     size_t index = 0;
     while (index < worlds.voids.count && !(worlds.voids.items[index].tag == tag && worlds.voids.owners[index] == worlds.current())) {
         index += 1;
     }
     if (index == worlds.voids.count) {
-        fprintf(stderr, "the lamps of '%s' are left out: the same plugin adds the void world first\n", name);
+        fprintf(stderr, "the lamps of '%.*s' are left out: the same plugin adds the void world first\n", cast(int) name.length, name.ptr);
     } else {
         worlds.voids.items[index].lamps = lamps;
     }
 }
 
-void addRooms(const(Registry)* registry, const(char)* ground, RoomRule rule) {
+void addRooms(const(Registry)* registry, string ground, RoomRule rule, size_t memoBytes) {
     Worlds* worlds = cast(Worlds*) registry.host;
-    const(char)[] name = ground[0 .. strlen(ground)];
-    if (worlds.rooms.isFull()) {
-        fprintf(stderr, "too many room rules, the one for '%s' is left out (at most %zu)\n", ground, MOST_ROOM_RULES);
-    } else if (worlds.roomsOf(tagNamed(name)).rule !is null) {
-        fprintf(stderr, "the rooms of '%s' have a rule already, so a second is left out\n", ground);
-    } else {
-        worlds.rooms.add(cast(string) name, NamedRooms(tagNamed(name), rule, null), worlds.current());
+    if (hasRoomFor(worlds.rooms, "room rule", ground)) {
+        worlds.rooms.add(ground, NamedRooms(kindNamed(ground), rule, memoBytes), worlds.current());
     }
 }
 

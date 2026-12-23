@@ -15,7 +15,7 @@ import contract.material : Material;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Point;
 import plugins.game.around : cellPointIn;
-import plugins.game.game : Game, LEAST_COMPASS_LENGTH;
+import plugins.game.game : Game, LEAST_COMPASS_LENGTH, System;
 import plugins.game.notes : Note, NoteKind;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
@@ -126,4 +126,5 @@ void readCompass(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System NEEDLE_SYSTEM = {step: &stepNeedle};
 immutable Section COMPASS = Section(COMPASS_SECTION, &writeCompass, &readCompass);

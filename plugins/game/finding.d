@@ -21,30 +21,6 @@ enum int MOST_DOWN_STEPS = 24;
 enum Length END_REACH = Length(0.45f);
 enum uint MOST_LIFT_BLOCKS = 96;
 
-struct SightVisit {
-    Maybe!Position at;
-    uint corners;
-}
-
-SightVisit visitOf(ref const Game game, uint index) {
-    if (index < game.visits.length) {
-        return game.visits.ptr[index];
-    } else {
-        return SightVisit.init;
-    }
-}
-
-void keepVisit(ref Game game, uint index, Position at, uint corners) {
-    while (game.visits.length <= index) {
-        game.visits.append(SightVisit.init);
-    }
-    if (game.visits.ptr[index].at.exists) {
-        game.world.graph.unreference(game.world.graph.slotOf(game.visits.ptr[index].at.value.node).value);
-    }
-    game.world.graph.reference(game.world.graph.slotOf(at.node).value);
-    game.visits.ptr[index] = SightVisit(Maybe!Position.of(at), corners);
-}
-
 Maybe!Position ensureBlockBelow(ref Game game, ref const Arrived arrived, Material wanted) {
     Maybe!Position found;
     int step = 0;
@@ -65,6 +41,12 @@ void liftClear(ref Game game) {
         game.generateWithin(game.characterState.position, game.bodyReach());
         lifted += 1;
     }
+}
+
+void arriveAt(ref Game game, Position at) {
+    game.world.joinAhead();
+    game.placeAt(at, Length(0));
+    liftClear(game);
 }
 
 void face(ref Game game, Position toward) {
@@ -122,10 +104,8 @@ bool arriveAtSight(ref Game game, uint index, Arrival arrival) {
             return false;
         } else {
             game.mode = MovementMode.fly;
-            game.placeAt(target.value, Length(0));
-            liftClear(game);
+            arriveAt(game, target.value);
             face(game, probed.found.value.toward);
-            keepVisit(game, index, game.characterState.position, probed.corners);
             char[NOTE_CAPACITY] buffer;
             if (probed.corners > 0) {
                 game.write(0, printed(buffer[], "%.*s: the nearest to the start, found after %u corners of ground", cast(int) title.length, title.ptr, probed.corners));

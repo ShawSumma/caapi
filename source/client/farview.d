@@ -126,7 +126,8 @@ struct PlacedLands {
     void place(ref LandUniforms lands, ref const LocalWorld world, ref const LandPlanes planes) const {
         lands.mapRings = LAND_RINGS;
         lands.mapAzimuths = LAND_AZIMUTHS;
-        lands.mapStep = cast(float) LAND_RING_STEP;        foreach (plane, ref listed; planes.planes[0 .. planes.count]) {
+        lands.mapStep = cast(float) LAND_RING_STEP;
+        foreach (plane, ref listed; planes.planes[0 .. planes.count]) {
             MaybeIndex!uint slot = slotOf(listed.ground);
             if (slot.exists) {
                 Maybe!(Motion!float) toWorld = meshToWorld(world, frames[slot.value].node);

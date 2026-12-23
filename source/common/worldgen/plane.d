@@ -148,7 +148,7 @@ Point!float chunkPoint(Corner chunk, Vec3!float coord) {
     return cubePoint(chunk.cubeToNode, coord);
 }
 
-Point!float cubePoint(Mat4!float cubeToNode, Vec3!float coord) {
+pragma(inline, true) Point!float cubePoint(Mat4!float cubeToNode, Vec3!float coord) {
     return (cubeToNode * Vec4!float([coord.x, coord.y, coord.z, 1.0f])).toPoint();
 }
 

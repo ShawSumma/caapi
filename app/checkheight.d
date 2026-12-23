@@ -107,7 +107,7 @@ struct HeightCensus {
                 name = "(no look)";
             }
             const(char)[] form = ENUM_NAMES!HorosphereForm[kind.form];
-            fprintf(output, "%2zu %08x %-13.*s %-8.*s", index, kind.tag + 1, cast(int) name.length, name.ptr, cast(int) form.length, form.ptr);
+            fprintf(output, "%2zu %08x %-13.*s %-8.*s", index, kind.tag.bits,cast(int) name.length, name.ptr, cast(int) form.length, form.ptr);
             foreach (bin; 0 .. HEIGHT_BINS) {
                 fprintf(output, "%8.2f", 1000 * averageOf(risen[index][bin], peaks[bin]));
             }

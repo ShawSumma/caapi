@@ -10,6 +10,8 @@ import contract.material : Material;
 import geometry.cube : AXIS_COUNT, Axis, AxisMap, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
 import geometry.honeycomb : CORNER_COUNT, Corner, across, axisMaps, faces;
 
+enum uint EVERY_SIDE = (1 << DIRECTIONS.length) - 1;
+
 struct CellHop {
     Maybe!ChunkSlot chunk;
     Vec3!int cell;
@@ -33,7 +35,7 @@ Maybe!ChunkId chunkNeighborId(ref const Graph graph, ChunkId chunk, Direction di
     }
 }
 
-Maybe!ChunkSlot chunkNeighborSlot(ref const Graph graph, ChunkSlot chunk, Direction direction) {
+pragma(inline, true) Maybe!ChunkSlot chunkNeighborSlot(ref const Graph graph, ChunkSlot chunk, Direction direction) {
     if (direction.sign == Sign.plus) {
         return Maybe!ChunkSlot.of(ChunkSlot(chunk.slot, chunk.corner.across[direction.axis]));
     } else {
@@ -46,7 +48,7 @@ Maybe!ChunkSlot chunkNeighborSlot(ref const Graph graph, ChunkSlot chunk, Direct
     }
 }
 
-AxisMap neighborAxisMap(Corner corner, Direction direction) {
+pragma(inline, true) AxisMap neighborAxisMap(Corner corner, Direction direction) {
     if (direction.sign == Sign.plus) {
         return corner.axisMaps[direction.axis];
     } else {
@@ -54,13 +56,13 @@ AxisMap neighborAxisMap(Corner corner, Direction direction) {
     }
 }
 
-Vec3!int acrossBorder(ubyte dimension, Corner corner, Vec3!int cell, Direction direction) {
+pragma(inline, true) Vec3!int acrossBorder(ubyte dimension, Corner corner, Vec3!int cell, Direction direction) {
     Vec3!int moved = cell;
     moved[direction.axis] = boundaryOf(dimension, direction.sign);
     return neighborAxisMap(corner, direction).apply(moved);
 }
 
-Direction borderCrossed(Vec3!int cell, size_t axis) {
+pragma(inline, true) Direction borderCrossed(Vec3!int cell, size_t axis) {
     if (cell[axis] < 0) {
         return Direction(cast(Axis) axis, Sign.minus);
     } else {
@@ -68,15 +70,15 @@ Direction borderCrossed(Vec3!int cell, size_t axis) {
     }
 }
 
-bool isOutside(ubyte dimension, int coordinate) {
+pragma(inline, true) bool isOutside(ubyte dimension, int coordinate) {
     return coordinate < 0 || coordinate >= dimension;
 }
 
-bool isInside(ubyte dimension, Vec3!int cell) {
+pragma(inline, true) bool isInside(ubyte dimension, Vec3!int cell) {
     return !isOutside(dimension, cell.x) && !isOutside(dimension, cell.y) && !isOutside(dimension, cell.z);
 }
 
-size_t indexIn(ubyte dimension, Vec3!int cell) {
+pragma(inline, true) size_t indexIn(ubyte dimension, Vec3!int cell) {
     return cellIndex(dimension, cell.x, cell.y, cell.z);
 }
 
@@ -201,12 +203,11 @@ struct Lacking {
     }
 
     bool isNoted(Awaited missing) const {
-        foreach (held; awaited.slice()) {
-            if (held == missing) {
-                return true;
-            }
+        size_t index = 0;
+        while (index < awaited.length && awaited.ptr[index] != missing) {
+            index += 1;
         }
-        return false;
+        return index < awaited.length;
     }
 
     void noteHop(ChunkSlot from, Direction direction, Maybe!ChunkSlot reached) {
@@ -288,13 +289,16 @@ bool showsAgainst(ref const Graph graph, ChunkSlot chunk, Direction direction, M
 }
 
 bool isBorderingVoid(ref const Graph graph, ChunkSlot chunk) {
-    foreach (direction; DIRECTIONS) {
-        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
-        if (neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.populated && graph.showsVoidAcross(chunk, direction, graph.chunks.at(neighbor.value))) {
-            return true;
-        }
+    uint side = 0;
+    while (side < DIRECTIONS.length && !graph.isVoidBeside(chunk, DIRECTIONS[side])) {
+        side += 1;
     }
-    return false;
+    return side < DIRECTIONS.length;
+}
+
+bool isVoidBeside(ref const Graph graph, ChunkSlot chunk, Direction direction) {
+    Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(chunk, direction);
+    return neighbor.exists && graph.chunks.at(neighbor.value).state == ChunkState.populated && graph.showsVoidAcross(chunk, direction, graph.chunks.at(neighbor.value));
 }
 
 bool showsVoidAcross(ref const Graph graph, ChunkSlot chunk, Direction direction, const(Chunk)* other) {
@@ -306,16 +310,16 @@ bool showsVoidAcross(ref const Graph graph, ChunkSlot chunk, Direction direction
         size_t v = (direction.axis + 2) % AXIS_COUNT;
         Vec3!int cell;
         cell[direction.axis] = beyondBoundary(dimension, direction.sign);
-        foreach (j; 0 .. dimension) {
-            foreach (i; 0 .. dimension) {
-                cell[u] = i;
-                cell[v] = j;
-                if (graph.materials().isSeeThrough(other.voxels.at(indexIn(dimension, acrossBorder(dimension, chunk.corner, cell, direction))))) {
-                    return true;
-                }
-            }
+        int count = dimension * dimension;
+        int index = 0;
+        bool shown = false;
+        while (index < count && !shown) {
+            cell[u] = index % dimension;
+            cell[v] = index / dimension;
+            shown = graph.materials().isSeeThrough(other.voxels.at(indexIn(dimension, acrossBorder(dimension, chunk.corner, cell, direction))));
+            index += 1;
         }
-        return false;
+        return shown;
     }
 }
 
@@ -336,16 +340,17 @@ void touchHolders(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Arr
 }
 
 void touchChunksReading(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Array!ChunkSlot holders) {
+    graph.touchCellPast(chunk, cell, EVERY_SIDE, holders);
+}
+
+void touchCellPast(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, uint sides, ref Array!ChunkSlot holders) {
     ubyte dimension = graph.layout.dimension;
     Vec3!int outward;
     uint borderAxes = 0;
-    foreach (axis; 0 .. AXIS_COUNT) {
-        if (cell[axis] == 0) {
-            outward[axis] = beyondBoundary(dimension, Sign.minus);
-            borderAxes |= 1u << axis;
-        } else if (cell[axis] == dimension - 1) {
-            outward[axis] = beyondBoundary(dimension, Sign.plus);
-            borderAxes |= 1u << axis;
+    foreach (side, direction; DIRECTIONS) {
+        if (cell[direction.axis] == boundaryOf(dimension, direction.sign) && (sides & (1u << side)) != 0) {
+            outward[direction.axis] = beyondBoundary(dimension, direction.sign);
+            borderAxes |= 1u << direction.axis;
         }
     }
     foreach (subset; 1 .. 2 ^^ AXIS_COUNT) {
@@ -362,6 +367,10 @@ void touchChunksReading(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, r
 }
 
 void touchChunksAround(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot holders) {
+    graph.touchChunksPast(chunk, EVERY_SIDE, holders);
+}
+
+void touchChunksPast(ref const Graph graph, ChunkSlot chunk, uint sides, ref Array!ChunkSlot holders) {
     int last = graph.layout.dimension - 1;
     foreach (corner; 0 .. 2 ^^ AXIS_COUNT) {
         Vec3!int cell;
@@ -370,7 +379,7 @@ void touchChunksAround(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSl
                 cell[axis] = last;
             }
         }
-        graph.touchChunksReading(chunk, cell, holders);
+        graph.touchCellPast(chunk, cell, sides, holders);
     }
 }
 

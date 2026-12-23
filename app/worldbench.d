@@ -14,8 +14,10 @@ import client.detail : DetailSampler;
 import client.growing : growthProblem, placeWorldStructure;
 import client.plugins : Worlds;
 import client.meshing : Meshed, Mesher, Quad;
+import client.sampler : Profiling, Sampler;
 import client.streaming : Pacing, Streamer;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import client.world : FULL_RADIUS;
 import common.graph : Graph, NodeId;
 import common.neighbors : needsMesh;
@@ -32,14 +34,22 @@ enum size_t BENCH_MAP_LOOKUPS = 4_000_000;
 enum size_t BENCH_MAP_BATCH = 1024;
 enum uint DRIVE_IDLE_ITERATIONS = 200;
 
-ExitStatus benchGen(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {
+ExitStatus benchGen(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen, Profiling profiling) {
     Graph graph = Graph.make(dimension, worldgen, &worlds.loaded);
     StructureProblem problem = graph.placeWorldStructure(&worlds);
     if (!problem.isPresent) {
         NearbyScratch scratch;
         NearbyNode[] nearby = scratch.collectAll(graph, Position.origin(), radius);
         ChunkPass pass;
+        Sampler sampler;
+        if (profiling == Profiling.on) {
+            sampler.start();
+        }
         pass.generate(graph, nearby, Point!float.origin(), radius);
+        if (profiling == Profiling.on) {
+            sampler.report(output, "generation");
+        }
+        sampler.release();
         uint dense = pass.generated - pass.solid;
         fprintf(output, "bench-gen dim=%u radius=%.2f chunks=%u solid=%u dense=%u deferred=%u resolved_on_exposure=%u\n", cast(uint) dimension, cast(double) radius, pass.generated, pass.solid, dense, pass.deferred, pass.deferred - graph.countDeferred());
         fprintf(output, "params total=%.1fms avg=%.3fms\n", pass.paramsMs, averageOf(pass.paramsMs, pass.generated));
@@ -102,7 +112,8 @@ uint benchLevel(FILE* output, ref Graph graph, ref Mesher mesher, float radius, 
         }
     }
     const(char)[] name = ENUM_NAMES!Level[level];
-    fprintf(output, "bench-mesh %.*s dim=%u radius=%.2f meshed=%u glowing=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms checksum=%016llx\n", cast(int) name.length, name.ptr, cast(uint) dimension, cast(double) radius, meshed, glowing, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs, checksum);    return meshed;
+    fprintf(output, "bench-mesh %.*s dim=%u radius=%.2f meshed=%u glowing=%u faces=%zu max_faces=%zu total=%.1fms avg=%.4fms max=%.4fms checksum=%016llx\n", cast(int) name.length, name.ptr, cast(uint) dimension, cast(double) radius, meshed, glowing, faces, mostFaces, totalMs, averageOf(totalMs, meshed), slowestMs, checksum);
+    return meshed;
 }
 
 void benchDetail(FILE* output, ref Graph graph, ref Mesher mesher, uint meshed) {
@@ -135,7 +146,7 @@ ExitStatus benchDrive(ref const Worlds worlds, FILE* output, float radius, ubyte
     if (!problem.isPresent) {
         NearbyScratch scratch;
         NearbyNode[] nearby = scratch.collectAll(graph, Position.origin(), radius);
-        Streamer streamer = Streamer.make();
+        Streamer streamer = Streamer.make(usableWorkers());
         uint nodesBefore = graph.slotCount;
         double start = nowMilliseconds();
         double driveMs = 0;

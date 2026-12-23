@@ -17,7 +17,6 @@ STAGE_LINK(3) in vec3 brightness;
 STAGE_LINK(4) flat in uint material;
 STAGE_LINK(5) in vec4 world_point;
 layout(location = 0) out vec4 color;
-layout(location = 1) out float glow;
 
 float middleOf(vec3 values) {
     return values.x + values.y + values.z - max(values.x, max(values.y, values.z)) - min(values.x, min(values.y, values.z));
@@ -31,6 +30,5 @@ void main() {
         discard;
     }
     color = vec4(shade * brightness, 0.0);
-    glow = float(look != LOOK_BLOCK);
     write_depth();
 }

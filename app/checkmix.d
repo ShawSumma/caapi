@@ -13,7 +13,7 @@ import client.plugins : Worlds;
 import client.structures : StructureProblem;
 import common.graph : Graph;
 import common.position : Position;
-import common.view : Foresight, GraphView;
+import common.view : Foresight, GraphView, ViewSet;
 import common.worldgen.aggregate : MaterialMix, shellMix;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
 import common.worldgen.horospheres : chunkPointOf;
@@ -128,7 +128,7 @@ ExitStatus checkFarMix(ref const Worlds worlds, FILE* output, ubyte dimension, W
                     watched = predicted.materials[index];
                 }
             }
-            graph.threadViews.begin(graph, 1, Foresight.provisional);
+            graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
             GraphView* view = &graph.threadViews[0];
             double total = 0;
             double squares = 0;

@@ -6,7 +6,7 @@ import contract.material : Material;
 import contract.site : SitePart, Span;
 import plugins.lattice.regions : Memo, Nearest, REGION_REACH, fadedShare, kindIndexOf, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : WaySettings;
-import plugins.turtle.turtle : Axis, Found, Lie, QUARTER_TURN, Turtle, backOf, isWellEdge, isWellVertex, lieOf, lowerOf, mixed, riseOf, roll, upOf, verticalOf;
+import plugins.turtle.turtle : Axis, Found, Lie, QUARTER_TURN, Turtle, backOf, isWellEdge, isWellVertex, lieOf, lowerOf, mixed, riseOf, roll, steeperAxisOf, verticalOf;
 
 enum int MOST_FLIGHT_EDGES = 8;
 enum double MOST_STAIR_TILT = 15;
@@ -19,7 +19,6 @@ enum size_t MOST_REGION_WEAVES = 4;
 enum size_t MOST_REGIONS = 16;
 enum double HANG_CLEAR = 4;
 enum size_t MOST_FLOORS = 16;
-enum int POLE_TREADS = 4 * 2;
 enum int WELL = 4;
 enum ulong STRAND_FRUIT_SALT = 0x53544652;
 enum int LEAST_STRAND = 4;
@@ -28,7 +27,7 @@ enum double FRUIT_SHARE = 0.25;
 
 enum Stair : ubyte {
     none,
-    spiral,
+    flights,
     well,
 }
 
@@ -71,10 +70,6 @@ struct Materials {
     Material beacon;
     Material deck;
     Material rafter;
-    Material shelf;
-    List!(Material, MOST_FLOORS) shelfDecks;
-    List!(Material, MOST_FLOORS) books;
-    List!(Material, MOST_FLOORS) rocks;
 }
 
 struct Region {
@@ -113,18 +108,10 @@ struct Tuning {
     double loadRadius;
     double seedOdds;
     double growthCover;
-    double starOdds;
-    double twinOdds;
     double mazeWalkOdds;
     double mazeSpokeOdds;
     double mazeSupportOdds;
     double mazeStarOdds;
-    double shelfKeep;
-    double shelfStairOdds;
-    double lampOdds;
-    double asteroidOdds;
-    int asteroidLeast;
-    int asteroidMost;
     uint regionCore;
     double regionFade;
     double crustPatchOdds;
@@ -155,6 +142,7 @@ struct Rule {
     double abyss = 0;
     double drop = 0;
     Memo* memo;
+    ulong ground;
 
     ref const(Lattice) lattice() const return {
         return *root.lattice;
@@ -220,6 +208,10 @@ double wayShareAt(Turtle vertex, ref Rule rule) {
             Nearest nearest = nearestOf!besideEach(*rule.memo, vertex, vertex.probeHash(SitePart.vertex), REGION_REACH, tuning.seedOdds);
             return richnessOf(nearest, rule.lattice.wayRules.wayLeast) * shareFrom(nearest, tuning.regionCore, rule.lattice.wayRules.wayFade);
     }
+}
+
+double leastWayShareOf(ref const Rule rule) {
+    return rule.lattice.wayRules.wayLeast * fadedShare(REGION_REACH + 1, rule.lattice.tuning.regionCore, rule.lattice.wayRules.wayFade);
 }
 
 Place placeOf(Turtle vertex, ulong hash, ref Rule rule) {
@@ -331,7 +323,7 @@ Axis axisOf(Turtle start) {
     if (vertical == Axis.z && verticalOf(start.forward(1)) == Axis.z) {
         return Axis.z;
     } else if (vertical == Axis.z) {
-        return upOf(start);
+        return steeperAxisOf(start);
     } else {
         return vertical;
     }
@@ -346,7 +338,7 @@ bool isFooted(Turtle start, ref const Weave weave, ref Rule rule) {
     return below <= MOST_FLIGHT_EDGES;
 }
 
-bool isSpiralEdge(Turtle start, ref const Weave weave, ref Rule rule) {
+bool isFlightEdge(Turtle start, ref const Weave weave, ref Rule rule) {
     return isUpright(start) && isFooted(start, weave, rule) && !isWellVertex(start) && !isWellVertex(start.forward(1));
 }
 
@@ -362,8 +354,8 @@ Strut strutOf(Turtle start, ref const Weave weave, ref Rule rule, Axis vertical,
         if (roll(hash, BROKEN_SALT) < weave.broken) {
             strut.length = Span(1, length / 2);
         }
-        if (vertical == Axis.z && isStair(hash, weave) && isSpiralEdge(start, weave, rule)) {
-            strut.stair = Stair.spiral;
+        if (vertical == Axis.z && isStair(hash, weave) && isFlightEdge(start, weave, rule)) {
+            strut.stair = Stair.flights;
         }
         if (strut.stair == Stair.none && roll(hash, DOUBLED_SALT) < weave.doubled) {
             strut.doubled = Found.some;

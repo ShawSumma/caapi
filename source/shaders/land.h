@@ -3,11 +3,10 @@
 
 #include "common.h"
 #include "scene.h"
+#include "air.h"
 
-const float LAND_NONE = 1e30;
 const float LAND_ABSENT = -1024.0;
 #define LAND_FARTHEST (0.5 * asinh(sqrt(3.4028234e38)))
-const uint LAND_PLANES = 4u;
 const uint LAND_MAP_STEPS = 64u;
 const uint LAND_MAP_HALVINGS = 8u;
 const float LAND_MAP_SPAN = 1.5;
@@ -32,77 +31,34 @@ bool is_land_plane(uint index) {
     return ((land_mapped >> index) & 1u) == 1u;
 }
 
-uint land_crossings(float along, float rising, float level, inout float times[4], uint count) {
-    float lead = along + rising;
-    float trail = along - rising;
-    float square = level * level - along * along + rising * rising;
-    uint found = count;
-    if (abs(lead) < LEAST_LEAD) {
-        if (level != 0.0 && trail / (2.0 * level) > 1.0) {
-            times[found] = log(trail / (2.0 * level));
-            found += 1u;
-        }
-    } else if (!(square < 0.0)) {
-        float kept = level + sqrt(square);
-        if (level < 0.0) {
-            kept = level - sqrt(square);
-        }
-        float first = kept / lead;
-        if (first > 1.0) {
-            times[found] = log(first);
-            found += 1u;
-        }
-        if (kept != 0.0 && trail / kept > 1.0) {
-            times[found] = log(trail / kept);
-            found += 1u;
-        }
-    }
-    return found;
-}
-
-float land_crossing(float along, float rising, float level, float from) {
-    float times[4] = float[4](0.0, 0.0, 0.0, 0.0);
-    uint count = land_crossings(along, rising, level, times, 0u);
-    float first = LAND_NONE;
-    for (uint index = 0u; index < count; index++) {
-        if (times[index] > from) {
-            first = min(first, times[index]);
-        }
-    }
-    return first;
-}
-
 float land_horosphere(float over, float rising) {
     float inside = 1.0 - (over * over - rising * rising);
+    float root = 1.0 + sqrt(max(inside, 0.0));
     if (inside < 0.0) {
         return LAND_NONE;
-    }
-    float first = (over - rising) / (1.0 + sqrt(inside));
-    if (first > 1.0) {
-        return log(first);
-    }
-    if (!(over + rising > LAND_LEAST_FACING * over)) {
+    } else if (over - rising > root) {
+        return log((over - rising) / root);
+    } else if (over + rising > LAND_LEAST_FACING * over && root > over + rising) {
+        return log(root / (over + rising));
+    } else {
         return LAND_NONE;
     }
-    float second = (1.0 + sqrt(inside)) / (over + rising);
-    if (!(second > 1.0)) {
-        return LAND_NONE;
-    }
-    return log(second);
 }
 
 float land_floor(uint plane) {
     if (land_bottoms[plane].w > 0.0) {
         return -land_bottoms[plane].w;
+    } else {
+        return min(land_map_ranges[plane].y, 0.0);
     }
-    return min(land_map_ranges[plane].y, 0.0);
 }
 
 float land_present(vec4 texel) {
     if (texel.w > LAND_ABSENT) {
         return 1.0;
+    } else {
+        return 0.0;
     }
-    return 0.0;
 }
 
 vec4 land_map_at(uint slot, vec4 at) {
@@ -123,28 +79,26 @@ vec4 land_map_at(uint slot, vec4 at) {
         sum += weight * texels[index];
         total += weight;
     }
-    if (!(total > 0.0)) {
+    if (total > 0.0) {
+        return sum / total;
+    } else {
         return vec4(0.0, 0.0, 0.0, LAND_ABSENT);
     }
-    return sum / total;
 }
 
 float land_map_gap(uint slot, vec4 at) {
     return asinh(at.z) - land_map_at(slot, at).w;
 }
 
-float land_map_time(uint slot, vec4 range, vec4 start, vec4 toward) {
-    float from = far_loaded;
-    if (!(land_map_gap(slot, start * cosh(from) + toward * sinh(from)) > 0.0)) {
-        return from;
+float land_map_entry(float top, vec4 start, vec4 toward) {
+    if (start.z * cosh(far_loaded) + toward.z * sinh(far_loaded) > sinh(top)) {
+        return land_crossing(start.z, toward.z, sinh(top), far_loaded);
+    } else {
+        return far_loaded;
     }
-    float entered = from;
-    if (start.z * cosh(from) + toward.z * sinh(from) > sinh(range.x)) {
-        entered = land_crossing(start.z, toward.z, sinh(range.x), from);
-    }
-    if (!(entered < LAND_FARTHEST)) {
-        return LAND_NONE;
-    }
+}
+
+float land_map_reached(uint slot, vec4 range, vec4 start, vec4 toward, float entered) {
     float until = min(min(land_crossing(start.z, toward.z, sinh(range.y), entered), entered + LAND_MAP_SPAN * float(land_map_rings) * land_map_step), LAND_FARTHEST);
     float step = (until - entered) / float(LAND_MAP_STEPS);
     float above = entered;
@@ -162,16 +116,28 @@ float land_map_time(uint slot, vec4 range, vec4 start, vec4 toward) {
     if (!(below < LAND_NONE)) {
         vec4 last = start * cosh(until) + toward * sinh(until);
         return land_crossing(start.z, toward.z, sinh(land_map_at(slot, last).w), until);
-    }
-    for (uint halving = 0u; halving < LAND_MAP_HALVINGS; halving++) {
-        float middle = 0.5 * (above + below);
-        if (land_map_gap(slot, start * cosh(middle) + toward * sinh(middle)) > 0.0) {
-            above = middle;
-        } else {
-            below = middle;
+    } else {
+        for (uint halving = 0u; halving < LAND_MAP_HALVINGS; halving++) {
+            float middle = 0.5 * (above + below);
+            if (land_map_gap(slot, start * cosh(middle) + toward * sinh(middle)) > 0.0) {
+                above = middle;
+            } else {
+                below = middle;
+            }
         }
+        return below;
     }
-    return below;
+}
+
+float land_map_time(uint slot, vec4 range, vec4 start, vec4 toward) {
+    float entered = land_map_entry(range.x, start, toward);
+    if (!(land_map_gap(slot, start * cosh(far_loaded) + toward * sinh(far_loaded)) > 0.0)) {
+        return far_loaded;
+    } else if (entered < LAND_FARTHEST) {
+        return land_map_reached(slot, range, start, toward, entered);
+    } else {
+        return LAND_NONE;
+    }
 }
 
 vec4 land_toward(vec2 slope) {
@@ -203,18 +169,23 @@ vec4 land_toward(vec2 slope) {
     }
     if (!(nearest < LAND_NONE)) {
         return vec4(0.0);
+    } else if (underside) {
+        return vec4(seen_color(land_bottoms[chosen].rgb), 1.0);
+    } else {
+        return vec4(seen_color(land_map_at(uint(land_map_ranges[chosen].z), land_maps[chosen] * land_point(toward, nearest)).rgb), 1.0);
     }
-    vec3 color = land_bottoms[chosen].rgb;
-    if (!underside) {
-        color = land_map_at(uint(land_map_ranges[chosen].z), land_maps[chosen] * land_point(toward, nearest)).rgb;
-    }
-    return vec4(seen_color(color), 1.0);
 }
 
 vec4 land_behind(vec2 slope, float farthest) {
     vec4 land = vec4(0.0);
     if (!(farthest < 1.0) && land_mapped != 0u) {
         land = land_toward(slope);
+    }
+    if (!(farthest < 1.0) && !(land.a > 0.0)) {
+        vec3 sky = sky_along(eye, view_ray(slope));
+        if (sky != vec3(0.0)) {
+            land = vec4(seen_color(sky), 1.0);
+        }
     }
     return far_behind(slope, farthest, land);
 }

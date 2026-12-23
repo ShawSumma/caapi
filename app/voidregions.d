@@ -247,7 +247,7 @@ Maybe!SiteFrame placeOfKind(ref Graph graph, Loaded* loaded, const(char)[] wante
         while (!found.exists && index < samples.length) {
             Sample sample = samples.ptr[index];
             Regioned region = rule.regionOf(graph, sample.at, sample.vertex);
-            if (region.kind < rule.weights.kinds.count && (wanted.length == 0 || kindNameOf(&rule.api, region.kind, rule.weights.kinds.count) == wanted) &&isSought(graph, rule, sample, region, sought)) {
+            if (region.kind < rule.weights.kinds.count && (wanted.length == 0 || kindNameOf(&rule.api, region.kind, rule.weights.kinds.count) == wanted) && isSought(graph, rule, sample, region, sought)) {
                 found = Maybe!SiteFrame.of(sample.up);
             }
             index += 1;

@@ -31,7 +31,7 @@ import plugins.game.bindings : Rules;
 import plugins.game.dropping : dropStack;
 import plugins.game.figure : ArmWork, Gait;
 import plugins.game.guide : noticeCloned;
-import plugins.game.game : Game, Mineable, Mining, STATION_REACH, levelMoveOf;
+import plugins.game.game : Game, Mineable, Mining, STATION_REACH, System, levelMoveOf;
 import plugins.game.keys : Key, axisValue;
 import plugins.game.mining : tierOf;
 import plugins.game.naming : Label;
@@ -476,7 +476,9 @@ bool isDosedBy(ref Game game, ref const Tape tape, Placer by, uint clone) {
     return refused == 0;
 }
 
-void stepClones(ref Game game) {
+immutable System CLONES_SYSTEM = {step: &stepClones};
+
+void stepClones(ref Game game, Time) {
     size_t count = game.clones.length;
     foreach (index; 0 .. count) {
         Clone* clone = game.clones.ptr[index];
@@ -558,7 +560,7 @@ void mineAs(ref Game game, ref Clone clone, GraphCastHit hit, Time dt) {
         clone.mining = Maybe!Mining.of(Mining(hit.chunk, hit.voxelCoords, Time(0)));
     } else if (game.mineableWith(target.value, game.miningTierOf(clone.inventory)) == Mineable.yes) {
         clone.mining.value.spent = clone.mining.value.spent + dt;
-        if (clone.mining.value.spent >= game.breakTimeWith(target.value, game.miningTierOf(clone.inventory)) &&game.world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
+        if (clone.mining.value.spent >= game.breakTimeWith(target.value, game.miningTierOf(clone.inventory)) && game.world.setVoxel(hit.chunk, hit.voxelCoords, Material.none)) {
             game.collectBroken(clone.inventory, hit.chunk, cell, target.value);
             clone.mining = Maybe!Mining.init;
         }

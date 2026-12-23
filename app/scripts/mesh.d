@@ -401,6 +401,54 @@ void meshGrain(ref Script world) {
     world.claim(Topic.perception, "Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("tiles", GRAIN_TILES), Measure.of("mean grain over the tiles", cast(float) shadeOff), Measure.of("root mean square of a face's mean grain", cast(float) faceSpread), Measure.of("grass: root mean square of a face's mean shade", cast(float)(faceSpread * world.game.loaded.materials.grains.ptr[world.game.materialNamed("base:grass").id])));
 }
 
+void dropChunk(ref Graph graph, ChunkSlot slot) {
+    Chunk* chunk = graph.chunks.existing(slot);
+    chunk.releaseVoxels();
+    chunk.unmarkQueued();
+    chunk.state = ChunkState.dropped;
+}
+
+void restoreChunk(ref Graph graph, ChunkSlot slot) {
+    import client.arrivals : populateChunk;
+    import client.tasks : GenKind;
+    import common.worldgen.generation : ChunkParams;
+    ChunkParams params = ChunkParams.make(graph.view, slot.slot, slot.corner);
+    graph.populateChunk(slot, params.generateVoxels(), GenKind.restoring);
+}
+
+void meshRelaid(ref Script world) {
+    import common.neighbors : chunkNeighborSlot;
+    world.defaultWorld();
+    walk.spawn(world);
+    Graph* graph = &world.game.world.graph;
+    Maybe!BlockSpot spot = spotAt(world.game, world.game.characterState.position);
+    world.check(spot.exists, "the body stands in no loaded chunk");
+    if (!world.isFailed) {
+        ChunkSlot laid = ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner);
+        Maybe!ChunkSlot beside;
+        foreach (direction; DIRECTIONS) {
+            Maybe!ChunkSlot neighbor = (*graph).chunkNeighborSlot(laid, direction);
+            if (!beside.exists && neighbor.exists && (*graph).needsMesh(neighbor.value)) {
+                beside = neighbor;
+            }
+        }
+        world.check((*graph).needsMesh(laid) && beside.exists, "the chunk the body stands in has no meshed neighbour, or needs no mesh itself");
+        if (!world.isFailed) {
+            graph.chunks.existing(laid).markLayered();
+            dropChunk(*graph, laid);
+            dropChunk(*graph, beside.value);
+            restoreChunk(*graph, laid);
+            world.check(graph.chunks.at(laid).isQueued, "a chunk that lost its laid plants when it was dropped was restored without being queued to mesh again");
+            restoreChunk(*graph, beside.value);
+            world.check(graph.chunks.at(beside.value).isQueued, "a chunk restored after its neighbour lost its laid plants was not queued to mesh again");
+            dropChunk(*graph, beside.value);
+            world.game.world.layVoxel(laid, Cell(0, 0, 0), world.game.materialNamed("base:grey-brick"));
+            restoreChunk(*graph, beside.value);
+            world.check(graph.chunks.at(beside.value).isQueued, "a chunk restored after a block was laid in its neighbour was not queued to mesh again");
+        }
+    }
+}
+
 void meshRestored(ref Script world) {
     import client.arrivals : generateNow, populateChunk;
     import client.tasks : GenKind;

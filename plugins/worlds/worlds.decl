@@ -21,6 +21,12 @@ kind worlds-voids {
     layers: some -> worlds-void
 }
 
+kind worlds-library {
+    ground: name ground
+    stacks: name ground "the shaft that sinks through that ground"
+    under: name void "the void world that fills the open under it"
+}
+
 kind worlds-ground {
     tag: name ground
     under: "open" | "sealed"

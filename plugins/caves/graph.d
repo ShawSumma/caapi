@@ -4,14 +4,14 @@ import core.stdc.math : fabs, floor;
 import contract.grounds : HorosphereForm, Risen, Rising;
 import contract.site : SitePart;
 import contract.tags : KindTag;
-import plugins.carve.carve : Vec, WAYS, WAY_COUNT, Way, aimed, along, axisOf, carried, degreesOf, dot, edgeHash, opposite, penCarried, upOf;
-import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, ENTRANCE_SALT, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
-import plugins.turtle.turtle : Drawing, Found, Hashes, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WELL_SLACK, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, unitOf;
+import plugins.carve.carve : aimed, axisOf, carried, degreesOf, edgeHash, penCarried, upwardOf;
+import plugins.caves.tables : ADIT_DOORSTEP, ADIT_DROP, ADIT_RELIEF, ADIT_SALT, BAND_COUNT, BREACH_BAND, BREACH_SALT, Bottom, CLIMB_SALT, DRAIN_CLEAR, Entrance, FIRST_BAND, Joint, KEEP_SALT, LEAST_CLIMB, LEAST_HEADROOM, LEVEL_SLACK, LINK_SALT, MOST_DEPTH, MOST_GRADE, MOST_KNOWN, MOUTH_HIGH, MOUTH_LOW, Mouth, Place, RELIEF_SLACK, RISEN_DEPTH, RISE_STEP, ROCK_MARGIN, ROOT_SALT, Rules, SEALED_TOP, SHAFT_LEAST_RISE, SHAFT_SALT, STEEP_RISE, SURFACE_BAND, SURFACE_KEPT, Stack, Caves, Materials, Tuning, WellDepth, WellPass, stackUnder, themeIn;
+import plugins.turtle.turtle : Drawing, Found, Hashes, MOST_WELL_EDGES, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, WELL_SLACK, Way, along, higherOf, isLandingCrust, isOnPlane, isWellGround, landingEdges, opposite, unitOf;
+import plugins.turtle.vectors : Vec, dot;
 
 struct Root {
     const(Caves)* caves;
     ulong spawn;
-    Entrance spawnKind = Entrance.pit;
     Hashes blocked;
     Hashes forced;
 }
@@ -93,7 +93,7 @@ Vertex vertexAt(Turtle frame, Drawing pen) {
     Vertex made;
     made.frame = frame;
     made.pen = pen;
-    made.up = upOf(pen);
+    made.up = upwardOf(pen);
     made.height = pen.height();
     double edge = frame.edgeCells();
     foreach (way; WAYS) {
@@ -233,12 +233,11 @@ bool isClearAround(ref const Vertex at) {
         return false;
     } else {
         Way down = downOf(at);
-        foreach (way; WAYS) {
-            if (isLevelWay(way, down) && isBuiltAt(carried(at.frame, way))) {
-                return false;
-            }
+        uint index = 0;
+        while (index < WAY_COUNT && !(isLevelWay(WAYS[index], down) && isBuiltAt(carried(at.frame, WAYS[index])))) {
+            index += 1;
         }
-        return true;
+        return index == WAY_COUNT;
     }
 }
 
@@ -282,31 +281,24 @@ Entrance entranceOf(ref const Vertex at, ref Bed bed) {
     ulong hash = at.frame.probeHash(SitePart.vertex);
     if (!probeSunk(at, hash, bed)) {
         return Entrance.none;
-    } else if (hash == bed.root.spawn) {
-        return bed.root.spawnKind;
-    } else if (bed.root.forced.contains(hash)) {
-        return Entrance.pit;
-    } else if (at.frame.probeRelief() >= ADIT_RELIEF) {
+    } else if (at.frame.probeRelief() >= ADIT_RELIEF && hasDaylightBeside(at)) {
         return Entrance.adit;
     } else {
-        double chosen = unitOf(hash, ENTRANCE_SALT);
-        if (chosen < bed.tuning.pitShare) {
-            return Entrance.pit;
-        } else if (chosen < bed.tuning.pitShare + bed.tuning.gullyShare) {
-            return Entrance.gully;
-        } else {
-            return Entrance.stair;
-        }
+        return Entrance.gully;
     }
 }
 
 bool isRolledKept(ref const Vertex at, ulong hash, ref Bed bed) {
     double depth = depthOf(at);
-    return depth <= bed.bottom && depth >= bed.top && unitOf(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
+    return depth <= bed.bottom + WELL_SLACK && depth >= bed.top && unitOf(hash, KEEP_SALT) < bed.tuning.keepOdds[bandOf(depth)] && hasHeadroom(at, bed);
+}
+
+bool isRoofed(double relief, double height) {
+    return relief - RELIEF_SLACK - height >= SURFACE_KEPT + LEAST_HEADROOM;
 }
 
 bool hasHeadroom(ref const Vertex at, ref Bed bed) {
-    return bed.mouth != Mouth.open || at.frame.probeRelief() - RELIEF_SLACK - at.height >= SURFACE_KEPT + LEAST_HEADROOM;
+    return bed.mouth != Mouth.open || isRoofed(at.frame.probeRelief(), at.height);
 }
 
 bool keepsInRock(ref const Vertex at, ulong hash, ref Bed bed) {
@@ -491,7 +483,7 @@ Parent levelParentOf(ref const Vertex at, ref Bed bed) {
         if (fabs(at.climbs[way]) <= LEAST_CLIMB) {
             Vertex beside = neighborOf(at, way);
             ulong hash = beside.frame.probeHash(SitePart.vertex);
-            if (hash < least && !(beside.height < at.height) && !isSurface(beside) && isWalkableGrade(at, beside) && keeps(beside, hash, bed)) {
+            if (hash < least && !(beside.height < at.height - LEVEL_SLACK) && !isSurface(beside) && isWalkableGrade(at, beside) && keeps(beside, hash, bed)) {
                 least = hash;
                 best = Parent(way, Found.some);
             }

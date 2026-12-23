@@ -92,17 +92,18 @@ ExitStatus printCaveCensus(ref const Worlds worlds, FILE* output, float radius, 
     return exitStatus(!problem.isPresent);
 }
 
+bool isAirBeside(const(Chunk)* chunk, ubyte dimension, Vec3!int cell, size_t axis, int step) {
+    Vec3!int beside = cell;
+    beside[axis] += step;
+    return beside[axis] >= 0 && beside[axis] < dimension && chunk.voxels.at(cellIndex(dimension, beside.x, beside.y, beside.z)) == Material.none;
+}
+
 bool touchesAir(const(Chunk)* chunk, ubyte dimension, Vec3!int cell) {
-    foreach (axis; 0 .. 3) {
-        foreach (step; [-1, 1]) {
-            Vec3!int beside = cell;
-            beside[axis] += step;
-            if (beside[axis] >= 0 && beside[axis] < dimension && chunk.voxels.at(cellIndex(dimension, beside.x, beside.y, beside.z)) == Material.none) {
-                return true;
-            }
-        }
+    size_t axis = 0;
+    while (axis < 3 && !isAirBeside(chunk, dimension, cell, axis, -1) && !isAirBeside(chunk, dimension, cell, axis, 1)) {
+        axis += 1;
     }
-    return false;
+    return axis < 3;
 }
 
 ExitStatus printSurfaceCensus(ref const Worlds worlds, FILE* output, float radius, ubyte dimension, Worldgen worldgen) {

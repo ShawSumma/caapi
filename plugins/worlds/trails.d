@@ -103,16 +103,19 @@ bool probeMouthBehind(Turtle heading, ulong vertex, ref const caves.Root root, i
     } else if (steps == 0) {
         return false;
     } else {
-        foreach (way; groundWaysOf(heading)) {
-            Turtle child = way.forward(1);
-            ulong childVertex = child.probeHash(SitePart.vertex);
-            Pointer up = parentOf(child, childVertex);
-            if (up.found == Found.some && up.vertex == vertex && probeMouthBehind(child, childVertex, root, steps - 1)) {
-                return true;
-            }
+        Turtle[GROUND_EDGES] ways = groundWaysOf(heading);
+        uint index = 0;
+        while (index < GROUND_EDGES && !probeMouthThrough(ways[index].forward(1), vertex, root, steps - 1)) {
+            index += 1;
         }
-        return false;
+        return index < GROUND_EDGES;
     }
+}
+
+bool probeMouthThrough(Turtle child, ulong vertex, ref const caves.Root root, int steps) {
+    ulong childVertex = child.probeHash(SitePart.vertex);
+    Pointer up = parentOf(child, childVertex);
+    return up.found == Found.some && up.vertex == vertex && probeMouthBehind(child, childVertex, root, steps);
 }
 
 void trailAlong(Turtle start, Lie lie, ref const Land land) {

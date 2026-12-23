@@ -6,17 +6,16 @@ import app.scripts.tests : CHARRING;
 import common.content.data : loadData;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph;
-import contract.content : ContentRef, Happening, Holder;
+import contract.content : ContentRef, Happening, Holder, Play;
 import plugins.game.notes : NoteKind;
-import plugins.game.play : BROKE, Play;
+import plugins.game.play : BROKE;
 import walk = app.scripts.walk;
 
 enum string HOOK_GIFT = "game:charcoal";
 enum string HOOK_NOTE = "a mod heard the block break";
 enum double GROUND_PITCH = 60;
 
-void hearBreaks(const(void)* host, Happening happening) {
-    const(Play)* play = cast(const(Play)*) host;
+void hearBreaks(const(Play)* play, Happening happening) {
     if (happening.event == BROKE) {
         play.give(play, HOOK_GIFT, 1);
         play.learn(play, CHARRING);

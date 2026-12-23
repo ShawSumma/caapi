@@ -1,6 +1,6 @@
 module app.script;
 
-import core.stdc.math : acosf, fabsf, floor;
+import core.stdc.math : acosf, fabsf, floor, tanhf;
 import core.stdc.stdio : FILE, fclose, fopen, fprintf, snprintf, stderr;
 import app.probes : UnloadedCount, isLoadedAround, probeFrameDrift, unloadedWithin;
 import app.scripts.claims : Ledger;
@@ -12,6 +12,12 @@ import base.vector3 : dot, magnitude, rejectAlong;
 import client.arguments : ExitStatus, StructureName, choiceNamed, exitStatus;
 import client.streaming : Pacing;
 import client.growing : growthProblem;
+import client.world : forwardRay;
+import common.graph : Graph;
+import common.material : MaterialSet, has, including, without;
+import common.node : ChunkSlot;
+import common.raycast.graph : rayCast;
+import plugins.game.around : BlockSpot, spotAt;
 import client.structures : StructureProblem;
 import common.character.controller : Footing, MovementMode;
 import common.perception : presetNamed;
@@ -24,8 +30,10 @@ import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, Stack;
 import plugins.crafting.items : Item, itemNamed, itemOf;
 import plugins.game.bindings : Bound, boundNamed, extraOf, isExtra;
 import plugins.game.game : ChunkSupply, Game, RouteWaypoint;
+import plugins.game.hud : LINE_CAPACITY, hasSemicolon;
 import plugins.game.input : letGo;
 import plugins.game.keys : FrameInput, KEY_COUNT, Key;
+import plugins.game.notes : describe;
 import plugins.game.restart : restartGame;
 import plugins.game.senses : perceive;
 import plugins.game.ui : Screen, UiAction, UiKind;
@@ -179,10 +187,19 @@ struct Script {
 
     ExitStatus run(ScriptBody body) {
         body(this);
+        checkNotes();
         if (isFailed) {
             fprintf(report, "script error: %s\n", failure.ptr);
         }
         return exitStatus(!isFailed);
+    }
+
+    void checkNotes() {
+        char[LINE_CAPACITY] buffer;
+        foreach (ref note; game.chat.slice()) {
+            const(char)[] told = describe(game, note, buffer[]);
+            check(!hasSemicolon(told),"a note holds a semicolon: %.*s", cast(int) told.length, told.ptr);
+        }
     }
 
     void fail(Args...)(const(char)* format, Args args) {
@@ -486,7 +503,16 @@ struct Script {
     }
 
     bool isClearAhead(Length distance) const {
-        return game.world.isClearAhead(distance.value);
+        MaterialSet seen = game.world.view.visible;
+        Maybe!BlockSpot spot = spotAt(game, game.world.cameraPosition);
+        if (spot.exists) {
+            const(Graph)* graph = &game.world.graph;
+            Material around = graph.chunks.at(ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner)).voxels.at(spot.value.cell);
+            if (graph.materials.seeThrough.has(around)) {
+                seen = seen.without(MaterialSet.init.including(around));
+            }
+        }
+        return !game.world.graph.rayCast(game.world.cameraPosition, forwardRay(), tanhf(distance.value), seen).exists;
     }
 
     void enterStructure(Length height) {

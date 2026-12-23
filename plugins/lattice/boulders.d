@@ -1,14 +1,15 @@
 module plugins.lattice.boulders;
 
-import core.stdc.math : asinh, cbrt, cos, cosh, fabs, floor, pow, sin, sinh, sqrt;
+import core.stdc.math : asinh, cbrt, cos, cosh, fabs, pow, sin, sinh, sqrt;
 import core.stdc.stdlib : calloc, free, malloc;
 import contract.material : Material;
 import contract.site : Box, Pen, SitePart, Span;
-import plugins.lattice.room : QUARTERS, Rising, Room, cellPointOf, groundIn, heightOf, isPainter, kleinOf, risingAt, roomOf, undersideAt;
-import plugins.lattice.weave : HANG_CLEAR, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, placeWith, strutOf, wovenOf, Lattice, Materials;
-import plugins.pharmacology.branching : AXES, Body, BodyCell, Flesh, Frame, Tissue, bodyOf, eachCell, frameOf, generatedOf, isLevelTied, placeSeedOf, placedOf, planOf, tipsAtFirst;
+import plugins.branching.branching : AXES, Body, BodyCell, Flesh, Frame, Tissue, bodyOf, eachCell, frameOf, generatedOf, isLevelTied, placeSeedOf, placedOf, planOf, tipsAtFirst;
+import plugins.lattice.room : QUARTERS, Rising, Room, cellPointOf, groundIn, heightOf, kleinOf, risingAt, roomOf, undersideAt;
+import plugins.lattice.weave : HANG_CLEAR, Lattice, Materials, Place, Region, Rule, Sides, Stair, Woven, axisOf, besideEach, isHung, isKept, isSamePlace, lieIn, placeWith, strutOf, wovenOf;
 import plugins.turtle.lorentz : applied, boostAlong, boostTo, inverted, minkowski, pointAt, product, tangentOf;
-import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, Turtle, backOf, between, boxOf, hashed, isWellVertex, signOf, smoothed, unitOf;
+import plugins.turtle.turtle : Axis, Drawing, Found, Lie, PI, RADIANS_PER_DEGREE, Turtle, backOf, between, boxOf, hashed, isPainter, isWellVertex, signOf, unitOf;
+import plugins.turtle.vectors : Vec, crossed, dot, length, minus, noiseAt, normalized, plus, rejected, scaled, squared;
 
 enum ulong BOULDER_SALT = 0x424F554C;
 enum ulong CLUSTER_SALT = 0x434C5553;
@@ -82,13 +83,13 @@ enum Stone : ubyte {
 }
 
 struct Crater {
-    double[3] centre;
+    Vec centre;
     double radius;
 }
 
 struct Boulder {
     double[16] place;
-    double[3] axes;
+    Vec axes;
     double reach;
     double lumps;
     double wave;
@@ -107,7 +108,7 @@ struct Boulder {
 
 struct Dusting {
     double[4] ground;
-    double[3] up;
+    Vec up;
     double repose;
     double step;
     double bowl;
@@ -186,29 +187,19 @@ struct Octant {
     int z;
 }
 
-double[3] sphereAt(ulong seed, ulong heightSalt, ulong turnSalt) {
+Vec sphereAt(ulong seed, ulong heightSalt, ulong turnSalt) {
     double height = 2 * unitOf(seed, heightSalt) - 1;
     double turn = 2 * PI * unitOf(seed, turnSalt);
     double across = sqrt(1 - height * height);
-    return [across * cos(turn), across * sin(turn), height];
+    return Vec(across * cos(turn), across * sin(turn), height);
 }
 
 double[16] turnOf(ulong seed) {
-    double[3] first = sphereAt(seed, BOULDER_TURN_SALTS[0], BOULDER_TURN_SALTS[1]);
-    double[3] guess = sphereAt(seed, BOULDER_TURN_SALTS[2], BOULDER_TURN_SALTS[3]);
-    double along = guess[0] * first[0] + guess[1] * first[1] + guess[2] * first[2];
-    double[3] second = [guess[0] - along * first[0], guess[1] - along * first[1], guess[2] - along * first[2]];
-    double length = sqrt(second[0] * second[0] + second[1] * second[1] + second[2] * second[2]);
-    second = [second[0] / length, second[1] / length, second[2] / length];
-    double[3] third = [first[1] * second[2] - first[2] * second[1], first[2] * second[0] - first[0] * second[2], first[0] * second[1] - first[1] * second[0]];
-    double[16] made = 0;
-    foreach (row; 0 .. 3) {
-        made[row] = first[row];
-        made[4 + row] = second[row];
-        made[8 + row] = third[row];
-    }
-    made[15] = 1;
-    return made;
+    Vec first = sphereAt(seed, BOULDER_TURN_SALTS[0], BOULDER_TURN_SALTS[1]);
+    Vec guess = sphereAt(seed, BOULDER_TURN_SALTS[2], BOULDER_TURN_SALTS[3]);
+    Vec second = guess.rejected(first).normalized;
+    Vec third = first.crossed(second);
+    return [first.x, first.y, first.z, 0, second.x, second.y, second.z, 0, third.x, third.y, third.z, 0, 0, 0, 0, 1];
 }
 
 Turtle[WAYS] waysOf(Turtle chunk) {
@@ -289,12 +280,12 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
     double longest = boulder.reach / (1 + boulder.lumps * LUMP_BOUND);
     double middle = longest * between(vertex, BOULDER_MIDDLE_SALT, LEAST_MIDDLE_AXIS, 1);
     double shortest = middle * between(vertex, BOULDER_SHORT_SALT, LEAST_SHORT_AXIS, 1);
-    boulder.axes = [longest, middle, shortest];
+    boulder.axes = Vec(longest, middle, shortest);
     double mean = cbrt(longest * middle * shortest);
     boulder.wave = LUMP_WAVES / mean;
-    double[3] way = sphereAt(vertex, BOULDER_DRIFT_SALTS[0], BOULDER_DRIFT_SALTS[1]);
+    Vec way = sphereAt(vertex, BOULDER_DRIFT_SALTS[0], BOULDER_DRIFT_SALTS[1]);
     double drift = (room.reach - boulder.reach) * cbrt(unitOf(vertex, BOULDER_DRIFT_SALTS[2]));
-    double[16] moved = boostAlong([way[0] * drift, way[1] * drift, way[2] * drift]);
+    double[16] moved = boostAlong(way.scaled(drift));
     double[16] turned = turnOf(vertex);
     boulder.place = product(moved, turned);
     boulder.craterCount = cast(uint)(unitOf(vertex, CRATER_COUNT_SALT) * (MOST_CRATERS + 1));
@@ -303,13 +294,11 @@ Boulder boulderOf(ulong vertex, ref const Room room, Bouldered held, ref const R
     }
     foreach (index; 0 .. boulder.craterCount) {
         ulong seed = hashed(vertex, CRATER_SALT + index);
-        double[3] toward = sphereAt(seed, CRATER_WAY_SALTS[0], CRATER_WAY_SALTS[1]);
+        Vec toward = sphereAt(seed, CRATER_WAY_SALTS[0], CRATER_WAY_SALTS[1]);
         double radius = mean * LEAST_CRATER * pow(MOST_CRATER / LEAST_CRATER, unitOf(seed, CRATER_SIZE_SALT));
         double surface = 1 / shapeOf(boulder, toward);
-        double[3] onSurface = [toward[0] * surface, toward[1] * surface, toward[2] * surface];
-        surface *= 1 + boulder.lumps * lumpsAt(boulder, onSurface);
-        double beyond = surface + CRATER_RISE * radius;
-        boulder.craters[index] = Crater([toward[0] * beyond, toward[1] * beyond, toward[2] * beyond], radius);
+        surface *= 1 + boulder.lumps * lumpsAt(boulder, toward.scaled(surface));
+        boulder.craters[index] = Crater(toward.scaled(surface + CRATER_RISE * radius), radius);
     }
     if (isGrownVertex(vertex, kind)) {
         boulder.growth = Found.some;
@@ -333,62 +322,31 @@ Material dustOf(ulong vertex, ref const Materials materials) {
     return materials.dusts.items[index];
 }
 
-double shapeOf(ref const Boulder boulder, double[3] at) {
-    double x = at[0] / boulder.axes[0];
-    double y = at[1] / boulder.axes[1];
-    double z = at[2] / boulder.axes[2];
-    return sqrt(x * x + y * y + z * z);
+double shapeOf(ref const Boulder boulder, Vec at) {
+    return Vec(at.x / boulder.axes.x, at.y / boulder.axes.y, at.z / boulder.axes.z).length;
 }
 
-double cornerValue(ulong seed, double x, double y, double z) {
-    ulong mixed = hashed(hashed(seed, cast(ulong) cast(long) x), cast(ulong) cast(long) y);
-    return 2 * unitOf(mixed, cast(ulong) cast(long) z) - 1;
+double valueAt(ulong seed, Vec at, double wave) {
+    return 2 * noiseAt(seed, at, 1 / wave) - 1;
 }
 
-double valueAt(ulong seed, double x, double y, double z) {
-    double lowX = floor(x);
-    double lowY = floor(y);
-    double lowZ = floor(z);
-    double sx = smoothed(x - lowX);
-    double sy = smoothed(y - lowY);
-    double sz = smoothed(z - lowZ);
-    double[2] planes;
-    foreach (step; 0 .. 2) {
-        double front = cornerValue(seed, lowX, lowY, lowZ + step) * (1 - sx) + cornerValue(seed, lowX + 1, lowY, lowZ + step) * sx;
-        double back = cornerValue(seed, lowX, lowY + 1, lowZ + step) * (1 - sx) + cornerValue(seed, lowX + 1, lowY + 1, lowZ + step) * sx;
-        planes[step] = front * (1 - sy) + back * sy;
-    }
-    return planes[0] * (1 - sz) + planes[1] * sz;
-}
-
-double lumpsAt(ref const Boulder boulder, double[3] at) {
+double lumpsAt(ref const Boulder boulder, Vec at) {
     double total = 0;
     double amplitude = 1;
     double wave = boulder.wave;
     foreach (octave; 0 .. LUMP_OCTAVES) {
-        total += amplitude * valueAt(hashed(boulder.seed, octave), at[0] * wave, at[1] * wave, at[2] * wave);
+        total += amplitude * valueAt(hashed(boulder.seed, octave), at, wave);
         amplitude *= LUMP_GAIN;
         wave *= LUMP_LACUNARITY;
     }
     return total;
 }
 
-bool isInCrater(ref const Boulder boulder, double[3] at) {
-    uint index = 0;
-    while (index < boulder.craterCount && !isInSphere(boulder.craters[index], at)) {
-        index += 1;
-    }
-    return index < boulder.craterCount;
+bool isInCrater(ref const Boulder boulder, Vec at) {
+    return bowlAt(boulder, at, 0) < boulder.craterCount;
 }
 
-bool isInSphere(ref const Crater crater, double[3] at) {
-    double x = at[0] - crater.centre[0];
-    double y = at[1] - crater.centre[1];
-    double z = at[2] - crater.centre[2];
-    return x * x + y * y + z * z < crater.radius * crater.radius;
-}
-
-bool isInside(ref const Boulder boulder, double[3] at) {
+bool isInside(ref const Boulder boulder, Vec at) {
     double shape = shapeOf(boulder, at);
     return shape < 1 + boulder.lumps * LUMP_BOUND && shape < 1 + boulder.lumps * lumpsAt(boulder, at) && !isInCrater(boulder, at);
 }
@@ -410,34 +368,26 @@ bool isCellInside(ref const Boulder boulder, ref const double[16] toBoulder, dou
 }
 
 double patchAt(ref const Boulder boulder, ref const double[16] toBoulder, ref const Room room, int[3] cell) {
-    double[3] at = tangentOf(applied(toBoulder, pointAt(room.centres[cell[0]], room.centres[cell[1]], room.centres[cell[2]])));
-    return valueAt(boulder.patchSeed, at[0] * boulder.patchWave, at[1] * boulder.patchWave, at[2] * boulder.patchWave);
-}
-
-double[3] normalized(double[3] way) {
-    double length = sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
-    return [way[0] / length, way[1] / length, way[2] / length];
+    Vec at = tangentOf(applied(toBoulder, pointAt(room.centres[cell[0]], room.centres[cell[1]], room.centres[cell[2]])));
+    return valueAt(boulder.patchSeed, at, boulder.patchWave);
 }
 
 Dusting dustingOf(Turtle chunk, ref const Room room, ref const double[16] toBoulder) {
     double[4] ground = groundIn(chunk);
     double[4] lifted = applied(toBoulder, ground);
-    return Dusting(ground, normalized([lifted[0], lifted[1], lifted[2]]), cos(REPOSE_DEGREES * PI / 180), NORMAL_STEP_CELLS * room.cell, BOWL_CELLS * room.cell);
+    return Dusting(ground, Vec(lifted[0], lifted[1], lifted[2]).normalized, cos(REPOSE_DEGREES * RADIANS_PER_DEGREE), NORMAL_STEP_CELLS * room.cell, BOWL_CELLS * room.cell);
 }
 
-double fieldAt(ref const Boulder boulder, double[3] at) {
+double fieldAt(ref const Boulder boulder, Vec at) {
     return shapeOf(boulder, at) - (1 + boulder.lumps * lumpsAt(boulder, at));
 }
 
-bool isNearSphere(ref const Crater crater, double[3] at, double reach) {
-    double x = at[0] - crater.centre[0];
-    double y = at[1] - crater.centre[1];
-    double z = at[2] - crater.centre[2];
+bool isNearSphere(ref const Crater crater, Vec at, double reach) {
     double radius = crater.radius + reach;
-    return x * x + y * y + z * z < radius * radius;
+    return at.minus(crater.centre).squared < radius * radius;
 }
 
-uint bowlAt(ref const Boulder boulder, double[3] at, double reach) {
+uint bowlAt(ref const Boulder boulder, Vec at, double reach) {
     uint index = 0;
     while (index < boulder.craterCount && !isNearSphere(boulder.craters[index], at, reach)) {
         index += 1;
@@ -445,28 +395,21 @@ uint bowlAt(ref const Boulder boulder, double[3] at, double reach) {
     return index;
 }
 
-double[3] normalAt(ref const Boulder boulder, double[3] at, double step, uint bowl) {
-    double[3] made = 0;
-    if (bowl < boulder.craterCount) {
-        foreach (axis; 0 .. 3) {
-            made[axis] = boulder.craters[bowl].centre[axis] - at[axis];
-        }
-    } else {
-        foreach (axis; 0 .. 3) {
-            double[3] ahead = at;
-            double[3] behind = at;
-            ahead[axis] += step;
-            behind[axis] -= step;
-            made[axis] = fieldAt(boulder, ahead) - fieldAt(boulder, behind);
-        }
-    }
-    return normalized(made);
+double fieldRise(ref const Boulder boulder, Vec at, Vec step) {
+    return fieldAt(boulder, at.plus(step)) - fieldAt(boulder, at.minus(step));
 }
 
-double dustCellsAt(ref const Boulder boulder, ref const Dusting dusting, double[3] at) {
+Vec normalAt(ref const Boulder boulder, Vec at, double step, uint bowl) {
+    if (bowl < boulder.craterCount) {
+        return boulder.craters[bowl].centre.minus(at).normalized;
+    } else {
+        return Vec(fieldRise(boulder, at, Vec(step, 0, 0)), fieldRise(boulder, at, Vec(0, step, 0)), fieldRise(boulder, at, Vec(0, 0, step))).normalized;
+    }
+}
+
+double dustCellsAt(ref const Boulder boulder, ref const Dusting dusting, Vec at) {
     uint bowl = bowlAt(boulder, at, dusting.bowl);
-    double[3] normal = normalAt(boulder, at, dusting.step, bowl);
-    double facing = normal[0] * dusting.up[0] + normal[1] * dusting.up[1] + normal[2] * dusting.up[2];
+    double facing = normalAt(boulder, at, dusting.step, bowl).dot(dusting.up);
     double deep = boulder.dustCells;
     if (bowl < boulder.craterCount) {
         deep += CRATER_DUST_CELLS;
@@ -598,7 +541,7 @@ bool isAfloat(Turtle chunk, ref const Boulder boulder, ref const Room room, ref 
 
 bool isStairWay(Turtle way, ref Rule rule) {
     Woven woven = wovenOf(way, rule);
-    return woven.found == Found.some && isKept(way, woven) && axisOf(way) == Axis.z && strutOf(way, *woven.weave, rule, Axis.z, way.edgeCells()).stair == Stair.spiral && isHung(way, lieIn(way, rule), rule.abyss);
+    return woven.found == Found.some && isKept(way, woven) && axisOf(way) == Axis.z && strutOf(way, *woven.weave, rule, Axis.z, way.edgeCells()).stair == Stair.flights && isHung(way, lieIn(way, rule), rule.abyss);
 }
 
 bool hasStairAt(Turtle chunk, ref Rule rule) {

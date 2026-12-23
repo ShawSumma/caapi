@@ -1,7 +1,7 @@
 module plugins.lattice.storeys;
 
 import core.stdc.math : fabs;
-import plugins.lattice.regions : unitRoll;
+import plugins.lattice.regions : Laid, unitRoll;
 import plugins.turtle.turtle : Found, mixed;
 
 enum uint STOREYS = 2;
@@ -116,51 +116,74 @@ double wayOddsOn(W, S)(ref W walker, S edge) {
     }
 }
 
-bool isRawWalk(W, S)(ref W walker, S edge) {
-    return isLevelEdge(walker, edge) && unitRoll(walker.edgeHashOf(edge), WALK_SALT) < wayOddsOn(walker, edge);
+bool isRolledWay(W, S)(ref W walker, S edge, double rolled) {
+    return rolled < walker.ways.wayOdds * walker.leastWayShare() || rolled < wayOddsOn(walker, edge);
 }
 
-uint rawWalksAt(W, S)(ref W walker, S vertex, ulong except) {
+bool isRawWalk(W, S)(ref W walker, S edge) {
+    ulong hash = walker.edgeHashOf(edge);
+    final switch (walker.rawWalks.known(hash)) {
+        case Laid.unknown:
+            return walker.rawWalks.keep(hash, unitRoll(hash, WALK_SALT) < walker.ways.wayOdds && isLevelEdge(walker, edge) && isRolledWay(walker, edge, unitRoll(hash, WALK_SALT)));
+        case Laid.no:
+            return false;
+        case Laid.yes:
+            return true;
+    }
+}
+
+bool hasRawWalks(W, S)(ref W walker, S vertex, ulong except, uint least) {
     uint count = 0;
     foreach (edge; walker.edgesAt(vertex)) {
-        if (walker.edgeHashOf(edge) != except && isRawWalk(walker, edge)) {
+        if (count < least && walker.edgeHashOf(edge) != except && isRawWalk(walker, edge)) {
             count += 1;
         }
     }
-    return count;
+    return count >= least;
+}
+
+bool isLedOn(W, S)(ref W walker, S edge, ulong cameBy, uint remaining) {
+    ulong hash = walker.edgeHashOf(edge);
+    return hash != cameBy && isRawWalk(walker, edge) && reachesOn(walker, walker.backOf(edge), hash, remaining - 1);
 }
 
 bool reachesOn(W, S)(ref W walker, S at, ulong cameBy, uint remaining) {
     if (remaining == 0) {
         return true;
     } else {
+        bool reached = false;
         foreach (edge; walker.edgesAt(at)) {
-            ulong hash = walker.edgeHashOf(edge);
-            if (hash != cameBy && isRawWalk(walker, edge) && reachesOn(walker, walker.backOf(edge), hash, remaining - 1)) {
-                return true;
-            }
+            reached = reached || isLedOn(walker, edge, cameBy, remaining);
         }
-        return false;
+        return reached;
     }
 }
 
 bool isStubFrom(W, S)(ref W walker, S edge) {
     ulong hash = walker.edgeHashOf(edge);
-    return !reachesOn(walker, walker.backOf(edge), hash, STUB_EDGES) && rawWalksAt(walker, edge, hash) >= 2;
+    return !reachesOn(walker, walker.backOf(edge), hash, STUB_EDGES) && hasRawWalks(walker, edge, hash, 2);
 }
 
 bool isWalkway(W, S)(ref W walker, S edge) {
-    return isRawWalk(walker, edge) && !isStubFrom(walker, edge) && !isStubFrom(walker, walker.backOf(edge));
+    ulong hash = walker.edgeHashOf(edge);
+    final switch (walker.walkways.known(hash)) {
+        case Laid.unknown:
+            return walker.walkways.keep(hash, isRawWalk(walker, edge) && !isStubFrom(walker, edge) && !isStubFrom(walker, walker.backOf(edge)));
+        case Laid.no:
+            return false;
+        case Laid.yes:
+            return true;
+    }
 }
 
-uint walkwaysAt(W, S)(ref W walker, S vertex) {
+bool hasWalkways(W, S)(ref W walker, S vertex, uint least) {
     uint count = 0;
     foreach (edge; walker.edgesAt(vertex)) {
-        if (isWalkway(walker, edge)) {
+        if (count < least && isWalkway(walker, edge)) {
             count += 1;
         }
     }
-    return count;
+    return count >= least;
 }
 
 int gapOf()(ref const WaySettings ways) {
@@ -200,13 +223,13 @@ Run!S runFrom(W, S)(ref W walker, S foot) {
     Storey high = storeyOf(walker.heightOf(at), walker.cells, walker.ways);
     ulong seed = walker.vertexHashOf(at) ^ walker.edgeHashOf(foot);
     if (upright && high.found == Found.some && walker.isOpenAt(foot, walker.heightOf(foot)) && walker.isOpenAt(at, walker.heightOf(at))) {
-        if (low.found == Found.some && unitRoll(seed, CLIMB_SALT) < walker.ways.climbOdds && (walkwaysAt(walker, foot) > 0 || walkwaysAt(walker, at) > 0)) {
+        if (low.found == Found.some && unitRoll(seed, CLIMB_SALT) < walker.ways.climbOdds && (hasWalkways(walker, foot, 1) || hasWalkways(walker, at, 1))) {
             if (unitRoll(seed, VINE_SALT) < walker.ways.vineShare) {
                 run.climb = Climb.vine;
             } else {
                 run.climb = Climb.stair;
             }
-        } else if (isUnderStoreys(walker.heightOf(foot), walker.cells, walker.ways) && unitRoll(seed, DROP_SALT) < walker.ways.dropOdds && walkwaysAt(walker, at) > 0) {
+        } else if (isUnderStoreys(walker.heightOf(foot), walker.cells, walker.ways) && unitRoll(seed, DROP_SALT) < walker.ways.dropOdds && hasWalkways(walker, at, 1)) {
             run.climb = Climb.drop;
         }
     }

@@ -40,12 +40,11 @@ layout(push_constant) uniform PushConstants {
 };
 
 bool is_in_frustum(vec4 center) {
-    for (uint plane = 0; plane < FRUSTUM_PLANES; plane++) {
-        if (minkowski(frustum_planes[plane], center) < -cull_sinh_radius) {
-            return false;
-        }
+    uint plane = 0;
+    while (plane < FRUSTUM_PLANES && !(minkowski(frustum_planes[plane], center) < -cull_sinh_radius)) {
+        plane += 1;
     }
-    return true;
+    return plane == FRUSTUM_PLANES;
 }
 
 void main() {

@@ -157,19 +157,21 @@ MaybeIndex!uint refusedDependencyOf(const(Manifest)[] manifests, ref const ModOr
 }
 
 bool isReady(const(Manifest)[] manifests, ref const ModOrder order, uint mod, const(uint)[] placed) {
-    foreach (ref needed; manifests[mod].dependencies) {
-        MaybeIndex!uint provider = providerOf(manifests, order, needed.name);
-        if (provider.exists) {
-            uint index = 0;
-            while (index < placed.length && placed[index] != provider.value) {
-                index += 1;
-            }
-            if (index == placed.length) {
-                return false;
-            }
-        }
+    const(Dependency)[] needed = manifests[mod].dependencies;
+    size_t index = 0;
+    while (index < needed.length && !isAwaited(manifests, order, needed[index].name, placed)) {
+        index += 1;
     }
-    return true;
+    return index == needed.length;
+}
+
+bool isAwaited(const(Manifest)[] manifests, ref const ModOrder order, const(char)[] name, const(uint)[] placed) {
+    MaybeIndex!uint provider = providerOf(manifests, order, name);
+    size_t index = 0;
+    while (provider.exists && index < placed.length && placed[index] != provider.value) {
+        index += 1;
+    }
+    return provider.exists && index == placed.length;
 }
 
 ModOrder orderMods(const(Manifest)[] manifests) {

@@ -5,9 +5,9 @@ import contract.binding : List, bound;
 import contract.content : Content;
 import contract.material : Material;
 import contract.site : Box, Down, Pen, SitePart, Span, Spot, Turn, Weight;
-import plugins.lattice.room : isPainter;
 import plugins.turtle.lorentz : inverted, product;
-import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, lowerOf, roll, signedKleinOf, unitOf;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, isPainter, lowerOf, roll, signedKleinOf, unitOf;
+import plugins.turtle.vectors : Vec;
 import plugins.worlds.finds : RUIN_SALT;
 import plugins.worlds.tuning : Pass, Worlds;
 
@@ -211,22 +211,16 @@ bool isColumn()(ref const Layout layout, int i, int j) {
     return isRingColumn(layout, i, j) || (j == layout.along - 2 && (i == 1 || i == layout.across - 2));
 }
 
-struct Spot3 {
-    double x = 0;
-    double y = 0;
-    double z = 0;
+Vec standOf()(ref const Layout layout) {
+    return Vec(0, layout.offeringY + STAND_AHEAD + 0.5, STAND_OVER);
 }
 
-Spot3 standOf()(ref const Layout layout) {
-    return Spot3(0, layout.offeringY + STAND_AHEAD + 0.5, STAND_OVER);
+Vec altarSpotOf()(ref const Layout layout) {
+    return Vec(0.5, layout.altarY + 0.5, 1.5);
 }
 
-Spot3 altarSpotOf()(ref const Layout layout) {
-    return Spot3(0.5, layout.altarY + 0.5, 1.5);
-}
-
-Spot3 offeringSpotOf()(ref const Layout layout) {
-    return Spot3(0.5, layout.offeringY + 0.5, 0.5);
+Vec offeringSpotOf()(ref const Layout layout) {
+    return Vec(0.5, layout.offeringY + 0.5, 0.5);
 }
 
 struct Collapse {
@@ -1122,17 +1116,17 @@ void temples(Turtle start, Pass pass, ref const Worlds worlds) {
     }
 }
 
-Spot3 bodyIn(Turtle anchor, ref const Temple temple) {
+Vec bodyIn(Turtle anchor, ref const Temple temple) {
     Spot spot = anchor.probeSpot();
     double half = temple.cells / 2.0;
     if (spot.y >= half) {
         Spot beyond = anchor.pitchUp().forward(1).pitchDown().probeSpot();
-        return Spot3(beyond.x, temple.front * (beyond.y + temple.cells), beyond.z);
+        return Vec(beyond.x, temple.front * (beyond.y + temple.cells), beyond.z);
     } else if (spot.y < -half) {
         Spot behind = anchor.pitchDown().forward(1).pitchUp().probeSpot();
-        return Spot3(behind.x, temple.front * (behind.y - temple.cells), behind.z);
+        return Vec(behind.x, temple.front * (behind.y - temple.cells), behind.z);
     } else {
-        return Spot3(spot.x, temple.front * spot.y, spot.z);
+        return Vec(spot.x, temple.front * spot.y, spot.z);
     }
 }
 
@@ -1143,7 +1137,7 @@ bool isWithinTemple(Relay found, Anchor anchor, ref const Worlds worlds) {
         return false;
     } else {
         const(Layout)* layout = &temple.layout;
-        Spot3 at = bodyIn(relay.at, temple);
+        Vec at = bodyIn(relay.at, temple);
         return at.x >= -layout.baseX && at.x < layout.baseX && at.y >= -layout.baseY && at.y < layout.baseY + 1 && at.z >= -STEPS && at.z < layout.top;
     }
 }
@@ -1189,6 +1183,6 @@ Placed placedUnder(Turtle ground, ref const Worlds worlds) {
     }
 }
 
-Spot columnSpotOf(ref const Temple temple, Spot3 at) {
+Spot columnSpotOf(ref const Temple temple, Vec at) {
     return Spot(cast(float) at.x, cast(float)(temple.front * at.y), cast(float) at.z);
 }

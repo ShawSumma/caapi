@@ -2,6 +2,7 @@ module common.edits;
 
 import base.array : Array;
 import base.hashmap : HashMap;
+import base.maybe : Maybe;
 import base.units : Time;
 import common.node : Chunk, ChunkId;
 import common.worldgen.lineage : Heft, Lineage;
@@ -10,6 +11,7 @@ import contract.material : Material;
 struct CellEdit {
     uint cell;
     Material material;
+    Maybe!Material was;
 }
 
 struct RecordTag {
@@ -41,12 +43,23 @@ struct ChunkEdits {
         return index;
     }
 
-    size_t indexOfCell(uint cell) const {
-        size_t index = 0;
-        while (index < cells.length && cells.ptr[index].cell != cell) {
-            index += 1;
+    size_t placeOfCell(uint cell) const {
+        size_t first = 0;
+        size_t last = cells.length;
+        while (first < last) {
+            size_t middle = (first + last) / 2;
+            if (cells.ptr[middle].cell < cell) {
+                first = middle + 1;
+            } else {
+                last = middle;
+            }
         }
-        return index;
+        return first;
+    }
+
+    bool hasCell(uint cell) const {
+        size_t index = placeOfCell(cell);
+        return index < cells.length && cells.ptr[index].cell == cell;
     }
 
     void drop(uint cell) {
@@ -58,19 +71,25 @@ struct ChunkEdits {
     }
 
     void unset(uint cell) {
-        size_t index = indexOfCell(cell);
-        if (index < cells.length) {
-            cells.ptr[index] = cells.ptr[cells.length - 1];
+        if (hasCell(cell)) {
+            foreach (index; placeOfCell(cell) + 1 .. cells.length) {
+                cells.ptr[index - 1] = cells.ptr[index];
+            }
             cells.length -= 1;
         }
     }
 
-    void set(uint cell, Material material) {
-        size_t index = indexOfCell(cell);
-        if (index < cells.length) {
-            cells.ptr[index].material = material;
+    void set(uint cell, Material material, Maybe!Material was) {
+        size_t place = placeOfCell(cell);
+        if (hasCell(cell)) {
+            cells.ptr[place].material = material;
         } else {
-            cells.append(CellEdit(cell, material));
+            CellEdit made = CellEdit(cell, material, was);
+            cells.append(made);
+            foreach_reverse (index; place + 1 .. cells.length) {
+                cells.ptr[index] = cells.ptr[index - 1];
+            }
+            cells.ptr[place] = made;
         }
     }
 }
@@ -89,10 +108,10 @@ struct EditStore {
         return found;
     }
 
-    void record(ChunkId chunk, uint cell, Material material) {
+    void record(ChunkId chunk, uint cell, Material material, Maybe!Material was) {
         ChunkEdits* found = ensure(chunk);
         size_t before = found.cells.length;
-        found.set(cell, material);
+        found.set(cell, material, was);
         cellCount += found.cells.length - before;
         revision += 1;
     }
@@ -147,9 +166,10 @@ struct EditStore {
     }
 }
 
-void applyEdits(ref const ChunkEdits edits, Chunk* chunk, ubyte dimension) {
+void applyEdits(ref ChunkEdits edits, Chunk* chunk, ubyte dimension) {
     Material[] cells = chunk.denseVoxels(dimension);
-    foreach (edit; edits.cells.slice()) {
+    foreach (ref edit; edits.cells.slice()) {
+        edit.was = Maybe!Material.of(cells[edit.cell]);
         cells[edit.cell] = edit.material;
     }
     chunk.markEdited();

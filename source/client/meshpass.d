@@ -9,6 +9,7 @@ import base.numbers : higherOf;
 import base.parallel : Help, Pace, ParallelJob;
 import base.splitmix : SplitMix;
 import client.detail : DetailSampler, DetailZone, FaceDetail;
+import client.lightpass : isLightAwaited;
 import client.meshing : Blended, Meshed, Mesher, Quad;
 import client.streaming : Streamer;
 import client.world : LocalWorld;
@@ -371,22 +372,27 @@ bool isComingIn(ref const Graph graph, ref const Streamer streamer, ref const Ne
 }
 
 bool isBesideUnsettled(ref const Graph graph, ChunkSlot slot) {
-    foreach (direction; DIRECTIONS) {
-        Maybe!ChunkSlot neighbor = graph.chunkNeighborSlot(slot, direction);
-        if (neighbor.exists && (graph.chunks.at(neighbor.value).state == ChunkState.generating || graph.chunks.at(neighbor.value).state == ChunkState.dropped || graph.chunks.at(neighbor.value).isResolving)) {
-            return true;
-        }
+    uint side = 0;
+    while (side < DIRECTIONS.length && !isUnsettled(graph, graph.chunkNeighborSlot(slot, DIRECTIONS[side]))) {
+        side += 1;
     }
-    return false;
+    return side < DIRECTIONS.length;
+}
+
+bool isUnsettled(ref const Graph graph, Maybe!ChunkSlot chunk) {
+    return chunk.exists && (graph.chunks.at(chunk.value).state == ChunkState.generating || graph.chunks.at(chunk.value).state == ChunkState.dropped || graph.chunks.at(chunk.value).isResolving);
 }
 
 Maybe!ChunkSlot comingAmong(const(MeshBatch)* batch, const(Awaited)[] lacked) {
-    foreach (awaited; lacked) {
-        if (awaited.part < CORNER_COUNT && batch.isComing(ChunkSlot(awaited.slot, cast(Corner) awaited.part))) {
-            return Maybe!ChunkSlot.of(ChunkSlot(awaited.slot, cast(Corner) awaited.part));
-        }
+    size_t index = 0;
+    while (index < lacked.length && !(lacked[index].part < CORNER_COUNT && batch.isComing(ChunkSlot(lacked[index].slot, cast(Corner) lacked[index].part)))) {
+        index += 1;
     }
-    return Maybe!ChunkSlot.init;
+    if (index < lacked.length) {
+        return Maybe!ChunkSlot.of(ChunkSlot(lacked[index].slot, cast(Corner) lacked[index].part));
+    } else {
+        return Maybe!ChunkSlot.init;
+    }
 }
 
 void meshJob(void* context, size_t index, uint worker) {
@@ -409,9 +415,9 @@ void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
                 output.dropped.append(neighbor.value);
             }
         }
-        if (chunk.isResolving || (*graph).isBesideUnsettled(slot)) {
+        if (chunk.isResolving || (*graph).isBesideUnsettled(slot) || (*graph).isLightAwaited(slot)) {
             output.waiting.append(slot);
-        } else {
+        } else if (graph.chunks.lightAt(slot).isLightable()) {
             meshChunk(batch, *output, chunk, slot);
         }
     }
@@ -421,18 +427,27 @@ void meshChunk(MeshBatch* batch, ref WorkerMeshes output, const(Chunk)* chunk, C
     const(Graph)* graph = batch.graph;
     Level level = Level.fine;
     double began = nowMilliseconds();
-    Meshed made = output.mesher.mesh(*graph, slot, level);
-    output.meshed += 1;
-    output.ended = nowMilliseconds();
-    double took = output.ended - began;
-    output.busyMilliseconds += took;
-    if (took > output.slowest.milliseconds) {
-        output.slowest = MeshCost(took, cast(uint) made.quads.length, level);
+    output.mesher.gather(*graph, slot);
+    if (isAlreadyPutOff(batch, output, chunk)) {
+        settleMeshed(batch, output, slot, Meshed(null, Glow.none, Blended.none, Neighborhood.partial), level);
+    } else {
+        Meshed made = output.mesher.meshGathered(*graph, slot, level);
+        output.meshed += 1;
+        output.ended = nowMilliseconds();
+        double took = output.ended - began;
+        output.busyMilliseconds += took;
+        if (took > output.slowest.milliseconds) {
+            output.slowest = MeshCost(took, cast(uint) made.quads.length, level);
+        }
+        settleMeshed(batch, output, slot, made, level);
     }
-    settleMeshed(batch, output, slot, made, level);
 }
 
-void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, ref const Meshed made, Level level) {
+bool isAlreadyPutOff(const(MeshBatch)* batch, ref const WorkerMeshes output, const(Chunk)* chunk) {
+    return output.mesher.lacking.read != Neighborhood.whole && (chunk.drawn == Drawn.whole || comingAmong(batch, output.mesher.awaited.slice()).exists);
+}
+
+void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, Meshed made, Level level) {
     const(Graph)* graph = batch.graph;
     const(Chunk)* chunk = graph.chunks.at(slot);
     const(Awaited)[] lacked = output.mesher.awaited.slice();

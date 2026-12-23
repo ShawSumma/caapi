@@ -34,7 +34,9 @@ import client.arguments : ArgumentCursor, ExitStatus, HELP_OPTION, NOT_A_NUMBER,
 import client.plugins : Worlds, gatherWorlds;
 import client.png : PngImage, RGB_BYTES, readPng;
 import core.stdc.stdlib : abs;
+import client.sampler : Profiling;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import common.color : LUMA, srgbToLinear;
 import common.graph : Graph, ROOT_NODE;
 import common.material : materialCount;
@@ -89,6 +91,7 @@ enum Option : ubyte {
     iterations,
     samples,
     height,
+    profile,
     brief,
     help,
     showVersion,
@@ -101,6 +104,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.iterations: OptionSpec("--iterations", "<count>", "how many times bench-nearby runs"),
     Option.samples: OptionSpec("--samples", "<count>", "how many nodes past the load radius check-far-lamps samples (at most 4096)"),
     Option.height: OptionSpec("--height", "<cells>", "the height slice prints"),
+    Option.profile: OptionSpec("--profile", "", "sample where bench-gen spends its time"),
     Option.brief: OptionSpec("--brief", "", "tests, views and films print only the scripts that failed, which those were, the slowest and the tally"),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
@@ -225,6 +229,7 @@ struct HeadlessArguments {
     Maybe!float height;
     Maybe!Command command;
     RunKind kind;
+    Profiling profiling;
     Reports reports;
     const(Worlds)* worlds;
 
@@ -255,6 +260,9 @@ struct HeadlessArguments {
                 break;
             case Option.height:
                 height = number(option, cursor.next());
+                break;
+            case Option.profile:
+                profiling = Profiling.on;
                 break;
             case Option.brief:
                 reports = Reports.failed;
@@ -332,6 +340,8 @@ struct HeadlessArguments {
             return StartupError(worlds.allNames(), "needs a structure world", null, COMMANDS[command.value].name);
         } else if ((command.value == Command.captureSample || command.value == Command.farImage) && outputPath is null) {
             return StartupError(null, "needs --out <file> to say where the capture goes", null, COMMANDS[command.value].name);
+        } else if (profiling == Profiling.on && command.value != Command.benchGen) {
+            return StartupError(null, "is only for bench-gen", null, OPTIONS[Option.profile].name);
         } else if (takesSelectors() && unknownSelector().exists) {
             return StartupError(ENUM_NAMES!Topic[], "knows no topic by this name and no test whose name starts with it:", unknownSelector().value, COMMANDS[command.value].name);
         } else {
@@ -564,7 +574,7 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, Worlds* worlds, ref
             status = checkOrder(*worlds, output, CHUNK_DIMENSION, arguments.worldgen);
             break;
         case Command.benchGen:
-            status = benchGen(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
+            status = benchGen(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen, arguments.profiling);
             break;
         case Command.benchMesh:
             status = benchMesh(*worlds, output, radius, CHUNK_DIMENSION, arguments.worldgen);
@@ -594,7 +604,7 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, Worlds* worlds, ref
             writeModData(arguments, *worlds, output);
             break;
         case Command.contentCheck:
-            status = checkContent(*worlds, output, CHUNK_DIMENSION);
+            status = checkContent(worlds, output, CHUNK_DIMENSION);
             break;
         case Command.captureSample:
             status = writeCaptureSample(output, worlds, arguments.worldgen);
@@ -654,11 +664,16 @@ double levelAt(const(ubyte)[] pixels, uint width, uint x, uint y) {
 }
 
 ExitStatus printImageRegion(ref const HeadlessArguments arguments, FILE* output) {
-    ExitStatus status = ExitStatus.failed;
     if (arguments.prefixes.length != 5) {
         fprintf(output, "image-region: needs a PNG file and x0 y0 x1 y1\n");
-        return status;
+        return ExitStatus.failed;
+    } else {
+        return measureRegion(arguments, output);
     }
+}
+
+ExitStatus measureRegion(ref const HeadlessArguments arguments, FILE* output) {
+    ExitStatus status = ExitStatus.failed;
     Maybe!float[4] bounds;
     foreach (index; 0 .. 4) {
         bounds[index] = numberIn(arguments.prefixes.ptr[index + 1]);
@@ -732,7 +747,7 @@ ExitStatus printImageRegion(ref const HeadlessArguments arguments, FILE* output)
 
 ExitStatus writeCaptureSample(FILE* output, Worlds* worlds, Worldgen worldgen) {
     ClientConfig config;
-    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE);
+    Game game = Game.make(worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
     game.supply = ChunkSupply.onDemand;
     StructureProblem problem = game.placeStructure();
     bool written = false;

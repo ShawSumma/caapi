@@ -291,15 +291,15 @@ struct VulkanCore {
         VkQueueFamilyProperties[MOST_QUEUE_FAMILIES] families;
         uint familyCount = MOST_QUEUE_FAMILIES;
         vkGetPhysicalDeviceQueueFamilyProperties(candidate, &familyCount, families.ptr);
-        foreach (family; 0 .. familyCount) {
-            if ((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0) {
-                bool presentable = isPresentable(candidate, family);
-                if (presentable) {
-                    return Maybe!uint.of(family);
-                }
-            }
+        uint family = 0;
+        while (family < familyCount && !((families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0 && isPresentable(candidate, family))) {
+            family += 1;
         }
-        return Maybe!uint.init;
+        if (family < familyCount) {
+            return Maybe!uint.of(family);
+        } else {
+            return Maybe!uint.init;
+        }
     }
 
     void createDevice() {

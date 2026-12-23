@@ -222,11 +222,11 @@ bool isAdjacentTo(Face a, Face b) {
     return HONEYCOMB.isAdjacent(a, b);
 }
 
-ushort adjacentFaces(Face face) {
+pragma(inline, true) ushort adjacentFaces(Face face) {
     return HONEYCOMB.adjacent[face];
 }
 
-ushort faceBit(Face face) {
+pragma(inline, true) ushort faceBit(Face face) {
     return cast(ushort)(1u << face);
 }
 
@@ -246,7 +246,7 @@ bool isBeyond(Face face, Point!float point) {
     return HONEYCOMB.normals[face].minkowski(point.v) > BEYOND_TOLERANCE * point.v.c[3];
 }
 
-Face[3] faces(Corner corner) {
+pragma(inline, true) Face[3] faces(Corner corner) {
     return HONEYCOMB.cornerFaces[corner];
 }
 
@@ -255,11 +255,11 @@ bool isOnFace(Corner corner, Face face) {
     return held[0] == face || held[1] == face || held[2] == face;
 }
 
-Corner[3] across(Corner corner) {
+pragma(inline, true) Corner[3] across(Corner corner) {
     return HONEYCOMB.across[corner];
 }
 
-AxisMap[3] axisMaps(Corner corner) {
+pragma(inline, true) AxisMap[3] axisMaps(Corner corner) {
     return HONEYCOMB.axisMaps[corner];
 }
 

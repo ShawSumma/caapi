@@ -8,6 +8,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.readiness : Readiness;
+import base.vector3 : Vec3, dot;
 import client.structures : StructureProblem;
 import common.character.controller : MovementMode;
 import common.position : Position;
@@ -33,6 +34,10 @@ import plugins.game.clones : toggleRecording;
 import plugins.pharmacology.compounds : chooseCompound, keepCompound, synthesize;
 import plugins.pharmacology.state : compounds, organism, pharma, pharmacy;
 
+enum double SAVED_YAW = 70;
+enum double SAVED_PITCH = 25;
+enum float SAVED_FACING_SLACK = 1e-4f;
+
 void saveOutrun(ref Script world) {
     world.defaultWorld();
     world.live();
@@ -41,7 +46,10 @@ void saveOutrun(ref Script world) {
     world.hold(Key.forward);
     world.wait(OUTRUN_SECONDS);
     world.release(Key.forward);
+    world.look(degrees(SAVED_YAW), degrees(SAVED_PITCH));
+    world.step();
     Position before = world.game.characterState.position;
+    Vec3!float facing = world.game.camera.forward();
     Writer writer;
     writeGame(world.game, writer);
     Worldgen worldgen = world.game.world.graph.worldgen;
@@ -58,6 +66,8 @@ void saveOutrun(ref Script world) {
         Position after = world.game.characterState.position;
         float apart = largestDifference(before.local, after.local);
         world.link(Topic.saves, Topic.world, "A game saved while the body outruns the loading of the world comes back with the body where it was: in the same node, its frame the same.", after.node == before.node && apart < 1e-4f, Measure.of("seconds flown at full speed first", OUTRUN_SECONDS), Measure.of("same node", after.node == before.node), Measure.of("largest difference in its frame", apart));
+        float turned = 1 - facing.dot(world.game.camera.forward());
+        world.claim(Topic.saves, "A game comes back looking the way it looked when it was saved.", turned < SAVED_FACING_SLACK, Measure.of("one less the cosine between the views", turned));
     }
     saved.release();
     writer.bytes.release();
@@ -180,7 +190,7 @@ void saveQueue(ref Script world) {
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     copy.supply = ChunkSupply.onDemand;
     copy.rules = Rules.creative;
     SaveData data;
@@ -229,7 +239,7 @@ void saveLostRecipe(ref Script world) {
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     copy.supply = ChunkSupply.onDemand;
     SaveData data;
     const(char)* problem = readGame(writer.bytes.slice(), copy, data);
@@ -277,7 +287,7 @@ void saveRoundTrip(ref Script world) {
     Writer writer;
     writeGame(world.game, writer);
     ClientConfig config;
-    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage);
+    Game copy = Game.make(world.game.world.graph.worldgen, config.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     copy.supply = ChunkSupply.onDemand;
     SaveData data;
     const(char)* problem = readGame(writer.bytes.slice(), copy, data);
@@ -310,7 +320,7 @@ void saveRoundTrip(ref Script world) {
         world.link(Topic.saves, Topic.clones, "A save keeps every clone: its name, what it holds, where it starts and every frame of its recording.", copy.clones.length == world.game.clones.length && framesKept == world.game.clones.ptr[0].tape.frames.length && carried == GIVEN_BLOCKS && startApart < SAVE_PLACE_TOLERANCE, Measure.of("clones loaded back", copy.clones.length), Measure.of("frames", framesKept), Measure.of("blocks it holds", carried), Measure.of("start came back this far", startApart));
         world.link(Topic.saves, Topic.navigation, "A save keeps the player's marks, their names and which one the map leads to.", markApart < SAVE_PLACE_TOLERANCE && copy.led == world.game.led, Measure.of("marks loaded back", copy.marks.length), Measure.of("mark came back this far from where it was", markApart), Measure.of("leading to mark", copy.led.value));
     }
-    Game other = Game.make(Worldgen.makeDefault(world.game.loaded.palette), config.reach, world.game.plugins, world.game.linkage);
+    Game other = Game.make(Worldgen.makeDefault(world.game.loaded.palette), config.reach, world.game.plugins, world.game.linkage, world.game.world.streamer.workerCount);
     SaveData refused;
     world.claim(Topic.saves, "A save made in one world does not load into another.", readGame(writer.bytes.slice(), other, refused) !is null);
     refused.release();

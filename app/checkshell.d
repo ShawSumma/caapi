@@ -14,7 +14,7 @@ import common.graph : Graph;
 import common.node : Voxels, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch;
-import common.view : Foresight, GraphView;
+import common.view : Foresight, GraphView, ViewSet;
 import common.worldgen.generation : ChunkParams, ChunkStructure, GeneratedVoxels, Worldgen;
 import common.worldgen.horospheres : chunkPointOf;
 import common.worldgen.plane : cubePoint;
@@ -131,7 +131,7 @@ ExitStatus checkShell(ref const Worlds worlds, FILE* output, ubyte dimension, Wo
             }
             targets.append(at);
         }
-        graph.threadViews.begin(graph, 1, Foresight.provisional);
+        graph.threadViews.begin(graph, ViewSet.graph, 1, Foresight.provisional);
         GraphView* view = &graph.threadViews[0];
         foreach (sample, at; targets.slice()) {
             uint slot = view.slotOf(at.node).value;

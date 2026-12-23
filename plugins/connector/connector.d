@@ -6,21 +6,20 @@ import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag;
-import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
+import plugins.connector.course : Course, Gate, IMPERIAL, Step, TIGHT, quartersOf;
 import plugins.connector.dress : End, Half, band, boughs, crown, knots, lamp, roomsOf, roots, trunk;
-import plugins.connector.flight : FLIGHT_SPREAD, Sweeps, isKnownThrough, sweep, sweepsOf;
+import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
-import plugins.turtle.turtle : Doorstep, Drawing, Offset, STORY, Turtle, boxOf, cellFrom, cornersOf, floorMod, layDoorstep, mixed, risenSpan, surfaceCell;
+import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, FACE_CORNERS, Offset, STORY, Turtle, aroundCorner, boxOf, cellFrom, cornersOf, floorMod, layDoorstep, mixed, risenSpan, surfaceCell, upright;
 
 enum int BROAD_HALF = 10;
 enum int INNER = HALF_WIDTH - 1;
 enum int FLIP_SLACK = 2;
 enum int TUNNEL_GAP = 5;
-enum int SPIRAL_HALF = 9;
+enum int LEAP_SLACK = 2;
 enum int APRON = 2;
 enum uint MOST_FLIGHT_EDGES = 3;
-enum int PAD_DEPTH = 8;
-enum Span PAD_WIDTH = Span(-8, 7);
+enum uint MOST_LANDING_EDGES = 5;
 enum float DOOR_STAND = 1.5f;
 enum float OUTSIDE_STAND = 0.5f;
 enum int OPEN_GROUND = 0;
@@ -29,11 +28,8 @@ immutable Span[2] GLASS = [Span(-3, -2), Span(1, 2)];
 immutable Span[4] SLITS = [Span(-7, -6), Span(-3, -2), Span(1, 2), Span(5, 6)];
 enum int SLIT_EVERY = 2 * STORY;
 enum int SLIT_HEIGHT = 5;
-enum Span WELL = Span(2, 3);
-enum int WELL_CATCH = 7;
+enum Span CORE = Span(-1, 0);
 enum ulong STYLE_SALT = 0x3C6EF372;
-enum int COLUMN_HALF = 2;
-enum int COLUMN_LAMP_EVERY = 14;
 immutable int[3] HALL_PILLAR_X = [-6, -1, 4];
 immutable int[2] HALL_PILLAR_Y = [-5, 4];
 enum int PILLAR_LAMP_EVERY = 11;
@@ -110,7 +106,7 @@ struct Stair {
     }
 
     static Stair walled(Layout layout) {
-        return Stair(&TIGHT, HALF_WIDTH, 0, TIGHT.period + floorMod(layout.top, 2), Crossing.leap);
+        return Stair(&TIGHT, HALF_WIDTH, 0, TIGHT.period + floorMod(layout.top, LEAP_SLACK), Crossing.leap);
     }
 
     static Stair open(const(Course)* course, int half, Layout layout) {
@@ -122,24 +118,23 @@ struct Stair {
     }
 }
 
-Stair stairOf(Style style, Layout layout) {
-    final switch (style) {
-        case Style.tower:
-        case Style.paired:
-            return Stair.walled(layout);
-        case Style.hidden:
-            return Stair.bare();
-        case Style.spiral:
-            return Stair.open(&GRAND, SPIRAL_HALF, layout);
-        case Style.straight:
-            assert(false);
-        case Style.hall:
-            return Stair.open(&IMPERIAL, BROAD_HALF, layout);
-    }
+enum Shell : ubyte {
+    tower,
+    hall,
+    hidden,
+    paired,
 }
 
-Box cells(Span along, Span across, Span z) {
-    return boxOf(Span(along.low - INNER, along.high - INNER), Span(across.low - INNER, across.high - INNER), z);
+Stair stairOf(Shell shell, Layout layout) {
+    final switch (shell) {
+        case Shell.tower:
+        case Shell.paired:
+            return Stair.walled(layout);
+        case Shell.hidden:
+            return Stair.bare();
+        case Shell.hall:
+            return Stair.open(&IMPERIAL, BROAD_HALF, layout);
+    }
 }
 
 Box square(int half, Span z) {
@@ -186,21 +181,8 @@ void deck(Turtle tower, Palette palette, int half, Layout layout) {
 }
 
 void core(Turtle tower, Material material, Material band, Layout layout) {
-    tower.paint(material, cells(WELL, WELL, riseOf(layout)));
-    tower.paint(band, cells(WELL, WELL, riseOf(layout)), Rhythm(TIGHT.period, floorMod(layout.base, TIGHT.period), 1));
-}
-
-void ring(Turtle tower, Material material, int half, Span z, Rhythm rows) {
-    tower.paint(material, boxOf(Span(-half, half - 1), Span(-half, -half), z), rows);
-    tower.paint(material, boxOf(Span(-half, half - 1), Span(half - 1, half - 1), z), rows);
-    tower.paint(material, boxOf(Span(-half, -half), Span(-half, half - 1), z), rows);
-    tower.paint(material, boxOf(Span(half - 1, half - 1), Span(-half, half - 1), z), rows);
-}
-
-void spiral(Turtle tower, Palette palette, Layout layout, ref const Materials materials) {
-    tower.paint(Material.none, square(SPIRAL_HALF, roomOf(layout)));
-    tower.paint(palette.wall, square(COLUMN_HALF, riseOf(layout)));
-    ring(tower, materials.light, COLUMN_HALF, roomOf(layout), Rhythm(COLUMN_LAMP_EVERY, floorMod(layout.base + COLUMN_LAMP_EVERY / 2, COLUMN_LAMP_EVERY), 1));
+    tower.paint(material, boxOf(CORE, CORE, riseOf(layout)));
+    tower.paint(band, boxOf(CORE, CORE, riseOf(layout)), Rhythm(TIGHT.period, floorMod(layout.base, TIGHT.period), 1));
 }
 
 void post(Turtle tower, Palette palette, int x, int y, Layout layout, ref const Materials materials) {
@@ -355,10 +337,6 @@ void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout lay
     }
 }
 
-void pad(Turtle door, int half, int floor, Material material) {
-    door.paint(material, boxOf(Span(-half, -half + PAD_DEPTH - 1), PAD_WIDTH, Span(floor, floor)));
-}
-
 struct Landfall {
     int position;
     int gate;
@@ -506,18 +484,55 @@ Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection 
     if (how.pick == StylePick.forced) {
         return how.style;
     } else {
-        Style rolled = styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex), *how.materials);
-        if (rolled == Style.straight && (risen.edges > MOST_FLIGHT_EDGES || probeRisingAlong(site, risen))) {
-            return Style.spiral;
+        return rolledStyle(site, risen, upperTag, *how.materials);
+    }
+}
+
+Style rolledStyle(Turtle site, ref const Risen risen, uint upperTag, ref const Materials materials) {
+    Style rolled = styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex), materials);
+    if (rolled == Style.straight && risen.edges > MOST_FLIGHT_EDGES) {
+        return Style.tower;
+    } else {
+        return rolled;
+    }
+}
+
+bool probeUnderFlight(Turtle corner, ref const Risen risen, ref const Materials materials) {
+    if (!risen.hasRisen) {
+        return false;
+    } else {
+        Turtle foot = Turtle(corner.api, risen.foot);
+        if (rolledStyle(foot, risen, risen.tag.value, materials) != Style.straight) {
+            return false;
         } else {
-            return rolled;
+            ulong vertex = corner.probeHash(SitePart.vertex);
+            Turtle[CORNER_WAYS] ways = aroundCorner(foot);
+            uint index = 0;
+            while (index < CORNER_WAYS * MOST_LANDING_EDGES && ways[index % CORNER_WAYS].forward(1 + index / CORNER_WAYS).probeHash(SitePart.vertex) != vertex) {
+                index += 1;
+            }
+            return index < CORNER_WAYS * MOST_LANDING_EDGES;
         }
     }
 }
 
-bool probeRisingAlong(Turtle site, ref const Risen risen) {
-    Turtle along = towerOf(site, risen).forward(risen.edges).right();
-    return along.forward(1).probeRising().exists || along.forward(2).probeRising().exists;
+bool probeTakenAlong(Turtle way, int edges, ref const Sweeps sweeps) {
+    Turtle over = upright(way).forward(edges).rollLeft().pitchDown();
+    int lowerEdges = sweeps.lower.edgesPast();
+    int upperEdges = sweeps.upper.edgesPast();
+    int under = 1;
+    while (under <= lowerEdges && !way.forward(under).probeLowerTaken()) {
+        under += 1;
+    }
+    int above = 1;
+    while (under > lowerEdges && above <= upperEdges && !probeUpperTaken(over.forward(above))) {
+        above += 1;
+    }
+    return under <= lowerEdges || above <= upperEdges;
+}
+
+bool probeUpperTaken(Turtle vertex) {
+    return vertex.probeRising().exists || vertex.probePort() || vertex.probeSown();
 }
 
 bool hasRoomToClimb(Layout layout) {
@@ -541,12 +556,12 @@ void connect(Turtle site, ref const Risen risen, uint upperTag, Connection how) 
 
 bool probeOwnsFoot(Turtle face, ref const Risen risen) {
     ulong foot = Turtle(face.api, risen.foot).probeHash(SitePart.vertex);
-    foreach (corner; cornersOf(face)) {
-        if (corner.probeHash(SitePart.vertex) == foot && corner.probeOwns(SitePart.vertex)) {
-            return true;
-        }
+    Turtle[FACE_CORNERS] corners = cornersOf(face);
+    uint index = 0;
+    while (index < FACE_CORNERS && !(corners[index].probeHash(SitePart.vertex) == foot && corners[index].probeOwns(SitePart.vertex))) {
+        index += 1;
     }
-    return false;
+    return index < FACE_CORNERS;
 }
 
 void footTile(const(Api)* api, Site foot, const(Risen)* risen, const(void)* data) {
@@ -557,78 +572,94 @@ Turtle towerOf(Turtle site, ref const Risen risen) {
     return site.pitchUp().rollRight().forward(risen.edges).pitchUp().pitchUp().rollRight();
 }
 
+bool probeSweepAlong(Turtle way, int edges, StylePick pick, Palette palette, ref const Materials materials, ref Sweeps sweeps, ref Gaps gaps) {
+    sweeps = Sweeps.init;
+    gaps = Gaps.init;
+    sweepsOf(upright(way), edges * way.edgeCells(), materials.sea, sweeps);
+    if (!sweeps.isLanded() || (pick == StylePick.rolled && probeTakenAlong(way, edges, sweeps))) {
+        return false;
+    } else {
+        return isKnownThrough(palette, sweeps, gaps);
+    }
+}
+
+bool probeSweeps(Turtle site, ref const Risen risen, StylePick pick, Palette palette, ref const Materials materials, ref Sweeps sweeps, ref Gaps gaps) {
+    Turtle[CORNER_WAYS] ways = aroundCorner(towerOf(site, risen).rollLeft().pitchDown());
+    uint index = 0;
+    while (index < CORNER_WAYS && !probeSweepAlong(ways[index], risen.edges, pick, palette, materials, sweeps, gaps)) {
+        index += 1;
+    }
+    return index < CORNER_WAYS;
+}
+
 void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, Layout layout, Ends ends) {
     Style style = chosenStyle(site, risen, upperTag, how);
     const(Materials)* materials = how.materials;
     Palette palette = materials.palettes.items[site.pick(materials.palettes.count)];
-    if (style == Style.straight) {
-        Sweeps sweeps;
-        sweepsOf(towerOf(site, risen), risen.edges * site.edgeCells(), sweeps);
-        if (sweeps.isLanded() && isKnownThrough(palette, sweeps)) {
-            sweep(palette, sweeps, how.routing, *materials);
-        } else {
-            climbingBridge(site, risen, Style.spiral, palette, how, layout, ends);
-        }
-    } else {
-        climbingBridge(site, risen, style, palette, how, layout, ends);
+    final switch (style) {
+        case Style.tower:
+            climbingBridge(site, risen, Shell.tower, palette, how, layout, ends);
+            break;
+        case Style.hall:
+            climbingBridge(site, risen, Shell.hall, palette, how, layout, ends);
+            break;
+        case Style.hidden:
+            climbingBridge(site, risen, Shell.hidden, materials.hidden, how, layout, ends);
+            break;
+        case Style.paired:
+            climbingBridge(site, risen, Shell.paired, palette, how, layout, ends);
+            break;
+        case Style.straight:
+            Sweeps sweeps;
+            Gaps gaps;
+            if (probeSweeps(site, risen, how.pick, palette, *materials, sweeps, gaps)) {
+                sweep(palette, sweeps, gaps, how.routing, *materials);
+            } else {
+                climbingBridge(site, risen, Shell.tower, palette, how, layout, ends);
+            }
+            break;
     }
 }
 
-void climbingBridge(Turtle site, ref const Risen risen, Style style, Palette chosen, Connection how, Layout layout, Ends ends) {
+void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chosen, Connection how, Layout layout, Ends ends) {
     const(Materials)* materials = how.materials;
     Palette palette = chosen;
-    if (style == Style.hidden) {
-        palette = materials.hidden;
-    }
     Palette above = palette;
-    if (style == Style.paired) {
+    if (kind == Shell.paired) {
         above = dressedIn(ends.upper, materials.palettes.items[site.pick(materials.palettes.count)], *materials);
         palette = dressedIn(ends.lower, palette, *materials);
     }
-    Stair stair = stairOf(style, layout);
+    Stair stair = stairOf(kind, layout);
     Turtle tower = towerOf(site, risen);
     int plane = risen.edges * site.edgeCells();
     if (plane < layout.base + layout.top) {
         tower.paint(Material.none, square(stair.half, Span(plane, layout.base + layout.top - 1)));
     }
-    final switch (style) {
-        case Style.tower:
+    final switch (kind) {
+        case Shell.tower:
             shell(tower, palette, layout, *materials);
             break;
-        case Style.spiral:
-            spiral(tower, palette, layout, *materials);
-            floors(tower, palette.floor, SPIRAL_HALF, layout);
-            break;
-        case Style.straight:
-            assert(false);
-        case Style.hall:
+        case Shell.hall:
             hall(tower, palette, layout, *materials);
             break;
-        case Style.hidden:
+        case Shell.hidden:
             tower.paint(palette.wall, square(stair.half, riseOf(layout)));
             deck(tower, palette, stair.half - 1, layout);
             break;
-        case Style.paired:
+        case Shell.paired:
             paired(tower, ends, palette, above, layout, *materials);
             break;
     }
     climb(tower, stair, palette.floor, above.floor, layout);
-    if (stair.course is &TIGHT) {
-        tower.paint(above.floor, cells(WELL, WELL, Span(layout.base + layout.flip + WELL_CATCH, layout.base + layout.flip + WELL_CATCH + 1)));
-    }
-    if (style == Style.hidden) {
+    if (kind == Shell.hidden) {
         core(tower, palette.trim, palette.trim, layout);
     }
     Material landing = materials.landing;
-    if (style == Style.hidden) {
+    if (kind == Shell.hidden) {
         landing = palette.floor;
     }
     Turtle lowerDoor = lowerLandfall(tower, stair).door;
     Turtle upperDoor = upperLandfall(tower, stair, layout).door;
-    if (style == Style.spiral) {
-        pad(lowerDoor, stair.half, layout.base, palette.floor);
-        pad(upperDoor, stair.half, layout.base + layout.top, above.floor);
-    }
     footing(tower, palette.wall, stair.half, layout.base, End.lower);
     footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper);
     fitDoor(lowerDoor, stair.half, layout.base, End.lower, 0, landing);

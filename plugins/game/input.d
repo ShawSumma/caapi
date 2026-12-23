@@ -33,6 +33,7 @@ enum Request : ubyte {
     nextWorld,
     menu,
     bindingsChanged,
+    snapshot,
 }
 
 struct KeyLabel {
@@ -273,6 +274,8 @@ struct Controls {
             case Action.pick:
                 game.pickBlock();
                 return Request.nothing;
+            case Action.snapshot:
+                return Request.snapshot;
             case Action.drop:
                 if (held.has(Key.down)) {
                     dropHeld(game, DropAmount.stack);

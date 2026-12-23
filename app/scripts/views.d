@@ -33,10 +33,10 @@ import app.script : NamedScript, Script, degrees, materialNamed, named;
 import app.voidregions : Sought;
 import app.scripts.hollow : hollowAboveView, hollowCorridorView, hollowEdgeView, hollowFeatureView, hollowGardenAbove, hollowMarkView, hollowMazeView, hollowTerraceView, hollowView, isFountain, isLamp, mazeAbove, mazeFrom, mazeWalk;
 import app.scripts.shipviews : TrunkSight, airBoardView, mastView, moonRimView, moonView, moonWild, monuCourt, monuCut, ochreRoofs, ochreTower, shipBusView, shipCabinOf, shipCabinView, shipDoorView, shipFootView, shipGardenView, shipNumber, shipPivotView, shipRoomView, shipTetherView, toxicView, trunkStairView, trunkView;
-import app.scripts.caves : CAVES_RISE, UNDERSIDE_PITCH, WINDOW_PITCH, WINDOW_RISE, backroomsCourt, cavesAlong, cavesFound, cavesGlow, cavesRim, foundIn, islandFound, lampBack, lampDark, mouthInside, mouthView, starField, underCave, underSpawn, underUp, underWindow, voidBelow, voidGrowth, voidPlace, voidRock;
+import app.scripts.caves : CAVES_RISE, STOREY_PITCH, UNDERSIDE_PITCH, WINDOW_PITCH, WINDOW_RISE, backroomsCourt, cavesAlong, cavesFound, cavesGlow, cavesRim, foundIn, islandFound, lampBack, lampDark, mouthInside, mouthView, starField, underCave, underSpawn, underUp, underWindow, voidBelow, voidGrowth, voidPlace, voidRock;
 import app.scripts.wells : LIBRARY_AWAY_DROP, LIBRARY_DROP, LIBRARY_FAR_DROP, LIBRARY_UP_PITCH, LIBRARY_VOID_PITCH, areaToast, atPort, catalogDesk, copyRoomCopies, copyRoomView, downWell, downWildWell, inStack, lakeView, libraryVoid, libraryWell, poleStair, routeShaftTop, signAtPort, sidedView, sinkhole, waterTank, wellBottom, wellMouth;
 import app.scripts.items : Edited, benchView, bodyDosedView, blocks, bundle, catalogView, cloneFigureView, cloneListView, cloneMiningView, cloneScreenView, cloneStridingView, cloneTurned, cloneUsingView, collectorView, corner, craftingView, cubes, dosed, floraView, grainRow, inventoryView, labView, lampDaylight, minimapFixtures, miningView, plantScan, pressView, recipeTipView, signalsView, stackingView, starterView, workbenchView;
-import app.scripts.sky : Relieved, SWEEP_VIEW_FLIGHT, aloft, arch, backrooms, backroomsDeep, backroomsTop, bigtree, cityAerial, climbTower, far, farFlight, flight, flightAside, grassLevel, horizonView, landmarkOf, landscape, lawnView, overview, planeRimView, risings, rootFoot, showcase, skyline, skyward, slope, streetFar, sweepAside, sweepDoor, sweepInside, sweepOut, terracesRising, tower, trail, trees, treetop, upStraight, valleyFloor, vaultsGallery;
+import app.scripts.sky : Relieved, SWEEP_VIEW_FLIGHT, aloft, arch, backrooms, backroomsDeep, backroomsTop, bigtree, cityAerial, climbTower, far, farFlight, flight, flightAside, flightCrest, grassLevel, horizonView, landmarkOf, landscape, lawnView, overview, planeRimView, risings, rootFoot, showcase, skyline, skyward, slope, streetFar, sweepAside, sweepDoor, sweepInside, sweepOut, terracesRising, tower, footpath, trees, treetop, upStraight, valleyFloor, vaultsGallery;
 import app.scripts.journal : earlyJournal, longJournal;
 import app.scripts.machines : wiresAndPipes;
 import app.scripts.lens : placeLensPanel;
@@ -110,18 +110,6 @@ void landmarkFound(string material, uint rings, float back, float rise, double p
         world.game.placeAt(found.value, Length(0));
         world.press(back / NOCLIP_SPEED, Key.back);
         world.press(rise / NOCLIP_SPEED, Key.down);
-        world.look(degrees(0), degrees(pitch));
-        world.step();
-    }
-}
-
-void overPort(string structure, float lift, double pitch)(ref Script world) {
-    world.structure(structure);
-    Maybe!Position port = walk.ensurePort(world);
-    world.check(port.exists, "found no port near where the world starts");
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(port.value, Length(lift));
         world.look(degrees(0), degrees(pitch));
         world.step();
     }
@@ -217,9 +205,10 @@ immutable NamedScript[] VIEWS = [
     NamedScript("grainrow", &grainRow!(Edited.none)),
     NamedScript("grainrowedited", &grainRow!(Edited.brokenAndPlaced)),
     NamedScript("toxic", &toxicView),
-    NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
+    NamedScript("arborcrown", &rising!("arbor", 0.9f, 3.5f, 60)),
+    NamedScript("foothigh", &rootFoot!(Relieved.high, 1.8f, 1.8f, 180, 52)),
     NamedScript("footdeep", &rootFoot!(Relieved.deep, 1.1f, 2.4f, 180, 25)),
-    NamedScript("valley",&rootFoot!(Relieved.deep, 1.6f, 1.6f, 180, 50)),
+    NamedScript("valley", &rootFoot!(Relieved.deep, 1.6f, 1.6f, 180, 50)),
     NamedScript("valleyfloor", &valleyFloor),
     NamedScript("arbor", &looking!("arbor", 0, -40)),
     NamedScript("escher", &looking!("escher", 0, 0)),
@@ -310,52 +299,54 @@ immutable NamedScript[] VIEWS = [
     NamedScript("city", &looking!("city", 0, -12)),
     NamedScript("climb", &climbTower),
     NamedScript("corner", &corner),
-    NamedScript("crownarch", &rising!("crown", 0, 0.6f, -12)),
-    NamedScript("crown", &looking!("crown", 0, 0)),
-    NamedScript("connectorspiral", &connectorFromAside!("stair spiral plain city one-way")),
+    NamedScript("bastionarch", &rising!("bastion", 0, 0.6f, -12)),
+    NamedScript("bastion", &looking!("bastion", 0, 0)),
+    NamedScript("connectortower", &connectorFromAside!("stair tower plain city one-way")),
     NamedScript("connectorpaired", &connectorFromAside!("stair paired wild backrooms round-trip")),
     NamedScript("connectortrunk", &connectorFromAside!("stair paired wild wild round-trip")),
     NamedScript("trunkfoot", &connectorFoot!("stair paired wild wild round-trip", 0.7f, 0.08f)),
     NamedScript("trunkaside", &connectorFoot!("stair paired wild wild round-trip", 1.5f, 0.3f)),
-    NamedScript("spiralfoot", &connectorFoot!("stair spiral wild wild round-trip", 1.5f, 0.3f)),
     NamedScript("pairedfoot", &connectorFoot!("stair paired wild backrooms round-trip", 0.7f, 0.08f)),
     NamedScript("straightfoot", &connectorFoot!("stair straight wild wild round-trip", 1.5f, 0.3f)),
     NamedScript("hallfoot", &connectorFoot!("stair hall wild city round-trip", 1.5f, 0.3f)),
     NamedScript("towerrigfoot", &connectorFoot!("stair tower wild wild round-trip", 0.9f, 0.15f)),
-    NamedScript("spiralinside", &alongRoute!("stair spiral wild wild round-trip", 9, -15)),
+    NamedScript("towerinside", &alongRoute!("stair tower wild wild round-trip", 9, -15)),
     NamedScript("straightinside", &upStraight!(6)),
     NamedScript("straightdoor", &upStraight!(0.1)),
     NamedScript("hallinside", &alongRoute!("stair hall wild wild round-trip", 6, -20)),
     NamedScript("straightflip", &upStraight!(20)),
-    NamedScript("spiralflip", &alongRoute!("stair spiral wild wild round-trip", 30, -5)),
+    NamedScript("towerflip", &alongRoute!("stair tower wild wild round-trip", 30, -5)),
     NamedScript("citystreet", &looking!("city", 40, 0)),
     NamedScript("citytunnel", &landedIn!("city", "base:gravel", 3, 0.12f)),
     NamedScript("subwayplatform", &backedFrom!("city", "base:pollen", 4, 0.06f, 0.1f, 0, 0, 90)),
     NamedScript("subwaybore", &above!("city", "base:sunlight", 4, -0.09f, 0)),
-    NamedScript("subwaymezzanine", &backedFrom!("city", "base:ceiling-tile", 4, 0.07f, 0.02f, 20, 0, 180)),
-    NamedScript("subwayentrance", &sidedView!(walk.isEntrance, 3, 10, -3, 3, -2, 8, 45)),
-    NamedScript("subwaycorner", &sidedView!(walk.isEntranceCorner, 1, 9, 1, 4, 0, 6, 80)),
-    NamedScript("shallowplatform", &sidedView!(walk.isShallowStation, 2.5f, -3, 7.5f, 2.5f, -3, 16, 5)),
-    NamedScript("subwaywell", &sidedView!(walk.isWellDoor, 0, -6, 12, 0, -10, 3, 15)),
-    NamedScript("subwaycontinued", &sidedView!(walk.isContinuedStation, 0, -5, 6.5f, 0, -5, -10, 15)),
-    NamedScript("subwaycrossing", &backedFrom!("city", "base:acacia-wood", 6, 0.08f, 0.1f, 20)),
-    NamedScript("subwayabandoned", &sidedView!(walk.isAbandonedStation, -0.5f, -6, 3, -0.5f, -7, 20, 0)),
-    NamedScript("subwaytrain", &sidedView!(walk.isDeepParkedCar, 2.5f, -8.5f, 4, 0, -9, 16, 5)),
-    NamedScript("subwayjunction", &sidedView!(walk.isRailJunction, -0.5f, -8.5f, 5, -0.5f, -11, 1, 55)),
+    NamedScript("subwayentrance", &sidedView!(walk.isEntrance, -5, 5, 10, 5, -2, 9, 30)),
+    NamedScript("subwayhall", &sidedView!(walk.isKeptStation, 4.5f, -2.5f, 4.5f, 11, -5, 11, 10)),
+    NamedScript("subwaystreet", &sidedView!(walk.isKeptStation, -5, 7, 10, 5, -2, 9, 35)),
+    NamedScript("subwayjunction", &sidedView!(walk.isKeptStation, 0, -3.5f, 10.5f, 11, -6, 10.5f, 10)),
+    NamedScript("subwaywell", &sidedView!(walk.isWellDoor, 0, -5, 10, 0, -10, 3, 15)),
+    NamedScript("subwayabandoned", &sidedView!(walk.isAbandonedStation, 4.5f, -2.5f, 4.5f, 11, -5, 11, 10)),
     NamedScript("watchtower", &landmarkFound!("worlds:watch-lamp", 8, 0.9f, 0.1f, 5)),
+    NamedScript("housepalace", &houseView!(areas.PALACE_AREA, 5.5f)),
+    NamedScript("housecrown", &houseView!(areas.CROWN_AREA, 8.5f)),
     NamedScript("towerfoot", &backedOut!("tower", 0.3f, -25)),
     NamedScript("hamletfoot", &backedOut!("hamlet", 0.2f, -8)),
     NamedScript("vaultshall", &looking!("vaults", 0, 0)),
     NamedScript("vaultscrypt", &sunk!("vaults", 0.5f, 0.5f, -10)),
+    NamedScript("vaultsfoundation", &sunk!("vaults", 0.6f, 0.5f, 0)),
     NamedScript("terraces", &looking!("terraces", 0, -15)),
     NamedScript("garden", &looking!("garden", 0, -10)),
     NamedScript("gardenbeds", &rising!("garden", 1.0f, 0.5f, 40)),
     NamedScript("trellis", &looking!("trellis", 0, -10)),
-    NamedScript("connectorstraight", &connectorFromAside!("stair straight plain city one-way")),
+    NamedScript("connectorstraight", &flightAside!("stair straight plain city one-way", 0)),
     NamedScript("straightflight", &flightAside!("stair straight wild wild round-trip", 0)),
     NamedScript("straightflightside", &flightAside!("stair straight wild wild round-trip", 90)),
-    NamedScript("sweep", &sweepAside!(SWEEP_VIEW_FLIGHT)),    NamedScript("connectorhall", &connectorFromAside!("stair hall plain city one-way")),
-    NamedScript("crowntops", &rising!("crown", 1.45f, 0.55f, -35)),
+    NamedScript("straightplain", &flightAside!("stair straight plain wild round-trip", 0)),
+    NamedScript("straightcrest", &flightCrest!("stair straight plain wild round-trip")),
+    NamedScript("straightcrestwild", &flightCrest!("stair straight wild wild round-trip")),
+    NamedScript("sweep", &sweepAside!(SWEEP_VIEW_FLIGHT, 90)),
+    NamedScript("connectorhall", &connectorFromAside!("stair hall plain city one-way")),
+    NamedScript("bastiontops", &rising!("bastion", 1.45f, 0.55f, -35)),
     NamedScript("cubes", &cubes),
     NamedScript("far", &far),
     NamedScript("flight", &flight),
@@ -375,7 +366,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("librarystair", &alongRoute!("library", 46, 35)),
     NamedScript("librarystaff", &above!("library", "game:workbench", 6, 0.12f, 89)),
     NamedScript("librarystaffroom", &backedFrom!("library", "game:workbench", 6, 0.08f, 0.3f, 5, 0, 180)),
-    NamedScript("vaultsport", &overPort!("vaults", 0.3f, 70)),
+    NamedScript("vaultsport", &atPort!("vaults", 0.15f, 0.3f, 40)),
     NamedScript("backroomswellbelow", &downWell!("backrooms", 0.5f, 0.15f, 0, 45)),
     NamedScript("vaultswellbelow", &downWell!("vaults", 0.8f, 0.15f, 0, 45)),
     NamedScript("backroomsworks", &inStack!("backrooms", 1.5f, "base:grey-brick", 0.15f, 0.25f, 0)),
@@ -470,22 +461,20 @@ immutable NamedScript[] VIEWS = [
     NamedScript("terrainswaying", &perceiving!("base:swaying", 10)),
     NamedScript("terrainwide", &perceiving!("base:wide", 10)),
     NamedScript("tower", &tower),
-    NamedScript("trail", &trail),
+    NamedScript("footpath", &footpath),
     NamedScript("treebase", &lookingHere!(-10)),
     NamedScript("trees", &trees),
     NamedScript("treetop", &treetop),
     NamedScript("wild", &routeEnd!("stair tower plain wild one-way", Maybe!size_t.init, -10)),
     NamedScript("zenith", &risings!(0.3f, -85)),
     NamedScript("caves", &cavesRim),
-    NamedScript("cavesstair", &cavesAlong!(14, 15, 40)),
-    NamedScript("mouthstair", &mouthView!("stair", 0.35f, 0.4f, 40)),
-    NamedScript("mouthpit", &mouthView!("pit", 0.35f, 0.4f, 40)),
+    NamedScript("cavesramp", &cavesAlong!(5, 6, 20)),
     NamedScript("mouthgully", &mouthView!("gully", 0.35f, 0.4f, 40)),
     NamedScript("mouthadit", &mouthView!("adit", 0.1f, 0.35f, 10)),
     NamedScript("gullyinside", &mouthInside!("gully", 3, 20)),
     NamedScript("aditinside", &mouthInside!("adit", 3, 5)),
-    NamedScript("cavesdeep", &mouthInside!("pit", 28, 0)),
-    NamedScript("cavesdome", &cavesAlong!(27, 20, -35)),
+    NamedScript("cavesdeep", &mouthInside!("gully", 11, 0)),
+    NamedScript("cavesdome", &cavesAlong!(11, 13, -35)),
     NamedScript("cavesglow", &cavesGlow),
     NamedScript("cavesgypsum", &cavesFound!("base:silty-loam", 1.8f, -10)),
     NamedScript("caveschandelier", &cavesFound!("base:snow", 1.8f, -40, Key.down, 0.3f, 0.2f)),
@@ -495,7 +484,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("vaultsgallery", &vaultsGallery),
     NamedScript("vaultspassage", &backedFrom!("vaults", "base:red-carpet", 4, 0.06f, 0.05f, 0, 0, 270)),
     NamedScript("wildport", &defaultPort!(0.15f, 0.2f, 40)),
-    NamedScript("wildwell", &defaultPort!(-1.9f, 0, -60)),
+    NamedScript("wildwell", &defaultPort!(-1.9f, 0.15f, -60)),
     NamedScript("vaultscistern", &backedFrom!("vaults", "base:water", 4, 0.1f, 0.35f, 15, 0.3f)),
     NamedScript("vaultsundercroft", &backedFrom!("vaults", "base:lava", 4, 0.1f, 0.25f, 15, 0.3f)),
     NamedScript("sinkhole", &sinkhole),
@@ -505,7 +494,15 @@ immutable NamedScript[] VIEWS = [
     NamedScript("watertank", &waterTank!(0, 0, 0, 0)),
     NamedScript("watertankabove", &waterTank!(8, -4, 0, 40)),
     NamedScript("lake", &lakeView!(0.3f, 60, 50)),
+    NamedScript("lakelow", &lakeView!(0.12f, 60, 6)),
+    NamedScript("lakeunder", &lakeView!(-0.15f, 60, -20)),
+    NamedScript("lakeaside", &lakeView!(-0.15f, 105, -20)),
+    NamedScript("lakeover", &lakeView!(0.25f, 105, 20)),
     NamedScript("backroomscourt", &backroomsCourt),
+    NamedScript("leveloffices", &areas.levelView!(areas.LEVEL_AREAS[0])),
+    NamedScript("levelhouses", &areas.levelView!(areas.LEVEL_AREAS[1])),
+    NamedScript("levelmazes", &areas.levelView!(areas.LEVEL_AREAS[2])),
+    NamedScript("levelworks", &areas.levelView!(areas.LEVEL_AREAS[3])),
     NamedScript("cityculvert", &inStack!("city", 1.85f, "base:wet-concrete", 0.15f, 0.25f, -15)),
     NamedScript("cityslag", &inStack!("city", 3.85f, "base:lava", 0.15f, 0.25f, -15)),
     NamedScript("backroomsdamp", &inStack!("backrooms", 1.85f, "base:damp-carpet", 0.15f, 0.25f, -15)),
@@ -525,6 +522,8 @@ immutable NamedScript[] VIEWS = [
     NamedScript("backroomsstairwell", &signAtPort!("backrooms", "base:sunlight", 90, 0.2f, -10)),
     NamedScript("void", &voidBelow),
     NamedScript("uppervoid", &atSight!("the upper void", 0, 0)),
+    NamedScript("geode", &atSight!("a crystal geode", 0, 0)),
+    NamedScript("ruin", &atSight!("a ruin on bottom rock", 0, 0)),
     NamedScript("waterdown", &setDown!("", "base:water", 28.6479)),
     NamedScript("lampdown", &setDown!("lattice", "base:light-panel", 68.7549)),
     NamedScript("under25", &underCave!(2.5f)),
@@ -534,6 +533,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("under90", &underSpawn!(9.0f, 0.6f)),
     NamedScript("underwindow", &underWindow!(WINDOW_RISE, WINDOW_PITCH)),
     NamedScript("underside", &underWindow!(0, UNDERSIDE_PITCH)),
+    NamedScript("storeybelow", &underWindow!(WINDOW_RISE, STOREY_PITCH)),
     NamedScript("underup", &underUp),
     NamedScript("lampback00", &lampBack!(0.0f)),
     NamedScript("lampback05", &lampBack!(0.5f)),
@@ -551,7 +551,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("voidrock", &voidRock!(0, 0)),
     NamedScript("voidrockface", &voidRock!(120, 0)),
     NamedScript("voidrockbelow", &voidRock!(240, -40)),
-    NamedScript("voidrocks", &voidRock!(60, -20, 1.1f)),
+    NamedScript("voidrockaway", &voidRock!(60, -20, 1.1f)),
     NamedScript("voidgrowth", &voidGrowth!("base:rockglow", 30, -45, 0.6f)),
     NamedScript("voidglow", &voidGrowth!("base:rockglow", 30, -15, 1.5f)),
     NamedScript("voidfruit", &strands.fruitView!(0.3f)),
@@ -947,7 +947,23 @@ void viewColumn(ref Script view, SiteFrame segment, float x, float y, float z, f
     view.wait(SETTLE_SECONDS);
     RouteWaypoint toward = climb.waypointTo(view, walk.columnPosition(view, segment, toX, toY, toZ));
     view.look(toward.yaw, degrees(0));
-    view.step();}
+    view.step();
+}
+
+enum float HOUSE_AWAY = -11;
+enum float HOUSE_EYE = 12;
+enum double HOUSE_PITCH = 15;
+
+void houseView(string area, float at)(ref Script view) {
+    view.defaultWorld();
+    Maybe!SiteFrame quarter = areas.quarterNamed(view, at, area);
+    view.check(quarter.exists, "no %s stands near where the default world starts", area.ptr);
+    if (!view.isFailed) {
+        viewColumn(view, quarter.value, HOUSE_AWAY, HOUSE_AWAY, HOUSE_EYE, at, at, HOUSE_EYE);
+        view.look(degrees(0), degrees(HOUSE_PITCH));
+        view.step();
+    }
+}
 
 enum uint AIM_TRIES = 6;
 enum double AIM_ASIDE = 8;

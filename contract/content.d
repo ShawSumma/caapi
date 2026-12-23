@@ -35,15 +35,22 @@ struct EdgeView {
     const(char)[] kind;
 }
 
+enum size_t SETTING_KEY_CAPACITY = 64;
+enum uint DECIMAL = 10;
+
+struct Define {
+    void* host;
+    ContentRef function(const(Define)* define, const(char)[] kind, const(char)[] name) node;
+    ContentRef function(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) edge;
+    ContentRef function(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) optionalEdge;
+    void function(const(Define)* define, ContentRef target, const(char)[] key, double value) number;
+    void function(const(Define)* define, ContentRef target, const(char)[] key, const(char)[] value) text;
+    void function(const(Define)* define, const(char)[] name) removeNode;
+    void function(const(Define)* define, const(char)[] kind, const(char)[] from, const(char)[] to) removeEdges;
+}
+
 struct Content {
     void* host;
-    ContentRef function(const(Content)* content, const(char)[] kind, const(char)[] name) node;
-    ContentRef function(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) edge;
-    ContentRef function(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) optionalEdge;
-    void function(const(Content)* content, ContentRef target, const(char)[] key, double value) number;
-    void function(const(Content)* content, ContentRef target, const(char)[] key, const(char)[] value) text;
-    void function(const(Content)* content, const(char)[] name) removeNode;
-    void function(const(Content)* content, const(char)[] kind, const(char)[] from, const(char)[] to) removeEdges;
     MaybeIndex!Content function(const(Content)* content, const(char)[] name) find;
     const(char)[] function(const(Content)* content, uint node) nameOf;
     const(char)[] function(const(Content)* content, uint node) kindOf;
@@ -57,6 +64,31 @@ struct Content {
     MaybeIndex!Content function(const(Content)* content, const(char)[] name) require;
     FieldShape function(const(Content)* content, const(char)[] kind, const(char)[] field) shapeOf;
     void function(const(Content)* content, uint node, const(char)[] field, Misfit misfit) misfit;
+
+    double settingAt(const(char)[] mod, const(char)[] list, uint index) const {
+        char[SETTING_KEY_CAPACITY] key;
+        size_t length = 0;
+        foreach (c; list) {
+            key[length] = c;
+            length += 1;
+        }
+        key[length] = '.';
+        length += 1;
+        char[SETTING_KEY_CAPACITY] reversed;
+        size_t digits = 0;
+        uint left = index;
+        while (left > 0 || digits == 0) {
+            reversed[digits] = cast(char)('0' + left % DECIMAL);
+            left /= DECIMAL;
+            digits += 1;
+        }
+        while (digits > 0) {
+            digits -= 1;
+            key[length] = reversed[digits];
+            length += 1;
+        }
+        return setting(&this, mod, key[0 .. length]);
+    }
 }
 
 enum FieldShape : ubyte {
@@ -78,32 +110,12 @@ struct Happening {
     const(char)[] event;
 }
 
-enum size_t SETTING_KEY_CAPACITY = 64;
-enum uint DECIMAL = 10;
-
-double settingAt(const(Content)* content, const(char)[] mod, const(char)[] list, uint index) {
-    char[SETTING_KEY_CAPACITY] key;
-    size_t length = 0;
-    foreach (c; list) {
-        key[length] = c;
-        length += 1;
-    }
-    key[length] = '.';
-    length += 1;
-    char[SETTING_KEY_CAPACITY] reversed;
-    size_t digits = 0;
-    uint left = index;
-    while (left > 0 || digits == 0) {
-        reversed[digits] = cast(char)('0' + left % DECIMAL);
-        left /= DECIMAL;
-        digits += 1;
-    }
-    while (digits > 0) {
-        digits -= 1;
-        key[length] = reversed[digits];
-        length += 1;
-    }
-    return content.setting(content, mod, key[0 .. length]);
+struct Play {
+    void* host;
+    const(Content)* content;
+    void function(const(Play)* play, const(char)[] item, uint count) give;
+    void function(const(Play)* play, const(char)[] insight) learn;
+    void function(const(Play)* play, const(char)[] text) note;
 }
 
 enum string BASE = "base";
@@ -116,15 +128,15 @@ Dependency dependencyOn(const(char)[] name) {
 
 immutable Dependency[1] ON_BASE = [dependencyOn(BASE)];
 
-alias Define = void function(const(Content)* content);
+alias Defining = void function(const(Define)* define);
 alias Resolve = void function(const(Content)* content, void* state);
-alias Hook = void function(const(void)* host, Happening happening);
+alias Hook = void function(const(Play)* play, Happening happening);
 
 struct Manifest {
     const(char)[] name;
     Version current;
     const(Dependency)[] dependencies;
-    Define define;
+    Defining define;
     Resolve resolve;
     Hook hook;
     const(char)[] settings;

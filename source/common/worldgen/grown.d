@@ -15,6 +15,7 @@ import common.worldgen.horospheres : ChunkPoint, Fill, Ground, Grounds, Horosphe
 import core.stdc.stdlib : calloc;
 import common.worldgen.palette : GreatForm, GreatTree, GroundDress, LIMB_SHARE, Palette, highestBy, lowestBy;
 import common.worldgen.plane : Plane, cubePoint, footOn;
+import common.worldgen.store : isCleared;
 import common.worldgen.strokes : Stroke, StrokeForm;
 import common.worldgen.structure : edgeCells, edgeLength;
 import contract.material : Material;
@@ -217,7 +218,7 @@ void tryRoot(ref NodeTrees trees, ref GraphView view, ref const Visit visit, ref
         double settled = fabs(asinh(normal.minkowski(at)) - here.relief);
         if (settled < SETTLED_CELLS * cell && here.relief > dress.seaLevel && !farthestFaceBeyond(Point!float(at.as!float()), ALL_FACES).exists) {
             MaybeIndex!uint tree = dress.grownAt(here.wetness, here.relief, draw.next());
-            if (tree.exists) {
+            if (tree.exists && !view.isCleared(visit.slot, chunkPointOf(Point!float(at.as!float())).corner, ground.horosphere)) {
                 Rooted root = rootedAt(at, normal);
                 growTree(trees, root, palette.greatTrees.ptr[tree.value], cell, draw, visit.motion);
             }
@@ -322,17 +323,20 @@ double cellLengthOf(ref const GraphView view) {
 
 Maybe!ulong grownPlantAt(ref GraphView view, uint slot, Vec4!float point) {
     Grounds grounds = view.ensureGrounds(slot);
+    Maybe!ulong plant;
     foreach (ref ground; grounds.items[0 .. grounds.count]) {
-        if (hasTrees(ground, view.palette)) {
+        if (!plant.exists && hasTrees(ground, view.palette)) {
             const(NodeTrees)* trees = ensureNodeTrees(view, slot, ground, view.cellLengthOf());
-            foreach (index, ref stroke; trees.strokes[0 .. trees.count]) {
-                if (stroke.holds(point, 0)) {
-                    return Maybe!ulong.of(trees.owners[index]);
-                }
+            uint index = 0;
+            while (index < trees.count && !trees.strokes[index].holds(point, 0)) {
+                index += 1;
+            }
+            if (index < trees.count) {
+                plant = Maybe!ulong.of(trees.owners[index]);
             }
         }
     }
-    return Maybe!ulong.init;
+    return plant;
 }
 
 Grown grownNear(ref GraphView view, uint slot, Corner chunk, ref const Grounds grounds, ref const CubeClimate climate) {

@@ -18,7 +18,7 @@ import plugins.game.widgets : actOn, tooltip;
 
 enum uint FIRST_ACROSS_LANE = 2;
 enum uint FIRST_DOWN_LANE = 1;
-enum uint ABOUT_COLUMNS = 30;
+enum uint ABOUT_COLUMNS = 33;
 enum uint MOST_HINT_LINES = 2;
 enum float ABOUT_SHARE = 0.42f;
 enum float LINK_SHADE = 0.22f;
@@ -30,7 +30,7 @@ enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
 enum uint MOST_PATH_POINTS = 6;
 enum string NOTHING_YET = "no place yet: each area you enter is kept here, with the ways you walk between them";
-enum string OFFERING_HINT = "the votive takes you to the chosen mark: Enter or its button beside the map; Esc keeps it";
+enum string OFFERING_HINT = "the votive takes you to the chosen mark: Enter or its button beside the map. Esc keeps it";
 
 enum Side : ubyte {
     left,
@@ -92,9 +92,8 @@ struct PlacesPanes {
 }
 
 PlacesPanes panesOf(ref const Hud hud, Box body) {
-    float pad = hud.padding();
     float about = lowerOf(hud.columns(ABOUT_COLUMNS), floorf(body.w * ABOUT_SHARE));
-    return PlacesPanes(Box(body.x, body.y, body.w - about - 2 * pad, body.h), Box(body.x + body.w - about, body.y, about, body.h));
+    return PlacesPanes(Box(body.x, body.y, body.w - about - 2 * hud.inset(), body.h), Box(body.x + body.w - about, body.y, about, body.h));
 }
 
 void clippedRect(ref Hud hud, Box clip, Box box, uint color) {
@@ -645,6 +644,7 @@ void buildPlaces(ref Hud hud, ref const Game game, Box body) {
     } else {
         drawGraph(hud, game, graph, panes.map);
     }
+    hud.rect(panes.about.x - hud.inset(), panes.about.y, hud.scale, panes.about.h, HOVERED);
     Panel panel = hud.scrollPanel(panes.about, Column.second);
     buildAbout(hud, game, panel, graph.chosen, graph.way.slice(), graph.joined);
     final switch (hinting) {

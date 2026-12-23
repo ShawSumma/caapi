@@ -1,21 +1,28 @@
 module client.graphics.shaderchecks;
 
+import base.vector3 : Vec3;
 import client.detail : DETAIL_CORNERS, DETAIL_HEIGHT_MOST, DETAIL_WORDS, SNORM_NARROW_MOST, SNORM_WIDE_MOST;
-import client.farlands : MOST_LAND_PLANES;
+import client.farlands : LandUniforms, MOST_LAND_PLANES;
 import client.graphics.core : SCENE_SAMPLES;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
-import client.graphics.uniforms : CELL_FACES, LENS_CELLS, MAP_VECTORS, VECTOR_FLOATS;
+import client.graphics.uniforms : CELL_FACES, CommonUniforms, FarUniforms, LENS_CELLS, LensUniforms, MAP_VECTORS, VECTOR_FLOATS, WaterUniforms;
+import client.meshing : AXIS_MASK, AXIS_SHIFT, CLOSED_BITS, COARSE_BIT, COORD_BITS, COORD_MASK, HUE_BITS, HUE_SHIFT, MATERIAL_MASK, MOST_CLOSED, MOST_HUE, Quad, REVERSED_BIT, SKY_BITS, SKY_SHIFT, WATER_SHIFT, WINDOW_BITS, WINDOW_SHIFT;
 import common.color : COLOR_CHANNELS;
+import common.lightfield : LEVEL_BITS, MOST_LEVEL, OPEN_LEVEL;
 import common.material : MOST_CLEAR_MATERIALS, MaterialSet;
+import common.node : COARSE_SCALE;
 import common.worldgen.farmap : LAND_ABSENT;
 import common.worldgen.gardens : GARDEN_KINDS, GARDEN_ODDS, GARDEN_SALT, Garden, LEAST_GARDEN_LEVEL, MOST_GARDEN_LEVEL, PYRAMID_SIDE, SPONGE_SIDE, TERRACE_SIDE, isPyramidSolid, isSpongeSolid;
 import common.worldgen.shell : AXIS_Y_MIX, AXIS_Z_MIX, FIRST_MIX, HEDGE_CELLS, HEDGE_RISE, LATTICE_BIAS, MAZE_GAP_SALT, MAZE_HALVES, MAZE_SALT, MOST_SHELL_REGIONS, RELIEF_OCTAVES, SALT_MIX, SECOND_MIX, SLOPE_SALT, VALUE_BITS, WARP_COMPONENTS;
+import geometry.lorentz : MATRIX_FLOATS;
 
 enum string FAR_HEADER = import("source/shaders/far.h");
 enum string FAR_STAGE = import("source/shaders/far.frag");
 enum string LAND_HEADER = import("source/shaders/land.h");
+enum string AIR_HEADER = import("source/shaders/air.h");
 enum string COMMON_HEADER = import("source/shaders/common.h");
 enum string DETAIL_HEADER = import("source/shaders/detail.h");
+enum string FACE_HEADER = import("source/shaders/face.h");
 enum string DECLARED = "const ";
 enum string ASSIGNED = " = ";
 enum double COVER_SLACK = 1e-12;
@@ -62,17 +69,25 @@ bool isDecimal()(char digit) {
     return digit >= '0' && digit <= '9';
 }
 
-double numberOf()(string value) {
-    size_t at = 0;
-    double sign = 1;
-    if (value[0] == '-') {
-        sign = -1;
-        at = 1;
+bool isNamePart()(char letter) {
+    return letter == '_' || isDecimal(letter) || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
+}
+
+void skipSpaces()(string value, ref size_t at) {
+    while (at < value.length && value[at] == ' ') {
+        at += 1;
     }
+}
+
+bool isAt()(string value, size_t at, string sign) {
+    return at + sign.length <= value.length && value[at .. at + sign.length] == sign;
+}
+
+double literalAt()(string value, ref size_t at) {
     double made = 0;
-    if (value.length > at + 2 && value[at .. at + 2] == "0x") {
+    if (isAt(value, at, "0x")) {
         at += 2;
-        while (at < value.length && value[at] != 'u') {
+        while (at < value.length && value[at] != 'u' && isNamePart(value[at])) {
             made = made * 16 + digitOf(value[at]);
             at += 1;
         }
@@ -95,12 +110,85 @@ double numberOf()(string value) {
     if (at < value.length && value[at] == 'u') {
         at += 1;
     }
+    return made;
+}
+
+double termAt()(string text, string value, ref size_t at) {
+    skipSpaces(value, at);
+    double made = 0;
+    if (value[at] == '-') {
+        at += 1;
+        made = -termAt(text, value, at);
+    } else if (value[at] == '(') {
+        at += 1;
+        made = shiftAt(text, value, at);
+        assert(value[at] == ')', value);
+        at += 1;
+    } else if (isDecimal(value[at])) {
+        made = literalAt(value, at);
+    } else {
+        size_t start = at;
+        while (at < value.length && isNamePart(value[at])) {
+            at += 1;
+        }
+        made = shaderConstant(text, value[start .. at]);
+    }
+    skipSpaces(value, at);
+    return made;
+}
+
+double productAt()(string text, string value, ref size_t at) {
+    double made = termAt(text, value, at);
+    while (at < value.length && (value[at] == '*' || value[at] == '/')) {
+        char sign = value[at];
+        at += 1;
+        double next = termAt(text, value, at);
+        if (sign == '*') {
+            made *= next;
+        } else {
+            made /= next;
+        }
+    }
+    return made;
+}
+
+double sumAt()(string text, string value, ref size_t at) {
+    double made = productAt(text, value, at);
+    while (at < value.length && (value[at] == '+' || value[at] == '-')) {
+        char sign = value[at];
+        at += 1;
+        double next = productAt(text, value, at);
+        if (sign == '+') {
+            made += next;
+        } else {
+            made -= next;
+        }
+    }
+    return made;
+}
+
+double shiftAt()(string text, string value, ref size_t at) {
+    double made = sumAt(text, value, at);
+    while (isAt(value, at, "<<")) {
+        at += 2;
+        double places = sumAt(text, value, at);
+        while (places > 0) {
+            made *= 2;
+            places -= 1;
+        }
+    }
+    return made;
+}
+
+double evaluated()(string text, string value) {
+    size_t at = 0;
+    double made = shiftAt(text, value, at);
     assert(at == value.length, value);
-    return sign * made;
+    return made;
 }
 
 double shaderConstant()(string text, string name) {
-    return numberOf(valueOf(text, name));
+    return evaluated(text, valueOf(text, name));
 }
 
 uint shaderLength()(string text, string name) {
@@ -111,13 +199,145 @@ uint shaderLength()(string text, string name) {
     }
     assert(at + opened.length < text.length, name);
     at += opened.length;
-    uint made = 0;
-    while (isDecimal(text[at])) {
-        made = made * 10 + digitOf(text[at]);
-        at += 1;
+    size_t end = at;
+    while (text[end] != ']') {
+        end += 1;
     }
-    assert(text[at] == ']', name);
+    return cast(uint) evaluated(text, text[at .. end]);
+}
+
+struct BlockField {
+    string name;
+    string scalar;
+    size_t offset;
+    size_t size;
+}
+
+struct ShaderType {
+    string name;
+    string scalar;
+    size_t alignment;
+    size_t size;
+}
+
+enum size_t VECTOR_BYTES = VECTOR_FLOATS * float.sizeof;
+
+immutable ShaderType[6] SHADER_TYPES = [
+    ShaderType("float", "float", float.sizeof, float.sizeof),
+    ShaderType("uint", "uint", uint.sizeof, uint.sizeof),
+    ShaderType("vec2", "float", 2 * float.sizeof, 2 * float.sizeof),
+    ShaderType("vec4", "float", VECTOR_BYTES, VECTOR_BYTES),
+    ShaderType("uvec4", "uint", VECTOR_BYTES, VECTOR_BYTES),
+    ShaderType("mat4", "float", VECTOR_BYTES, MATRIX_FLOATS * float.sizeof),
+];
+
+ShaderType typeNamed()(string name) {
+    size_t index = 0;
+    while (index < SHADER_TYPES.length && SHADER_TYPES[index].name != name) {
+        index += 1;
+    }
+    assert(index < SHADER_TYPES.length, name);
+    return SHADER_TYPES[index];
+}
+
+BlockField[] shaderFields()(string text, string opened) {
+    size_t at = 0;
+    while (!isAt(text, at, opened)) {
+        at += 1;
+        assert(at < text.length, opened);
+    }
+    at += opened.length;
+    BlockField[] made;
+    size_t end = 0;
+    while (!isAt(text, at, "\n}")) {
+        at += 1;
+        skipSpaces(text, at);
+        size_t start = at;
+        while (isNamePart(text[at])) {
+            at += 1;
+        }
+        ShaderType type = typeNamed(text[start .. at]);
+        skipSpaces(text, at);
+        start = at;
+        while (isNamePart(text[at])) {
+            at += 1;
+        }
+        string name = text[start .. at];
+        size_t size = type.size;
+        if (text[at] == '[') {
+            assert(type.size % VECTOR_BYTES == 0, name);
+            start = at + 1;
+            while (text[at] != ']') {
+                at += 1;
+            }
+            size *= cast(size_t) evaluated(text, text[start .. at]);
+            at += 1;
+        }
+        assert(text[at] == ';', name);
+        at += 1;
+        size_t offset = (end + type.alignment - 1) / type.alignment * type.alignment;
+        made ~= BlockField(name, type.scalar, offset, size);
+        end = offset + size;
+    }
     return made;
+}
+
+template ScalarOf(T) {
+    static if (is(T == Element[length], Element, size_t length)) {
+        alias ScalarOf = ScalarOf!Element;
+    } else static if (is(T == struct)) {
+        alias ScalarOf = ScalarOf!(typeof(T.tupleof[0]));
+    } else {
+        alias ScalarOf = T;
+    }
+}
+
+BlockField[] fieldsOf(T)(size_t from) {
+    BlockField[] made;
+    static foreach (index; 0 .. T.tupleof.length) {{
+        alias Held = typeof(T.tupleof[index]);
+        enum string name = __traits(identifier, T.tupleof[index]);
+        enum size_t offset = T.tupleof[index].offsetof;
+        static if (is(Held == LensUniforms) || is(Held == FarUniforms) || is(Held == WaterUniforms) || is(Held == LandUniforms)) {
+            made ~= fieldsOf!Held(from + offset);
+        } else static if (is(Held == Vec3!float)) {
+            made ~= BlockField(name ~ "X", "float", from + offset, float.sizeof);
+            made ~= BlockField(name ~ "Y", "float", from + offset + float.sizeof, float.sizeof);
+            made ~= BlockField(name ~ "Z", "float", from + offset + 2 * float.sizeof, float.sizeof);
+        } else {
+            made ~= BlockField(name, ScalarOf!Held.stringof, from + offset, Held.sizeof);
+        }
+    }}
+    return made;
+}
+
+string snakeCased()(string name) {
+    string made;
+    foreach (letter; name) {
+        if (letter >= 'A' && letter <= 'Z') {
+            made ~= '_';
+            made ~= cast(char)(letter - 'A' + 'a');
+        } else {
+            made ~= letter;
+        }
+    }
+    return made;
+}
+
+bool isNamedFor()(string shader, string name) {
+    string wanted = snakeCased(name);
+    return shader == wanted || (shader.length > wanted.length && shader[$ - wanted.length - 1 .. $] == "_" ~ wanted);
+}
+
+bool isLaidAs()(const(BlockField)[] shader, const(BlockField)[] made) {
+    foreach (index, field; shader) {
+        assert(index < made.length, field.name);
+        assert(isNamedFor(field.name, made[index].name), field.name ~ " stands where D has " ~ made[index].name);
+        assert(field.scalar == made[index].scalar, field.name ~ " has another type");
+        assert(field.offset == made[index].offset, field.name ~ " has another offset");
+        assert(field.size == made[index].size, field.name ~ " has another size");
+    }
+    return shader.length == made.length;
 }
 
 double coverOf(alias isSolid)(int side) {
@@ -178,14 +398,15 @@ static assert(isCover(shaderConstant(FAR_HEADER, "SPONGE_COVER"), coverOf!isSpon
 static assert(isCover(shaderConstant(FAR_HEADER, "PYRAMID_COVER"), coverOf!isPyramidSolid(PYRAMID_SIDE)));
 static assert(shaderConstant(FAR_STAGE, "SCENE_SAMPLE_COUNT") == SCENE_SAMPLES);
 static assert(shaderConstant(LAND_HEADER, "LAND_ABSENT") == LAND_ABSENT);
-static assert(shaderConstant(LAND_HEADER, "LAND_PLANES") == MOST_LAND_PLANES);
+static assert(shaderConstant(AIR_HEADER, "LAND_PLANES") == MOST_LAND_PLANES);
+static assert(shaderLength(COMMON_HEADER, "land_airs") == MOST_LAND_PLANES);
+static assert(shaderLength(COMMON_HEADER, "land_bands") == MOST_LAND_PLANES);
 static assert(shaderConstant(COMMON_HEADER, "LENS_CELLS") == LENS_CELLS);
 static assert(shaderConstant(COMMON_HEADER, "CELL_FACES") == CELL_FACES);
 static assert(shaderConstant(COMMON_HEADER, "MAP_VECTORS") == MAP_VECTORS);
 static assert(shaderConstant(COMMON_HEADER, "SET_VECTORS") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderConstant(COMMON_HEADER, "SPECTRUM_BANDS") == COLOR_CHANNELS);
 static assert(shaderLength(COMMON_HEADER, "frustum_planes") == FRUSTUM_PLANE_COUNT);
-static assert(shaderLength(COMMON_HEADER, "lettered_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderLength(COMMON_HEADER, "hazy_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderLength(COMMON_HEADER, "clear_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderLength(COMMON_HEADER, "far_directions") == MOST_SHELL_REGIONS);
@@ -198,6 +419,32 @@ static assert(shaderLength(COMMON_HEADER, "land_bottoms") == MOST_LAND_PLANES);
 static assert(shaderLength(COMMON_HEADER, "land_unders") == MOST_LAND_PLANES);
 static assert(shaderLength(COMMON_HEADER, "land_maps") == MOST_LAND_PLANES);
 static assert(shaderLength(COMMON_HEADER, "land_map_ranges") == MOST_LAND_PLANES);
+static assert(isLaidAs(shaderFields(COMMON_HEADER, "uniform Common {"), fieldsOf!CommonUniforms(0)));
+static assert(isLaidAs(shaderFields(FACE_HEADER, "struct Face {"), fieldsOf!Quad(0)));
+static assert(shaderConstant(FACE_HEADER, "COORD_BITS") == COORD_BITS);
+static assert(shaderConstant(FACE_HEADER, "COORD_MASK") == COORD_MASK);
+static assert(shaderConstant(FACE_HEADER, "AXIS_SHIFT") == AXIS_SHIFT);
+static assert(shaderConstant(FACE_HEADER, "AXIS_MASK") == AXIS_MASK);
+static assert(shaderConstant(FACE_HEADER, "REVERSED_BIT") == REVERSED_BIT);
+static assert(shaderConstant(FACE_HEADER, "MATERIAL_MASK") == MATERIAL_MASK);
+static assert(shaderConstant(FACE_HEADER, "WINDOW_SHIFT") == WINDOW_SHIFT);
+static assert(shaderConstant(FACE_HEADER, "WINDOW_MASK") == (1 << WINDOW_BITS) - 1);
+static assert(shaderConstant(FACE_HEADER, "COARSE_BIT") == COARSE_BIT);
+static assert(shaderConstant(FACE_HEADER, "COARSE_SIZE") == COARSE_SCALE);
+static assert(shaderConstant(FACE_HEADER, "WATER_SHIFT") == WATER_SHIFT);
+static assert(shaderConstant(FACE_HEADER, "WATER_MASK") == (1 << (COORD_BITS - WATER_SHIFT)) - 1);
+static assert(shaderConstant(FACE_HEADER, "CORNER_BITS") == CLOSED_BITS);
+static assert(shaderConstant(FACE_HEADER, "CORNER_MASK") == MOST_CLOSED);
+static assert(shaderConstant(FACE_HEADER, "SKY_SHIFT") == SKY_SHIFT);
+static assert(shaderConstant(FACE_HEADER, "SKY_BITS") == SKY_BITS);
+static assert(shaderConstant(FACE_HEADER, "SKY_MASK") == (1 << SKY_BITS) - 1);
+static assert(shaderConstant(FACE_HEADER, "GLOW_BITS") == LEVEL_BITS);
+static assert(shaderConstant(FACE_HEADER, "GLOW_MASK") == (1 << LEVEL_BITS) - 1);
+static assert(shaderConstant(FACE_HEADER, "HUE_SHIFT") == HUE_SHIFT);
+static assert(shaderConstant(FACE_HEADER, "HUE_BITS") == HUE_BITS);
+static assert(shaderConstant(FACE_HEADER, "HUE_MASK") == MOST_HUE);
+static assert(shaderConstant(FACE_HEADER, "MOST_LEVEL") == MOST_LEVEL);
+static assert(shaderConstant(FACE_HEADER, "OPEN_LEVEL") == OPEN_LEVEL);
 static assert(shaderConstant(DETAIL_HEADER, "DETAIL_WORDS") == DETAIL_WORDS);
 static assert(shaderConstant(DETAIL_HEADER, "DETAIL_CORNERS") == DETAIL_CORNERS);
 static assert(shaderConstant(DETAIL_HEADER, "DETAIL_HEIGHT_MOST") == DETAIL_HEIGHT_MOST);

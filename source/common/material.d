@@ -12,11 +12,8 @@ import contract.material : MOST_MATERIALS, Material;
 enum string MATERIAL_KIND = "material";
 enum string FAMILY_KIND = "hidden-family";
 enum uint MOST_FAMILIES = 8;
-enum uint MOST_LETTERS = 4;
 enum uint MOST_CLEAR_MATERIALS = 7;
 enum uint NOT_CLEAR = 0;
-enum char FIRST_LETTER = ' ';
-enum char LAST_LETTER = '~';
 
 enum string MATERIAL_SOURCE = "common/material.d";
 enum string MATERIAL_DECLARATIONS = `
@@ -35,9 +32,8 @@ kind material {
     fluid: flag "its surface ripples"
     passable: flag "a body goes through it"
     climbable: flag "a body touching it holds on instead of falling, and climbs it with the keys that jump and sink"
-    lettering: text = "" "at most four characters, shown on its faces"
     mark: "none" | "thin" | "thick" | "double" | "dotted" | "cored" = "none" "a line on its faces that runs on to the blocks beside it"
-    ink: color "the color of its lettering or its mark"
+    ink: color "the color of its mark"
     hidden-in: optional -> hidden-family
 }
 
@@ -106,15 +102,13 @@ struct Materials {
     MaterialSet fluids;
     MaterialSet passable;
     MaterialSet climbable;
-    MaterialSet lettered;
-    Array!(const(char)[]) letterings;
     Array!ByteColor inks;
     Array!Mark marks;
     MaterialSet marked;
     MaterialSet meetingMarks;
 }
 
-bool has(MaterialSet set, Material material) {
+pragma(inline, true) bool has(MaterialSet set, Material material) {
     return (set.words[material.id / BITS_PER_WORD] & (1u << (material.id % BITS_PER_WORD))) != 0;
 }
 
@@ -174,7 +168,7 @@ bool isSameHiddenFamily(ref const Materials materials, Material material, Materi
     return own.exists && other.exists && own.value == other.value;
 }
 
-bool isSeeThrough(ref const Materials materials, Material material) {
+pragma(inline, true) bool isSeeThrough(ref const Materials materials, Material material) {
     return material == Material.none || materials.seeThrough.has(material) || materials.hidden.has(material);
 }
 
@@ -182,7 +176,7 @@ bool isShownAgainst(ref const Materials materials, Material material, Material b
     return material != Material.none && materials.isSeeThrough(beside) && !(materials.seeThrough.has(material) && material == beside) && !materials.isSameHiddenFamily(material, beside);
 }
 
-bool isOccluding(ref const Materials materials, Material material) {
+pragma(inline, true) bool isOccluding(ref const Materials materials, Material material) {
     return material != Material.none && !materials.hidden.has(material);
 }
 
@@ -222,7 +216,7 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
     made.fluids = made.fluids.withTrait(graph, at, material, "fluid");
     made.passable = made.passable.withTrait(graph, at, material, "passable");
     made.climbable = made.climbable.withTrait(graph, at, material, "climbable");
-    addLettering(graph, node, material, made);
+    made.inks.append(ByteColor(channelOf(graph, at, "ink-red"), channelOf(graph, at, "ink-green"), channelOf(graph, at, "ink-blue")));
     Mark mark = markNamed(graph.textAt(at, "mark"));
     made.marks.append(mark);
     if (mark != Mark.none) {
@@ -272,31 +266,6 @@ Mark markNamed(const(char)[] word) {
 
 bool isMarkJoined(ref const Materials materials, Material material, Material beside) {
     return material == beside || materials.meetingMarks.has(beside);
-}
-
-bool isLettering(const(char)[] text) {
-    size_t index = 0;
-    while (index < text.length && text[index] >= FIRST_LETTER && text[index] <= LAST_LETTER) {
-        index += 1;
-    }
-    return index == text.length && text.length <= MOST_LETTERS;
-}
-
-void addLettering(ref ContentGraph graph, uint node, Material material, ref Materials made) {
-    ContentRef at = ContentRef(node, Holder.node);
-    const(char)[] text = graph.textAt(at, "lettering");
-    made.inks.append(ByteColor(channelOf(graph, at, "ink-red"), channelOf(graph, at, "ink-green"), channelOf(graph, at, "ink-blue")));
-    if (isLettering(text)) {
-        made.letterings.append(text);
-        if (text.length > 0) {
-            made.lettered = made.lettered.including(material);
-        }
-    } else {
-        char[PROBLEM_CAPACITY] buffer;
-        const(char)[] name = graph.nameOf(node);
-        made.letterings.append(null);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the lettering of '%.*s' is longer than %u characters or is not printable ASCII", cast(int) name.length, name.ptr, MOST_LETTERS));
-    }
 }
 
 Maybe!Material materialOfName(ref const Materials materials, const(char)[] name) {

@@ -10,10 +10,10 @@ import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SIN
 import common.graph : Graph;
 import common.position : Position;
 import common.settings : CharacterConfig;
-import common.worldgen.blueprint : Spin;
 import common.worldgen.gravity : Gravity, Hold, gravityAt, isGravityKnown;
 import common.worldgen.structure : nodeToNode;
 import contract.flags : Flags;
+import contract.site : Spin;
 import geometry.lorentz : Motion, Point;
 
 enum uint MOST_CONTACT_PLANES = 5;
@@ -549,7 +549,11 @@ struct Mover {
     }
 
     Slide slide(Vec3!float start, Vec3!float displacement, Vec3!float velocity, SlideKind kind, PlaneSet planes) const {
-        return slideFrom(Slide(start, velocity), planes, clipToPlanes(planes.slice(), displacement, SkinRule.restore), kind, MOST_CONTACT_PLANES);
+        return slideFrom(Slide(start, velocity), planes, restored(planes, displacement), kind, MOST_CONTACT_PLANES);
+    }
+
+    Vec3!float restored(ref const PlaneSet planes, Vec3!float displacement) const {
+        return clipToPlanes(planes.slice(), displacement, SkinRule.restore).cappedTo(displacement.magnitude + character.radius.value);
     }
 
     Slide slideFrom(Slide current, PlaneSet planes, Vec3!float remaining, SlideKind kind, uint contactsLeft) const {
@@ -588,7 +592,7 @@ struct Mover {
             }
             contacted.velocity = clipToPlanes(clipping.slice(), current.velocity, SkinRule.ignore);
         }
-        return slideFrom(contacted, clipping, clipToPlanes(clipping.slice(), rest, SkinRule.restore), kind, contactsLeft);
+        return slideFrom(contacted, clipping, restored(clipping, rest), kind, contactsLeft);
     }
 
     Vec3!float landedRemainder(Vec3!float remaining, SlideKind kind) const {

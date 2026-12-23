@@ -15,9 +15,9 @@ import common.position : Position;
 import common.worldgen.blueprint : Blueprint;
 import common.worldgen.building : Building;
 import common.worldgen.burial : ReliefSpan;
-import common.worldgen.climate : CubeClimate;
+import common.worldgen.climate : CubeClimate, KEPT_RINGS, KeptRing, NodeClimate;
 import common.worldgen.grown : KeptTrees;
-import common.worldgen.generation : ChunkStructure, NodeState, Worldgen;
+import common.worldgen.generation : ChunkStructure, NodeState, Worldgen, climateFromParents;
 import common.worldgen.horospheres : CornerKey, GroundKey, Horosphere, HorosphereId, HorosphereRef, Horospheres, MOST_FORESEEING, Rise, RisingList, applyDiscoveries, ensureHorospheresAt, makeHorosphere, makeWantedHorospheres, risenHorosphere;
 import common.worldgen.store : Membership, NodeMark, NodeStructure;
 import common.worldgen.structure : ClaimKey;
@@ -31,9 +31,11 @@ struct ViewNode {
     MaybeIndex!uint[FACE_COUNT] children;
     NodeId id;
     NodeState state;
+    NodeClimate climate;
     uint depth;
     ushort parentFaces;
     Readiness stateReadiness;
+    Readiness climateReadiness;
 }
 
 enum Foresight : ubyte {
@@ -78,6 +80,8 @@ struct WantedHorosphere {
     uint pathLength;
     HorosphereId parent;
     Corner corner;
+    Rise rise;
+    CornerKey key;
 }
 
 struct GraphView {
@@ -107,8 +111,9 @@ struct GraphView {
     HashMap!(NodeId, ReliefSpan) reliefSpans;
     HashMap!(CornerKey, uint) keptClimateOf;
     Array!CubeClimate keptClimates;
+    KeptRing[KEPT_RINGS] keptRings;
     uint climateEra;
-    uint worker;
+    uint seer;
     Foresight foresight;
     KeptTrees* keptTrees;
 
@@ -125,6 +130,9 @@ struct GraphView {
             reliefSpans.clear();
             keptClimateOf.clear();
             keptClimates.clear();
+            foreach (ref kept; keptRings) {
+                kept.node = Maybe!NodeId.init;
+            }
             climateEra = graph.climateEra;
         }
     }
@@ -173,6 +181,9 @@ struct GraphView {
         risingKeys.clear();
         choiceKeys.clear();
         foreseenOf.clear();
+        foreach (ref kept; keptRings) {
+            kept.walk.restart();
+        }
         settledWanted = wanted.length;
         settledUnsprouted = unsprouted.length;
     }
@@ -369,7 +380,8 @@ struct GraphView {
             return *owner.ensureState(node);
         } else if (isVirtual(node)) {
             if (virtualAt(node).stateReadiness == Readiness.pending) {
-                virtualAt(node).state = NodeState.fromParents(this, node);
+                NodeState state = NodeState.fromParents(this, node);
+                virtualAt(node).state = state;
                 virtualAt(node).stateReadiness = Readiness.ready;
             }
             return virtualAt(node).state;
@@ -385,6 +397,21 @@ struct GraphView {
                 statedSlots.append(node);
                 return state;
             }
+        }
+    }
+
+    NodeClimate ensureClimate(uint node) {
+        if (isVirtual(node) && virtualAt(node).stateReadiness == Readiness.pending) {
+            if (virtualAt(node).climateReadiness == Readiness.pending) {
+                NodeClimate made = climateFromParents(this, node);
+                virtualAt(node).climate = made;
+                virtualAt(node).climateReadiness = Readiness.ready;
+            }
+            return virtualAt(node).climate;
+        } else if (!isVirtual(node) && graph.nodeAt(node).hasState) {
+            return graph.stateAt(node).climate;
+        } else {
+            return ensureState(node).climate;
         }
     }
 
@@ -499,7 +526,7 @@ struct GraphView {
         } else {
             final switch (foresight) {
                 case Foresight.blocking:
-                    want(face, corner, parent);
+                    want(cornerKeyOf(rooted), face, corner, parent, rise);
                     return Maybe!HorosphereId.init;
                 case Foresight.provisional:
                     return Maybe!HorosphereId.of(foresee(cornerKeyOf(rooted), face, corner, parent, rise));
@@ -507,16 +534,16 @@ struct GraphView {
         }
     }
 
-    void want(uint face, Corner corner, HorosphereId parent) {
+    void want(CornerKey key, uint face, Corner corner, HorosphereId parent, Rise rise) {
         uint pathStart = cast(uint) wantedPaths.length;
         uint start = pathTo(face, wantedPaths);
-        wanted.append(WantedHorosphere(start, pathStart, cast(uint) wantedPaths.length - pathStart, parent, corner));
+        wanted.append(WantedHorosphere(start, pathStart, cast(uint) wantedPaths.length - pathStart, parent, corner, rise, key));
     }
 
     HorosphereId foresee(CornerKey key, uint face, Corner corner, HorosphereId parent, Rise rise) {
         const(uint)* known = foreseenOf.find(key);
         if (known !is null) {
-            return HorosphereId.provisional(worker, *known);
+            return HorosphereId.provisional(seer, *known);
         } else {
             Horosphere made = this.risenHorosphere(face, corner, parent, rise);
             made.key = key;
@@ -524,9 +551,9 @@ struct GraphView {
             foreseen.ensure(index + 1);
             *foreseen.at(index) = made;
             realOf.append(HorosphereId.init);
-            want(face, corner, parent);
+            want(key, face, corner, parent, rise);
             foreseenOf.insert(key, index);
-            return HorosphereId.provisional(worker, index);
+            return HorosphereId.provisional(seer, index);
         }
     }
 
@@ -562,23 +589,31 @@ void applyStates(ref Graph target, ref const GraphView view) {
     }
 }
 
+enum ViewSet : ubyte {
+    graph,
+    tiles,
+    plans,
+}
+
+enum uint SET_SEERS = MOST_FORESEEING / (ViewSet.max + 1);
+
 struct ThreadViews {
     Array!GraphView views;
 
-    void begin(ref Graph graph, uint threads, Foresight foresight) {
+    void begin(ref Graph graph, ViewSet set, uint threads, Foresight foresight) {
         while (views.length < threads) {
             views.append(GraphView.init);
         }
-        assert(views.length <= MOST_FORESEEING);
+        assert(views.length <= SET_SEERS);
         foreach (index, ref view; views.slice()) {
             view.graph = &graph;
-            view.worker = cast(uint) index;
+            view.seer = set * SET_SEERS + cast(uint) index;
             view.foresight = foresight;
             view.clearWanted();
             view.realOf.clear();
             view.forget();
             if (foresight == Foresight.provisional) {
-                graph.horospheres.foreseen[index] = &view.foreseen;
+                graph.horospheres.foreseen[view.seer] = &view.foreseen;
             }
         }
     }

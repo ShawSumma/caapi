@@ -5,14 +5,12 @@ import base.numbers : GOLDEN_RATIO_BITS, clamped, lowerOf;
 import base.splitmix : SplitMix;
 import client.marks : isMarked, joinsOfColumn;
 import client.meshing : GRAIN_VARIANT_BITS, WINDOWS_PER_SIDE;
-import client.stencil : STENCIL_SIDE, Stencil;
 import common.material : ByteColor, Materials, has;
 import common.perception : GRAIN_FREQUENCIES, GRAIN_OCTAVES;
 import contract.material : Material;
 
 enum uint TEXELS_PER_WINDOW = 16;
 enum uint TEXTURE_SIZE = WINDOWS_PER_SIDE * TEXELS_PER_WINDOW;
-static assert(TEXTURE_SIZE == STENCIL_SIDE);
 enum uint TEXEL_BYTES = 4;
 enum uint RGB_CHANNELS = 3;
 enum ubyte TEXTURE_OPAQUE = 255;
@@ -180,29 +178,15 @@ float fromMiddle(uint texel) {
     return texel % TEXELS_PER_WINDOW + 0.5f - TEXELS_PER_WINDOW / 2.0f;
 }
 
-ByteColor mixed(ByteColor from, ByteColor to, float share) {
-    return ByteColor(between(from.red, to.red, share), between(from.green, to.green, share), between(from.blue, to.blue, share));
-}
-
-ubyte between(ubyte from, ubyte to, float share) {
-    return cast(ubyte) floorf(from + (to - from) * share + 0.5f);
-}
-
-void fillLayer(ref const Materials materials, ref Stencil stencil, Material material, ubyte[] pixels) {
+void fillLayer(ref const Materials materials, Material material, ubyte[] pixels) {
     ubyte alpha = opaqueAlpha(materials.grains.ptr[material.id]);
     ByteColor color = materials.colors.ptr[material.id];
     ByteColor ink = materials.inks.ptr[material.id];
-    const(ubyte)[] inked;
-    if (materials.lettered.has(material)) {
-        inked = stencil.paint(materials.letterings.ptr[material.id]);
-    }
     size_t at = 0;
     foreach (v; 0 .. TEXTURE_SIZE) {
         foreach (u; 0 .. TEXTURE_SIZE) {
             ByteColor written = color;
-            if (inked.length > 0) {
-                written = mixed(color, ink, inked[v * TEXTURE_SIZE + u] / CHANNEL_MOST);
-            } else if (isMarked(materials.marks.ptr[material.id],joinsOfColumn(u / TEXELS_PER_WINDOW), fromMiddle(u), fromMiddle(v))) {
+            if (isMarked(materials.marks.ptr[material.id],joinsOfColumn(u / TEXELS_PER_WINDOW), fromMiddle(u), fromMiddle(v))) {
                 written = ink;
             }
             pixels[at] = written.red;

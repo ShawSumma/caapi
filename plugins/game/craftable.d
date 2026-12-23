@@ -1,9 +1,10 @@
 module plugins.game.craftable;
 
 import base.array : Array;
+import base.units : Time;
 import plugins.crafting.crafting : Recipe, Station;
 import plugins.game.crafts : canQueue, isRepeatedUpgrade;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
 enum string CRAFTABLE_SECTION = "game:craftable";
@@ -56,7 +57,7 @@ string headingOf(Craftable standing) {
     }
 }
 
-void noticeCraftable(ref Game game) {
+void noticeCraftable(ref Game game, Time) {
     size_t count = game.crafting.recipes.length;
     if (count > 0) {
         game.beenCraftable.cover(count);
@@ -102,4 +103,5 @@ void readCraftable(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System CRAFTABLE_SYSTEM = {step: &noticeCraftable};
 immutable Section CRAFTABLE = Section(CRAFTABLE_SECTION, &writeCraftable, &readCraftable);

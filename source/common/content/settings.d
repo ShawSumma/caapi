@@ -124,11 +124,9 @@ struct SettingsParser {
             key = trimmed(text[start .. at]);
         }
         skipSpaces();
-        if (!isGoing()) {
-            return;
-        } else if (isAtEnd() || here() != ':' || key.length == 0) {
+        if (isAtEnd() || here() != ':' || key.length == 0) {
             fail("a setting needs a key, a colon and a value");
-        } else if (targets == Targets.byMod && depth == 0) {
+        } else if (isGoing() && targets == Targets.byMod && depth == 0) {
             at += 1;
             MaybeIndex!uint mod = graph.nodeNamed(key);
             if (!mod.exists || !graph.isKind(mod.value, MOD_KIND)) {
@@ -137,7 +135,7 @@ struct SettingsParser {
                 target = ContentRef(mod.value, Holder.node);
                 value();
             }
-        } else {
+        } else if (isGoing()) {
             at += 1;
             size_t before = push(key);
             value();

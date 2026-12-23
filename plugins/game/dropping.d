@@ -7,7 +7,7 @@ import client.camera : CAMERA_FORWARD;
 import common.position : Position;
 import plugins.crafting.inventory : SLOT_COUNT, Stack;
 import plugins.game.beacons : sightingOfPlace;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.thrown : ThrownMotion, flown;
 
@@ -108,4 +108,5 @@ void readDropped(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System DROPPED_SYSTEM = {step: &stepDropped};
 immutable Section DROPPED = Section(DROPPED_SECTION, &writeDropped, &readDropped);

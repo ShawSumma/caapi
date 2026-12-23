@@ -187,45 +187,60 @@ uint getBigEndian(const(ubyte)* source) {
     return (cast(uint) source[0] << 24) | (cast(uint) source[1] << 16) | (cast(uint) source[2] << 8) | source[3];
 }
 
+enum PngScan : ubyte {
+    reading,
+    ended,
+    refused,
+}
+
 Maybe!size_t gatherDeflated(const(ubyte)[] bytes, ref PngImage image, ubyte* deflated) {
+    PngScan scan = PngScan.reading;
     if (bytes.length < PNG_SIGNATURE.length || bytes[0 .. PNG_SIGNATURE.length] != PNG_SIGNATURE[]) {
-        return Maybe!size_t.init;
+        scan = PngScan.refused;
     }
     size_t at = PNG_SIGNATURE.length;
     size_t deflatedBytes = 0;
-    while (at + chunkSize(0) <= bytes.length) {
+    while (scan == PngScan.reading && at + chunkSize(0) <= bytes.length) {
         size_t length = getBigEndian(bytes.ptr + at);
         const(char)[] kind = cast(const(char)[]) bytes[at + CHUNK_LENGTH_BYTES .. at + CHUNK_LENGTH_BYTES + CHUNK_KIND_BYTES];
         size_t data = at + CHUNK_LENGTH_BYTES + CHUNK_KIND_BYTES;
         if (data + length + CHUNK_CRC_BYTES > bytes.length) {
-            return Maybe!size_t.init;
+            scan = PngScan.refused;
         } else if (kind == "IHDR") {
-            image.width = getBigEndian(bytes.ptr + data);
-            image.height = getBigEndian(bytes.ptr + data + 4);
             if (length != HEADER_BYTES || bytes[data + 8] != BIT_DEPTH || bytes[data + 9] != COLOR_TYPE_RGB) {
-                return Maybe!size_t.init;
+                scan = PngScan.refused;
+            } else {
+                image.width = getBigEndian(bytes.ptr + data);
+                image.height = getBigEndian(bytes.ptr + data + 4);
             }
         } else if (kind == "IDAT") {
             memcpy(deflated + deflatedBytes, bytes.ptr + data, length);
             deflatedBytes += length;
         } else if (kind == "IEND") {
-            return Maybe!size_t.of(deflatedBytes);
+            scan = PngScan.ended;
         }
         at = data + length + CHUNK_CRC_BYTES;
     }
-    return Maybe!size_t.init;
+    if (scan == PngScan.ended) {
+        return Maybe!size_t.of(deflatedBytes);
+    } else {
+        return Maybe!size_t.init;
+    }
 }
 
 ubyte* unfiltered(const(ubyte)* raw, size_t rowBytes, size_t height) {
     ubyte* rgb = cast(ubyte*) malloc((rowBytes - 1) * height);
-    foreach (row; 0 .. height) {
-        if (raw[row * rowBytes] != FILTER_NONE) {
-            free(rgb);
-            return null;
-        }
+    size_t row = 0;
+    while (row < height && raw[row * rowBytes] == FILTER_NONE) {
         memcpy(rgb + row * (rowBytes - 1), raw + row * rowBytes + 1, rowBytes - 1);
+        row += 1;
     }
-    return rgb;
+    if (row < height) {
+        free(rgb);
+        return null;
+    } else {
+        return rgb;
+    }
 }
 
 PngImage decodePng(const(ubyte)[] bytes) {
@@ -247,27 +262,38 @@ PngImage decodePng(const(ubyte)[] bytes) {
 }
 
 bool inflateStored(const(ubyte)[] deflated, ubyte[] raw) {
+    PngScan scan = PngScan.reading;
     if (deflated.length < ZLIB_HEADER_BYTES + ADLER_BYTES || deflated[0] != ZLIB_METHOD) {
-        return false;
+        scan = PngScan.refused;
     }
     size_t at = ZLIB_HEADER_BYTES;
     size_t produced = 0;
-    ubyte kind = MORE_BLOCKS;
-    while (kind != FINAL_BLOCK) {
-        if (at + STORED_BLOCK_HEADER_BYTES > deflated.length || (deflated[at] & ~FINAL_BLOCK) != 0) {
-            return false;
-        }
-        kind = deflated[at];
-        size_t length = deflated[at + 1] | (cast(size_t) deflated[at + 2] << 8);
-        at += STORED_BLOCK_HEADER_BYTES;
-        if (at + length > deflated.length || produced + length > raw.length) {
-            return false;
-        }
-        memcpy(raw.ptr + produced, deflated.ptr + at, length);
-        produced += length;
-        at += length;
+    while (scan == PngScan.reading) {
+        scan = copyStoredBlock(deflated, raw, at, produced);
     }
-    return produced == raw.length && at + ADLER_BYTES <= deflated.length && getBigEndian(deflated.ptr + at) == adler32(raw);
+    return scan == PngScan.ended && produced == raw.length && at + ADLER_BYTES <= deflated.length && getBigEndian(deflated.ptr + at) == adler32(raw);
+}
+
+PngScan copyStoredBlock(const(ubyte)[] deflated, ubyte[] raw, ref size_t at, ref size_t produced) {
+    if (at + STORED_BLOCK_HEADER_BYTES > deflated.length || (deflated[at] & ~FINAL_BLOCK) != 0) {
+        return PngScan.refused;
+    } else {
+        ubyte kind = deflated[at];
+        size_t length = deflated[at + 1] | (cast(size_t) deflated[at + 2] << 8);
+        size_t data = at + STORED_BLOCK_HEADER_BYTES;
+        if (data + length > deflated.length || produced + length > raw.length) {
+            return PngScan.refused;
+        } else {
+            memcpy(raw.ptr + produced, deflated.ptr + data, length);
+            produced += length;
+            at = data + length;
+            if (kind == FINAL_BLOCK) {
+                return PngScan.ended;
+            } else {
+                return PngScan.reading;
+            }
+        }
+    }
 }
 
 ubyte[] encodePng(uint width, uint height, const(ubyte)[] rgba) {

@@ -17,7 +17,7 @@ import plugins.game.air : Air, airAt, isUnlitIn, paceIn;
 import plugins.game.around : BlockSpot, coordsOfBlock;
 import plugins.game.bindings : Rules;
 import plugins.game.crafts : noticeCrafted;
-import plugins.game.game : Game, Held;
+import plugins.game.game : Game, Held, System;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.names : NAME_CAPACITY, displayName, materialName, rewardTitle, stationName;
 import plugins.game.naming : NameOwner;
@@ -473,4 +473,9 @@ void readClockworks(ref Game game, const(ubyte)[] bytes, ref const Remap remap) 
     }
 }
 
+void clockworkBroke(ref Game game, ref Inventory into, BlockSpot at, Material) {
+    removeClockwork(game, into, at);
+}
+
+immutable System CLOCKWORKS_SYSTEM = {step: &stepClockworks, broke: &clockworkBroke};
 immutable Section CLOCKWORKS = Section(CLOCKWORKS_SECTION, &writeClockworks, &readClockworks);

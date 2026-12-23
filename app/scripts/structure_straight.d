@@ -11,21 +11,27 @@ import base.units : Length;
 import base.vector3 : Vec3, dot, magnitude, minus, plus, scaled;
 import common.character.controller : movedBy;
 import common.graph : Graph, NodeId;
+import common.material : has;
+import common.node : ChunkSlot;
 import common.position : Position;
 import common.traversal : NearbyScratch;
-import common.worldgen.blueprint : Painted, TileRecord, TileState;
+import common.worldgen.blueprint : Blueprint, Brush, LineRun, LineSpec, Paint, PaintOwner, Painted, TileRecord, TileState;
 import common.worldgen.gravity : ensureGravityAt;
-import common.worldgen.horospheres : Horosphere, HorosphereId, HorosphereRef, ROOT, columnDistanceOf, ensureHorospheresAt;
+import common.worldgen.horospheres : CornerKey, Horosphere, HorosphereId, HorosphereRef, ROOT, columnDistanceOf, ensureHorospheresAt;
 import common.worldgen.store : TileKey;
 import common.worldgen.strokes : Stroke, StrokeForm, StrokeReached, StrokeWalk;
-import common.worldgen.structure : SiteFrame, forwarded, nodeToNode, pathBetween;
+import common.worldgen.structure : ColumnChunk, SiteFrame, forwarded, isOnTouch, nodeToNode, pathBetween;
 import client.growing : tileCallsOf;
 import client.tilepaint : TileSpan, visitTilesAt;
 import core.stdc.math : asinh, cosh, fabs, sinh;
+import geometry.cube : Cell;
 import geometry.honeycomb : Face;
 import geometry.lorentz : Moved = Motion;
 import geometry.lorentz : Point, Shift = Motion, Vec4;
 import contract.material : Material;
+import contract.site : Cover;
+import plugins.connector.flight : FLOOR_DOWN, FLOOR_LEVEL, FLOOR_RADIUS;
+import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.game : RouteWaypoint;
 import plugins.game.keys : Key;
 import staircases = app.scripts.staircases;
@@ -49,8 +55,14 @@ struct FloorBox {
     }
 }
 
+bool isFloorDeep(ref const Stroke stroke) {
+    double bottom = asinh(stroke.sinhBox[0]);
+    double top = asinh(stroke.sinhBox[1]);
+    return top < 0 && fabs(bottom * FLOOR_LEVEL - top * (FLOOR_DOWN + FLOOR_RADIUS)) < fabs(top);
+}
+
 bool isFloorBox(ref const Stroke stroke) {
-    return stroke.form == StrokeForm.boxed && stroke.material != Material.none && stroke.sinhBox[1] < 0 && stroke.sinhBox[2] < 0 && stroke.sinhBox[3] > 0;
+    return stroke.form == StrokeForm.boxed && stroke.material != Material.none && isFloorDeep(stroke) && stroke.sinhBox[2] < 0 && stroke.sinhBox[3] > 0;
 }
 
 Vec4!double floorAxisAt(ref const Stroke stroke, double along) {
@@ -188,7 +200,7 @@ void structureNearStart(ref Script world) {
 
 enum size_t LEAST_SWEEP_STOPS = 5;
 
-bool walksThrough(ref Script world, const(Position)[] stops) {
+size_t stopsWalked(ref Script world, const(Position)[] stops) {
     size_t reached = climb.followPath(world, stops, climb.Ledges.walked);
     if (reached < stops.length) {
         world.wait(walk.SETTLE_SECONDS);
@@ -197,7 +209,17 @@ bool walksThrough(ref Script world, const(Position)[] stops) {
             reached += 1 + climb.followPath(world, stops[reached + 1 .. $], climb.Ledges.walked);
         }
     }
-    return reached >= stops.length;
+    return reached;
+}
+
+bool isUnderWater(ref const Script world) {
+    Maybe!BlockSpot spot = spotAt(world.game, world.game.world.cameraPosition);
+    if (spot.exists) {
+        const(Graph)* graph = &world.game.world.graph;
+        return graph.materials.clear.has(graph.chunks.at(ChunkSlot(graph.slotOf(spot.value.chunk.node).value, spot.value.chunk.corner)).voxels.at(spot.value.cell));
+    } else {
+        return false;
+    }
 }
 
 void straightWorlds(ref Script world) {
@@ -208,8 +230,22 @@ void straightWorlds(ref Script world) {
     uint walked = 0;
     uint back = 0;
     uint open = 0;
+    uint sunk = 0;
     uint shortDoor = 0;
     float shortBy = 0;
+    uint stuckFlight = 0;
+    size_t stuckStop = 0;
+    size_t stuckOf = 0;
+    float stuckAway = 0;
+    float stuckRise = 0;
+    void noteStuck(size_t reached, const(Position)[] stops) {
+        RouteWaypoint missed = climb.waypointTo(world, stops[reached]);
+        stuckFlight = flights;
+        stuckStop = reached;
+        stuckOf = stops.length;
+        stuckAway = missed.horizontal.value / world.game.blockLength().value;
+        stuckRise = missed.rise.value / world.game.blockLength().value;
+    }
     uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
     foreach (tile; 0 .. tiles) {
         if (!world.isFailed && isSweepTile(graph.structures.blueprint.tiles.ptr[tile])) {
@@ -219,11 +255,17 @@ void straightWorlds(ref Script world) {
                 flights += 1;
                 world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.blockLength() * 2);
                 world.wait(walk.SETTLE_SECONDS);
-                if (walksThrough(world, stops.slice())) {
+                size_t up = stopsWalked(world, stops.slice());
+                if (up < stops.length) {
+                    noteStuck(up, stops.slice());
+                } else {
                     walked += 1;
                     world.wait(walk.SETTLE_SECONDS);
                     world.look(climb.waypointTo(world, path.upperOut).yaw, degrees(0));
                     world.press(DOOR_SECONDS, Key.forward);
+                    if (isUnderWater(world)) {
+                        sunk += 1;
+                    }
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
                     } else {
@@ -238,10 +280,16 @@ void straightWorlds(ref Script world) {
                 }
                 world.game.placeAt(stops.ptr[0], world.game.bodyExtent() + world.game.blockLength() * 2);
                 world.wait(walk.SETTLE_SECONDS);
-                if (walksThrough(world, stops.slice())) {
+                size_t down = stopsWalked(world, stops.slice());
+                if (down < stops.length) {
+                    noteStuck(down, stops.slice());
+                } else {
                     back += 1;
                     world.look(climb.waypointTo(world, path.lowerOut).yaw, degrees(0));
                     world.press(DOOR_SECONDS, Key.forward);
+                    if (isUnderWater(world)) {
+                        sunk += 1;
+                    }
                     if (climb.waypointTo(world, stops.ptr[stops.length - 1]).horizontal.value > FLIGHT_DOORSTEP * world.game.blockLength().value) {
                         open += 1;
                     } else {
@@ -253,7 +301,160 @@ void straightWorlds(ref Script world) {
             stops.release();
         }
     }
-    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto its ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights, Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("short door", shortDoor), Measure.of("short by", shortBy));
+    world.claim(Topic.structures, "Every straight flight near the start of Worlds is walked from its lower door to its upper one and back, and each door lets the body out onto dry ground.", flights >= LEAST_WORLDS_FLIGHTS && walked == flights && back == flights && open == 2 * flights && sunk == 0,Measure.of("flights", flights), Measure.of("walked up", walked), Measure.of("walked down", back), Measure.of("doors walked out of", open), Measure.of("doors under water", sunk), Measure.of("short door", shortDoor), Measure.of("short by", shortBy), Measure.of("stuck flight", stuckFlight), Measure.of("stuck before stop", stuckStop), Measure.of("of stops", stuckOf), Measure.of("blocks away", stuckAway), Measure.of("blocks up", stuckRise));
+}
+
+struct Painter {
+    PaintOwner owner;
+    Material material;
+    Vec3!int column;
+}
+
+bool isPaintOf(ref const Blueprint blueprint, PaintOwner owner, TileKey tile) {
+    return owner.tile.exists && TileKey(blueprint.tiles.ptr[owner.tile.value].face, blueprint.tiles.ptr[owner.tile.value].feature) == tile;
+}
+
+Maybe!Painter otherPainterAt(ref Script world, Position at, TileKey own) {
+    world.game.generateWithin(at, Length(0));
+    Maybe!BlockSpot spot = spotAt(world.game, at);
+    Maybe!Painter found;
+    if (spot.exists) {
+        const(Graph)* graph = &world.game.world.graph;
+        const(Blueprint)* blueprint = &graph.structures.blueprint;
+        Cell coords = coordsOfBlock(world.game, spot.value);
+        Vec3!int cell = Vec3!int(coords.x, coords.y, coords.z);
+        foreach (touch; graph.structures.touchesAt(graph.slotOf(spot.value.chunk.node).value)) {
+            LineSpec spec = blueprint.lines.ptr[touch.line];
+            if (isOnTouch(touch, spec, spot.value.chunk.corner)) {
+                Vec3!int column = ColumnChunk.fromTouch(touch, spec, spot.value.chunk.corner, graph.layout.dimension).columnOf(cell);
+                foreach (listed; blueprint.runsOn.ptr[touch.line].slice()) {
+                    if (!isPaintOf(*blueprint, listed.owner, own)) {
+                        Maybe!Paint paint = paintOf(blueprint.paintedBy(listed.owner), listed.run, column);
+                        if (paint.exists) {
+                            found = Maybe!Painter.of(Painter(listed.owner, blueprint.materials.ptr[paint.value.material.value], column));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
+
+Maybe!Paint paintOf(ref const Painted painted, uint run, Vec3!int column) {
+    LineRun held = painted.runs.ptr[run];
+    Maybe!Paint last;
+    foreach (index; held.first .. held.first + held.count) {
+        Brush brush = painted.brushAt(index);
+        if (isBuiltAt(brush, column)) {
+            last = Maybe!Paint.of(brush.paint);
+        }
+    }
+    return last;
+}
+
+bool isFloored(ref Script world, Position stop) {
+    Graph* graph = &world.game.world.graph;
+    float lift = world.game.blockLength().value * FLIGHT_STOP_LIFT;
+    Position under = (*graph).ensureNormalized((*graph).movedBy(stop, (*graph).ensureGravityAt(stop).up.scaled(-lift)));
+    world.game.generateWithin(under, Length(0));
+    Maybe!Material held = walk.generatedAt(world, under);
+    return held.exists && held.value != Material.none;
+}
+
+bool isBuiltAt(Brush brush, Vec3!int column) {
+    return brush.paint.cover != Cover.intoSolid && brush.covers(column);
+}
+
+struct Flown {
+    TileKey tile;
+    CornerKey ground;
+    SweepPath path;
+}
+
+Array!Flown flightsNearStart(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    Array!Flown flights;
+    uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
+    foreach (tile; 0 .. tiles) {
+        const(TileRecord)* record = &graph.structures.blueprint.tiles.ptr[tile];
+        if (isSweepTile(*record)) {
+            TileKey key = TileKey(record.face, record.feature);
+            CornerKey ground = graph.horospheres.horosphere(record.horosphere).key;
+            SweepPath path = flightPath(world, tile);
+            if (path.stops.length >= LEAST_SWEEP_STOPS) {
+                flights.append(Flown(key, ground, path));
+            } else {
+                path.release();
+            }
+        }
+    }
+    return flights;
+}
+
+string groundOf(ref const Graph graph, HorosphereId other, CornerKey flown) {
+    if (other == ROOT) {
+        return "the root";
+    } else {
+        const(Horosphere)* ground = &graph.horospheres.horosphere(other);
+        if (ground.key == flown) {
+            return "the flight's upper ground";
+        } else if (ground.parent != ROOT && graph.horospheres.horosphere(ground.parent).key == flown) {
+            return "one risen from the flight's upper ground";
+        } else {
+            return "another";
+        }
+    }
+}
+
+void straightClear(ref Script world) {
+    world.defaultWorld();
+    structureNearStart(world);
+    Graph* graph = &world.game.world.graph;
+    uint cut = 0;
+    size_t stopsCut = 0;
+    size_t firstStop = 0;
+    size_t firstOf = 0;
+    Maybe!Painter first;
+    string firstGround = "none";
+    const(char)[] firstLook = "none";
+    float firstAltitude = 0;
+    Array!Flown flown = flightsNearStart(world);
+    size_t flights = flown.length;
+    foreach (ref flight; flown.slice()) {
+        size_t before = stopsCut;
+        foreach (index, stop; flight.path.stops.slice()) {
+            Maybe!Painter other = otherPainterAt(world, stop, flight.tile);
+            if (other.exists && (other.value.material != Material.none || !isFloored(world, stop))) {
+                stopsCut += 1;
+                if (!first.exists) {
+                    first = other;
+                    if (other.value.owner.tile.exists) {
+                        HorosphereId painted = graph.structures.blueprint.tiles.ptr[other.value.owner.tile.value].horosphere;
+                        firstGround = groundOf(*graph, painted, flight.ground);
+                        firstLook = graph.horospheres.recordOf(painted).look.name;
+                    }
+                    world.game.placeAt(stop, Length(0));
+                    firstAltitude = world.altitude().value;
+                    firstStop = index;
+                    firstOf = flight.path.stops.length;
+                }
+            }
+        }
+        if (stopsCut > before) {
+            cut += 1;
+        }
+        flight.path.release();
+    }
+    flown.release();
+    bool placed = first.exists && !first.value.owner.tile.exists;
+    const(char)[] firstMaterial = "nothing";
+    Vec3!int firstColumn = Vec3!int(0, 0, 0);
+    if (first.exists) {
+        firstMaterial = walk.nameOf(world, Maybe!Material.of(first.value.material));
+        firstColumn = first.value.column;
+    }
+    world.claim(Topic.structures, "No straight flight near the start of Worlds runs through a building: nothing but the flight itself is built where a body walks along it, and where another place opens there the flight's floor is whole.", flights >= LEAST_WORLDS_FLIGHTS && cut == 0, Measure.of("flights", flights), Measure.of("flights cut", cut), Measure.of("stops inside a building", stopsCut), Measure.of("first at stop", firstStop), Measure.of("of stops", firstOf), Measure.of("in a placed structure", placed), Measure.of("or in a tile of this ground", firstGround), Measure.of("with this look", firstLook), Measure.of("made of", firstMaterial), Measure.of("across", firstColumn.x), Measure.of("aside", firstColumn.y), Measure.of("along", firstColumn.z), Measure.of("this high over the ground", firstAltitude));
 }
 
 struct PlannedReach {

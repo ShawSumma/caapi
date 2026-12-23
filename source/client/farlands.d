@@ -9,15 +9,20 @@ import base.splitmix : SplitMix;
 import client.farfield : FarColor, SurfaceColors;
 import client.world : LocalWorld;
 import common.graph : Graph, NodeId;
+import common.look : Air;
+import common.material : clearSlotOf;
 import common.position : Position;
 import common.traversal : NearbyScratch;
+import common.worldgen.blueprint : Under;
 import common.worldgen.climate : Climate, CoverRoll, NodeClimate, dressedOpenAt, roughenedBy, subsoilAt;
 import common.worldgen.climatestats : ClimateSpread, drawnClimate, residualBound, surfaceOf;
 import common.worldgen.climatehere : ensureBottomAt, ensurePlaneHeight, ensureUndersideAt;
+import common.worldgen.gravity : lookOfGround;
 import common.worldgen.horospheres : Fill, Ground, GroundKey, Grounds, HorosphereId, ROOT, bottomOf, ensureGrounds, groundsIn, undersideMaterial, undersideOf;
 import common.worldgen.palette : DRIFT_COUNT, Drift, GroundDress, Palette;
 import common.worldgen.plane : Plane, PlaneMeasure, footOn;
 import contract.material : Material;
+import contract.tags : KindTag;
 import geometry.honeycomb : FACE_DISTANCE;
 import geometry.lorentz : Motion, Point, Vec4;
 
@@ -37,6 +42,11 @@ struct LandUniforms {
     float[4][MOST_LAND_PLANES] unders = 0;
     float[16][MOST_LAND_PLANES] maps = 0;
     float[4][MOST_LAND_PLANES] mapRanges = 0;
+    float[4][MOST_LAND_PLANES] airs = 0;
+    float[4][MOST_LAND_PLANES] bands = 0;
+    float[4][MOST_LAND_PLANES] deeps = 0;
+    float[4][MOST_LAND_PLANES] deepBands = 0;
+    uint[MOST_LAND_PLANES] waters;
     uint mapped;
     uint mapRings;
     uint mapAzimuths;
@@ -255,6 +265,70 @@ MaybeIndex!uint groundIndexOf(ref const Grounds grounds, HorosphereId wanted) {
     }
 }
 
+Air airOver(ref const Graph graph, HorosphereId ground) {
+    return graph.lookOfGround(ground).air;
+}
+
+Air deepAirUnder(ref const Graph graph, HorosphereId ground) {
+    const(Under)[] unders = graph.structures.blueprint.unders.slice();
+    KindTag tag = graph.horospheres.tagOf(ground);
+    size_t index = 0;
+    while (index < unders.length && !(unders[index].isOver(ground, tag) && unders[index].look.air.isGlowing())) {
+        index += 1;
+    }
+    if (index < unders.length) {
+        return unders[index].look.air;
+    } else {
+        return Air.init;
+    }
+}
+
+float seaOver(ref const Graph graph, HorosphereId ground) {
+    MaybeIndex!ubyte dress = graph.horospheres.dressOf(ground);
+    if (dress.exists) {
+        return graph.palette().dresses.ptr[dress.value].seaLevel;
+    } else {
+        return graph.palette().shape.waterLevel;
+    }
+}
+
+uint waterUnder(ref const Graph graph, HorosphereId ground) {
+    MaybeIndex!ubyte dress = graph.horospheres.dressOf(ground);
+    if (dress.exists) {
+        return graph.materials.clearSlotOf(graph.palette().dresses.ptr[dress.value].sea);
+    } else {
+        return graph.materials.clearSlotOf(graph.palette().fluids.slice()[$ - 1].material);
+    }
+}
+
+bool isUnderCrust(ref LocalWorld world, HorosphereId ground) {
+    float height = world.graph.view.ensurePlaneHeight(ground, world.cameraPosition);
+    return height < 0 && height < -world.graph.view.ensureUndersideAt(ground, world.cameraPosition);
+}
+
+void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUniforms made) {
+    foreach (index, ref plane; planes.planes[0 .. planes.count]) {
+        Air air = airOver(world.graph, plane.ground);
+        Air deep = deepAirUnder(world.graph, plane.ground);
+        float shown = 1;
+        float deepShown = 0;
+        if (isUnderCrust(world, plane.ground)) {
+            shown = 0;
+            deepShown = 1;
+        }
+        if (deep.isGlowing()) {
+            made.deeps[index] = [deep.glow[0], deep.glow[1], deep.glow[2], 0];
+            made.deepBands[index] = [deep.low, deep.high, 0, deepShown];
+        }
+        if (air.isGlowing()) {
+            made.airs[index] = [air.glow[0], air.glow[1], air.glow[2], 0];
+            made.bands[index] = [air.low, air.high, 0, shown];
+        }
+        made.bands[index][2] = seaOver(world.graph, plane.ground);
+        made.waters[index] = waterUnder(world.graph, plane.ground);
+    }
+}
+
 ulong planesKeyOf(ref const LandPlanes planes) {
     ulong made = SplitMix(planes.count + 1).next();
     foreach (ref plane; planes.planes[0 .. planes.count]) {
@@ -463,7 +537,7 @@ struct FarLands {
                 Grounds grounds = world.graph.view.ensureGrounds(slot);
                 MaybeIndex!uint index = groundIndexOf(grounds, ground);
                 if (index.exists && isLookKnown(grounds.items[index.value])) {
-                    LandSample sample = world.graph.palette.landSampleOf(grounds.items[index.value],world.graph.stateAt(slot).climate, id.spice() ^ ground.bits, surfaces);
+                    LandSample sample = world.graph.palette.landSampleOf(grounds.items[index.value], world.graph.stateAt(slot).climate, id.spice() ^ ground.bits, surfaces);
                     kept.insert(key, sample);
                     seeds.append(LandSeed(id, ground, sample));
                 } else {

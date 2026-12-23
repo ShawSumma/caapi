@@ -7,6 +7,7 @@ import base.names : enumNamed;
 import base.stdio : printed;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY, targetOf;
+import common.look : Look, lookOf;
 import common.material : MaterialSet, Materials, has, including, materialCount, materialOfNode;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
@@ -438,6 +439,7 @@ struct Palette {
     Layer[WARMTH_CLASSES][WETNESS_CLASSES][ROCK_BANDS] layers;
     Material flatFill;
     Material standIn;
+    Look sky;
     const(char)[] world;
     Shape shape;
 }
@@ -598,6 +600,7 @@ kind tree {
 kind terrain {
     flat-fill: one -> material
     stand-in: one -> material
+    sky: one -> look "the air over every ground that names none of its own"
     world: text?
     broad-keep: share
     broad-spread: spread
@@ -869,6 +872,10 @@ uint addTerrain(ref ContentGraph graph, uint node, uint terrains, ref Palette pa
     ContentRef at = ContentRef(node, Holder.node);
     palette.flatFill = materialAlong(graph, node, "flat-fill");
     palette.standIn = materialAlong(graph, node, "stand-in");
+    MaybeIndex!uint sky = targetOf(graph, node, "sky");
+    if (sky.exists) {
+        palette.sky = lookOf(graph, sky.value);
+    }
     palette.world = graph.textAt(at, "world");
     palette.shape = shapeOf(graph, at);
     if (!(palette.shape.roughnessSpacing > 0)) {

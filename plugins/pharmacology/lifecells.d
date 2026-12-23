@@ -43,15 +43,7 @@ Maybe!Time recordAgeOf(ref Game game, ChunkId chunk, uint cell, RecordTag tag, f
 }
 
 bool isEditedCell(const(ChunkEdits)* edits, uint cell) {
-    size_t index = 0;
-    if (edits !is null) {
-        while (index < edits.cells.length && edits.cells.ptr[index].cell != cell) {
-            index += 1;
-        }
-        return index < edits.cells.length;
-    } else {
-        return false;
-    }
+    return edits !is null && edits.hasCell(cell);
 }
 
 Direction downOfRising(int rising) {

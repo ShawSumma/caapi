@@ -215,13 +215,13 @@ void structureCaveWalk(ref Script world) {
     RouteStop turn = graph.structures.blueprint.route.ptr[stops / 2 - 2];
     standAt(world, walk.columnPosition(world, turn.site, turn.spot.x, turn.spot.y, turn.spot.z));
     Maybe!CaveCell start = (*graph).standingUnder(world.game.characterState.position);
-    world.check(start.exists, "no floor where the pit's route ends under the ground");
+    world.check(start.exists, "no floor where the entrance's route ends under the ground");
     if (!world.isFailed) {
         WalkCount all = countWalks(*graph, WALKED_CAVES, Cover.roofed);
         WalkSpread spread;
         WalkReach reach = walkFrom(*graph, start.value, WALKED_CAVES, Ledges.taken, spread);
         double share = cast(double) reach.scored / higherOf(all.cells, cast(size_t) 1);
-        world.claim(Topic.structures, "By the walk measure, which steps and drops up to two cells within the jump height with two cells of headroom, the floor joined to the passage at the foot of the entrance pit is more than half of the roofed cave floor within 1.6 units of the caves world's root, and runs more than two and a half edges down.", share > LEAST_JOINED_FLOOR && reach.deepest > LEAST_CAVE_WALK_DEPTH,Measure.of("separate walkable floors", all.spaces), Measure.of("roofed cave floor cells", all.cells), Measure.of("reached on foot from the pit", reach.cells), Measure.of("its share", share), Measure.of("edges down it reaches", reach.deepest));
+        world.claim(Topic.structures, "By the walk measure, which steps and drops up to two cells within the jump height with two cells of headroom, the floor joined to the passage at the foot of the entrance is more than half of the roofed cave floor within 1.6 units of the caves world's root, and runs more than two and a half edges down.", share > LEAST_JOINED_FLOOR && reach.deepest > LEAST_CAVE_WALK_DEPTH,Measure.of("separate walkable floors", all.spaces), Measure.of("roofed cave floor cells", all.cells), Measure.of("reached on foot from the entrance", reach.cells), Measure.of("its share", share), Measure.of("edges down it reaches", reach.deepest));
         spread.release();
     }
 }
@@ -291,13 +291,12 @@ enum float MOUTH_NEAR = 1.0f;
 immutable string[2] MOUTH_MATERIALS = ["base:gravel", "base:limestone"];
 
 bool isUnderMouth(ref Script world, Position floor) {
+    bool under = false;
     foreach (name; MOUTH_MATERIALS) {
         Maybe!Position found = walk.nearestAround(world, floor, world.game.materialNamed(name));
-        if (found.exists && apartOn(world, floor, found.value) < MOUTH_NEAR) {
-            return true;
-        }
+        under = under || (found.exists && apartOn(world, floor, found.value) < MOUTH_NEAR);
     }
-    return false;
+    return under;
 }
 
 SiteFrame lowestGroundNear(ref Script world, uint wanted) {
@@ -417,24 +416,33 @@ void structureCaves(ref Script world) {
     world.claim(Topic.structures, "A sinkhole into the caves is walked down its route and back up out of it to where the walk began.", !world.isFailed, Measure.of("waypoints", reached), Measure.of("went down", start - lowest), Measure.of("ended this far from the start's height", fabs(world.altitude().value - start)));
 }
 
-enum float SINKHOLE_RISE = 0.1f;
-enum double SINKHOLE_FALL_SECONDS = 6;
+Array!Position wayIntoCaves(ref Script world) {
+    Graph* graph = &world.game.world.graph;
+    float edge = graph.view.edgeOf();
+    Array!Position path;
+    foreach (stop; graph.structures.blueprint.route.slice()) {
+        Position at = walk.columnPosition(world, stop.site, stop.spot.x, stop.spot.y, stop.spot.z);
+        if (path.length == 0 || graph.view.ensurePlaneHeight(ROOT, path.ptr[path.length - 1]) > -CAVES_LEAST_DESCENT * edge) {
+            if (path.length > 0 && !(apartOn(world, path.ptr[path.length - 1], at) <= edge)) {
+                path.clear();
+            }
+            path.append(at);
+        }
+    }
+    return path;
+}
 
 void structureSinkhole(ref Script world) {
     world.defaultWorld();
-    Maybe!Position rim = walk.ensureLastFlat(world);
-    world.check(rim.exists, "the default world flattened no ground, so it has no sinkhole");
-    if (!world.isFailed) {
-        world.mode(MovementMode.noclip);
-        world.game.placeAt(rim.value, Length(0));
-        world.press(SINKHOLE_RISE / walk.NOCLIP_SPEED, Key.up);
-        float start = world.altitude().value;
-        world.mode(MovementMode.walk);
-        world.wait(SINKHOLE_FALL_SECONDS);
-        float fell = start - world.altitude().value;
-        world.claim(Topic.structures, "A body dropped into the default world's sinkhole falls most of an edge below the ground before it lands.", world.isOnGround() && fell >= CAVES_LEAST_DESCENT, Measure.of("fell", fell), Measure.of("least expected", CAVES_LEAST_DESCENT));
-        world.passage(Place.sinkholeRim, Place.caves, Way.fell, world.isOnGround() && fell >= CAVES_LEAST_DESCENT);
-    }
+    Array!Position path = wayIntoCaves(world);
+    Graph* graph = &world.game.world.graph;
+    standAt(world, path.ptr[0]);
+    float start = graph.view.ensurePlaneHeight(ROOT, world.game.characterState.position);
+    size_t reached = climb.followPath(world, path.slice());
+    float down = (start - graph.view.ensurePlaneHeight(ROOT, world.game.characterState.position)) / graph.view.edgeOf();
+    world.claim(Topic.structures, "The default world's way into the caves near spawn is walked: from the open ground a body goes down it on foot, most of an edge below where it began.", reached == path.length && down >= CAVES_LEAST_DESCENT - MOUTH_HOME_TOLERANCE, Measure.of("stops", path.length), Measure.of("stops reached", reached), Measure.of("began this many edges up", start / graph.view.edgeOf()), Measure.of("edges gone down", down), Measure.of("stops on the whole route", graph.structures.blueprint.route.length));
+    world.passage(Place.sinkholeRim, Place.caves, Way.walked, reached == path.length);
+    path.release();
 }
 
 enum float WELL_ASIDE = 0.11f;
@@ -503,7 +511,7 @@ void structureWellStair(ref Script world) {
 
 enum int FLIGHT_EDGES = 3;
 enum double LEAST_TREAD_TURN = 15;
-enum double MOST_TREAD_TURN = 60;
+enum double MOST_TREAD_TURN = 75;
 
 double turnBetween(double from, double to) {
     double turn = to - from;

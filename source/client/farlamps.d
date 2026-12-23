@@ -11,7 +11,7 @@ import base.parallel : ParallelJob;
 import base.units : Speed;
 import base.vector3 : Vec3, dot, magnitude, unit;
 import client.farfield : FarColor, SurfaceColors;
-import client.growing : lampCallsOf, tileCallsOf;
+import client.growing : lampCallsOf, tileCallsOf, worldHost;
 import client.hosting : cellLengthOf;
 import client.texels : CHANNEL_MOST;
 import client.tilepaint : TaskEnd;
@@ -23,7 +23,7 @@ import common.material : Materials, isGlowing, materialCount;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, cellIndex;
 import common.position : Position;
 import common.traversal : NearbyScratch;
-import common.view : Foresight, GraphView, sproutUnsprouted;
+import common.view : Foresight, GraphView, ViewSet;
 import common.worldgen.gravity : underAt;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.store : TileKey;
@@ -182,6 +182,7 @@ TileHost* lampHost(ref const Graph graph) {
     host.api = tileApi(host);
     host.calls = tileCallsOf(graph);
     host.running = lampCallsOf(graph);
+    host.worlds = worldHost(graph).worlds;
     host.mode = TileMode.emitting;
     return host;
 }
@@ -203,24 +204,24 @@ size_t emitNodes(ref Graph graph, GraphView* view, TileHost* host, const(uint)[]
     return index;
 }
 
-double lampSeen(double apart, double gain, double radiance, double area, double pixelAngle) {
+double lampSeen(double apart, double radiance, double area, double pixelAngle) {
     double covered = lowerOf(1.0, area / (sinh(apart) * sinh(apart) * pixelAngle * pixelAngle));
-    return gain * radiance * covered;
+    return radiance * covered;
 }
 
-float farLampReach(double gain, double radiance, double cell, double pixelAngle, double inner) {
+float farLampReach(double radiance, double cell, double pixelAngle, double inner) {
     double area = CUBE_MEAN_SHADOW * cell * cell;
     double least = HALF_STEP / CHANNEL_MOST / SRGB_LINEAR_SLOPE;
     double most = inner + LAMP_DEPTH;
     double low = inner;
     double high = inner;
-    while (high < most && lampSeen(high, gain, radiance, area, pixelAngle) > least) {
+    while (high < most && lampSeen(high, radiance, area, pixelAngle) > least) {
         low = high;
         high = lowerOf(high + 1, most);
     }
     foreach (_; 0 .. REACH_HALVINGS) {
         double middle = (low + high) / 2;
-        if (lampSeen(middle, gain, radiance, area, pixelAngle) > least) {
+        if (lampSeen(middle, radiance, area, pixelAngle) > least) {
             low = middle;
         } else {
             high = middle;
@@ -433,7 +434,7 @@ struct FarLamps {
             float cell = cast(float) cellLengthOf(world.graph.layout);
             side = sqrtf(CUBE_MEAN_SHADOW) * cell;
             window = WINDOW_SECONDS * walkSpeed.value;
-            reach = farLampReach(world.view.mostGain, radiance, cell, 2 * halfTangent / pixelsTall, inner);
+            reach = farLampReach(radiance, cell, 2 * halfTangent / pixelsTall, inner);
             if (reach > inner) {
                 Motion!float cameraToNearby = world.nearby[world.published].nodes.ptr[cameraIndex.value].transform;
                 follow(world, cameraToNearby);
@@ -488,7 +489,7 @@ struct FarLamps {
             while (works.length < participants) {
                 works.append(ConeWork.make(world.graph));
             }
-            world.graph.threadViews.begin(world.graph, participants, Foresight.provisional);
+            world.graph.threadViews.begin(world.graph, ViewSet.graph, participants, Foresight.provisional);
             Motion!float toFrame = toNearby.inverse() * cameraToNearby;
             Point!float camera = toFrame * (world.cameraPosition.local * Point!float.origin());
             passCamera = camera;
@@ -502,7 +503,7 @@ struct FarLamps {
     void settleRidden(ref LocalWorld world) {
         cursor = cast(uint)((cursor + job.count) % CONE_COUNT);
         foreach (index; 0 .. participants) {
-            world.graph.sproutUnsprouted(world.graph.threadViews[index]);
+            world.graph.threadViews[index].clearUnsprouted();
         }
         merge();
         if (quiet >= CONE_COUNT) {

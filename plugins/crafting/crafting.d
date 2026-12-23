@@ -438,7 +438,9 @@ Shortfall planNeed(ref const CraftingTables tables, ref Inventory stock, Item it
     }
     Shortfall reported = missing;
     uint reportedFrom = cast(uint) tables.recipes.length;
-    foreach (maker; makers[0 .. count]) {
+    uint index = 0;
+    while (index < count && reported.count > 0) {
+        uint maker = makers[index];
         if (usable.has(tables.recipes.ptr[maker].station.id)) {
             Inventory trial = stock;
             size_t mark = plan.length;
@@ -446,38 +448,43 @@ Shortfall planNeed(ref const CraftingTables tables, ref Inventory stock, Item it
             Shortfall inner = tables.planRecipe(trial, maker, batches, plan, depth + 1, usable, worn);
             if (inner.count == 0) {
                 stock = trial;
-                return Shortfall.init;
-            }
-            plan.length = mark;
-            if (maker < reportedFrom) {
-                reported = inner;
-                reportedFrom = maker;
+                reported = Shortfall.init;
+            } else {
+                plan.length = mark;
+                if (maker < reportedFrom) {
+                    reported = inner;
+                    reportedFrom = maker;
+                }
             }
         }
+        index += 1;
     }
     return reported;
 }
 
 Shortfall planRecipe(ref const CraftingTables tables, ref Inventory stock, uint recipe, uint times, ref Array!uint plan, uint depth, ref const IdSet usable, const(Wears)[] worn) {
     const(Recipe)* chosen = &tables.recipes.ptr[recipe];
-    foreach (ref need; chosen.needs[0 .. chosen.needed]) {
+    Shortfall missing;
+    uint index = 0;
+    while (index < chosen.needed && missing.count == 0) {
+        const(Ingredient)* need =&chosen.needs[index];
         uint wanted = need.count * times;
         uint have = stock.countAmong(need.accepted);
         if (have < wanted) {
-            Shortfall inner = tables.planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth, usable, worn);
-            if (inner.count > 0) {
-                return inner;
-            }
+            missing = tables.planNeed(stock, need.options[0], Shortfall(need.label, wanted - have), plan, depth, usable, worn);
+        }
+        index += 1;
+    }
+    if (missing.count == 0) {
+        foreach (ref need; chosen.needs[0 .. chosen.needed]) {
+            stock.spendAmong(need.accepted, need.count * times);
+        }
+        foreach (_; 0 .. times) {
+            plan.append(recipe);
+        }
+        if (chosen.made.product == Product.item) {
+            stock.gain(Stack(chosen.made.item, chosen.yield * times), worn);
         }
     }
-    foreach (ref need; chosen.needs[0 .. chosen.needed]) {
-        stock.spendAmong(need.accepted, need.count * times);
-    }
-    foreach (_; 0 .. times) {
-        plan.append(recipe);
-    }
-    if (chosen.made.product == Product.item) {
-        stock.gain(Stack(chosen.made.item, chosen.yield * times), worn);
-    }
-    return Shortfall.init;
+    return missing;
 }

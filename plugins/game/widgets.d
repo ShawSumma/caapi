@@ -9,7 +9,7 @@ import plugins.crafting.items : Item;
 import plugins.game.equipment : slotTitle;
 import plugins.game.game : Game;
 import plugins.game.guide : aboutOf;
-import plugins.game.hud : BAR_SHARE, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, RIM, SOLID, STRIP_CELLS, WHITE, faded, geneStrip, lineEnd, nextLineStart, stackName, strainColor;
+import plugins.game.hud : BAR_SHARE, Box, CYAN, DIM, GOLD, HOVERED, Hud, LINE_CAPACITY, Panel, RAISED, RIM, SOLID, STRIP_CELLS, TITLE_BAND, WHITE, faded, geneStrip, lineEnd, nextLineStart, stackName, strainColor;
 import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : NameOwner;
 import plugins.game.ui : Act, UiAction, UiKind;
@@ -17,6 +17,7 @@ import plugins.game.ui : Act, UiAction, UiKind;
 enum string FOLDED_SIGN = "+";
 enum string UNFOLDED_SIGN = "-";
 enum uint WINDOW_COLUMNS = 80;
+enum uint WIDE_COLUMNS = 112;
 enum uint LABEL_COLUMNS = 10;
 enum uint CHEAT_LABEL_COLUMNS = 7;
 enum uint STRAIN_COLUMNS = 22;
@@ -128,7 +129,8 @@ void choiceRows(ref Hud hud, ref const Game game, ref Panel panel, const(char)[]
     Choice choiceAt(uint index, char[] buffer) {
         return Choice(nameAt(game, index, buffer), actOn(act, index), markOf(isChosen(game, index)));
     }
-    choiceGrid(hud, panel, hud.columns(CHEAT_LABEL_COLUMNS), label, count, &choiceAt);
+    heading(hud, panel, label);
+    choiceGrid(hud, panel, 0, "", count, &choiceAt);
 }
 
 const(char)[] closingTitle(const(char)[] title, const(char)[] key, char[] buffer) {
@@ -254,8 +256,22 @@ void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
     }
 }
 
+void ruleAfter(ref Hud hud, ref const Panel panel, float used) {
+    float left = panel.x + used + hud.columns(1);
+    float right = panel.x + panel.width;
+    if (left < right) {
+        hud.rect(left, floorf(panel.y + hud.atlas.lineHeight / 2), right - left, hud.scale, HOVERED);
+    }
+}
+
 void heading(ref Hud hud, ref Panel panel, const(char)[] shown) {
-    hud.row(panel, shown, GOLD);
+    if (hud.linesIn(shown, panel.width) > 1) {
+        hud.row(panel, shown, GOLD);
+    } else if (panel.takes(1)) {
+        hud.put(panel, 0, shown, GOLD);
+        ruleAfter(hud, panel, hud.textWidth(shown));
+        panel.advance();
+    }
 }
 
 void barRow(ref Hud hud, ref Panel panel, const(char)[] label, float share, uint color, const(char)[] after) {
@@ -271,20 +287,20 @@ void barRow(ref Hud hud, ref Panel panel, const(char)[] label, float share, uint
 
 void buttonRow(ref Hud hud, ref Panel panel, const(char)[] label, Maybe!UiAction action) {
     if (panel.takes(1)) {
-        hud.button(Box(panel.x, panel.y, panel.width, panel.row - hud.scale), label, action);
+        hud.listButton(Box(panel.x, panel.y, panel.width, panel.row - hud.scale), label, action);
         panel.advance();
     }
 }
 
 Box window(ref Hud hud, Box area) {
-    float w = lowerOf(area.w, hud.columns(WINDOW_COLUMNS) + 2 * hud.padding());
+    return windowOf(hud, area, WINDOW_COLUMNS);
+}
+
+Box windowOf(ref Hud hud, Box area, uint columns) {
+    float w = lowerOf(area.w, hud.columns(columns) + 2 * hud.inset());
     Box box = centered(area, w, area.h);
     frame(hud, box);
     return box;
-}
-
-float titleButton(ref const Hud hud, const(char)[] label, float room) {
-    return lowerOf(hud.columns(cast(uint) label.length + 2), room / 3);
 }
 
 Box titled(ref Hud hud, Box area, const(char)[] title, const(char)[] label, UiAction action) {
@@ -299,15 +315,18 @@ Box titledIn(ref Hud hud, Box box, const(char)[] title, const(char)[] label, UiA
 Box titledAmong(ref Hud hud, Box box, const(char)[] title, const(RowButton)[] buttons) {
     float pad = hud.padding();
     float row = hud.rowHeight();
+    float inset = hud.inset();
     float right = box.x + box.w - pad;
+    float band = row + 2 * pad;
+    hud.rect(box.x + hud.scale, box.y + hud.scale, box.w - 2 * hud.scale, band - hud.scale, TITLE_BAND);
     foreach_reverse (ref button; buttons) {
         float wide = lowerOf(hud.columns(cast(uint) button.label.length + 2), box.w / (buttons.length + 2));
         right -= wide;
         hud.button(Box(right, box.y + pad, wide, row), button.label, Maybe!UiAction.of(button.action));
         right -= pad;
     }
-    hud.clippedText(box.x + pad, box.y + pad, right - box.x - pad, title, GOLD);
-    return Box(box.x + pad, box.y + row + 3 * pad, box.w - 2 * pad, box.h - row - 4 * pad);
+    hud.clippedText(box.x + inset, box.y + pad + floorf((row - hud.atlas.lineHeight) / 2), right - box.x - inset, title, GOLD);
+    return Box(box.x + inset, box.y + band + inset, box.w - 2 * inset, box.h - band - 2 * inset);
 }
 
 void slotGrid(ref Hud hud, ref const Inventory inventory, UiKind kind, float x, float y, float cell, ref Maybe!Stack hovered) {

@@ -25,7 +25,6 @@ BOUND(0, 3) uniform sampler2D glare_tail;
 
 PUSH_BEGIN
     PUSHED float afterimage;
-    PUSHED float gain;
 PUSH_END
 
 float softened(float level) {
@@ -38,9 +37,10 @@ vec3 shouldered(vec3 exposed) {
     float most = max(exposed.r, max(exposed.g, exposed.b));
     if (most <= SHOULDER) {
         return exposed;
+    } else {
+        float kept = softened(most) / most;
+        return mix(exposed * kept, vec3(softened(most)), WHITENED_SHARE * (1.0 - kept));
     }
-    float kept = softened(most) / most;
-    return mix(exposed * kept, vec3(softened(most)), WHITENED_SHARE * (1.0 - kept));
 }
 
 float hashed(vec2 pixel) {
@@ -68,5 +68,5 @@ void main() {
         seen = mix(seen, texelFetch(previous, pixel, 0).rgb, afterimage);
     }
     kept = vec4(seen, 1.0);
-    color = vec4(graded(shouldered(gain * (seen + glare_at(at))), gl_FragCoord.xy, shown), 1.0);
+    color = vec4(graded(shouldered(seen + glare_at(at)), gl_FragCoord.xy, shown), 1.0);
 }

@@ -1,25 +1,24 @@
 module plugins.lattice.lattice;
 
 import core.stdc.math : sqrt;
-import contract.api : Api;
-import contract.binding : List, bound, settingsOf;
+import contract.api : Api, Declare;
+import contract.binding : bound, settingsOf;
 import contract.content : Content, stateOf;
-import contract.grounds : Risen;
+import contract.grounds : Below, Risen;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
-import contract.tags : KindTag, RoomTag, tagNamed;
+import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
 import plugins.lattice.boulders : boulderLamps, boulders, isBoulderAt, isInBoulder;
 import plugins.lattice.crust : crustLamps, crustStrands;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.storeys : WaySettings;
 import plugins.lattice.ways : emitWays, layWays;
-import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_FLOORS, MOST_STRAND, Materials, POLE_TREADS, Place, Region, Regions, Root, Rule, Sides, Stair, Strut, Tuning, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
-import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, along, aroundCorner, backOf, boxAcross, boxOf, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, lowerOf, mixed, near, riseOf, roll, treadAround, treadRhythm, upOf, upright, verticalOf, wound;
+import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_STRAND, Materials, Place, Region, Regions, Root, Rule, Sides, Stair, Strut, Tuning, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
+import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, WELL_FIRST_LANE, WELL_SECOND_LANE, WELL_TREADS, WELL_WALL, along, aroundCorner, backOf, boxAcross, boxOf, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, treadRhythm, upright, verticalOf, wayOf, waysFrom, wellTreadAt, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
 enum int ROOT_PLATFORM = 10;
-enum int POLE_RING = 3;
 enum ulong PLATFORM_SALT = 0x2F4A7C15;
 enum ulong DECOR_SALT = 0x5BE0CD19;
 enum ulong FLOOR_SALT = 0x1F83D9AB;
@@ -36,6 +35,7 @@ enum int ISLAND_RADIUS = 9;
 enum int ISLAND_DEPTH = 7;
 enum int ISLAND_SOIL = 3;
 enum int ISLAND_TRUNK = 5;
+enum int ISLAND_TOP = ISLAND_TRUNK + 5;
 enum int BRIDGE_HALF = 1;
 enum string LOOK = "lattice:look";
 enum Span HUT = Span(-5, 4);
@@ -48,26 +48,14 @@ enum ulong STAR_SIDE_SALT = 0x53544159;
 enum ulong STAR_HEIGHT_SALT = 0x5354415A;
 enum ulong TWIN_SALT = 0x5457494E;
 enum ulong SUPPORT_SALT = 0x53555050;
-enum ulong CLIMB_SALT = 0x434C494D;
 enum int WALK_HALF = 2;
 enum int RAFTER_EVERY = 6;
-enum ulong SHELF_SALT = 0x53484C46;
-enum ulong SHELF_LAYER_SALT = 0x53484C59;
-enum ulong DECK_SALT = 0x4445434B;
-enum ulong LAMP_SALT = 0x4C414D50;
-enum ulong ASTEROID_SALT = 0x41535452;
-enum ulong ASTEROID_SIZE_SALT = 0x4153535A;
-enum ulong ASTEROID_ROCK_SALT = 0x4153524B;
-immutable ulong[2] BOOK_SALTS = [0x424F4F4B, 0x424F4F32];
-enum uint MAZE_TAG = tagNamed("lattice:maze");
+enum string REGIONS = "lattice:regions";
+enum uint REGIONS_TAG = tagNamed(REGIONS);
+enum KindTag MAZE_TAG = kindNamed("lattice:maze");
 enum uint NO_AREA = tagNamed("");
 enum uint WAYS_AREA = tagNamed("lattice:ways-area");
 enum ulong STAR_SPACING_SALT = 0x53544153;
-enum int SHELF_HALF = 2;
-enum int SHELF_DEPTH = 2;
-enum int SHELF_EVERY = 6;
-enum double ASTEROID_ABOVE = 0.7;
-enum double ASTEROID_BELOW = 1.3;
 enum ulong STRAND_SALT = 0x5354524E;
 enum ulong STRAND_COUNT_SALT = 0x5354434E;
 enum ulong STRAND_PLACE_SALT = 0x5354504C;
@@ -92,11 +80,6 @@ enum Blocked : ubyte {
     both,
 }
 
-struct Band {
-    double top;
-    double bottom;
-}
-
 Lattice latticeOf(const(Content)* content) {
     return Lattice(content.bound!Materials("lattice:materials"), content.bound!Regions("lattice:regions"), content.settingsOf!Tuning("lattice"), content.settingsOf!WaySettings("lattice"));
 }
@@ -104,9 +87,6 @@ Lattice latticeOf(const(Content)* content) {
 void resolveLattice(const(Content)* content, void* state) {
     stateOf!Lattice(state) = latticeOf(content);
 }
-
-immutable Axis[3] AXES = [Axis.x, Axis.y, Axis.z];
-immutable int[2] SIGNS = [1, -1];
 
 struct End {
     Turtle frame;
@@ -158,13 +138,13 @@ Blocked blockedOf(Turtle start, ref Rule rule) {
 
 bool isStairEdge(Turtle frame, ref Rule rule) {
     Woven woven = wovenOf(frame, rule);
-    return woven.found == Found.some && isClimbedEdge(frame, *woven.weave) && isLaid(frame, rule, woven) && strutOf(frame, *woven.weave, rule, axisOf(frame), frame.edgeCells()).stair == Stair.spiral;
+    return woven.found == Found.some && isClimbedEdge(frame, *woven.weave) && isLaid(frame, rule, woven) && strutOf(frame, *woven.weave, rule, axisOf(frame), frame.edgeCells()).stair == Stair.flights;
 }
 
 bool probeStairwell(ref const End end, ref Rule rule) {
-    bool climbed = isStairEdge(along(end.frame, end.vertical, 1), rule);
+    bool climbed = isStairEdge(along(end.frame, wayOf(end.vertical, 1)), rule);
     if (!climbed) {
-        climbed = isStairEdge(along(end.frame, end.vertical, -1), rule);
+        climbed = isStairEdge(along(end.frame, wayOf(end.vertical, -1)), rule);
     }
     return climbed;
 }
@@ -193,7 +173,7 @@ Axis acrossOf(Axis vertical) {
 }
 
 ulong lineHash(Turtle frame, Axis axis) {
-    return lowerOf(along(frame, axis, 1).probeHash(SitePart.edge), along(frame, axis, -1).probeHash(SitePart.edge));
+    return lowerOf(along(frame, wayOf(axis, 1)).probeHash(SitePart.edge), along(frame, wayOf(axis, -1)).probeHash(SitePart.edge));
 }
 
 bool probeDesignated(ref const End end) {
@@ -298,15 +278,17 @@ void decorate(ref const End end, ref const Region kind, ref const Materials mate
     }
 }
 
-bool isShelfClimbed(ulong edge, ref const Tuning tuning) {
-    return roll(edge, CLIMB_SALT) < tuning.shelfStairOdds;
+Tread besideCore(Tread tread, int half) {
+    if (tread.x == WELL_FIRST_LANE) {
+        return Tread(Span(half, tread.x.high), tread.y);
+    } else if (tread.x == WELL_SECOND_LANE) {
+        return Tread(Span(tread.x.low, -half - 1), tread.y);
+    } else {
+        return tread;
+    }
 }
 
-bool isShelfFlight(Turtle way, ref const Tuning tuning) {
-    return isShelfClimbed(way.probeHash(SitePart.edge), tuning);
-}
-
-void spiral(alias climbs)(Turtle start, int length, int inner, int width, Material step) {
+void flights(alias climbs)(Turtle start, int length, int half, Material step, Material wall) {
     Turtle up = upwardOf(start);
     int below = 1;
     while (below <= MOST_FLIGHT_EDGES && climbs(up.forward(-below))) {
@@ -316,10 +298,12 @@ void spiral(alias climbs)(Turtle start, int length, int inner, int width, Materi
         int under = below - 1;
         Flight flight = flightAt(up.forward(-under));
         Turtle frame = flight.frame.forward(under);
-        foreach (index; 0 .. POLE_TREADS) {
-            Tread tread = wound(treadAround(inner, width, 1, index), flight.winding);
-            frame.paint(step, boxOf(tread.x, tread.y, Span(0, length - 1)), treadRhythm(POLE_TREADS, index, under * length));
+        Span whole = Span(0, length - 1);
+        foreach (index; 0 .. WELL_TREADS) {
+            Tread tread = wound(besideCore(wellTreadAt(index), half), flight.winding);
+            frame.paint(step, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, under * length));
         }
+        frame.fill(wall, boxOf(WELL_WALL.x, WELL_WALL.y, whole));
     }
 }
 
@@ -556,11 +540,11 @@ void layStrut(Turtle start, ref const Ends at, ref Rule rule) {
         start.fill(material, box);
     }
     eachStrutLamp!layLamp(start, strut, strut.length, weave.beam, at.hash, *kind, *materials);
-    if (strut.stair == Stair.spiral) {
+    if (strut.stair == Stair.flights) {
         bool climbs(Turtle way) {
             return isClimbedAs(way, rule, *weave);
         }
-        spiral!climbs(start, length, weave.beam, WELL - weave.beam, materials.step);
+        flights!climbs(start, length, weave.beam, materials.step, strut.material);
     }
 }
 
@@ -661,7 +645,7 @@ void octagon(Turtle frame, Material material, int half, Span z) {
 }
 
 void island(Turtle down, ref const Materials materials) {
-    int top = ISLAND_TRUNK + 5;
+    int top = ISLAND_TOP;
     foreach (step; 0 .. ISLAND_DEPTH) {
         int half = ISLAND_RADIUS - (step * step * ISLAND_RADIUS) / (ISLAND_DEPTH * ISLAND_DEPTH);
         Material material = materials.island;
@@ -678,8 +662,20 @@ void island(Turtle down, ref const Materials materials) {
 }
 
 Turtle downFrom(Turtle frame) {
-    Axis up = upOf(frame);
-    return along(frame, up, downOf(frame, up));
+    Axis up = steeperAxisOf(frame);
+    return along(frame, wayOf(up, downOf(frame, up)));
+}
+
+bool isDownShared(Turtle start) {
+    Turtle end = start.forward(1);
+    Axis up = verticalOf(start);
+    return up != Axis.z && verticalOf(end) == up && downOf(end, up) == downOf(start, up);
+}
+
+void bridge(Turtle start, Material planks) {
+    Axis up = verticalOf(start);
+    int from = ISLAND_RADIUS / 2;
+    start.fill(planks, boxAcross(up, Span(-BRIDGE_HALF, BRIDGE_HALF - 1), near(downOf(start, up), ISLAND_TOP, ISLAND_TOP + 1), Span(from, start.edgeCells() - 1 - from)));
 }
 
 void drift(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
@@ -699,9 +695,8 @@ void drift(Turtle start, Lie lie, ref Rule rule, ref const Sides sides) {
             if (isIsland(top, place) && blockedOf(start, rule) == Blocked.none) {
                 island(down, rule.lattice.materials);
             }
-        } else if (sides.along.found == Found.some && isIsland(first, sides.along.place) && isIsland(second, sides.along.place) && blockedOf(start, rule) == Blocked.none && blockedOf(downFrom(start), rule) == Blocked.none && blockedOf(downFrom(backOf(start)), rule) == Blocked.none) {
-            Span walk = Span(-BRIDGE_HALF, BRIDGE_HALF - 1);
-            start.fill(rule.lattice.materials.bridge, boxOf(walk, walk, Span(ISLAND_RADIUS / 2, start.edgeCells() - ISLAND_RADIUS / 2)));
+        } else if (sides.along.found == Found.some && isDownShared(start) && isIsland(first, sides.along.place) && isIsland(second, sides.along.place) && blockedOf(start, rule) == Blocked.none && blockedOf(downFrom(start), rule) == Blocked.none && blockedOf(downFrom(backOf(start)), rule) == Blocked.none) {
+            bridge(start, rule.lattice.materials.bridge);
         }
     }
 }
@@ -713,13 +708,11 @@ struct Neighbor {
 
 Neighbor highestAround(Turtle frame) {
     Neighbor best = Neighbor(frame, 0);
-    foreach (axis; AXES) {
-        foreach (sign; SIGNS) {
-            Turtle next = along(frame, axis, sign).forward(1);
-            ulong vertex = next.probeHash(SitePart.vertex);
-            if (vertex > best.vertex) {
-                best = Neighbor(next, vertex);
-            }
+    foreach (way; waysFrom(frame)) {
+        Turtle next = way.forward(1);
+        ulong vertex = next.probeHash(SitePart.vertex);
+        if (vertex > best.vertex) {
+            best = Neighbor(next, vertex);
         }
     }
     return best;
@@ -912,43 +905,45 @@ void emitStar(Turtle start, Lamp star) {
     }
 }
 
-Rule regionalRule(double abyss, const(Lattice)* lattice, Memo* memo) {
-    return Rule(Root(0, lattice), Weaving.regional, abyss - lattice.wayRules.brokenTop, lattice.wayRules.brokenTop, memo);
+Rule regionalRule(double abyss, ulong ground, const(Lattice)* lattice, Memo* memo) {
+    return Rule(Root(0, lattice), Weaving.regional, abyss - lattice.wayRules.brokenTop, lattice.wayRules.brokenTop, memo, ground);
 }
 
-void regional(Turtle start, Lie placed, double abyss, const(Lattice)* lattice) {
-    Memo memo;
-    Rule rule = regionalRule(abyss, lattice, &memo);
-    Sides sides = sidesOf(start, rule);
-    Lie lie = lifted(placed, rule, start.edgeCells());
-    layWays(start, rule);
-    hang(start, lie, rule, sides);
-    drift(start, lie, rule, sides);
-    branch(start, lie, rule, sides);
-    pole(start, lie, rule, sides);
-    paintStar(start, regionalStarOf(start, lie, rule, sides));
-    boulders(start, rule, sides);
+bool probeUnderCrust(Turtle start, Lie placed) {
+    return probeOpen(start, placed.near) || probeOpen(start.forward(1), placed.far);
+}
+
+void regional(Turtle start, Lie placed, double abyss, ulong ground, const(Lattice)* lattice, Memo* memo) {
+    Rule rule = regionalRule(abyss, ground, lattice, memo);
+    if (probeUnderCrust(start, placed)) {
+        Sides sides = sidesOf(start, rule);
+        Lie lie = lifted(placed, rule, start.edgeCells());
+        layWays(start, rule);
+        hang(start, lie, rule, sides);
+        drift(start, lie, rule, sides);
+        branch(start, lie, rule, sides);
+        pole(start, lie, rule, sides);
+        paintStar(start, regionalStarOf(start, lie, rule, sides));
+        boulders(start, rule, sides);
+    }
     crustStrands(start, rule);
 }
 
-void regionalLamps(Turtle start, Lie placed, double abyss, const(Lattice)* lattice) {
-    Memo memo;
-    Rule rule = regionalRule(abyss, lattice, &memo);
-    Sides sides = sidesOf(start, rule);
-    Lie lie = lifted(placed, rule, start.edgeCells());
-    hangLamps(start, lie, rule, sides);
-    limbLamps(start, lie, rule, sides);
-    poleLamps(start, lie, rule, sides);
-    emitStar(start, regionalStarOf(start, lie, rule, sides));
-    boulderLamps(start, rule, sides);
+void regionalLamps(Turtle start, Lie placed, double abyss, ulong ground, const(Lattice)* lattice, Memo* memo) {
+    Rule rule = regionalRule(abyss, ground, lattice, memo);
+    if (probeUnderCrust(start, placed)) {
+        Sides sides = sidesOf(start, rule);
+        Lie lie = lifted(placed, rule, start.edgeCells());
+        hangLamps(start, lie, rule, sides);
+        limbLamps(start, lie, rule, sides);
+        poleLamps(start, lie, rule, sides);
+        emitStar(start, regionalStarOf(start, lie, rule, sides));
+        boulderLamps(start, rule, sides);
+        emitWays(start, rule);
+    }
     crustLamps(start, rule);
-    emitWays(start, rule);
 }
 
-Material pickOf(ref const List!(Material, MOST_FLOORS) list, ulong hash, ulong salt) {
-    return list.items[mixed(hash, salt) % list.count];
-}
-
-void deepen(const(Api)* api, KindTag ground, ref const Lattice lattice) {
-    api.underCrust(api, ground, LOOK, 0, lattice.tuning.loadRadius);
+void deepen(const(Declare)* declare, KindTag ground, ref const Lattice lattice) {
+    declare.under(declare, ground, LOOK, Below.crust, 0, lattice.tuning.loadRadius);
 }

@@ -2,7 +2,8 @@ module plugins.buildings.types;
 
 import contract.binding : bound;
 import contract.content : Content;
-import plugins.buildings.building : Form, Lots, Materials, Spec, Traits;
+import plugins.buildings.building : Form, Materials, Spec, Traits;
+import plugins.turtle.turtle : Turtle;
 import brownstone = plugins.buildings.brownstone;
 import civic = plugins.buildings.civic;
 import deco = plugins.buildings.deco;
@@ -16,31 +17,31 @@ Materials buildingsOf(const(Content)* content) {
     return content.bound!Materials("buildings:materials");
 }
 
-void build(ref const Traits traits, ref const Lots lots, Spec spec) {
+void build(ref const Traits traits, Turtle site, ref const Spec spec) {
     final switch (traits.form) {
         case Form.brownstone:
-            brownstone.build(lots, spec, traits);
+            brownstone.build(site, spec, traits);
             break;
         case Form.civic:
-            civic.build(lots, spec, traits);
+            civic.build(site, spec, traits);
             break;
         case Form.deco:
-            deco.build(lots, spec, traits);
+            deco.build(site, spec, traits);
             break;
         case Form.glass:
-            glass.build(lots, spec, traits);
+            glass.build(site, spec, traits);
             break;
         case Form.modern:
-            modern.build(lots, spec, traits);
+            modern.build(site, spec, traits);
             break;
         case Form.rowhouse:
-            rowhouse.build(lots, spec, traits);
+            rowhouse.build(site, spec, traits);
             break;
         case Form.tenement:
-            tenement.build(lots, spec, traits);
+            tenement.build(site, spec, traits);
             break;
         case Form.warehouse:
-            warehouse.build(lots, spec, traits);
+            warehouse.build(site, spec, traits);
             break;
     }
 }

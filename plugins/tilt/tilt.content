@@ -1,11 +1,11 @@
 template plate { grain: 0.04, unbreakable, glows }
 
-material grounding-plate like plate { color: #8a8c90, ink: #f0f0f0, lettering: "DOWN", shifts: restore, about: "Step onto it and down is the world's own again." }
-material flip-plate like plate { color: #7a5ab4, ink: #f0e8ff, lettering: "FLIP", shifts: flip, about: "Step onto it and down turns over: you fall to the ceiling." }
-material turn-plate like plate { color: #c88a28, ink: #fff4dc, lettering: "TURN", shifts: quarter, about: "Walk onto it and down turns a quarter toward where you were walking: the wall ahead becomes the floor." }
-material lodestone like plate { color: #3c4650, ink: #b4e6ff, lettering: "IN", shifts: toward, about: "Step onto it and down points at it wherever you go, until a grounding plate gives the world's down back." }
+material grounding-plate like plate { color: #8a8c90, shifts: restore, about: "Step onto it and down is the world's own again." }
+material flip-plate like plate { color: #7a5ab4, shifts: flip, about: "Step onto it and down turns over: you fall to the ceiling." }
+material turn-plate like plate { color: #c88a28, shifts: quarter, about: "Walk onto it and down turns a quarter toward where you were walking: the wall ahead becomes the floor." }
+material lodestone like plate { color: #3c4650, shifts: toward, about: "Step onto it and down points at it wherever you go, until a grounding plate gives the world's down back." }
 ware plumb { color: #4a5560, about: "Use it on a block and down points at that block wherever you go, until a grounding plate gives the world's down back.", fills -> tilt:plumb-role }
 
 recipe make-plumb { seconds: 3, at -> game:anvil-station, produces -> tilt:plumb, consumes -> game:iron-bar { count: 3 } }
 
-material repeller like plate { color: #b4dce6, ink: #283c46, lettering: "OUT", shifts: away, about: "Step onto it and down points away from it wherever you go, until a grounding plate gives the world's down back." }
+material repeller like plate { color: #b4dce6, shifts: away, about: "Step onto it and down points away from it wherever you go, until a grounding plate gives the world's down back." }

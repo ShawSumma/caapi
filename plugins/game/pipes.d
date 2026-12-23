@@ -17,7 +17,7 @@ import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt, isWantedAt;
-import plugins.game.game : Game, Held;
+import plugins.game.game : Game, Held, System;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.signallang : itemCalled;
 import plugins.game.signals : GIVES_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
@@ -141,7 +141,7 @@ void keepPipe(ref Game game, BlockSpot at, Material placed) {
     }
 }
 
-void breakPipe(ref Game game, ref Inventory into, BlockSpot at) {
+void breakPipe(ref Game game, ref Inventory into, BlockSpot at, Material) {
     MaybeIndex!uint parcel = parcelAt(game, at);
     if (parcel.exists) {
         Stack held = game.pipes.parcels.ptr[parcel.value].stack;
@@ -442,4 +442,5 @@ void readPipes(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System PIPES_SYSTEM = {step: &stepPipes, broke: &breakPipe, placed: &keepPipe};
 immutable Section PIPES = Section(PIPES_SECTION, &writePipes, &readPipes);

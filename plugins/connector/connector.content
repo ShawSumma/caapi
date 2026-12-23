@@ -3,6 +3,8 @@ connector-materials materials {
     window -> base:glass
     light -> base:light-panel
     knot -> base:spruce-wood
+    rock -> base:andesite
+    sea -> base:terrain
     palettes -> [brick sandstone steel grey]
     hidden -> hidden
     trunk -> trunk
@@ -13,27 +15,27 @@ connector-materials materials {
 }
 
 connector-ground wild {
-    tag: horospheres:wild
+    tag: grounds:wild
     dress: trunk
 }
 
-table connector-pair [lower: upper: straight: spiral: hall: tower: paired:] {
-    wild-wild [horospheres:wild horospheres:wild 35 30 10 5 20]
-    wild-city [horospheres:wild horospheres:city _ 35 35 10 20]
-    wild-backrooms [horospheres:wild horospheres:backrooms _ _ _ 40 60]
-    wild-library [horospheres:wild library:library _ _ _ 40 60]
-    city-wild [horospheres:city horospheres:wild _ 40 30 10 20]
-    city-city [horospheres:city horospheres:city _ 33 37 15 15]
-    city-backrooms [horospheres:city horospheres:backrooms _ _ _ 40 60]
-    city-library [horospheres:city library:library _ _ _ 40 60]
-    backrooms-wild [horospheres:backrooms horospheres:wild _ _ _ 40 60]
-    backrooms-city [horospheres:backrooms horospheres:city _ _ _ 40 60]
-    backrooms-backrooms [horospheres:backrooms horospheres:backrooms _ _ _ 40 60]
-    backrooms-library [horospheres:backrooms library:library _ _ _ 40 60]
-    library-wild [library:library horospheres:wild _ _ _ 40 60]
-    library-city [library:library horospheres:city _ _ _ 40 60]
-    library-backrooms [library:library horospheres:backrooms _ _ _ 40 60]
-    library-library [library:library library:library _ _ _ 40 60]
+table connector-pair [lower: upper: straight: hall: tower: paired:] {
+    wild-wild [grounds:wild grounds:wild 90 10 _ _]
+    wild-city [grounds:wild grounds:city _ 60 10 30]
+    wild-backrooms [grounds:wild grounds:backrooms _ _ 40 60]
+    wild-library [grounds:wild library:library _ _ 40 60]
+    city-wild [grounds:city grounds:wild _ 60 10 30]
+    city-city [grounds:city grounds:city _ 60 20 20]
+    city-backrooms [grounds:city grounds:backrooms _ _ 40 60]
+    city-library [grounds:city library:library _ _ 40 60]
+    backrooms-wild [grounds:backrooms grounds:wild _ _ 40 60]
+    backrooms-city [grounds:backrooms grounds:city _ _ 40 60]
+    backrooms-backrooms [grounds:backrooms grounds:backrooms _ _ 40 60]
+    backrooms-library [grounds:backrooms library:library _ _ 40 60]
+    library-wild [library:library grounds:wild _ _ 40 60]
+    library-city [library:library grounds:city _ _ 40 60]
+    library-backrooms [library:library grounds:backrooms _ _ 40 60]
+    library-library [library:library library:library _ _ 40 60]
 }
 
 table connector-palette [wall -> trim -> floor ->] {

@@ -6,12 +6,12 @@ import base.numbers : clamped, lowerOf;
 import base.vector3 : Vec3, dot, plus, scaled, unit;
 import common.graph : Graph;
 import common.position : Position;
-import common.worldgen.blueprint : LineSpec, Turning, Zone;
+import common.worldgen.blueprint : LineSpec, Zone;
 import common.worldgen.climate : smoothRamp;
 import common.worldgen.gravity : Gravity, Hold;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
 import common.worldgen.structure : ColumnChunk, isOnTouch, signedIndex;
-import contract.site : Down;
+import contract.site : Down, Turning;
 import geometry.honeycomb : nodeToCorner;
 import geometry.lorentz : Mat4, Point, Vec4;
 

@@ -4,7 +4,7 @@ version (OSX):
 
 import base.maybe : Maybe;
 import bindings.platform : CAMetalLayer;
-import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
+import client.window : Button1, Button2, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
 alias id = void*;
 alias SEL = void*;
@@ -27,7 +27,10 @@ enum ulong NS_EVENT_KEY_DOWN = 10;
 enum ulong NS_EVENT_KEY_UP = 11;
 enum ulong NS_EVENT_FLAGS_CHANGED = 12;
 enum ulong NS_EVENT_SCROLL_WHEEL = 22;
+enum ulong NS_EVENT_OTHER_MOUSE_DOWN = 25;
+enum ulong NS_EVENT_OTHER_MOUSE_UP = 26;
 enum ulong NS_EVENT_OTHER_MOUSE_DRAGGED = 27;
+enum long MIDDLE_BUTTON_NUMBER = 2;
 enum ulong LEFT_SHIFT_DEVICE_MASK = 1 << 1;
 enum ushort LEFT_SHIFT_KEYCODE = 0x38;
 
@@ -51,7 +54,7 @@ struct KeyCode {
     string name;
 }
 
-immutable KeyCode[46] KEY_CODES = [
+immutable KeyCode[69] KEY_CODES = [
     KeyCode(0x0E, "e"),
     KeyCode(0x11, "t"),
     KeyCode(0x30, "Tab"),
@@ -98,6 +101,29 @@ immutable KeyCode[46] KEY_CODES = [
     KeyCode(0x7C, "Right"),
     KeyCode(0x7E, "Up"),
     KeyCode(0x7D, "Down"),
+    KeyCode(0x10, "y"),
+    KeyCode(0x20, "u"),
+    KeyCode(0x25, "l"),
+    KeyCode(0x27, "apostrophe"),
+    KeyCode(0x29, "semicolon"),
+    KeyCode(0x2A, "backslash"),
+    KeyCode(0x2B, "comma"),
+    KeyCode(0x2C, "slash"),
+    KeyCode(0x2F, "period"),
+    KeyCode(0x32, "grave"),
+    KeyCode(0x75, "Delete"),
+    KeyCode(0x7A, "F1"),
+    KeyCode(0x78, "F2"),
+    KeyCode(0x63, "F3"),
+    KeyCode(0x76, "F4"),
+    KeyCode(0x60, "F5"),
+    KeyCode(0x61, "F6"),
+    KeyCode(0x62, "F7"),
+    KeyCode(0x64, "F8"),
+    KeyCode(0x65, "F9"),
+    KeyCode(0x6D, "F10"),
+    KeyCode(0x67, "F11"),
+    KeyCode(0x6F, "F12"),
 ];
 
 extern (C) nothrow @nogc {
@@ -127,15 +153,10 @@ Maybe!string keyNameOf(ushort code) {
     }
 }
 
-Maybe!char typedOf(string name) {
-    if (name.length == 1) {
-        return Maybe!char.of(name[0]);
-    } else if (name == "space") {
-        return Maybe!char.of(' ');
-    } else if (name == "minus") {
-        return Maybe!char.of('-');
-    } else if (name == "equal") {
-        return Maybe!char.of('=');
+Maybe!char typedOf(id event) {
+    const(char)* text = send!(const(char)*)(send(event, "characters"), "UTF8String");
+    if (text !is null && text[0] != 0 && text[1] == 0) {
+        return Maybe!char.of(text[0]);
     } else {
         return Maybe!char.init;
     }
@@ -237,7 +258,7 @@ struct CocoaWindow {
                 }
             }
             if (action != KeyAction.released) {
-                Maybe!char typed = typedOf(symbol.value);
+                Maybe!char typed = typedOf(event);
                 if (typed.exists) {
                     events.onText(typed.value);
                 }
@@ -265,6 +286,10 @@ struct CocoaWindow {
             passButton(event, Button3, KeyAction.pressed, events);
         } else if (type == NS_EVENT_RIGHT_MOUSE_UP) {
             passButton(event, Button3, KeyAction.released, events);
+        } else if (type == NS_EVENT_OTHER_MOUSE_DOWN && send!long(event, "buttonNumber") == MIDDLE_BUTTON_NUMBER) {
+            passButton(event, Button2, KeyAction.pressed, events);
+        } else if (type == NS_EVENT_OTHER_MOUSE_UP && send!long(event, "buttonNumber") == MIDDLE_BUTTON_NUMBER) {
+            passButton(event, Button2, KeyAction.released, events);
         } else if (type == NS_EVENT_SCROLL_WHEEL) {
             passScroll(event, events);
         } else if (type == NS_EVENT_MOUSE_MOVED || type == NS_EVENT_LEFT_MOUSE_DRAGGED || type == NS_EVENT_RIGHT_MOUSE_DRAGGED || type == NS_EVENT_OTHER_MOUSE_DRAGGED) {
@@ -278,8 +303,10 @@ struct CocoaWindow {
         double delta = send!double(event, "deltaY");
         if (delta > 0) {
             passButton(event, Button4, KeyAction.pressed, events);
+            passButton(event, Button4, KeyAction.released, events);
         } else if (delta < 0) {
             passButton(event, Button5, KeyAction.pressed, events);
+            passButton(event, Button5, KeyAction.released, events);
         }
     }
 

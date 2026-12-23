@@ -5,7 +5,7 @@ import client.calls : SowCall, TileCalls;
 import client.hosting : ensureRisingTag, probePort;
 import common.graph : ParentList;
 import common.view : GraphView;
-import common.worldgen.horospheres : Fill, HorosphereId, HorosphereRef, ROOT, ensureAirSideNode, ensureNeighbors, ensureReliefAt;
+import common.worldgen.horospheres : Fill, GROUND_EDGES, HorosphereId, HorosphereRef, ROOT, ensureAirSideNode, ensureNeighbors, ensureReliefAt;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : ClaimKey, SiteFrame, ensureSiteHash, frameOf, groundSite, moveToLevel, rootedCorner, sideAxis, siteOf;
 import contract.api : Api;
@@ -44,26 +44,27 @@ Maybe!SownGround sownGroundAt(ref GraphView view, ref const SowCall call, uint s
             return Maybe!SownGround.init;
         }
     } else {
+        Maybe!SownGround found;
         if (view.hasHorospheresAt(slot)) {
             foreach (ref near; view.horospheresAt(slot)) {
-                if (call.isSownOn(view, near.horosphere) && view.isOnPlane(near)) {
-                    return Maybe!SownGround.of(SownGround(near.horosphere, view.horospheres.labelOf(near.horosphere)));
+                if (!found.exists && call.isSownOn(view, near.horosphere) && view.isOnPlane(near)) {
+                    found = Maybe!SownGround.of(SownGround(near.horosphere, view.horospheres.labelOf(near.horosphere)));
                 }
             }
         } else {
             ParentList parents = view.parents(slot);
             foreach (link; parents.links[0 .. parents.count]) {
-                if (view.hasHorospheresAt(link.slot)) {
+                if (!found.exists && view.hasHorospheresAt(link.slot)) {
                     foreach (ref near; view.horospheresAt(link.slot)) {
                         HorosphereRef moved = near.across(link.side);
-                        if (call.isSownOn(view, moved.horosphere) && view.isOnPlane(moved)) {
-                            return Maybe!SownGround.of(SownGround(moved.horosphere, view.horospheres.labelOf(moved.horosphere)));
+                        if (!found.exists && call.isSownOn(view, moved.horosphere) && view.isOnPlane(moved)) {
+                            found = Maybe!SownGround.of(SownGround(moved.horosphere, view.horospheres.labelOf(moved.horosphere)));
                         }
                     }
                 }
             }
         }
-        return Maybe!SownGround.init;
+        return found;
     }
 }
 
@@ -132,36 +133,36 @@ bool probeSownOutranksAround(ref GraphView view, ref const SowCall call, SiteFra
     if (view.probeSownOutranks(call, near, mine)) {
         return true;
     } else {
-        foreach (beyond; view.ensureNeighbors(near)) {
-            if (view.probeSownOutranks(call, beyond, mine)) {
-                return true;
-            }
+        SiteFrame[GROUND_EDGES] around = view.ensureNeighbors(near);
+        uint edge = 0;
+        while (edge < GROUND_EDGES && !view.probeSownOutranks(call, around[edge], mine)) {
+            edge += 1;
         }
-        return false;
+        return edge < GROUND_EDGES;
     }
 }
 
 bool probeSownCrowded(ref GraphView view, ref const SowCall call, SiteFrame ground, ulong mine) {
-    foreach (near; view.ensureNeighbors(ground)) {
-        if (view.probeSownOutranksAround(call, near, mine)) {
-            return true;
-        }
+    SiteFrame[GROUND_EDGES] around = view.ensureNeighbors(ground);
+    uint edge = 0;
+    while (edge < GROUND_EDGES && !view.probeSownOutranksAround(call, around[edge], mine)) {
+        edge += 1;
     }
-    return false;
+    return edge < GROUND_EDGES;
 }
 
 bool probeSownHeights(ref GraphView view, ref const SowCall call, SownVertex ground) {
-    if (ground.horosphere != ROOT || view.horospheres.fillOf(ROOT) != Fill.terrain || !call.heights.isBounded()) {
+    if (view.horospheres.fillOf(ground.horosphere) != Fill.terrain || !call.heights.isBounded()) {
         return true;
-    } else if (!call.heights.admits(view.ensureReliefAt(ground.site, ROOT), double.infinity)) {
+    } else if (!call.heights.admits(view.ensureReliefAt(ground.site, ground.horosphere), double.infinity)) {
         return false;
     } else {
-        foreach (neighbor; view.ensureNeighbors(ground.site)) {
-            if (!call.heights.admits(view.ensureReliefAt(neighbor, ROOT), double.infinity)) {
-                return false;
-            }
+        SiteFrame[GROUND_EDGES] around = view.ensureNeighbors(ground.site);
+        uint edge = 0;
+        while (edge < GROUND_EDGES && call.heights.admits(view.ensureReliefAt(around[edge], ground.horosphere), double.infinity)) {
+            edge += 1;
         }
-        return true;
+        return edge == GROUND_EDGES;
     }
 }
 

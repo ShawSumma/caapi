@@ -23,7 +23,7 @@ version (WebAssembly) {
     enum double LOADING_PAINT_MILLISECONDS = PAINT_MILLISECONDS;
 } else {
     enum size_t PAINT_BATCH = 64;
-    enum size_t LOADING_PAINT_BATCH = 256;
+    enum size_t LOADING_PAINT_BATCH = 2048;
     enum double LOADING_PAINT_MILLISECONDS = 8.0;
 }
 enum double LEAST_PAINT_SHARE = 0.25;
@@ -435,7 +435,7 @@ struct NearbyScratch {
 
     bool isUnknownReady(ref const Graph graph, size_t index) const {
         uint slot = nodes.ptr[serial.unknown.ptr[index]].slot;
-        return graph.nodeAt(slot).content == NodeContent.deep || graph.isFinished(slot) || graph.structures.at(slot).isCovered;
+        return !graph.hasPainter || graph.nodeAt(slot).content == NodeContent.deep || graph.isFinished(slot) || graph.structures.at(slot).isCovered;
     }
 
     bool hasSerialWork() const {
@@ -536,12 +536,10 @@ struct NearbyScratch {
             outputs.append(ExpandOutput.init);
         }
         paintsThisAdvance = 0;
-        while (!isKeeping() && isBuilding()) {
+        Drain drained = Drain.flowing;
+        while (drained == Drain.flowing && !isKeeping() && isBuilding()) {
             if (hasSerialWork()) {
-                Drain drained = drainSerial(graph, deadline, executor, paintAllowance, paintBatch);
-                if (drained == Drain.stalled) {
-                    return;
-                }
+                drained = drainSerial(graph, deadline, executor, paintAllowance, paintBatch);
             } else {
                 reserveStamps(graph);
                 ExpandJob expansion = ExpandJob(&this, &graph, front, nodes.length);
@@ -550,9 +548,8 @@ struct NearbyScratch {
                 front = lowerOf(front + job.count * EXPAND_BATCH, expansion.end);
                 gather();
             }
-            double now = nowMilliseconds();
-            if (deadline.hasPassed(now)) {
-                return;
+            if (drained == Drain.flowing && deadline.hasPassed(nowMilliseconds())) {
+                drained = Drain.stalled;
             }
         }
     }
@@ -571,7 +568,8 @@ struct NearbyScratch {
 
     Drain drainSerial(ref Graph graph, Deadline deadline, Executor executor, Allowance paintAllowance, size_t paintBatch) {
         double now = nowMilliseconds();
-        while (hasSerialWork() && !deadline.hasPassed(now)) {
+        Drain drained = Drain.flowing;
+        while (drained == Drain.flowing && hasSerialWork() && !deadline.hasPassed(now)) {
             if (missingHead < serial.missing.length) {
                 MissingSide missing = serial.missing.ptr[missingHead];
                 missingHead += 1;
@@ -581,7 +579,7 @@ struct NearbyScratch {
                     collect(graph, NearbyNode(current.transform * missing.side.mirror, neighbor));
                 }
             } else if (unknownHead >= paintedHead && paintsThisAdvance > 0 && (graph.overlap == Overlap.pipelined || deadline.hasPassed(now + paintingMs))) {
-                return Drain.stalled;
+                drained = Drain.stalled;
             } else if (unknownHead >= paintedHead) {
                 double start = nowMilliseconds();
                 paintUnknownAhead(graph, executor, paintAllowance.fittedTo(deadline, start), paintBatch);
@@ -603,7 +601,7 @@ struct NearbyScratch {
             unknownHead = 0;
             paintedHead = 0;
         }
-        return Drain.flowing;
+        return drained;
     }
 
     bool isWithinReach(NearbyNode current, Face side) const {
@@ -764,7 +762,8 @@ struct NearbyScratch {
 
     void continueRederive(ref const Graph graph, Deadline deadline, Executor executor) {
         rederived.cover(nodes.length);
-        while (derivedTo < chain.length) {
+        Drain drained = Drain.flowing;
+        while (drained == Drain.flowing && derivedTo < chain.length) {
             DeriveJob job = DeriveJob(&this, &graph, deriveCenter, coshDeriveRadius, derivedTo, chain.length);
             size_t batches = (job.end - job.first + DERIVE_BATCH - 1) / DERIVE_BATCH;
             while (derived.length < batches) {
@@ -786,7 +785,7 @@ struct NearbyScratch {
             executor.run(&applying);
             derivedTo = job.end;
             if (deadline.isOverdue(nowMilliseconds())) {
-                return;
+                drained = Drain.stalled;
             }
         }
     }
@@ -819,7 +818,7 @@ NodeContent ensureDepthAt(ref Graph graph, uint slot) {
     if (graph.nodeAt(slot).content == NodeContent.unknown) {
         bool deep = graph.probeDeep(slot);
         if (deep) {
-            graph.nodeAt(slot).content = NodeContent.deep;
+            graph.bury(slot);
         } else {
             graph.nodeAt(slot).content = NodeContent.shallow;
         }

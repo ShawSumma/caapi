@@ -6,10 +6,10 @@ import common.neighbors : Lacking;
 import common.node : Awaited, GROUND_PART;
 import common.position : Position;
 import common.view : GraphView;
-import common.worldgen.climate : AROUND, Climate, ClimateSpan, CubeClimate, NodeRing, ensureCubeClimate, nodeSpanOf, verticesReachedFrom;
+import common.worldgen.climate : Climate, ClimateSpan, CubeClimate, NodeRing, ensureLeaning, nodeSpanOf, nodesAround, verticesReachedFrom;
 import common.worldgen.palette : Palette;
 import common.worldgen.horospheres : ChunkPoint, HorosphereId, bottomOf, chunkPointOf, ensurePlaneIn, heightAbove, undersideOf;
-import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face, faces;
+import geometry.honeycomb : CORNER_COUNT, Corner, FACE_COUNT, Face;
 import geometry.lorentz : Point;
 
 float ensureHorosphereHeight(ref GraphView view, HorosphereId horosphere, Position position) {
@@ -48,7 +48,7 @@ struct ClimateHere {
 ClimateHere ensureClimateHere(ref GraphView view, uint slot, Point!float point) {
     ChunkPoint at = chunkPointOf(point);
     const(Palette)* palette = &view.palette();
-    return ClimateHere(view.ensureCubeClimate(slot, at.corner).roughAt(at.coords, *palette), palette);
+    return ClimateHere(view.ensureLeaning(slot, at.corner).roughAt(at.coords, *palette), palette);
 }
 
 ClimateHere loadedClimateHere(ref const Graph graph, uint slot, Point!float point) {
@@ -109,18 +109,18 @@ Maybe!ClimateSpan loadedNodeSpan(ref const Graph graph, uint slot) {
 }
 
 void loadAround(ref const Graph graph, ref NodeRing ring, uint slot, Corner corner, Corner chunk, ref Lacking lacking) {
-    Face[3] sides = corner.faces;
-    foreach (crossed; 0 .. AROUND) {
-        MaybeIndex!uint node = MaybeIndex!uint.of(slot);
-        foreach (axis; 0 .. 3) {
-            if (node.exists && (crossed & (1u << axis)) != 0) {
-                MaybeIndex!uint next = graph.neighborSlot(node.value, sides[axis]);
-                if (!next.exists && corner == chunk) {
-                    lacking.note(Awaited(node.value, cast(ubyte)(CORNER_COUNT + sides[axis])));
-                }
-                node = next;
+    MaybeIndex!uint loadedAcross(MaybeIndex!uint from, Face side) {
+        if (!from.exists) {
+            return from;
+        } else {
+            MaybeIndex!uint next = graph.neighborSlot(from.value, side);
+            if (!next.exists && corner == chunk) {
+                lacking.note(Awaited(from.value, cast(ubyte)(CORNER_COUNT + side)));
             }
+            return next;
         }
+    }
+    foreach (crossed, node; nodesAround!loadedAcross(MaybeIndex!uint.of(slot), corner)) {
         ring.around[corner][crossed] = ring.own;
         ring.spices[corner][crossed] = ring.spice;
         if (node.exists && graph.nodeAt(node.value).hasState) {

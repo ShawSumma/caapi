@@ -53,7 +53,7 @@ struct PostChain {
     VkDescriptorSetLayout postLayout;
     VkDescriptorPool pool;
     VkPipelineLayout postPipelineLayout;
-    VkPipeline postPipeline;
+    VkPipeline[History.max + 1] postPipelines;
     VkSampler sampler;
     GpuImage[GLARE_STAGES] glares;
     VkFramebuffer[GLARE_STAGES] glareFramebuffers;
@@ -96,7 +96,8 @@ struct PostChain {
             VkPushConstantRange(VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof),
         ];
         postPipelineLayout = createPipelineLayout(device, postLayouts[], pushConstants[]);
-        postPipeline = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorAndHistory, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
+        postPipelines[History.fresh] = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorOverUnkept, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
+        postPipelines[History.kept] = fullscreenPipeline(device, postPipelineLayout, compositePass, POST_FRAG_SPV, 0, Blend.opaque, Outputs.colorAndHistory, VK_SAMPLE_COUNT_1_BIT, SampleShading.perPixel);
         rebuild(physicalDevice, device, swapchain);
     }
 
@@ -209,20 +210,24 @@ struct PostChain {
 
     void beginComposite(VkCommandBuffer commands, uint imageIndex, VkExtent2D extent, PostSettings settings) {
         PostSettings pushed = settings;
+        History next = History.fresh;
+        if (settings.afterimage > 0) {
+            next = History.kept;
+        }
         if (history == History.fresh) {
             imageBarrier(commands, histories[(current + 1) % HISTORY_COUNT].image, singleRange(VK_IMAGE_ASPECT_COLOR_BIT), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             pushed.afterimage = 0;
         }
         beginPass(commands, compositePass, compositeFramebuffers[imageIndex * HISTORY_COUNT + current], extent, null);
-        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipeline);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipelines[next]);
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, postPipelineLayout, 0, 1, &postSets[current], 0, null);
         vkCmdPushConstants(commands, postPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, PostSettings.sizeof, &pushed);
         vkCmdDraw(commands, FULLSCREEN_TRIANGLE_VERTICES, 1, 0, 0);
+        history = next;
     }
 
     void advance() {
         current = (current + 1) % HISTORY_COUNT;
-        history = History.kept;
     }
 
     void destroySized(VkDevice device) {
@@ -248,7 +253,9 @@ struct PostChain {
         vkDestroyPipelineLayout(device, glarePipelineLayout, null);
         vkDestroyDescriptorSetLayout(device, glareLayout, null);
         vkDestroyRenderPass(device, glarePass, null);
-        vkDestroyPipeline(device, postPipeline, null);
+        foreach (pipeline; postPipelines) {
+            vkDestroyPipeline(device, pipeline, null);
+        }
         vkDestroyPipelineLayout(device, postPipelineLayout, null);
         vkDestroyDescriptorPool(device, pool, null);
         vkDestroyDescriptorSetLayout(device, postLayout, null);

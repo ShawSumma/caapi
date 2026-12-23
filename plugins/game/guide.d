@@ -9,10 +9,11 @@ import common.material : has;
 import contract.content : ContentRef;
 import contract.material : Material;
 import plugins.crafting.crafting : Product, Recipe, nodeRef, stationOf;
-import plugins.crafting.inventory : isAmong;
+import plugins.crafting.inventory : Inventory, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemOf, itemOfNode, placedBlock;
+import plugins.game.around : BlockSpot;
 import plugins.game.bindings : Bound, Extra, Rules, boundNamed;
-import plugins.game.game : Game;
+import plugins.game.game : Game, System;
 import plugins.game.hud : Anchor, Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : Controls, keyLabel;
 import plugins.game.names : NAME_CAPACITY, displayName, itemName, rewardTitle, stationName, toolName;
@@ -173,7 +174,7 @@ void noticeMade(ref Game game, Item item) {
     }
 }
 
-void noticeBroke(ref Game game, Material material) {
+void noticeBroke(ref Game game, ref Inventory, BlockSpot, Material material) {
     foreach (index, ref goal; game.tables.guide.goals.slice()) {
         if (itemOf(material).isAmong(game.tables.guide.brokenFor(goal))) {
             reach(game, cast(uint) index);
@@ -181,7 +182,7 @@ void noticeBroke(ref Game game, Material material) {
     }
 }
 
-void noticePlaced(ref Game game, Material material) {
+void noticePlaced(ref Game game, BlockSpot, Material material) {
     foreach (index, ref goal; game.tables.guide.goals.slice()) {
         if (goal.placed != Material.none && goal.placed == material) {
             reach(game, cast(uint) index);
@@ -559,4 +560,5 @@ void readGoals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
     }
 }
 
+immutable System GOALS_SYSTEM = {broke: &noticeBroke, placed: &noticePlaced};
 immutable Section GOALS = Section(GUIDE_SECTION, &writeGoals, &readGoals);

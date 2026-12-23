@@ -30,7 +30,7 @@ import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVe
 import app.scripts.walk : ensureVertex;
 import geometry.lorentz : Point;
 import common.worldgen.horospheres : edgeOf;
-import plugins.lattice.regions : Memo, Nearest, REGION_REACH, nearestOf, richnessOf, shareFrom;
+import plugins.lattice.regions : EdgeMemo, Memo, Nearest, REGION_REACH, fadedShare, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf, WayClimb = Climb;
 
 enum string REGIONS_NODE = "lattice:regions";
@@ -52,6 +52,7 @@ enum int STRIP_EVERY = 3;
 enum int STRIP_AHEAD = 20;
 enum int DEEPEST_SAG = -4;
 enum int STAIR_LOWEST = -8;
+enum uint STAIR_LANDING_CELLS = 16;
 enum int HEADROOM = 3;
 enum int VINE_FOOT = 2;
 enum int VINE_TOP_BELOW = 2;
@@ -189,6 +190,7 @@ struct Stretch {
 }
 
 struct Hang {
+    size_t reached;
     float slipped = 0;
     float fell = 0;
     bool held;
@@ -227,6 +229,8 @@ struct GraphWalker {
     int cells;
     double cellLength = 0;
     HeightMemo memo;
+    EdgeMemo rawWalks;
+    EdgeMemo walkways;
 
     Nearest seedNear(SiteFrame vertex) {
         return nearestOf!besideEach(*regionMemo, VoidVertex(graph, vertex), vertexHashOf(vertex), REGION_REACH, regions.seedOdds);
@@ -235,6 +239,10 @@ struct GraphWalker {
     double wayShareAt(SiteFrame vertex) {
         Nearest nearest = seedNear(vertex);
         return richnessOf(nearest, ways.wayLeast) * shareFrom(nearest, regions.regionCore, ways.wayFade);
+    }
+
+    double leastWayShare() const {
+        return ways.wayLeast * fadedShare(REGION_REACH + 1, regions.regionCore, ways.wayFade);
     }
 
     static GraphWalker make(ref Graph graph, Loaded* loaded) {
@@ -497,7 +505,7 @@ void waysGraph(ref Script world, SiteFrame seed, const(Sample)[] samples, const(
         }
     }
     double wholeShare = cast(double) wholeTouched / higherOf(whole.length, 1);
-    world.claim(Topic.structures, "The ways of the void's structured section keep to its storeys and branch on within a place while most of the void's height stays empty: among the vertices of the open void between the crust and the abyss nearest spawn, those a walkway, stair or vine touches are fewer than one in two; among those of the structured section above the broken void they are more than one in a hundred; in the core of a place a way reached along a way goes on, on average, by more than one way; and the ways thin out away from the places of the void: a larger share of the vertices in the core of a place is touched by a way than of those beyond every place's reach, and a touched vertex there has more ways on from it.", whole.length > 0 && wholeShare < MOST_VOID_SHARE && share > LEAST_TOUCHED_SHARE && core.branching() > LEAST_BRANCHING && core.touched > 0 && outer.read > 0 && core.share() > outer.share() && core.waysOn() > outer.waysOn(), Measure.of("vertices in the core of a place", core.read), Measure.of("share of them touched", core.share()), Measure.of("ways on from each touched", core.waysOn()), Measure.of("vertices beyond every place's reach", outer.read), Measure.of("share of them touched", outer.share()), Measure.of("ways on from each touched", outer.waysOn()),Measure.of("vertices of the whole void read", whole.length), Measure.of("of those touched by a way", wholeTouched), Measure.of("share of the whole void touched", wholeShare), Measure.of("vertices read", samples.length), Measure.of("in the upper storey", inStorey[0]), Measure.of("in the lower storey", inStorey[1]), Measure.of("with a level edge", levelVertices), Measure.of("level edges on from a level edge", levelBranching), Measure.of("touched by a way", touched), Measure.of("share", share), Measure.of("ways on from a way", branching), Measure.of("within the load radius of the first", near), Measure.of("of those touched", nearTouched), Measure.of("separate pieces among them", pieces));
+    world.claim(Topic.structures, "The ways of the void's structured section keep to its storeys and branch on within a place while most of the void's height stays empty: among the vertices of the open void between the crust and the abyss nearest spawn, those a walkway, stair or vine touches are fewer than one in two; among those of the structured section above the broken void they are more than one in a hundred; in the core of a place a way reached along a way goes on, on average, by more than one way; and the ways thin out away from the places of the void: a larger share of the vertices in the core of a place is touched by a way than of those beyond every place's reach, and a touched vertex there has more ways on from it.", whole.length > 0 && wholeShare < MOST_VOID_SHARE && share > LEAST_TOUCHED_SHARE && core.branching() > LEAST_BRANCHING && core.touched > 0 && outer.read > 0 && core.share() > outer.share() && core.waysOn() > outer.waysOn(), Measure.of("vertices in the core of a place", core.read), Measure.of("share of them touched", core.share()), Measure.of("ways on from each touched", core.waysOn()), Measure.of("vertices beyond every place's reach", outer.read), Measure.of("share of them touched", outer.share()), Measure.of("ways on from each touched", outer.waysOn()), Measure.of("vertices of the whole void read", whole.length), Measure.of("of those touched by a way", wholeTouched), Measure.of("share of the whole void touched", wholeShare), Measure.of("vertices read", samples.length), Measure.of("in the upper storey", inStorey[0]), Measure.of("in the lower storey", inStorey[1]), Measure.of("with a level edge", levelVertices), Measure.of("level edges on from a level edge", levelBranching), Measure.of("touched by a way", touched), Measure.of("share", share), Measure.of("ways on from a way", branching), Measure.of("within the load radius of the first", near), Measure.of("of those touched", nearTouched), Measure.of("separate pieces among them", pieces));
     world.claim(Topic.navigation, "The structured section's ways, as the rule lays them, keep finding a way on: from starts on separate pieces near spawn, a walk along walkways, stairs and vines that turns back only at dead ends reaches thirty vertices or more from at least one of them.", starts == STARTS && largest >= LEAST_NETWORK, Measure.of("starts", starts), Measure.of("walks past thirty edges", endless), Measure.of("most edges out", deepest), Measure.of("vertices reached by the largest walk", largest));
     walked.release();
     parents.release();
@@ -536,17 +544,18 @@ bool isVineAt(ref Script world, SiteFrame frame, Square at, int z) {
 }
 
 Maybe!Square vineSquareAt(ref Script world, SiteFrame frame, int z) {
+    Maybe!Square found;
     foreach (away; VINE_OUT) {
         foreach (aside; VINE_ASIDE) {
             Square[2] candidates = [Square(away, aside), Square(aside, away)];
             foreach (candidate; candidates) {
-                if (isVineAt(world, frame, candidate, z)) {
-                    return Maybe!Square.of(candidate);
+                if (!found.exists && isVineAt(world, frame, candidate, z)) {
+                    found = Maybe!Square.of(candidate);
                 }
             }
         }
     }
-    return Maybe!Square.init;
+    return found;
 }
 
 void generateAround(ref Script world, SiteFrame vertex) {
@@ -554,15 +563,14 @@ void generateAround(ref Script world, SiteFrame vertex) {
 }
 
 bool isHalfLaid(ref Script world, ref const WayFloors floors, SiteFrame up, Toward toward) {
+    bool laid = true;
     foreach (along; 0 .. SMALL_HALF) {
         foreach (across; -SMALL_HALF .. SMALL_HALF) {
             Square at = squareToward(toward, along, across);
-            if (!isFloorAt(world, floors, up, at.x, at.y, 0)) {
-                return false;
-            }
+            laid = laid && isFloorAt(world, floors, up, at.x, at.y, 0);
         }
     }
-    return true;
+    return laid;
 }
 
 bool isLandingAt(ref Script world, ref const WayFloors floors, SiteFrame up) {
@@ -608,25 +616,23 @@ bool isWithin(int at, int half) {
 }
 
 bool isFloorEdge(ref Script world, ref const WayFloors floors, SiteFrame axis) {
+    bool crossed = false;
     foreach (x; -CORE_HALF .. CORE_HALF) {
         foreach (y; -CORE_HALF .. CORE_HALF) {
-            if (isFloorAt(world, floors, axis, x, y, EDGE_PROBE)) {
-                return true;
-            }
+            crossed = crossed || isFloorAt(world, floors, axis, x, y, EDGE_PROBE);
         }
     }
-    return false;
+    return crossed;
 }
 
 bool isVineAcross(ref Script world, SiteFrame axis, int z) {
+    bool crossed = false;
     foreach (x; -CORE_HALF .. CORE_HALF) {
         foreach (y; -CORE_HALF .. CORE_HALF) {
-            if (isVineAt(world, axis, Square(x, y), z)) {
-                return true;
-            }
+            crossed = crossed || isVineAt(world, axis, Square(x, y), z);
         }
     }
-    return false;
+    return crossed;
 }
 
 bool isVineEdge(ref Script world, SiteFrame axis) {
@@ -819,15 +825,16 @@ Maybe!Square vineNear(ref Script world, Climb rope, Square from, int z) {
     if (isVineOnClimb(world, rope, from, z)) {
         return Maybe!Square.of(from);
     } else {
+        Maybe!Square found;
         foreach (dx; -1 .. 2) {
             foreach (dy; -1 .. 2) {
                 Square candidate = Square(from.x + dx, from.y + dy);
-                if (isVineOnClimb(world, rope, candidate, z)) {
-                    return Maybe!Square.of(candidate);
+                if (!found.exists && isVineOnClimb(world, rope, candidate, z)) {
+                    found = Maybe!Square.of(candidate);
                 }
             }
         }
-        return Maybe!Square.init;
+        return found;
     }
 }
 
@@ -857,17 +864,13 @@ Maybe!Square vineUp(ref Script world, ref const WayFloors floors, SiteFrame up) 
     }
 }
 
-bool isNewel(int x, int y) {
-    return (x == -1 || x == 0) && (y == -1 || y == 0);
-}
-
 Row treadRowOf(ref Script world, ref const WayFloors floors, SiteFrame up, int z) {
     Row row;
     float sumX = 0;
     float sumY = 0;
     foreach (x; -WELL_HALF .. WELL_HALF) {
         foreach (y; -WELL_HALF .. WELL_HALF) {
-            if (!isNewel(x, y) && isFloorAt(world, floors, up, x, y, z)) {
+            if (isFloorAt(world, floors, up, x, y, z)) {
                 sumX += x + 0.5f;
                 sumY += y + 0.5f;
                 row.cells += 1;
@@ -953,7 +956,7 @@ Hang hangOn(ref Script world, const(Position)[] stops) {
     Hang hang;
     if (stops.length > HANG_STOP + 2) {
         standOn(world, stops[0]);
-        climb.followStops(world, stops[1 .. HANG_STOP + 1]);
+        hang.reached = 1 + climb.followStops(world, stops[1 .. HANG_STOP + 1]);
         world.takeFailure();
         world.releaseAll();
         world.wait(SETTLE_SECONDS);
@@ -994,16 +997,34 @@ bool isClearOver(ref Script world, SiteFrame up, int x, int y) {
     return z > HEADROOM;
 }
 
+Position besideLane(ref Script world, SiteFrame up, Row landing, Row lane, int z) {
+    if (fabs(landing.x) > fabs(landing.y)) {
+        return standing(world, up, landing.x, lane.y, z);
+    } else {
+        return standing(world, up, lane.x, landing.y, z);
+    }
+}
+
 void stairStops(ref Script world, ref const WayFloors floors, SiteFrame up, ref Array!Position stops) {
     generateAround(world, up);
-    Row last;
-    foreach (z; STAIR_LOWEST .. 0) {
-        Row row = treadRowOf(world, floors, up, z);
-        if (row.cells > 0) {
+    Row[-STAIR_LOWEST] rows;
+    foreach (index, ref row; rows) {
+        row = treadRowOf(world, floors, up, STAIR_LOWEST + cast(int) index);
+    }
+    foreach (index, row; rows) {
+        int z = STAIR_LOWEST + cast(int) index;
+        if (row.cells == STAIR_LANDING_CELLS) {
+            if (index > 0) {
+                stops.append(besideLane(world, up, row, rows[index - 1], z));
+            }
+            if (index + 1 < rows.length) {
+                stops.append(besideLane(world, up, row, rows[index + 1], z));
+            }
+        } else if (row.cells > 0) {
             stops.append(standing(world, up, row.x, row.y, z));
-            last = row;
         }
     }
+    Row last = rows[$ - 1];
     Maybe!Square landing;
     float nearest = float.infinity;
     foreach (x; -BIG_HALF .. BIG_HALF) {
@@ -1064,7 +1085,7 @@ void waysWalked(ref Script world) {
         world.claim(Topic.structures, "A body goes the void's ways near spawn: it walks from a junction's landing out along a walkway past the landing's edge without falling off, climbs a stair from under a vertex tread by tread onto the landing round its well, and climbs a vine from one vertex's landing to the landing of the vertex above, stepping off it onto the landing above.", walked && climbed && vined, Measure.of("vertices searched", found.searched), Measure.of("walkway stops", strip.stops), Measure.of("walkway stops reached", strip.reached), Measure.of("stair stops", stair.stops), Measure.of("stair stops reached", stair.reached), Measure.of("cells the stair rose", stair.rose), Measure.of("vine stops", vine.stops), Measure.of("vine stops reached", vine.reached), Measure.of("cells the vine rose", vine.rose));
         Hang hang = hangOn(world, stops.slice());
         float block = world.game.blockLength().value;
-        world.claim(Topic.structures, "A vine holds a body that has taken hold of it and lets one fall that has not: a body that climbs a vine in the void and lets go of every key stays where it is on the vine, and a body put beside the same vine with no key held falls past it.", hang.held && hang.slipped < MOST_HANG_SLIP * block && hang.fell > LEAST_FALL_PAST * block, Measure.of("blocks slipped with no key held", hang.slipped / block), Measure.of("still holding", cast(size_t) hang.held), Measure.of("blocks fallen when put beside it", hang.fell / block));
+        world.claim(Topic.structures, "A vine holds a body that has taken hold of it and lets one fall that has not: a body that climbs a vine in the void and lets go of every key stays where it is on the vine, and a body put beside the same vine with no key held falls past it.", hang.held && hang.slipped < MOST_HANG_SLIP * block && hang.fell > LEAST_FALL_PAST * block, Measure.of("stops reached before letting go", hang.reached), Measure.of("blocks slipped with no key held", hang.slipped / block), Measure.of("still holding", cast(size_t) hang.held), Measure.of("blocks fallen when put beside it", hang.fell / block));
         stops.release();
     }
 }

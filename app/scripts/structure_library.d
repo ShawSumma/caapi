@@ -5,7 +5,7 @@ import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : GROUND_BRED, MINING_SLACK_SECONDS, PRESS_EXTRACT, WORKBENCH_STATION, apartOn;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : PI, RADIANS_PER_DEGREE;
+import base.numbers : RADIANS_PER_DEGREE;
 import base.units : Length;
 import common.character.controller : MovementMode;
 import common.graph : Graph;
@@ -15,7 +15,7 @@ import client.hosting : ensureRisingTag;
 import common.worldgen.climatehere : ensureHorosphereHeight, ensureUndersideAt;
 import common.worldgen.horospheres : edgeOf;
 import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, siteOf, turnSite;
-import core.stdc.math : cosf, floor, sinf;
+import core.stdc.math : floor;
 import contract.material : Material;
 import contract.site : SitePart, Turn;
 import contract.tags : KindTag, tagNamed;
@@ -26,6 +26,8 @@ import plugins.game.game : AimKind;
 import plugins.game.ui : Screen;
 import plugins.game.keys : Key;
 import plugins.game.screens : isAddedShown;
+import plugins.library.flights : FlightStop, STORY, eachFlightStop;
+import plugins.turtle.turtle : floorDiv;
 import plugins.pharmacology.compounds : pressLiving;
 import plugins.pharmacology.panels : buildBench, buildCatalog;
 import plugins.pharmacology.state : compounds, pharmacy;
@@ -165,11 +167,9 @@ enum string COPY_DESK = "game:collating-desk";
 enum string THREAD = "library:thread";
 enum string WELL_NOTICE = "library:stacks-notice";
 enum string WELL_NOTICE_INSIGHT = "library:the-copy-room";
-immutable Cell2[4] MOUTH_CELLS = [Cell2(6, 6), Cell2(-7, 6), Cell2(6, -7), Cell2(-7, -7)];
+immutable Cell2[4] MOUTH_CELLS = [Cell2(7, 7), Cell2(-8, 7), Cell2(7, -8), Cell2(-8, -8)];
 enum uint LIBRARY_CENSUS = 243;
-enum float WELL_STOP_RADIUS = 7;
 enum uint COLUMN_SYMMETRIES = 8;
-enum int WELL_TREADS_READ = 6;
 enum uint LEAST_VERTICES_TO_A_WELL = 30;
 enum uint COLLATE_BLANKS = 9;
 enum double COLLATE_RECORD_SECONDS = 0.5;
@@ -276,22 +276,18 @@ struct Offset2 {
     float y;
 }
 
-Offset2 wellStop(uint symmetry, int tread, int cells) {
-    float angle = cast(float)(((cells - tread % cells) % cells + 0.5) * 2 * PI / cells);
-    return onColumn(symmetry, WELL_STOP_RADIUS * cosf(angle), WELL_STOP_RADIUS * sinf(angle));
-}
-
-bool isWoundBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
-    int tread = 1;
-    bool wound = true;
-    while (wound && tread <= WELL_TREADS_READ) {
-        Offset2 at = wellStop(symmetry, tread, cells);
-        int x = cast(int) floor(at.x);
-        int y = cast(int) floor(at.y);
-        wound = isHeldAt(world, under, x, y, cells - tread, "base:marble") && walk.generatedAt(world, walk.cellPosition(world, under, x, y, cells - tread + 1)) == Maybe!Material.of(Material.none);
-        tread += 1;
+bool isLaidBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
+    bool laid = true;
+    void readTread(FlightStop stop) {
+        if (laid && stop.height <= 0 && stop.height > 1 - STORY) {
+            Offset2 at = onColumn(symmetry, stop.x, stop.y);
+            int x = cast(int) floor(at.x);
+            int y = cast(int) floor(at.y);
+            laid = isHeldAt(world, under, x, y, cells + stop.height - 1, "base:marble") && walk.generatedAt(world, walk.cellPosition(world, under, x, y, cells + stop.height - STORY + 1)) != Maybe!Material.of(world.game.materialNamed("base:marble"));
+        }
     }
-    return wound;
+    eachFlightStop!readTread(0, -1);
+    return laid;
 }
 
 void stopsDownWell(ref Script world, CopyWell well, int depth, ref Array!Position stops) {
@@ -299,16 +295,17 @@ void stopsDownWell(ref Script world, CopyWell well, int depth, ref Array!Positio
     int cells = edgeCells(graph.layout.dimension);
     SiteFrame under = graph.view.moveToLevel(forwarded(well.up, -1), 0);
     uint symmetry = 0;
-    while (symmetry < COLUMN_SYMMETRIES && !isWoundBy(world, under, symmetry, cells)) {
+    while (symmetry < COLUMN_SYMMETRIES && !isLaidBy(world, under, symmetry, cells)) {
         symmetry += 1;
     }
-    world.check(symmetry < COLUMN_SYMMETRIES, "the stair under the well's mouth does not wind as a library stair does, read any way round");
-    foreach (tread; 0 .. depth * cells + 1) {
-        int segment = -((tread + cells - 1) / cells);
-        Offset2 at = wellStop(symmetry, tread, cells);
+    world.check(symmetry < COLUMN_SYMMETRIES, "the stair under the well's mouth does not lie as a library stair does, read any way round");
+    void stopOn(FlightStop stop) {
+        int segment = floorDiv(stop.height, cells);
+        Offset2 at = onColumn(symmetry, stop.x, stop.y);
         SiteFrame frame = graph.view.moveToLevel(forwarded(well.up, segment), 0);
-        stops.append(walk.columnPosition(world, frame, at.x, at.y, 1 - tread - segment * cells));
+        stops.append(walk.columnPosition(world, frame, at.x, at.y, stop.height - segment * cells));
     }
+    eachFlightStop!stopOn(0, -depth * cells / STORY);
 }
 
 void walkDownWell(ref Script world, CopyWell well, int depth) {
@@ -351,7 +348,7 @@ void libraryCopyRoom(ref Script world) {
                 posts += 1;
             }
         }
-        world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts on the library floor read COPY over ROOM, each over a notice.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
+        world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts stand on the library floor, each two plates over a notice.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
         Position at = walk.cellPosition(world, mouth, MOUTH_CELLS[0].x, MOUTH_CELLS[0].y, 1);
         Maybe!BlockSpot notice = spotAt(world.game, at);
         uint wanted = world.game.insightNamed(WELL_NOTICE_INSIGHT).id;

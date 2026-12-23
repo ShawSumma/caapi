@@ -1,6 +1,7 @@
 module plugins.turtle.lorentz;
 
 import core.stdc.math : asinh, cosh, sinh, sqrt;
+import plugins.turtle.vectors : Vec, length, scaled;
 
 immutable double[4] SPACELIKE = [1, 1, 1, -1];
 
@@ -56,12 +57,12 @@ double[16] boostTo(double[4] point) {
     return made;
 }
 
-double[16] boostAlong(double[3] drift) {
-    double length = sqrt(drift[0] * drift[0] + drift[1] * drift[1] + drift[2] * drift[2]);
+double[16] boostAlong(Vec drift) {
+    double far = drift.length;
     double[4] point = [0, 0, 0, 1];
-    if (length > 0) {
-        double stretch = sinh(length) / length;
-        point = [drift[0] * stretch, drift[1] * stretch, drift[2] * stretch, cosh(length)];
+    if (far > 0) {
+        Vec stretched = drift.scaled(sinh(far) / far);
+        point = [stretched.x, stretched.y, stretched.z, cosh(far)];
     }
     return boostTo(point);
 }
@@ -71,11 +72,12 @@ double[4] pointAt(double x, double y, double z) {
     return [x * scale, y * scale, z * scale, scale];
 }
 
-double[3] tangentOf(double[4] point) {
-    double spread = sqrt(point[0] * point[0] + point[1] * point[1] + point[2] * point[2]);
+Vec tangentOf(double[4] point) {
+    Vec outward = Vec(point[0], point[1], point[2]);
+    double spread = outward.length;
     double factor = 1;
     if (spread > 0) {
         factor = asinh(spread) / spread;
     }
-    return [point[0] * factor, point[1] * factor, point[2] * factor];
+    return outward.scaled(factor);
 }

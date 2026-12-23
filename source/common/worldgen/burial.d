@@ -6,7 +6,7 @@ import base.maybe : MaybeIndex;
 import base.numbers : acoshAtCompileTime, higherOf, lowerOf, sqrtAtCompileTime;
 import common.graph : Graph, NodeId;
 import common.view : GraphView;
-import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, NodeRing, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellSlack;
+import common.worldgen.climate : Climate, ClimateSpan, EVERY_VERTEX, ensureRing, nodeSpanOf, reliefBound, reliefSlack, shieldSlack, strataSlack, swellSlack;
 import common.worldgen.generation : NodeState, anchorDistanceOf;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, Horosphere, HorosphereId, HorosphereRef, Horospheres, ROOT, bottomAt, crustAt, edgeOf, ensureGrounds, ensureHorospheresAt, ensurePlaneIn, heightAbove, isWithinRisingReach, undersideUnder;
 import common.worldgen.palette : Palette, canopyOver, highestBy, lowestBy;
@@ -41,7 +41,7 @@ bool probeReachedBy(ref GraphView view, uint slot, HorosphereId horosphere) {
 
 bool probeRisenSide(ref GraphView view, uint slot, HorosphereRef near) {
     const(Palette)* palette = &view.palette();
-    Climate climate = view.ensureState(slot).climate.climate(*palette);
+    Climate climate = view.ensureClimate(slot).climate(*palette);
     HorosphereId parent = view.horospheres.horosphere(near.horosphere).parent;
     float own = heightAbove(climate.shaped(*palette, view.horospheres.dressOf(near.horosphere)).relief, near.plane.height, view.horospheres.fillOf(near.horosphere));
     float other = heightAbove(climate.shaped(*palette, view.horospheres.dressOf(parent)).relief, view.ensurePlaneIn(parent, slot).height, view.horospheres.fillOf(parent));
@@ -181,9 +181,14 @@ ReliefSpan reliefAround(ref GraphView view, uint slot) {
 }
 
 ReliefSpan measuredReliefAround(ref GraphView view, uint slot) {
-    NodeRing ring = view.ensureRing(slot, EVERY_VERTEX);
-    ClimateSpan span = nodeSpanOf(ring, view.palette());
+    ClimateSpan span = nodeSpanOf(view.ensureRing(slot, EVERY_VERTEX), view.palette());
     return ReliefSpan(lowerOf(span.lowest.relief, 0.0f), higherOf(span.highest.relief, 0.0f), span.lowest.strata, span.highest.strata);
+}
+
+ReliefSpan reliefWithin(ref GraphView view, uint slot) {
+    Climate own = view.ensureClimate(slot).climate(view.palette());
+    float roughness = view.palette().shape.groundRoughness;
+    return ReliefSpan(own.relief - roughness, own.relief + roughness, own.strata, own.strata);
 }
 
 bool probeBuriedBy(ref GraphView view, uint slot, HorosphereId id, Plane plane) {
@@ -261,6 +266,8 @@ bool probeClear(ref GraphView view, uint slot) {
         return false;
     } else if (!hasTerrain(grounds)) {
         return true;
+    } else if (!isOverAll(view.palette(), grounds, view.reliefWithin(slot), view.cellOf())) {
+        return false;
     } else {
         return isOverAll(view.palette(), grounds, view.reliefAround(slot), view.cellOf());
     }

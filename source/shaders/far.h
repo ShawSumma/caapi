@@ -52,8 +52,9 @@ float voxel_radius(float depth, vec2 slope) {
 bool is_far_shown(float radius, float hit_apart) {
     if (radius >= 1.0) {
         return true;
+    } else {
+        return atanh(radius) > hit_apart - far_relief;
     }
-    return atanh(radius) > hit_apart - far_relief;
 }
 
 uint lattice_hash(ivec3 cell, uint salt) {
@@ -87,11 +88,7 @@ uint bits_set(uint value) {
     return made;
 }
 
-bool is_wall_at(uint face, uint along, uint boundary, uint row) {
-    uint side = 1u << far_maze_levels;
-    if (boundary == 0u || boundary == side) {
-        return row != side / 2u;
-    }
+bool is_inner_wall_at(uint face, uint along, uint boundary, uint row) {
     uint level = lowest_bit(boundary);
     uint size = 2u << level;
     uvec2 block = uvec2(boundary >> (level + 1u), row / size);
@@ -103,24 +100,24 @@ bool is_wall_at(uint face, uint along, uint boundary, uint row) {
         half_index = 1u;
     }
     uint closed = lattice_hash(ivec3(block, face), MAZE_SALT + level) % MAZE_HALVES;
-    if (closed == along * 2u + half_index) {
-        return true;
-    }
     uint gap = lattice_hash(ivec3(block, face), MAZE_GAP_SALT + level * MAZE_HALVES + along * 2u + half_index) % (size / 2u);
-    return row % (size / 2u) != gap;
+    return closed == along * 2u + half_index || row % (size / 2u) != gap;
+}
+
+bool is_wall_at(uint face, uint along, uint boundary, uint row) {
+    uint side = 1u << far_maze_levels;
+    if (boundary == 0u || boundary == side) {
+        return row != side / 2u;
+    } else {
+        return is_inner_wall_at(face, along, boundary, row);
+    }
 }
 
 float htree_share(uint size) {
     return HTREE_BRANCHES * far_wall_share * (1.0 - 2.0 / float(size));
 }
 
-float garden_share(uint kind, uvec2 local, uint size, float cells) {
-    if (kind == GARDEN_HTREE) {
-        return htree_share(size);
-    }
-    if (kind > GARDEN_PARITY) {
-        return 0.0;
-    }
+float triangle_share(uint kind, uvec2 local, uint size, float cells) {
     uint last = size - 1u;
     uvec2 place = local;
     if (kind == GARDEN_TURNED) {
@@ -135,17 +132,26 @@ float garden_share(uint kind, uvec2 local, uint size, float cells) {
         coarse += 1u;
     }
     uint shared_bits = (place.x >> coarse) & (place.y >> coarse);
-    if (kind == GARDEN_PARITY) {
-        float odd = (1.0 - pow(0.5, float(coarse))) / 2.0;
-        if (bits_set(shared_bits) % 2u == 1u) {
-            return 1.0 - odd;
-        }
+    float odd = (1.0 - pow(0.5, float(coarse))) / 2.0;
+    if (kind == GARDEN_PARITY && bits_set(shared_bits) % 2u == 1u) {
+        return 1.0 - odd;
+    } else if (kind == GARDEN_PARITY) {
         return odd;
-    }
-    if (shared_bits != 0u) {
+    } else if (shared_bits != 0u) {
         return 1.0;
+    } else {
+        return 1.0 - pow(0.75, float(coarse));
     }
-    return 1.0 - pow(0.75, float(coarse));
+}
+
+float garden_share(uint kind, uvec2 local, uint size, float cells) {
+    if (kind == GARDEN_HTREE) {
+        return htree_share(size);
+    } else if (kind > GARDEN_PARITY) {
+        return 0.0;
+    } else {
+        return triangle_share(kind, local, size, cells);
+    }
 }
 
 float seen_hedge(float covered, float density, float cosine) {
@@ -160,8 +166,9 @@ uint face_axis(vec3 toward) {
         return 0u;
     } else if (size.y >= size.z) {
         return 1u;
+    } else {
+        return 2u;
     }
-    return 2u;
 }
 
 vec3 face_turned(vec3 toward, uint axis) {
@@ -169,17 +176,43 @@ vec3 face_turned(vec3 toward, uint axis) {
         return toward.yzx;
     } else if (axis == 2u) {
         return toward.zxy;
+    } else {
+        return toward;
     }
-    return toward;
 }
 
 vec2 heading_on_face(vec3 turned, vec3 away) {
     vec2 made = (abs(turned.x) * away.yz - turned.yz * sign(turned.x) * away.x) / (vec2(turned.x * turned.x) + turned.yz * turned.yz);
     float size = length(made);
-    if (!(size > LEAST_RISING)) {
+    if (size > LEAST_RISING) {
+        return made / size;
+    } else {
         return vec2(0.0);
     }
-    return made / size;
+}
+
+float drawn_cover(uint face, uint along, uint level, vec2 at, uvec2 cell, float cells, float shadow, float spacing) {
+    float side = float(1u << far_maze_levels);
+    float low = min(shadow, 0.0);
+    float high = far_wall_share + max(shadow, 0.0);
+    float aim = at[along] - 0.5 * (low + high);
+    float boundary = 0.0;
+    if (level == far_maze_levels) {
+        if (aim > side / 2.0) {
+            boundary = side;
+            low -= far_wall_share;
+            high -= far_wall_share;
+        }
+    } else {
+        float first = float(1u << level);
+        boundary = clamp(floor((aim - first) / spacing + 0.5) * spacing + first, first, side - first);
+    }
+    float overlap = clamp(min(boundary + high, at[along] + cells / 2.0) - max(boundary + low, at[along] - cells / 2.0), 0.0, cells) / cells;
+    if (overlap > 0.0 && is_wall_at(face, along, uint(boundary), cell[1u - along])) {
+        return overlap;
+    } else {
+        return 0.0;
+    }
 }
 
 float wall_cover(uint face, uint along, uint level, vec2 at, uvec2 cell, float cells, float octave, float shadow, out float mean_cover, out float bare_cover) {
@@ -196,27 +229,9 @@ float wall_cover(uint face, uint along, uint level, vec2 at, uvec2 cell, float c
     float detail = clamp(float(level + 1u) - octave, 0.0, 1.0);
     if (!(detail > 0.0) || width >= spacing) {
         return mean_cover;
-    }
-    float low = min(shadow, 0.0);
-    float high = far_wall_share + max(shadow, 0.0);
-    float aim = at[along] - 0.5 * (low + high);
-    float boundary = 0.0;
-    if (level == far_maze_levels) {
-        if (aim > side / 2.0) {
-            boundary = side;
-            low -= far_wall_share;
-            high -= far_wall_share;
-        }
     } else {
-        float first = float(1u << level);
-        boundary = clamp(floor((aim - first) / spacing + 0.5) * spacing + first, first, side - first);
+        return mix(mean_cover, drawn_cover(face, along, level, at, cell, cells, shadow, spacing), detail);
     }
-    float overlap = clamp(min(boundary + high, at[along] + cells / 2.0) - max(boundary + low, at[along] - cells / 2.0), 0.0, cells) / cells;
-    float drawn = 0.0;
-    if (overlap > 0.0 && is_wall_at(face, along, uint(boundary), cell[1u - along])) {
-        drawn = overlap;
-    }
-    return mix(mean_cover, drawn, detail);
 }
 
 float feature_share(uint kind, vec2 local, float size, float cells) {
@@ -512,8 +527,9 @@ float sphere_apart(vec4 start, vec4 along, float cosh_radius) {
     float discriminant = cosh_radius * cosh_radius - rising * (start.w - along.w);
     if (!(rising > 0.0) || discriminant < 0.0) {
         return 0.0;
+    } else {
+        return log(max((cosh_radius + sqrt(discriminant)) / rising, 1.0));
     }
-    return log(max((cosh_radius + sqrt(discriminant)) / rising, 1.0));
 }
 
 vec4 far_toward(vec2 slope, float farthest, out float hit_apart) {

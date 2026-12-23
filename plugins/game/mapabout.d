@@ -6,23 +6,22 @@ import base.names : textFor;
 import base.stdio : printed;
 import base.units : Time;
 import plugins.game.altars : goToMark;
-import plugins.game.areas : AreaId, AreaKind, AreaPath, Place, PlaceKind, areaTitle, discoveryOf, foundPathOf, isCrossed, journeyStart, otherEnd, pathText, targetArea;
+import plugins.game.areas : AreaId, AreaKind, AreaPath, Crossing, Place, PlaceKind, areaTitle, discoveryOf, foundPathOf, isCrossed, journeyStart, otherEnd, pathText, targetArea;
 import plugins.game.beacons : BeaconSighting, sightingOfPlace;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.hud : CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, ROUTE_COLOR, WHITE, placeTitle;
 import plugins.game.input : ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, keyLabel;
-import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, markHere, markName, placeCode, removeMarkTwice, renameMark, showWayBack, showWayTo, toggleLead, visitHome, visitMark;
+import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, markName, placeCode, removeMarkTwice, renameMark, showWayBack, showWayTo, toggleLead, visitHome, visitMark;
 import plugins.game.marks : MARK_REACH, MOST_MARKS, markWithin;
 import plugins.game.naming : NameOwner;
 import plugins.game.overlays : riseOf;
 import plugins.game.surroundings : surroundingRows;
-import plugins.game.ui : UiAction;
-import plugins.game.widgets : actOn, buttonRow, heading, isNaming, typedName;
+import plugins.game.ui : UiAction, UiKind;
+import plugins.game.widgets : RowButton, actOn, buttonRow, heading, isNaming, typedName;
 
 enum uint SECONDS_PER_MINUTE = 60;
-enum string WALKED_HERE = "walked between here and:";
-enum string PUT_HERE = "no way walked in or out: you were put here";
+enum string PUT_HERE = "nowhere yet: you were put here";
 enum string GO_THERE = "lay the votive, go there";
 enum string LEAD_HERE = "lead here";
 enum string STOP_LEADING = "stop leading";
@@ -30,8 +29,8 @@ enum string RENAME = "rename";
 enum string REMOVE = "remove";
 enum string REMOVE_AGAIN = "click again to remove";
 enum string GO_TO_MARK = "go to it";
-enum string MARK_HERE = "mark where you stand";
-enum string UNMARK_HERE = "unmark where you stand";
+enum string MARK_HERE = "mark here";
+enum string UNMARK_HERE = "unmark here";
 enum string GO_HOME = "go home";
 enum string SHOW_WAY = "show the way here";
 enum string WAY_SHOWN = "the way here is shown";
@@ -82,44 +81,58 @@ const(char)[] wayLine(ref const Game game, const(AreaId)[] way, Joined joined, c
     }
 }
 
-string reachText(ref const Game game, AreaId area) {
-    if (isCrossed(game, area)) {
-        return WALKED_HERE;
-    } else {
-        return PUT_HERE;
+void withinRow(ref Hud hud, ref const Game game, ref Panel panel, AreaPath chain) {
+    char[WAY_CAPACITY] buffer;
+    char[WAY_CAPACITY] named;
+    if (chain.count > 1) {
+        AreaPath outer = chain;
+        outer.count -= 1;
+        const(char)[] around = game.tables.areaKinds.slice().pathText(outer, buffer[]);
+        hud.row(panel, printed(named[], "in %.*s", cast(int) around.length, around.ptr), DIM);
     }
 }
 
+void crossingRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Crossing crossing, AreaId beyond) {
+    char[LINE_CAPACITY] counted;
+    char[LINE_CAPACITY] clock;
+    char[WAY_CAPACITY] named;
+    const(char)[] title = game.tables.areaKinds.slice().areaTitle(beyond);
+    const(char)[] times = timesText(crossing.count, counted[]);
+    const(char)[] last = clockText(crossing.last, clock[]);
+    const(char)[] label = printed(named[], "%.*s, %.*s, last %.*s", cast(int) title.length, title.ptr, cast(int) times.length, times.ptr, cast(int) last.length, last.ptr);
+    if (hud.textWidth(label) > panel.width - 2 * hud.padding()) {
+        label = title;
+    }
+    buttonRow(hud, panel, label, Maybe!UiAction.of(actOn(&choosePlace, placeCode(areaPlace(beyond)))));
+}
+
 void aboutArea(ref Hud hud, ref const Game game, ref Panel panel, AreaId shown) {
-    char[WAY_CAPACITY] buffer;
     char[WAY_CAPACITY] named;
     char[LINE_CAPACITY] clock;
-    AreaPath chain = foundPathOf(game, shown);
-    heading(hud, panel, game.tables.areaKinds.slice().pathText(chain, buffer[]));
     if (game.areas.current.leaf() == Maybe!AreaId.of(shown)) {
-        hud.row(panel, HERE_TAB, CYAN);
+        heading(hud, panel, HERE_TAB);
         surroundingRows(hud, game, panel);
     }
+    heading(hud, panel, "found");
     uint found = discoveryOf(game, shown).value;
     const(char)[] at = clockText(game.areas.found.ptr[found].at, clock[]);
     if (game.areas.found.ptr[found].from.exists) {
         const(char)[] from = game.tables.areaKinds.slice().areaTitle(game.areas.found.ptr[found].from.value);
-        hud.row(panel, printed(named[], "first reached at %.*s, coming from %.*s", cast(int) at.length, at.ptr, cast(int) from.length, from.ptr), WHITE);
+        hud.row(panel, printed(named[], "at %.*s, from %.*s", cast(int) at.length, at.ptr, cast(int) from.length, from.ptr), WHITE);
     } else {
-        hud.row(panel, printed(named[], "first reached at %.*s", cast(int) at.length, at.ptr), WHITE);
+        hud.row(panel, printed(named[], "at %.*s", cast(int) at.length, at.ptr), WHITE);
     }
     if (found >= game.areas.fresh.places) {
-        hud.row(panel, "new since you last looked", GOLD);
+        hud.row(panel, "new since you last looked", CYAN);
     }
-    hud.row(panel, reachText(game, shown), DIM);
+    heading(hud, panel, "walked to and from");
+    if (!isCrossed(game, shown)) {
+        hud.row(panel, PUT_HERE, DIM);
+    }
     foreach (ref crossing; game.areas.crossings.slice()) {
         Maybe!AreaId beyond = otherEnd(crossing, shown);
         if (beyond.exists) {
-            const(char)[] title = game.tables.areaKinds.slice().areaTitle(beyond.value);
-            const(char)[] last = clockText(crossing.last, clock[]);
-            char[LINE_CAPACITY] counted;
-            const(char)[] times = timesText(crossing.count, counted[]);
-            hud.row(panel, printed(named[], "%.*s: %.*s, last at %.*s", cast(int) title.length, title.ptr, cast(int) times.length, times.ptr, cast(int) last.length, last.ptr), WHITE);
+            crossingRow(hud, game, panel, crossing, beyond.value);
         }
     }
 }
@@ -149,6 +162,9 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
     if (game.offering.exists) {
         buttonRow(hud, panel, GO_THERE, Maybe!UiAction.of(actOn(&goToMark, mark)));
     }
+    if (game.rules == Rules.creative) {
+        buttonRow(hud, panel, GO_TO_MARK, Maybe!UiAction.of(actOn(&visitMark, mark)));
+    }
     string leading = LEAD_HERE;
     if (game.led == MaybeIndex!uint.of(mark + 1)) {
         leading = STOP_LEADING;
@@ -160,23 +176,37 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
         removing = REMOVE_AGAIN;
     }
     buttonRow(hud, panel, removing, Maybe!UiAction.of(actOn(&removeMarkTwice, mark)));
-    if (game.rules == Rules.creative) {
-        buttonRow(hud, panel, GO_TO_MARK, Maybe!UiAction.of(actOn(&visitMark, mark)));
+}
+
+enum uint MOST_MAP_BUTTONS = 3;
+
+struct MapButtons {
+    RowButton[MOST_MAP_BUTTONS] buttons;
+    uint count;
+
+    void add(string label, UiAction action) {
+        buttons[count] = RowButton(label, action);
+        count += 1;
+    }
+
+    const(RowButton)[] slice() const return {
+        return buttons[0 .. count];
     }
 }
 
-void aboutHere(ref Hud hud, ref const Game game, ref Panel panel) {
-    char[LINE_CAPACITY] buffer;
-    if (game.markWithin(MARK_REACH).exists) {
-        buttonRow(hud, panel, UNMARK_HERE, Maybe!UiAction.of(actOn(&markHere, 0)));
-    } else if (game.marks.length < MOST_MARKS) {
-        buttonRow(hud, panel, MARK_HERE, Maybe!UiAction.of(actOn(&markHere, 0)));
-    } else {
-        buttonRow(hud, panel, printed(buffer[], "you keep %u marks at most", MOST_MARKS), Maybe!UiAction.init);
+MapButtons mapButtonsOf(ref const Game game) {
+    MapButtons made;
+    if (!game.offering.exists && game.home.exists && game.rules == Rules.creative) {
+        made.add(GO_HOME, actOn(&visitHome, 0));
     }
-    if (game.home.exists && game.rules == Rules.creative) {
-        buttonRow(hud, panel, GO_HOME, Maybe!UiAction.of(actOn(&visitHome, 0)));
+    if (!game.offering.exists && game.markWithin(MARK_REACH).exists) {
+        made.add(UNMARK_HERE, actOn(&markHere, 0));
+    } else if (!game.offering.exists && game.marks.length < MOST_MARKS) {
+        made.add(MARK_HERE, actOn(&markHere, 0));
     }
+    UiAction closing = {kind: UiKind.close};
+    made.add("close", closing);
+    return made;
 }
 
 const(char)[] keysHint(char[] buffer) {
@@ -188,32 +218,39 @@ const(char)[] keysHint(char[] buffer) {
 }
 
 void buildAbout(ref Hud hud, ref const Game game, ref Panel panel, Maybe!Place place, const(AreaId)[] way, Joined joined) {
-    char[WAY_CAPACITY] buffer;
-    char[WAY_CAPACITY] named;
-    aboutHere(hud, game, panel);
     if (place.exists) {
         final switch (place.value.kind) {
             case PlaceKind.area:
-                aboutArea(hud, game, panel, AreaId(place.value.index));
+                AreaId shown = AreaId(place.value.index);
+                heading(hud, panel, game.tables.areaKinds.slice().areaTitle(shown));
+                withinRow(hud, game, panel, foundPathOf(game, shown));
+                wayRows(hud, game, panel, place.value, way, joined);
+                aboutArea(hud, game, panel, shown);
                 break;
             case PlaceKind.mark:
                 aboutMark(hud, game, panel, place.value.index);
+                wayRows(hud, game, panel, place.value, way, joined);
                 break;
         }
-        uint wayColor = DIM;
-        if (joined == Joined.joined) {
-            wayColor = ROUTE_COLOR;
-        }
-        hud.row(panel, wayLine(game, way, joined, buffer[]), wayColor);
-        if (place.value.kind == PlaceKind.area && game.areas.target == place) {
-            buttonRow(hud, panel, WAY_SHOWN, Maybe!UiAction.init);
-        } else if (place.value.kind == PlaceKind.area) {
-            buttonRow(hud, panel, SHOW_WAY, Maybe!UiAction.of(actOn(&showWayTo, placeCode(place.value))));
-        }
-        Maybe!AreaId start = journeyStart(game);
-        if (game.areas.target.exists && start.exists) {
-            const(char)[] title = game.tables.areaKinds.slice().areaTitle(start.value);
-            buttonRow(hud, panel, printed(named[], "the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayBack, 0)));
-        }
     }
+}
+
+void wayRows(ref Hud hud, ref const Game game, ref Panel panel, Place place, const(AreaId)[] way, Joined joined) {
+    char[WAY_CAPACITY] buffer;
+    char[WAY_CAPACITY] named;
+    if (place.kind == PlaceKind.area && game.areas.target == Maybe!Place.of(place)) {
+        buttonRow(hud, panel, WAY_SHOWN, Maybe!UiAction.init);
+    } else if (place.kind == PlaceKind.area && game.areas.current.leaf() != Maybe!AreaId.of(AreaId(place.index))) {
+        buttonRow(hud, panel, SHOW_WAY, Maybe!UiAction.of(actOn(&showWayTo, placeCode(place))));
+    }
+    Maybe!AreaId start = journeyStart(game);
+    if (game.areas.target.exists && start.exists) {
+        const(char)[] title = game.tables.areaKinds.slice().areaTitle(start.value);
+        buttonRow(hud, panel, printed(named[], "the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayBack, 0)));
+    }
+    uint wayColor = DIM;
+    if (joined == Joined.joined) {
+        wayColor = ROUTE_COLOR;
+    }
+    hud.row(panel, wayLine(game, way, joined, buffer[]), wayColor);
 }

@@ -12,6 +12,7 @@ import client.streaming : Pacing, Streamer;
 import client.growing : collectWaitingGrowth, growthProblem, placeWorldStructure, tileCounts;
 import client.plugins : Worlds;
 import client.structures : StructureProblem;
+import client.tasks : usableWorkers;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, NodeId, ParentEntry, ROOT_NODE;
 import common.node : ChunkId, ChunkSlot, ChunkState;
@@ -242,7 +243,7 @@ void note(Key)(ref HashMap!(Key, ulong) into, Key key, ulong value, ref uint cha
 }
 
 void streamAround(ref Graph graph, ref const NearbyScratch scratch, Position center, size_t nodes) {
-    Streamer streamer = Streamer.make();
+    Streamer streamer = Streamer.make(usableWorkers());
     do {
         streamer.drive(graph, scratch, center, Motion!float.identity(), ORDER_RADIUS, ORDER_RADIUS, float.infinity, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
         if (streamer.inFlight > 0) {

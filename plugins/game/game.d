@@ -15,7 +15,7 @@ import client.growing : growthProblem;
 import client.plugins : Worlds;
 import client.rooms : Rooms;
 import client.streaming : Pacing;
-import client.world : Adapting, LocalWorld, Placement;
+import client.world : LocalWorld, Placement;
 import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Grip, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
 import common.character.features : CellOverlap, Features, MaterialOverlap, RequiredChunks, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
@@ -30,7 +30,7 @@ import common.perception : CHANNEL_COUNT, Perception, Reveal, effectiveFor, view
 import common.position : Position;
 import common.raycast.graph : GraphCastHit;
 import common.settings : CHUNK_DIMENSION, CharacterConfig;
-import common.worldgen.blueprint : RouteStop, Spin;
+import common.worldgen.blueprint : RouteStop;
 import common.worldgen.generation : Worldgen;
 import common.worldgen.gravity : Gravity, Hold, ensureGravityAt, ensureGravityKnown;
 import common.worldgen.horospheres : ChunkPoint, chunkPointOf;
@@ -38,45 +38,42 @@ import common.worldgen.lineage : Lineage;
 import common.worldgen.spawn : collectChunksNear, findSpawnPosition;
 import common.worldgen.structure : SiteFrame, columnPoint, edgeCells, edgeLength, forwarded, moveToLevel, rootSite, sitePlacement, siteToNode, spawnBefore, turnSite;
 import contract.binding : settingsOf;
-import contract.content : Content, Happening;
+import contract.content : Content, Happening, Play;
 import contract.flags : Flags;
 import contract.material : Material;
-import contract.site : Turn;
+import contract.site : Spin, Turn;
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
 import plugins.crafting.inventory : Inventory, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
-import plugins.game.areas : Areas, Arrival, closedMap, openedMap, stepAreas;
+import plugins.game.areas : Areas, Arrival, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
-import plugins.game.beacons : Beacon, addBeacon, removeBeacon;
+import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Extra, Rules;
 import plugins.game.cheats : Cheat;
 import plugins.game.chipping : CHIP_SECONDS, chipStep;
-import plugins.game.clockworks : Clockwork, removeClockwork, stepClockworks;
-import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stepClones, stopClonesFrom, sweepClones, writtenSpool;
+import plugins.game.clockworks : Clockwork;
+import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN;
-import plugins.game.craftable : noticeCraftable;
 import plugins.game.crafts : Crafting, advanceCrafting, cancelSeveral, cancelsFor, craftSeveral;
-import plugins.game.dropping : Dropped, stepDropped;
+import plugins.game.dropping : Dropped;
 import plugins.game.equipment : Power, hasPower, slotGiving;
-import plugins.game.finding : SightVisit;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.gliding : Dolly, DollyStage, glide, zoomWith;
-import plugins.game.guide : Deed, noticeBroke, noticeDeed, noticeOpened, noticePlaced, noticeUsed;
+import plugins.game.guide : Deed, noticeDeed, noticeOpened, noticeUsed;
 import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.hud : Display;
 import plugins.game.journal : Journal, closedJournal, openedJournal;
 import plugins.game.keys : FrameInput, Key, axisValue;
-import plugins.game.landing : grantEarned, noticeStanding;
+import plugins.game.landing : grantEarned;
 import plugins.game.marks : Mark, keepHome;
 import plugins.game.mining : highestMiningTier, requiredTierOf, tierInUse, toolFor, toolInUse;
 import plugins.game.naming : Label, NameOwner, Naming;
-import plugins.game.needle : needleOf, stepNeedle;
+import plugins.game.needle : needleOf;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
-import plugins.game.oresight : seekOres;
-import plugins.game.pipes : PipeWork, breakPipe, keepPipe, stepPipes;
-import plugins.game.play : BROKE, PLACED, Play;
+import plugins.game.pipes : PipeWork;
+import plugins.game.play : BROKE, PLACED;
 import plugins.game.plugin : NAME;
 import plugins.game.ranging : takeRange;
 import plugins.game.records : SPOOL_RECORD;
@@ -86,11 +83,11 @@ import plugins.game.rumors : rumorAt;
 import plugins.game.save : Section;
 import plugins.game.screens : LinkedScreen, ScreenBuild;
 import plugins.game.senses : sensed, settleReveal;
-import plugins.game.signals : SignalWork, forgetSignalBlock, isKeptWhenSet, isLaidInLines, keepLine, keepSignalBlock, stepSignals;
+import plugins.game.signals : SignalWork, isLaidInLines, keepLine;
 import plugins.game.slots : clickCloneSlot, clickSlot, clickTrash, takeFromCatalog;
 import plugins.game.spinning : SpinSetting, stepSpins;
 import plugins.game.stacking : KeptStack;
-import plugins.game.storage : Chest, clickChestSlot, emptyChest, isContainer;
+import plugins.game.storage : Chest, clickChestSlot;
 import plugins.game.switching : CardState, followCards;
 import plugins.game.tables : GameTables;
 import plugins.game.tags : Placer, Placing, TAG_CAPACITY, forgetPlacings, keepPlacing, tagOf, tagText;
@@ -233,7 +230,35 @@ struct Extension {
     bool function(ref Game game, ref const Tape tape, Placer by, uint clone) dosing = &allowDosing;
 }
 
+void leaveBlock(ref Game game, ref Inventory into, BlockSpot at, Material broken) {
+}
+
+void leaveSet(ref Game game, BlockSpot at, Material placed) {
+}
+
+struct System {
+    void function(ref Game game, Time dt) step = &leaveStep;
+    void function(ref Game game, ref Inventory into, BlockSpot at, Material broken) broke = &leaveBlock;
+    void function(ref Game game, BlockSpot at, Material placed) placed = &leaveSet;
+}
+
+enum Lasts : ubyte {
+    world,
+    run,
+}
+
+void empty(size_t field)(ref Game game) {
+    static if (__traits(compiles, game.tupleof[field].clear())) {
+        game.tupleof[field].clear();
+    } else static if (__traits(compiles, game.tupleof[field].release())) {
+        game.tupleof[field].release();
+    } else {
+        game.tupleof[field] = Game.init.tupleof[field];
+    }
+}
+
 struct Linkage {
+    const(System)[] systems;
     const(Extension*)[] extensions;
     const(Section)[] sections;
     const(Cheat)[] cheats;
@@ -339,25 +364,24 @@ struct Game {
     Length altitude;
     Ratio comfort = Ratio(1);
     Ratio turnsick = Ratio(0);
-    Conditioning conditioning;
+    @(Lasts.world) Conditioning conditioning;
     Acceleration cameraVerticalAcceleration;
     Length cameraAltitude;
     Speed cameraVerticalVelocity;
-    Array!Beacon beacons;
-    Array!Note notes;
-    Array!Note chat;
-    Array!uint reached;
+    @(Lasts.world) Array!Beacon beacons;
+    @(Lasts.run) Array!Note notes;
+    @(Lasts.run) Array!Note chat;
+    @(Lasts.run) Array!uint reached;
     Areas areas;
-    Journal journal;
-    Array!Crafting crafts;
-    Array!Job jobs;
+    @(Lasts.run) Journal journal;
+    @(Lasts.run) Array!Crafting crafts;
+    @(Lasts.run) Array!Job jobs;
     uint lastJob;
     uint lastQueued;
-    Array!Mark marks;
-    Array!SightVisit visits;
-    Maybe!Position home;
-    MaybeIndex!uint led;
-    Dolly dolly;
+    @(Lasts.world) Array!Mark marks;
+    @(Lasts.world) Maybe!Position home;
+    @(Lasts.world) MaybeIndex!uint led;
+    @(Lasts.world) Dolly dolly;
     Array!Position sought;
     Time soughtAge;
     Array!(Clone*) clones;
@@ -371,40 +395,40 @@ struct Game {
     Array!Tape tapes;
     Maybe!Naming naming;
     Label search;
-    HashMap!(NodeId, Present) explored;
+    @(Lasts.world) HashMap!(NodeId, Present) explored;
     Aim aim;
-    Inventory inventory;
+    @(Lasts.run) Inventory inventory;
     Inventory aside;
-    Stack carried;
+    @(Lasts.run) Stack carried;
     Stack trash;
-    Maybe!Mining mining;
+    @(Lasts.world) Maybe!Mining mining;
     Maybe!Mining chipping;
     uint chipTries;
-    Maybe!Beacon[MOST_STATIONS] usedStations;
+    @(Lasts.world) Maybe!Beacon[MOST_STATIONS] usedStations;
     ChunkId machine;
     uint machineCell;
     ScreenBuild addedScreen;
     Maybe!BlockSpot offering;
-    Array!CardState cardStates;
-    Array!KeptStack stacks;
-    Array!BlockSpot sprung;
-    Array!Chest chests;
-    Array!Clockwork clockworks;
-    Array!Dropped dropped;
-    SignalWork signals;
-    PipeWork pipes;
+    @(Lasts.world) Array!CardState cardStates;
+    @(Lasts.world) Array!KeptStack stacks;
+    @(Lasts.world) Array!BlockSpot sprung;
+    @(Lasts.world) Array!Chest chests;
+    @(Lasts.world) Array!Clockwork clockworks;
+    @(Lasts.world) Array!Dropped dropped;
+    @(Lasts.world) SignalWork signals;
+    @(Lasts.world) PipeWork pipes;
     Array!Placing placings;
     HashMap!(BlockSpot, uint) placingOf;
     Vec3!float compass = Vec3!float(0, 0, -1);
-    Vec3!float needlePull = ZERO_VECTOR;
+    @(Lasts.world) Vec3!float needlePull = ZERO_VECTOR;
     Time needleAge;
-    Readiness compassTrim = Readiness.pending;
-    Array!SpinSetting spins;
-    Ride ride;
-    IdSet owned;
-    Noticed noticed;
-    IdSet goalsDone;
-    Bits beenCraftable;
+    @(Lasts.world) Readiness compassTrim = Readiness.pending;
+    @(Lasts.world) Array!SpinSetting spins;
+    @(Lasts.world) Ride ride;
+    @(Lasts.run) IdSet owned;
+    @(Lasts.run) Noticed noticed;
+    @(Lasts.run) IdSet goalsDone;
+    @(Lasts.run) Bits beenCraftable;
     uint nextCraftable;
     uint guidePage;
     Maybe!Item guideItem;
@@ -424,7 +448,7 @@ struct Game {
     const(Linkage)* linkage;
     const(void)*[MOST_GUESTS] guestTables;
 
-    static Game make(Worldgen worldgen, Length reach, Worlds* plugins, const(Linkage)* linkage) {
+    static Game make(Worldgen worldgen, Length reach, Worlds* plugins, const(Linkage)* linkage, uint workers) {
         Game game;
         Loaded* loaded = &plugins.loaded;
         game.plugins = plugins;
@@ -434,7 +458,7 @@ struct Game {
         foreach (index, extension; linkage.extensions) {
             game.guestTables[index] = loaded.stateNamed(extension.plugin);
         }
-        game.world = LocalWorld.make(CHUNK_DIMENSION, worldgen, tanhf(reach.value), loaded);
+        game.world = LocalWorld.make(CHUNK_DIMENSION, worldgen, tanhf(reach.value), loaded, workers);
         game.world.graph.bindView();
         Content api = contentApi(loaded);
         game.character = characterOf((&api).settingsOf!BodySettings(NAME));
@@ -595,7 +619,6 @@ struct Game {
         updateView();
         cameraAltitude = altitude + camera.eyeOffset;
         cameraVelocity = Readiness.pending;
-        world.adapting = Adapting.placed;
     }
 
     Length ensureAltitude() {
@@ -690,58 +713,35 @@ struct Game {
         float tanhReach = world.tanhReach;
         float renderRadius = world.renderRadius;
         uint epoch = world.epoch;
-        Maybe!float adapted = world.adaptedLight;
         bringBack(this);
         characterState.shift = GravityShift.init;
-        beacons.clear();
-        conditioning = Conditioning.init;
-        needlePull = ZERO_VECTOR;
-        compassTrim = Readiness.pending;
-        spins.clear();
-        ride = Ride.init;
-        cardStates.clear();
-        stacks.clear();
-        sprung.clear();
-        chests.clear();
-        clockworks.clear();
-        dropped.clear();
-        signals.clear();
-        pipes.clear();
         forgetPlacings(this);
-        marks.clear();
-        visits.clear();
-        home = Maybe!Position.init;
-        led = MaybeIndex!uint.init;
         releaseClones(this);
-        explored.clear();
         areas.leave();
-        usedStations[] = Maybe!Beacon.init;
         closeScreen();
-        mining = Maybe!Mining.init;
-        dolly = Dolly.init;
+        forget!(Lasts.world)();
         reveal.touchable = MaterialSet.init;
+        uint workers = world.streamer.workerCount;
         world.release();
-        world = LocalWorld.make(dimension, worldgen, tanhReach, loaded);
+        world = LocalWorld.make(dimension, worldgen, tanhReach, loaded, workers);
         world.graph.bindView();
         world.renderRadius = renderRadius;
         world.epoch = epoch + 1;
-        world.adaptedLight = adapted;
+    }
+
+    void forget(Lasts lasting)() {
+        static foreach (index; 0 .. Game.tupleof.length) {
+            static foreach (kept; __traits(getAttributes, Game.tupleof[index])) {
+                static if (kept == lasting) {
+                    empty!index(this);
+                }
+            }
+        }
     }
 
     void startOver() {
-        inventory = Inventory.init;
-        carried = Stack.init;
-        owned = IdSet.init;
-        noticed.clear();
-        goalsDone = IdSet.init;
-        beenCraftable.release();
-        crafts.clear();
-        jobs.clear();
-        notes.clear();
-        chat.clear();
-        reached.clear();
+        forget!(Lasts.run)();
         areas.forget();
-        journal = Journal.init;
         foreach (extension; linkage.extensions) {
             extension.startOver(this);
         }
@@ -752,34 +752,14 @@ struct Game {
         foreach (extension; linkage.extensions) {
             extension.detach(this);
         }
-        beacons.release();
-        notes.release();
-        chat.release();
-        reached.release();
-        noticed.release();
-        areas.release();
-        crafts.release();
-        jobs.release();
-        marks.release();
-        visits.release();
-        spins.release();
-        cardStates.release();
-        stacks.release();
-        sprung.release();
-        chests.release();
-        clockworks.release();
-        dropped.release();
-        signals.release();
-        pipes.release();
-        beenCraftable.release();
-        placings.release();
-        placingOf.release();
-        sought.release();
         releaseClones(this);
-        explored.release();
         worlds.saves.release();
         worlds.starts.release();
-        world.release();
+        static foreach (index; 0 .. Game.tupleof.length) {
+            static if (is(typeof(Game.tupleof[index]) == struct) && __traits(compiles, this.tupleof[index].release())) {
+                this.tupleof[index].release();
+            }
+        }
     }
 
     void store(Stack stack) {
@@ -886,24 +866,25 @@ struct Game {
         }
     }
 
-    void mine(Time dt) {
-        Maybe!GraphCastHit hit = world.castCenterRay();
-        Maybe!Material target = world.targetMaterial();
-        if (!hit.exists || !target.exists) {
+    void mine(Maybe!GraphCastHit hit, Time dt) {
+        if (!hit.exists) {
             mining = Maybe!Mining.init;
-        } else if (mining.exists && mining.value.chunk == hit.value.chunk && mining.value.cell == hit.value.voxelCoords) {
-            if (mineableOf(target.value) == Mineable.yes) {
-                mining.value.spent = mining.value.spent + dt;
-            }
-            if (mining.value.spent >= breakTimeOf(target.value)) {
-                breakBlock();
-                mining = Maybe!Mining.init;
-            }
         } else {
-            mining = Maybe!Mining.of(Mining(hit.value.chunk, hit.value.voxelCoords, Time(0)));
-            if (mineableOf(target.value) == Mineable.tooHard) {
-                Note made = {kind: NoteKind.needsTier, material: target.value, item: tables.mining.toolFor(tables.mining.requiredTierOf(target.value))};
-                post(made);
+            Material target = world.materialAtHit(hit.value);
+            if (mining.exists && mining.value.chunk == hit.value.chunk && mining.value.cell == hit.value.voxelCoords) {
+                if (mineableOf(target) == Mineable.yes) {
+                    mining.value.spent = mining.value.spent + dt;
+                }
+                if (mining.value.spent >= breakTimeOf(target)) {
+                    breakAt(hit.value);
+                    mining = Maybe!Mining.init;
+                }
+            } else {
+                mining = Maybe!Mining.of(Mining(hit.value.chunk, hit.value.voxelCoords, Time(0)));
+                if (mineableOf(target) == Mineable.tooHard) {
+                    Note made = {kind: NoteKind.needsTier, material: target, item: tables.mining.toolFor(tables.mining.requiredTierOf(target))};
+                    post(made);
+                }
             }
         }
     }
@@ -1139,18 +1120,11 @@ struct Game {
         } else if (yielded == 0) {
             storeInto(into, Stack(itemOf(tables.turning.restingForm(broken)), 1));
         }
-        breakPipe(this, into, BlockSpot(chunk, cell));
-        removeClockwork(this, into, BlockSpot(chunk, cell));
-        forgetSignalBlock(this, BlockSpot(chunk, cell));
+        foreach (ref system; linkage.systems) {
+            system.broke(this, into, BlockSpot(chunk, cell), broken);
+        }
         noticeBreaking(broken);
-        noticeBroke(this, broken);
         happen(BROKE, loaded.materials.names.ptr[broken.id]);
-        if (broken == tables.roles.beaconBlock) {
-            removeBeacon(this, chunk, cell);
-        }
-        if (tables.storage.isContainer(broken)) {
-            emptyChest(this, into, BlockSpot(chunk, cell));
-        }
     }
 
     bool readTag(BlockSpot at) {
@@ -1173,63 +1147,60 @@ struct Game {
             world.graph.edits.keepRecord(spot.chunk, BlockRecord(written, time, cell, SPOOL_RECORD));
             startCloneOnSpool(this, kind.tape.value, spot.chunk, spot.coords, by);
         }
-        if (tables.signals.isKeptWhenSet(held)) {
-            keepSignalBlock(this, BlockSpot(spot.chunk, cell), held);
-        }
-        keepPipe(this, BlockSpot(spot.chunk, cell), held);
-        if (held == tables.roles.beaconBlock) {
-            addBeacon(this, spot.chunk, cell);
+        foreach (ref system; linkage.systems) {
+            system.placed(this, BlockSpot(spot.chunk, cell), held);
         }
         foreach (extension; linkage.extensions) {
             extension.placed(this, spot.chunk, cell, kind);
         }
-        noticePlaced(this, held);
         happen(PLACED, loaded.materials.names.ptr[held.id]);
     }
 
     bool breakBlock() {
         Maybe!GraphCastHit hit = world.castCenterRay();
-        Maybe!Material broken = world.targetMaterial();
-        bool done = world.breakBlock();
+        return hit.exists && breakAt(hit.value);
+    }
+
+    bool breakAt(GraphCastHit hit) {
+        Material broken = world.materialAtHit(hit);
+        Cell coords = hit.voxelCoords;
+        bool done = world.setVoxel(hit.chunk, coords, Material.none);
         if (done) {
-            Cell coords = hit.value.voxelCoords;
             uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
             if (tables.mining.tierInUse(inventory) > 0) {
                 noteTool(this, tables.mining.toolInUse(inventory));
             }
-            collectBroken(inventory, hit.value.chunk, cell, broken.value);
+            collectBroken(inventory, hit.chunk, cell, broken);
             sweepClones(this);
         }
         return done;
     }
 
-    void updateAim() {
-        Maybe!GraphCastHit hit = world.castCenterRay();
-        Maybe!Material target = world.targetMaterial();
+    void updateAim(Maybe!GraphCastHit hit) {
         aim = Aim.init;
-        if (target.exists) {
-            aim.material = target.value;
+        if (hit.exists) {
+            Material target = world.materialAtHit(hit.value);
+            aim.material = target;
             aim.kind = AimKind.block;
             Cell coords = hit.value.voxelCoords;
             BlockSpot spot = BlockSpot(hit.value.chunk, cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z));
             aim.spot = Maybe!BlockSpot.of(spot);
-            if (isUsable(this, target.value)) {
+            if (isUsable(this, target)) {
                 aim.kind = AimKind.usable;
-            } else if (rumorAt(this, target.value, spot.chunk, spot.cell).exists) {
+            } else if (rumorAt(this, target, spot.chunk, spot.cell).exists) {
                 aim.kind = AimKind.readable;
             }
             foreach (extension; linkage.extensions) {
-                extension.aim(this, hit.value, target.value);
+                extension.aim(this, hit.value, target);
             }
         }
-        MaybeIndex!uint seen = aimedClone();
+        MaybeIndex!uint seen = aimedClone(hit);
         if (seen.exists) {
             aim = Aim(aim.material, AimKind.clone, seen.value);
         }
     }
 
-    MaybeIndex!uint aimedClone() {
-        Maybe!GraphCastHit hit = world.castCenterRay();
+    MaybeIndex!uint aimedClone(Maybe!GraphCastHit hit) {
         float nearest = world.tanhReach;
         if (hit.exists) {
             nearest = hit.value.tanhDistance;
@@ -1238,43 +1209,53 @@ struct Game {
     }
 
     bool interact() {
-        MaybeIndex!uint seen = aimedClone();
+        MaybeIndex!uint seen = aimedClone(world.castCenterRay());
         if (seen.exists) {
             openClone(seen.value);
             return true;
+        } else {
+            return interactWithBlock();
         }
+    }
+
+    bool interactWithBlock() {
         Maybe!GraphCastHit hit = world.castCenterRay();
         Maybe!Material target = world.targetMaterial();
-        uint used = 0;
+        Cell coords;
         if (target.exists) {
-            Cell coords = hit.value.voxelCoords;
+            coords = hit.value.voxelCoords;
             machine = hit.value.chunk;
             machineCell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
-            MaybeIndex!uint usable = usableOf(this, target.value);
-            Material inHand = placedBlock(inventory.held());
-            if (tables.signals.isLaidInLines(target.value) && inHand != Material.none && tables.signals.isLaidInLines(inHand)) {
-                return placeBlock();
-            } else if (usable.exists) {
-                USABLES[usable.value].use(this);
-                noticeUsed(this, target.value);
-                used += 1;
-            } else if (turn(machine, coords, target.value)) {
-                pendingUse = Use.used;
-                used += 1;
-            }
-            foreach (extension; linkage.extensions) {
-                if (used == 0 && extension.use(this, target.value)) {
-                    used += 1;
-                }
-            }
-            if (used == 0 && read(target.value, machine, machineCell)) {
-                used += 1;
-            }
         }
-        if (used > 0 || wearStrip() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
+        if (target.exists && isLayingLine(target.value)) {
+            return placeBlock();
+        } else if ((target.exists && useTarget(target.value, coords)) || wearStrip() || takeRange(this) || (target.exists && readTag(BlockSpot(machine, machineCell)))) {
             return true;
         } else {
             return placeBlock();
+        }
+    }
+
+    bool isLayingLine(Material target) const {
+        Material inHand = placedBlock(inventory.held());
+        return tables.signals.isLaidInLines(target) && inHand != Material.none && tables.signals.isLaidInLines(inHand);
+    }
+
+    bool useTarget(Material target, Cell coords) {
+        MaybeIndex!uint usable = usableOf(this, target);
+        if (usable.exists) {
+            USABLES[usable.value].use(this);
+            noticeUsed(this, target);
+            return true;
+        } else if (turn(machine, coords, target)) {
+            pendingUse = Use.used;
+            return true;
+        } else {
+            size_t index = 0;
+            while (index < linkage.extensions.length && !linkage.extensions[index].use(this, target)) {
+                index += 1;
+            }
+            return index < linkage.extensions.length || read(target, machine, machineCell);
         }
     }
 
@@ -1571,33 +1552,26 @@ struct Game {
         traveled = traveled + stepped.traveled;
         stepRide(this, input.held, dt);
         world.graph.ensureGravityKnown(characterState.position);
-        stepNeedle(this, dt);
         markExplored();
-        noticeStanding(this);
-        stepAreas(this);
         condition(dt);
         altitude = ensureAltitude();
         compass = Quaternion.fromVectors(camera.viewUp, characterState.up).rotate(compass);
         followBody();
         levelCompass();
         updateView();
-        stepDropped(this, dt);
-        stepSignals(this, dt);
-        stepPipes(this, dt);
-        stepClockworks(this, dt);
-        noticeCraftable(this);
-        stepClones(this);
+        foreach (ref system; linkage.systems) {
+            system.step(this, dt);
+        }
         releaseUnheld(this, input.held);
-        seekOres(this, dt);
-        updateAim();
+        Maybe!GraphCastHit hit = world.castCenterRay();
+        updateAim(hit);
         if (input.held.has(Key.mine)) {
-            mine(dt);
+            mine(hit, dt);
         } else {
             mining = Maybe!Mining.init;
         }
-        Maybe!GraphCastHit chipped = world.castCenterRay();
-        if (input.held.has(Key.use) && inventory.held() == tables.roles.chiselItem && chipped.exists) {
-            chipStep(this, inventory, chipping, chipped.value.chunk, chipped.value.voxelCoords, dt);
+        if (input.held.has(Key.use) && inventory.held() == tables.roles.chiselItem && hit.exists) {
+            chipStep(this, inventory, chipping, hit.value.chunk, hit.value.voxelCoords, dt);
             if (chipping.exists) {
                 noteTool(this, tables.roles.chiselItem);
             }

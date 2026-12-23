@@ -5,6 +5,7 @@ import base.bits : Bits;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.slab : FreeIndices, Slab;
+import common.lightfield : ChunkLight, LightMark, UNLIT;
 import common.node : AWAITED_PARTS, Awaited, Chunk, ChunkSlot, GROUND_PART;
 import geometry.honeycomb : CORNER_COUNT;
 
@@ -200,16 +201,22 @@ struct Waits {
 
 struct ChunkStore {
     Slab!Chunk records;
+    Slab!ChunkLight lights;
     Slab!(MaybeIndex!uint) blocks;
     FreeIndices freeBlocks;
     Array!ChunkSlot changed;
     Array!ChunkSlot restores;
     Array!ChunkSlot resolves;
+    Array!uint buried;
+    Array!ChunkSlot roomless;
+    Array!ChunkSlot unringed;
+    Array!ChunkSlot unlit;
+    Array!ChunkSlot relit;
     Waits waits;
     size_t changedHead;
     uint blockCount;
 
-    MaybeIndex!uint blockOf(uint slot) const {
+    pragma(inline, true) MaybeIndex!uint blockOf(uint slot) const {
         return *blocks.at(slot);
     }
 
@@ -217,7 +224,7 @@ struct ChunkStore {
         return blockOf(slot).exists;
     }
 
-    const(Chunk)* at(ChunkSlot chunk) const {
+    pragma(inline, true) const(Chunk)* at(ChunkSlot chunk) const {
         MaybeIndex!uint block = blockOf(chunk.slot);
         if (block.exists) {
             return records.at(indexOf(block.value, chunk));
@@ -230,6 +237,61 @@ struct ChunkStore {
         return records.at(indexOf(blockOf(chunk.slot).value, chunk));
     }
 
+    pragma(inline, true) const(ChunkLight)* lightAt(ChunkSlot chunk) const {
+        MaybeIndex!uint block = blockOf(chunk.slot);
+        if (block.exists) {
+            return lights.at(indexOf(block.value, chunk));
+        } else {
+            return &UNLIT;
+        }
+    }
+
+    ChunkLight* existingLight(ChunkSlot chunk) {
+        return lights.at(indexOf(blockOf(chunk.slot).value, chunk));
+    }
+
+    void queueRoom(ChunkSlot chunk) {
+        ChunkLight* light = existingLight(chunk);
+        if (!light.marks.has(LightMark.roomQueued)) {
+            light.marks.set(LightMark.roomQueued);
+            roomless.append(chunk);
+        }
+    }
+
+    void remeasureRoom(ChunkSlot chunk) {
+        existingLight(chunk).marks.set(LightMark.roomLapsed);
+        queueRoom(chunk);
+    }
+
+    void queueRing(ChunkSlot chunk) {
+        ChunkLight* light = existingLight(chunk);
+        if (light.isRingWanted()) {
+            light.marks.set(LightMark.ringQueued);
+            unringed.append(chunk);
+        }
+    }
+
+    void queueLight(ChunkSlot chunk) {
+        ChunkLight* light = existingLight(chunk);
+        if (!light.marks.has(LightMark.lightQueued)) {
+            light.marks.set(LightMark.lightQueued);
+            unlit.append(chunk);
+        }
+    }
+
+    void relight(ChunkSlot chunk) {
+        existingLight(chunk).marks.set(LightMark.lightLapsed);
+        queueLight(chunk);
+    }
+
+    bool isLightSettled() const {
+        return buried.length == 0 && roomless.length == 0 && unringed.length == 0 && unlit.length == 0;
+    }
+
+    bool isLit() const {
+        return isLightSettled() && relit.length == 0;
+    }
+
     Chunk* writable(ChunkSlot chunk) {
         MaybeIndex!uint* block = blocks.at(chunk.slot);
         if (!block.exists) {
@@ -239,6 +301,7 @@ struct ChunkStore {
                 *block = MaybeIndex!uint.of(blockCount);
                 blockCount += 1;
                 records.ensure(cast(size_t) blockCount * CORNER_COUNT);
+                lights.ensure(cast(size_t) blockCount * CORNER_COUNT);
             }
         }
         return records.at(indexOf(block.value, chunk));
@@ -251,6 +314,9 @@ struct ChunkStore {
             Chunk* chunk = records.at(cast(size_t) index * CORNER_COUNT + corner);
             chunk.releaseVoxels();
             *chunk = Chunk.init;
+            ChunkLight* light = lights.at(cast(size_t) index * CORNER_COUNT + corner);
+            light.release();
+            *light = ChunkLight.init;
         }
         freeBlocks.add(index);
         *block = MaybeIndex!uint.init;
@@ -260,10 +326,13 @@ struct ChunkStore {
         }
         records.trim(cast(size_t) blockCount * CORNER_COUNT);
         records.note(index, CORNER_COUNT);
+        lights.trim(cast(size_t) blockCount * CORNER_COUNT);
+        lights.note(index, CORNER_COUNT);
     }
 
     void discardFreed(ref uint calls) {
         records.discardNoted(freeBlocks, blockCount, CORNER_COUNT, calls);
+        lights.discardNoted(freeBlocks, blockCount, CORNER_COUNT, calls);
     }
 
     void queue(ChunkSlot chunk) {
@@ -307,19 +376,26 @@ struct ChunkStore {
     void release() {
         foreach (index; 0 .. cast(size_t) blockCount * CORNER_COUNT) {
             records.at(index).releaseVoxels();
+            lights.at(index).release();
         }
         records.release();
+        lights.release();
         blocks.release();
         freeBlocks.release();
         changed.release();
         restores.release();
         resolves.release();
+        buried.release();
+        roomless.release();
+        unringed.release();
+        unlit.release();
+        relit.release();
         waits.release();
         changedHead = 0;
         blockCount = 0;
     }
 }
 
-size_t indexOf(uint block, ChunkSlot chunk) {
+pragma(inline, true) size_t indexOf(uint block, ChunkSlot chunk) {
     return cast(size_t) block * CORNER_COUNT + chunk.corner;
 }

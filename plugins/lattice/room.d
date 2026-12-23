@@ -1,7 +1,7 @@
 module plugins.lattice.room;
 
 import core.stdc.math : asinh, atanh, fabs;
-import contract.site : Pen, SitePart;
+import contract.site : Pen;
 import plugins.turtle.lorentz : applied, boostTo, inverted, minkowski, pointAt;
 import plugins.turtle.turtle : Drawing, Turtle;
 
@@ -99,8 +99,4 @@ double undersideAt(Turtle chunk, Drawing pen, ref const Room room, int[3] cell) 
     Pen there = pen.pen;
     there.frame = boostTo(applied(pen.pen.frame, cellPointOf(room, cell)));
     return -Drawing(chunk.api, there).crust() * chunk.edgeCells();
-}
-
-bool isPainter(Turtle chunk, ulong edge) {
-    return edge < chunk.right().probeHash(SitePart.edge) && edge < chunk.pitchUp().probeHash(SitePart.edge);
 }

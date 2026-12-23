@@ -5,6 +5,7 @@
 #include "clip.h"
 #include "warp.h"
 #include "scene.h"
+#include "air.h"
 
 struct FarLamp {
     vec4 point;
@@ -46,10 +47,37 @@ const float LEAST_NORM = 1e-30;
 
 STAGE_LINK(0) flat out vec3 lamp_light;
 
+float water_crossed(uint plane, vec4 at, float apart) {
+    float level = sinh(land_bands[plane].z);
+    float over = minkowski(land_normals[plane], eye);
+    if (land_waters[plane] == 0u || minkowski(land_normals[plane], at) >= level) {
+        return 0.0;
+    } else if (water_eye == land_waters[plane]) {
+        return apart;
+    } else if (over > level) {
+        vec4 toward = (at - eye * cosh(apart)) / sinh(apart);
+        return max(apart - land_crossing(over, minkowski(land_normals[plane], toward), level, 0.0), 0.0);
+    } else {
+        return 0.0;
+    }
+}
+
+vec3 kept_by_water(vec4 at, float apart) {
+    vec3 absorbed = vec3(0.0);
+    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
+        float crossed = water_crossed(plane, at, apart);
+        if (crossed > 0.0) {
+            absorbed += clear_absorptions[land_waters[plane] - 1u].rgb * crossed;
+        }
+    }
+    return exp(-absorbed);
+}
+
 void main() {
     FarLamp lamp = far_lamp_at(uint(VERTEX_INDEX) / VERTICES_PER_QUAD);
     vec2 corner = QUAD_CORNERS[uint(VERTEX_INDEX) % VERTICES_PER_QUAD];
-    vec4 seen = camera_inverse * (lamp_model * lamp.point);
+    vec4 at = lamp_model * lamp.point;
+    vec4 seen = camera_inverse * at;
     seen = seen / sqrt(max(-minkowski(seen, seen), LEAST_NORM));
     float sinh_apart = length(seen.xyz);
     float apart = asinh(sinh_apart);
@@ -69,7 +97,7 @@ void main() {
         vec3 upward = cross(toward, across);
         float half_side = 0.5 * drawn * sinh_apart;
         vec4 placed = seen + vec4((across * corner.x + upward * corner.y) * half_side, 0.0);
-        lamp_light = seen_color(lamp.color.rgb) * weight * (angle / drawn) * (angle / drawn);
+        lamp_light = seen_color(lamp.color.rgb * kept_by_water(at, apart)) * weight * (angle / drawn) * (angle / drawn);
         place_clip(projection * warped(flattened(placed)));
     }
 }

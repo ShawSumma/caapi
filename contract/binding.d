@@ -1,6 +1,6 @@
 module contract.binding;
 
-import contract.content : Content, ContentRef, EdgeView, FieldShape, Holder, Misfit, settingAt;
+import contract.content : Content, ContentRef, EdgeView, FieldShape, Holder, Misfit;
 import contract.material : Material;
 import contract.tags : MaybeIndex, tagNamed;
 

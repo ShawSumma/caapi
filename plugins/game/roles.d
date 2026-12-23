@@ -2,7 +2,7 @@ module plugins.game.roles;
 
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, including, materialOfNode;
-import contract.content : Content;
+import contract.content : Define;
 import contract.material : Material;
 import plugins.crafting.items : Item, placedBlock;
 import plugins.crafting.roles : FILLS, ROLE_KIND, fillerOf;
@@ -52,9 +52,9 @@ MaterialSet blocksFilling(ref ContentGraph graph, const(char)[] role) {
     return filling;
 }
 
-void defineRoles(const(Content)* content) {
+void defineRoles(const(Define)* define) {
     foreach (name; ROLE_NAMES) {
-        content.node(content, ROLE_KIND, name);
+        define.node(define,ROLE_KIND, name);
     }
 }
 

@@ -1,12 +1,45 @@
 module client.system;
 
+import core.stdc.stdio : snprintf;
+import core.stdc.stdlib : getenv;
 import core.stdc.string : strlen;
 
 enum size_t PATTERN_CAPACITY = 4096;
+enum string DATA_FOLDER = "caapi";
+
+version (Windows) {
+    void dataPathOf(const(char)* folder, char[] into) {
+        snprintf(into.ptr, into.length, "%s/%s/%s", getenv("LOCALAPPDATA"), DATA_FOLDER.ptr, folder);
+    }
+} else version (OSX) {
+    void dataPathOf(const(char)* folder, char[] into) {
+        snprintf(into.ptr, into.length, "%s/Library/Application Support/%s/%s", getenv("HOME"), DATA_FOLDER.ptr, folder);
+    }
+} else {
+    void dataPathOf(const(char)* folder, char[] into) {
+        const(char)* chosen = getenv("XDG_DATA_HOME");
+        if (chosen !is null && chosen[0] == '/') {
+            snprintf(into.ptr, into.length, "%s/%s/%s", chosen, DATA_FOLDER.ptr, folder);
+        } else {
+            snprintf(into.ptr, into.length, "%s/.local/share/%s/%s", getenv("HOME"), DATA_FOLDER.ptr, folder);
+        }
+    }
+}
+
+void makeParentDirectories(const(char)* path) {
+    char[PATTERN_CAPACITY] prefix = 0;
+    size_t index = 0;
+    while (path[index] != '\0' && index + 1 < prefix.length) {
+        if (path[index] == '/' && index > 0) {
+            makeDirectory(prefix.ptr);
+        }
+        prefix[index] = path[index];
+        index += 1;
+    }
+}
 
 version (Windows) {
     import core.stdc.signal : SIGINT, SIGTERM, signal;
-    import core.stdc.stdio : snprintf;
     import core.sys.windows.winbase : CreateDirectoryA, FindClose, FindFirstFileA, FindNextFileA, INVALID_HANDLE_VALUE, Sleep, WIN32_FIND_DATAA;
     import core.sys.windows.windef : HANDLE;
 

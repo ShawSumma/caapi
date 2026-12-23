@@ -23,10 +23,11 @@ import client.tiles : TileHost;
 import client.tilework : TileWork;
 import client.world : LocalWorld;
 import common.graph : Graph, Node, NodeContent;
+import common.lightfield : ChunkLight;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
 import common.traversal : Collected, NearbyNode, NearbyScratch;
 import common.view : GraphView;
-import common.worldgen.blueprint : Blueprint, Brush, RunRef, TileRecord;
+import common.worldgen.blueprint : Blueprint, Brush, RunRef, TileRecord, TileState;
 import common.worldgen.building : Building;
 import common.worldgen.generation : NodeState;
 import common.worldgen.gravity : NearGround, isGravityKnown, nearestGround;
@@ -197,6 +198,20 @@ size_t denseVoxelBytes(ref const Graph graph) {
     return denseChunkCount(graph) * cellCount(graph.layout.dimension) * Material.sizeof;
 }
 
+size_t lightBytes(ref const Graph graph) {
+    size_t fields = 0;
+    foreach (index; 0 .. cast(size_t) graph.chunks.blockCount * CORNER_COUNT) {
+        const(ChunkLight)* light = graph.chunks.lights.at(index);
+        if (light.air !is null) {
+            fields += 1;
+        }
+        if (light.glow !is null) {
+            fields += 1;
+        }
+    }
+    return fields * cellCount(graph.layout.dimension) * ushort.sizeof + bytesIn(graph.chunks.lights);
+}
+
 size_t megabytes(size_t bytes) {
     return bytes / BYTES_PER_MEGABYTE;
 }
@@ -251,7 +266,7 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
     const(Streamer)* streamer = &world.streamer;
     size_t streamBytes = bytesIn(streamer.buildingSlots) + bytesIn(streamer.urgentBuildingSlots) + bytesIn(streamer.planned) + bytesIn(streamer.made) + bytesIn(streamer.facts) + bytesIn(streamer.waiting) + bytesIn(streamer.nearCamera) + bytesIn(streamer.integrator.arrivals);
     const(TaskQueues)* queues = streamer.queues;
-    size_t queueBytes = bytesIn(queues.generations) + bytesIn(queues.buildings) + bytesIn(queues.generated) + bytesIn(queues.built);
+    size_t queueBytes = bytesIn(queues.generations) + bytesIn(queues.buildings) + bytesIn(queues.finished) + bytesIn(queues.made);
     fprintf(report, "  streaming: rescan marks %zu, work lists %zu, task queues %zu, eviction marks %zu\n", megabytes(bytesIn(streamer.rescanAt)), megabytes(streamBytes), megabytes(queueBytes), megabytes(bytesIn(world.evictor.recent.words) + bytesIn(world.evictor.stack)));
     const(ChunkMeshes)* meshes = &renderer.meshes;
     size_t drawBytes = bytesIn(meshes.renderBlocks) + bytesIn(meshes.freeRenderBlocks) + bytesIn(meshes.drawableChunks) + bytesIn(meshes.drawableRecords) + bytesIn(meshes.placedVersions) + bytesIn(meshes.unlisted);
@@ -432,11 +447,56 @@ void printGrounds(FILE* report, ref const LocalWorld world, ref const Renderer r
             } else {
                 const(HorosphereKind)* kind = &horospheres.kinds.ptr[row - 1];
                 const(char)[] form = ENUM_NAMES!HorosphereForm[kind.form];
-                fprintf(report, "  kind %zu (%.*s, tag %x, crust %.1f):", row - 1, cast(int) form.length, form.ptr, kind.tag, cast(double) kind.crust.thick);
+                fprintf(report, "  kind %zu (%.*s, tag %x, crust %.1f):", row - 1, cast(int) form.length, form.ptr, kind.tag.bits, cast(double) kind.crust.thick);
             }
             fprintf(report, " nodes %zu and %zu, dense chunks %zu and %zu, faces %zu and %zu, buildings %zu and %zu\n", above.nodes, below.nodes, above.dense, below.dense, above.faces, below.faces, above.buildings, below.buildings);
         }
     }
     fprintf(report, "  grounds not known: nodes %zu, dense chunks %zu, faces %zu, buildings %zu\n", unknown.nodes, unknown.dense, unknown.faces, unknown.buildings);
     shares.release();
+    printGroundTiles(report, world);
+}
+
+struct GroundTiles {
+    size_t inside;
+    size_t outside;
+    size_t insideBrushes;
+    size_t outsideBrushes;
+}
+
+void printGroundTiles(FILE* report, ref const LocalWorld world) {
+    const(Graph)* graph = &world.graph;
+    const(Horospheres)* horospheres = &graph.horospheres;
+    const(NearbyScratch)* nearby = &world.nearby[world.published];
+    Array!GroundTiles tallies;
+    tallies.resize(horospheres.kinds.length + 1);
+    foreach (ref tile; graph.structures.blueprint.tiles.slice()) {
+        if (tile.state == TileState.live && !isEdgeTile(tile)) {
+            size_t row = 0;
+            if (tile.horosphere != ROOT) {
+                row = horospheres.horosphere(tile.horosphere).kind + 1;
+            }
+            GroundTiles* tally = &tallies.ptr[row];
+            MaybeIndex!uint slot = graph.slotOf(tile.face);
+            if (slot.exists && nearby.indexOf(slot.value).exists) {
+                tally.inside += 1;
+                tally.insideBrushes += tile.painted.brushes.length;
+            } else {
+                tally.outside += 1;
+                tally.outsideBrushes += tile.painted.brushes.length;
+            }
+        }
+    }
+    fprintf(report, "tiles laid over each ground, by whether their face's node is in the nearby set:\n");
+    foreach (row, ref tally; tallies.slice()) {
+        if (tally.inside + tally.outside > 0) {
+            if (row == 0) {
+                fprintf(report, "  the root:");
+            } else {
+                fprintf(report, "  kind %zu (tag %x):", row - 1, horospheres.kinds.ptr[row - 1].tag.bits);
+            }
+            fprintf(report, " inside %zu with %zu brushes, outside %zu with %zu brushes\n", tally.inside, tally.insideBrushes, tally.outside, tally.outsideBrushes);
+        }
+    }
+    tallies.release();
 }

@@ -11,6 +11,7 @@ import plugins.pharmacology.tape : DECREASE_BYTE, FLAG_CELL, INCREASE_BYTE, LOOP
 enum uint MOTIF_SIDE = 2;
 enum uint MOTIF_CELLS = MOTIF_SIDE * MOTIF_SIDE * MOTIF_SIDE;
 enum uint MOTIF_PLACES = GRID_SIDE - MOTIF_SIDE + 1;
+enum uint MOTIF_CORNERS = MOTIF_PLACES * MOTIF_PLACES * MOTIF_PLACES;
 enum uint SITE_CELL = 0;
 enum Rate GUT_ENZYME_RATE = Rate(1.0f);
 enum Rate BLOOD_ENZYME_RATE = Rate(0.1f);
@@ -64,25 +65,37 @@ bool isMotifAt(Enzyme enzyme, Molecule molecule, GridPoint corner) {
     return index == MOTIF_CELLS;
 }
 
-Maybe!Molecule productOf(Enzyme enzyme, Molecule molecule) {
-    foreach (rotation; 0 .. ROTATION_COUNT) {
-        Molecule turned = molecule.rotated(rotation);
-        foreach (z; 0 .. MOTIF_PLACES) {
-            foreach (y; 0 .. MOTIF_PLACES) {
-                foreach (x; 0 .. MOTIF_PLACES) {
-                    GridPoint corner = GridPoint(x - 1, y - 1, z - 1);
-                    if (enzyme.isMotifAt(turned, corner)) {
-                        Program program = programOf(enzyme, turned, cellOf(motifPoint(SITE_CELL, corner)));
-                        Molecule changed = reworkedBy(program, turned);
-                        if (changed != turned) {
-                            return Maybe!Molecule.of(changed);
-                        }
-                    }
-                }
-            }
+GridPoint cornerAt(uint place) {
+    return GridPoint(cast(int)(place % MOTIF_PLACES) - 1, cast(int)(place / MOTIF_PLACES % MOTIF_PLACES) - 1, cast(int)(place / (MOTIF_PLACES * MOTIF_PLACES)) - 1);
+}
+
+Maybe!Molecule productAt(Enzyme enzyme, Molecule turned, GridPoint corner) {
+    if (!enzyme.isMotifAt(turned, corner)) {
+        return Maybe!Molecule.init;
+    } else {
+        Program program = programOf(enzyme, turned, cellOf(motifPoint(SITE_CELL, corner)));
+        Molecule changed = reworkedBy(program, turned);
+        if (changed == turned) {
+            return Maybe!Molecule.init;
+        } else {
+            return Maybe!Molecule.of(changed);
         }
     }
-    return Maybe!Molecule.init;
+}
+
+Maybe!Molecule productOf(Enzyme enzyme, Molecule molecule) {
+    Maybe!Molecule product;
+    uint rotation = 0;
+    while (rotation < ROTATION_COUNT && !product.exists) {
+        Molecule turned = molecule.rotated(rotation);
+        uint place = 0;
+        while (place < MOTIF_CORNERS && !product.exists) {
+            product = enzyme.productAt(turned, cornerAt(place));
+            place += 1;
+        }
+        rotation += 1;
+    }
+    return product;
 }
 
 Program programOf(Enzyme enzyme, Molecule molecule, uint site) {

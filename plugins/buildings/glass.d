@@ -2,8 +2,8 @@ module plugins.buildings.glass;
 
 import contract.material : Material;
 import contract.site : Box, Rhythm, Span;
-import plugins.buildings.building : ANTENNA, Bound, Form, Lots, Palette, Part, PartJoin, Parts, Spec, Split, Tier, Traits, crown, enter, footprint, helipad, makeParts, masts, middleCell, narrowing, pickCrown, roof, setbacks, shell, strips, tiers, walls, xSpan, ySpan;
-import plugins.turtle.turtle : STORY, boxOf;
+import plugins.buildings.building : ANTENNA, Form, Palette, Part, Spec, Tier, Tiers, Traits, enter, faceOf, footprint, helipad, masts, middlePair, narrowing, partOf, pickCrown, roof, setbacks, shell, strips, tiers, xSpan, ySpan;
+import plugins.turtle.turtle : SIDES, STORY, Turtle, boxOf;
 
 enum int SETBACKS = 1;
 enum Rhythm SPANDRELS = Rhythm(STORY, STORY - 1, 1);
@@ -11,8 +11,9 @@ enum int MULLION_SPACING = 3;
 enum int PENTHOUSE_SETBACK = 2;
 enum int LEAST_WIDTH = 3;
 
-void curtain(ref const Part part, Palette palette, Box box, Tier tier) {
-    foreach (face; walls(part, box, tier).slice()) {
+void curtain(ref const Part part, Palette palette, Box box) {
+    foreach (side; SIDES) {
+        Box face = faceOf(box, side);
         part.tower.paint(palette.band, face, SPANDRELS);
         foreach (mullion; strips(face, MULLION_SPACING).slice()) {
             part.tower.paint(palette.trim, mullion);
@@ -21,43 +22,33 @@ void curtain(ref const Part part, Palette palette, Box box, Tier tier) {
 }
 
 Tier penthouse(ref const Part part, Palette palette, Tier tier) {
-    Box roofBox = footprint(part, tier.shrink, Split.above, tier.high, tier.high);
+    Box roofBox = footprint(part, tier.shrink, tier.high, tier.high);
     int inset = narrowing(xSpan(roofBox), ySpan(roofBox), PENTHOUSE_SETBACK, LEAST_WIDTH);
-    Tier cap = Tier(tier.high + 1, tier.high + STORY, tier.shrink + inset, Split.above);
-    Part closed = part;
-    closed.kinds = [Bound.lot, Bound.lot, Bound.lot, Bound.lot];
-    closed.joins = PartJoin.init;
-    shell(closed, Palette(palette.band, Material.none, palette.floor), cap);
+    Tier cap = Tier(tier.high + 1, tier.high + STORY, tier.shrink + inset);
+    shell(part, Palette(palette.band, Material.none, palette.floor), cap);
     return cap;
 }
 
 void antenna(ref const Part part, Palette palette, Tier tier) {
-    Box roofBox = footprint(part, tier.shrink, Split.above, tier.high, tier.high);
-    int x = middleCell(xSpan(roofBox));
-    int y = middleCell(ySpan(roofBox));
-    part.tower.paint(palette.trim, boxOf(Span(x, x), Span(y, y), Span(tier.high + 1, tier.high + ANTENNA)));
+    Box roofBox = footprint(part, tier.shrink, tier.high, tier.high);
+    part.tower.paint(palette.trim, boxOf(middlePair(xSpan(roofBox)), middlePair(ySpan(roofBox)), Span(tier.high + 1, tier.high + ANTENNA)));
 }
 
-void build(ref const Lots lots, Spec spec, ref const Traits traits) {
-    Parts parts;
-    makeParts(parts, lots, spec);
-    int chosen = setbacks(parts, SETBACKS);
-    foreach (ref part; parts.slice()) {
-        foreach (tier; tiers(part, spec, chosen).slice()) {
-            curtain(part, spec.palette, shell(part, spec.palette, tier), tier);
-            if (tier.isRoofed()) {
-                roof(part, spec.palette, traits.roof, tier);
-            }
-        }
-        part.stand = penthouse(part, spec.palette, part.top);
+void build(Turtle site, ref const Spec spec, ref const Traits traits) {
+    Part part = partOf(site, spec);
+    Tiers stack = tiers(spec, setbacks(part, SETBACKS));
+    foreach (tier; stack.slice()) {
+        curtain(part, spec.palette, shell(part, spec.palette, tier));
+        roof(part, spec.palette, traits.roof, tier);
     }
-    enter(parts, spec);
-    uint choice = pickCrown(parts.items[0].site, Form.glass);
+    Tier stand = penthouse(part, spec.palette, stack.top());
+    enter(part, spec, stack.top());
+    uint choice = pickCrown(site, Form.glass);
     if (choice == 0) {
-        crown(parts, spec.palette, &antenna);
+        antenna(part, spec.palette, stand);
     } else if (choice == 1) {
-        crown(parts, spec.palette, &masts);
+        masts(part, spec.palette, stand);
     } else {
-        crown(parts, spec.palette, &helipad);
+        helipad(part, spec.palette, stand);
     }
 }

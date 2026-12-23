@@ -33,6 +33,10 @@ struct Tagged;
 
 alias KindTag = MaybeIndex!Tagged;
 
+KindTag kindNamed(const(char)[] name) {
+    return KindTag.of(tagNamed(name));
+}
+
 struct Roomed;
 
 alias RoomTag = MaybeIndex!Roomed;

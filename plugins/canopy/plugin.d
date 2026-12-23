@@ -1,14 +1,14 @@
 module plugins.canopy.plugin;
 
-import contract.api : Api, dataOf, entryOf;
+import contract.api : Declare, dataOf, entryOf;
 import contract.content : BASE, Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
-import contract.grounds : HorosphereForm, KindId;
+import contract.grounds : GroundKind, HorosphereForm, Thickness;
 import contract.registry : Entered, Registry;
 import contract.site : Site, SitePart;
 import contract.tags : KindTag;
 import plugins.connector.connector : Connection, footTile, spreadFor;
 import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
-import plugins.horospheres.horospheres : WILD_TAG;
+import plugins.grounds.grounds : WILD_TAG;
 import plugins.canopy.canopy : RISER_EDGES, ARRIVAL, CANOPY_TAG, Canopy, LOOK, REACH_ABOVE, REACH_BELOW, Root, face, resolveCanopy;
 import plugins.turtle.turtle : Turtle, upright;
 
@@ -30,15 +30,24 @@ const(Plugin)* pluginIn(const(void)* data) {
     return cast(const(Plugin)*) dataOf!Entered(data).state;
 }
 
-void world(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
-    Root root = Root(at.probeHash(SitePart.vertex), &pluginIn(data).canopy);
-    KindId kind = api.horosphere(api, 0, HorosphereForm.bare, CANOPY_TAG, &face, &root, Root.sizeof);
-    api.rooted(api, kind);
-    api.tileReach(api, KindTag.init, REACH_ABOVE, REACH_BELOW);
-    api.crust(api, KindTag.init, CRUST_EDGES);
-    api.abyss(api, KindTag.init, ABYSS_EDGES);
-    api.worldLook(api, LOOK);
+void addCanopy(const(Declare)* declare, Root root) {
+    GroundKind kind = {tag: CANOPY_TAG, form: HorosphereForm.bare, tile: &face, data: &root, size: Root.sizeof};
+    declare.horosphere(declare, &kind);
+    declare.tileReach(declare, CANOPY_TAG, REACH_ABOVE, REACH_BELOW);
+}
+
+void addWild(const(Declare)* declare) {
+    GroundKind kind = {tag: WILD_TAG, form: HorosphereForm.terrain};
+    declare.horosphere(declare, &kind);
+}
+
+void world(const(Declare)* declare, Site site, const(void)* data) {
+    Turtle at = Turtle(&declare.api, site);
+    addCanopy(declare, Root(at.probeHash(SitePart.vertex), &pluginIn(data).canopy));
+    declare.rooted(declare, CANOPY_TAG);
+    declare.crust(declare, KindTag.init, Thickness.thick, CRUST_EDGES);
+    declare.abyss(declare, KindTag.init, ABYSS_EDGES);
+    declare.worldLook(declare, LOOK);
     upright(at).entrance(ARRIVAL.x, ARRIVAL.y, ARRIVAL.z);
 }
 
@@ -49,28 +58,27 @@ Connection climbOf(const(void)* data) {
     return Connection.forced(Style.paired, Routing.routed, &pluginIn(data).connector);
 }
 
-void climbRig(const(Api)* api, Site site, const(void)* data) {
-    Turtle at = Turtle(api, site);
+void climbTo(const(Declare)* declare, Site site, KindTag kind, uint edges, const(void)* data) {
     Connection climb = climbOf(data);
-    Root root = Root(0, &pluginIn(data).canopy);
-    api.rooted(api, api.horosphere(api, 0, HorosphereForm.terrain, WILD_TAG, null, null, 0));
-    KindId kind = api.horosphere(api, 0, HorosphereForm.bare, CANOPY_TAG, &face, &root, Root.sizeof);
-    api.tileReach(api, KindTag.of(CANOPY_TAG), REACH_ABOVE, REACH_BELOW);
-    api.foot(api, CANOPY_TAG, &footTile, &climb, Connection.sizeof, spreadFor(climb));
-    api.openHorosphere(api, at.forward(CLIMB_AWAY).site, kind, CLIMB_RISE);
-    api.worldLook(api, LOOK);
+    declare.foot(declare, kind, &footTile, &climb, Connection.sizeof, spreadFor(climb));
+    declare.openHorosphere(declare, Turtle(&declare.api, site).forward(CLIMB_AWAY).site, kind, edges);
 }
 
-void riserRig(const(Api)* api, Site site, const(void)* data) {
-    world(api, site, data);
-    Turtle at = Turtle(api, site);
-    Connection climb = climbOf(data);
-    KindId riser = api.horosphere(api, 0, HorosphereForm.terrain, WILD_TAG, null, null, 0);
-    api.foot(api, WILD_TAG, &footTile, &climb, Connection.sizeof, spreadFor(climb));
-    api.openHorosphere(api, at.forward(CLIMB_AWAY).site, riser, RISER_EDGES);
+void climbRig(const(Declare)* declare, Site site, const(void)* data) {
+    addWild(declare);
+    declare.rooted(declare, WILD_TAG);
+    addCanopy(declare, Root(0, &pluginIn(data).canopy));
+    climbTo(declare, site, CANOPY_TAG, CLIMB_RISE, data);
+    declare.worldLook(declare, LOOK);
 }
 
-immutable Dependency[3] NEEDS = [dependencyOn(BASE), dependencyOn("horospheres"), dependencyOn("connector")];
+void riserRig(const(Declare)* declare, Site site, const(void)* data) {
+    world(declare, site, data);
+    addWild(declare);
+    climbTo(declare, site, WILD_TAG, RISER_EDGES, data);
+}
+
+immutable Dependency[3] NEEDS = [dependencyOn(BASE), dependencyOn("grounds"), dependencyOn("connector")];
 immutable Manifest MANIFEST = Manifest("canopy", FIRST_VERSION, NEEDS[], null, &resolve, null, import("plugins/canopy/settings.conf"), import("plugins/canopy/canopy.decl"), import("plugins/canopy/canopy.content"), Plugin.sizeof);
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {

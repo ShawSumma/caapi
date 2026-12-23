@@ -2,6 +2,7 @@ name "caapi"
 description "Hyperbolic voxel engine"
 license "MIT"
 targetType "executable"
+targetPath "build"
 sourcePaths "source"
 importPaths "source"
 stringImportPaths "source/fonts" "plugins/crafting" "plugins/game" "plugins/pharmacology" "plugins/tilt"
@@ -9,40 +10,40 @@ dependency "caapi:contract" version="*"
 
 dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 libs "dl" "m" "pthread" platform="posix"
+
 libs "synchronization" "onecore" platform="windows"
 
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :base"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :box-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :buildings-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :connector-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :blocks-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :rooms-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :horospheres-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :worlds"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :road"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :city"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :backrooms"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :tower"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :crown"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :trail"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :fixtures"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :babel"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :library"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :palace-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :arbor"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :lattice-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :caves-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :vaults"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :skies"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :hollow"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :ship-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :staircases-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :escher-mod"
-preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=$DUB_BUILD_TYPE :canopy-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :base"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :box-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :buildings-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :connector-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :blocks-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :grounds-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :worlds"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :road"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :city"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :backrooms-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :tower"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :bastion"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :footpath"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :fixtures"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :babel"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :library"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :palace-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :arbor"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :lattice-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :caves-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :vaults"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :skies"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :hollow"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :ship-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :staircases-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :escher-mod"
+preGenerateCommands "$DUB build -q --root=$PACKAGE_DIR --compiler=$DC --build=release :canopy-mod"
 
 configuration "application" {
 	targetName "caapi"
-	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
+	sourcePaths "plugins/branching" "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/main.d"
 	excludedSourceFiles "app/headless.d" "app/worldcheck.d" "app/farlamps.d" "app/lightmodel.d" "app/worldbench.d" "app/checkorder.d" "app/checkstructure.d" "app/checkcontent.d" "app/checkchunks.d" "app/checkground.d" "app/checkcoarse.d" "app/checkfar.d" "app/checkmix.d" "app/checkshell.d" "app/checkheight.d"
 	stringImportPaths "source/shaders/spv"
@@ -76,10 +77,26 @@ configuration "application" {
 
 configuration "headless" {
 	targetName "caapi-headless"
-	sourcePaths "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
+	sourcePaths "plugins/branching" "plugins/crafting" "plugins/pharmacology" "plugins/game" "plugins/tilt" "app"
 	mainSourceFile "app/headless.d"
 	excludedSourceFiles "app/main.d" "app/session.d" "app/shots.d" "app/film.d" "app/bench.d" "app/bench_check.d" "app/bench_report.d" "app/memory.d" "source/bindings/platform.c" "source/client/cocoa.d" "source/client/graphics/*" "source/client/graphics/voxels/*"
 	lflags "--export-dynamic" platform="linux"
+}
+
+configuration "plugins" {
+	targetType "none"
+	dependency "caapi:build" version="*"
+}
+
+subPackage {
+	name "build"
+	targetType "executable"
+	targetName "build"
+	targetPath "build/tool"
+	sourcePaths "tool"
+	sourceFiles "source/base/array.d" "source/base/limbo.d"
+	importPaths "source" "tool"
+	dflags "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 }
 
 subPackage {
@@ -93,7 +110,7 @@ subPackage {
 	name "wasm"
 	targetType "executable"
 	targetName "caapi"
-	targetPath "obj/web"
+	targetPath "build/web"
 	sourcePaths "web"
 	excludedSourceFiles "web/tool/*"
 	importPaths "." "source"
@@ -108,7 +125,7 @@ subPackage {
 	name "webpack"
 	targetType "executable"
 	targetName "pack"
-	targetPath "obj/web/tool"
+	targetPath "build/web/tool"
 	sourcePaths "web/tool"
 	excludedSourceFiles "web/tool/drive.d"
 	sourceFiles "source/base/array.d" "source/base/limbo.d"
@@ -120,7 +137,7 @@ subPackage {
 	name "webdrive"
 	targetType "executable"
 	targetName "drive"
-	targetPath "obj/web/tool"
+	targetPath "build/web/tool"
 	sourcePaths "web/tool"
 	excludedSourceFiles "web/tool/pack.d"
 	sourceFiles "source/base/array.d" "source/base/limbo.d"
@@ -141,6 +158,13 @@ subPackage {
 	sourcePaths "plugins/turtle"
 	importPaths
 	dependency "caapi:contract" version="*"
+}
+
+subPackage {
+	name "branching"
+	targetType "sourceLibrary"
+	sourcePaths "plugins/branching"
+	importPaths
 }
 
 subPackage {
@@ -181,29 +205,30 @@ subPackage {
 }
 
 subPackage {
-	name "rooms"
+	name "backrooms"
 	targetType "sourceLibrary"
-	sourcePaths "plugins/rooms"
-	excludedSourceFiles "plugins/rooms/plugin.d"
+	sourcePaths "plugins/backrooms"
+	excludedSourceFiles "plugins/backrooms/plugin.d"
 	importPaths
-	dependency "caapi:blocks" version="*"
+	dependency "caapi:connector" version="*"
 	dependency "caapi:carve" version="*"
 }
 
 subPackage {
-	name "horospheres"
+	name "grounds"
 	targetType "sourceLibrary"
-	sourcePaths "plugins/horospheres"
-	excludedSourceFiles "plugins/horospheres/plugin.d"
+	sourcePaths "plugins/grounds"
+	excludedSourceFiles "plugins/grounds/plugin.d"
 	importPaths
-	dependency "caapi:rooms" version="*"
+	dependency "caapi:backrooms" version="*"
+	dependency "caapi:blocks" version="*"
 }
 
 subPackage {
 	name "box-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_box"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/box/plugin.d"
 	importPaths
@@ -217,7 +242,7 @@ subPackage {
 	name "buildings-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_buildings"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/buildings/plugin.d"
 	importPaths
@@ -231,7 +256,7 @@ subPackage {
 	name "connector-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_connector"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/connector/plugin.d"
 	importPaths
@@ -245,7 +270,7 @@ subPackage {
 	name "blocks-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_blocks"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/blocks/plugin.d"
 	importPaths
@@ -256,28 +281,14 @@ subPackage {
 }
 
 subPackage {
-	name "rooms-mod"
+	name "grounds-mod"
 	targetType "dynamicLibrary"
-	targetName "caapi_rooms"
-	targetPath "lib"
+	targetName "caapi_grounds"
+	targetPath "build/lib"
 	sourcePaths
-	sourceFiles "plugins/rooms/plugin.d"
+	sourceFiles "plugins/grounds/plugin.d"
 	importPaths
-	stringImportPaths "plugins/rooms"
-	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
-	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
-	dependency "caapi:contract" version="*"
-}
-
-subPackage {
-	name "horospheres-mod"
-	targetType "dynamicLibrary"
-	targetName "caapi_horospheres"
-	targetPath "lib"
-	sourcePaths
-	sourceFiles "plugins/horospheres/plugin.d"
-	importPaths
-	stringImportPaths "plugins/horospheres"
+	stringImportPaths "plugins/grounds"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	dependency "caapi:contract" version="*"
@@ -286,7 +297,7 @@ subPackage {
 subPackage {
 	name "base"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/base"
 	importPaths
 	stringImportPaths "plugins/base"
@@ -298,14 +309,14 @@ subPackage {
 subPackage {
 	name "worlds"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/worlds"
 	importPaths
 	stringImportPaths "plugins/worlds"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 	dependency "caapi:box" version="*"
 	dependency "caapi:caves" version="*"
 	dependency "caapi:lattice" version="*"
@@ -319,7 +330,7 @@ subPackage {
 subPackage {
 	name "road"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/road"
 	importPaths
 	stringImportPaths "plugins/road"
@@ -332,31 +343,34 @@ subPackage {
 subPackage {
 	name "city"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/city"
 	importPaths
 	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 }
 
 subPackage {
-	name "backrooms"
+	name "backrooms-mod"
 	targetType "dynamicLibrary"
-	targetPath "lib"
-	sourcePaths "plugins/backrooms"
+	targetName "caapi_backrooms"
+	targetPath "build/lib"
+	sourcePaths
+	sourceFiles "plugins/backrooms/plugin.d"
 	importPaths
-	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
+	stringImportPaths "plugins/backrooms"
+	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 }
 
 subPackage {
 	name "tower"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/tower"
 	importPaths
 	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
@@ -366,10 +380,10 @@ subPackage {
 }
 
 subPackage {
-	name "crown"
+	name "bastion"
 	targetType "dynamicLibrary"
-	targetPath "lib"
-	sourcePaths "plugins/crown"
+	targetPath "build/lib"
+	sourcePaths "plugins/bastion"
 	importPaths
 	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
@@ -378,12 +392,12 @@ subPackage {
 }
 
 subPackage {
-	name "trail"
+	name "footpath"
 	targetType "dynamicLibrary"
-	targetPath "lib"
-	sourcePaths "plugins/trail"
+	targetPath "build/lib"
+	sourcePaths "plugins/footpath"
 	importPaths
-	stringImportPaths "plugins/trail"
+	stringImportPaths "plugins/footpath"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
@@ -393,7 +407,7 @@ subPackage {
 subPackage {
 	name "babel"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/babel"
 	importPaths
 	stringImportPaths "plugins/babel"
@@ -406,14 +420,15 @@ subPackage {
 subPackage {
 	name "library"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/library"
 	importPaths
 	stringImportPaths "plugins/library"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:blocks" version="*"
+	dependency "caapi:connector" version="*"
+	dependency "caapi:lattice" version="*"
 }
 
 subPackage {
@@ -429,7 +444,7 @@ subPackage {
 	name "palace-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_palace"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/palace/plugin.d"
 	importPaths
@@ -443,23 +458,23 @@ subPackage {
 subPackage {
 	name "arbor"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/arbor"
 	importPaths
 	stringImportPaths "plugins/arbor"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 }
 
 subPackage {
 	name "lattice"
 	targetType "sourceLibrary"
 	sourcePaths "plugins/lattice"
-	sourceFiles "plugins/pharmacology/branching.d"
 	excludedSourceFiles "plugins/lattice/plugin.d"
 	importPaths
+	dependency "caapi:branching" version="*"
 	dependency "caapi:turtle" version="*"
 }
 
@@ -467,7 +482,7 @@ subPackage {
 	name "lattice-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_lattice"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/lattice/plugin.d"
 	importPaths
@@ -481,13 +496,13 @@ subPackage {
 subPackage {
 	name "fixtures"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/fixtures"
 	importPaths
 	dflags "-I." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 	dependency "caapi:box" version="*"
 	dependency "caapi:caves" version="*"
 }
@@ -513,7 +528,7 @@ subPackage {
 	name "caves-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_caves"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/caves/plugin.d"
 	importPaths
@@ -527,9 +542,8 @@ subPackage {
 subPackage {
 	name "vaults"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/vaults"
-	sourceFiles "plugins/rooms/geometry.d"
 	importPaths
 	stringImportPaths "plugins/vaults"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
@@ -552,7 +566,7 @@ subPackage {
 	name "ship-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_ship"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/ship/plugin.d"
 	importPaths
@@ -576,7 +590,7 @@ subPackage {
 	name "staircases-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_staircases"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/staircases/plugin.d"
 	importPaths
@@ -600,7 +614,7 @@ subPackage {
 	name "escher-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_escher"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/escher/plugin.d"
 	importPaths
@@ -624,7 +638,7 @@ subPackage {
 	name "canopy-mod"
 	targetType "dynamicLibrary"
 	targetName "caapi_canopy"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths
 	sourceFiles "plugins/canopy/plugin.d"
 	importPaths
@@ -633,26 +647,26 @@ subPackage {
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
 	dependency "caapi:canopy" version="*"
-	dependency "caapi:horospheres" version="*"
+	dependency "caapi:grounds" version="*"
 }
 
 subPackage {
 	name "skies"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/skies"
 	importPaths
 	stringImportPaths "plugins/skies"
 	dflags "-I." "-J." "-betterC" "-checkaction=halt" "--enable-asserts" "--boundscheck=on"
 	lflags "-Wl,-unexported_symbol,__D*" platform="osx"
 	libs "m" platform="posix"
-	dependency "caapi:blocks" version="*"
+	dependency "caapi:connector" version="*"
 }
 
 subPackage {
 	name "hollow"
 	targetType "dynamicLibrary"
-	targetPath "lib"
+	targetPath "build/lib"
 	sourcePaths "plugins/hollow"
 	importPaths
 	stringImportPaths "plugins/hollow"

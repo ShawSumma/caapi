@@ -6,6 +6,7 @@ import base.array : Array;
 import base.maybe : Maybe;
 import base.vector3 : Vec3;
 import client.growing : worldHost;
+import client.hosting : Memos, textIn;
 import client.plugins : NamedRooms;
 import client.structures : StructureHost;
 import client.tilepaint : FACE_CORNERS;
@@ -45,6 +46,7 @@ struct RoomsHere {
 
 struct Rooms {
     TileHost* host;
+    Memos memos;
 
     static Rooms make() {
         Rooms made;
@@ -70,11 +72,15 @@ struct Rooms {
                 found.beside = edgeRoomAt(graph, *structures, slot, point);
             }
             if (host.failure[0] != 0) {
-                structures.fail(host.failure.ptr);
+                structures.fail(textIn(host.failure));
                 host.failure[0] = 0;
             }
         }
         return found;
+    }
+
+    void* memoOf(ref const NamedRooms rooms) {
+        return memos.of(rooms.ground.bits, rooms.memoBytes, host.view.graph.climateEra);
     }
 
     RoomTag groundRoomAt(ref Graph graph, uint slot, Point!float point) {
@@ -82,13 +88,13 @@ struct Rooms {
         Array!RuledColumn columns;
         Array!RuledPlane planes;
         if (graph.horospheres.tagOf(ROOT).exists) {
-            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(ROOT).value);
+            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(ROOT));
             if (rooms.rule !is null) {
                 planes.append(RuledPlane(ROOT, rooms));
             }
         }
         foreach (near; graph.horospheres.horospheresAt(slot)) {
-            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere).value);
+            NamedRooms rooms = host.worlds.roomsOf(graph.horospheres.tagOf(near.horosphere));
             if (rooms.rule !is null && graph.horospheres.isUpright(near.horosphere)) {
                 columns.append(RuledColumn(near, rooms));
             } else if (rooms.rule !is null) {
@@ -122,7 +128,7 @@ struct Rooms {
             site = graph.view.ensureSegmentSite(near.horosphere, segment);
             spot = graph.view.spotIn(site, slot, point);
         }
-        return host.askRoom(column.rooms.rule, column.rooms.state, near.horosphere, site, segment, Spot(spot.x, spot.y, spot.z));
+        return host.askRoom(column.rooms.rule, column.rooms.state, memoOf(column.rooms), near.horosphere, site, segment, Spot(spot.x, spot.y, spot.z));
     }
 
     RoomTag askPlane(ref Graph graph, RuledPlane plane, uint slot, Point!float point) {
@@ -149,7 +155,7 @@ struct Rooms {
         }
         if (quarter.exists) {
             ColumnSpot spot = quarter.value.spot;
-            found = host.askRoom(plane.rooms.rule, plane.rooms.state, plane.over, quarter.value.corner, 0, Spot(spot.x, spot.y, spot.z));
+            found = host.askRoom(plane.rooms.rule, plane.rooms.state, memoOf(plane.rooms), plane.over, quarter.value.corner, 0, Spot(spot.x, spot.y, spot.z));
         }
         return found;
     }
@@ -180,6 +186,7 @@ struct Rooms {
     }
 
     void release() {
+        memos.release();
         host.release();
         free(host);
     }
