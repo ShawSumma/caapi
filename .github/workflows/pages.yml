@@ -28,3 +28,45 @@ jobs:
           path: build/caapi.html
           retention-days: 90
           if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Gather the newest page of every branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/branches?per_page=100" --jq '.[].name' > branches.txt
+          gh api --paginate --slurp "repos/$GH_REPO/actions/artifacts?name=page&per_page=100" > artifacts.json
+          jq -r '[.[].artifacts[] | select(.expired | not)] | group_by(.workflow_run.head_branch)[] | max_by(.created_at).workflow_run | [.id, .head_branch] | @tsv' artifacts.json > newest.tsv
+          while IFS=$'\t' read -r run branch; do
+            if grep -Fxq -e "$branch" branches.txt; then
+              page="site/$branch.html"
+              if [ "$branch" = "$DEFAULT_BRANCH" ]; then
+                page="site/play.html"
+              fi
+              mkdir -p "$(dirname "$page")"
+              gh run download "$run" --name page --dir "download/$run"
+              mv "download/$run/caapi.html" "$page"
+            fi
+          done < newest.tsv
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
