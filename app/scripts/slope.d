@@ -2,9 +2,10 @@ module app.scripts.slope;
 
 import core.stdc.math : sin;
 import app.script : ONE_SECOND, Script, StepHook, degrees;
+import app.scripts.claims : Measure, Topic, claim;
 import app.scripts.tests : CONTACT_SPEED_FRACTION, HEADINGS, WALL_PUSH_SECONDS;
 import walk = app.scripts.walk : Across, ClimbGoal, Motion;
-import base.numbers : RADIANS_PER_DEGREE, lowerOf;
+import base.numbers : RADIANS_PER_DEGREE, higherOf, lowerOf;
 import base.units : AngularSpeed;
 import plugins.game.keys : Key;
 
@@ -82,8 +83,53 @@ void slopeTurning(ref Script world) {
     world.check(world.isOnGround(), "on ground at the end");
 }
 
+enum double EVEN_TILT_DEGREES = 10;
+enum double EVEN_START_SECONDS = 1;
+enum double EVEN_WALK_SECONDS = 5;
+enum float MOST_EVEN_LOSS = 0.1f;
+
+struct Evenness {
+    float before = 0;
+    float loss = 0;
+}
+
+float paceOf(ref const Script world) {
+    if (world.verticalSpeed().value > 0) {
+        return world.speed().value;
+    } else {
+        return world.horizontalSpeed().value;
+    }
+}
+
+void evennessHook(ref Script world, void* context) {
+    Evenness* even = cast(Evenness*) context;
+    float pace = paceOf(world);
+    even.loss = higherOf(even.loss, (even.before - pace) / walk.SPEED);
+    even.before = pace;
+}
+
+float lossWalking(ref Script world) {
+    world.hold(Key.forward);
+    world.wait(EVEN_START_SECONDS);
+    Evenness even = Evenness(paceOf(world));
+    world.onStep(StepHook(&evennessHook, &even));
+    world.wait(EVEN_WALK_SECONDS);
+    world.onStep(StepHook.init);
+    world.release(Key.forward);
+    world.wait(walk.SETTLE_SECONDS);
+    world.turn(degrees(180), degrees(0), walk.TURN_SECONDS);
+    return even.loss;
+}
+
+void slopeEven(ref Script world) {
+    walk.onSlope(world, EVEN_TILT_DEGREES, 0);
+    float up = lossWalking(world);
+    float down = lossWalking(world);
+    world.claim(Topic.movement, "A body walking over the blocks of a slope keeps its pace: from one step of time to the next it never loses more than a tenth of its walk speed, up the slope or down it.", up <= MOST_EVEN_LOSS && down <= MOST_EVEN_LOSS, Measure.of("most lost at once going up", up), Measure.of("down", down));
+}
+
 enum uint SLOPE_WALL_BLOCKS = 3;
-enum double SLOPE_APPROACH_SECONDS = 0.5;
+enum double SLOPE_APPROACH_SECONDS = 1;
 enum float MOST_RISE_SPEED = 0.1f;
 
 struct Pushing {
@@ -110,6 +156,7 @@ void slopeWall(ref Script world) {
         world.onStep(StepHook(&walk.observeHook, &pushing.motion));
         world.hold(Key.forward);
         world.wait(SLOPE_APPROACH_SECONDS);
+        pushing.motion.rise = 0;
         world.onStep(StepHook(&pushingHook, &pushing));
         world.wait(WALL_PUSH_SECONDS);
         world.release(Key.forward);

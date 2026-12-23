@@ -55,7 +55,7 @@ import plugins.game.senses : toggleSense;
 import plugins.game.save : Remap, Writer;
 import plugins.game.cheats : BUILT_IN_CHEATS;
 import plugins.game.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
-import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
+import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow;
 import plugins.game.signals : keepSignalBlock;
 import plugins.game.signalscreen : buildSignalScreen;
 import plugins.game.spinning : buildSpinControl;
@@ -497,7 +497,8 @@ Maybe!(Array!ubyte) noSave(void* host, SaveName name) {
     return Maybe!(Array!ubyte).init;
 }
 
-void keepNoSave(void* host, SaveName name, const(ubyte)[] bytes) {
+Saved keepNoSave(void* host, SaveName name, const(ubyte)[] bytes) {
+    return Saved.absent;
 }
 
 void removeNoSave(void* host, SaveName name) {

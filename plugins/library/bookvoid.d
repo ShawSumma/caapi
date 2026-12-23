@@ -83,7 +83,7 @@ void bookcase(Turtle start, ulong edge, ref const BookVoid books) {
         bool climbs(Turtle way) {
             return isShelfClimbed(way.probeHash(SitePart.edge), books.tuning);
         }
-        flights!climbs(start, length, SHELF_HALF, materials.step, materials.shelf);
+        flights!climbs(start, length, SHELF_HALF, materials.step);
     }
 }
 

@@ -630,7 +630,7 @@ struct TileHost {
         uint tileStart = cast(uint) plan.tiles.length;
         PlanEnd end = PlanEnd.planned;
         Exposure exposure = Exposure.unjudged;
-        if (!graph.isFinished(candidate)) {
+        if (!graph.isFinished(candidate) || graph.structures.at(candidate).isRestoring) {
             bool buried = false;
             NodeContent content = graph.nodeAt(candidate).content;
             if (burial == Burial.judged && content != NodeContent.deep) {
@@ -682,7 +682,7 @@ struct TileHost {
         if (known !is null) {
             plan.usedRecords.append(*known);
         }
-        if (known is null || graph.structures.blueprint.tiles.ptr[*known].isDropped) {
+        if (known is null || graph.structures.blueprint.tiles[*known].isDropped) {
             Heft heft = heftOf(*view, *calls, site, over, span);
             uint pathStart = cast(uint) plan.paths.length;
             uint start = view.pathTo(site.node, plan.paths);

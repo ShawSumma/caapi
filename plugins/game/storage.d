@@ -126,15 +126,19 @@ MaybeIndex!uint chestAt(ref const Game game, BlockSpot spot) {
     }
 }
 
-void openChest(ref Game game) {
-    BlockSpot spot = BlockSpot(game.machine, game.machineCell);
+void ensureChest(ref Game game, BlockSpot spot, Material material) {
     if (!chestAt(game, spot).exists) {
         Chest made = Chest(spot);
         if (game.placingOf.find(spot) is null) {
-            game.tables.storage.stockFound(made.held, spot, blockAt(game, spot));
+            game.tables.storage.stockFound(made.held, spot, material);
         }
         game.chests.append(made);
     }
+}
+
+void openChest(ref Game game) {
+    BlockSpot spot = BlockSpot(game.machine, game.machineCell);
+    ensureChest(game, spot, blockAt(game, spot));
     game.openAdded(&buildChest);
 }
 
@@ -253,6 +257,7 @@ void readChests(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
 
 void chestBroke(ref Game game, ref Inventory into, BlockSpot at, Material broken) {
     if (game.tables.storage.isContainer(broken)) {
+        ensureChest(game, at, broken);
         emptyChest(game, into, at);
     }
 }

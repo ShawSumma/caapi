@@ -1,15 +1,7 @@
 module app.running;
 
-import core.stdc.stdio : FILE, fclose, fflush, fprintf, fwrite;
-import core.stdc.stdlib : free;
+import core.stdc.stdio : FILE, fclose, fflush, fprintf, fread, ftell, fwrite, rewind, tmpfile;
 import core.stdc.string : memcpy;
-import core.sys.posix.poll : POLLIN, poll, pollfd;
-import core.sys.posix.stdio : open_memstream;
-import core.sys.posix.sys.wait : waitpid;
-import core.sys.linux.sys.prctl : PR_SET_PDEATHSIG, prctl;
-import core.sys.posix.signal : SIGKILL;
-import core.sys.posix.unistd : _exit, close, fork, pipe, read, write;
-import base.parallel : usableCores;
 import base.array : Array;
 import base.clock : nowSeconds;
 import base.crash : reportHangAfter;
@@ -30,9 +22,6 @@ import client.plugins : Worlds;
 enum uint TEST_HANG_SECONDS = 300;
 enum uint TEST_WORKERS = 1;
 enum Length EYE_ROOM = Length(0.01f);
-enum size_t READ_BYTES = 1 << 16;
-enum int NO_DESCRIPTOR = -1;
-enum int WAIT_FOREVER = -1;
 enum string NO_RESULT = "no result: the process running this test died";
 enum size_t SLOWEST_SHOWN = 5;
 
@@ -95,12 +84,6 @@ struct Slot {
     Arrival arrival;
 }
 
-struct Worker {
-    Array!ubyte got;
-    size_t parsed;
-    int process;
-}
-
 immutable(char)* sessionSuffix(ExitStatus status) {
     if (status == ExitStatus.ok) {
         return "";
@@ -145,62 +128,178 @@ ExitStatus runTest(ref const NamedScript test, Worlds* worlds, ref Ledger ledger
     return status;
 }
 
-void send(int descriptor, const(void)[] bytes) {
-    size_t sent = 0;
-    while (sent < bytes.length) {
-        ptrdiff_t wrote = write(descriptor, bytes.ptr + sent, bytes.length - sent);
-        if (wrote <= 0) {
-            _exit(1);
+void appendBytes(ref Array!ubyte into, const(void)[] bytes) {
+    into.appendAll((cast(const(ubyte)*) bytes.ptr)[0 .. bytes.length]);
+}
+
+void perform(uint order, const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, ref Ledger ledger, Worldgen worldgen, Eye eye, ref Array!ubyte into) {
+    FILE* report = tmpfile();
+    assert(report !is null);
+    ledger.clear();
+    double start = nowSeconds();
+    ExitStatus status = runTest(scripts[chosen[order]], worlds, ledger, worldgen, report, eye);
+    Array!char text;
+    text.resize(ftell(report));
+    rewind(report);
+    text.length = fread(text.ptr, 1, text.length, report);
+    fclose(report);
+    Result result = Result(ledger.tests.ptr[0], order, cast(uint) ledger.claims.length, cast(uint) ledger.measures.length, cast(uint) ledger.passages.length, cast(uint) ledger.text.length, cast(uint) text.length, nowSeconds() - start, status);
+    into.appendBytes((&result)[0 .. 1]);
+    into.appendBytes(ledger.claims.slice());
+    into.appendBytes(ledger.measures.slice());
+    into.appendBytes(ledger.passages.slice());
+    into.appendBytes(ledger.text.slice());
+    into.appendBytes(text.slice());
+    text.release();
+}
+
+version (Posix) {
+    import core.sys.posix.poll : POLLIN, poll, pollfd;
+    import core.sys.posix.sys.wait : waitpid;
+    import core.sys.posix.unistd : _exit, close, fork, pipe, read, write;
+    import base.parallel : usableCores;
+
+    version (linux) {
+        import core.sys.linux.sys.prctl : PR_SET_PDEATHSIG, prctl;
+        import core.sys.posix.signal : SIGKILL;
+
+        void endWithParent() {
+            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
         }
-        sent += wrote;
-    }
-}
-
-void work(int jobs, int results, const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, ref Ledger ledger, Worldgen worldgen, Eye eye) {
-    uint order;
-    while (read(jobs, &order, uint.sizeof) == uint.sizeof) {
-        char* text = null;
-        size_t length = 0;
-        FILE* report = open_memstream(&text, &length);
-        ledger.clear();
-        double start = nowSeconds();
-        ExitStatus status = runTest(scripts[chosen[order]], worlds, ledger, worldgen, report, eye);
-        fclose(report);
-        Result result = Result(ledger.tests.ptr[0], order, cast(uint) ledger.claims.length, cast(uint) ledger.measures.length, cast(uint) ledger.passages.length, cast(uint) ledger.text.length, cast(uint) length, nowSeconds() - start, status);
-        send(results, (&result)[0 .. 1]);
-        send(results, ledger.claims.slice());
-        send(results, ledger.measures.slice());
-        send(results, ledger.passages.slice());
-        send(results, ledger.text.slice());
-        send(results, text[0 .. length]);
-        free(text);
-    }
-    _exit(0);
-}
-
-bool hasWholeResult(ref const Worker worker) {
-    size_t left = worker.got.length - worker.parsed;
-    if (left < Result.sizeof) {
-        return false;
     } else {
-        Result result;
-        memcpy(&result, worker.got.ptr + worker.parsed, Result.sizeof);
-        return left >= result.bytes();
+        void endWithParent() {
+        }
     }
-}
 
-void takeResults(ref Worker worker, ref Array!Slot slots) {
-    while (hasWholeResult(worker)) {
-        Result result;
-        memcpy(&result, worker.got.ptr + worker.parsed, Result.sizeof);
-        Slot* slot = &slots.ptr[result.order];
-        slot.bytes.appendAll(worker.got.ptr[worker.parsed .. worker.parsed + result.bytes()]);
-        slot.arrival = Arrival.arrived;
-        worker.parsed += result.bytes();
+    enum size_t READ_BYTES = 1 << 16;
+    enum int NO_DESCRIPTOR = -1;
+    enum int WAIT_FOREVER = -1;
+
+    struct Worker {
+        Array!ubyte got;
+        size_t parsed;
+        int process;
     }
-    if (worker.parsed == worker.got.length) {
-        worker.got.clear();
-        worker.parsed = 0;
+
+    void send(int descriptor, const(void)[] bytes) {
+        size_t sent = 0;
+        while (sent < bytes.length) {
+            ptrdiff_t wrote = write(descriptor, bytes.ptr + sent, bytes.length - sent);
+            if (wrote <= 0) {
+                _exit(1);
+            }
+            sent += wrote;
+        }
+    }
+
+    void work(int jobs, int results, const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, Worldgen worldgen, Eye eye) {
+        Ledger ledger;
+        Array!ubyte made;
+        uint order;
+        while (read(jobs, &order, uint.sizeof) == uint.sizeof) {
+            made.clear();
+            perform(order, scripts, chosen, worlds, ledger, worldgen, eye, made);
+            send(results, made.slice());
+        }
+        _exit(0);
+    }
+
+    bool hasWholeResult(ref const Worker worker) {
+        size_t left = worker.got.length - worker.parsed;
+        if (left < Result.sizeof) {
+            return false;
+        } else {
+            Result result;
+            memcpy(&result, worker.got.ptr + worker.parsed, Result.sizeof);
+            return left >= result.bytes();
+        }
+    }
+
+    void takeResults(ref Worker worker, ref Array!Slot slots) {
+        while (hasWholeResult(worker)) {
+            Result result;
+            memcpy(&result, worker.got.ptr + worker.parsed, Result.sizeof);
+            Slot* slot = &slots.ptr[result.order];
+            slot.bytes.appendAll(worker.got.ptr[worker.parsed .. worker.parsed + result.bytes()]);
+            slot.arrival = Arrival.arrived;
+            worker.parsed += result.bytes();
+        }
+        if (worker.parsed == worker.got.length) {
+            worker.got.clear();
+            worker.parsed = 0;
+        }
+    }
+
+    void performAll(const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, Worldgen worldgen, Eye eye, ref Array!Slot slots, scope void delegate() arrived) {
+        int[2] jobs;
+        if (pipe(jobs) != 0) {
+            assert(false);
+        }
+        uint count = lowerOf(higherOf(usableCores() / (1 + TEST_WORKERS), 1u), cast(uint) chosen.length);
+        Array!Worker workers;
+        Array!pollfd watched;
+        foreach (_; 0 .. count) {
+            int[2] results;
+            if (pipe(results) != 0) {
+                assert(false);
+            }
+            int process = fork();
+            if (process < 0) {
+                assert(false);
+            }
+            if (process == 0) {
+                endWithParent();
+                close(jobs[1]);
+                close(results[0]);
+                work(jobs[0], results[1], scripts, chosen, worlds, worldgen, eye);
+            }
+            close(results[1]);
+            workers.append(Worker(Array!ubyte.init, 0, process));
+            watched.append(pollfd(results[0], POLLIN, 0));
+        }
+        close(jobs[0]);
+        foreach (order; 0 .. cast(uint) chosen.length) {
+            send(jobs[1], (&order)[0 .. 1]);
+        }
+        close(jobs[1]);
+        uint open = count;
+        ubyte[READ_BYTES] buffer;
+        while (open > 0) {
+            poll(watched.ptr, cast(uint) watched.length, WAIT_FOREVER);
+            foreach (index, ref watch; watched.slice()) {
+                if (watch.revents != 0) {
+                    ptrdiff_t got = read(watch.fd, buffer.ptr, buffer.length);
+                    if (got > 0) {
+                        workers.ptr[index].got.appendAll(buffer[0 .. got]);
+                        takeResults(workers.ptr[index], slots);
+                    } else {
+                        close(watch.fd);
+                        watch.fd = NO_DESCRIPTOR;
+                        watch.revents = 0;
+                        int ended;
+                        waitpid(workers.ptr[index].process, &ended, 0);
+                        open -= 1;
+                    }
+                }
+            }
+            arrived();
+        }
+        foreach (ref worker; workers.slice()) {
+            worker.got.release();
+        }
+        workers.release();
+        watched.release();
+    }
+} else {
+    void performAll(const(NamedScript)[] scripts, const(uint)[] chosen, Worlds* worlds, Worldgen worldgen, Eye eye, ref Array!Slot slots, scope void delegate() arrived) {
+        Ledger ledger;
+        foreach (order; 0 .. cast(uint) chosen.length) {
+            Slot* slot = &slots.ptr[order];
+            perform(order, scripts, chosen, worlds, ledger, worldgen, eye, slot.bytes);
+            slot.arrival = Arrival.arrived;
+            arrived();
+        }
+        ledger.release();
     }
 }
 
@@ -288,37 +387,6 @@ void writeBrief(const(NamedScript)[] scripts, const(uint)[] chosen, ref Array!Ra
 }
 
 Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, const(uint)[] chosen, Worldgen worldgen, Eye eye, FILE* progress, ClaimLines lines, const(const(char)[])[] selectors, Reports reports = Reports.all) {
-    int[2] jobs;
-    if (pipe(jobs) != 0) {
-        assert(false);
-    }
-    uint count = lowerOf(higherOf(usableCores() / (1 + TEST_WORKERS), 1u), cast(uint) chosen.length);
-    Array!Worker workers;
-    Array!pollfd watched;
-    foreach (_; 0 .. count) {
-        int[2] results;
-        if (pipe(results) != 0) {
-            assert(false);
-        }
-        int process = fork();
-        if (process < 0) {
-            assert(false);
-        }
-        if (process == 0) {
-            prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
-            close(jobs[1]);
-            close(results[0]);
-            work(jobs[0], results[1], scripts, chosen, worlds, ledger, worldgen, eye);
-        }
-        close(results[1]);
-        workers.append(Worker(Array!ubyte.init, 0, process));
-        watched.append(pollfd(results[0], POLLIN, 0));
-    }
-    close(jobs[0]);
-    foreach (order; 0 .. cast(uint) chosen.length) {
-        send(jobs[1], (&order)[0 .. 1]);
-    }
-    close(jobs[1]);
     Array!Slot slots;
     slots.resize(chosen.length);
     foreach (ref slot; slots.slice()) {
@@ -327,26 +395,7 @@ Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, c
     Counts counts;
     Array!Ran ran;
     uint next = 0;
-    uint open = count;
-    ubyte[READ_BYTES] buffer;
-    while (open > 0) {
-        poll(watched.ptr, cast(uint) watched.length, WAIT_FOREVER);
-        foreach (index, ref watch; watched.slice()) {
-            if (watch.revents != 0) {
-                ptrdiff_t got = read(watch.fd, buffer.ptr, buffer.length);
-                if (got > 0) {
-                    workers.ptr[index].got.appendAll(buffer[0 .. got]);
-                    takeResults(workers.ptr[index], slots);
-                } else {
-                    close(watch.fd);
-                    watch.fd = NO_DESCRIPTOR;
-                    watch.revents = 0;
-                    int ended;
-                    waitpid(workers.ptr[index].process, &ended, 0);
-                    open -= 1;
-                }
-            }
-        }
+    void adoptArrived() {
         while (next < chosen.length && slots.ptr[next].arrival == Arrival.arrived) {
             ran.append(adopt(ledger, slots.ptr[next], progress, lines, selectors, reports));
             counts.count(ran.ptr[next].status);
@@ -354,6 +403,7 @@ Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, c
             next += 1;
         }
     }
+    performAll(scripts, chosen, worlds, worldgen, eye, slots, &adoptArrived);
     while (next < chosen.length) {
         ran.append(settle(ledger, slots.ptr[next], scripts[chosen[next]].name, progress, lines, selectors, reports));
         counts.count(ran.ptr[next].status);
@@ -364,11 +414,6 @@ Counts runAll(Worlds* worlds, ref Ledger ledger, const(NamedScript)[] scripts, c
     }
     ran.release();
     fflush(progress);
-    foreach (ref worker; workers.slice()) {
-        worker.got.release();
-    }
-    workers.release();
-    watched.release();
     slots.release();
     return counts;
 }

@@ -221,6 +221,16 @@ struct HashMap(K, V) {
         }
     }
 
+    void change(alias act)(K key) {
+        act(*find(key));
+        if (next !is null) {
+            V* moved = next.find(key);
+            if (moved !is null) {
+                act(*moved);
+            }
+        }
+    }
+
     V* findPublished(K key) const {
         HashTable!(K, V)* table = cast(HashTable!(K, V)*) atomicLoad!(MemoryOrder.acq)(publishedBits);
         if (table is null) {

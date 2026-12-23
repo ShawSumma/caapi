@@ -9,6 +9,7 @@ const uint LAND_PLANES = 4u;
 const float SKY_FARTHEST = 40.0;
 const float OPEN_DEPTH = 1.5;
 const float GROUND_SHARE = 0.35;
+const float HIGH_SHARE = 0.3;
 const float DEEP_AROUND = 0.4;
 const float CORNER_SHADE = 0.2;
 const float SEA_STEP = 0.1;
@@ -125,10 +126,10 @@ vec3 sky_along(vec4 from, vec4 toward) {
         float along = minkowski(land_normals[plane], from);
         float rising = minkowski(land_normals[plane], toward);
         if (has_air(plane) && land_bands[plane].w > 0.0) {
-            sum += overlapping(glow_along(land_airs[plane].rgb, land_bands[plane], along, rising));
+            sum += overlapping(land_bands[plane].w * glow_along(land_airs[plane].rgb, land_bands[plane], along, rising));
         }
         if (has_deep(plane) && land_deep_bands[plane].w > 0.0) {
-            sum += overlapping(glow_along(land_deeps[plane].rgb, land_deep_bands[plane], along, rising));
+            sum += overlapping(land_deep_bands[plane].w * glow_along(land_deeps[plane].rgb, land_deep_bands[plane], along, rising));
         }
     }
     return overlapped(sum);
@@ -157,7 +158,7 @@ vec3 light_from(uint plane, vec4 point, vec4 outward) {
     float under = clamp((band.y - height) / (band.y - band.x), 0.0, 1.0);
     float dip = tanh(max(height, 0.0));
     float buried = tanh(min(height - min(band.x, 0.0) + OPEN_DEPTH, 0.0));
-    float sky = mix(upward, 1.0, dip * dip);
+    float sky = mix(upward, 1.0, HIGH_SHARE * dip * dip);
     float land = GROUND_SHARE * (1.0 - upward);
     return land_airs[plane].rgb * (under * (1.0 - buried * buried) * min(sky + land, 1.0) + (1.0 - under) * light_beneath(height - band.y, upward));
 }

@@ -1,10 +1,10 @@
 module client.farlands;
 
-import core.stdc.math : asinh, cosh, exp, fabs, sinh, sqrt;
+import core.stdc.math : asinh, cosh, exp, fabs, fabsf, sinh, sqrt;
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import client.farfield : FarColor, SurfaceColors;
 import client.world : LocalWorld;
@@ -35,6 +35,7 @@ enum double LAND_RESCAN_TRAVEL = 0.5;
 enum uint MOST_KEPT_SAMPLES = 4096;
 enum ulong LAND_SALT = 0x4C41_4E44_5345_4544;
 enum double ROCK_SIGHT = 7;
+enum float SKY_FADE = 1;
 
 struct LandUniforms {
     align(4 * float.sizeof) float[4][MOST_LAND_PLANES] normals = 0;
@@ -306,26 +307,47 @@ bool isUnderCrust(ref LocalWorld world, HorosphereId ground) {
     return height < 0 && height < -world.graph.view.ensureUndersideAt(ground, world.cameraPosition);
 }
 
+float skyShare(float apart, float nearest) {
+    float faded = lowerOf((apart - nearest) / SKY_FADE, 1.0f);
+    return 1 - faded * faded * (3 - 2 * faded);
+}
+
 void settleAir(ref LocalWorld world, ref const LandPlanes planes, ref LandUniforms made) {
+    float[MOST_LAND_PLANES] apart = float.infinity;
+    float[MOST_LAND_PLANES] deepApart = float.infinity;
+    float[MOST_LAND_PLANES] fallenOut = 0;
+    float nearest = float.infinity;
     foreach (index, ref plane; planes.planes[0 .. planes.count]) {
         Air air = airOver(world.graph, plane.ground);
         Air deep = deepAirUnder(world.graph, plane.ground);
-        float shown = 1;
-        float deepShown = 0;
-        if (isUnderCrust(world, plane.ground)) {
-            shown = 0;
-            deepShown = 1;
-        }
+        float height = world.graph.view.ensurePlaneHeight(plane.ground, world.cameraPosition);
+        bool under = isUnderCrust(world, plane.ground);
         if (deep.isGlowing()) {
             made.deeps[index] = [deep.glow[0], deep.glow[1], deep.glow[2], 0];
-            made.deepBands[index] = [deep.low, deep.high, 0, deepShown];
+            made.deepBands[index] = [deep.low, deep.high, 0, 0];
+            if (under) {
+                deepApart[index] = fabsf(height);
+                fallenOut[index] = higherOf(deep.low - height, 0.0f);
+            }
         }
         if (air.isGlowing()) {
             made.airs[index] = [air.glow[0], air.glow[1], air.glow[2], 0];
-            made.bands[index] = [air.low, air.high, 0, shown];
+            made.bands[index] = [air.low, air.high, 0, 0];
+            if (!under) {
+                apart[index] = fabsf(height);
+            }
         }
+        nearest = lowerOf(nearest, lowerOf(apart[index], deepApart[index]));
         made.bands[index][2] = seaOver(world.graph, plane.ground);
         made.waters[index] = waterUnder(world.graph, plane.ground);
+    }
+    foreach (index; 0 .. planes.count) {
+        if (apart[index] < float.infinity) {
+            made.bands[index][3] = skyShare(apart[index], nearest);
+        }
+        if (deepApart[index] < float.infinity) {
+            made.deepBands[index][3] = skyShare(deepApart[index], nearest) * skyShare(fallenOut[index], 0);
+        }
     }
 }
 

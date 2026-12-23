@@ -37,6 +37,7 @@ struct Grower {
     bool function(void* context, ref GraphView view, uint slot) isSeedDue;
     bool function(void* context, ref GraphView view, uint slot, Corner chunk, HorosphereId ground) isClearing;
     size_t function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) cover;
+    bool function(void* context, ref Graph graph, uint slot) probeRestored;
     void function(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) coverAll;
     AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) paintAhead;
     AheadStart function(void* context, ref Graph graph, const(uint)[] candidates, Executor executor, Allowance allowance) startAhead;
@@ -72,6 +73,7 @@ enum NodeMark : ubyte {
     buildingUrgent,
     sprouting,
     lapsed,
+    restoring,
 }
 
 enum Membership : ubyte {
@@ -124,6 +126,14 @@ struct NodeStructure {
         return marks.has(NodeMark.lapsed);
     }
 
+    bool isPainted() const {
+        return isCovered && !isLapsed;
+    }
+
+    bool isRestoring() const {
+        return marks.has(NodeMark.restoring);
+    }
+
     bool isBuildingQueued() const {
         return marks.has(NodeMark.buildingQueued);
     }
@@ -162,7 +172,7 @@ struct StructureStore {
 
     void admitReaders(Limbo* retired) {
         touches.admitReaders(retired);
-        tiledFaces.admitReaders(retired);
+        tiledFaces.admitSteppedReaders(retired);
         buildings.admitReaders(retired);
     }
 
@@ -185,7 +195,7 @@ struct StructureStore {
         memcpy(touches.slice(run).ptr, found.ptr, found.length * LineTouch.sizeof);
         atomicStore!(MemoryOrder.rel)(*cast(ulong*) &at(slot).touches, *cast(ulong*) &run);
         foreach (touch; found) {
-            blueprint.lineStates.ptr[touch.line].touchers += 1;
+            blueprint.lineStates[touch.line].touchers += 1;
         }
     }
 
@@ -271,24 +281,24 @@ struct StructureStore {
     }
 
     void linkTile(uint slot, uint tile) {
-        blueprint.tiles.ptr[tile].nextOnFace = at(slot).tiles;
+        blueprint.tiles[tile].nextOnFace = at(slot).tiles;
         at(slot).tiles = MaybeIndex!uint.of(tile);
     }
 
     void unlinkTile(uint slot, uint tile) {
         MaybeIndex!uint* link = &at(slot).tiles;
         while (link.value != tile) {
-            link = &blueprint.tiles.ptr[link.value].nextOnFace;
+            link = &blueprint.tiles[link.value].nextOnFace;
         }
-        *link = blueprint.tiles.ptr[tile].nextOnFace;
-        blueprint.tiles.ptr[tile].nextOnFace = MaybeIndex!uint.init;
+        *link = blueprint.tiles[tile].nextOnFace;
+        blueprint.tiles[tile].nextOnFace = MaybeIndex!uint.init;
     }
 
     void forget(uint slot) {
         assert(!at(slot).tiles.exists);
         releaseBuilding(slot);
         foreach (touch; touchesAt(slot)) {
-            blueprint.lineStates.ptr[touch.line].touchers -= 1;
+            blueprint.lineStates[touch.line].touchers -= 1;
             blueprint.forgetLineIfUnused(touch.line);
         }
         touches.release(at(slot).touches);
@@ -339,7 +349,7 @@ void pin(ref Graph graph, uint slot) {
     graph.structures.at(slot).marks.set(NodeMark.pinning);
     Blueprint* blueprint = &graph.structures.blueprint;
     foreach (touch; graph.structures.touchesAt(slot)) {
-        blueprint.linePins.ptr[touch.line] += 1;
+        blueprint.linePins[touch.line] += 1;
     }
 }
 
@@ -348,7 +358,7 @@ void unpin(ref Graph graph, uint slot) {
         graph.structures.at(slot).marks.clear(NodeMark.pinning);
         Blueprint* blueprint = &graph.structures.blueprint;
         foreach (touch; graph.structures.touchesAt(slot)) {
-            blueprint.linePins.ptr[touch.line] -= 1;
+            blueprint.linePins[touch.line] -= 1;
             blueprint.forgetLineIfUnused(touch.line);
         }
     }
@@ -365,9 +375,9 @@ bool holdsTouch(ref const Graph graph, uint slot, LineTouch touch) {
 
 bool isTilePinned(ref const Graph graph, uint tile) {
     const(Blueprint)* blueprint = &graph.structures.blueprint;
-    const(Painted)* painted = &blueprint.tiles.ptr[tile].painted;
+    const(Painted)* painted = &blueprint.tiles[tile].painted;
     size_t run = 0;
-    while (run < painted.runs.length && blueprint.linePins.ptr[painted.runs.ptr[run].line] == 0) {
+    while (run < painted.runs.length && blueprint.linePins[painted.runs.ptr[run].line] == 0) {
         run += 1;
     }
     size_t reached = 0;
@@ -384,7 +394,7 @@ bool isPinning(ref const Graph graph, NodeId id) {
 
 bool isTileIdle(ref const Graph graph, uint tile) {
     const(Blueprint)* blueprint = &graph.structures.blueprint;
-    return blueprint.sweep - blueprint.liveUses.ptr[blueprint.tiles.ptr[tile].listIndex] > TILE_IDLE_SWEEPS && !graph.isTilePinned(tile);
+    return blueprint.sweep - blueprint.liveUses.ptr[blueprint.tiles[tile].listIndex] > TILE_IDLE_SWEEPS && !graph.isTilePinned(tile);
 }
 
 struct TileDrops {
@@ -397,7 +407,7 @@ TileDrops dropIdleTilesAt(ref Graph graph, uint slot) {
     MaybeIndex!uint next = graph.structures.at(slot).tiles;
     while (next.exists) {
         uint tile = next.value;
-        next = graph.structures.blueprint.tiles.ptr[tile].nextOnFace;
+        next = graph.structures.blueprint.tiles[tile].nextOnFace;
         if (graph.isTileIdle(tile)) {
             graph.dropTile(tile);
             drops.dropped += 1;
@@ -412,15 +422,15 @@ TileDrops dropIdleTilesAt(ref Graph graph, uint slot) {
 
 void dropTile(ref Graph graph, uint tile) {
     StructureStore* structures = &graph.structures;
-    structures.unlinkTile(graph.slotOf(structures.blueprint.tiles.ptr[tile].face).value, tile);
-    foreach (id; structures.blueprint.tiles.ptr[tile].painted.reached.slice()) {
+    structures.unlinkTile(graph.slotOf(structures.blueprint.tiles[tile].face).value, tile);
+    foreach (id; structures.blueprint.tiles[tile].painted.reached.slice()) {
         structures.strokes.remove(id, PaintOwner.ofTile(tile));
         MaybeIndex!uint slot = graph.slotOf(id);
         if (slot.exists && !structures.at(slot.value).isFinished) {
             structures.at(slot.value).marks.clear(NodeMark.covered);
         }
     }
-    HorosphereId horosphere = structures.blueprint.tiles.ptr[tile].horosphere;
+    HorosphereId horosphere = structures.blueprint.tiles[tile].horosphere;
     if (horosphere != ROOT) {
         graph.horospheres.horospheres.ptr[horosphere.index].tiles -= 1;
     }
@@ -429,10 +439,10 @@ void dropTile(ref Graph graph, uint tile) {
 
 bool isTileGone(ref const Graph graph, uint tile) {
     const(Blueprint)* blueprint = &graph.structures.blueprint;
-    if (blueprint.tiles.ptr[tile].isRouted) {
+    if (blueprint.tiles[tile].isRouted) {
         return false;
     } else {
-        const(LineEdge)[] edges = blueprint.tiles.ptr[tile].edges.slice();
+        const(LineEdge)[] edges = blueprint.tiles[tile].edges.slice();
         size_t index = 0;
         while (index < edges.length && graph.isEdgeSettled(*blueprint.touchedEdges.find(edges[index]))) {
             index += 1;
@@ -457,7 +467,7 @@ bool isTouchMissing(ref const Graph graph, NodeId node, LineTouch touch) {
 void forgetTile(ref Graph graph, uint tile) {
     StructureStore* structures = &graph.structures;
     Blueprint* blueprint = &structures.blueprint;
-    TileRecord* record = &blueprint.tiles.ptr[tile];
+    TileRecord* record = &blueprint.tiles[tile];
     structures.tiledFaces.remove(TileKey(record.face, record.feature));
     foreach (edge; record.edges.slice()) {
         bool unused = blueprint.releaseEdge(edge);

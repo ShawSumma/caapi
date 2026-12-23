@@ -6,7 +6,7 @@ import contract.site : Box, SitePart, Span;
 import plugins.lattice.regions : EdgeMemo, Laid, unitRoll;
 import plugins.lattice.storeys : Climb, EDGES_AT, HeightMemo, Recalled, Run, STOREYS, WaySettings, gapOf, hasWalkways, isWalkway, keep, recalled, runThrough;
 import plugins.lattice.weave : HANG_CLEAR, Lattice, Region, Rule, WELL, leastWayShareOf, placeAt, shareOfWaysAt = wayShareAt;
-import plugins.turtle.turtle : Axis, Flight, Found, Tread, Turtle, WELL_TREADS, WELL_WALL, Winding, boxAcross, boxOf, downOf, flightAt, isWellVertex, mixed, near, riseOf, steeperAxisOf, treadRhythm, waysFrom, wellTreadAt, wound;
+import plugins.turtle.turtle : Axis, Flight, Found, Lie, NEWEL, Tread, Turtle, WELL_TREADS, Winding, boxAcross, boxOf, downOf, flightAt, higherOf, isWellVertex, lowerOf, mixed, near, riseOf, steeperAxisOf, treadRhythm, waysFrom, wellTreadAt, wound;
 
 enum ulong WANDER_SALT = 0x57574E44;
 enum ulong DROP_LENGTH_SALT = 0x57444C4E;
@@ -181,6 +181,12 @@ struct Landing {
     Found found;
 }
 
+bool isByStoreys(Lie placed, int cells, ref const WaySettings ways) {
+    double least = ways.wayStoreys[0] - ways.wayBand - STOREY_SLACK;
+    double most = ways.wayStoreys[STOREYS - 1] + ways.wayBand + STOREY_SLACK + gapOf(ways);
+    return higherOf(-placed.near, -placed.far) >= least * cells && lowerOf(-placed.near, -placed.far) <= most * cells;
+}
+
 bool isNearStorey(ref TileWalker walker, Turtle vertex) {
     double depth = -walker.heightOf(vertex) / walker.cells;
     double reach = walker.ways.wayBand + STOREY_SLACK;
@@ -334,7 +340,7 @@ void layClimb(ref TileWalker walker, ref const Run!Turtle run, Material floor) {
                 Tread tread = wound(wellTreadAt(index), flight.winding);
                 frame.fill(floor, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, cast(int) run.index * length));
             }
-            frame.fill(walker.rule.lattice.materials.pole, boxOf(WELL_WALL.x, WELL_WALL.y, whole));
+            frame.fill(floor, boxOf(NEWEL, NEWEL, whole));
             break;
         case Climb.vine:
         case Climb.drop:

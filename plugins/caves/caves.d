@@ -4,7 +4,7 @@ import core.stdc.math : asinh, atan2, ceil, fabs, floor, sin, sqrt, tanh;
 import contract.material : Material, Surface;
 import contract.site : Pen, SitePart;
 import contract.tags : MaybeIndex;
-import plugins.carve.carve : Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, centerOf, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
+import plugins.carve.carve : Cell3, Choice, MOST_ROW, Slab, Triad, aimed, axisOf, carried, chartOf, edgeHash, fromAlong, penCarried, physicalOf, triadAt;
 import plugins.caves.graph : Bed, Openness, Vertex, bandOf, daylightOf, depthOf, downOf, entranceOf, isAlongWell, isLevelWay, isOpenedBy, isSurface, jointOf, neighborOf, placeOf, probeWell, themeOf;
 import plugins.caves.tables : ADIT_HALL, ADIT_PATH, ADIT_STOPS, ADIT_TALL, ARM_SALT, ARM_TILT, BEAM_FLOOR, BEAM_HEIGHT, BEAM_ROOT, BEAM_SKEW, BEAM_STRIDE, BEAM_TILT, BULGE_SALT, BURROW_RADIUS, CAVERN_RADIUS, CAVERN_SALT, CELL_SALT, CHANDELIER_ATTEMPTS, CHANDELIER_REACH, CHANDELIER_SALT_STEP, CLEARANCE, COLUMN_STEP, CORRIDOR_HALF, CUT_DEEPEST, CUT_SALT, CUT_SPREAD, CUT_SWAY, CUT_WALL, CUT_WAVE, DOME_SALT, DOME_SPREAD, Entrance, FIRST_BAND, FLOOR_SALT, FORM_SALT, Form, GROWTH_COUNT_SALT, GROWTH_STRIDE, GULLY_BACK_RUN, GULLY_HEADROOM, GULLY_LONG, GULLY_MIDDLE, GULLY_RUN, GULLY_TURN, GULLY_WIDE, Growing, Growth, HAND_SKEW, HANG_REACH, HUB_DROP, JUNCTION_MARGIN, Joint, LEAST_BULGE, LEAST_DOME_HEIGHT, LEAST_RADIUS, LEAST_STAND_ASIDE, LEAST_SWAY, LEAST_TIP_HEIGHT, LEDGE_INSET, LEDGE_RADIUS, LEDGE_RISE, LEDGE_THICKNESS, LOWERED, Leads, MOST_BULGE, MOST_DOME, MOST_DOME_HEIGHT, MOST_FORMATIONS, MOST_RADIUS, MOST_SWAY, MOUTH_DEEP, MOUTH_HIGH, MOUTH_LOW, MOUTH_ROOM, MOUTH_TOP, MOUTH_WIDE, Mouth, NOISE_SCALE, OPEN_DEEPEST, PAD_FROM, PAD_GRADE, PAD_UNTIL, PLUS_WAYS, Place, RAMP_THICKNESS, RELIEF_REACH, RELIEF_ROW, RELIEF_SLACK, RELIEF_SPACING, RIFT_HALF, RIFT_TALL, RIM_LOBES, RIM_MEAN, RIM_SALT, RIM_SWAYS, RIM_WAVES, ROOF_KEEP, RUBBLE_PATCH, Rules, SALT_STRIDE, SKIN, SOIL_DEPTH, STAND_REACH, STYLE_SALT, SURFACE_KEPT, SWAY_SALT, Shape, Skin, Space, TIGHT_JUNCTION, TUBE_HEIGHT, Top, WellPass, choiceOf, countIn, lengthIn, pickIn, widthIn, Caves, Materials, Tuning;
 import plugins.turtle.turtle : Around, Drawing, EDGE_FACES, Found, Hashed, PI, PORT, TURN_TREADS, Turtle, WAYS, WAY_COUNT, Way, along, between, clamped, hashedAround, higherOf, lowerOf, opposite, signOf, smoothed, unitOf;
@@ -48,14 +48,10 @@ struct Bends {
         return made;
     }
 
-    Bent at(ref const Tube tube, Vec up, double along, double edge) const {
-        double shifted = along - 0.5;
-        if (shifted >= 0 && shifted < ALONG_STEPS && floor(shifted) == shifted) {
-            return steps[cast(size_t) shifted];
-        } else {
-            return bentAt(tube, up, along, edge);
-        }
-    }
+}
+
+bool isBendStep(double shifted) {
+    return shifted >= 0 && shifted < ALONG_STEPS && cast(int) shifted == shifted;
 }
 
 Bent bentAt(ref const Tube tube, Vec up, double along, double edge) {
@@ -790,12 +786,15 @@ Space passageSpace(ref const Tube tube, ref const Bends bends, Vec point, Vec up
     double core = tube.reach - SKIN;
     if (!(point.squared - along * along < core * core)) {
         return Space.rock;
+    } else if (isBendStep(along - 0.5)) {
+        return bentSpace(tube, bends.steps[cast(size_t)(along - 0.5)], point, edge);
     } else {
-        return bentSpace(tube, bends.at(tube, up, along, edge), point, edge);
+        Bent bent = bentAt(tube, up, along, edge);
+        return bentSpace(tube, bent, point, edge);
     }
 }
 
-Space bentSpace(ref const Tube tube, Bent bent, Vec point, double edge) {
+Space bentSpace(ref const Tube tube, ref const Bent bent,Vec point, double edge) {
     double core = tube.reach - SKIN;
     Vec straight = point.minus(bent.stray);
     double along = straight.dot(tube.axis);
@@ -1247,31 +1246,13 @@ bool isInShaftUp(ref const Scene scene, uint index, Vec point) {
     return !isWalking(tube.form) && tube.leads == Leads.outside && tube.top == Top.far && tubeSpace(scene, index, point) != Space.rock;
 }
 
-Choice choiceAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
-    uint near = grid.nearOf(cellOf(point));
-    if (near == 0 || isBeyond(scene, point, near) || isInWell(scene, point) || !isUnderSurface(scene, point)) {
+Choice choiceAt(ref const Scene scene, ref SpaceGrid grid, Cell3 cell) {
+    uint near = grid.nearOf(cell);
+    if (near == 0 || isBeyond(scene, cell.center(), near) || isInWell(scene, cell.center()) || !isUnderSurface(scene, cell.center())) {
         return Choice.keep();
     } else {
-        return carvedAt(scene, grid, point);
+        return carvedAt(scene, grid, cell);
     }
-}
-
-struct Cell3 {
-    int x;
-    int y;
-    int z;
-
-    Vec center() const {
-        return centerOf(x, y, z);
-    }
-
-    Cell3 offset(Cell3 by, int sign) const {
-        return Cell3(x + sign * by.x, y + sign * by.y, z + sign * by.z);
-    }
-}
-
-Cell3 cellOf(Vec point) {
-    return Cell3(cast(int) floor(point.x), cast(int) floor(point.y), cast(int) floor(point.z));
 }
 
 Cell3 nearestStep(Vec up) {
@@ -1295,7 +1276,7 @@ struct SpaceGrid {
         SpaceGrid grid;
         grid.slab = slab;
         grid.up = nearestStep(scene.at.up);
-        foreach (z; 0 .. BLOCK_ROW) {
+        foreach (z; 0 .. (slab.z.high - slab.z.low) / BLOCK + 1) {
             foreach (y; 0 .. BLOCK_ROW) {
                 foreach (x; 0 .. BLOCK_ROW) {
                     Vec middle = Vec(slab.x.low + (x + 0.5) * BLOCK, slab.y.low + (y + 0.5) * BLOCK, slab.z.low + (z + 0.5) * BLOCK);
@@ -1358,8 +1339,8 @@ struct SpaceGrid {
     }
 }
 
-Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Vec point) {
-    Cell3 cell = cellOf(point);
+Choice carvedAt(ref const Scene scene, ref SpaceGrid grid, Cell3 cell) {
+    Vec point = cell.center();
     Space here = grid.spaceOf(scene, cell);
     final switch (here) {
         case Space.ramp:

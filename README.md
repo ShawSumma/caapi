@@ -35,7 +35,7 @@ Build and play:
 dub run -b release --compiler=ldc2
 ```
 
-The world plugins are built into `lib/` first, and the game loads them from there when it starts. The gameplay plugins (`crafting`, `game` and `pharmacology`) are linked into the program itself.
+Everything the build makes goes into `build/`. The world plugins are built into `build/lib/` first, and the game loads them from there when it starts. The gameplay plugins (`crafting`, `game` and `pharmacology`) are linked into the program itself.
 
 `dub run -b release --compiler=ldc2 -- --help` lists the options. Among them:
 
@@ -44,7 +44,7 @@ The world plugins are built into `lib/` first, and the game loads them from ther
 - `--save <file>` and `--config <file>` choose the save and settings files.
 - `--screenshot <png> <view>` and `--film <directory> <film>` render a named view or film offscreen.
 
-The browser build packs the whole game into one page, `caapi.html`:
+The browser build packs the whole game into one page, `build/caapi.html`:
 
 ```sh
 dub build -b release --compiler=ldc2 :web
@@ -87,7 +87,7 @@ What there is to do:
 
 `--creative` starts you with blocks and mines fast. It also adds these keys: V to switch between walking and flying, N for noclip, [ and ] for the previous and next world, O to take a test dose, P for the next perception preset, C for cheats and I for the catalog of every block and ware, which the cheats screen also opens.
 
-The game saves to `saves/<world>-<number>.save`. A world can have several saves, and starting it continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
+The game saves to `saves/<world>-<number>.save` in your user data folder: `$XDG_DATA_HOME/caapi` or `~/.local/share/caapi` on Linux, `~/Library/Application Support/caapi` on macOS and `%LOCALAPPDATA%\caapi` on Windows. F12 puts a picture in `screenshots/` there. A world can have several saves, and starting it continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
 
 In the browser the page opens on the list of saved worlds. Once you are playing, Esc brings the menu back and Esc again closes it; click the game to take the mouse again. The saves are kept in the page's local storage.
 
@@ -108,7 +108,7 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
   - What happens in a session is passed to the mods' hooks as two names, an event and its subject. The engine names no event.
 - `plugins/api/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
 - `plugins/base/` is the base content: materials, the terrain, and the tree shapes its trees name (`forms.d`).
-- The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `lib/`.
+- The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `build/lib/`.
 - The gameplay is three plugins linked into the program, each above the one before:
   - `plugins/crafting/`: items, the inventory, stations, recipes, upgrades, insights and the roles an item can fill.
   - `plugins/game/`: the player, mining, the crafting queue, beacons, the HUD and screens, input, settings and saves. It names the events it fires (`play.d`) and offers extension points (hooks on the player, queued work, written notes, screens of their own, one of them linked beside the inventory, save sections, key bindings) and names no plugin above it.

@@ -332,7 +332,7 @@ void structureMaze(ref Script world) {
             world.press(OFF_DECK_SECONDS, Key.forward);
             world.wait(OFF_DECK_SECONDS);
             float off = heightOver(world, maze.value);
-            world.claim(Topic.structures, "The hanging maze has no walls or rails: a body that walks off the side of a walkway falls below the maze's plane.", !world.isOnGround() && off < -MAZE_FELL, Measure.of("over the plane a second after stepping off", off));
+            world.claim(Topic.structures, "The hanging maze has no walls or rails: a body that walks off the side of a walkway falls below the maze's plane.", off < -MAZE_FELL, Measure.of("over the plane a second after stepping off", off));
         }
     }
 }

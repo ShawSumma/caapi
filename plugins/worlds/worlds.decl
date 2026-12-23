@@ -5,6 +5,12 @@ kind worlds-void {
     title: text?
 }
 
+kind worlds-bottom {
+    within: number 0.. "how many edges over the bottom rock this layer begins"
+    look: name look
+    load-radius: number 0.. "how far around a body in this layer the world is loaded, in units of the curvature radius; the rock curves up around a body, so the same radius reaches more of it from higher up"
+}
+
 kind worlds-sight {
     title: text
     tag: name ground
@@ -19,6 +25,7 @@ kind worlds-sights {
 kind worlds-voids {
     world: name void "the void world that fills the open under the crust"
     layers: some -> worlds-void
+    over-bottom: many -> worlds-bottom
 }
 
 kind worlds-library {

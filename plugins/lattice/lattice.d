@@ -12,9 +12,9 @@ import plugins.lattice.boulders : boulderLamps, boulders, isBoulderAt, isInBould
 import plugins.lattice.crust : crustLamps, crustStrands;
 import plugins.lattice.regions : Memo;
 import plugins.lattice.storeys : WaySettings;
-import plugins.lattice.ways : emitWays, layWays;
+import plugins.lattice.ways : emitWays, isByStoreys, layWays;
 import plugins.lattice.weave : LEAST_STRAND, Lattice, MOST_FLIGHT_EDGES, MOST_STRAND, Materials, Place, Region, Regions, Root, Rule, Sides, Stair, Strut, Tuning, WELL, Weave, Weaving, Woven, axisOf, heightIn, isClimbedAs, isClimbedEdge, isFruitAt, isHung, isKept, lieIn, lifted, placeOf, probeOpen, sidesOf, strutOf, upwardOf, wovenAlong, wovenAt, wovenOf;
-import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, WELL_FIRST_LANE, WELL_SECOND_LANE, WELL_TREADS, WELL_WALL, along, aroundCorner, backOf, boxAcross, boxOf, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, treadRhythm, upright, verticalOf, wayOf, waysFrom, wellTreadAt, wound;
+import plugins.turtle.turtle : Along, Axis, EVERY_HEIGHT, FACE_CORNERS, Flight, Found, Lie, Tread, Turtle, WELL_TREADS, along, aroundCorner, backOf, boxAcross, boxOf, cornersOf, downOf, flightAt, higherOf, isWellEdge, isWellVertex, lowerOf, mixed, near, riseOf, roll, steeperAxisOf, treadAround, treadRhythm, upright, verticalOf, wayOf, waysFrom, wound;
 
 enum int BEAM = 1;
 enum int PLATFORM = 6;
@@ -278,17 +278,7 @@ void decorate(ref const End end, ref const Region kind, ref const Materials mate
     }
 }
 
-Tread besideCore(Tread tread, int half) {
-    if (tread.x == WELL_FIRST_LANE) {
-        return Tread(Span(half, tread.x.high), tread.y);
-    } else if (tread.x == WELL_SECOND_LANE) {
-        return Tread(Span(tread.x.low, -half - 1), tread.y);
-    } else {
-        return tread;
-    }
-}
-
-void flights(alias climbs)(Turtle start, int length, int half, Material step, Material wall) {
+void flights(alias climbs)(Turtle start, int length, int inner, Material step) {
     Turtle up = upwardOf(start);
     int below = 1;
     while (below <= MOST_FLIGHT_EDGES && climbs(up.forward(-below))) {
@@ -300,10 +290,9 @@ void flights(alias climbs)(Turtle start, int length, int half, Material step, Ma
         Turtle frame = flight.frame.forward(under);
         Span whole = Span(0, length - 1);
         foreach (index; 0 .. WELL_TREADS) {
-            Tread tread = wound(besideCore(wellTreadAt(index), half), flight.winding);
+            Tread tread = wound(treadAround(inner, WELL - inner, 1, index), flight.winding);
             frame.paint(step, boxOf(tread.x, tread.y, whole), treadRhythm(WELL_TREADS, index, under * length));
         }
-        frame.fill(wall, boxOf(WELL_WALL.x, WELL_WALL.y, whole));
     }
 }
 
@@ -544,7 +533,7 @@ void layStrut(Turtle start, ref const Ends at, ref Rule rule) {
         bool climbs(Turtle way) {
             return isClimbedAs(way, rule, *weave);
         }
-        flights!climbs(start, length, weave.beam, materials.step, strut.material);
+        flights!climbs(start, length, weave.beam, materials.step);
     }
 }
 
@@ -918,7 +907,9 @@ void regional(Turtle start, Lie placed, double abyss, ulong ground, const(Lattic
     if (probeUnderCrust(start, placed)) {
         Sides sides = sidesOf(start, rule);
         Lie lie = lifted(placed, rule, start.edgeCells());
-        layWays(start, rule);
+        if (isByStoreys(placed, start.edgeCells(), lattice.wayRules)) {
+            layWays(start, rule);
+        }
         hang(start, lie, rule, sides);
         drift(start, lie, rule, sides);
         branch(start, lie, rule, sides);
@@ -939,7 +930,9 @@ void regionalLamps(Turtle start, Lie placed, double abyss, ulong ground, const(L
         poleLamps(start, lie, rule, sides);
         emitStar(start, regionalStarOf(start, lie, rule, sides));
         boulderLamps(start, rule, sides);
-        emitWays(start, rule);
+        if (isByStoreys(placed, start.edgeCells(), lattice.wayRules)) {
+            emitWays(start, rule);
+        }
     }
     crustLamps(start, rule);
 }

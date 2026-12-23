@@ -1,16 +1,17 @@
 module plugins.worlds.temples;
 
-import core.stdc.math : asinh, atan, cosh, fabs, floor, sinh, sqrt, tan;
+import core.stdc.math : asinh, atan, cosh, fabs, floor, sin, sinh, sqrt, tan;
 import contract.binding : List, bound;
 import contract.content : Content;
 import contract.material : Material;
 import contract.site : Box, Down, Pen, SitePart, Span, Spot, Turn, Weight;
 import plugins.turtle.lorentz : inverted, product;
-import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, isPainter, lowerOf, roll, signedKleinOf, unitOf;
+import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, isPainter, lowerOf, signedKleinOf, unitOf;
 import plugins.turtle.vectors : Vec;
-import plugins.worlds.finds : RUIN_SALT;
+import plugins.worlds.finds : ruinUnder;
 import plugins.worlds.tuning : Pass, Worlds;
 
+enum ulong TEMPLE_SALT = 0x544D_504C;
 enum ulong STONE_SALT = 0x5453_544E;
 enum ulong FACING_SALT = 0x5446_4143;
 enum ulong RUINED_SALT = 0x5452_554E;
@@ -19,7 +20,6 @@ enum ulong GAP_LENGTH_SALT = 0x5447_4C4E;
 enum ulong BREAK_SALT = 0x5442_4854;
 enum size_t MOST_TEMPLE_STONES = 8;
 enum uint WAYS = 6;
-enum uint GROUND_WAYS = 4;
 enum uint QUARTERS = 4;
 enum uint ROLLS = 4;
 enum uint AXES = 3;
@@ -55,7 +55,8 @@ enum int LEAST_BREAK = 1;
 enum int MOST_BREAK = 3;
 enum int LEAST_GAP_COLUMNS = 2;
 enum int MOST_GAP_COLUMNS = 3;
-enum int MOST_RISE_OVER_COURT = 4;
+enum int MOST_RISE_OVER_COURT = 9;
+enum double LEAST_TEMPLE_ELEVATION = 70;
 enum double ANCHOR_SLACK = 0.02;
 enum double NEAR_ABOVE_EDGES = 1.6;
 enum double NEAR_BELOW_EDGES = 1.2;
@@ -577,33 +578,50 @@ Relay rolledRelay(Relay at, uint rolls) {
     return made;
 }
 
-bool isTempleGround(Turtle ground, ref const Worlds worlds) {
-    double rolled = roll(ground.probeHash(SitePart.vertex), RUIN_SALT);
-    return rolled >= worlds.finds.ruinOdds && rolled < worlds.finds.ruinOdds + worlds.temples.odds && ground.probeBottom() < double.infinity && !ground.probePort() && !ground.probeRising().exists;
+bool isOverRock(Turtle at) {
+    double bottom = at.probeBottom();
+    if (!(bottom < double.infinity)) {
+        return false;
+    } else {
+        double over = at.openPen().height() + bottom * at.edgeCells();
+        return over >= 0 && over <= at.edgeCells() / 2;
+    }
 }
 
-Turtle groundWayOf(Turtle ground, uint way) {
-    Turtle turned = ground;
-    foreach (_; 0 .. way) {
-        turned = turned.right();
+bool isColumnTaken(Turtle at, Turtle up, ref const Worlds worlds) {
+    double levels = -at.openPen().height() / at.edgeCells();
+    int depth = cast(int) floor(levels + 0.5);
+    if (depth < 1 || !(fabs(levels - depth) < ANCHOR_SLACK) || !(up.openPen().rise() > UPRIGHT_ELEVATION)) {
+        return false;
+    } else {
+        Turtle ground = up.forward(depth).rollLeft().pitchDown();
+        return ground.probePort() || ground.probeRising().exists || ruinUnder(ground, worlds.finds).found == Found.some;
     }
-    return turned.forward(1);
+}
+
+bool isTempleVertex(Turtle at, ref const Worlds worlds) {
+    if (!(unitOf(at.probeHash(SitePart.vertex), TEMPLE_SALT) < worlds.temples.odds) || !isOverRock(at)) {
+        return false;
+    } else {
+        Turtle up = wayOf(at, upWayOf(at));
+        return up.openPen().rise() > LEAST_TEMPLE_ELEVATION && !isColumnTaken(at, up, worlds);
+    }
 }
 
 bool isOutranking(Turtle other, ulong own, ref const Worlds worlds) {
-    return other.probeHash(SitePart.vertex) < own && isTempleGround(other, worlds);
+    return other.probeHash(SitePart.vertex) < own && isTempleVertex(other, worlds);
 }
 
-bool isYielding(Turtle ground, ref const Worlds worlds) {
-    ulong own = ground.probeHash(SitePart.vertex);
+bool isYielding(Turtle at, ref const Worlds worlds) {
+    ulong own = at.probeHash(SitePart.vertex);
     bool yields = false;
     uint first = 0;
-    while (!yields && first < GROUND_WAYS) {
-        Turtle near = groundWayOf(ground, first);
+    while (!yields && first < WAYS) {
+        Turtle near = wayOf(at, cast(Way) first).forward(1);
         yields = isOutranking(near, own, worlds);
         uint second = 0;
-        while (!yields && second < GROUND_WAYS) {
-            yields = isOutranking(groundWayOf(near, second), own, worlds);
+        while (!yields && second < WAYS) {
+            yields = isOutranking(wayOf(near, cast(Way) second).forward(1), own, worlds);
             second += 1;
         }
         first += 1;
@@ -611,41 +629,19 @@ bool isYielding(Turtle ground, ref const Worlds worlds) {
     return yields;
 }
 
-bool isStandingTemple(Turtle ground, ref const Worlds worlds) {
-    return isTempleGround(ground, worlds) && !isYielding(ground, worlds);
-}
-
-int anchorDepthOf(Turtle ground) {
-    return cast(int) floor(ground.probeBottom());
-}
-
 struct Anchor {
     Found found;
     Way up;
     uint rolls;
-    int depth;
     ulong vertex;
 }
 
 Anchor anchorAt(Turtle at, ref const Worlds worlds) {
-    double edge = at.edgeCells();
-    double levels = -at.openPen().height() / edge;
-    int depth = cast(int) floor(levels + 0.5);
-    if (depth < 1 || !(fabs(levels - depth) < ANCHOR_SLACK)) {
+    if (!isTempleVertex(at, worlds) || isYielding(at, worlds)) {
         return Anchor.init;
     } else {
         Way way = upWayOf(at);
-        Turtle up = wayOf(at, way);
-        if (!(up.openPen().rise() > UPRIGHT_ELEVATION)) {
-            return Anchor.init;
-        } else {
-            Turtle ground = up.forward(depth).rollLeft().pitchDown();
-            if (!isStandingTemple(ground, worlds) || anchorDepthOf(ground) != depth) {
-                return Anchor.init;
-            } else {
-                return Anchor(Found.some, way, settledRoll(up), depth, ground.probeHash(SitePart.vertex));
-            }
-        }
+        return Anchor(Found.some, way, settledRoll(wayOf(at, way)), at.probeHash(SitePart.vertex));
     }
 }
 
@@ -692,16 +688,25 @@ struct Bedrock {
     double middle = 0;
     double[2] across = 0;
     double[2] along = 0;
-    double depth = 0;
+    double level = 0;
+    double sideways = 0;
+    double onward = 0;
     double edge = 0;
     double cell = 0;
 }
 
-Bedrock bedrockAround(Turtle anchor, int depth, int front) {
+double risingAlong(Turtle way, double height) {
+    return cosh(height) * sin(way.openPen().rise() / DEGREES_PER_RADIAN);
+}
+
+Bedrock bedrockAround(Turtle anchor, int front) {
     Bedrock made;
     made.edge = anchor.edgeLength();
     made.cell = made.edge / anchor.edgeCells();
-    made.depth = depth * made.edge;
+    double height = anchor.openPen().height() * made.cell;
+    made.level = sinh(height);
+    made.sideways = risingAlong(anchor.right(), height);
+    made.onward = front * risingAlong(anchor.pitchUp(), height);
     made.middle = anchor.probeBottom() * made.edge;
     made.across = [anchor.left().forward(1).probeBottom() * made.edge, anchor.right().forward(1).probeBottom() * made.edge];
     double behind = anchor.pitchDown().forward(1).probeBottom() * made.edge;
@@ -733,8 +738,9 @@ double rockAt(Turtle anchor, ref const Bedrock bedrock, int x, int y) {
     }
     double kx = signedKleinOf(anchor, x);
     double ky = signedKleinOf(anchor, y - block * cells);
-    double stretch = (cosh(bedrock.edge) + block * ky * sinh(bedrock.edge)) / sqrt(1 - kx * kx - ky * ky);
-    double depth = asinh(sinh(bedrock.depth) * stretch);
+    double level = cosh(bedrock.edge) * bedrock.level + block * sinh(bedrock.edge) * bedrock.onward;
+    double onward = cosh(bedrock.edge) * bedrock.onward + block * sinh(bedrock.edge) * bedrock.level;
+    double depth = -asinh((level + kx * bedrock.sideways + ky * onward) / sqrt(1 - kx * kx - ky * ky));
     double bottom = bedrock.middle + (sideOf(bedrock.across, x) - bedrock.middle) * fabs(cast(double) x) / cells + (sideOf(bedrock.along, y) - bedrock.middle) * fabs(cast(double) y) / cells;
     return (depth - bottom) / bedrock.cell;
 }
@@ -815,15 +821,27 @@ Approach approachOf(Turtle anchor, ref const Bedrock bedrock, ref const Layout l
     return made;
 }
 
+Approach foundedApproach(Turtle anchor, ref const Layout layout, int front) {
+    Bedrock bedrock = bedrockAround(anchor, front);
+    if (isFounded(anchor, bedrock, layout)) {
+        return approachOf(anchor, bedrock, layout);
+    } else {
+        return Approach.init;
+    }
+}
+
 Temple planOf(Turtle anchor, Anchor found, double[16] frame, ref const Worlds worlds) {
     Temple made;
     int cells = anchor.edgeCells();
     Layout layout = layoutOf(cells);
     if (layout.across > 0 && layout.top <= cells / 2 && layout.approach < cells + cells / 2) {
         int front = frontOf(found.vertex) * handOf(anchor);
-        Bedrock bedrock = bedrockAround(anchor, found.depth, front);
-        Approach approach = approachOf(anchor, bedrock, layout);
-        if (isFounded(anchor, bedrock, layout) && approach.found == Found.some) {
+        Approach approach = foundedApproach(anchor, layout, front);
+        if (approach.found == Found.none) {
+            front = -front;
+            approach = foundedApproach(anchor, layout, front);
+        }
+        if (approach.found == Found.some) {
             made.found = Found.some;
             made.approach = approach;
             made.anchor = frame;
@@ -1167,18 +1185,22 @@ struct Placed {
 }
 
 Placed placedUnder(Turtle ground, ref const Worlds worlds) {
-    if (!isStandingTemple(ground, worlds)) {
+    double bottom = ground.probeBottom();
+    if (!(bottom < double.infinity)) {
         return Placed.init;
     } else {
-        int depth = anchorDepthOf(ground);
-        Turtle up = ground.pitchUp().rollRight().forward(-depth).rebased();
-        Turtle anchor = rolledBy(up, settledRoll(up));
-        Anchor found = Anchor(Found.some, Way.ahead, 0, depth, ground.probeHash(SitePart.vertex));
-        Temple temple = planOf(anchor, found, anchor.openPen().pen.frame, worlds);
-        if (temple.found == Found.some) {
-            return Placed(Found.some, anchor, temple);
-        } else {
+        Turtle at = ground.pitchUp().rollRight().forward(-cast(int) floor(bottom)).rebased();
+        Anchor found = anchorAt(at, worlds);
+        if (found.found == Found.none) {
             return Placed.init;
+        } else {
+            Turtle anchor = rolledBy(wayOf(at, found.up), found.rolls);
+            Temple temple = planOf(anchor, found, anchor.openPen().pen.frame, worlds);
+            if (temple.found == Found.some) {
+                return Placed(Found.some, anchor, temple);
+            } else {
+                return Placed.init;
+            }
         }
     }
 }

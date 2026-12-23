@@ -108,12 +108,11 @@ version (WebAssembly) {
     }
 
     enum int M_ARENA_MAX = -8;
-    enum int MAIN_AND_WORKER_ARENAS = 2;
 
     extern (C) int mallopt(int param, int value) nothrow @nogc;
 
     void shareWorkerHeap() {
-        mallopt(M_ARENA_MAX, MAIN_AND_WORKER_ARENAS);
+        mallopt(M_ARENA_MAX, MOST_CORES);
     }
 }
 

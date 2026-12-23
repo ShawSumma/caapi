@@ -26,7 +26,7 @@ import plugins.game.input : Controls;
 import plugins.game.keys : FrameInput, Key;
 import plugins.game.marks : leadToNextMark, toggleMark;
 import plugins.game.restart : placeStructure;
-import plugins.game.save : SAVE_FORMAT, SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, latestOf, readGame, writeGame;
+import plugins.game.save : SAVE_FORMAT, SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, isSnapshot, latestOf, readGame, snapshotName, writeGame;
 import plugins.game.worldmenu : SaveEntry, SaveName, SaveState;
 import plugins.pharmacology.molecule : Fragment, Molecule, conjugated, withFragment;
 import plugins.pharmacology.panels : acting;
@@ -100,6 +100,12 @@ void saveList(ref Script world) {
             other = Rules.survival;
         }
         world.check(!latestOf(saves.slice(), "plane", other).exists, "a save of the other mode was taken as the latest");
+        SaveEntry snapshot = newer;
+        snapshot.name = snapshotName(saves.slice(), "plane");
+        snapshot.savedAt = newer.savedAt + 1;
+        saves.append(snapshot);
+        world.check(isSnapshot(snapshot) && !isSnapshot(newer), "the snapshot %.*s is not told from the save %.*s", cast(int) snapshot.name.length, snapshot.name.text.ptr, cast(int) newer.name.length, newer.name.text.ptr);
+        world.check(latestOf(saves.slice(), "plane", world.game.rules) == MaybeIndex!uint.of(1), "a snapshot was taken as the latest save to go on with");
         (cast(SaveHeader*) writer.bytes.ptr).format = OLDER_SAVE_FORMAT;
         Maybe!SaveEntry older = entryOf("plane-old", writer.bytes.slice());
         world.check(older.exists && older.value.state == SaveState.otherVersion, "a save of an older format does not list as from another version");

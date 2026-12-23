@@ -1,16 +1,12 @@
 module plugins.library.flights;
 
 import contract.material : Material;
-import contract.site : Span;
-import plugins.turtle.turtle : TREAD_DEPTH, Turtle, boxOf, floorMod, middle, negated;
+import plugins.turtle.turtle : Offset, Rows, STAIR_HEADROOM, TURN_TREADS, Turtle, floorMod, onWedge, treadSpan, wedgeRows;
 
 enum int STORY = 6;
-enum int FLIGHT_STEPS = STORY - 1;
-enum int STAIR_HEADROOM = FLIGHT_STEPS - 1;
-enum int FLIGHT_FROM = -5;
-enum Span FLIGHT_ACROSS = Span(5, 7);
-enum float FLIGHT_MIDDLE = middle(FLIGHT_ACROSS);
-enum float LANDING_OUT = 5.5f;
+enum double STAIR_IN = 4.5;
+enum double STAIR_OUT = 8.5;
+enum double ROUTE_RADIUS = 7;
 
 struct FlightStop {
     float x;
@@ -18,40 +14,20 @@ struct FlightStop {
     int height;
 }
 
-Span sidedAt(Span span, int floor) {
-    if (floorMod(floor, 2) == 0) {
-        return negated(span);
-    } else {
-        return span;
-    }
-}
-
-FlightStop stopAt()(int floor, float along, int height) {
-    if (floorMod(floor, 2) == 0) {
-        return FlightStop(-along, -FLIGHT_MIDDLE, height);
-    } else {
-        return FlightStop(along, FLIGHT_MIDDLE, height);
-    }
-}
-
 void eachFlightStop(alias visit)(int highest, int lowest) {
-    foreach_reverse (floor; lowest + 1 .. highest + 1) {
-        int top = floor * STORY;
-        visit(stopAt(floor, -LANDING_OUT, top + 1));
-        foreach (step; 0 .. FLIGHT_STEPS) {
-            visit(stopAt(floor, FLIGHT_FROM + step * TREAD_DEPTH + 1, top - step));
-        }
-        visit(stopAt(floor, LANDING_OUT, top - STORY + 1));
+    foreach_reverse (tread; lowest * STORY .. highest * STORY + 1) {
+        Offset at = onWedge(tread, ROUTE_RADIUS);
+        visit(FlightStop(at.x, at.y, tread + 1));
     }
 }
 
-void flightDown(Turtle tower, int floor, Material stair) {
-    Span across = sidedAt(FLIGHT_ACROSS, floor);
-    foreach (step; 0 .. FLIGHT_STEPS) {
-        int from = FLIGHT_FROM + step * TREAD_DEPTH;
-        int tread = floor * STORY - 1 - step;
-        Span along = sidedAt(Span(from, from + TREAD_DEPTH - 1), floor);
-        tower.paint(Material.none, boxOf(along, across, Span(tread + 1, tread + STAIR_HEADROOM)));
-        tower.paint(stair, boxOf(along, across, Span(tread - 1, tread)));
+void stairDown(Turtle tower, int lastTread, Material stair) {
+    Rows[TURN_TREADS] treads = wedgeRows(tower.column(), STAIR_IN, STAIR_OUT);
+    foreach (at; -STAIR_HEADROOM .. lastTread + 1) {
+        Rows* wedge = &treads[floorMod(at, TURN_TREADS)];
+        tower.clearOver(*wedge, at);
+        if (at >= 0) {
+            tower.paintRows(stair, *wedge, treadSpan(at));
+        }
     }
 }

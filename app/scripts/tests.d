@@ -291,6 +291,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("plant/mixtures", &plantMixtures),
     NamedScript("slope/across", &slopeAcross),
     NamedScript("slope/downhill", &slopeDownhill),
+    NamedScript("slope/even", &slopeEven),
     NamedScript("slope/hopping", &slopeHopping),
     NamedScript("slope/steep", &slopeSteep),
     NamedScript("slope/turning", &slopeTurning),
@@ -654,6 +655,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/temple-altar", &temples.takenAltar),
     NamedScript("structure/temple-census", &temples.templeCensus),
     NamedScript("structure/temple-votive", &temples.templeVotives),
+    NamedScript("votive/mined", &temples.minedVotive),
     NamedScript("votive/rules", &temples.votiveRules),
     NamedScript("votive/earned", &temples.votiveEarned),
     NamedScript("votive/cast", &temples.castVotive),
@@ -1042,8 +1044,9 @@ void loadAdit(size_t halves)(ref Script world) {
     }
 }
 
-immutable NamedScript[9] LOAD_PLACES = [
+immutable NamedScript[10] LOAD_PLACES = [
     NamedScript("under-spawn", &loadUnderSpawn),
+    NamedScript("bottom-rock", &temples.loadBottomRock),
     NamedScript("adit-mouth", &loadAdit!0),
     NamedScript("adit-inside", &loadAdit!1),
     NamedScript("adit-end", &loadAdit!ADIT_HALVES),
@@ -1319,7 +1322,7 @@ SweepPath nthSweep(ref Script world, uint wanted) {
     uint seen = 0;
     uint tile = 0;
     while (seen <= wanted && tile < blueprint.tiles.length) {
-        if (isSweepTile(blueprint.tiles.ptr[tile])) {
+        if (isSweepTile(blueprint.tiles[tile])) {
             found.release();
             found = flightPath(world, tile);
             if (found.stops.length >= LEAST_SWEEP_STOPS) {

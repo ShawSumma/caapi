@@ -4,6 +4,7 @@ import core.atomic : atomicLoad;
 import core.stdc.math : acoshf, coshf;
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
+import base.bits : Bits;
 import base.clock : COUNTED_PAINT_TASKS, Deadline, nowMilliseconds;
 import base.heap : rekeyed;
 import base.maybe : Maybe, MaybeIndex;
@@ -11,11 +12,12 @@ import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, MAIN_WORKER, ParallelJob, TaskSource, WorkerPool;
 import base.units : Length;
 import client.arrivals : Integrator, Resolving;
+import client.lightpass : MissingNode, findMissing;
 import client.tasks : BuildingRequest, BuildingResult, GenKind, GenRequest, GenResult, TaskQueues, takeTask;
 import common.character.features : RequiredChunks, visitCells;
 import common.eviction : KEEP_RADIUS, Unloaded;
 import common.graph : Exposure, Graph, NodeContent, Overlap;
-import common.neighbors : awaitedChunk;
+import common.neighbors : awaitedChunk, needsMesh;
 import common.node : Chunk, ChunkSlot, ChunkState, Materials, Occupancy, Voxels;
 import common.position : Position;
 import common.traversal : NearbyNode, NearbyScratch, PAINT_MILLISECONDS, ensureDepthAt;
@@ -32,7 +34,6 @@ import geometry.lorentz : Motion, Point, Vec4;
 enum size_t LOOKAHEAD_PER_CANDIDATE = 8;
 enum size_t PAINTED_PER_BATCH = 256;
 enum size_t COVERED_PER_BATCH = 32;
-enum size_t MOST_PASSED = 4096;
 version (WebAssembly) {
     enum Maybe!uint MOST_SCANNED_PER_FRAME = Maybe!uint.init;
     enum size_t SCAN_WINDOW = 256;
@@ -44,12 +45,14 @@ enum uint IN_FLIGHT_PER_WORKER = 256;
 enum uint FAR_BUILDINGS_PER_WORKER = 4;
 enum size_t INTEGRATION_BATCH = 4096;
 enum double LEAST_PLAN_MILLISECONDS = 1.0;
+enum double LEAST_PLANNED = 64;
 enum Length FOCUS_REACH = Length(0.75f);
 enum double NEAR_REFRESH_TRAVEL = 0.25;
-enum uint NEAR_BANDS = 3;
-enum uint URGENT_BANDS = 2;
+enum uint NEAR_BANDS = 7;
+enum uint URGENT_BANDS = 4;
+enum float LIT_MARGIN = 1.5f;
 enum float NEAREST_KEY = 1.0f;
-immutable float[NEAR_BANDS] NEAR_BAND_RADII = [1.5f, 3.0f, 4.5f];
+immutable float[NEAR_BANDS] NEAR_BAND_RADII = [1.5f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0f, 4.5f];
 
 enum ScanEnd : ubyte {
     finished,
@@ -78,9 +81,13 @@ enum Rest : ubyte {
     resting,
 }
 
+enum NearLight : ubyte {
+    lacking,
+    whole,
+}
+
 enum Rescan : ubyte {
     onceTraveled,
-    oncePainted,
     never,
 }
 
@@ -95,11 +102,6 @@ Ancestry ancestryOf(size_t uncovered) {
     } else {
         return Ancestry.covered;
     }
-}
-
-struct PassedNode {
-    uint index;
-    uint slot;
 }
 
 struct NextScan {
@@ -119,7 +121,6 @@ struct ScanOutcome {
 
 struct WorkKeys {
     MaybeIndex!uint index;
-    float product = float.infinity;
     float key = float.infinity;
 }
 
@@ -163,13 +164,6 @@ struct ScanRange {
     Maybe!(Point!float) anchor;
     float shellNearest = 0;
     float shellFarthest = 0;
-    Point!float lead;
-
-    static ScanRange make(Point!float camera, float range, float keepRange, float deepRange, float shellRange) {
-        ScanRange made = ScanRange(camera, range, keepRange, deepRange, shellRange);
-        made.lead = camera;
-        return made;
-    }
 
     float rangeAt(NodeContent content, Point!float node) const {
         float made = rangeFor(content);
@@ -406,8 +400,10 @@ void judgeExposure(void* context, size_t item, uint worker) {
 
 struct NearBands {
     Array!uint[NEAR_BANDS] bands;
+    Array!MissingNode missing;
 
     void release() {
+        missing.release();
         foreach (ref band; bands) {
             band.release();
         }
@@ -433,6 +429,28 @@ void sortIntoBand(void* context, size_t item, uint worker) {
     }
 }
 
+struct MissingJob {
+    const(Graph)* graph;
+    const(NearbyNode)* nodes;
+    const(uint)* indices;
+    NearBands* outputs;
+    Point!float camera;
+    float threshold;
+}
+
+void gatherMissing(void* context, size_t item, uint worker) {
+    MissingJob* job = cast(MissingJob*) context;
+    NearbyNode node = job.nodes[job.indices[item]];
+    if (!(job.camera.coshDistance(node.transform * Point!float.origin()) > job.threshold)) {
+        foreach (corner; 0 .. CORNER_COUNT) {
+            ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) corner);
+            if (job.graph.chunks.at(chunk).state == ChunkState.populated && !job.graph.chunks.lightAt(chunk).isLightable() && (*job.graph).needsMesh(chunk)) {
+                findMissing(*job.graph, chunk, job.outputs[worker].missing);
+            }
+        }
+    }
+}
+
 struct Streamer {
     Array!PendingBuilding buildingSlots;
     Array!PendingBuilding urgentBuildingSlots;
@@ -442,7 +460,6 @@ struct Streamer {
     Array!ScanFacts facts;
     Array!NextScan rescanAt;
     Array!uint waiting;
-    Array!PassedNode passed;
     Array!uint awaited;
     Array!uint awaitedIndices;
     Array!uint unpainted;
@@ -455,15 +472,19 @@ struct Streamer {
     WorkerPool* pool;
     NearBands* bands;
     ScanRange lastRange;
-    Maybe!(Point!float) ahead;
     DriveTimes times;
     AwaitedTally awaitedTally;
     double travel = 0;
     double nearTravel = 0;
     double keyedTravel = 0;
+    double msPerPlanned = 0;
     Rest rest;
     size_t nearHead;
     size_t nearUrgent;
+    size_t nearListed;
+    size_t nearFound;
+    NearLight nearLight;
+    Bits nearAsked;
     uint workerCount;
     uint inFlight;
     uint buildingsInFlight;
@@ -486,12 +507,32 @@ struct Streamer {
         return streamer;
     }
 
+    double pendingMilliseconds() const {
+        return integrator.pendingMilliseconds() + planned.length * msPerPlanned;
+    }
+
+    double expectedMilliseconds() const {
+        return nowMilliseconds() + pendingMilliseconds();
+    }
+
+    size_t planCount(Deadline deadline, double now) const {
+        if (deadline.milliseconds.exists && msPerPlanned > 0) {
+            double room = deadline.milliseconds.value - now - integrator.pendingMilliseconds();
+            return lowerOf(planned.length, cast(size_t) higherOf(room / msPerPlanned, LEAST_PLANNED));
+        } else {
+            return planned.length;
+        }
+    }
+
     void planParams(ref Graph graph, Deadline deadline) {
         if (planned.length > 0) {
-            made.resize(planned.length);
+            double start = nowMilliseconds();
+            double arriving = integrator.pendingMilliseconds();
+            size_t count = planCount(deadline, start);
+            made.resize(count);
             graph.threadViews.begin(graph, ViewSet.graph, pool.participants(), Foresight.blocking);
             ParamsJob context = ParamsJob(&graph, planned.ptr, made.ptr);
-            ParallelJob job = ParallelJob(&computeParams, &context, deadline, planned.length);
+            ParallelJob job = ParallelJob(&computeParams, &context, deadline, count);
             pool.run(&job);
             graph.threadViews.finish(graph);
             uint pushed = 0;
@@ -528,6 +569,9 @@ struct Streamer {
                 pool.signal();
             }
             integrator.run(graph, executor());
+            if (job.count >= LEAST_PLANNED) {
+                msPerPlanned = higherOf(nowMilliseconds() - start - arriving, 0.0) / job.count;
+            }
         }
     }
 
@@ -569,7 +613,7 @@ struct Streamer {
         }
     }
 
-    void drive(ref Graph graph, ref const NearbyScratch set, Position focus, Motion!float cameraLocal, float distance, float deepDistance, float shellDistance, uint nearbyVersion, Pacing pacing, Deadline deadline) {
+    void drive(ref Graph graph, ref NearbyScratch set, Position focus, Motion!float cameraLocal, float distance, float deepDistance, float shellDistance, uint nearbyVersion, Pacing pacing, Deadline deadline) {
         const(NearbyNode)[] nearby = set.nodes.slice();
         times = DriveTimes.init;
         if (rescanAt.length < graph.slotCount) {
@@ -579,10 +623,7 @@ struct Streamer {
         integrate(graph, deadline);
         times.integrate = nowMilliseconds() - started;
         takeRequested(graph);
-        ScanRange range = ScanRange.make(cameraLocal * Point!float.origin(), distance + CUBE_RADIUS, KEEP_RADIUS + CUBE_RADIUS, lowerOf(distance, deepDistance) + CUBE_RADIUS, lowerOf(distance, shellDistance) + CUBE_RADIUS);
-        if (ahead.exists) {
-            range.lead = ahead.value;
-        }
+        ScanRange range = ScanRange(cameraLocal * Point!float.origin(), distance + CUBE_RADIUS, KEEP_RADIUS + CUBE_RADIUS, lowerOf(distance, deepDistance) + CUBE_RADIUS, lowerOf(distance, shellDistance) + CUBE_RADIUS);
         const(WorldShell)* shell = &graph.structures.blueprint.shell;
         if (shell.exists && shellDistance < distance) {
             Motion!double toAnchor = graph.ownView.anchorMotionOf(graph.slotOf(focus.node).value);
@@ -601,12 +642,11 @@ struct Streamer {
             scanVersion = nearbyVersion;
             scanCursor = 0;
             waiting.clear();
-            forgetPassed();
             graph.forgetAsked();
             awaited.clear();
             findNearCamera(nearby, range.camera);
             rekeyWork(graph, set, range);
-        } else if (travel - nearTravel >= NEAR_REFRESH_TRAVEL) {
+        } else if (travel - nearTravel >= NEAR_REFRESH_TRAVEL || nearby.length > nearListed) {
             findNearCamera(nearby, range.camera);
         }
         if (travel - keyedTravel >= NEAR_REFRESH_TRAVEL) {
@@ -638,13 +678,17 @@ struct Streamer {
         graph.chunks.resolves.clear();
     }
 
-    size_t scanAndPlan(ref Graph graph, ref const NearbyScratch set, ScanRange range, Pacing pacing, Deadline deadline) {
+    size_t scanAndPlan(ref Graph graph, ref NearbyScratch set, ScanRange range, Pacing pacing, Deadline deadline) {
         const(NearbyNode)[] nearby = set.nodes.slice();
         Maybe!uint budget = requestBudget(pacing);
         double started = nowMilliseconds();
         rescanBuilt(graph, nearby, range, budget);
-        rescanPassed(graph, nearby, range, budget, deadline);
         ScanProgress progress = scanNearCamera(graph, nearby, range, budget, deadline);
+        if (progress == ScanProgress.through && scanCursor < nearby.length && nearLight == NearLight.lacking) {
+            addMissingNear(graph, set, range);
+            nearby = set.nodes.slice();
+            progress = scanNearCamera(graph, nearby, range, budget, deadline);
+        }
         double nearDone = nowMilliseconds();
         times.near += nearDone - started;
         if (progress == ScanProgress.through) {
@@ -724,16 +768,15 @@ struct Streamer {
         size_t looked = 0;
         size_t near = nearHead;
         while (near < nearCamera.length && looked < limit * LOOKAHEAD_PER_CANDIDATE && into.length < limit) {
-            uint slot = nearby[nearCamera.ptr[near]].slot;
-            if (near < nearUrgent || graph.nodeAt(slot).content != NodeContent.deep) {
-                collectIfUnstructured(graph, slot, into);
+            if (isWithinLoadReach(graph, nearby[nearCamera.ptr[near]])) {
+                collectIfUnstructured(graph, nearby[nearCamera.ptr[near]].slot, into);
             }
             near += 1;
             looked += 1;
         }
         size_t index = scanCursor;
         while (index < nearby.length && looked < limit * LOOKAHEAD_PER_CANDIDATE && into.length < limit) {
-            if (graph.nodeAt(nearby[index].slot).content != NodeContent.deep && isWithinLoadReach(graph, nearby[index])) {
+            if (isWithinLoadReach(graph, nearby[index])) {
                 collectIfUnstructured(graph, nearby[index].slot, into);
             }
             index += 1;
@@ -747,14 +790,13 @@ struct Streamer {
     }
 
     void collectIfUnstructured(ref const Graph graph, uint slot, ref Array!uint into) const {
-        if (isScanPending(slot) && !graph.isFinished(slot) && !graph.structures.at(slot).isCovered) {
+        if (isScanPending(slot) && !graph.isFinished(slot) && !graph.structures.at(slot).isPainted) {
             into.append(slot);
         }
     }
 
     size_t scan(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Deadline deadline) {
-        double start = nowMilliseconds();
-        if (deadline.hasPassed(start) || scanCursor >= nearby.length) {
+        if (deadline.hasPassed(expectedMilliseconds()) || scanCursor >= nearby.length) {
             return scanCursor;
         } else {
             return scanWindows(graph, nearby, range, budget, deadline);
@@ -791,11 +833,11 @@ struct Streamer {
                         times.paint += nowMilliseconds() - painting;
                     }
                     if (progress == ScanProgress.through) {
-                        progress = scanOrPass(graph, nearby, index, facts.ptr[index - first], range, budget, Urgency.normal, ancestry);
+                        progress = scanOnceReady(graph, nearby, index, facts.ptr[index - first], range, budget, Urgency.normal, ancestry);
                     }
                     if (progress == ScanProgress.through) {
                         index += 1;
-                        if ((MOST_SCANNED_PER_FRAME.exists && scanned >= MOST_SCANNED_PER_FRAME.value) || deadline.hasPassed(nowMilliseconds())) {
+                        if ((MOST_SCANNED_PER_FRAME.exists && scanned >= MOST_SCANNED_PER_FRAME.value) || deadline.hasPassed(expectedMilliseconds())) {
                             progress = ScanProgress.stopped;
                         }
                     }
@@ -803,7 +845,7 @@ struct Streamer {
                     index += 1;
                 }
             }
-            if (deadline.isOverdue(nowMilliseconds())) {
+            if (deadline.isOverdue(expectedMilliseconds())) {
                 progress = ScanProgress.stopped;
             }
         }
@@ -828,14 +870,6 @@ struct Streamer {
         }
     }
 
-    bool isPassed(uint slot) const {
-        return slot < rescanAt.length && rescanAt.ptr[slot].rescan == Rescan.oncePainted;
-    }
-
-    bool isPaintedAt(ref const Graph graph, uint slot) const {
-        return graph.isFinished(slot) || graph.structures.at(slot).isCovered;
-    }
-
     bool probeAwaitingPaint(ref Graph graph, uint slot, ref const ScanFacts found, Ancestry ancestry) {
         if (!graph.hasPainter || graph.overlap != Overlap.pipelined || found.freshInRange == 0 || found.exposure == Exposure.buried || graph.isFinished(slot)) {
             return false;
@@ -844,83 +878,12 @@ struct Streamer {
         }
     }
 
-    ScanProgress scanOrPass(ref Graph graph, const(NearbyNode)[] nearby, size_t index, ScanFacts found, ScanRange range, Maybe!uint budget, Urgency urgency, Ancestry ancestry) {
-        uint slot = nearby[index].slot;
-        bool awaiting = probeAwaitingPaint(graph, slot, found, ancestry);
-        if (awaiting && passed.length < MOST_PASSED) {
-            rescanAt.ptr[slot] = NextScan(0, Rescan.oncePainted);
-            passed.append(PassedNode(cast(uint) index, slot));
-            return ScanProgress.through;
-        } else if (awaiting) {
+    ScanProgress scanOnceReady(ref Graph graph, const(NearbyNode)[] nearby, size_t index, ScanFacts found, ScanRange range, Maybe!uint budget, Urgency urgency, Ancestry ancestry) {
+        bool awaiting = probeAwaitingPaint(graph, nearby[index].slot, found, ancestry);
+        if (awaiting || scanAt(graph, nearby, index, found, range, budget, urgency) == ScanEnd.interrupted) {
             return ScanProgress.stopped;
         } else {
-            ScanEnd end = scanAt(graph, nearby, index, found, range, budget, urgency);
-            if (end == ScanEnd.interrupted) {
-                return ScanProgress.stopped;
-            } else {
-                return ScanProgress.through;
-            }
-        }
-    }
-
-    void forgetPassed() {
-        foreach (node; passed.slice()) {
-            if (isPassed(node.slot)) {
-                rescanAt.ptr[node.slot] = RESCAN_NOW;
-            }
-        }
-        passed.clear();
-    }
-
-    void askPassed(ref Graph graph, Deadline deadline) {
-        unpainted.clear();
-        size_t index = 0;
-        while (index < passed.length && unpainted.length < PAINTED_PER_BATCH) {
-            uint slot = passed.ptr[index].slot;
-            if (isPassed(slot) && !isPaintedAt(graph, slot)) {
-                unpainted.append(slot);
-            }
-            index += 1;
-        }
-        graph.paintAhead(unpainted.slice(), executor(), deadline.allowanceOf(PAINT_MILLISECONDS, COUNTED_PAINT_TASKS));
-    }
-
-    void rescanPassed(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Deadline deadline) {
-        askPassed(graph, deadline);
-        ScanProgress progress = ScanProgress.through;
-        size_t kept = 0;
-        foreach (item; 0 .. passed.length) {
-            PassedNode node = passed.ptr[item];
-            if (isPassed(node.slot) && progress == ScanProgress.through && isPaintedAt(graph, node.slot)) {
-                progress = rescanPainted(graph, nearby, node, range, budget);
-                if (deadline.hasPassed(nowMilliseconds())) {
-                    progress = ScanProgress.stopped;
-                }
-            }
-            if (isPassed(node.slot)) {
-                passed.ptr[kept] = node;
-                kept += 1;
-            }
-        }
-        passed.length = kept;
-    }
-
-    ScanProgress rescanPainted(ref Graph graph, const(NearbyNode)[] nearby, PassedNode node, ScanRange range, Maybe!uint budget) {
-        ScanFacts found = scanFacts(graph, nearby[node.index], range);
-        found.exposure = graph.nodeAt(node.slot).exposure;
-        if (graph.nodeAt(node.slot).content == NodeContent.deep) {
-            found.exposure = Exposure.mixed;
-        }
-        bool awaiting = probeAwaitingPaint(graph, node.slot, found, Ancestry.uncovered);
-        if (awaiting) {
             return ScanProgress.through;
-        } else {
-            ScanEnd end = scanAt(graph, nearby, node.index, found, range, budget, Urgency.normal);
-            if (end == ScanEnd.interrupted) {
-                return ScanProgress.stopped;
-            } else {
-                return ScanProgress.through;
-            }
         }
     }
 
@@ -954,7 +917,7 @@ struct Streamer {
     }
 
     bool isUnpainted(ref const Graph graph, uint slot, ref const ScanFacts found) const {
-        return found.freshInRange != 0 && found.exposure != Exposure.buried && !graph.isFinished(slot) && !graph.structures.at(slot).isCovered;
+        return found.freshInRange != 0 && found.exposure != Exposure.buried && !graph.isFinished(slot) && !graph.structures.at(slot).isPainted;
     }
 
     void keepExposures(ref Graph graph, const(NearbyNode)[] nodes) {
@@ -1033,19 +996,29 @@ struct Streamer {
                 }
                 ScanFacts found = scanFacts(graph, nearby[index], range);
                 found.exposure = exposures.ptr[item];
-                size_t before = planned.length;
-                progress = scanOrPass(graph, nearby, index, found, range, budget, Urgency.normal, Ancestry.uncovered);
-                awaitedTally.scanned += 1;
-                awaitedTally.planned += planned.length - before;
-                foreach (ref each; planned.slice()[before .. $]) {
-                    awaitedTally.farthest = higherOf(awaitedTally.farthest, acoshf(higherOf(each.key, 1.0f)));
-                }
-                if (deadline.hasPassed(nowMilliseconds())) {
-                    progress = ScanProgress.stopped;
+                bool awaiting = probeAwaitingPaint(graph, slot, found, Ancestry.uncovered);
+                if (awaiting) {
+                    uint[1] asked = [slot];
+                    graph.paintAhead(asked[], executor(), deadline.allowanceOf(PAINT_MILLISECONDS, COUNTED_PAINT_TASKS));
+                    awaited.append(slot);
+                } else {
+                    size_t before = planned.length;
+                    ScanEnd end = scanAt(graph, nearby, index, found, range, budget, Urgency.normal);
+                    awaitedTally.scanned += 1;
+                    awaitedTally.planned += planned.length - before;
+                    foreach (ref each; planned.slice()[before .. $]) {
+                        awaitedTally.farthest = higherOf(awaitedTally.farthest, acoshf(higherOf(each.key, 1.0f)));
+                    }
+                    if (end == ScanEnd.interrupted) {
+                        progress = ScanProgress.stopped;
+                    }
                 }
             }
             if (progress == ScanProgress.through) {
                 item += 1;
+                if (deadline.hasPassed(nowMilliseconds())) {
+                    progress = ScanProgress.stopped;
+                }
             }
         }
         foreach (left; awaitedIndices.slice()[item .. $]) {
@@ -1070,13 +1043,60 @@ struct Streamer {
                 nearUrgent = nearCamera.length;
             }
         }
+        if (nearCamera.length != nearFound || travel != nearTravel) {
+            nearLight = NearLight.lacking;
+        }
         nearHead = 0;
+        nearFound = nearCamera.length;
+        nearListed = nearby.length;
         nearTravel = travel;
+    }
+
+    void addMissingNear(ref Graph graph, ref NearbyScratch set, ScanRange range) {
+        nearCamera.length = nearFound;
+        nearHead = nearFound;
+        addMissingAmong(graph, set, range, 0, nearUrgent);
+        addMissingAmong(graph, set, range, nearUrgent, nearFound);
+        if (rescanAt.length < graph.slotCount) {
+            rescanAt.resize(graph.slotCount);
+        }
+        foreach (index; nearCamera.slice()[nearFound .. $]) {
+            nearAsked.clear(set.nodes.ptr[index].slot);
+        }
+        if (nearCamera.length == nearFound && isIdle()) {
+            nearLight = NearLight.whole;
+        }
+    }
+
+    void addMissingAmong(ref Graph graph, ref NearbyScratch set, ScanRange range, size_t first, size_t end) {
+        MissingJob context = MissingJob(&graph, set.nodes.ptr, nearCamera.ptr + first, bands, range.camera, coshf(higherOf(range.range - LIT_MARGIN, 0.0f)));
+        ParallelJob job = ParallelJob(&gatherMissing, &context, Deadline.init, end - first);
+        pool.run(&job);
+        foreach (worker; 0 .. pool.participants()) {
+            foreach (missing; bands[worker].missing.slice()) {
+                uint slot = missing.from;
+                if (missing.side.exists) {
+                    set.collectBeside(graph, missing.from, missing.side.value);
+                    slot = graph.neighborSlot(missing.from, missing.side.value).value;
+                }
+                addNear(graph, set, slot);
+            }
+            bands[worker].missing.clear();
+        }
+    }
+
+    void addNear(ref const Graph graph, ref const NearbyScratch set, uint slot) {
+        MaybeIndex!uint index = set.indexOf(slot);
+        nearAsked.cover(slot + 1);
+        if (index.exists && !nearAsked.has(slot) && (slot >= rescanAt.length || isScanPending(slot)) && !graph.structures.at(slot).isBuildingQueued) {
+            nearAsked.set(slot);
+            nearCamera.append(index.value);
+        }
     }
 
     ScanProgress scanNearCamera(ref Graph graph, const(NearbyNode)[] nearby, ScanRange range, Maybe!uint budget, Deadline deadline) {
         ScanProgress progress = ScanProgress.through;
-        if (deadline.hasPassed(nowMilliseconds())) {
+        if (deadline.hasPassed(expectedMilliseconds())) {
             progress = ScanProgress.stopped;
         }
         while (progress == ScanProgress.through && nearHead < nearCamera.length) {
@@ -1109,10 +1129,10 @@ struct Streamer {
             }
             ScanFacts found = scanFacts(graph, nearby[index], range);
             found.exposure = exposure;
-            ScanProgress progress = scanOrPass(graph, nearby, index, found, range, allowed, urgency, ancestry);
+            ScanProgress progress = scanOnceReady(graph, nearby, index, found, range, allowed, urgency, ancestry);
             if (progress == ScanProgress.through) {
                 nearHead += 1;
-                if (deadline.hasPassed(nowMilliseconds())) {
+                if (deadline.hasPassed(expectedMilliseconds())) {
                     progress = ScanProgress.stopped;
                 }
             }
@@ -1133,7 +1153,7 @@ struct Streamer {
             uncovered = graph.coverAncestors(unpainted.slice(), leastDeadline(deadline, nowMilliseconds()));
             size_t kept = 0;
             foreach (slot; unpainted.slice()) {
-                if (!graph.isFinished(slot) && !graph.structures.at(slot).isCovered) {
+                if (!graph.isFinished(slot) && !graph.structures.at(slot).isPainted) {
                     unpainted.ptr[kept] = slot;
                     kept += 1;
                 }
@@ -1177,7 +1197,7 @@ struct Streamer {
             uint bit = 1u << index;
             if ((wanted & bit) != 0) {
                 ChunkSlot chunk = ChunkSlot(slot, cast(Corner) index);
-                float key = range.lead.coshDistance(nearbyNode.transform * chunk.corner.cubeCenter);
+                float key = range.camera.coshDistance(nearbyNode.transform * chunk.corner.cubeCenter);
                 if (budget.exists && planned.length >= budget.value) {
                     outcome.end = ScanEnd.interrupted;
                 } else if ((found.droppedInRange & bit) != 0) {
@@ -1189,7 +1209,7 @@ struct Streamer {
                     if (ready) {
                         plan(graph, chunk, GenKind.fresh, key);
                     } else {
-                        scheduleBuilding(graph, slot, urgency, range.lead.coshDistance(nearbyNode.transform * Point!float.origin()));
+                        scheduleBuilding(graph, slot, urgency, range.camera.coshDistance(nearbyNode.transform * Point!float.origin()));
                         outcome.end = ScanEnd.waitingOnBuilding;
                     }
                 }
@@ -1262,13 +1282,37 @@ struct Streamer {
         }
     }
 
-    size_t submitBuildings(ref Graph graph, ref Array!PendingBuilding slots, size_t room, Deadline deadline) {
-        size_t most = lowerOf(slots.length, room);
+    size_t restoreFirst(ref Graph graph, const(PendingBuilding)[] slots, Deadline deadline) {
         restoring.clear();
-        foreach (pending; slots.slice()[0 .. most]) {
+        foreach (pending; slots) {
             restoring.append(pending.slot);
         }
-        size_t pushed = graph.restoreBrushesOf(restoring.slice(), deadline);
+        return graph.restoreBrushesOf(restoring.slice(), deadline);
+    }
+
+    size_t gatherRestored(ref Graph graph, PendingBuilding[] slots, size_t room, Deadline deadline) {
+        size_t ready = 0;
+        size_t index = 0;
+        while (index < slots.length && ready < room && (index == 0 || !deadline.isOverdue(nowMilliseconds()))) {
+            PendingBuilding pending = slots[index];
+            bool restored = graph.probeRestored(pending.slot);
+            if (restored) {
+                slots[index] = slots[ready];
+                slots[ready] = pending;
+                ready += 1;
+            }
+            index += 1;
+        }
+        return ready;
+    }
+
+    size_t submitBuildings(ref Graph graph, ref Array!PendingBuilding slots, size_t room, Deadline deadline) {
+        size_t pushed = 0;
+        if (graph.overlap == Overlap.pipelined && deadline.isBounded) {
+            pushed = gatherRestored(graph, slots.slice(), room, deadline);
+        } else {
+            pushed = restoreFirst(graph, slots.slice()[0 .. lowerOf(slots.length, room)], deadline);
+        }
         plans.resize(pushed);
         BuildingJob context = BuildingJob(&graph, slots.ptr, plans.ptr);
         ParallelJob job = ParallelJob(&makeBuildingPlan, &context, Deadline.init, pushed);
@@ -1296,9 +1340,7 @@ struct Streamer {
             WorkKeys keys;
             keys.index = set.indexOf(slot);
             if (keys.index.exists) {
-                Point!float center = set.nodes.ptr[keys.index.value].transform * at;
-                keys.product = range.camera.coshDistance(center);
-                keys.key = range.lead.coshDistance(center);
+                keys.key = range.camera.coshDistance(set.nodes.ptr[keys.index.value].transform * at);
             }
             return keys;
         }
@@ -1306,7 +1348,7 @@ struct Streamer {
             WorkKeys keys = keysOf(request.chunk.slot, request.chunk.corner.cubeCenter);
             if (request.kind != GenKind.fresh) {
                 return Maybe!float.of(keys.key);
-            } else if (keys.product > coshf(reachOf(request.chunk.slot, keys.index))) {
+            } else if (keys.key > coshf(reachOf(request.chunk.slot, keys.index))) {
                 graph.chunks.existing(request.chunk).state = ChunkState.fresh;
                 graph.wakePutOff(awaitedChunk(request.chunk));
                 inFlight -= 1;
@@ -1318,7 +1360,7 @@ struct Streamer {
         }
         Maybe!float buildingKey(ref BuildingRequest request) {
             WorkKeys keys = keysOf(request.slot, Point!float.origin());
-            if (keys.product > coshf(reachOf(request.slot, keys.index) + NODE_RADIUS)) {
+            if (keys.key > coshf(reachOf(request.slot, keys.index) + NODE_RADIUS)) {
                 request.plan.release();
                 clearBuildingQueued(graph, request.slot);
                 buildingsInFlight -= 1;
@@ -1332,7 +1374,7 @@ struct Streamer {
             size_t kept = 0;
             foreach (pending; slots.slice()) {
                 WorkKeys keys = keysOf(pending.slot, Point!float.origin());
-                if (keys.product > coshf(reachOf(pending.slot, keys.index) + NODE_RADIUS)) {
+                if (keys.key > coshf(reachOf(pending.slot, keys.index) + NODE_RADIUS)) {
                     clearBuildingQueued(graph, pending.slot);
                     rescanAt.ptr[pending.slot] = RESCAN_NOW;
                 } else {
@@ -1387,7 +1429,7 @@ struct Streamer {
         GenResult result;
         popped = true;
         double now = nowMilliseconds();
-        while (popped && !deadline.hasPassed(now) && integrator.arrivals.length < INTEGRATION_BATCH) {
+        while (popped && !deadline.hasPassed(now + integrator.pendingMilliseconds()) && integrator.arrivals.length < INTEGRATION_BATCH) {
             popped = queues.popGenerated(result);
             if (popped) {
                 inFlight -= 1;
@@ -1434,11 +1476,11 @@ struct Streamer {
         plans.release();
         facts.release();
         nearCamera.release();
+        nearAsked.release();
         exposures.release();
         around.release();
         rescanAt.release();
         waiting.release();
-        passed.release();
         awaited.release();
         awaitedIndices.release();
         unpainted.release();

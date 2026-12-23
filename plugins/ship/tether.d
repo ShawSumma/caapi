@@ -5,11 +5,10 @@ import contract.site : Down, Rhythm, SitePart, Span, Weight;
 import contract.tags : RoomTag;
 import plugins.ship.lattice : HUB_FLOOR;
 import plugins.ship.materials : Materials;
-import plugins.ship.trunk : DOOR_HEIGHT, LAMP_EVERY, LAMP_PHASE, SHELL, StairStop, TETHER_AREA, eachStairStop, paintWithin;
-import plugins.turtle.turtle : PORT, Tread, Turtle, WELL_SECOND_LANE, WELL_TREADS, WELL_WALL, boxOf, wellTreadAt;
+import plugins.ship.trunk : DOOR_HEIGHT, LAMP_PHASE, SHELL, StairStop, TETHER_AREA, TURN_RISE, eachStairStop, paintWithin, treadOfHeight;
+import plugins.turtle.turtle : NEWEL, PORT, Tread, Turtle, boxOf;
 
 enum int SHAFT_CENTER = SHELL;
-enum Span TETHER_DOOR = Span(-2, 1);
 enum int ANNEX_FLOOR = 4;
 enum int ANNEX_HEIGHT = 18;
 enum int ANNEX_WALL = 11;
@@ -50,12 +49,12 @@ void tetherShaft(Turtle up, Span heights, ref const Materials materials) {
     up.paint(materials.hull, boxOf(across(), within(across()), heights));
     up.paint(Material.none, boxOf(inside, within(inside), heights));
     up.paint(materials.window, boxOf(Span(SHELL - 1, SHELL - 1), within(Span(-1, 0)), heights), Rhythm(WINDOW_EVERY, WINDOW_FROM, WINDOW_HIGH));
-    up.paint(materials.lamp, boxOf(Span(-1, 0), within(Span(SHELL - 1, SHELL - 1)), heights), Rhythm(LAMP_EVERY, LAMP_PHASE, 1));
-    foreach (step; 0 .. WELL_TREADS) {
-        Tread tread = wellTreadAt(step);
-        up.paint(materials.deck, boxOf(tread.x, within(tread.y), heights), Rhythm(WELL_TREADS, HUB_FLOOR + step + 1, 1));
+    up.paint(materials.lamp, boxOf(Span(-1, 0), within(Span(SHELL - 1, SHELL - 1)), heights), Rhythm(TURN_RISE, LAMP_PHASE, 1));
+    up.paint(materials.rail, boxOf(NEWEL, within(NEWEL), heights));
+    foreach (step; 0 .. TURN_RISE) {
+        Tread tread = treadOfHeight(step);
+        up.paint(materials.deck, boxOf(tread.x, within(tread.y), heights), Rhythm(TURN_RISE, HUB_FLOOR + step + 1, 1));
     }
-    up.paint(materials.rail, boxOf(WELL_WALL.x, within(WELL_WALL.y), heights));
     paintAlong(up, heights, materials.deck, inside, within(inside), Span(HUB_FLOOR, HUB_FLOOR));
 }
 
@@ -66,8 +65,8 @@ void tetherZone(Turtle up, Span heights, Weight weight) {
 }
 
 bool isCarTread(int height) {
-    Tread tread = wellTreadAt(height - HUB_FLOOR - 1);
-    return tread.x == WELL_SECOND_LANE && tread.y.low == CAR_ALONG;
+    Tread tread = treadOfHeight(height - HUB_FLOOR - 1);
+    return tread.x.low == -PORT && tread.y == Span(CAR_ALONG, CAR_ALONG);
 }
 
 int carStop(int from, int step) {
@@ -79,7 +78,7 @@ int carStop(int from, int step) {
 }
 
 void tetherCar(Turtle up, Span heights, int highest, ref const Materials materials) {
-    int low = carStop(HUB_FLOOR + LAMP_EVERY, 1);
+    int low = carStop(HUB_FLOOR + TURN_RISE, 1);
     int high = carStop(highest - DOOR_HEIGHT, -1);
     Span rail = Span(CAR_ACROSS, CAR_ACROSS);
     Span sill = Span(CAR_ACROSS + 1, -SHELL - 1);
@@ -93,7 +92,7 @@ void tetherCar(Turtle up, Span heights, int highest, ref const Materials materia
 }
 
 void tetherDoor(Turtle up) {
-    up.paint(Material.none, boxOf(TETHER_DOOR, Span(within(across()).low, within(across()).low), Span(HUB_FLOOR + 1, HUB_FLOOR + DOOR_HEIGHT)));
+    up.paint(Material.none, boxOf(treadOfHeight(0).x, Span(within(across()).low, within(across()).low), Span(HUB_FLOOR + 1, HUB_FLOOR + DOOR_HEIGHT)));
 }
 
 Span underArm(Span y, int edge) {
@@ -104,15 +103,15 @@ void tetherMouth(Turtle arm, int topStep, ref const Materials materials) {
     int edge = arm.edgeCells();
     Span inside = Span(-PORT, PORT - 1);
     Span floor = Span(HUB_FLOOR, HUB_FLOOR);
-    Tread top = wellTreadAt(topStep);
+    Tread top = treadOfHeight(topStep);
     arm.paint(Material.none, boxOf(inside, floor, underArm(within(inside), edge)));
+    arm.paint(materials.rail, boxOf(NEWEL, floor, underArm(within(NEWEL), edge)));
     arm.paint(materials.deck, boxOf(top.x, floor, underArm(within(top.y), edge)));
-    arm.paint(materials.rail, boxOf(WELL_WALL.x, floor, underArm(within(WELL_WALL.y), edge)));
 }
 
 void tetherAnnex(Turtle up, Span heights, Annex which, Weight weight, ref const Materials materials) {
     int floor = heights.low + ANNEX_FLOOR;
-    Tread landing = wellTreadAt(ANNEX_FLOOR - 1);
+    Tread landing = treadOfHeight(ANNEX_FLOOR - 1);
     Span beside = Span(SHELL, ANNEX_WALL);
     Span inside = Span(SHELL, ANNEX_WALL - 1);
     Span deep = within(Span(-PORT, PORT - 1));
@@ -171,5 +170,5 @@ void tetherRoute(Turtle up, int height) {
         int stand = at.height + 2 + HUB_FLOOR;
         up.forward(stand / edge).stop(at.x, at.y + SHAFT_CENTER, stand % edge);
     }
-    eachStairStop!stopOn(0, height);
+    eachStairStop!stopOn(0, height - 2);
 }

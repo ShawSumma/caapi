@@ -9,12 +9,11 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Site, SitePart, Span;
 import contract.tags : KindTag, kindNamed;
-import plugins.carve.carve : Choice, Slab, emit;
+import plugins.carve.carve : Cell3, Choice, Slab, emit;
 import plugins.carve.geometry : Folded, Point, QUARTER, Space, UPPER_COLUMN_REACH, acrossOf, columnPointOf, foldedOf, fromUpper, layerOf, signedGrid, spaceOf, upperColumn;
 import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, Routing, Style, connectorOf;
 import plugins.turtle.turtle : FACE_CORNERS, PORT, TREAD_DEPTH, Turtle, Way, along, clamped, cornersOf, floorMod, higherOf, lowerOf, ownerAround, signedKleinOf, unitOf, upright;
-import plugins.turtle.vectors : Vec;
 
 enum string LOOK = "vaults:look";
 
@@ -677,8 +676,16 @@ bool isLedge(ref const Place place) {
     return place.level == GALLERY - 1 && place.wall >= WALL && place.wall < BAND;
 }
 
-Choice hallChoice(ref const Room room, ref const Space space, uint quarter, Clearing clearing, Point point) {
-    Place place = placeOf(space, point, quarter);
+Place placeFrom(ref const Place first, uint quarter) {
+    Place place = first;
+    place.edge = (first.edge + quarter) % FACE_CORNERS;
+    foreach (ref side; place.sides) {
+        side.edge = (side.edge + quarter) % FACE_CORNERS;
+    }
+    return place;
+}
+
+Choice hallChoice(ref const Room room, ref const Space space, ref const Place place, Clearing clearing, Point point) {
     if (place.level < FLOOR) {
         return underChoice(room, place, clearing);
     } else {
@@ -709,8 +716,38 @@ Choice roomChoice(ref const Room room, ref const Space space, ref const Place pl
     }
 }
 
-Point cellPointOf(ref const Space space, Vec cell) {
-    return columnPointOf(space, cast(int) floor(cell.x), cast(int) floor(cell.y), cast(int) floor(cell.z));
+Point ownColumn(ref const Space space, Point point) {
+    return point;
+}
+
+struct Column(int low, int high) {
+    Choice[QUARTER * QUARTER * (high - low + 1)][FACE_CORNERS] choices;
+
+    static size_t indexOf(int x, int y, int z) {
+        return ((z - low) * QUARTER + y) * QUARTER + x;
+    }
+
+    void choose(alias placed)(ref const Room room, ref const Space space, ref const Clearing[FACE_CORNERS] clearings) {
+        foreach (z; low .. high + 1) {
+            foreach (y; 0 .. QUARTER) {
+                foreach (x; 0 .. QUARTER) {
+                    Point point = placed(space, columnPointOf(space, x, y, z));
+                    Place first = placeOf(space, point, 0);
+                    foreach (quarter; 0 .. FACE_CORNERS) {
+                        Place place = placeFrom(first, quarter);
+                        choices[quarter][indexOf(x, y, z)] = hallChoice(room, space, place, clearings[quarter], point);
+                    }
+                }
+            }
+        }
+    }
+
+    void lay(Turtle frame, size_t quarter) const {
+        Choice chosen(Cell3 cell) {
+            return choices[quarter][indexOf(cell.x, cell.y, cell.z)];
+        }
+        emit!chosen(Slab(frame, Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(low, high)));
+    }
 }
 
 bool isCourt(ref const Space space, Point p) {
@@ -724,17 +761,17 @@ void hall(const(Api)* api, Site face, const(Risen)* risen, const(void)* data) {
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, face));
     Space space = spaceOf(corners[0]);
     Room made = roomOf(corners, space, *vaultsIn(data));
+    Clearing[FACE_CORNERS] clearings;
     foreach (index, corner; corners) {
-        uint quarter = cast(uint) index;
-        Clearing clearing = clearingAt(corner);
-        Choice choose(Vec cell) {
-            return hallChoice(made, space, quarter, clearing, cellPointOf(space, cell));
-        }
-        Choice chooseUpper(Vec cell) {
-            return hallChoice(made, space, quarter, clearing, fromUpper(space, cellPointOf(space, cell)));
-        }
-        emit!choose(Slab(upright(corner), Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(FLOOR - CRYPT_DEPTH - 1 - FOUNDATION, TOP)));
-        emit!chooseUpper(Slab(upperColumn(corner), Span(0, QUARTER - 1), Span(0, QUARTER - 1), Span(0, 2 * QUARTER - 1)));
+        clearings[index] = clearingAt(corner);
+    }
+    Column!(FLOOR - CRYPT_DEPTH - 1 - FOUNDATION, TOP) lower;
+    Column!(0, 2 * QUARTER - 1) upper;
+    lower.choose!ownColumn(made, space, clearings);
+    upper.choose!fromUpper(made, space, clearings);
+    foreach (index, corner; corners) {
+        lower.lay(upright(corner), index);
+        upper.lay(upperColumn(corner), index);
     }
 }
 

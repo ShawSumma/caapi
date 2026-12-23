@@ -186,7 +186,7 @@ void finalizeStructure(ref Graph graph, uint slot) {
     ParentList parents = graph.parents(slot);
     foreach (link; parents.links[0 .. parents.count]) {
         foreach (touch; graph.structures.touchesAt(link.slot)) {
-            LineSpec spec = graph.structures.blueprint.lines.ptr[touch.line];
+            LineSpec spec = graph.structures.blueprint.lines[touch.line];
             if (spec.isEndless()) {
                 Maybe!LineTouch crossing = crossed(touch, spec, link.side);
                 if (crossing.exists) {
@@ -205,7 +205,7 @@ void finalizeStructure(ref Graph graph, uint slot) {
 
 bool hasTouchInRange(ref const Graph graph, const(LineTouch)[] touches) {
     size_t index = 0;
-    while (index < touches.length && !isTouchInRange(touches[index], graph.structures.blueprint.lines.ptr[touches[index].line])) {
+    while (index < touches.length && !isTouchInRange(touches[index], graph.structures.blueprint.lines[touches[index].line])) {
         index += 1;
     }
     return index < touches.length;
@@ -673,7 +673,7 @@ Motion!float siteToNode(ref const GraphView view, ref const SiteFrame site, uint
 }
 
 Motion!float lineToNode(ref const GraphView view, uint line, uint slot) {
-    SiteFrame site = lineSite(view.blueprint.lines.ptr[line]);
+    SiteFrame site = lineSite(view.blueprint.lines[line]);
     return view.siteToNode(site, slot);
 }
 

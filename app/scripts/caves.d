@@ -6,7 +6,6 @@ import base.maybe : Maybe, MaybeIndex;
 import client.farfield : SurfaceColors;
 import client.farlands : FarLands, LandPlanes, LandUniforms, landPlanesAt;
 import client.world : LocalWorld;
-import app.scripts.claims : Measure, Topic, claim;
 import base.numbers : HALF_TURN, higherOf;
 import base.units : Length;
 import base.vector3 : Vec3, scaled;
@@ -173,9 +172,8 @@ void foundIn(string name, string wanted, float depth, float rise, float back, do
 
 enum string COURT_TREE = "base:oak-wood";
 enum uint MOST_TRUNK_CELLS = 8;
-enum float COURT_LIFT = 0.05f;
-enum float COURT_BACK = 0.13f;
-enum double COURT_PITCH = -35;
+enum float COURT_LIFT = 0.08f;
+enum float COURT_BACK = 0.14f;
 
 Position cellBelow(ref Script view, Position at) {
     Vec3!float up = view.game.world.graph.ensureGravityAt(at).up;
@@ -198,7 +196,7 @@ Position trunkFootOf(ref Script view, Position top) {
     return at;
 }
 
-void backroomsCourt(ref Script view) {
+Maybe!Position courtTrunk(ref Script view) {
     view.structure("backrooms");
     view.live();
     view.mode(MovementMode.noclip);
@@ -206,14 +204,34 @@ void backroomsCourt(ref Script view) {
     Maybe!Position found = firstOf(view, view.game.materialNamed(COURT_TREE));
     view.check(found.exists, "found no court tree among %u loaded nodes of the backrooms", view.game.world.graph.slotCount);
     if (found.exists) {
-        Position trunk = trunkFootOf(view, view.game.world.graph.ensureNormalized(found.value));
-        view.game.placeAt(trunk, Length(COURT_LIFT));
+        return Maybe!Position.of(trunkFootOf(view, view.game.world.graph.ensureNormalized(found.value)));
+    } else {
+        return found;
+    }
+}
+
+void backroomsCourt(ref Script view) {
+    Maybe!Position trunk = courtTrunk(view);
+    if (trunk.exists) {
+        view.game.placeAt(trunk.value, Length(COURT_LIFT));
         noclip(view, COURT_BACK, Key.back);
-        view.mode(MovementMode.walk);
-        view.wait(walk.LANDING_SECONDS);
-        view.look(climb.waypointTo(view, trunk).yaw, degrees(COURT_PITCH));
+        faceToward(view, trunk.value);
     }
     view.wait(SETTLE_SECONDS);
+}
+
+enum float COURT_ROOF_LIFT = 0.8f;
+enum float COURT_ROOF_BACK = 0.6f;
+enum double COURT_ROOF_PITCH = 40;
+
+void backroomsCourtRoof(ref Script view) {
+    Maybe!Position trunk = courtTrunk(view);
+    if (trunk.exists) {
+        view.game.placeAt(trunk.value, Length(COURT_ROOF_LIFT));
+        noclip(view, COURT_ROOF_BACK, Key.back);
+        view.look(degrees(0), degrees(COURT_ROOF_PITCH));
+    }
+    view.wait(CAVES_LOAD_SECONDS);
 }
 
 enum float UNDER_UP_DROP = 4.5f;
@@ -273,11 +291,11 @@ void lampDark(ref Script view) {
     view.step();
 }
 
-void underSpawn(float depth, float back = 0)(ref Script view) {
+void underSpawn(float depth, float back = 0, double pitch = 0)(ref Script view) {
     view.defaultWorld();
     view.mode(MovementMode.noclip);
     noclip(view, depth, Key.down);
-    view.look(degrees(UNDER_SPAWN_YAW), degrees(0));
+    view.look(degrees(UNDER_SPAWN_YAW), degrees(pitch));
     if (back > 0) {
         noclip(view, back, Key.back);
     }
@@ -375,7 +393,7 @@ void farRock(ref Script world) {
                 below = rockMeeting(made, planes.count, planes.eye, down);
                 above = rockMeeting(made, planes.count, planes.eye, down * -1.0);
             }
-            world.claim(Topic.structures, "The bottom rock goes on past the loaded world as the surface it is: from three units over it, a look straight down that leaves the loaded world meets the far rock at the rock's own distance below, and a look straight up does not meet it.", listed && below.exists && fabs(below.value - over) < ROCK_AGREES && !above.exists, Measure.of("units over the rock", over), Measure.of("units to the far rock straight down", metOr(below)), Measure.of("units to it straight up, -1 for none", metOr(above)), Measure.of("land planes listed", cast(size_t) planes.count));
+            world.check(listed && below.exists && fabs(below.value - over) < ROCK_AGREES && !above.exists, "%.3f units over the bottom rock the far rock is met %.3f down and %.3f up, -1 for none, past %u land planes", over, metOr(below), metOr(above), planes.count);
             lands.release();
             surfaces.release();
         }

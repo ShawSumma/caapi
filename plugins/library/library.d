@@ -12,8 +12,8 @@ import contract.tags : KindTag, MaybeIndex, RoomTag, kindNamed, tagNamed;
 import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, HALF_WIDTH, Routing, Style, connectorOf;
 import plugins.library.bookvoid : BookVoid, VoidMaterials, VoidTuning;
-import plugins.library.flights : FlightStop, STORY, eachFlightStop, flightDown;
-import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, Turtle, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, ringRows, roll, upright;
+import plugins.library.flights : FlightStop, STORY, eachFlightStop, stairDown;
+import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, ringRows, roll, upright;
 
 enum string LOOK = "library:look";
 
@@ -67,8 +67,8 @@ enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * STORY, 2, 2), Rhythm(2 * STORY, STORY + 2, 2)];
 
 enum int SIGN_HEIGHT = 3;
-immutable Cell[4] MOUTH_POSTS = [Cell(7, 7), Cell(-8, 7), Cell(7, -8), Cell(-8, -8)];
-enum int ROOM_ROOF = STORY;
+immutable Cell[4] MOUTH_POSTS = [Cell(6, 6), Cell(-7, 6), Cell(6, -7), Cell(-7, -7)];
+enum int ROOM_ROOF = STORY + 1;
 enum Span DESK_SPAN = Span(-1, 0);
 enum int PLATE_X = -2;
 enum int EDITOR_X = -4;
@@ -90,6 +90,7 @@ enum double WELL = 4.5;
 enum double SHELF = 10.5;
 enum double RIM = 12;
 enum double EVERYWHERE = 100;
+enum int TOP_TREAD = STORY;
 enum int ROUTE_EDGES = 20;
 enum int LAMP_SPOT = 6;
 enum double WALLED_PAST_CRUST = 0.5;
@@ -196,7 +197,7 @@ struct Tuning {
     double pressLots;
     double labLots;
     double benchLots;
-    int galleriesBelow;
+    int spiralBelow;
     double roomOdds;
     double basementRoomOdds;
     double roomLoopOdds;
@@ -704,21 +705,6 @@ void shelving(Turtle tower, Span z, ref const Materials materials) {
     }
 }
 
-void descent(Turtle tower, int length, int lowest, int highest, Material stair) {
-    Turtle within = tower;
-    within.heights = Span(0, length - 1);
-    foreach (floor; lowest .. highest + 1) {
-        flightDown(within, floor, stair);
-    }
-}
-
-void galleries(Turtle tower, Span z, Material floor, Material well) {
-    Rows ring = ringRows(tower.column(), WELL, SHELF);
-    Rows core = ringRows(tower.column(), 0, WELL);
-    tower.paintRows(floor, ring, z, Rhythm(STORY, 0, 1));
-    tower.paintRows(well, core, z, Rhythm(STORY, 0, 1));
-}
-
 struct Ends {
     int walls;
     int landing;
@@ -730,7 +716,7 @@ Ends endsOf(Turtle foot, int length, ref const Tuning tuning) {
         return Ends(int.min, int.min);
     } else {
         int walls = -cast(int) ceil((crust + WALLED_PAST_CRUST) * length);
-        return Ends(walls, (floorDiv(walls, length) - tuning.galleriesBelow) * length);
+        return Ends(walls, (floorDiv(walls, length) - tuning.spiralBelow) * length);
     }
 }
 
@@ -850,21 +836,16 @@ void stacksDown(Turtle tower, int segment, int length, Ends ends, Material floor
     if (slab.low <= slab.high) {
         stories(tower, EVERYWHERE, Span(slab.low - bottom, slab.high - bottom), floor, materials);
     }
-    if (ends.walls > bottom) {
-        galleries(tower, Span(0, lowerOf(ends.walls - 1, top) - bottom), floor, materials.well);
-    }
-    int highest = length / STORY;
-    int lowest = 0;
+    int lastTread = TURN_TREADS - 1;
     if (segment == 0) {
-        highest = 1;
+        lastTread = TOP_TREAD;
         Rows cap = ringRows(tower.column(), 0, WELL);
         tower.paintRows(materials.ceiling, cap, Span(ROOF, ROOF));
     }
     if (bottom == ends.landing) {
-        lowest = 1;
         roomShell(tower, materials);
     }
-    descent(tower, length, lowest, highest, materials.stair);
+    stairDown(tower, lastTread, materials.stair);
     if (bottom == ends.landing) {
         copyRoom(tower, floor, materials);
     }

@@ -15,7 +15,7 @@ import common.worldgen.blueprint : Under;
 import common.worldgen.climate : Climate, smoothRamp;
 import common.worldgen.climatehere : ClimateHere, loadedClimateHere;
 import common.worldgen.generation : anchorMotionOf;
-import common.worldgen.horospheres : EdgeLine, Fill, GROUND_REACH, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
+import common.worldgen.horospheres : EdgeLine, Fill, GROUND_REACH, Grounds, HorosphereId, HorosphereRef, Horospheres, MOST_GROUNDS, ROOT, bottomOf, columnDistanceOf, ensureHorospheresAt, groundsIn, heightAbove, undersideOf;
 import common.worldgen.plane : Plane;
 import common.worldgen.structure : edgeLength;
 import common.worldgen.zones : zonedOr;
@@ -124,10 +124,11 @@ const(Under)* underAt(ref const Graph graph, Position position) {
         Climate here = graph.loadedClimateHere(slot, point).over(graph.horospheres.dressOf(nearest.horosphere));
         float depth = -heightAbove(here.relief, nearest.altitude, fill);
         float underside = -heightAbove(here.relief, -undersideOf(graph.horospheres.crustOf(nearest.horosphere), here), fill);
+        float bottom = -heightAbove(here.relief, -bottomOf(graph.horospheres.crustOf(nearest.horosphere), here), fill);
         size_t deepest = unders.length;
         float deepestStart = 0;
         foreach (index, ref under; unders) {
-            float start = startOf(under, underside);
+            float start = startOf(under, underside, bottom);
             if (under.isOver(nearest.horosphere, tag) && depth > start && (deepest == unders.length || start > deepestStart)) {
                 deepest = index;
                 deepestStart = start;
@@ -162,12 +163,14 @@ bool probeBelowBottom(ref GraphView view, uint slot) {
     }
 }
 
-float startOf(ref const Under under, float underside) {
+float startOf(ref const Under under, float underside, float bottom) {
     final switch (under.below) {
         case Below.ground:
             return under.depth;
         case Below.crust:
             return underside + under.depth;
+        case Below.withinBottom:
+            return bottom - under.depth;
     }
 }
 

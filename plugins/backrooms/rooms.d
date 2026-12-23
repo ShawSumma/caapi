@@ -37,6 +37,7 @@ enum int PILLAR_LIGHT = 2;
 enum int POOL_RIM = 2;
 enum int COURT_CROWN = 2;
 enum int COURT_CROWN_DEPTH = 2;
+immutable int[2] COURT_STEPS = [1, 3];
 enum int GRID_OFFSET = 8;
 enum int GRID_SIZE = 32;
 enum size_t MOST_ROOMS = 64;
@@ -678,14 +679,10 @@ bool isShaft(ref const Frame f, int x, int y) {
     return f.hasPort() && x <= SHAFT && y <= SHAFT;
 }
 
-void lightAt(ref Frame f, Material material, int x, int y, int z) {
-    if (material != Material.none && !isShaft(f, x, y)) {
-        f.paint(material, boxOf(Span(x, x), Span(y, y), Span(z, z)));
-    }
-}
-
 void light(ref Frame f, Material material, int x, int y) {
-    lightAt(f, material, x, y, ceilingZ(f));
+    if (material != Material.none && !isShaft(f, x, y)) {
+        f.paint(material, boxOf(Span(x, x), Span(y, y), Span(ceilingZ(f), ceilingZ(f))));
+    }
 }
 
 Span sideSpan(Region room, Side side) {
@@ -908,15 +905,19 @@ void maze(ref Frame f, ref const Doors[4] lines) {
     }
 }
 
-int chapelTop(int base, int room) {
-    return base + room + 1 + CHAPEL_RISE;
+int chapelTop(ref const Frame f) {
+    if (f.isTop()) {
+        return ceilingZ(f);
+    } else {
+        return ceilingZ(f) + CHAPEL_RISE;
+    }
 }
 
 void chapel(ref Frame f) {
     Region region = f.region;
     int depth = SEPARATION;
     int floor = f.base - depth;
-    int top = chapelTop(f.base, f.room);
+    int top = chapelTop(f);
     Region around = Region(Span(region.x.low - 1, region.x.high + 1), Span(region.y.low - 1, region.y.high + 1));
     f.paint(f.biome.wall, boxOf(around.x, around.y, Span(floor, f.base)));
     f.paint(f.biome.wall, boxOf(around.x, around.y, Span(ceilingZ(f), top)));
@@ -942,10 +943,11 @@ void chapel(ref Frame f) {
     }
     Span windowX = Span(middleCell(region.x), middleCell(region.x) + 1);
     Span windowY = Span(middleCell(region.y), middleCell(region.y) + 1);
-    f.paint(rooms.window, boxOf(windowX, windowY, Span(top, top)));
-    f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(top + ROOF, top + ROOF)));
     if (f.isTop()) {
-        f.paint(rooms.roof, boxOf(windowX, windowY, Span(top + 2 * ROOF, top + 2 * ROOF)));
+        f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(top, top)));
+    } else {
+        f.paint(rooms.window, boxOf(windowX, windowY, Span(top, top)));
+        f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(top + ROOF, top + ROOF)));
     }
     f.paint(rooms.sunlight, boxOf(windowX, windowY, Span(floor, floor)));
     int farWall = region.y.high + 1;
@@ -1012,26 +1014,24 @@ void court(ref Frame f) {
     Span y = f.region.y;
     int treeX = middleCell(x);
     int treeY = middleCell(y);
-    int top = chapelTop(f.base, f.room);
     const(Rooms)* rooms = &f.tables.rooms;
-    Span aroundX = Span(x.low - 1, x.high + 1);
-    Span aroundY = Span(y.low - 1, y.high + 1);
-    f.paint(f.biome.wall, boxOf(aroundX, aroundY, Span(ceilingZ(f), top)));
-    f.paint(Material.none, boxOf(x, y, Span(ceilingZ(f), top - 1)));
-    f.paint(f.biome.ceiling, boxOf(x, y, Span(top, top)));
-    f.paint(rooms.roof, boxOf(aroundX, aroundY, Span(top + ROOF, top + ROOF)));
     int lampX = x.low + LIGHT_FROM;
     while (lampX <= x.high) {
         int lampY = y.low + LIGHT_FROM;
         while (lampY <= y.high) {
-            lightAt(f, f.biome.light, lampX, lampY, top);
+            light(f, f.biome.light, lampX, lampY);
             lampY += LIGHT_EVERY;
         }
         lampX += LIGHT_EVERY;
     }
-    f.paint(rooms.lawn, boxOf(x, y, Span(f.base, f.base)));
+    int lawn = f.base - cast(int) COURT_STEPS.length;
+    f.paint(rooms.lawn, boxOf(x, y, Span(lawn, f.base)));
+    foreach (step, inset; COURT_STEPS) {
+        int cleared = f.base - cast(int) step;
+        f.paint(Material.none, boxOf(Span(x.low + inset, x.high - inset), Span(y.low + inset, y.high - inset), Span(cleared, cleared)));
+    }
     int reach = lowerOf(COURT_CROWN, (lowerOf(width(x), width(y)) - 1) / 2);
-    int crown = top - 2;
+    int crown = f.base + f.room;
     Span wideX = Span(treeX - reach, treeX + reach);
     Span wideY = Span(treeY - reach, treeY + reach);
     Span narrowX = Span(treeX - reach + 1, treeX + reach - 1);
@@ -1040,7 +1040,7 @@ void court(ref Frame f) {
     f.paint(rooms.leaves, boxOf(wideX, narrowY, broad));
     f.paint(rooms.leaves, boxOf(narrowX, wideY, broad));
     f.paint(rooms.leaves, boxOf(narrowX, narrowY, Span(crown, crown)));
-    f.paint(rooms.trunk, boxOf(Span(treeX, treeX), Span(treeY, treeY), Span(f.base + 1, crown - 1)));
+    f.paint(rooms.trunk, boxOf(Span(treeX, treeX), Span(treeY, treeY), Span(lawn + 1, crown - 1)));
 }
 
 void opened(ref Frame f, Plan plan) {

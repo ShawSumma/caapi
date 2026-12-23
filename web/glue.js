@@ -750,12 +750,15 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         try {
             if (kept.has(name) && localStorage.getItem(name) === null) {
                 console.error("not saving " + name + ": it was cleared from the browser's storage while the game ran");
+                return false;
             } else {
                 localStorage.setItem(name, btoa(parts.join("")));
                 kept.add(name);
+                return true;
             }
         } catch (error) {
             console.error("could not save: " + error);
+            return false;
         }
     };
 

@@ -1,6 +1,6 @@
 module plugins.arbor.arbor;
 
-import core.stdc.math : atanh, cos, cosh, floor, sin, sinh, sqrt;
+import core.stdc.math : atanh, cosh, floor, sinh, sqrt;
 import contract.api : Api, Declare, dataOf;
 import contract.binding : bound;
 import contract.content : Content, stateOf;
@@ -11,26 +11,25 @@ import contract.site : Site, Span, Spot;
 import contract.tags : KindTag, RoomTag, kindNamed, tagNamed;
 import plugins.grounds.tree : Bough, Growth, MOST_TRACED, Mode, ORDERS, Plan, Reach, TIP_LEAVES, TRUNK_RADIUS, TreeMaterials = Materials, Trunk, branch, growthOf, isGrownAt, planned, segment, siteDistance, treeOf;
 import plugins.turtle.lorentz : minkowski;
-import plugins.turtle.turtle : Drawing, FULL_TURN, Offset, QUARTER_TURN, RADIANS_PER_DEGREE, Rows, Switchback, Tread, Turtle, boxOf, floorMod, higherOf, isWithin, lawn, middle, mixed, ringRows, roll, signedKleinOf;
+import plugins.turtle.turtle : Drawing, Offset, QUARTER_TURN, Rows, STAIR_HEADROOM, TREAD_THICKNESS, TURN_TREADS, Turtle, boxOf, floorMod, higherOf, lawn, mixed, onWedge, ringRows, roll, signedKleinOf, treadSpan, wedgeRows;
 
 enum double TREAD_IN = TRUNK_RADIUS - 1;
-enum Switchback STAIR = Switchback(Span(4, 5), Span(6, 7), -5, 5);
-enum int STAIR_HEADROOM = 4;
-enum int TREAD_THICKNESS = 2;
+enum double ROOM_IN = TRUNK_RADIUS + 1.5;
+enum double TREAD_OUT = 8.5;
 enum double DECK_OUT = 9.5;
 enum double RAIL_IN = 8.5;
+enum double ROUTE_RADIUS = 6.5;
 enum int BURIED_TREADS = 8;
 enum int DECK_EVERY = 3;
-enum int ROUTE_TURNS = 8;
-enum uint RIM_SLOTS = 24;
-enum uint LANTERN_EVERY = 6;
+enum int ROUTE_TURNS = 4;
+enum int LANTERN_EVERY = 6;
 enum int LANTERN_HEIGHT = 2;
-enum uint BENCH_SLOT = 8;
+enum int BENCH_TREAD = LANTERN_EVERY / 2;
 enum uint TREE_EDGES = 2;
 enum double ROOT_SHARE = 0.1;
 enum string ARBOR_KIND = "arbor:tree";
 enum KindTag ARBOR_TAG = kindNamed(ARBOR_KIND);
-immutable Spot SPAWN = Spot(6, -10, 0);
+immutable Spot SPAWN = Spot(6, 0, 0);
 
 struct Materials {
     Material step;
@@ -60,21 +59,21 @@ const(Arbor)* arborIn(const(void)* data) {
     return dataOf!(const(Arbor)*)(data);
 }
 
-Offset onRim(uint slot, double radius) {
-    double angle = (slot + 0.5) * FULL_TURN / RIM_SLOTS * RADIANS_PER_DEGREE;
-    return Offset(cast(float)(radius * cos(angle)), cast(float)(radius * sin(angle)));
-}
-
 void climb(Turtle tower, int bottom, int ground, ref const Materials materials) {
-    foreach (index; -STAIR_HEADROOM .. tower.edgeCells()) {
-        Tread tread = STAIR.treadAt(index);
-        int height = bottom + index;
-        Span thick = Span(index - TREAD_THICKNESS + 1, index);
-        if (height >= ground) {
-            tower.paint(Material.none, boxOf(tread.x, tread.y, Span(index + 1, index + STAIR_HEADROOM)));
-            tower.paint(materials.step, boxOf(tread.x, tread.y, thick));
-        } else if (height >= ground - BURIED_TREADS) {
-            tower.fill(materials.step, boxOf(tread.x, tread.y, thick));
+    Rows[TURN_TREADS] treads = wedgeRows(tower.column(), TREAD_IN, TREAD_OUT);
+    Rows[TURN_TREADS] rooms = wedgeRows(tower.column(), ROOM_IN, TREAD_OUT);
+    foreach (tread; -STAIR_HEADROOM .. TURN_TREADS) {
+        Rows* wedge = &treads[floorMod(tread, TURN_TREADS)];
+        Rows* room = &rooms[floorMod(tread, TURN_TREADS)];
+        int height = bottom + tread;
+        if (height >= ground - TREAD_THICKNESS) {
+            tower.clearOver(*room, tread);
+        }
+        if (tread >= 0 && height >= ground - BURIED_TREADS) {
+            tower.fillRows(materials.step, *wedge, treadSpan(tread));
+            if (height >= ground) {
+                tower.paintRows(materials.step, *room, treadSpan(tread));
+            }
         }
     }
 }
@@ -84,13 +83,13 @@ void deck(Turtle tower, ref const Materials materials) {
     Rows rail = ringRows(tower.column(), RAIL_IN, DECK_OUT);
     tower.fillRows(materials.deck, floor, Span(0, 0));
     tower.fillRows(materials.post, rail, Span(1, 1));
-    foreach (lantern; 0 .. RIM_SLOTS / LANTERN_EVERY) {
-        Offset at = onRim(lantern * LANTERN_EVERY, RAIL_IN);
+    foreach (lantern; 0 .. TURN_TREADS / LANTERN_EVERY) {
+        Offset at = onWedge(lantern * LANTERN_EVERY, RAIL_IN);
         int x = cast(int) at.x;
         int y = cast(int) at.y;
         tower.fill(materials.lantern, boxOf(Span(x, x), Span(y, y), Span(2, LANTERN_HEIGHT)));
     }
-    Offset bench = onRim(BENCH_SLOT, RAIL_IN);
+    Offset bench = onWedge(BENCH_TREAD, RAIL_IN);
     int benchX = cast(int) bench.x;
     int benchY = cast(int) bench.y;
     tower.paint(materials.bench, boxOf(Span(benchX, benchX), Span(benchY, benchY), Span(1, 1)));
@@ -136,9 +135,9 @@ enum double VINE_OUT = DECK_OUT - 0.5;
 void vines(Turtle tower, Growth growth, int segment, Material stem) {
     ulong deckHash = mixed(growth.tree, segment);
     foreach (vine; 0 .. DECK_VINES) {
-        uint slot = cast(uint)(mixed(deckHash, VINE_SALT + vine) % RIM_SLOTS);
+        int slot = cast(int)(mixed(deckHash, VINE_SALT + vine) % TURN_TREADS);
         int length = LEAST_VINE + cast(int)(roll(deckHash, VINE_LENGTH_SALT + vine) * (MOST_VINE - LEAST_VINE + 1));
-        Offset at = onRim(slot, VINE_OUT);
+        Offset at = onWedge(slot, VINE_OUT);
         int x = cast(int) at.x;
         int y = cast(int) at.y;
         tower.fill(stem, boxOf(Span(x, x), Span(y, y), Span(-length, -1)));
@@ -466,7 +465,7 @@ RoomTag builtRoomAt(Growth growth, int segment, int cells, Trunk trunk, Spot at)
         return RoomTag.init;
     } else if (isDeckAt(growth, segment, cells) && across < DECK_OUT && !(at.z < 1) && at.z < 1 + DECK_HEADROOM) {
         return RoomTag.of(DECK_AREA);
-    } else if (isWithin(at.x, STAIR.landing()) && isWithin(at.y, STAIR.run()) && segment * cells + at.z > growth.ground) {
+    } else if (across < TREAD_OUT && segment * cells + at.z > growth.ground) {
         return RoomTag.of(STAIR_AREA);
     } else {
         return RoomTag.init;
@@ -511,10 +510,11 @@ const(Arbor)* enteredArbor(const(void)* data) {
 }
 
 void route(Turtle tower) {
-    tower.stop(SPAWN.x, SPAWN.y, SPAWN.z);
-    foreach (index; 0 .. ROUTE_TURNS * STAIR.period()) {
-        Tread tread = STAIR.treadAt(index);
-        tower.stop(middle(tread.x), middle(tread.y), index + 1);
+    Offset foot = onWedge(0, TREAD_OUT + 2);
+    tower.stop(foot.x, foot.y, 0);
+    foreach (tread; 0 .. ROUTE_TURNS * TURN_TREADS) {
+        Offset at = onWedge(tread, ROUTE_RADIUS);
+        tower.stop(at.x, at.y, tread + 1);
     }
 }
 

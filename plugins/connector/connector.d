@@ -6,13 +6,19 @@ import contract.grounds : Risen;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag;
-import plugins.connector.course : Course, Gate, IMPERIAL, Step, TIGHT, quartersOf;
+import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
 import plugins.connector.dress : End, Half, band, boughs, crown, knots, lamp, roomsOf, roots, trunk;
 import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
 import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, FACE_CORNERS, Offset, STORY, Turtle, aroundCorner, boxOf, cellFrom, cornersOf, floorMod, layDoorstep, mixed, risenSpan, surfaceCell, upright;
 
 enum int BROAD_HALF = 10;
+enum int SPIRAL_HALF = 9;
+enum int COLUMN_HALF = 2;
+enum int COLUMN_LAMP_EVERY = 14;
+enum int PAD_DEPTH = 8;
+enum Span PAD_WIDTH = Span(-8, 7);
+enum int WELL_CATCH = 7;
 enum int INNER = HALF_WIDTH - 1;
 enum int FLIP_SLACK = 2;
 enum int TUNNEL_GAP = 5;
@@ -120,6 +126,7 @@ struct Stair {
 
 enum Shell : ubyte {
     tower,
+    spiral,
     hall,
     hidden,
     paired,
@@ -132,6 +139,8 @@ Stair stairOf(Shell shell, Layout layout) {
             return Stair.walled(layout);
         case Shell.hidden:
             return Stair.bare();
+        case Shell.spiral:
+            return Stair.open(&GRAND, SPIRAL_HALF, layout);
         case Shell.hall:
             return Stair.open(&IMPERIAL, BROAD_HALF, layout);
     }
@@ -183,6 +192,23 @@ void deck(Turtle tower, Palette palette, int half, Layout layout) {
 void core(Turtle tower, Material material, Material band, Layout layout) {
     tower.paint(material, boxOf(CORE, CORE, riseOf(layout)));
     tower.paint(band, boxOf(CORE, CORE, riseOf(layout)), Rhythm(TIGHT.period, floorMod(layout.base, TIGHT.period), 1));
+}
+
+void ring(Turtle tower, Material material, int half, Span z, Rhythm rows) {
+    tower.paint(material, boxOf(Span(-half, half - 1), Span(-half, -half), z), rows);
+    tower.paint(material, boxOf(Span(-half, half - 1), Span(half - 1, half - 1), z), rows);
+    tower.paint(material, boxOf(Span(-half, -half), Span(-half, half - 1), z), rows);
+    tower.paint(material, boxOf(Span(half - 1, half - 1), Span(-half, half - 1), z), rows);
+}
+
+void spiral(Turtle tower, Palette palette, Layout layout, Material light) {
+    deck(tower, palette, SPIRAL_HALF, layout);
+    tower.paint(palette.wall, square(COLUMN_HALF, riseOf(layout)));
+    ring(tower, light, COLUMN_HALF, roomOf(layout), Rhythm(COLUMN_LAMP_EVERY, floorMod(layout.base + COLUMN_LAMP_EVERY / 2, COLUMN_LAMP_EVERY), 1));
+}
+
+void pad(Turtle door, int half, int floor, Material material) {
+    door.paint(material, boxOf(Span(-half, -half + PAD_DEPTH - 1), PAD_WIDTH, Span(floor, floor)));
 }
 
 void post(Turtle tower, Palette palette, int x, int y, Layout layout, ref const Materials materials) {
@@ -491,7 +517,7 @@ Style chosenStyle(Turtle site, ref const Risen risen, uint upperTag, Connection 
 Style rolledStyle(Turtle site, ref const Risen risen, uint upperTag, ref const Materials materials) {
     Style rolled = styleOf(risen.lower, upperTag, site.probeHash(SitePart.vertex), materials);
     if (rolled == Style.straight && risen.edges > MOST_FLIGHT_EDGES) {
-        return Style.tower;
+        return Style.spiral;
     } else {
         return rolled;
     }
@@ -600,6 +626,9 @@ void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, L
         case Style.tower:
             climbingBridge(site, risen, Shell.tower, palette, how, layout, ends);
             break;
+        case Style.spiral:
+            climbingBridge(site, risen, Shell.spiral, palette, how, layout, ends);
+            break;
         case Style.hall:
             climbingBridge(site, risen, Shell.hall, palette, how, layout, ends);
             break;
@@ -615,7 +644,7 @@ void bridge(Turtle site, ref const Risen risen, uint upperTag, Connection how, L
             if (probeSweeps(site, risen, how.pick, palette, *materials, sweeps, gaps)) {
                 sweep(palette, sweeps, gaps, how.routing, *materials);
             } else {
-                climbingBridge(site, risen, Shell.tower, palette, how, layout, ends);
+                climbingBridge(site, risen, Shell.spiral, palette, how, layout, ends);
             }
             break;
     }
@@ -639,6 +668,9 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
         case Shell.tower:
             shell(tower, palette, layout, *materials);
             break;
+        case Shell.spiral:
+            spiral(tower, palette, layout, materials.light);
+            break;
         case Shell.hall:
             hall(tower, palette, layout, *materials);
             break;
@@ -651,6 +683,10 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
             break;
     }
     climb(tower, stair, palette.floor, above.floor, layout);
+    if (stair.course is &TIGHT) {
+        int flip = layout.base + layout.flip;
+        tower.paint(above.floor, boxOf(CORE, CORE, Span(flip + WELL_CATCH, flip + WELL_CATCH + 1)));
+    }
     if (kind == Shell.hidden) {
         core(tower, palette.trim, palette.trim, layout);
     }
@@ -660,6 +696,10 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
     }
     Turtle lowerDoor = lowerLandfall(tower, stair).door;
     Turtle upperDoor = upperLandfall(tower, stair, layout).door;
+    if (kind == Shell.spiral) {
+        pad(lowerDoor, stair.half, layout.base, palette.floor);
+        pad(upperDoor, stair.half, layout.base + layout.top, above.floor);
+    }
     footing(tower, palette.wall, stair.half, layout.base, End.lower);
     footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper);
     fitDoor(lowerDoor, stair.half, layout.base, End.lower, 0, landing);

@@ -11,6 +11,7 @@ import base.clock : FrameClock, MILLISECONDS_PER_SECOND, nowSeconds;
 import base.bits : Bits;
 import base.maybe : Maybe;
 import base.names : textFor;
+import base.numbers : lowerOf;
 import base.readiness : Readiness;
 import base.units : Time;
 import client.arguments : ExitStatus, REPORT_UNOPENED, StartupError, closeReport, exitStatus, openReport, sliceOf;
@@ -24,6 +25,7 @@ import client.png : writePng;
 import client.spare : spendSpare;
 import client.system : dataPathOf, handleStopSignals, makeParentDirectories, visitFiles;
 import client.tasks : usableWorkers;
+import client.world : DISPLAY_FRAME_MILLISECONDS;
 import common.settings : CHUNK_DIMENSION;
 import contract.flags : Flags;
 import plugins.game.clicks : HudClick, clickHud, hudClickOf;
@@ -34,16 +36,16 @@ import plugins.game.input : BUTTON_NAME_CAPACITY, Controls, Request, buttonName,
 import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
-import plugins.game.notes : NOTE_CAPACITY, NoteKind;
-import base.stdio : printed;
+import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickOf;
-import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
+import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow, tellSnapshot;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, SaveName;
 
 enum uint WINDOW_WIDTH = 1280;
 enum uint WINDOW_HEIGHT = 720;
+enum double DISPLAY_FRAME_EASING = 1.05;
 enum size_t PATH_CAPACITY = 4096;
 enum string SAVE_DIRECTORY = "saves";
 enum string SAVE_SUFFIX = ".save";
@@ -304,7 +306,7 @@ void savePathOf(SaveName name, ref char[PATH_CAPACITY] path) {
 }
 
 void currentPathOf(ref const Session own, SaveName name, ref char[PATH_CAPACITY] path) {
-    if (own.chosenSave !is null) {
+    if (own.chosenSave !is null && name == own.flow.saveName) {
         snprintf(path.ptr, path.length, "%s", own.chosenSave);
     } else {
         savePathOf(name, path);
@@ -334,14 +336,19 @@ Maybe!(Array!ubyte) savedGame(void* host, SaveName name) {
     return readFile(path.ptr);
 }
 
-void saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
+Saved saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
     Session* own = cast(Session*) host;
-    if (!own.isDriven) {
+    if (own.isDriven) {
+        return Saved.absent;
+    } else {
         char[PATH_CAPACITY] path = 0;
         currentPathOf(*own, name, path);
         makeParentDirectories(path.ptr);
-        if (!writeFile(path.ptr, bytes)) {
+        if (writeFile(path.ptr, bytes)) {
+            return Saved.present;
+        } else {
             fprintf(stderr, "cannot write the save %s\n", path.ptr);
+            return Saved.absent;
         }
     }
 }
@@ -403,8 +410,9 @@ void configChanged(void* host) {
     own.saveConfig();
 }
 
-void pictureAsked(void* host) {
+void pictureAsked(void* host, ref Game game, Saved kept) {
     Session* own = cast(Session*) host;
+    own.gameKept = kept;
     own.marks.set(SessionMark.pictureAsked);
 }
 
@@ -439,6 +447,7 @@ struct Session {
     const(char)* chosenSave;
     WorldFlow flow;
     Flags!SessionMark marks;
+    Saved gameKept;
     MouseCapture mouse;
     PointerGrab grab;
     CaptureWriter capture;
@@ -863,8 +872,8 @@ struct Session {
         }
 
         void handleRawMotion(const(XIRawEvent)* raw) {
-            if (pointer.deviceId != Maybe!int.of(raw.deviceid)) {
-                loadPointerAxes(raw.deviceid);
+            if (pointer.deviceId != Maybe!int.of(raw.sourceid)) {
+                loadPointerAxes(raw.sourceid);
             }
             double[POINTER_AXES] delta = [0, 0];
             int valueIndex = 0;
@@ -1047,14 +1056,14 @@ struct Session {
 
     void finishPicture() {
         if (renderer.capturedImage() !is null) {
-            writePicture(renderer.capturedImage());
+            tellSnapshot(game, gameKept, writePicture(renderer.capturedImage()));
         } else if (marks.has(SessionMark.pictureAsked) && !renderer.captureMarks.has(CaptureMark.copying)) {
-            game.write(0, "the picture could not be taken");
+            tellSnapshot(game, gameKept, Saved.absent);
         }
         marks.clear(SessionMark.pictureAsked);
     }
 
-    void writePicture(const(ubyte)[] image) {
+    Saved writePicture(const(ubyte)[] image) {
         uint width = renderer.capturedExtent.width;
         uint height = renderer.capturedExtent.height;
         Array!ubyte pixels;
@@ -1068,13 +1077,13 @@ struct Session {
             picturePathOf(number, path);
         }
         makeParentDirectories(path.ptr);
-        char[NOTE_CAPACITY] note;
-        if (writePng(path.ptr, width, height, pixels.slice())) {
-            game.write(0, printed(note[], "picture kept as %s", path.ptr));
-        } else {
-            game.write(0, printed(note[], "could not write the picture %s", path.ptr));
+        Saved written = Saved.present;
+        if (!writePng(path.ptr, width, height, pixels.slice())) {
+            fprintf(stderr, "cannot write the picture %s\n", path.ptr);
+            written = Saved.absent;
         }
         pixels.release();
+        return written;
     }
 
     void updateWindowTitle() {
@@ -1088,10 +1097,11 @@ struct Session {
         double started = nowSeconds();
         FrameClock clock = FrameClock.startingAt(started);
         meter = FrameMeter.startingAt(started);
+        double displayFrame = DISPLAY_FRAME_MILLISECONDS;
         flow.lastSave = started;
         while (isRunning) {
             double waitStart = nowSeconds();
-            spendSpare(game.world);
+            spendSpare(game.world, displayFrame);
             renderer.waitForDisplay();
             double now = nowSeconds();
             if (renderer.core.isPresentWaitable()) {
@@ -1099,6 +1109,7 @@ struct Session {
             }
             game.world.joinAhead();
             Time dt = Time(cast(float) clock.tick(now, MOST_STEP_SECONDS));
+            displayFrame = lowerOf(DISPLAY_FRAME_MILLISECONDS, lowerOf(displayFrame * DISPLAY_FRAME_EASING, dt.value * MILLISECONDS_PER_SECOND));
             mouseDx = 0;
             mouseDy = 0;
             pollEvents();

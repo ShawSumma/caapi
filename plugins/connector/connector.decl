@@ -19,6 +19,7 @@ kind connector-pair {
     lower: name ground
     upper: name ground
     tower: share-of-pair
+    spiral: share-of-pair
     straight: share-of-pair
     hall: share-of-pair
     hidden: share-of-pair

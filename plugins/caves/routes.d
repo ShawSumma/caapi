@@ -6,7 +6,7 @@ import plugins.carve.carve : axisOf, fromAlong;
 import plugins.caves.caves : Helix, Tube, gullyFloor, helixOf, strayAt, tubeTo;
 import plugins.caves.graph : Bed, Memo, Root, Vertex, Ways, daylightOf, downOf, entranceOf, hasDaylightBeside, isLevelWay, isOpenVertex, isOverVoid, isSurface, jointOf, keepsInRock, neighborOf, probeSunk, probeWell, vertexAt;
 import plugins.caves.tables : ADIT_DOOR, ADIT_RELIEF, ADIT_STOPS, CENTRE_STOP, CHUTE_ENTRY, DOOR_OUT, DRAIN_SALT, Entrance, Form, GULLY_LONG, GULLY_STOPS, Joint, LANDING_STOP, LINK_STOPS, MOST_ADIT_SITES, MOST_DESCENT, MOST_ENTRY_TRIES, MOST_STOPS, SURFACE_BAND, TUBE_STOPS;
-import plugins.caves.tiles : isInOpen;
+import plugins.caves.tiles : isInOpen, isStairDrain;
 import plugins.turtle.turtle : Flight, Found, Hashes, Lie, PI, Tread, Turtle, VERTICAL_SLACK, WAYS, WAY_COUNT, Way, along, flightAt, lieOf, middle, opposite, unitOf, wellTreadAt, wound;
 import plugins.turtle.vectors : Vec, dot, plus, scaled;
 
@@ -281,7 +281,7 @@ bool hasChuteBelow(ref const Vertex at, ref Bed bed) {
     ulong hash = down.probeHash(SitePart.edge);
     if (!(fabs(fabs(lie.far - lie.near) - edge) < VERTICAL_SLACK && lie.near < -SURFACE_BAND && lie.far < -SURFACE_BAND && lie.far < lie.near)) {
         return false;
-    } else if (!(unitOf(hash, DRAIN_SALT) < bed.tuning.drainOdds)) {
+    } else if (!(unitOf(hash, DRAIN_SALT) < bed.tuning.drainOdds) || isStairDrain(hash, bed)) {
         return false;
     } else {
         return isInOpen(down.forward(1), lie.far) && keepsInRock(at, at.frame.probeHash(SitePart.vertex), bed) && probeWell(at, bed).found == Found.none && isOpenVertex(at, bed);

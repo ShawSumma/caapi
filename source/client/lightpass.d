@@ -2,7 +2,7 @@ module client.lightpass;
 
 import core.stdc.math : logf, roundf;
 import core.stdc.stdlib : free, malloc;
-import core.stdc.string : memcpy, memset;
+import core.stdc.string : memcpy, memmove, memset;
 import base.array : Array;
 import base.clock : Deadline, PhaseTimes, nowMilliseconds;
 import base.maybe : Maybe;
@@ -19,7 +19,7 @@ import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
 import common.worldgen.gravity : stepUpIn;
 import contract.material : MOST_MATERIALS, Material;
 import geometry.cube : AXIS_COUNT, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
-import geometry.honeycomb : CORNER_COUNT, Corner;
+import geometry.honeycomb : CORNER_COUNT, Corner, Face, faces;
 
 enum float LIGHT_STEP = 0.85f;
 enum uint CORNERS_AROUND = 1 << AXIS_COUNT;
@@ -28,6 +28,10 @@ enum uint AIR_FIELD = 0;
 enum uint GLOW_FIELD = 1;
 enum uint LEVEL_FIELDS = GLOW_FIELD + GLOW_CHANNELS;
 enum size_t LIGHT_GRAIN = 8;
+enum size_t LIGHT_BATCH = 2048;
+enum size_t LEAST_TIMED_MARKS = 64;
+enum double MOST_MARKING_SHARE = 0.5;
+enum double LEAST_MARKING_MILLISECONDS = 0.5;
 
 alias Emissions = ubyte[GLOW_CHANNELS][MOST_MATERIALS];
 
@@ -49,12 +53,26 @@ enum Surroundings : ubyte {
     partial,
 }
 
+struct MissingNode {
+    uint from;
+    Maybe!Face side;
+
+    static MissingNode across(ChunkSlot chunk, Direction direction) {
+        if (direction.sign == Sign.plus) {
+            return MissingNode(chunk.slot);
+        } else {
+            return MissingNode(chunk.slot, Maybe!Face.of(chunk.corner.faces[direction.axis]));
+        }
+    }
+}
+
 struct Around {
     Array!ChunkSlot* found;
+    Array!MissingNode* missing;
     Surroundings known;
 
     bool isGoing() const {
-        return known == Surroundings.whole || found !is null;
+        return known == Surroundings.whole || found !is null || missing !is null;
     }
 }
 
@@ -85,6 +103,9 @@ void walkAround(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Aroun
                 walkAround(graph, beside.value, moved, around);
             } else if (!beside.exists || graph.nodeAt(beside.value.slot).content != NodeContent.deep) {
                 around.known = Surroundings.partial;
+                if (around.missing !is null) {
+                    around.missing.append(MissingNode.across(chunk, direction));
+                }
             }
         }
     }
@@ -104,6 +125,13 @@ void walkPast(ref const Graph graph, ChunkSlot chunk, uint corner, ref Around ar
 
 void findAround(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot found) {
     Around around = Around(&found);
+    foreach (corner; 0 .. CORNERS_AROUND) {
+        walkPast(graph, chunk, corner, around);
+    }
+}
+
+void findMissing(ref const Graph graph, ChunkSlot chunk, ref Array!MissingNode missing) {
+    Around around = Around(null, &missing);
     foreach (corner; 0 .. CORNERS_AROUND) {
         walkPast(graph, chunk, corner, around);
     }
@@ -608,6 +636,7 @@ struct LightPass {
     LightStage stage;
     PhaseTimes times;
     double markingMs = 0;
+    double msPerMarked = 0;
     ulong[LightStage.max + 1] solved;
     ulong[LightStage.max + 1] changed;
 
@@ -615,17 +644,34 @@ struct LightPass {
         if (!target.chunks.isLit()) {
             double start = nowMilliseconds();
             prepare(target, executor.workers());
+            double most = mostMarkingFrom(deadline, start);
             bool going = true;
             while (going) {
                 run(target, executor, deadline);
                 target.pumpAhead(executor);
-                going = !target.chunks.isLightSettled() && !deadline.hasPassed(nowMilliseconds());
+                going = !target.chunks.isLightSettled() && !deadline.hasPassed(nowMilliseconds() + lowerOf(target.chunks.relit.length * msPerMarked, most));
             }
             double spreadDone = nowMilliseconds();
-            markRelit(target, executor);
+            markRelit(target, executor, markingDeadline(deadline, spreadDone));
             double ended = nowMilliseconds();
             markingMs += ended - spreadDone;
             times.add(ended - start);
+        }
+    }
+
+    double mostMarkingFrom(Deadline deadline, double start) const {
+        if (deadline.milliseconds.exists) {
+            return higherOf(deadline.milliseconds.value - start, 0.0) * MOST_MARKING_SHARE;
+        } else {
+            return 0;
+        }
+    }
+
+    Deadline markingDeadline(Deadline deadline, double now) const {
+        if (deadline.milliseconds.exists) {
+            return Deadline.at(higherOf(deadline.milliseconds.value, now + LEAST_MARKING_MILLISECONDS));
+        } else {
+            return Deadline.init;
         }
     }
 
@@ -679,11 +725,11 @@ struct LightPass {
 
     void work(ref Graph target, ref Array!ChunkSlot queue, Executor executor, Deadline deadline) {
         taken.clear();
-        taken.appendAll(queue.slice());
-        queue.clear();
+        taken.appendAll(queue.slice()[0 .. lowerOf(queue.length, LIGHT_BATCH)]);
         ParallelJob job = ParallelJob(&lightJob, &this, deadline, taken.length, LIGHT_GRAIN);
         executor.run(&job);
-        queue.appendAll(taken.slice()[job.count .. $]);
+        memmove(queue.ptr, queue.ptr + job.count, (queue.length - job.count) * ChunkSlot.sizeof);
+        queue.length -= job.count;
         foreach (slot; taken.slice()[0 .. job.count]) {
             if (target.chunks.has(slot.slot)) {
                 clearMarks(*target.chunks.existingLight(slot));
@@ -782,7 +828,8 @@ struct LightPass {
         }
     }
 
-    void markRelit(ref Graph target, Executor executor) {
+    void markRelit(ref Graph target, Executor executor, Deadline deadline) {
+        double start = nowMilliseconds();
         size_t kept = 0;
         taken.clear();
         foreach (slot; target.chunks.relit.slice()) {
@@ -797,14 +844,20 @@ struct LightPass {
         }
         target.chunks.relit.length = kept;
         RelitJob context = RelitJob(&target, &this);
-        ParallelJob job = ParallelJob(&relitJob, &context, Deadline.init, taken.length);
+        ParallelJob job = ParallelJob(&relitJob, &context, deadline, taken.length, LIGHT_GRAIN);
         executor.run(&job);
+        foreach (slot; taken.slice()[job.count .. $]) {
+            noteRelit(target, slot);
+        }
         foreach (ref worker; workers.slice()) {
             foreach (slot; worker.claimed.slice()) {
                 target.chunks.existing(slot).unmarkFineWaiting();
             }
             target.chunks.changed.appendAll(worker.claimed.slice());
             worker.claimed.clear();
+        }
+        if (job.count >= LEAST_TIMED_MARKS) {
+            msPerMarked = (nowMilliseconds() - start) / job.count;
         }
     }
 

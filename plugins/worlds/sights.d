@@ -10,8 +10,8 @@ import contract.tags : KindTag, kindNamed;
 import caves = plugins.caves.graph;
 import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, homePivot, onwardFrom;
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
-import plugins.ship.trunk : LANDINGS, LANDING_STOP, OUTSIDE_STOP;
-import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, upright;
+import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
+import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, middle, upright;
 import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
 import plugins.worlds.homesteads : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
 import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
@@ -90,7 +90,8 @@ void declareMouth(const(Declare)* declare, Turtle vertex, const(char)[] title) {
 }
 
 Sighting doorSighting(Turtle up) {
-    return Sighting(up.site, Spot(OUTSIDE_STOP, -LANDING_STOP, SIGHT_LIFT), Spot(0, -LANDING_STOP, SIGHT_LIFT));
+    float across = middle(treadOfHeight(0).y);
+    return Sighting(up.site, Spot(OUTSIDE_STOP, across, SIGHT_LIFT), Spot(0, across, SIGHT_LIFT));
 }
 
 bool probeShipDoor(const(Api)* api, Site site, Sighting* seen, const(void)* data) {

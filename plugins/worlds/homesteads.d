@@ -9,7 +9,7 @@ import contract.tags : RoomTag, tagNamed;
 import box = plugins.box.box;
 import caves = plugins.caves.graph;
 import palace = plugins.palace.palace;
-import plugins.turtle.turtle : FACE_CORNERS, Found, Lie, STORY, Tread, Turtle, aroundCorner, backOf, boxOf, cornersOf, higherOf, isWithin, roll, settled, upright;
+import plugins.turtle.turtle : Cell, FACE_CORNERS, Found, Lie, STORY, Turtle, aroundCorner, backOf, boxOf, cornersOf, higherOf, isWithin, roll, settled, upright;
 import plugins.worlds.tuning : Land, Worlds;
 
 enum ulong TOWER_SALT = 0x544F_5752;
@@ -17,9 +17,8 @@ enum ulong CROWN_SALT = 0x4352_4F57;
 enum double CROWN_LEVEL = 5;
 enum Span CROWN_OUTER = Span(5, 11);
 enum Span CROWN_INNER = Span(6, 10);
-enum Span CROWN_NEAR_LANE = Span(6, 7);
-enum Span CROWN_FAR_LANE = Span(9, 10);
-enum int CROWN_FLIGHT = 4;
+enum int CROWN_SIDE = 4;
+enum int CROWN_RING = 4 * CROWN_SIDE;
 enum int CROWN_DECK = 12;
 enum int CROWN_TOP = 16;
 enum int CROWN_FOOTING = 9;
@@ -246,17 +245,18 @@ bool isPalaceFace(Turtle face, ref const Land land) {
     }
 }
 
-Tread crownTread(int step) {
-    int off = step % CROWN_FLIGHT;
-    bool outward = step / CROWN_FLIGHT % 2 == 0;
-    if (off == CROWN_FLIGHT - 1 && outward) {
-        return Tread(Span(CROWN_INNER.high, CROWN_INNER.high), CROWN_INNER);
-    } else if (off == CROWN_FLIGHT - 1) {
-        return Tread(Span(CROWN_INNER.low, CROWN_INNER.low), CROWN_INNER);
-    } else if (outward) {
-        return Tread(Span(CROWN_INNER.low + 1 + off, CROWN_INNER.low + 1 + off), CROWN_FAR_LANE);
+Cell crownTread(int step) {
+    int place = step % CROWN_RING;
+    int side = place / CROWN_SIDE;
+    int off = place % CROWN_SIDE;
+    if (side == 0) {
+        return Cell(CROWN_INNER.low + off, CROWN_INNER.low);
+    } else if (side == 1) {
+        return Cell(CROWN_INNER.high, CROWN_INNER.low + off);
+    } else if (side == 2) {
+        return Cell(CROWN_INNER.high - off, CROWN_INNER.high);
     } else {
-        return Tread(Span(CROWN_INNER.high - 1 - off, CROWN_INNER.high - 1 - off), CROWN_NEAR_LANE);
+        return Cell(CROWN_INNER.low, CROWN_INNER.high - off);
     }
 }
 
@@ -273,10 +273,13 @@ void crownQuarter(Turtle quarter, box.Palette palette, Material lamp) {
     quarter.paint(palette.floor, boxOf(inner, inner, Span(0, 0)));
     quarter.paint(palette.floor, boxOf(inner, inner, Span(CROWN_DECK, CROWN_DECK)));
     foreach (step; 0 .. CROWN_DECK) {
-        Tread tread = crownTread(step);
-        quarter.paint(palette.trim, boxOf(tread.x, tread.y, Span(step + 1, step + 1)));
+        Cell at = crownTread(step);
+        quarter.paint(palette.trim, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(step + 1, step + 1)));
     }
-    quarter.paint(Material.none, boxOf(Span(inner.low, inner.high - 1), CROWN_FAR_LANE, Span(CROWN_DECK, CROWN_DECK)));
+    foreach (step; CROWN_DECK - CROWN_SIDE .. CROWN_DECK) {
+        Cell at = crownTread(step);
+        quarter.paint(Material.none, boxOf(Span(at.x, at.x), Span(at.y, at.y), Span(CROWN_DECK, CROWN_DECK)));
+    }
     quarter.paint(Material.none, boxOf(Span(outer.low, outer.low), CROWN_DOOR, Span(1, CROWN_DOOR_HEIGHT)));
     quarter.paint(Material.none, boxOf(CROWN_APPROACH, CROWN_DOOR, Span(1, CROWN_LEVEL_CELLS)));
     Span doorway = Span(CROWN_DECK + 1, CROWN_DECK + CROWN_DOOR_HEIGHT);

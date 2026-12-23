@@ -7,11 +7,11 @@ import contract.content : Content, stateOf;
 import contract.grounds : Risen;
 import contract.site : Site, SitePart, Span, Spot;
 import contract.tags : MaybeIndex, RoomTag, tagNamed;
-import plugins.carve.carve : Choice, Slab, emit;
+import plugins.carve.carve : Cell3, Choice, Slab, emit;
 import plugins.carve.geometry : Folded, Point, QUARTER, Space, columnPlaceOf, columnPointOf, foldedOf, fromLower, lowerColumn, spaceOf;
 import plugins.connector.settings : Routing;
 import plugins.backrooms.levels : Biome, Bounds, FIELD_COUNT, Field, HallLayout, Level, MOST_BIOMES, MOST_LEVELS, Opening, PlanRow, Rare, Rarity, Rooms, Tuning;
-import plugins.backrooms.rooms : Axis, Backrooms, Canvas, Doors, Floor, Frame, Halls, Laid, MAZE_CELLS, MaybeLayer, Owns, Plan, Quarter, QuarterKind, ROOF, SEPARATION, Stair, WallForm, WellDoor, chapelTop, frameOf, origin, paintFloor, stairs;
+import plugins.backrooms.rooms : Axis, Backrooms, Canvas, Doors, Floor, Frame, Halls, Laid, MAZE_CELLS, MaybeLayer, Owns, Plan, Quarter, QuarterKind, ROOF, SEPARATION, Stair, WallForm, WellDoor, frameOf, origin, paintFloor, stairs;
 import plugins.backrooms.streets : Streets, probeStreet;
 import plugins.turtle.turtle : FACE_CORNERS, SIDES, Side, Turtle, cornersOf, higherOf, lowerOf, mixed, ownerAround, roll, upright;
 import plugins.turtle.vectors : Vec;
@@ -132,7 +132,7 @@ void resolveRooms(const(Content)* content, ref Backrooms tables) {
 double reachAbove(ref const Backrooms tables) {
     int base = tables.floors[0].base;
     int room = tables.floors[0].level().room;
-    return chapelTop(base, room) + 2 * ROOF + 1;
+    return base + room + ROOF + 2;
 }
 
 double reachBelow(ref const Backrooms tables) {
@@ -610,8 +610,8 @@ WedgePlace wedgePlaceOf(ref const Space space, int x, int y, int z) {
 }
 
 void emitWedge(Turtle lower, ref const WedgePlaces places, uint quarter, uint slab, ref const Canvas[FACE_CORNERS] canvases) {
-    Choice choose(Vec cell) {
-        WedgePlace place = places.slabs[slab][wedgeIndex(slab, cast(int) floor(cell.x), cast(int) floor(cell.y), cast(int) floor(cell.z))];
+    Choice choose(Cell3 cell) {
+        WedgePlace place = places.slabs[slab][wedgeIndex(slab, cell.x, cell.y, cell.z)];
         return canvases[(place.turned + quarter) % FACE_CORNERS].choiceAtCell(place.x, place.y, place.z);
     }
     emit!choose(Slab(lower, WEDGE_X[slab], WEDGE_Y[slab], WEDGE_Z));

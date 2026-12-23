@@ -174,6 +174,40 @@ struct Slab(T) {
     }
 }
 
+struct SlabList(T) {
+    Slab!T items;
+    size_t length;
+
+    void admitReaders(Limbo* retired) {
+        items.admitReaders(retired);
+    }
+
+    pragma(inline, true) ref inout(T) opIndex(size_t index) inout return {
+        return *items.at(index);
+    }
+
+    void append(T value) {
+        items.ensure(length + 1);
+        *items.at(length) = value;
+        length += 1;
+    }
+
+    int opApply(scope int delegate(ref const T) visit) const {
+        int result = 0;
+        size_t index = 0;
+        while (result == 0 && index < length) {
+            result = visit(this[index]);
+            index += 1;
+        }
+        return result;
+    }
+
+    void release() {
+        items.release();
+        length = 0;
+    }
+}
+
 struct Run {
     uint start;
     uint length;

@@ -56,8 +56,10 @@ struct Tuning {
     double rootOdds;
     double drainOdds;
     double breachOdds;
+    double drainStairOdds;
     double portOdds;
     double chamberOdds;
+    double squareWellOdds;
     double galleryOdds;
     double mouthOdds;
     double linkOdds;
@@ -179,7 +181,7 @@ Well wellUnder(ref const Materials materials, KindTag ground) {
     if (index < materials.wells.count) {
         return materials.wells.items[index];
     } else {
-        return Well(Named.init, materials.drain, materials.lining, 0);
+        return Well(Named.init, materials.stair, materials.lining, 0);
     }
 }
 
@@ -285,7 +287,11 @@ enum ulong DOME_SALT = 0x44_4F4D_45;
 enum ulong FORM_SALT = 0x46_4F52_4D;
 enum ulong CELL_SALT = 0x43_454C_4C;
 enum ulong FLOOR_SALT = 0x46_4C4F_52;
+enum ulong WELL_SALT = 0x57_454C_4C;
 enum int WELL_ROOM = 3;
+enum int SQUARE_INNER = 2;
+enum int SQUARE_SIDES = 2;
+enum int SQUARE_TREADS = 4 * (SQUARE_SIDES + 1);
 immutable int[3] TUBE_STOPS = [13, 17, 21];
 immutable int[5] LINK_STOPS = [3, 8, 13, 17, 21];
 immutable Vec[9] GULLY_STOPS = [Vec(-9.5, 3.5, 0), Vec(-4.5, 3.5, 0), Vec(0.5, 3.5, 0), Vec(5.5, 3.5, 0), Vec(10.5, 3.5, 0), Vec(10.5, -3.5, 0), Vec(4.5, -3.5, 0), Vec(-1.5, -3.5, 0), Vec(-8.5, -3.5, 0)];

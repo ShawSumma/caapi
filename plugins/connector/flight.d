@@ -445,7 +445,9 @@ struct Grounding {
     }
 
     bool isBlockedAt(Drawing at) const {
-        return at.clearance() < lowerOf(heightOver(foot, at, cell), heightOver(other, at, cell)) - higherOf(0.0, at.relief()) - BLOCK_SLACK;
+        double open = at.clearance();
+        double lowest = lowerOf(heightOver(foot, at, cell), heightOver(other, at, cell));
+        return open < lowest - BLOCK_SLACK && open < lowest - higherOf(0.0, at.relief()) - BLOCK_SLACK;
     }
 
     bool isNearerOwn(Drawing at) const {
@@ -456,6 +458,15 @@ struct Grounding {
 struct Landing {
     Station door;
     Stepping stepping;
+}
+
+struct Stride {
+    Stepping stepping;
+    double over = 0;
+}
+
+bool isNearLand(Station station, double over) {
+    return over <= levelDrop(station.slope) + LANDING_LOOK;
 }
 
 struct Sweep {
@@ -470,12 +481,17 @@ struct Sweep {
         count += 1;
     }
 
-    Stepping steppingTo(Station station) const {
+    Stride strideTo(Station station) const {
         Drawing at = ground.centreAt(station);
-        if (!ground.isWithinReach(at) || ground.isBlockedAt(at) || floorOverLand(at) < 0) {
-            return Stepping.blocked;
+        if (!ground.isWithinReach(at) || ground.isBlockedAt(at)) {
+            return Stride(Stepping.blocked);
         } else {
-            return Stepping.open;
+            double over = floorOverLand(at);
+            if (over < 0) {
+                return Stride(Stepping.blocked);
+            } else {
+                return Stride(Stepping.open, over);
+            }
         }
     }
 
@@ -487,10 +503,6 @@ struct Sweep {
         } else {
             return Stepping.open;
         }
-    }
-
-    bool isNearLand(Station station) const {
-        return floorOverLand(ground.centreAt(station)) <= levelDrop(station.slope) + LANDING_LOOK;
     }
 
     Landing landFrom(Station from, Recording recording) {
@@ -521,9 +533,33 @@ struct Sweep {
     }
 
     bool isLandingFrom(Station station, double gap) {
-        Landing probe = landFrom(station, Recording.probed);
-        Drawing door = ground.centreAt(probe.door);
-        return probe.stepping == Stepping.open && floorOverLand(door) <= gap && ground.isNearerOwn(door) && isDoorAt(door);
+        if (!hasDoorWithin(station, gap)) {
+            return false;
+        } else {
+            Landing probe = landFrom(station, Recording.probed);
+            Drawing door = ground.centreAt(probe.door);
+            return probe.stepping == Stepping.open && floorOverLand(door) <= gap && ground.isNearerOwn(door) && isDoorAt(door);
+        }
+    }
+
+    bool hasDoorWithin(Station from, double gap) const {
+        Station going = from;
+        foreach (piece; 0 .. LEVELLING_PIECES) {
+            going = onward(going, levellingSlope(from.slope, piece), FLIGHT_STEP * ground.cell);
+        }
+        foreach (_; 0 .. LANDING_PIECES) {
+            going = onward(going, 0, FLIGHT_STEP * ground.cell);
+        }
+        uint piece = LANDING_PIECES;
+        while (piece <= MOST_LANDING_PIECES && !isLowDoor(ground.centreAt(going), gap)) {
+            going = onward(going, 0, FLIGHT_STEP * ground.cell);
+            piece += 1;
+        }
+        return piece <= MOST_LANDING_PIECES;
+    }
+
+    bool isLowDoor(Drawing door, double gap) const {
+        return ground.isWithinReach(door) && ground.isNearerOwn(door) && floorOverLand(door) <= gap;
     }
 
     bool isDoorAt(Drawing door) const {
@@ -535,20 +571,23 @@ struct Sweep {
         ground = chosen;
         Station going = crest;
         ended = Phase.easing;
-        if (steppingTo(going) == Stepping.blocked) {
+        Stride here = strideTo(going);
+        if (here.stepping == Stepping.blocked) {
             ended = Phase.blocked;
         }
         while (ended == Phase.easing) {
             if (count + LEVELLING_PIECES + MOST_LANDING_PIECES + 1 >= MOST_PIECES) {
                 ended = Phase.blocked;
-            } else if (isNearLand(going) && isLandingFrom(going, LANDING_GAP)) {
+            } else if (isNearLand(going, here.over) && isLandingFrom(going, LANDING_GAP)) {
                 landFrom(going, Recording.kept);
                 ended = Phase.landed;
             } else {
                 Station next = onward(going, going.slope, FLIGHT_STEP * ground.cell);
-                if (steppingTo(next) == Stepping.open) {
+                Stride ahead = strideTo(next);
+                if (ahead.stepping == Stepping.open) {
                     add(going, Lay.flight);
                     going = next;
+                    here = ahead;
                 } else if (isLandingFrom(going, MOST_STEPS)) {
                     landFrom(going, Recording.kept);
                     ended = Phase.landed;
@@ -596,7 +635,9 @@ void sweepsOf(Turtle tower, int plane, Sea sea, ref Sweeps sweeps) {
     Drawing upper = tower.openPen().forward(plane).turn(HALF_TURN, 0);
     Station crest = crestOver(plane * cell / 2);
     sweeps.lower.sweepFrom(Grounding(lower, upper, QUARTER_TURN, cell, tower.edgeCells(), reach, waterLevel), crest);
-    sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach, waterLevel), crest);
+    if (sweeps.lower.isLanded()) {
+        sweeps.upper.sweepFrom(Grounding(upper, lower, -QUARTER_TURN, cell, tower.edgeCells(), reach, waterLevel), crest);
+    }
 }
 
 void drawPiece(ref const Sweep sweep, uint index, Pass pass, Palette palette, double most, ref Marker marker) {

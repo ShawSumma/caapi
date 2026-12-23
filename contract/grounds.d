@@ -76,6 +76,7 @@ enum Thickness : ubyte {
 enum Below : ubyte {
     ground,
     crust,
+    withinBottom,
 }
 
 struct GroundKind {

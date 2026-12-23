@@ -93,7 +93,7 @@ bool isOfCabin(ref const Zone zone, ref const Zone other, ref const SpinSetting 
 }
 
 void widen(ref SpinSetting setting, ref const Blueprint blueprint, uint line) {
-    const(uint)[] onLine = blueprint.zonesOn.ptr[line].slice();
+    const(uint)[] onLine = blueprint.zonesOn[line].slice();
     size_t first = 0;
     while (first < onLine.length && !(blueprint.zones.ptr[onLine[first]].box.low.z <= setting.high && blueprint.zones.ptr[onLine[first]].box.high.z >= setting.low)) {
         first += 1;

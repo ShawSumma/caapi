@@ -500,6 +500,7 @@ struct Graph {
 
     void bury(uint slot) {
         if (nodeAt(slot).content != NodeContent.deep) {
+            ensureState(slot);
             nodeAt(slot).content = NodeContent.deep;
             chunks.buried.append(slot);
         }
@@ -524,7 +525,7 @@ struct Graph {
             while (stack.length > 0) {
                 uint top = stack.ptr[stack.length - 1];
                 stack.length -= 1;
-                if (!structures.at(top).isCovered) {
+                if (!structures.at(top).isPainted) {
                     uncovered.append(top);
                 }
                 pushUnfinishedParents(top, stack, seen);
@@ -585,7 +586,7 @@ struct Graph {
     void finishStructure(uint slot) {
         growBefore(depthOf(slot));
         sproutAt(slot);
-        if (structures.grower.cover !is null && (!structures.at(slot).isCovered || structures.at(slot).isLapsed)) {
+        if (structures.grower.cover !is null && !structures.at(slot).isPainted) {
             structures.grower.cover(structures.grower.context, this, (&slot)[0 .. 1], Deadline.init);
         }
         structures.at(slot).marks.clear(NodeMark.lapsed);
@@ -637,6 +638,10 @@ struct Graph {
 
     void restoreBrushes(uint slot) {
         restoreBrushesOf((&slot)[0 .. 1], Deadline.init);
+    }
+
+    bool probeRestored(uint slot) {
+        return structures.grower.probeRestored is null || structures.grower.probeRestored(structures.grower.context, this, slot);
     }
 
     size_t restoreBrushesOf(const(uint)[] slots, Deadline deadline) {

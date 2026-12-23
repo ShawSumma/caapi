@@ -242,14 +242,14 @@ void note(Key)(ref HashMap!(Key, ulong) into, Key key, ulong value, ref uint cha
     }
 }
 
-void streamAround(ref Graph graph, ref const NearbyScratch scratch, Position center, size_t nodes) {
+void streamAround(ref Graph graph, ref NearbyScratch scratch, Position center) {
     Streamer streamer = Streamer.make(usableWorkers());
     do {
         streamer.drive(graph, scratch, center, Motion!float.identity(), ORDER_RADIUS, ORDER_RADIUS, float.infinity, DRIVE_NEARBY_VERSION, Pacing.budgeted, Deadline.at(nowMilliseconds() + DRIVE_BUDGET_MILLISECONDS));
         if (streamer.inFlight > 0) {
             streamer.integrate(graph, Deadline.init);
         }
-    } while (!streamer.isIdle() || streamer.waiting.length > 0 || streamer.scanCursor < nodes);
+    } while (!streamer.isIdle() || streamer.waiting.length > 0 || streamer.scanCursor < scratch.nodes.length);
     streamer.release();
 }
 
@@ -265,11 +265,11 @@ void visitPlace(ref Graph graph, const(Face)[] path, Threads threads, ref Seen s
             pass.generate(graph, nearby, Point!float.origin(), ORDER_RADIUS);
             break;
         case Threads.workers:
-            graph.streamAround(scratch, center, nearby.length);
+            graph.streamAround(scratch, center);
             break;
     }
     graph.resolveAllMaterials();
-    foreach (node; nearby) {
+    foreach (node; scratch.nodes.slice()) {
         NodeId id = graph.idAt(node.slot);
         foreach (index; 0 .. CORNER_COUNT) {
             ChunkSlot chunk = ChunkSlot(node.slot, cast(Corner) index);

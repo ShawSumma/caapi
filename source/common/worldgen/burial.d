@@ -277,6 +277,14 @@ bool mayHoldGround(ref const Horospheres horospheres, ref const Palette palette,
     return palette.isInBand(plane, horospheres.fillOf(id), climate, horospheres.crustOf(id), horospheres.dressOf(id), cell);
 }
 
+bool isAtBottom(ref const Graph graph, uint slot) {
+    const(Palette)* palette = &graph.palette();
+    Crust crust = graph.horospheres.crustOf(ROOT);
+    float altitude = graph.stateAt(slot).surface.height;
+    float swell = graph.stateAt(slot).climate.climate(*palette).swell;
+    return altitude - NODE_RADIUS < -bottomAt(crust, swell - (*palette).swellSlack()) && altitude + NODE_RADIUS > -bottomAt(crust, swell + (*palette).swellSlack());
+}
+
 bool probeMayHoldContent(ref Graph graph, uint slot) {
     if (graph.view.isNearShell(slot)) {
         return true;

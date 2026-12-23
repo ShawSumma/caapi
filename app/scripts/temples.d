@@ -656,8 +656,18 @@ void templeView(TempleSight sight)(ref Script view) {
     }
 }
 
+void loadBottomRock(ref Script world) {
+    Maybe!Seen found = nearestTemple(world);
+    if (found.exists) {
+        Graph* graph = &world.game.world.graph;
+        world.mode(MovementMode.noclip);
+        world.game.placeAt(positionOf(*graph, found.value, Vec(0, found.value.layout.courtY + FRONT_AWAY, FRONT_EYE)), Length(0));
+        faceToward(world, positionOf(*graph, found.value, Vec(0, 0, LOOK_AT)));
+    }
+}
+
 enum string ALTAR = "worlds:altar";
-enum string OFFERING_CHEST = "worlds:offering-chest";
+enum string OFFERING_CHEST = "game:chest";
 enum string TEMPLE_IRON = "worlds:temple-iron";
 enum string STEEL = "base:steel";
 enum string CAST_VOTIVE = "worlds:cast-votive";
@@ -758,8 +768,32 @@ void templeVotives(ref Script world) {
             world.game.closeScreen();
         }
     }
-    world.claim(Topic.structures, "Each temple on the bottom rock keeps a votive: the offering chest before its altar holds one the first time it is opened.", found.length > 0 && chests == found.length && held == found.length, Measure.of("temples", found.length), Measure.of("offering chests where their plan puts them", chests), Measure.of("votives in them", held));
+    world.claim(Topic.structures, "Each temple on the bottom rock keeps a votive: the chest before its altar holds one the first time it is opened.", found.length > 0 && chests == found.length && held == found.length, Measure.of("temples", found.length), Measure.of("chests where their plan puts them", chests), Measure.of("votives in them", held));
     found.release();
+}
+
+void minedVotive(ref Script world) {
+    world.defaultWorld();
+    Maybe!Seen found = nearestTemple(world);
+    if (found.exists) {
+        Vec stand = standOf(found.value.layout);
+        loadTemple(world, found.value);
+        world.game.rules = Rules.survival;
+        world.game.inventory = Inventory.init;
+        standOn(world, found.value, Vec(stand.x, stand.y, 0));
+        aimAt(world, blockNear(world, offeringOf(world.game.world.graph, found.value), OFFERING_CHEST));
+        bool aimed = walk.isMaterial(world, world.targetMaterial(), OFFERING_CHEST);
+        uint chests = world.game.inventory.countOf(world.game.named(OFFERING_CHEST));
+        double started = world.time.value;
+        world.hold(Key.mine);
+        while (!world.isFailed && world.time.value - started < MINING_SECONDS && walk.isMaterial(world, world.targetMaterial(), OFFERING_CHEST)) {
+            world.step();
+        }
+        world.release(Key.mine);
+        world.step();
+        uint given = world.game.inventory.countOf(world.game.named(OFFERING_CHEST)) - chests;
+        world.claim(Topic.structures, "Mining a temple's chest without opening it first gives the chest and the votive that lay in it.", aimed && given == 1 && votives(world) == 1, Measure.of("aimed at the chest", aimed), Measure.of("chests given", given), Measure.of("votives given", votives(world)));
+    }
 }
 
 void votiveRules(ref Script world) {

@@ -7,6 +7,8 @@ enum uint STILL_FRAMES = 30;
 enum double TURN_COUNTS = 300;
 enum uint TURN_FRAMES = 60;
 enum uint FLY_FRAMES = 180;
+enum double WALK_COUNTS = 1500;
+enum uint WALK_FRAMES = 300;
 
 immutable DriveAction[] FLY = [
     framesOf(LOAD_FRAMES),
@@ -40,7 +42,20 @@ immutable DriveAction[] TURN = [
     framesOf(1),
 ];
 
+immutable DriveAction[] WALK = [
+    framesOf(LOAD_FRAMES),
+    summaryOf("loading"),
+    logging(Toggle.on),
+    watching(Toggle.on),
+    holdKey(DriveKey.w),
+    moveBy(WALK_COUNTS, 0, WALK_FRAMES),
+    releaseKey(DriveKey.w),
+    logging(Toggle.off),
+    summaryOf("walking and turning"),
+];
+
 immutable NamedDrive[] DRIVES = [
+    NamedDrive("walk", WALK),
     NamedDrive("fly", FLY),
     NamedDrive("turn", TURN),
 ];

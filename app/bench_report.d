@@ -201,10 +201,10 @@ void printStuckTiles(FILE* report, ref const LocalWorld world) {
     uint stuck = 0;
     foreach (tile; blueprint.droppedTiles.slice()) {
         Maybe!Holding why;
-        if (blueprint.tiles.ptr[tile].isRouted) {
+        if (blueprint.tiles[tile].isRouted) {
             why = Maybe!Holding.of(Holding.routed);
         }
-        foreach (edge; blueprint.tiles.ptr[tile].edges.slice()) {
+        foreach (edge; blueprint.tiles[tile].edges.slice()) {
             const(EdgeRecord)* record = blueprint.touchedEdges.find(edge);
             foreach (index, node; record.nodes) {
                 MaybeIndex!uint slot = graph.slotOf(node);

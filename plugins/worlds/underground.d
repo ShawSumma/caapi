@@ -91,6 +91,9 @@ void deepen(const(Declare)* declare, KindTag ground, ref const Worlds worlds) {
         }
         from = layer.until;
     }
+    foreach (ref layer; worlds.voids.overBottom.slice()) {
+        declare.under(declare, ground, layer.look.text, LookBelow.withinBottom, layer.within, layer.loadRadius);
+    }
 }
 
 RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(void)* data) {
@@ -396,7 +399,14 @@ struct VoidLayer {
     Text title;
 }
 
+struct BottomLayer {
+    double within;
+    Text look;
+    double loadRadius;
+}
+
 struct Voids {
     Named world;
     List!(VoidLayer, MOST_VOID_LAYERS) layers;
+    List!(BottomLayer, MOST_VOID_LAYERS) overBottom;
 }

@@ -5,13 +5,13 @@ import core.stdc.stdio : FILE, fprintf;
 import app.bench_check : isSettledSolid;
 import app.session : HeapBytes, heapBytes, peakResidentBytes, residentBytes;
 import base.array : Array;
-import base.hashmap : HashMap;
+import base.hashmap : HashMap, HashTable;
 import base.heap : WorkHeap;
 import base.maybe : MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : higherOf, lowerOf;
 import base.parallel : ConcurrentQueue, QueueCell;
-import base.slab : RunPool, SLAB_SIZE, Slab;
+import base.slab : RunPool, SLAB_SIZE, Slab, SlabList;
 import client.graphics.renderer : Renderer;
 import client.graphics.uniforms : HALF_VERTICAL_FOV;
 import client.graphics.voxels.meshes : ChunkMeshes;
@@ -114,11 +114,11 @@ void printMemory(FILE* report, ref const LocalWorld world) {
     fprintf(report, "memory: rss now=%zuMB peak=%zuMB, malloc in use %zuMB and free but held %zuMB, nodes=%u of %u slots (%zuMB), %u chunk blocks (%zuMB) buildings=%zu (%zuMB) dense voxels %zuMB\n", residentBytes() / BYTES_PER_MEGABYTE, peakResidentBytes() / BYTES_PER_MEGABYTE, heap.used / BYTES_PER_MEGABYTE, heap.held / BYTES_PER_MEGABYTE, graph.liveCount, graph.slotCount, nodeBytes / BYTES_PER_MEGABYTE, graph.chunks.blockCount, chunkBytes / BYTES_PER_MEGABYTE, buildings, buildingBytes / BYTES_PER_MEGABYTE, denseBytes / BYTES_PER_MEGABYTE);
     const(Blueprint)* blueprint = &graph.structures.blueprint;
     size_t brushBytes = bytesIn(blueprint.placed.brushes) + bytesIn(blueprint.placed.rhythms) + bytesIn(blueprint.placed.runs);
-    foreach (ref tile; blueprint.tiles.slice()) {
+    foreach (ref tile; blueprint.tiles) {
         brushBytes += bytesIn(tile.painted.brushes) + bytesIn(tile.painted.rhythms) + bytesIn(tile.painted.runs);
     }
     size_t runBytes = 0;
-    foreach (ref listed; blueprint.runsOn.slice()) {
+    foreach (ref listed; blueprint.runsOn) {
         runBytes += listed.capacity * RunRef.sizeof;
     }
     fprintf(report, "blueprint: %zu lines (%zu free), %zu brushes (%zuMB, line runs %zuMB), %zu edges, tiles %zu live %zu dropped %zu free, %u painted again\n", blueprint.lines.length, blueprint.freeLines.length, blueprint.brushTotal(), brushBytes / BYTES_PER_MEGABYTE, runBytes / BYTES_PER_MEGABYTE, blueprint.edgeCount(), blueprint.liveTiles.length, blueprint.droppedTiles.length, blueprint.freeTiles.length, blueprint.restoredTiles);
@@ -129,7 +129,15 @@ size_t bytesIn(T)(ref const Array!T array) {
 }
 
 size_t bytesIn(K, V)(ref const HashMap!(K, V) map) {
-    return map.current.bytes() + map.previous.bytes();
+    return map.current.bytes() + map.previous.bytes() + bytesIn(cast(const(HashTable!(K, V))*) map.publishedBits) + bytesIn(map.next);
+}
+
+size_t bytesIn(K, V)(const(HashTable!(K, V))* table) {
+    if (table is null) {
+        return 0;
+    } else {
+        return table.bytes();
+    }
 }
 
 size_t bytesIn(T)(ref const Slab!T slab) {
@@ -140,6 +148,10 @@ size_t bytesIn(T)(ref const Slab!T slab) {
         }
     }
     return blocks * SLAB_SIZE * T.sizeof + bytesIn(slab.blocks) + bytesIn(slab.noted.words);
+}
+
+size_t bytesIn(T)(ref const SlabList!T list) {
+    return bytesIn(list.items);
 }
 
 size_t bytesIn(T)(ref const RunPool!T pool) {
@@ -241,7 +253,7 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
     size_t brushBytes = bytesIn(blueprint.placed.brushes) + bytesIn(blueprint.placed.runs);
     size_t paintedStrokeBytes = bytesIn(blueprint.placed.strokes) + bytesIn(blueprint.placed.strokeRuns) + bytesIn(blueprint.placed.reached);
     size_t recordBytes = bytesIn(blueprint.tiles) + bytesIn(blueprint.liveTiles) + bytesIn(blueprint.droppedTiles) + bytesIn(blueprint.freeTiles);
-    foreach (ref tile; blueprint.tiles.slice()) {
+    foreach (ref tile; blueprint.tiles) {
         brushBytes += bytesIn(tile.painted.brushes) + bytesIn(tile.painted.runs);
         paintedStrokeBytes += bytesIn(tile.painted.strokes) + bytesIn(tile.painted.strokeRuns) + bytesIn(tile.painted.reached);
         recordBytes += bytesIn(tile.edges);
@@ -249,7 +261,7 @@ void printMemoryParts(FILE* report, ref const LocalWorld world, ref const Render
     size_t pendingBytes = bytesIn(structures.pending) + bytesIn(structures.pendingTouches);
     fprintf(report, "  structures: touches %zu, pending touches %zu, tiled faces %zu, buildings %zu; strokes in tiles %zu, reach index %zu, in buildings %zu\n", megabytes(bytesIn(structures.touches)), megabytes(pendingBytes), megabytes(bytesIn(structures.tiledFaces)), megabytes(buildingBytes), megabytes(paintedStrokeBytes), megabytes(reachBytes), megabytes(builtStrokeBytes));
     size_t runBytes = bytesIn(blueprint.runsOn);
-    foreach (ref listed; blueprint.runsOn.slice()) {
+    foreach (ref listed; blueprint.runsOn) {
         runBytes += bytesIn(listed);
     }
     fprintf(report, "  blueprint: brushes %zu, runs on lines %zu, lines %zu, tiles %zu, line index %zu, touched edges %zu, claims %zu\n", megabytes(brushBytes), megabytes(runBytes), megabytes(bytesIn(blueprint.lines) + bytesIn(blueprint.lineStates) + bytesIn(blueprint.freeLines)), megabytes(recordBytes), megabytes(bytesIn(blueprint.lineIndex)), megabytes(bytesIn(blueprint.touchedEdges)), megabytes(bytesIn(blueprint.claims)));
@@ -351,7 +363,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
     shells[OUTSIDE_SHELLS].nodes = graph.liveCount - nearby.nodes.length;
     uint cameraSlot = graph.slotOf(world.cameraPosition.node).value;
     Point!float cameraEye = world.cameraPosition.local * Point!float.origin();
-    foreach (ref tile; graph.structures.blueprint.tiles.slice()) {
+    foreach (ref tile; graph.structures.blueprint.tiles) {
         if (!tile.isDropped) {
             MaybeIndex!uint slot = graph.slotOf(tile.face);
             uint shell = OUTSIDE_SHELLS;
@@ -470,7 +482,7 @@ void printGroundTiles(FILE* report, ref const LocalWorld world) {
     const(NearbyScratch)* nearby = &world.nearby[world.published];
     Array!GroundTiles tallies;
     tallies.resize(horospheres.kinds.length + 1);
-    foreach (ref tile; graph.structures.blueprint.tiles.slice()) {
+    foreach (ref tile; graph.structures.blueprint.tiles) {
         if (tile.state == TileState.live && !isEdgeTile(tile)) {
             size_t row = 0;
             if (tile.horosphere != ROOT) {

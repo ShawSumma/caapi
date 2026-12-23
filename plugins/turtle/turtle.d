@@ -1,6 +1,6 @@
 module plugins.turtle.turtle;
 
-import core.stdc.math : acosh, atan2, ceil, fabs, floor;
+import core.stdc.math : acosh, atan2, ceil, cos, fabs, floor, sin;
 import contract.api : Api, Structure;
 import contract.grounds : Risen;
 import contract.material : Material, Surface;
@@ -17,6 +17,8 @@ enum double FULL_TURN = 360;
 enum double RADIANS_PER_DEGREE = PI / HALF_TURN;
 enum double DEGREES_PER_RADIAN = HALF_TURN / PI;
 enum int TURN_TREADS = 24;
+enum int STAIR_HEADROOM = 4;
+enum int TREAD_THICKNESS = 2;
 enum int STORY = 4;
 enum uint MOST_ROWS = 48;
 enum Rhythm EVERY_HEIGHT = Rhythm(0, 0, 0, Repeat.always);
@@ -138,45 +140,23 @@ struct Tread {
     Span y;
 }
 
-struct Switchback {
-    Span near;
-    Span far;
-    int from;
-    int treads;
-
-    int period() const {
-        return 2 * (treads + 1);
-    }
-
-    Span landing() const {
-        return Span(near.low, far.high);
-    }
-
-    Span along(int tread) const {
-        int low = from + TREAD_DEPTH * tread;
-        return Span(low, low + TREAD_DEPTH - 1);
-    }
-
-    Span run() const {
-        return Span(along(-1).low, along(treads).high);
-    }
-
-    Tread treadAt(int index) const {
-        int at = floorMod(index, period());
-        if (at == 0) {
-            return Tread(landing(), along(-1));
-        } else if (at <= treads) {
-            return Tread(near, along(at - 1));
-        } else if (at == treads + 1) {
-            return Tread(landing(), along(treads));
-        } else {
-            return Tread(far, along(period() - 1 - at));
-        }
-    }
+Span negated()(Span span) {
+    return Span(-span.high - 1, -span.low - 1);
 }
 
-Span negated(Span span) {
-    return Span(-span.high - 1, -span.low - 1);
+Tread treadAround(int inner, int width, int sides, int index) {
+    int at = floorMod(index, 4 * (sides + 1));
+    int step = at % (sides + 1);
+    int depth = 2 * inner / sides;
+    Span ring = Span(inner, inner + width - 1);
+    Tread tread = Tread(ring, ring);
+    if (step > 0) {
+        tread.x = Span(inner - step * depth, inner - (step - 1) * depth - 1);
+    }
+    foreach (_; 0 .. at / (sides + 1)) {
+        tread = Tread(negated(tread.y), tread.x);
+    }
+    return tread;
 }
 
 Rhythm treadRhythm(int treads, int index, int descended) {
@@ -191,7 +171,7 @@ int width(Span span) {
     return span.high - span.low + 1;
 }
 
-float middle(Span span) {
+float middle()(Span span) {
     return (span.low + span.high + 1) / 2.0f;
 }
 
@@ -271,6 +251,15 @@ Rows[TURN_TREADS] wedgeRows(Span column, double inner, double outer) {
         }
     }
     return wedges;
+}
+
+Offset onWedge()(int tread, double radius) {
+    double angle = (floorMod(tread, TURN_TREADS) + 0.5) * 2 * PI / TURN_TREADS;
+    return Offset(cast(float)(radius * cos(angle)), cast(float)(radius * sin(angle)));
+}
+
+Span treadSpan(int tread) {
+    return Span(higherOf(0, tread - TREAD_THICKNESS + 1), tread);
 }
 
 Rows discRows(Span column, double centreX, double centreY, double radius) {
@@ -384,23 +373,11 @@ Turtle settled(Turtle start) {
     return hashedAround(start, Around.rolled).lowest();
 }
 
-enum int WELL_TREADS = 6;
-enum Span WELL_WHOLE = Span(-PORT, PORT - 1);
-enum Span WELL_FIRST_LANE = Span(0, PORT - 1);
-enum Span WELL_SECOND_LANE = Span(-PORT, -1);
-enum Tread WELL_WALL = Tread(Span(-1, 0), Span(-TREAD_DEPTH, TREAD_DEPTH - 1));
-
-immutable Tread[WELL_TREADS] WELL_FLIGHTS = [
-    Tread(WELL_WHOLE, Span(-PORT, -TREAD_DEPTH - 1)),
-    Tread(WELL_FIRST_LANE, Span(-TREAD_DEPTH, -1)),
-    Tread(WELL_FIRST_LANE, Span(0, TREAD_DEPTH - 1)),
-    Tread(WELL_WHOLE, Span(TREAD_DEPTH, PORT - 1)),
-    Tread(WELL_SECOND_LANE, Span(0, TREAD_DEPTH - 1)),
-    Tread(WELL_SECOND_LANE, Span(-TREAD_DEPTH, -1)),
-];
+enum int WELL_TREADS = 8;
+enum Span NEWEL = Span(-1, 0);
 
 Tread wellTreadAt(int index) {
-    return WELL_FLIGHTS[floorMod(index, WELL_TREADS)];
+    return treadAround(1, PORT - 1, 1, index);
 }
 
 enum Winding : ubyte {
@@ -602,6 +579,13 @@ struct Turtle {
     void fillRows(Material material, ref const Rows rows, Span z, Rhythm rhythm = EVERY_HEIGHT) const {
         foreach (row; rows.slice()) {
             fill(material, boxOf(row.x, Span(row.y, row.y), z), rhythm);
+        }
+    }
+
+    void clearOver(ref const Rows rows, int tread) const {
+        Span open = Span(higherOf(0, tread + 1), lowerOf(edgeCells() - 1, tread + STAIR_HEADROOM));
+        if (open.low <= open.high) {
+            paintRows(Material.none, rows, open);
         }
     }
 

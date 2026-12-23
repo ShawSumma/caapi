@@ -8,19 +8,20 @@ import contract.material : Material;
 import contract.registry : Entered;
 import contract.site : Rhythm, Site, Span, Spot;
 import contract.tags : KindTag, kindNamed;
-import plugins.turtle.turtle : Switchback, Tread, Turtle, boxOf, floorMod, higherOf, lawn, middle;
+import plugins.turtle.turtle : Tread, Turtle, boxOf, floorMod, higherOf, lawn, middle, treadAround;
 
 enum int CORE = 3;
+enum int RING = 5;
+enum int SIDE_TREADS = 3;
+enum int TREADS = 4 * (SIDE_TREADS + 1);
 enum int TREAD_THICKNESS = 3;
-enum Switchback STAIR = Switchback(Span(CORE, CORE + 1), Span(CORE + 3, CORE + 4), -6, 6);
-enum int TREADS = STAIR.period();
-enum int DOOR_TREAD = 3;
+enum int DOOR_TREAD = 1;
+enum Span DOOR = Span(0, 1);
 enum int PLAZA = 12;
 enum int BAND_EVERY = 64;
 enum int ROUTE_TURNS = 2;
 enum int FOOTING = 12;
 immutable Spot SPAWN = Spot(-PLAZA, 0, 1);
-enum double COLUMN_SHARE = 0.1;
 enum uint COLUMN_EDGES = 2;
 enum KindTag COLUMN_TAG = kindNamed("babel:column");
 
@@ -49,7 +50,7 @@ void core(Turtle tower, Span rising, int lifted, ref const Materials materials) 
     tower.paint(materials.band, boxOf(wall, wall, rising), Rhythm(BAND_EVERY, floorMod(BAND_EVERY - 1 - lifted, BAND_EVERY), 1));
     tower.paint(Material.none, boxOf(room, room, rising), fromFloor(1, TREADS - 1, lifted));
     tower.paint(materials.light, boxOf(Span(-1, 0), Span(-1, 0), rising), fromFloor(-1, 1, lifted));
-    tower.paint(Material.none, boxOf(Span(CORE - 1, CORE - 1), STAIR.treadAt(DOOR_TREAD).y, rising), fromFloor(1, 3, lifted));
+    tower.paint(Material.none, boxOf(DOOR, Span(CORE - 1, CORE - 1), rising), fromFloor(1, 3, lifted));
     Span corner = Span(-CORE + 1, -CORE + 1);
     tower.paint(materials.step, boxOf(corner, corner, rising), fromFloor(1, 1, lifted));
     tower.paint(materials.reading, boxOf(corner, corner, rising), fromFloor(2, 1, lifted));
@@ -57,15 +58,15 @@ void core(Turtle tower, Span rising, int lifted, ref const Materials materials) 
 
 void stair(Turtle tower, Span rising, int lifted, ref const Materials materials) {
     foreach (index; 0 .. TREADS) {
-        Tread tread = STAIR.treadAt(index);
+        Tread tread = treadAround(CORE, RING, SIDE_TREADS, index);
         tower.paint(materials.step, boxOf(tread.x, tread.y, rising), Rhythm(TREADS, floorMod(index - TREAD_THICKNESS + 1 - lifted, TREADS), TREAD_THICKNESS));
     }
 }
 
 void route(Turtle tower) {
-    tower.stop(STAIR.landing().high + 2.5f, middle(STAIR.treadAt(0).y), 1);
+    tower.stop(CORE + RING + 1.5f, middle(treadAround(CORE, RING, SIDE_TREADS, 0).y), 1);
     foreach (index; 0 .. ROUTE_TURNS * TREADS) {
-        Tread tread = STAIR.treadAt(index);
+        Tread tread = treadAround(CORE, RING, SIDE_TREADS, index);
         tower.stop(middle(tread.x), middle(tread.y), index + 1);
     }
 }
@@ -91,18 +92,12 @@ const(Materials)* babelIn(const(void)* data) {
     return cast(const(Materials)*) dataOf!Entered(data).state;
 }
 
-void landmark(const(Declare)* declare, Site site, const(void)* data) {
-    if (!declare.probeKind(declare, COLUMN_TAG)) {
-        const(Materials)* materials = babelIn(data);
-        GroundKind kind = {tag: COLUMN_TAG, form: HorosphereForm.upright, tile: &column, data: &materials, size: materials.sizeof};
-        declare.horosphere(declare, &kind);
-    }
-    declare.openHorosphere(declare, site, COLUMN_TAG, COLUMN_EDGES);
-}
-
 void world(const(Declare)* declare, Site site, const(void)* data) {
-    landmark(declare, site, data);
-    declare.tile(declare, &typedTile!(lawn, Material), &babelIn(data).lawn, Material.sizeof);
+    const(Materials)* materials = babelIn(data);
+    GroundKind kind = {tag: COLUMN_TAG, form: HorosphereForm.upright, tile: &column, data: &materials, size: materials.sizeof};
+    declare.horosphere(declare, &kind);
+    declare.openHorosphere(declare, site, COLUMN_TAG, COLUMN_EDGES);
+    declare.tile(declare, &typedTile!(lawn, Material), &materials.lawn, Material.sizeof);
     Turtle tower = Turtle(&declare.api, declare.columnSite(declare, site));
     route(tower);
     tower.entrance(SPAWN.x, SPAWN.y, SPAWN.z);

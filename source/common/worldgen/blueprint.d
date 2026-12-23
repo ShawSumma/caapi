@@ -5,6 +5,7 @@ import base.hashmap : FIBONACCI_MULTIPLIER, HashMap, Present;
 import base.limbo : Limbo;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, floorDivision, higherOf, lowerOf;
+import base.slab : SlabList;
 import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, NodeId;
@@ -430,14 +431,14 @@ enum BuilderPhase : ubyte {
 }
 
 struct Blueprint {
-    Array!LineSpec lines;
-    Array!LineState lineStates;
+    SlabList!LineSpec lines;
+    SlabList!LineState lineStates;
     Array!uint freeLines;
     Array!uint freedLines;
-    Array!(Array!RunRef) runsOn;
-    Array!uint linePins;
+    SlabList!(Array!RunRef) runsOn;
+    SlabList!uint linePins;
     Painted placed;
-    Array!TileRecord tiles;
+    SlabList!TileRecord tiles;
     Array!uint liveTiles;
     Array!uint liveUses;
     Array!uint droppedTiles;
@@ -446,10 +447,10 @@ struct Blueprint {
     Array!SiteFrame flats;
     Array!Under unders;
     Array!Zone zones;
-    Array!(Array!uint) zonesOn;
+    SlabList!(Array!uint) zonesOn;
     Array!uint freeZones;
     Array!NamedBox rooms;
-    Array!(Array!uint) roomsOn;
+    SlabList!(Array!uint) roomsOn;
     Array!Spun spun;
     Array!Author authors;
     Array!Material materials;
@@ -488,8 +489,8 @@ struct Blueprint {
         blueprint.spun.admitReaders(retired);
         blueprint.authors.admitReaders(retired);
         blueprint.materials.admitReaders(retired);
-        blueprint.lineIndex.admitReaders(retired);
-        blueprint.touchedEdges.admitReaders(retired);
+        blueprint.lineIndex.admitSteppedReaders(retired);
+        blueprint.touchedEdges.admitSteppedReaders(retired);
         blueprint.claims.admitReaders(retired);
         blueprint.calms.admitReaders(retired);
         blueprint.authors.append(Author.init);
@@ -518,7 +519,7 @@ struct Blueprint {
     }
 
     LineKey keyOf(uint line) const {
-        return LineKey(lineStates.ptr[line].node, lines.ptr[line].lower, lines.ptr[line].xSide, lines.ptr[line].ySide);
+        return LineKey(lineStates[line].node, lines[line].lower, lines[line].xSide, lines[line].ySide);
     }
 
     float spunShare(uint line, float height) const {
@@ -542,13 +543,13 @@ struct Blueprint {
         LineKey key = LineKey(node, spec.lower, spec.xSide, spec.ySide);
         const(uint)* found = lineIndex.find(key);
         if (found !is null) {
-            lines.ptr[*found].node = spec.node;
+            lines[*found].node = spec.node;
             return *found;
         } else if (freeLines.length > 0) {
             freeLines.length -= 1;
             uint index = freeLines.ptr[freeLines.length];
-            lines.ptr[index] = spec;
-            lineStates.ptr[index] = LineState(node);
+            lines[index] = spec;
+            lineStates[index] = LineState(node);
             lineIndex.insert(key, index);
             return index;
         } else {
@@ -565,16 +566,16 @@ struct Blueprint {
     }
 
     void keepLine(uint line) {
-        lineStates.ptr[line].life = LineLife.kept;
+        lineStates[line].life = LineLife.kept;
     }
 
     void forgetLineIfUnused(uint line) {
-        LineState* state = &lineStates.ptr[line];
-        if (state.life == LineLife.loose && state.edges == 0 && state.touchers == 0 && linePins.ptr[line] == 0 && runsOn.ptr[line].length == 0 && zonesOn.ptr[line].length == 0) {
-            LineSpec spec = lines.ptr[line];
+        LineState* state = &lineStates[line];
+        if (state.life == LineLife.loose && state.edges == 0 && state.touchers == 0 && linePins[line] == 0 && runsOn[line].length == 0 && zonesOn[line].length == 0) {
+            LineSpec spec = lines[line];
             lineIndex.remove(LineKey(state.node, spec.lower, spec.xSide, spec.ySide));
-            runsOn.ptr[line].release();
-            lines.ptr[line] = LineSpec.init;
+            runsOn[line].release();
+            lines[line] = LineSpec.init;
             *state = LineState.init;
             freedLines.append(line);
         }
@@ -586,20 +587,20 @@ struct Blueprint {
 
     void touchEdge(LineEdge edge, NodeId[EDGE_NODES] nodes, LineTouch[EDGE_NODES] touches) {
         touchedEdges.insert(edge, EdgeRecord(nodes, touches));
-        lineStates.ptr[edge.line].edges += 1;
+        lineStates[edge.line].edges += 1;
     }
 
     void useEdge(LineEdge edge) {
-        touchedEdges.find(edge).users += 1;
+        touchedEdges.change!((ref EdgeRecord record) { record.users += 1; })(edge);
     }
 
     void keepEdge(LineEdge edge) {
-        touchedEdges.find(edge).life = LineLife.kept;
+        touchedEdges.change!((ref EdgeRecord record) { record.life = LineLife.kept; })(edge);
     }
 
     bool releaseEdge(LineEdge edge) {
-        EdgeRecord* found = touchedEdges.find(edge);
-        found.users -= 1;
+        touchedEdges.change!((ref EdgeRecord record) { record.users -= 1; })(edge);
+        const(EdgeRecord)* found = touchedEdges.find(edge);
         return found.life == LineLife.loose && found.users == 0;
     }
 
@@ -619,7 +620,7 @@ struct Blueprint {
 
     size_t edgeCount() const {
         size_t count = 0;
-        foreach (state; lineStates.slice()) {
+        foreach (ref state; lineStates) {
             count += state.edges;
         }
         return count;
@@ -627,7 +628,7 @@ struct Blueprint {
 
     void forgetEdge(LineEdge edge) {
         touchedEdges.remove(edge);
-        lineStates.ptr[edge.line].edges -= 1;
+        lineStates[edge.line].edges -= 1;
         forgetLineIfUnused(edge.line);
     }
 
@@ -641,7 +642,7 @@ struct Blueprint {
         if (freeTiles.length > 0) {
             freeTiles.length -= 1;
             tile = freeTiles.ptr[freeTiles.length];
-            tiles.ptr[tile] = made;
+            tiles[tile] = made;
         } else {
             tiles.append(made);
         }
@@ -650,7 +651,7 @@ struct Blueprint {
     }
 
     void reviveTile(uint tile) {
-        TileRecord* record = &tiles.ptr[tile];
+        TileRecord* record = &tiles[tile];
         if (record.isDropped) {
             unlist(droppedTiles, tile);
             record.state = TileState.live;
@@ -659,8 +660,8 @@ struct Blueprint {
     }
 
     void useTile(uint tile) {
-        if (tiles.ptr[tile].state == TileState.live) {
-            liveUses.ptr[tiles.ptr[tile].listIndex] = sweep;
+        if (tiles[tile].state == TileState.live) {
+            liveUses.ptr[tiles[tile].listIndex] = sweep;
         }
     }
 
@@ -671,7 +672,7 @@ struct Blueprint {
     }
 
     void removeLive(uint tile) {
-        uint at = tiles.ptr[tile].listIndex;
+        uint at = tiles[tile].listIndex;
         liveUses.ptr[at] = liveUses.ptr[liveUses.length - 1];
         liveUses.length -= 1;
         unlist(liveTiles, tile);
@@ -679,29 +680,29 @@ struct Blueprint {
 
     void freeTile(uint tile) {
         unlist(droppedTiles, tile);
-        tiles.ptr[tile].edges.release();
-        tiles.ptr[tile].zones.release();
-        tiles.ptr[tile] = TileRecord.init;
-        tiles.ptr[tile].state = TileState.free;
+        tiles[tile].edges.release();
+        tiles[tile].zones.release();
+        tiles[tile] = TileRecord.init;
+        tiles[tile].state = TileState.free;
         freeTiles.append(tile);
     }
 
     void enlist(ref Array!uint list, uint tile) {
-        tiles.ptr[tile].listIndex = cast(uint) list.length;
+        tiles[tile].listIndex = cast(uint) list.length;
         list.append(tile);
     }
 
     void unlist(ref Array!uint list, uint tile) {
-        uint at = tiles.ptr[tile].listIndex;
+        uint at = tiles[tile].listIndex;
         uint last = list.ptr[list.length - 1];
         list.ptr[at] = last;
-        tiles.ptr[last].listIndex = at;
+        tiles[last].listIndex = at;
         list.length -= 1;
     }
 
     ref inout(Painted) paintedBy(PaintOwner owner) inout return {
         if (owner.tile.exists) {
-            return tiles.ptr[owner.tile.value].painted;
+            return tiles[owner.tile.value].painted;
         } else {
             return placed;
         }
@@ -731,9 +732,9 @@ struct Blueprint {
         if (painted.runs.length == 0 || painted.runs.ptr[run].line != line || painted.runs.ptr[run].author != author) {
             painted.runs.append(LineRun(line, cast(uint) painted.brushes.length, 0, author));
             run = cast(uint) painted.runs.length - 1;
-            runsOn.ptr[line].append(RunRef(owner, run, lowEdge, highEdge, brush.box.extent));
+            runsOn[line].append(RunRef(owner, run, lowEdge, highEdge, brush.box.extent));
         } else {
-            Array!RunRef* listed = &runsOn.ptr[line];
+            Array!RunRef* listed = &runsOn[line];
             size_t at = listed.length - 1;
             while (listed.ptr[at].owner != owner || listed.ptr[at].run != run) {
                 at -= 1;
@@ -757,14 +758,14 @@ struct Blueprint {
         } else {
             zones.append(zone);
         }
-        zonesOn.ptr[line].append(index);
-        tiles.ptr[tile].zones.append(ZoneRef(line, index));
+        zonesOn[line].append(index);
+        tiles[tile].zones.append(ZoneRef(line, index));
     }
 
     void dropTile(uint tile) {
-        TileRecord* record = &tiles.ptr[tile];
+        TileRecord* record = &tiles[tile];
         foreach (index, run; record.painted.runs.slice()) {
-            Array!RunRef* listed = &runsOn.ptr[run.line];
+            Array!RunRef* listed = &runsOn[run.line];
             size_t at = 0;
             while (listed.ptr[at].owner != PaintOwner.ofTile(tile) || listed.ptr[at].run != index) {
                 at += 1;
@@ -773,7 +774,7 @@ struct Blueprint {
             listed.ptr[at] = listed.ptr[listed.length];
         }
         foreach (held; record.zones.slice()) {
-            Array!uint* listed = &zonesOn.ptr[held.line];
+            Array!uint* listed = &zonesOn[held.line];
             size_t at = 0;
             while (listed.ptr[at] != held.zone) {
                 at += 1;
@@ -797,7 +798,7 @@ struct Blueprint {
     }
 
     void collectBrushes(uint line, int level, ref Array!Brush into, ref Array!BrushRank ranks) const {
-        foreach (listed; runsOn.ptr[line].slice()) {
+        foreach (listed; runsOn[line].slice()) {
             if (listed.reachesEdge(level)) {
                 const(Painted)* painted = &paintedBy(listed.owner);
                 LineRun run = painted.runs.ptr[listed.run];
@@ -815,7 +816,7 @@ struct Blueprint {
 
     ulong tileRank(PaintOwner owner) const {
         if (owner.tile.exists) {
-            const(TileRecord)* tile = &tiles.ptr[owner.tile.value];
+            const(TileRecord)* tile = &tiles[owner.tile.value];
             return SplitMix(tile.face.spice() ^ (tile.feature * FIBONACCI_MULTIPLIER)).next() | TILE_RANK_BIT;
         } else {
             return PLACED_RANK;
@@ -824,7 +825,7 @@ struct Blueprint {
 
     size_t brushTotal() const {
         size_t total = placed.brushes.length;
-        foreach (ref tile; tiles.slice()) {
+        foreach (ref tile; tiles) {
             total += tile.painted.brushes.length;
         }
         return total;
@@ -862,13 +863,15 @@ struct Blueprint {
     }
 
     void release() {
-        foreach (ref tile; tiles.slice()) {
-            tile.painted.release();
-            tile.edges.release();
-            tile.zones.release();
+        foreach (tile; 0 .. tiles.length) {
+            tiles[tile].painted.release();
+            tiles[tile].edges.release();
+            tiles[tile].zones.release();
         }
-        foreach (ref listed; runsOn.slice()) {
-            listed.release();
+        foreach (line; 0 .. lines.length) {
+            runsOn[line].release();
+            zonesOn[line].release();
+            roomsOn[line].release();
         }
         lines.release();
         lineStates.release();
@@ -889,14 +892,8 @@ struct Blueprint {
         freeZones.release();
         spun.release();
         authors.release();
-        foreach (ref listed; zonesOn.slice()) {
-            listed.release();
-        }
         zonesOn.release();
         rooms.release();
-        foreach (ref listed; roomsOn.slice()) {
-            listed.release();
-        }
         roomsOn.release();
         materials.release();
         lineIndex.release();
@@ -980,7 +977,7 @@ struct BlueprintBuilder {
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            blueprint.zonesOn.ptr[found.line].append(cast(uint) blueprint.zones.length);
+            blueprint.zonesOn[found.line].append(cast(uint) blueprint.zones.length);
             blueprint.zones.append(canonicalZone(box, canonical, found.transform, graph.layout.dimension, pull, author));
         }
         return result;
@@ -991,7 +988,7 @@ struct BlueprintBuilder {
         CellBox canonical = canonicalBox(box, found.transform, graph.layout.dimension);
         PaintResult result = claimBox(*found, canonical);
         if (result == PaintResult.painted) {
-            blueprint.roomsOn.ptr[found.line].append(cast(uint) blueprint.rooms.length);
+            blueprint.roomsOn[found.line].append(cast(uint) blueprint.rooms.length);
             blueprint.rooms.append(NamedBox(canonical, room));
         }
         return result;
@@ -1009,7 +1006,7 @@ struct BlueprintBuilder {
                 bool isClosed(SlotTouch around) {
                     return !isOpen(around.slot);
                 }
-                ahead = probeLineAhead!isClosed(graph.view, found, blueprint.lines.ptr[found.line], lowEdge, highEdge);
+                ahead = probeLineAhead!isClosed(graph.view, found, blueprint.lines[found.line], lowEdge, highEdge);
             }
             if (!ahead) {
                 return PaintResult.behind;
@@ -1026,22 +1023,22 @@ struct BlueprintBuilder {
     }
 
     void recordEndless(uint line) {
-        LineSpec spec = blueprint.lines.ptr[line];
+        LineSpec spec = blueprint.lines[line];
         if (!spec.isEndless()) {
             SlotTouch seed = seedTouch(spec, line);
             (*graph).addPendingTouch(seed.slot, seed.touch);
         }
-        blueprint.lines.ptr[line].extent = Extent.endless;
+        blueprint.lines[line].extent = Extent.endless;
     }
 
     void record(ref SiteLine found, int lowEdge, int highEdge) {
         uint line = found.line;
-        LineSpec spec = blueprint.lines.ptr[line];
+        LineSpec spec = blueprint.lines[line];
         if (!spec.isEndless() && !found.touched.contains(lowEdge, highEdge)) {
             touchEdges(line, spec, lowEdge, highEdge);
             found.touched.include(lowEdge, highEdge);
         }
-        blueprint.lines.ptr[line].edges.widen(lowEdge, highEdge);
+        blueprint.lines[line].edges.widen(lowEdge, highEdge);
     }
 
     void touchEdges(uint line, ref const LineSpec spec, int lowEdge, int highEdge) {

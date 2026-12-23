@@ -1,6 +1,6 @@
 module client.world;
 
-import core.stdc.math : coshf, logf, sinh, tanhf;
+import core.stdc.math : coshf, logf, tanhf;
 import base.array : Array;
 import base.clock : Allowance, COUNTED_PAINT_TASKS, Deadline, PhaseTimes, nowMilliseconds, threadCpuMilliseconds;
 import base.maybe : Maybe, MaybeIndex;
@@ -48,8 +48,6 @@ enum float OPEN_LOAD_SHARE = 0.74072f;
 enum float DEEP_LOAD_SHARE = 0.78254f;
 enum float FULL_RADIUS = 4.5f;
 enum float CAMERA_REACH = 2.0f;
-enum float LEAD_FRAMES = 30.0f;
-enum float MOST_LEAD = CAMERA_REACH;
 enum double LEAST_STEP_BUDGET = 4.0;
 enum double MOST_STEP_BUDGET = 8.0;
 enum double LOADING_MOST_STEP_BUDGET = DISPLAY_FRAME_MILLISECONDS - IDLE_TARGET_MILLISECONDS;
@@ -380,6 +378,7 @@ struct LocalWorld {
 
     void driveStreamer(Deadline deadline) {
         streamer.drive(graph, nearby[published], cameraPosition, cameraInNearbyFrame(), loadRadius(), deepRadius(), shellReach, nearbyVersion, pacing, deadline);
+        cachedNodes = nearby[published].nodes.slice();
     }
 
     bool isRidden(ref const Maybe!Rider riding) const {
@@ -550,13 +549,10 @@ struct LocalWorld {
 
     void trackTravel() {
         Point!float camera = cameraInNearbyFrame() * Point!float.origin();
-        streamer.ahead = Maybe!(Point!float).init;
         if (trackedVersion != nearbyVersion) {
             streamer.travel += NEARBY_PADDING;
         } else if (!isSamePoint(camera, trackedCamera)) {
-            float stepped = trackedCamera.distance(camera);
-            streamer.travel += stepped;
-            streamer.ahead = Maybe!(Point!float).of(leadFrom(trackedCamera, camera, lowerOf(stepped * LEAD_FRAMES, MOST_LEAD)));
+            streamer.travel += trackedCamera.distance(camera);
         }
         trackedCamera = camera;
         trackedVersion = nearbyVersion;
@@ -724,7 +720,7 @@ struct LocalWorld {
     }
 
     bool isWorldgenSettled() const {
-        return nearbyStage != NearbyStage.initial && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.passed.length == 0 && streamer.scanCursor >= cachedNodes.length && graph.isAheadSettled() && graph.chunks.isLit();
+        return nearbyStage != NearbyStage.initial && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.scanCursor >= cachedNodes.length && graph.isAheadSettled() && graph.chunks.isLit();
     }
 
     Maybe!GraphCastHit castCenterRay() const {
@@ -863,18 +859,6 @@ struct LocalWorld {
 
 Ray forwardRay() {
     return Ray(Point!float.origin(), Vec4!float([CAMERA_FORWARD.x, CAMERA_FORWARD.y, CAMERA_FORWARD.z, 0]).toNormal());
-}
-
-Point!float leadFrom(Point!float from, Point!float to, float lead) {
-    Point!double behind = from.as!double();
-    Point!double here = to.as!double();
-    double apart = here.distance(behind);
-    if (!(apart > 0)) {
-        return to;
-    } else {
-        double scale = 1 / sinh(apart);
-        return (here.v * (sinh(apart + lead) * scale) - behind.v * (sinh(cast(double) lead) * scale)).toPoint().as!float();
-    }
 }
 
 bool isFarFromOrigin(Motion!float camera) {

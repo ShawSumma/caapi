@@ -100,7 +100,7 @@ struct SweepPath {
 }
 
 SweepPath flightPath(ref Script world, uint tile) {
-    const(Painted)* painted = &world.game.world.graph.structures.blueprint.tiles.ptr[tile].painted;
+    const(Painted)* painted = &world.game.world.graph.structures.blueprint.tiles[tile].painted;
     Array!FloorBox floors;
     foreach (run; painted.strokeRuns.slice()) {
         foreach (ref stroke; painted.strokes.ptr[run.first .. run.first + run.count]) {
@@ -248,7 +248,7 @@ void straightWorlds(ref Script world) {
     }
     uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
     foreach (tile; 0 .. tiles) {
-        if (!world.isFailed && isSweepTile(graph.structures.blueprint.tiles.ptr[tile])) {
+        if (!world.isFailed && isSweepTile(graph.structures.blueprint.tiles[tile])) {
             SweepPath path = flightPath(world, tile);
             Array!Position stops = path.stops;
             if (stops.length >= LEAST_SWEEP_STOPS) {
@@ -311,7 +311,7 @@ struct Painter {
 }
 
 bool isPaintOf(ref const Blueprint blueprint, PaintOwner owner, TileKey tile) {
-    return owner.tile.exists && TileKey(blueprint.tiles.ptr[owner.tile.value].face, blueprint.tiles.ptr[owner.tile.value].feature) == tile;
+    return owner.tile.exists && TileKey(blueprint.tiles[owner.tile.value].face, blueprint.tiles[owner.tile.value].feature) == tile;
 }
 
 Maybe!Painter otherPainterAt(ref Script world, Position at, TileKey own) {
@@ -324,10 +324,10 @@ Maybe!Painter otherPainterAt(ref Script world, Position at, TileKey own) {
         Cell coords = coordsOfBlock(world.game, spot.value);
         Vec3!int cell = Vec3!int(coords.x, coords.y, coords.z);
         foreach (touch; graph.structures.touchesAt(graph.slotOf(spot.value.chunk.node).value)) {
-            LineSpec spec = blueprint.lines.ptr[touch.line];
+            LineSpec spec = blueprint.lines[touch.line];
             if (isOnTouch(touch, spec, spot.value.chunk.corner)) {
                 Vec3!int column = ColumnChunk.fromTouch(touch, spec, spot.value.chunk.corner, graph.layout.dimension).columnOf(cell);
-                foreach (listed; blueprint.runsOn.ptr[touch.line].slice()) {
+                foreach (listed; blueprint.runsOn[touch.line].slice()) {
                     if (!isPaintOf(*blueprint, listed.owner, own)) {
                         Maybe!Paint paint = paintOf(blueprint.paintedBy(listed.owner), listed.run, column);
                         if (paint.exists) {
@@ -377,7 +377,7 @@ Array!Flown flightsNearStart(ref Script world) {
     Array!Flown flights;
     uint tiles = cast(uint) graph.structures.blueprint.tiles.length;
     foreach (tile; 0 .. tiles) {
-        const(TileRecord)* record = &graph.structures.blueprint.tiles.ptr[tile];
+        const(TileRecord)* record = &graph.structures.blueprint.tiles[tile];
         if (isSweepTile(*record)) {
             TileKey key = TileKey(record.face, record.feature);
             CornerKey ground = graph.horospheres.horosphere(record.horosphere).key;
@@ -430,7 +430,7 @@ void straightClear(ref Script world) {
                 if (!first.exists) {
                     first = other;
                     if (other.value.owner.tile.exists) {
-                        HorosphereId painted = graph.structures.blueprint.tiles.ptr[other.value.owner.tile.value].horosphere;
+                        HorosphereId painted = graph.structures.blueprint.tiles[other.value.owner.tile.value].horosphere;
                         firstGround = groundOf(*graph, painted, flight.ground);
                         firstLook = graph.horospheres.recordOf(painted).look.name;
                     }
@@ -505,7 +505,7 @@ PlannedReach tileStrokeReach(ref Script world) {
     StrokeWalk walker;
     Array!StrokeReached reached;
     Array!NodeId nodes;
-    foreach (ref record; graph.structures.blueprint.tiles.slice()) {
+    foreach (ref record; graph.structures.blueprint.tiles) {
         if (record.state == TileState.live) {
             nodes.clear();
             foreach (run; record.painted.strokeRuns.slice()) {

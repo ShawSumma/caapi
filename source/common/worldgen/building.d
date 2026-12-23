@@ -47,7 +47,7 @@ struct BuildingPlan {
         BuildingPlan plan;
         plan.dimension = graph.layout.dimension;
         foreach (touch; graph.structures.touchesAt(slot)) {
-            LineSpec spec = graph.structures.blueprint.lines.ptr[touch.line];
+            LineSpec spec = graph.structures.blueprint.lines[touch.line];
             if (isTouchInRange(touch, spec)) {
                 uint first = cast(uint) plan.brushes.length;
                 graph.structures.blueprint.collectBrushes(touch.line, touch.level, plan.brushes, plan.ranks);

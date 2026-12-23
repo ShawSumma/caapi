@@ -129,7 +129,7 @@ StructureProblem placeDeclaredStructure(ref Graph graph, const(Worlds)* worlds) 
         if (problem.isPresent || !(host.nextKey < host.queue.length || host.waiting > 0 || host.hasCover() || host.sights.length > 0 || host.calls.sowings.length > 0)) {
             releaseStructureHost(host);
         } else {
-            graph.structures.grower = Grower(&growStructures, &sproutStructures, &isSeedDueAt, &isClearingUnder, &coverStructures, &coverAllStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &settleStructuresAhead, &forgetAskedStructures, &areStructuresSettled, &releaseStructureHost, host);
+            graph.structures.grower = Grower(&growStructures, &sproutStructures, &isSeedDueAt, &isClearingUnder, &coverStructures, &probeStructuresRestored, &coverAllStructures, &paintStructuresAhead, &startStructuresAhead, &finishStructuresAhead, &settleStructuresAhead, &forgetAskedStructures, &areStructuresSettled, &releaseStructureHost, host);
         }
         return problem;
     }
@@ -145,6 +145,10 @@ void sproutStructures(void* context, ref Graph graph, uint slot) {
 
 size_t coverStructures(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) {
     return (cast(StructureHost*) context).cover(graph, slots, deadline);
+}
+
+bool probeStructuresRestored(void* context, ref Graph graph, uint slot) {
+    return (cast(StructureHost*) context).probeRestored(graph, slot);
 }
 
 void coverAllStructures(void* context, ref Graph graph, const(uint)[] slots, Deadline deadline) {

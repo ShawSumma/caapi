@@ -13,7 +13,7 @@ const float HASH_SCALE = 43758.5453;
 const float GLARE_CORE_SHARE = 0.12;
 const float GLARE_TAIL_SHARE = 0.06;
 const float SHOULDER = 0.8;
-const float WHITENED_SHARE = 0.5;
+const float WHITENED_SHARE = 0.15;
 
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 kept;

@@ -167,8 +167,8 @@ enum string COPY_DESK = "game:collating-desk";
 enum string THREAD = "library:thread";
 enum string WELL_NOTICE = "library:stacks-notice";
 enum string WELL_NOTICE_INSIGHT = "library:the-copy-room";
-immutable Cell2[4] MOUTH_CELLS = [Cell2(7, 7), Cell2(-8, 7), Cell2(7, -8), Cell2(-8, -8)];
-enum uint LIBRARY_CENSUS = 243;
+immutable Cell2[4] MOUTH_CELLS = [Cell2(6, 6), Cell2(-7, 6), Cell2(6, -7), Cell2(-7, -7)];
+enum uint LIBRARY_CENSUS = 729;
 enum uint COLUMN_SYMMETRIES = 8;
 enum uint LEAST_VERTICES_TO_A_WELL = 30;
 enum uint COLLATE_BLANKS = 9;
@@ -290,15 +290,21 @@ bool isLaidBy(ref Script world, SiteFrame under, uint symmetry, int cells) {
     return laid;
 }
 
-void stopsDownWell(ref Script world, CopyWell well, int depth, ref Array!Position stops) {
+uint symmetryUnder(ref Script world, CopyWell well) {
     Graph* graph = &world.game.world.graph;
-    int cells = edgeCells(graph.layout.dimension);
     SiteFrame under = graph.view.moveToLevel(forwarded(well.up, -1), 0);
     uint symmetry = 0;
-    while (symmetry < COLUMN_SYMMETRIES && !isLaidBy(world, under, symmetry, cells)) {
+    while (symmetry < COLUMN_SYMMETRIES && !isLaidBy(world, under, symmetry, edgeCells(graph.layout.dimension))) {
         symmetry += 1;
     }
     world.check(symmetry < COLUMN_SYMMETRIES, "the stair under the well's mouth does not lie as a library stair does, read any way round");
+    return symmetry;
+}
+
+void stopsDownWell(ref Script world, CopyWell well, int depth, ref Array!Position stops) {
+    Graph* graph = &world.game.world.graph;
+    int cells = edgeCells(graph.layout.dimension);
+    uint symmetry = symmetryUnder(world, well);
     void stopOn(FlightStop stop) {
         int segment = floorDiv(stop.height, cells);
         Offset2 at = onColumn(symmetry, stop.x, stop.y);
@@ -337,7 +343,8 @@ void libraryCopyRoom(ref Script world) {
         float edge = graph.view.edgeOf();
         float below = -graph.view.ensureHorosphereHeight(well.value.library.ground, walk.cellPosition(world, room, DESK_CELL, DESK_CELL, 1)) / edge;
         float crust = graph.view.ensureUndersideAt(well.value.library.ground, walk.ensureVertex(*graph, well.value.up)) / edge;
-        bool editor = isHeldAt(world, room, EDITOR_CELL, DESK_CELL, 1, "game:spool-editor");
+        Offset2 beside = onColumn(symmetryUnder(world, well.value), EDITOR_CELL + 0.5f, DESK_CELL + 0.5f);
+        bool editor = isHeldAt(world, room, cast(int) floor(beside.x), cast(int) floor(beside.y), 1, "game:spool-editor");
         bool floored = walk.generatedAt(world, walk.cellPosition(world, room, DESK_CELL, DESK_CELL, 0)) != Maybe!Material.of(Material.none);
         world.claim(Topic.structures, "A well sunk from a library ground in the default world ends under the library's rock, in a copy room where a collating desk stands on a floor beside a spool editor.", below > crust && editor && floored, Measure.of("edges under the library ground", below), Measure.of("edges of rock under it", crust));
         walkDownWell(world, well.value, depth.value);

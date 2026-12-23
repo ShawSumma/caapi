@@ -38,6 +38,7 @@ enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 7;
 enum size_t ENTRY_CAPACITY = 32;
 enum uint MOST_PATH_FACES = 1 << 16;
+enum string SNAPSHOT_MARK = "-snapshot";
 
 struct SaveHeader {
     uint magic;
@@ -82,10 +83,21 @@ char[ENTRY_CAPACITY] entryField() {
     return field;
 }
 
+bool isSnapshot(ref const SaveEntry entry) {
+    const(char)[] name = entry.name.slice();
+    size_t start = entry.worldName().length;
+    return name.length > start + SNAPSHOT_MARK.length && name[start .. start + SNAPSHOT_MARK.length] == SNAPSHOT_MARK;
+}
+
+SaveName snapshotName(const(SaveEntry)[] saves, const(char)[] world) {
+    char[SAVE_NAME_CAPACITY] buffer;
+    return freshName(saves, printed(buffer[], "%.*s%s", cast(int) world.length, world.ptr, SNAPSHOT_MARK.ptr));
+}
+
 MaybeIndex!uint latestOf(const(SaveEntry)[] saves, const(char)[] world, Rules rules) {
     MaybeIndex!uint found;
     foreach (index, ref entry; saves) {
-        if (entry.state == SaveState.playable && entry.worldName() == world && entry.rules == rules && (!found.exists || entry.savedAt > saves[found.value].savedAt)) {
+        if (entry.state == SaveState.playable && !isSnapshot(entry) && entry.worldName() == world && entry.rules == rules && (!found.exists || entry.savedAt > saves[found.value].savedAt)) {
             found = MaybeIndex!uint.of(cast(uint) index);
         }
     }

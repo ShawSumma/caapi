@@ -22,7 +22,7 @@ import plugins.turtle.turtle : FACE_CORNERS, Turtle, boxOf, cornersOf, ownerArou
 enum uint RISE_EDGES = 2;
 enum int CHAIN_EDGES = 4;
 immutable Spot CHAIN_SPAWN = Spot(0, 4, 0);
-immutable string[5] STAIR_STYLES = ["tower", "straight", "hall", "hidden", "paired"];
+immutable string[6] STAIR_STYLES = ["tower", "spiral", "straight", "hall", "hidden", "paired"];
 immutable string[4] STAIR_FROMS = ["plain", "wild", "city", "backrooms"];
 immutable string[3] STAIR_ONTOS = ["wild", "city", "backrooms"];
 immutable string[2] STAIR_WAYS = ["one-way", "round-trip"];

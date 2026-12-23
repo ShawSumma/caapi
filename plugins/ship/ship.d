@@ -8,8 +8,8 @@ import plugins.ship.materials : Materials;
 import plugins.ship.moons : Moon, monuSteps, ochreHeights, toxicVents;
 import plugins.ship.lattice : CabinKind, DECKS, FIRST_CABIN_EDGE, FOOT_WEIGHTS, HUB_FLOOR, KEEL_EDGE, Spin, TETHER_EDGES, TrunkEnds, backFrom, deckFloor, layLattice, stairStart, trunkWeights;
 import plugins.ship.tether : tetherRoute;
-import plugins.ship.trunk : FootDress, LANDINGS, LANE_STOP, paintTrunk, trunkRoute, trunkTop;
-import plugins.turtle.turtle : Turtle;
+import plugins.ship.trunk : FootDress, LANDINGS, paintTrunk, treadOfHeight, trunkRoute, trunkTop;
+import plugins.turtle.turtle : Turtle, middle;
 
 enum KindTag OCHRE_TAG = kindNamed("ship:ochre");
 enum KindTag MONU_TAG = kindNamed("ship:monu");
@@ -25,7 +25,7 @@ enum float BEFORE_STAIR = 1.5f;
 enum float PAST_STAIR = 3.5f;
 enum float PIVOT_ALONG = 6;
 enum float DOOR_BEFORE = 2.5f;
-enum float MOUTH_ALONG = 20;
+enum float MOUTH_ALONG = 19.5f;
 enum float BESIDE_MOUTH_LANE = -5.5f;
 enum float PAST_MOUTH_ALONG = 11.5f;
 
@@ -112,10 +112,10 @@ void shipRoute(Turtle ground) {
         keel.forward(-back).stop(MIDDLE_LANE, HUB_FLOOR + 1, edge / 2);
     }
     Turtle cabin = keel.forward(FIRST_CABIN_EDGE - KEEL_EDGE);
-    cabin.stop(MIDDLE_LANE, HUB_FLOOR + 1, DOOR_BEFORE);
+    cabin.stop(middle(treadOfHeight(0).x), HUB_FLOOR + 1, DOOR_BEFORE);
     tetherRoute(cabin.pitchUp(), TETHER_EDGES * edge);
     Turtle pivot = homePivotOver(ground);
-    pivot.stop(-LANE_STOP, HUB_FLOOR + 1, MOUTH_ALONG);
+    pivot.stop(middle(treadOfHeight(TETHER_EDGES * edge - 1).x), HUB_FLOOR + 1, MOUTH_ALONG);
     pivot.stop(BESIDE_MOUTH_LANE, HUB_FLOOR + 1, MOUTH_ALONG);
     pivot.stop(BESIDE_MOUTH_LANE, HUB_FLOOR + 1, PAST_MOUTH_ALONG);
     pivot.stop(MIDDLE_LANE, HUB_FLOOR + 1, PIVOT_ALONG);

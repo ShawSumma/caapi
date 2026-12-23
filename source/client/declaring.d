@@ -399,7 +399,7 @@ void declareAbyss(const(Declare)* declare, KindTag ground, double edges) {
 void declareUnder(const(Declare)* declare, KindTag ground, const(char)[] look, Below below, double edges, double loadUnits) {
     Maybe!Look chosen = lookOrRefuse(declare, look);
     if (!(edges >= 0) || !(loadUnits > 0)) {
-        hostOf(declare).refuse("a ground has a layer below a depth of at least zero edges, loaded within a radius above zero");
+        hostOf(declare).refuse("a ground has a layer from at least zero edges under its surface or its crust, or over its bottom, loaded within a radius above zero");
     } else if (chosen.exists && (!ground.exists || kindOrRefuse(declare, ground) !is null)) {
         hostOf(declare).builder.graph.structures.blueprint.unders.append(Under(ground, chosen.value, unitsOf(declare, edges), cast(float) loadUnits, below));
     }

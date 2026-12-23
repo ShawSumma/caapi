@@ -93,7 +93,7 @@ ZoneAt zoneAtExcept(ref const Graph graph, uint slot, Point!float point, MaybeIn
     ZoneAt found;
     GridSpot spot = graph.gridSpotOf(point);
     void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
-        foreach (index; graph.structures.blueprint.zonesOn.ptr[line].slice()) {
+        foreach (index; graph.structures.blueprint.zonesOn[line].slice()) {
             if (!(skipped.exists && skipped.value == index) && graph.structures.blueprint.zones.ptr[index].box.contains(inColumn) && (!found.zone.exists || graph.isZoneAbove(index, found.zone.value))) {
                 found = ZoneAt(MaybeIndex!uint.of(index), column, spot.chunk, column.bottom + column.zSign * spot.grid[column.zAxis], layeredShare(spot.grid, column, graph.structures.blueprint.zones.ptr[index].down, graph.layout.dimension), line, placeIn(column, spot.grid));
             }
@@ -121,7 +121,7 @@ GridSpot gridSpotOf(ref const Graph graph, Point!float point) {
 
 void eachColumnAt(alias visit)(ref const Graph graph, uint slot, GridSpot spot) {
     foreach (touch; graph.structures.touchesAt(slot)) {
-        LineSpec spec = graph.structures.blueprint.lines.ptr[touch.line];
+        LineSpec spec = graph.structures.blueprint.lines[touch.line];
         if (isOnTouch(touch, spec, spot.chunk.corner)) {
             ColumnChunk column = ColumnChunk.fromTouch(touch, spec, spot.chunk.corner, graph.layout.dimension);
             visit(touch.line, column, column.columnOf(spot.cell));

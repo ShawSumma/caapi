@@ -10,7 +10,7 @@ import plugins.game.game : Game;
 import plugins.game.input : Request;
 import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
-import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, latestOf, readGame, sortByRecent, writeGame;
+import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, isSnapshot, latestOf, readGame, snapshotName, sortByRecent, writeGame;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, Saving, WorldPick;
 
@@ -31,7 +31,7 @@ struct SaveStore {
     void function(void* host, ref Array!SaveName names) names;
     size_t function(void* host, SaveName name, ubyte[] into) readStart;
     Maybe!(Array!ubyte) function(void* host, SaveName name) read;
-    void function(void* host, SaveName name, const(ubyte)[] bytes) write;
+    Saved function(void* host, SaveName name, const(ubyte)[] bytes) write;
     void function(void* host, SaveName name) remove;
 }
 
@@ -53,7 +53,20 @@ void leaveRefusal(void* host, const(char)* problem) {
 void leaveConfig(void* host) {
 }
 
-void leaveSnapshot(void* host) {
+void leavePicture(void* host, ref Game game, Saved kept) {
+    tellSnapshot(game, kept, Saved.absent);
+}
+
+void tellSnapshot(ref Game game, Saved kept, Saved picture) {
+    if (kept == Saved.present && picture == Saved.present) {
+        game.write(0, "snapshot saved: the game and a picture");
+    } else if (kept == Saved.present) {
+        game.write(0, "snapshot saved: the game, no picture");
+    } else if (picture == Saved.present) {
+        game.write(0, "picture saved, the game was not");
+    } else {
+        game.write(0, "the snapshot could not be saved");
+    }
 }
 
 struct SessionHooks {
@@ -66,7 +79,7 @@ struct SessionHooks {
     void function(void* host, StructureProblem problem) stopped = &leaveProblem;
     void function(void* host, const(char)* problem) refused = &leaveRefusal;
     void function(void* host) configChanged = &leaveConfig;
-    void function(void* host) snapshot = &leaveSnapshot;
+    void function(void* host, ref Game game, Saved kept) snapshot = &leavePicture;
 }
 
 struct WorldFlow {
@@ -106,7 +119,7 @@ struct WorldFlow {
                 hooks.configChanged(hooks.host);
                 break;
             case Request.snapshot:
-                hooks.snapshot(hooks.host);
+                hooks.snapshot(hooks.host, game, keepSnapshot(game));
                 break;
         }
     }
@@ -189,14 +202,43 @@ struct WorldFlow {
         }
     }
 
+    Saved writeAs(ref const Game game, SaveName name) {
+        Writer writer;
+        writeGame(game, writer);
+        Saved written = store.write(store.host, name, writer.bytes.slice());
+        writer.bytes.release();
+        return written;
+    }
+
     void writeSave(ref const Game game) {
         if (saving == Saving.enabled && isInWorld()) {
-            Writer writer;
-            writeGame(game, writer);
-            store.write(store.host, saveName, writer.bytes.slice());
-            writer.bytes.release();
+            writeAs(game, saveName);
         }
         lastSave = nowSeconds();
+    }
+
+    Saved keepSnapshot(ref Game game) {
+        if (saving == Saving.scene || !isInWorld()) {
+            return Saved.absent;
+        } else {
+            listSaves(game);
+            Saved kept = writeAs(game, snapshotName(game.worlds.saves.slice(), (*game.plugins).pickWorldName(current)));
+            listSaves(game);
+            return kept;
+        }
+    }
+
+    SaveName openedName(ref const Game game, ref const SaveEntry entry) {
+        SaveName opened = entry.name;
+        if (isSnapshot(entry)) {
+            Maybe!(Array!ubyte) bytes = store.read(store.host, entry.name);
+            if (bytes.exists) {
+                opened = freshName(game.worlds.saves.slice(), entry.worldName());
+                store.write(store.host, opened, bytes.value.slice());
+                bytes.value.release();
+            }
+        }
+        return opened;
     }
 
     StructureProblem startIn(ref Game game) {
@@ -240,7 +282,7 @@ struct WorldFlow {
         } else {
             current = WorldPick(world.value, PickKind.world);
             rules = entry.rules;
-            useName(entry.name);
+            useName(openedName(game, entry));
             begin(game);
         }
     }

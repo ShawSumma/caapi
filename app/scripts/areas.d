@@ -541,7 +541,7 @@ size_t followFrom(ref Script world, size_t first) {
 
 size_t trunkStops(ref Script world) {
     int top = LANDINGS * edgeCells(world.game.world.graph.layout.dimension) + KEEL_FLOOR;
-    size_t count = 2;
+    size_t count = 1;
     void tally(StairStop at) {
         count += 1;
     }
@@ -561,7 +561,7 @@ uint toastsMatching(ref const Watched watched, const(AreaPath)[] wanted) {
 
 void shipWalk(ref Script world) {
     world.structure("ship");
-    world.enterRoute(1);
+    world.enterRoute();
     world.wait(SETTLED_SECONDS);
     char[LINE_CAPACITY] outside;
     bool apart = world.game.areas.current.count == 0 || world.game.areas.current.areas[0] != areaOf(world.game,SHIP_AREA).value;

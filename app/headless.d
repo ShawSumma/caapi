@@ -1,11 +1,11 @@
 module app.headless;
 
 import core.stdc.math : sqrt;
-import core.stdc.stdio : FILE, fflush, fprintf, printf, stderr;
+import core.stdc.stdio : FILE, fflush, fprintf, fwrite, printf, stderr;
 import base.array : Array;
 import base.clock : nowSeconds;
 import base.crash : reportCrashes, reportHangAfter;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.names : ENUM_NAMES;
 import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
@@ -46,9 +46,11 @@ import common.worldgen.generation : PlaneWorld, Worldgen, WorldgenKind;
 import common.worldgen.lineage : Lineage;
 import contract.material : Material;
 import geometry.honeycomb : FACE_COUNT, Face;
+import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.restart : placeStructure;
+import plugins.game.save : Writer, writeGame;
 import app.running : ClaimLines, Counts, Eye, Reports, runAll;
 import app.script : NamedScript, Script;
 import app.scripts.claims : Ledger, Topic, isPrefixOf, isTopicName, namesTopic, writeProblems, writeTally, writeWiki;
@@ -157,6 +159,7 @@ enum Command : ubyte {
     contentData,
     contentCheck,
     captureSample,
+    saveView,
     compareImages,
     imageRegion,
 }
@@ -208,6 +211,7 @@ immutable OptionSpec[Command.max + 1] COMMANDS = [
     Command.contentData: OptionSpec("content-data", "", "print the content of the named mods, or of every mod, in the data format"),
     Command.contentCheck: OptionSpec("content-check", "", "place every world, then check every item can be reached and has uses"),
     Command.captureSample: OptionSpec("capture-sample", "", "play the session the capture/replay test plays, through the window's capture writer, and write its capture to --out, for caapi --replay to render"),
+    Command.saveView: OptionSpec("save-view", "", "run the named screenshot view and write the game it ends in to --out as a save in creative mode, for caapi --save to play"),
     Command.compareImages: OptionSpec("compare-images", "", "compare two PNG files of one size pixel by pixel: the mean absolute difference of a channel and of a pixel's three channels, the largest, and how many pixels differ"),
     Command.imageRegion: OptionSpec("image-region", "", "print the mean linear (sRGB decoded) red, green, blue, their mean and luminance over the rectangle x0 y0 x1 y1 (inclusive) of a PNG, and the shares of its pixels with a channel at 250 or more, with every channel at 250 or more and with every channel at 5 or less, and the standard deviation over its pixels of their linear luminance and of their mean byte, and the root mean square of each pixel's mean byte less the mean of its four neighbours (dot noise, apart from smooth gradients), given as: file x0 y0 x1 y1"),
 ];
@@ -308,7 +312,7 @@ struct HeadlessArguments {
     }
 
     bool takesPrefixes() const {
-        return command.value == Command.tests || command.value == Command.views || command.value == Command.films || takesSelectors() || command.value == Command.contentData || command.value == Command.compareImages || command.value == Command.imageRegion;
+        return command.value == Command.tests || command.value == Command.views || command.value == Command.films || takesSelectors() || command.value == Command.contentData || command.value == Command.saveView || command.value == Command.compareImages || command.value == Command.imageRegion;
     }
 
     bool takesSelectors() const {
@@ -327,6 +331,10 @@ struct HeadlessArguments {
         }
     }
 
+    bool namesOneView() const {
+        return prefixes.length == 1 && viewNamed(sliceOf(prefixes.ptr[0])).exists;
+    }
+
     bool needsStructure() const {
         return command.value == Command.dumpStructure || command.value == Command.slice || command.value == Command.checkRepaint || command.value == Command.checkForget;
     }
@@ -338,8 +346,10 @@ struct HeadlessArguments {
             return StartupError(null, "nothing to do: give a command");
         } else if (needsStructure() && worldgen.kind != WorldgenKind.structure) {
             return StartupError(worlds.allNames(), "needs a structure world", null, COMMANDS[command.value].name);
-        } else if ((command.value == Command.captureSample || command.value == Command.farImage) && outputPath is null) {
-            return StartupError(null, "needs --out <file> to say where the capture goes", null, COMMANDS[command.value].name);
+        } else if ((command.value == Command.captureSample || command.value == Command.saveView || command.value == Command.farImage) && outputPath is null) {
+            return StartupError(null, "needs --out <file> to say where to write", null, COMMANDS[command.value].name);
+        } else if (command.value == Command.saveView && !namesOneView()) {
+            return StartupError(null, "needs the name of one view", null, COMMANDS[command.value].name);
         } else if (profiling == Profiling.on && command.value != Command.benchGen) {
             return StartupError(null, "is only for bench-gen", null, OPTIONS[Option.profile].name);
         } else if (takesSelectors() && unknownSelector().exists) {
@@ -375,6 +385,18 @@ struct HeadlessArguments {
         } else {
             return DEFAULT_NEARBY_ITERATIONS;
         }
+    }
+}
+
+MaybeIndex!uint viewNamed(const(char)[] name) {
+    uint index = 0;
+    while (index < VIEWS.length && VIEWS[index].name != name) {
+        index += 1;
+    }
+    if (index < VIEWS.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
     }
 }
 
@@ -609,6 +631,9 @@ ExitStatus runCommand(ref const HeadlessArguments arguments, Worlds* worlds, ref
         case Command.captureSample:
             status = writeCaptureSample(output, worlds, arguments.worldgen);
             break;
+        case Command.saveView:
+            status = writeViewSave(arguments, output, worlds);
+            break;
         case Command.compareImages:
             status = compareImages(arguments, output);
             break;
@@ -765,6 +790,30 @@ ExitStatus writeCaptureSample(FILE* output, Worlds* worlds, Worldgen worldgen) {
         }
         session.hud.release();
         session.capture.release();
+    }
+    ledger.release();
+    game.release();
+    return exitStatus(written);
+}
+
+ExitStatus writeViewSave(ref const HeadlessArguments arguments, FILE* output, Worlds* worlds) {
+    ClientConfig config;
+    Game game = Game.make(arguments.worldgen, config.reach, worlds, &LINKAGE, usableWorkers());
+    game.supply = ChunkSupply.onDemand;
+    StructureProblem problem = game.placeStructure();
+    bool written = false;
+    Ledger ledger;
+    if (problem.isPresent) {
+        fprintf(stderr, "%s\n", problem.text.ptr);
+    } else {
+        Script script = Script.make(&game, stderr, &ledger);
+        if (script.run(VIEWS[viewNamed(sliceOf(arguments.prefixes.ptr[0])).value].run) == ExitStatus.ok) {
+            game.rules = Rules.creative;
+            Writer writer;
+            writeGame(game, writer);
+            written = fwrite(writer.bytes.ptr, 1, writer.bytes.length, output) == writer.bytes.length;
+            writer.bytes.release();
+        }
     }
     ledger.release();
     game.release();

@@ -195,7 +195,7 @@ struct Rooms {
 RoomTag namedRoomAt(ref const Graph graph, uint slot, Point!float point) {
     RoomTag found;
     void choose(uint line, ColumnChunk column, Vec3!int inColumn) {
-        foreach (index; graph.structures.blueprint.roomsOn.ptr[line].slice()) {
+        foreach (index; graph.structures.blueprint.roomsOn[line].slice()) {
             if (graph.structures.blueprint.rooms.ptr[index].box.contains(inColumn)) {
                 found = graph.structures.blueprint.rooms.ptr[index].room;
             }

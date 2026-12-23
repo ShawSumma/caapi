@@ -36,7 +36,7 @@ import plugins.game.keys : KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
 import plugins.game.restart : worldgenOf;
-import plugins.game.session : SaveStore, SessionHooks, WorldFlow;
+import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, PickKind, SaveName, WorldPick;
@@ -126,7 +126,7 @@ extern (C) nothrow @nogc {
     void web_free_pointer();
     uint web_store_size(const(char)* key, uint keyLength);
     uint web_store_read(const(char)* key, uint keyLength, ubyte* into, uint capacity);
-    void web_store_write(const(char)* key, uint keyLength, const(ubyte)* from, uint length);
+    bool web_store_write(const(char)* key, uint keyLength, const(ubyte)* from, uint length);
     void web_store_remove(const(char)* key, uint keyLength);
     uint web_store_names(const(char)* prefix, uint prefixLength, ubyte* into, uint capacity);
 }
@@ -143,8 +143,12 @@ Maybe!(Array!ubyte) readStored(const(char)[] key) {
     }
 }
 
-void writeStored(const(char)[] key, const(ubyte)[] bytes) {
-    web_store_write(key.ptr, cast(uint) key.length, bytes.ptr, cast(uint) bytes.length);
+Saved writeStored(const(char)[] key, const(ubyte)[] bytes) {
+    if (web_store_write(key.ptr, cast(uint) key.length, bytes.ptr, cast(uint) bytes.length)) {
+        return Saved.present;
+    } else {
+        return Saved.absent;
+    }
 }
 
 const(char)[] keyFor(SaveName name, char[] key) {
@@ -179,9 +183,9 @@ Maybe!(Array!ubyte) storedSave(void* host, SaveName name) {
     return readStored(keyFor(name, key[]));
 }
 
-void storeSave(void* host, SaveName name, const(ubyte)[] bytes) {
+Saved storeSave(void* host, SaveName name, const(ubyte)[] bytes) {
     char[STORE_KEY_CAPACITY] key;
-    writeStored(keyFor(name, key[]), bytes);
+    return writeStored(keyFor(name, key[]), bytes);
 }
 
 void removeSave(void* host, SaveName name) {

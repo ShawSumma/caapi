@@ -109,7 +109,7 @@ void liveHollow(ref Script world) {
         world.wait(ONSET_STEP_SECONDS);
         waited += ONSET_STEP_SECONDS;
     } while (!world.isFailed && !world.game.world.isWorldgenSettled() && waited < MOST_HOLLOW_LOAD_SECONDS);
-    world.claim(Topic.world, "A world with nothing to paint finishes loading: around a body standing in the hollow everything in reach is made.", world.game.world.isWorldgenSettled(), Measure.of("seconds of play waited", waited), Measure.of("nodes in reach", world.game.world.cachedNodes.length), Measure.of("scanned", world.game.world.streamer.scanCursor), Measure.of("passed over until painted", world.game.world.streamer.passed.length), Measure.of("waiting on a building", world.game.world.streamer.waiting.length), Measure.of("being made", world.game.world.streamer.inFlight), Measure.of("light worked out", world.game.world.graph.chunks.isLit()), Measure.of("reach cut by", world.game.world.radiusCut));
+    world.claim(Topic.world, "A world with nothing to paint finishes loading: around a body standing in the hollow everything in reach is made.", world.game.world.isWorldgenSettled(), Measure.of("seconds of play waited", waited), Measure.of("nodes in reach", world.game.world.cachedNodes.length), Measure.of("scanned", world.game.world.streamer.scanCursor), Measure.of("waiting on a building", world.game.world.streamer.waiting.length), Measure.of("being made", world.game.world.streamer.inFlight), Measure.of("light worked out", world.game.world.graph.chunks.isLit()), Measure.of("reach cut by", world.game.world.radiusCut));
 }
 
 enum float EDIT_AWAY = 12.0f;

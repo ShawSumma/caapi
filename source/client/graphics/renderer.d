@@ -280,7 +280,7 @@ struct Renderer {
 
     void beginFrame() {
         double waitStart = nowMilliseconds();
-        expectSuccess(vkWaitForFences(core.device, 1, &swapchain.inFlightFence, VULKAN_TRUE, NO_TIMEOUT));
+        waitUntilDrawn();
         double acquireStart = nowMilliseconds();
         frameTimes.fenceWaitMs = acquireStart - waitStart;
         if (swapchain.isMinimized()) {
@@ -389,6 +389,10 @@ struct Renderer {
             present(acquiredImage.value);
             frameTimes.presentMs = nowMilliseconds() - presentStart;
         }
+    }
+
+    void waitUntilDrawn() {
+        expectSuccess(vkWaitForFences(core.device, 1, &swapchain.inFlightFence, VULKAN_TRUE, NO_TIMEOUT));
     }
 
     void updateChunks(ref LocalWorld world) {
@@ -625,7 +629,7 @@ struct Renderer {
     }
 
     const(ubyte)[] capture() {
-        expectSuccess(vkWaitForFences(core.device, 1, &swapchain.inFlightFence, VULKAN_TRUE, NO_TIMEOUT));
+        waitUntilDrawn();
         return (cast(const(ubyte)*) readback.mapped)[0 .. readback.size];
     }
 

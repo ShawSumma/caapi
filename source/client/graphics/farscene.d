@@ -23,12 +23,12 @@ enum LandMap : ubyte {
     changed,
 }
 
-enum FarLand : ubyte {
+enum StandIns : ubyte {
     hidden,
     shown,
 }
 
-enum FarLand FAR_LAND = FarLand.hidden;
+enum StandIns STAND_INS = StandIns.hidden;
 
 enum FarPart : ubyte {
     lamps,
@@ -69,11 +69,11 @@ struct FarScene {
             world.evictor.releaseHeld();
             view.release();
             view = FarView.init;
-            final switch (FAR_LAND) {
-                case FarLand.hidden:
+            final switch (STAND_INS) {
+                case StandIns.hidden:
                     view.stage = FarStage.shown;
                     break;
-                case FarLand.shown:
+                case StandIns.shown:
                     view.begin(world, pixelsTall, HALF_VERTICAL_FOV.value, lamps.surfaces);
                     break;
             }
@@ -95,7 +95,9 @@ struct FarScene {
     LandMap prepare(Meshes)(ref LocalWorld world, ref Meshes meshes, uint width, uint height, float scale, Speed walkSpeed, RenderPace pace, ref CommonUniforms uniforms) {
         double since = nowMilliseconds();
         follow(world, height);
-        lamps.advance(world, halfTangentOf(world), height, walkSpeed);
+        if (STAND_INS == StandIns.shown) {
+            lamps.advance(world, halfTangentOf(world), height, walkSpeed);
+        }
         timePart(FarPart.lamps, since);
         if (world.graph.structures.blueprint.shell.exists) {
             shellColors.settle(world.graph.structures.blueprint.shell, world.epoch, lamps.surfaces);
@@ -105,11 +107,11 @@ struct FarScene {
         LandPlanes planes = meshes.settlePlanes(world, pacedDeadline(pace, PLANES_MILLISECONDS));
         since = timePart(FarPart.planes, since);
         uint placedBefore = placed.version_;
-        final switch (FAR_LAND) {
-            case FarLand.hidden:
+        final switch (STAND_INS) {
+            case StandIns.hidden:
                 uniforms.lands = lands.laid(planes);
                 break;
-            case FarLand.shown:
+            case StandIns.shown:
                 view.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, placed);
                 ground.advance(world, pacedDeadline(pace, FAR_MILLISECONDS), planes, lamps.surfaces, placed);
                 since = timePart(FarPart.view, since);

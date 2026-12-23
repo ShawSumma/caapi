@@ -174,6 +174,9 @@ struct CharacterState {
             movement = rotatedBetween(movement, up, turned);
             Vec3!float halfway = turned.plus(turned.minus(up).scaled(0.5f));
             input.movement = rotatedBetween(movement, turned, halfway.scaled(1.0f / halfway.magnitude));
+            if (isOnGround) {
+                velocity = rotatedBetween(velocity, up, turned);
+            }
             up = turned;
             pull = gravity.up.scaled(gravity.strength);
             hold = gravity.hold;
@@ -364,7 +367,7 @@ struct CharacterState {
 
     Vec3!float groundMove(ref const Mover mover, Vec3!float at, Vec3!float walking, Time dt) {
         float decay = expf(-(mover.character.walkResponse * dt).value);
-        Vec3!float lag = alongGround(velocity, groundNormal).minus(walking);
+        Vec3!float lag = turnedOnto(velocity, groundNormal, mover.up).minus(walking);
         Vec3!float reached = walking.plus(lag.scaled(decay));
         Vec3!float displacement = walking.scaled(dt.value).plus(lag.scaled((Ratio(1.0f - decay) / mover.character.walkResponse).value));
         PlaneSet ground;
@@ -380,6 +383,9 @@ struct CharacterState {
             if (probe.hasLanded) {
                 footing = Footing.grounded;
                 groundNormal = probe.groundNormal;
+                if (!moved.isObstructed) {
+                    velocity = turnedOnto(reached, groundNormal, mover.up);
+                }
                 return probe.position;
             } else {
                 footing = Footing.airborne;
@@ -458,10 +464,20 @@ Vec3!float alongGround(Vec3!float wish, Vec3!float normal) {
 Vec3!float walkedOn(Vec3!float wish, Vec3!float normal, Vec3!float up) {
     Vec3!float along = wish.minus(up.scaled(wish.dot(normal) / normal.dot(up)));
     float length = along.magnitude;
-    if (length == 0) {
+    if (length == 0 || wish.dot(normal) >= 0) {
         return along;
     } else {
         return along.scaled(wish.magnitude / length);
+    }
+}
+
+Vec3!float turnedOnto(Vec3!float velocity, Vec3!float normal, Vec3!float up) {
+    Vec3!float level = velocity.rejectAlong(up);
+    float length = level.magnitude;
+    if (length == 0 || velocity.dot(up) <= 0) {
+        return walkedOn(level, normal, up);
+    } else {
+        return walkedOn(level.scaled(velocity.magnitude / length), normal, up);
     }
 }
 
@@ -538,7 +554,7 @@ struct Mover {
 
     bool isStepClear(Vec3!float start, Vec3!float displacement, ref const Slide walked) const {
         float length = displacement.magnitude;
-        float lean = higherOf(walked.wallNormal.dot(up), 0.0f);
+        float lean = fabsf(walked.wallNormal.dot(up));
         float stride = higherOf(length, (character.radius + character.skin).value + stepRise.value * lean / sqrtf(1.0f - lean * lean));
         Slide raised = slide(start, up.scaled(stepRise.value), ZERO_VECTOR, SlideKind.move, PlaneSet.init);
         Length lift = Length(raised.position.minus(start).dot(up)) + character.skin;

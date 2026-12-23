@@ -22,6 +22,10 @@ worlds-voids voids {
         { until: 10, look: worlds:drift, load-radius: 3.455, title: "the middle void" }
         { until: 100, look: worlds:branch, load-radius: 2.887, title: "the deep void" }
     ]
+    over-bottom -> [
+        { within: 3.4, look: worlds:branch, load-radius: 4.3 }
+        { within: 1.1, look: worlds:branch, load-radius: 5.1 }
+    ]
 }
 
 worlds-library risen-library { ground: library:library, stacks: library:stacks, under: library:books }
@@ -178,10 +182,10 @@ temples worlds:temples {
     frieze -> base:slate
     iron -> worlds:temple-iron
     altar -> worlds:altar
-    offering -> worlds:offering-chest
+    offering -> game:chest
     flame -> worlds:temple-flame
-    odds: 0.06
-    ruined-odds: 0.12
+    odds: 0.9
+    ruined-odds: 0.3
 }
 
 material worlds:altar {
@@ -194,16 +198,7 @@ material worlds:altar {
     fills -> game:altar-role
 }
 
-material worlds:offering-chest {
-    color: #7a5a34
-    grain: 0.1
-    container
-    signal: container
-    draws: 1
-    finds -> offered-votive
-    title: "offering chest"
-    about: "The chest that stands before a temple's altar. The first to open it finds the votive left there."
-}
+extend material game:chest { draws: 1, finds -> offered-votive }
 
 found-stack offered-votive { item -> game:votive, count: 1, share: 1 }
 

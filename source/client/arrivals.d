@@ -2,7 +2,7 @@ module client.arrivals;
 
 import core.stdc.stdlib : calloc, free;
 import base.array : Array;
-import base.clock : Deadline;
+import base.clock : Deadline, nowMilliseconds;
 import base.maybe : Maybe;
 import base.parallel : Executor, ParallelJob;
 import client.lightpass : beginLight, findAround, isInOpenAir, lapseLight, measureFresh, queueRings, takeRinged;
@@ -13,6 +13,8 @@ import common.neighbors : awaitedChunk, chunkNeighborSlot, isBorderingVoid, isPr
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Glow, Level, Materials, glowOf;
 import common.worldgen.generation : ChunkParams, GeneratedVoxels, MaterialPass;
 import geometry.cube : DIRECTIONS;
+
+enum size_t LEAST_TIMED_ARRIVALS = 64;
 
 struct IntegrationOutput {
     Array!ChunkSlot restored;
@@ -61,6 +63,7 @@ struct Integrator {
     IntegrationOutput* outputs;
     uint participants;
     Resolving resolving;
+    double msPerArrival = 0;
 
     static Integrator make(uint participants, Resolving resolving) {
         Integrator integrator;
@@ -71,9 +74,18 @@ struct Integrator {
     }
 
     void run(ref Graph graph, Executor executor) {
-        if (arrivals.length > 0) {
+        size_t count = arrivals.length;
+        if (count > 0) {
+            double start = nowMilliseconds();
             join(graph, executor);
+            if (count >= LEAST_TIMED_ARRIVALS) {
+                msPerArrival = (nowMilliseconds() - start) / count;
+            }
         }
+    }
+
+    double pendingMilliseconds() const {
+        return arrivals.length * msPerArrival;
     }
 
     void join(ref Graph graph, Executor executor) {

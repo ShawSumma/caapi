@@ -73,8 +73,28 @@ void sleepUntilFrameEnd(double frameStart) {
 
 void pauseUntilFrameEnd(ref LocalWorld world, double frameStart) {
     paceFrame(world, frameStart);
-    spendSpare(world);
+    spendSpare(world, FRAME_DEADLINE_MS);
     sleepUntilFrameEnd(frameStart);
+}
+
+struct SpareTally {
+    uint overrun;
+    double worstMs = 0;
+
+    void spend(ref LocalWorld world, double frameStart) {
+        if ((nowSeconds() - frameStart) * MILLISECONDS_PER_SECOND < FRAME_DEADLINE_MS) {
+            spendSpare(world, FRAME_DEADLINE_MS);
+            double past = (nowSeconds() - frameStart) * MILLISECONDS_PER_SECOND - FRAME_DEADLINE_MS;
+            if (past > 0) {
+                overrun += 1;
+                worstMs = higherOf(worstMs, past);
+            }
+        }
+    }
+
+    void print(FILE* report, const(char)[] name) const {
+        fprintf(report, "%.*s: work in the time left over ran past the end of %u frames, by %.2fms at worst\n", cast(int) name.length, name.ptr, overrun, worstMs);
+    }
 }
 
 struct FrameMarks {
@@ -250,9 +270,10 @@ ExitStatus goTo(FILE* report, ref Game game, ref const NamedScript place) {
     return status;
 }
 
-immutable float[3] NEAR_RADII = [1, 2, 4];
+immutable float[4] NEAR_RADII = [1, 2, 3, 4];
 
 enum Finish : ubyte {
+    shown,
     drawn,
     whole,
 }
@@ -264,7 +285,7 @@ struct NearestDone {
 
     void note(ref const LocalWorld world, uint frame) {
         double began = nowMilliseconds();
-        foreach (finish; [Finish.drawn, Finish.whole]) {
+        foreach (finish; [Finish.shown, Finish.drawn, Finish.whole]) {
             foreach (index, radius; NEAR_RADII) {
                 if (!at[finish][index].exists && (index == 0 || at[finish][index - 1].exists) && isDrawnWithin(world, radius, finish, unfinished[finish])) {
                     at[finish][index] = Maybe!uint.of(frame);
@@ -276,7 +297,7 @@ struct NearestDone {
 
     void print(FILE* output, uint frames) const {
         foreach (index, radius; NEAR_RADII) {
-            fprintf(output, "nearest: chunks in range within %.0f of the camera all drawn and not queued at frame %u, all whole at frame %u, of %u frames (%u: not by then)\n", cast(double) radius, reachedBy(at[Finish.drawn][index], frames + 1), reachedBy(at[Finish.whole][index], frames + 1), frames, frames + 1);
+            fprintf(output, "nearest: chunks in range within %.0f of the camera all drawn at frame %u, all drawn and not queued at frame %u, all whole at frame %u, of %u frames (%u: not by then)\n", cast(double) radius, reachedBy(at[Finish.shown][index], frames + 1), reachedBy(at[Finish.drawn][index], frames + 1), reachedBy(at[Finish.whole][index], frames + 1), frames, frames + 1);
         }
     }
 }
@@ -323,6 +344,8 @@ bool isUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Corner corn
 
 bool isFinished(const(Chunk)* held, Finish finish) {
     final switch (finish) {
+        case Finish.shown:
+            return held.drawn != Drawn.none;
         case Finish.drawn:
             return held.drawn != Drawn.none && !held.isQueued;
         case Finish.whole:
@@ -379,7 +402,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
             generatedFrame = Maybe!uint.of(frames);
         }
         if (frames % BENCH_PROGRESS_FRAMES == 0) {
-            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued, workers slept %.0fms so far; scanned to %u, %zu nodes passed over until painted, %zu waiting on a building, light to do: room %zu ring %zu light %zu\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog(), game.world.streamer.pool.idleMilliseconds(), game.world.streamer.scanCursor, game.world.streamer.passed.length, game.world.streamer.waiting.length, game.world.graph.chunks.roomless.length, game.world.graph.chunks.unringed.length, game.world.graph.chunks.unlit.length);
+            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued, workers slept %.0fms so far; scanned to %u, %zu waiting on a building, light to do: room %zu ring %zu light %zu\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog(), game.world.streamer.pool.idleMilliseconds(), game.world.streamer.scanCursor, game.world.streamer.waiting.length, game.world.graph.chunks.roomless.length, game.world.graph.chunks.unringed.length, game.world.graph.chunks.unlit.length);
             fflush(report);
         }
         pauseUntilFrameEnd(game.world, frameStart);
@@ -529,6 +552,7 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     game.mode = mode;
     FrameInput input;
     input.held = held;
+    SpareTally spare;
     PlayTimes times;
     PhaseTimes stepCpu;
     SlowFrames slow;
@@ -562,6 +586,7 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
         times.render.add((rendered - begun) * MILLISECONDS_PER_SECOND);
         times.chunkUpdate.add(renderer.frameTimes.chunkUpdateMs);
         times.addGpu(renderer.frameTimes.gpu);
+        spare.spend(game.world, frameStart);
         sleepUntilFrameEnd(frameStart);
     }
     double seconds = nowSeconds() - began;
@@ -569,6 +594,7 @@ void measurePlay(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     ulong requeued = game.world.graph.chunks.waits.requeued - requeuedBefore;
     fprintf(checks, "%.*s: %u of %u frames over %.1fms; meshes applied %u (%.0f a second), requeued for what they lacked %llu, queued now %u; travel %.9f to %.9f\n", cast(int) name.length, name.ptr, slow.count, BENCH_PLAY_FRAMES, FRAME_DEADLINE_MS, applied, applied / seconds, requeued, renderer.meshBacklog(), travelBefore, game.world.streamer.travel);
     slow.parts.print(checks, name);
+    spare.print(checks, name);
     printMeshTally(checks, name, renderer.meshes.meshTally, wokenBefore, game.world.graph.chunks.waits.requeuedBy);
     printPassTally(checks, name, renderer.meshes.batch.tally);
     summary = PhaseSummary.of(slow.count, applied, renderer.meshes.batch.tally);
@@ -722,6 +748,7 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detai
     RenderBreakdown breakdown;
     LoadedAround around;
     SlowFrames slow;
+    SpareTally spare;
     uint backloggedFrames = 0;
     FrameInput forward;
     forward.held.set(Key.forward);
@@ -750,10 +777,12 @@ uint measureLeg(FILE* report, ref Renderer renderer, ref Game game, Detail detai
         if (frame % CENSUS_INTERVAL == 0) {
             around.count(game.world);
         }
+        spare.spend(game.world, frameStart);
         sleepUntilFrameEnd(frameStart);
     }
     fprintf(report, "moving noclip: frame avg=%.2fms worst=%.2fms, %u of %u frames with loading pending, %u over %.1fms\n", moving.averageMs(), moving.worstMs, backloggedFrames, BENCH_MOVE_FRAMES, slow.count, FRAME_DEADLINE_MS);
     breakdown.printGpu(report);
+    spare.print(report, "leg");
     around.print(report);
     within += cast(double) around.total[CENSUS_RADII.length - 1] / higherOf(around.samples, 1u);
     fprintf(report, "  drawn chunks %u\n", renderer.meshes.drawableCount);

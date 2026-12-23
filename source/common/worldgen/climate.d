@@ -523,6 +523,7 @@ uint[AROUND] ensureNodesAround(ref GraphView view, uint slot, Corner corner) {
     return nodesAround!((uint node, Face side) => view.ensureNeighborSlot(node, side))(slot, corner);
 }
 
+enum float REACHED_SLACK = 1e-3f;
 enum uint FIELD_LANES = 8;
 static assert(FIELD_LANES >= CLIMATE_FIELDS);
 
@@ -641,6 +642,25 @@ struct Land {
 struct ClimateSpan {
     Climate lowest;
     Climate highest;
+}
+
+struct CubeBox {
+    Vec3!float low;
+    Vec3!float high;
+    float least;
+    float most;
+
+    static CubeBox of(Vec3!float low, Vec3!float high) {
+        return CubeBox(low, high, stretchAt(low), stretchAt(high));
+    }
+}
+
+float stretchAt(Vec3!float cube) {
+    float scale = cubeScale();
+    float x = cube.x * scale;
+    float y = cube.y * scale;
+    float z = cube.z * scale;
+    return 1 / sqrtf(1 - (x * x + y * y + z * z));
 }
 
 struct CubeClimate {
@@ -762,6 +782,51 @@ struct CubeClimate {
     Climate mean() const {
         return Climate.mean(corners[]);
     }
+
+    ClimateSpan span() const {
+        return ClimateSpan(lowest, highest);
+    }
+
+    ClimateSpan spanWithin(ref const CubeBox box, ref const Palette palette) const {
+        float scale = cubeScale();
+        float[AXIS_COUNT] near = [box.low.x * scale, box.low.y * scale, box.low.z * scale];
+        float[AXIS_COUNT] far = [box.high.x * scale, box.high.y * scale, box.high.z * scale];
+        float[FIELD_LANES] least = float.infinity;
+        float[FIELD_LANES] most = -float.infinity;
+        foreach (ref lean; leans[0 .. count]) {
+            if (isReachedWithin(lean, near, far, box.least)) {
+                float[FIELD_LANES] low = void;
+                float[FIELD_LANES] high = void;
+                foreach (lane; 0 .. FIELD_LANES) {
+                    low[lane] = -lean.slopes.along[AXIS_COUNT][lane];
+                    high[lane] = low[lane];
+                }
+                foreach (axis; 0 .. AXIS_COUNT) {
+                    foreach (lane; 0 .. FIELD_LANES) {
+                        float nearRise = lean.slopes.along[axis][lane] * near[axis];
+                        float farRise = lean.slopes.along[axis][lane] * far[axis];
+                        low[lane] += lowerOf(nearRise, farRise);
+                        high[lane] += higherOf(nearRise, farRise);
+                    }
+                }
+                foreach (lane; 0 .. FIELD_LANES) {
+                    least[lane] = lowerOf(least[lane], lean.level[lane] + lowerOf(low[lane] * box.least, low[lane] * box.most));
+                    most[lane] = higherOf(most[lane], lean.level[lane] + higherOf(high[lane] * box.least, high[lane] * box.most));
+                }
+            }
+        }
+        least[Field.relief] -= palette.shape.groundRoughness;
+        most[Field.relief] += palette.shape.groundRoughness;
+        return ClimateSpan(Climate.ofFields(least[0 .. CLIMATE_FIELDS]), Climate.ofFields(most[0 .. CLIMATE_FIELDS]));
+    }
+}
+
+bool isReachedWithin(ref const Lean lean, ref const float[AXIS_COUNT] near, ref const float[AXIS_COUNT] far, float leastStretch) {
+    float closest = lean.centre.c[AXIS_COUNT];
+    foreach (axis; 0 .. AXIS_COUNT) {
+        closest -= higherOf(lean.centre.c[axis] * near[axis], lean.centre.c[axis] * far[axis]);
+    }
+    return !((closest * leastStretch - 1) * lean.kernel > 1 + REACHED_SLACK);
 }
 
 enum uint MOST_KEPT_CLIMATES = 1024;

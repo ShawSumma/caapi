@@ -10,7 +10,7 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import common.graph : Graph, NodeContent, Overlap;
 import common.position : Position;
-import common.worldgen.burial : probeDeep, probeMayHoldContent;
+import common.worldgen.burial : isAtBottom, probeDeep, probeMayHoldContent;
 import common.worldgen.store : AheadStart;
 import geometry.honeycomb : FACE_COUNT, FACE_DISTANCE, Face, NODE_RADIUS, mirror;
 import geometry.lorentz : Motion, Point, Vec4;
@@ -145,7 +145,7 @@ void expandBatch(void* context, size_t index, uint worker) {
     foreach (position; first .. last) {
         NearbyNode current = scratch.nodes.ptr[position];
         NodeContent content = job.graph.nodeAt(current.slot).content;
-        if (scratch.isInner(current) || content == NodeContent.holding) {
+        if (scratch.isInner(current) || content == NodeContent.holding || (content == NodeContent.deep && (*job.graph).isAtBottom(current.slot))) {
             scratch.expandKnown(*job.graph, current, cast(uint) position, *output);
         } else if ((content == NodeContent.unknown || content == NodeContent.shallow) && scratch.hasOpenSide(*job.graph, current)) {
             output.unknown.append(cast(uint) position);
@@ -435,7 +435,7 @@ struct NearbyScratch {
 
     bool isUnknownReady(ref const Graph graph, size_t index) const {
         uint slot = nodes.ptr[serial.unknown.ptr[index]].slot;
-        return !graph.hasPainter || graph.nodeAt(slot).content == NodeContent.deep || graph.isFinished(slot) || graph.structures.at(slot).isCovered;
+        return !graph.hasPainter || graph.nodeAt(slot).content == NodeContent.deep || graph.isFinished(slot) || graph.structures.at(slot).isPainted;
     }
 
     bool hasSerialWork() const {
@@ -494,6 +494,18 @@ struct NearbyScratch {
                 front = nodes.length;
             }
             return true;
+        }
+    }
+
+    void collectBeside(ref Graph graph, uint from, Face side) {
+        MaybeIndex!uint index = indexOf(from);
+        uint neighbor = graph.ensureNeighborSlot(from, side);
+        if (index.exists && !indexOf(neighbor).exists) {
+            bool wasBuilding = isBuilding();
+            collect(graph, NearbyNode(nodes.ptr[index.value].transform * side.mirror, neighbor));
+            if (!wasBuilding) {
+                front = nodes.length;
+            }
         }
     }
 
@@ -589,7 +601,7 @@ struct NearbyScratch {
                 NearbyNode current = nodes.ptr[serial.unknown.ptr[unknownHead]];
                 unknownHead += 1;
                 NodeContent content = graph.ensureContentAt(current.slot);
-                if (content == NodeContent.holding) {
+                if (content == NodeContent.holding || (content == NodeContent.deep && graph.isAtBottom(current.slot))) {
                     expandAll(graph, current);
                 }
             }

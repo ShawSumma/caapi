@@ -268,13 +268,10 @@ struct StructureHost {
     size_t cover(ref Graph graph, const(uint)[] slots, Deadline deadline) {
         builder.graph = &graph;
         if (!problem.isPresent && hasCover()) {
-            void onTile(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
-                coverTile(graph, key, site, over, segment, span);
-            }
             uncovered.clear();
             size_t visited = 0;
             while (visited < slots.length && (visited == 0 || !deadline.isOverdue(nowMilliseconds()))) {
-                visitTilesAt!onTile(graph.view, calls, slots[visited]);
+                collectUncovered(graph, slots[visited]);
                 visited += 1;
             }
             if (uncovered.length > 0) {
@@ -290,6 +287,29 @@ struct StructureHost {
         }
     }
 
+    bool probeRestored(ref Graph graph, uint slot) {
+        builder.graph = &graph;
+        if (problem.isPresent || !hasCover()) {
+            return true;
+        } else if (graph.structures.at(slot).isRestoring) {
+            return false;
+        } else {
+            uncovered.clear();
+            collectUncovered(graph, slot);
+            if (uncovered.length > 0) {
+                tiles.requestRestoring(graph, slot);
+            }
+            return uncovered.length == 0;
+        }
+    }
+
+    void collectUncovered(ref Graph graph, uint slot) {
+        void onTile(TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
+            coverTile(graph, key, site, over, segment, span);
+        }
+        visitTilesAt!onTile(graph.view, calls, slot);
+    }
+
     void coverAll(ref Graph graph, const(uint)[] slots, Deadline deadline) {
         builder.graph = &graph;
         if (!problem.isPresent && hasCover()) {
@@ -300,7 +320,7 @@ struct StructureHost {
 
     void coverTile(ref Graph graph, TileKey key, SiteFrame site, HorosphereId over, int segment, TileSpan span) {
         const(uint)* known = graph.structures.tiledFaces.find(key);
-        if (known !is null && !graph.structures.blueprint.tiles.ptr[*known].isDropped) {
+        if (known !is null && !graph.structures.blueprint.tiles[*known].isDropped) {
             graph.structures.blueprint.useTile(*known);
         } else {
             uncovered.append(UncoveredTile(key, site, over, segment, span));

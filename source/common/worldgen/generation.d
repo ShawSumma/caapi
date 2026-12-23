@@ -1,6 +1,6 @@
 module common.worldgen.generation;
 
-import core.stdc.math : acosh, asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, tanf;
+import core.stdc.math : acosh, asinh, asinhf, atanf, cosf, coshf, fabsf, sinh, sinhf, tanf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
@@ -14,7 +14,7 @@ import common.neighbors : isInside;
 import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
-import common.worldgen.climate : CHANNELS, Channel, Climate, CoverShift, CubeClimate, LandWeights, NodeClimate, dressedAt, dressedOpenAt, ensureCubeClimate, groundAt, openAt, underAt, uniformRock;
+import common.worldgen.climate : CHANNELS, Channel, Climate, ClimateSpan, CoverShift, CubeBox, CubeClimate, LandWeights, NodeClimate, dressedAt, dressedOpenAt, ensureCubeClimate, groundAt, openAt, underAt, uniformRock;
 import common.worldgen.grown : Grown, MOST_GROWN_STROKES, grownNear;
 import common.worldgen.horospheres : Crust, Fill, Ground, Grounds, MOST_GROUNDS, bottomAt, crustAt, ensureGrounds, isHollowAt, undersideUnder;
 import common.worldgen.lineage : Lineage, inherited;
@@ -50,6 +50,7 @@ enum uint BASE_GROUND = 0;
 enum ulong VEIN_SALT = 0x5EA1_0E5D_7A11_C0DE;
 enum ulong PLANT_SALT = 0x91A7_5EED;
 enum uint STROKE_BLOCK = 3;
+enum uint LAND_BLOCK = 4;
 immutable int[2] BESIDE_STEPS = [-1, 1];
 
 struct PlaneWorld {
@@ -364,12 +365,20 @@ struct ChunkParams {
         }
     }
 
+    Climate lowestOf(uint index, ClimateSpan span) const {
+        return span.lowest.withRelief(palette.lowestBy(ground(index).dress, span.lowest.relief, span.lowest.strata, span.highest.strata));
+    }
+
+    Climate highestOf(uint index, ClimateSpan span) const {
+        return span.highest.withRelief(palette.highestBy(ground(index).dress, span.highest.relief, span.lowest.strata, span.highest.strata));
+    }
+
     Climate lowestOver(uint index) const {
-        return climate.lowest.withRelief(palette.lowestBy(ground(index).dress, climate.lowest.relief, climate.lowest.strata, climate.highest.strata));
+        return lowestOf(index, climate.span());
     }
 
     Climate highestOver(uint index) const {
-        return climate.highest.withRelief(palette.highestBy(ground(index).dress, climate.highest.relief, climate.lowest.strata, climate.highest.strata));
+        return highestOf(index, climate.span());
     }
 
     float terrainCeiling(uint index) const {
@@ -610,21 +619,58 @@ struct CertainRock {
     float bottomBelow = 0;
     const(Palette)* palette;
 
-    static CertainRock of(ref const ChunkParams params, uint ground) {
-        Climate lowest = widened(params.lowestOver(ground), -CERTAIN_SLACK);
-        Climate highest = widened(params.highestOver(ground), CERTAIN_SLACK);
+    static CertainRock of(ref const ChunkParams params, uint ground, ClimateSpan span) {
+        Climate lowest = widened(params.lowestOf(ground, span), -CERTAIN_SLACK);
+        Climate highest = widened(params.highestOf(ground, span), CERTAIN_SLACK);
         Crust crust = params.ground(ground).crust;
         float thinnest = lowerOf(crustAt(crust, lowest.shield), crustAt(crust, highest.shield));
         return CertainRock(lowest, highest, -undersideUnder(thinnest, lowest.swell, highest.relief) + CERTAIN_SLACK, -bottomAt(crust, highest.swell) - CERTAIN_SLACK, params.kept);
     }
 
-    Maybe!Material at(float altitude) const {
-        float shallowest = lowest.relief - altitude;
-        if (!(shallowest >= palette.shape.coverDepth) || !(altitude > crustAbove || !(altitude > bottomBelow))) {
+    Maybe!Material at(ValueRange altitudes) const {
+        float shallowest = lowest.relief - altitudes.high;
+        if (!(shallowest >= palette.shape.coverDepth) || !(altitudes.low > crustAbove || !(altitudes.high > bottomBelow))) {
             return Maybe!Material.init;
         } else {
-            return uniformRock(*palette, shallowest, highest.relief - altitude, lowest, highest);
+            return uniformRock(*palette, shallowest, highest.relief - altitudes.low, lowest, highest);
         }
+    }
+}
+
+struct SinhRange {
+    double low;
+    double high;
+
+    ValueRange altitudes() const {
+        return ValueRange(cast(float) asinh(low), cast(float) asinh(high));
+    }
+}
+
+struct PlaneFlat {
+    double[AXIS_COUNT] along;
+    double middle;
+    double scale;
+
+    static PlaneFlat of(ref const PlaneMeasure plane, Mat4!float cubeToNode) {
+        PlaneFlat made;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            made.along[axis] = plane.normal.minkowski(cubeToNode.column(axis).as!double());
+        }
+        made.middle = plane.normal.minkowski(cubeToNode.column(AXIS_COUNT).as!double());
+        made.scale = plane.scale;
+        return made;
+    }
+
+    SinhRange within(ref const CubeBox box) const {
+        double low = middle;
+        double high = middle;
+        foreach (axis; 0 .. AXIS_COUNT) {
+            double near = along[axis] * box.low[axis];
+            double far = along[axis] * box.high[axis];
+            low += lowerOf(near, far);
+            high += higherOf(near, far);
+        }
+        return SinhRange(scale * lowerOf(low * box.least, low * box.most), scale * higherOf(high * box.least, high * box.most));
     }
 }
 
@@ -697,30 +743,16 @@ struct TerrainGenerator {
 
     void generateTerrainCells(Cladding cladding)(uint ground, uint rivals) {
         ubyte dimension = params.dimension;
-        double sinhClear = sinh(higherOf(params.highestOver(ground).relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
-        CertainRock certain = CertainRock.of(params, ground);
+        PlaneFlat flat = PlaneFlat.of(surfaces[ground], toNode);
         lands.resize(cast(size_t) dimension * dimension * dimension);
         foreach (ref land; lands.slice()) {
             land.laid = Readiness.pending;
         }
-        foreach (x; 0 .. dimension) {
-            foreach (y; 0 .. dimension) {
-                foreach (z; 0 .. dimension) {
-                    size_t index = cellIndex(dimension, x, y, z);
-                    if (voxels.at(index) == Material.none) {
-                        Point!float point = cubePoint(toNode, centerOf(x, y, z));
-                        if (!(surfaces[ground].sinhDistanceTo(point) > sinhClear)) {
-                            float altitude = surfaces[ground].distanceTo(point);
-                            if (rivals == 0 || isNearest(ground, altitude, point)) {
-                                Maybe!Material rock = certain.at(altitude);
-                                if (rock.exists) {
-                                    voxels.toDense(dimension)[index] = rock.value;
-                                } else {
-                                    lands.ptr[index] = landAround(ground, params.climate, centerOf(x, y, z), altitude);
-                                }
-                            }
-                        }
-                    }
+        uint blocks = (dimension + LAND_BLOCK - 1) / LAND_BLOCK;
+        foreach (x; 0 .. blocks) {
+            foreach (y; 0 .. blocks) {
+                foreach (z; 0 .. blocks) {
+                    layBlock!cladding(ground, rivals, flat, Vec3!uint(x * LAND_BLOCK, y * LAND_BLOCK, z * LAND_BLOCK));
                 }
             }
             yield.now();
@@ -738,6 +770,55 @@ struct TerrainGenerator {
                 }
             }
             yield.now();
+        }
+    }
+
+    void layBlock(Cladding cladding)(uint ground, uint rivals, ref const PlaneFlat flat, Vec3!uint low) {
+        uint dimension = params.dimension;
+        Vec3!uint high = Vec3!uint(lowerOf(low.x + LAND_BLOCK, dimension), lowerOf(low.y + LAND_BLOCK, dimension), lowerOf(low.z + LAND_BLOCK, dimension));
+        CubeBox box = CubeBox.of(centerOf(low.x, low.y, low.z), centerOf(high.x - 1, high.y - 1, high.z - 1));
+        ClimateSpan span = params.climate.spanWithin(box, palette);
+        double sinhClear = sinh(higherOf(params.highestOf(ground, span).relief, params.seaLevelOf(ground)) + CLEAR_MARGIN);
+        SinhRange range = flat.within(box);
+        if (!(range.low > sinhClear)) {
+            static if (cladding == Cladding.climate) {
+                CertainRock certain = CertainRock.of(params, ground, span);
+            } else {
+                CertainRock certain = CertainRock.of(params, ground, params.climate.span());
+            }
+            Maybe!Material whole;
+            if (rivals == 0) {
+                whole = certain.at(range.altitudes());
+            }
+            foreach (x; low.x .. high.x) {
+                foreach (y; low.y .. high.y) {
+                    foreach (z; low.z .. high.z) {
+                        size_t index = cellIndex(params.dimension, x, y, z);
+                        if (voxels.at(index) == Material.none) {
+                            if (whole.exists) {
+                                voxels.toDense(params.dimension)[index] = whole.value;
+                            } else {
+                                layCell(ground, rivals, certain, sinhClear, centerOf(x, y, z), index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    void layCell(uint ground, uint rivals, ref const CertainRock certain, double sinhClear, Vec3!float center, size_t index) {
+        Point!float point = cubePoint(toNode, center);
+        if (!(surfaces[ground].sinhDistanceTo(point) > sinhClear)) {
+            float altitude = surfaces[ground].distanceTo(point);
+            if (rivals == 0 || isNearest(ground, altitude, point)) {
+                Maybe!Material rock = certain.at(ValueRange(altitude, altitude));
+                if (rock.exists) {
+                    voxels.toDense(params.dimension)[index] = rock.value;
+                } else {
+                    lands.ptr[index] = landAround(ground, params.climate, center, altitude);
+                }
+            }
         }
     }
 

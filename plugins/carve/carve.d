@@ -189,8 +189,18 @@ Slab slabAt(Turtle frame, Way own) {
     }
 }
 
-pragma(inline, true) Vec centerOf(int x, int y, int z) {
-    return Vec(x + 0.5, y + 0.5, z + 0.5);
+struct Cell3 {
+    int x;
+    int y;
+    int z;
+
+    pragma(inline, true) Vec center() const {
+        return Vec(x + 0.5, y + 0.5, z + 0.5);
+    }
+
+    Cell3 offset(Cell3 by, int sign) const {
+        return Cell3(x + sign * by.x, y + sign * by.y, z + sign * by.z);
+    }
 }
 
 enum Painting : ubyte {
@@ -354,7 +364,7 @@ void emit(alias choose, alias isBlankRow = isNeverBlank)(Slab slab) {
                 start = width;
             } else {
                 foreach (index; 0 .. width) {
-                    row[index] = choose(centerOf(slab.x.low + index, y, z));
+                    row[index] = choose(Cell3(slab.x.low + index, y, z));
                 }
             }
             while (start < width) {

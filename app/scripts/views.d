@@ -33,7 +33,7 @@ import app.script : NamedScript, Script, degrees, materialNamed, named;
 import app.voidregions : Sought;
 import app.scripts.hollow : hollowAboveView, hollowCorridorView, hollowEdgeView, hollowFeatureView, hollowGardenAbove, hollowMarkView, hollowMazeView, hollowTerraceView, hollowView, isFountain, isLamp, mazeAbove, mazeFrom, mazeWalk;
 import app.scripts.shipviews : TrunkSight, airBoardView, mastView, moonRimView, moonView, moonWild, monuCourt, monuCut, ochreRoofs, ochreTower, shipBusView, shipCabinOf, shipCabinView, shipDoorView, shipFootView, shipGardenView, shipNumber, shipPivotView, shipRoomView, shipTetherView, toxicView, trunkStairView, trunkView;
-import app.scripts.caves : CAVES_RISE, STOREY_PITCH, UNDERSIDE_PITCH, WINDOW_PITCH, WINDOW_RISE, backroomsCourt, cavesAlong, cavesFound, cavesGlow, cavesRim, foundIn, islandFound, lampBack, lampDark, mouthInside, mouthView, starField, underCave, underSpawn, underUp, underWindow, voidBelow, voidGrowth, voidPlace, voidRock;
+import app.scripts.caves : CAVES_RISE, STOREY_PITCH, UNDERSIDE_PITCH, WINDOW_PITCH, WINDOW_RISE, backroomsCourt, backroomsCourtRoof, cavesAlong, cavesFound, cavesGlow, cavesRim, foundIn, islandFound, lampBack, lampDark, mouthInside, mouthView, starField, underCave, underSpawn, underUp, underWindow, voidBelow, voidGrowth, voidPlace, voidRock;
 import app.scripts.wells : LIBRARY_AWAY_DROP, LIBRARY_DROP, LIBRARY_FAR_DROP, LIBRARY_UP_PITCH, LIBRARY_VOID_PITCH, areaToast, atPort, catalogDesk, copyRoomCopies, copyRoomView, downWell, downWildWell, inStack, lakeView, libraryVoid, libraryWell, poleStair, routeShaftTop, signAtPort, sidedView, sinkhole, waterTank, wellBottom, wellMouth;
 import app.scripts.items : Edited, benchView, bodyDosedView, blocks, bundle, catalogView, cloneFigureView, cloneListView, cloneMiningView, cloneScreenView, cloneStridingView, cloneTurned, cloneUsingView, collectorView, corner, craftingView, cubes, dosed, floraView, grainRow, inventoryView, labView, lampDaylight, minimapFixtures, miningView, plantScan, pressView, recipeTipView, signalsView, stackingView, starterView, workbenchView;
 import app.scripts.sky : Relieved, SWEEP_VIEW_FLIGHT, aloft, arch, backrooms, backroomsDeep, backroomsTop, bigtree, cityAerial, climbTower, far, farFlight, flight, flightAside, flightCrest, grassLevel, horizonView, landmarkOf, landscape, lawnView, overview, planeRimView, risings, rootFoot, showcase, skyline, skyward, slope, streetFar, sweepAside, sweepDoor, sweepInside, sweepOut, terracesRising, tower, footpath, trees, treetop, upStraight, valleyFloor, vaultsGallery;
@@ -499,6 +499,7 @@ immutable NamedScript[] VIEWS = [
     NamedScript("lakeaside", &lakeView!(-0.15f, 105, -20)),
     NamedScript("lakeover", &lakeView!(0.25f, 105, 20)),
     NamedScript("backroomscourt", &backroomsCourt),
+    NamedScript("backroomscourtroof", &backroomsCourtRoof),
     NamedScript("leveloffices", &areas.levelView!(areas.LEVEL_AREAS[0])),
     NamedScript("levelhouses", &areas.levelView!(areas.LEVEL_AREAS[1])),
     NamedScript("levelmazes", &areas.levelView!(areas.LEVEL_AREAS[2])),
@@ -529,8 +530,15 @@ immutable NamedScript[] VIEWS = [
     NamedScript("under25", &underCave!(2.5f)),
     NamedScript("lampdark", &lampDark),
     NamedScript("under35", &underSpawn!(3.5f)),
-    NamedScript("under45", &underSpawn!(4.5f)),
+    NamedScript("under35up", &underSpawn!(3.5f, 0, -60)),
+    NamedScript("under35down", &underSpawn!(3.5f, 0, 60)),
+    NamedScript("under45",&underSpawn!(4.5f)),
     NamedScript("under90", &underSpawn!(9.0f, 0.6f)),
+    NamedScript("overrock", &underSpawn!(23.7f, 0, 60)),
+    NamedScript("overrockfar", &underSpawn!(23.0f, 0, 60)),
+    NamedScript("fallenout", &underSpawn!(16.0f, 0, -60)),
+    NamedScript("deepup",&underSpawn!(17.0f, 0, -60)),
+    NamedScript("overrockup", &underSpawn!(21.0f, 0, -60)),
     NamedScript("underwindow", &underWindow!(WINDOW_RISE, WINDOW_PITCH)),
     NamedScript("underside", &underWindow!(0, UNDERSIDE_PITCH)),
     NamedScript("storeybelow", &underWindow!(WINDOW_RISE, STOREY_PITCH)),
