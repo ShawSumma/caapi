@@ -22,12 +22,12 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-web
-          path: caapi.html
+          path: build/caapi.html
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: check-page
-          path: obj/web/check.html
+          path: build/web/check.html
           if-no-files-found: error
 
   web-direct3d:
@@ -76,18 +76,18 @@ jobs:
       - run: sudo apt-get install --yes --no-install-recommends ldc dub glslc libvulkan-dev libx11-dev libxi-dev
       - run: dub build -q -b release --compiler=ldc2
       - run: dub build -q -b release --compiler=ldc2 -c headless
-      - run: tar -czf caapi-linux-x86_64.tar.gz caapi caapi-headless lib README.md LICENSE
+      - run: tar -czf caapi-linux-x86_64.tar.gz -C build caapi caapi-headless lib -C .. README.md LICENSE
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-linux-x86_64
           path: caapi-linux-x86_64.tar.gz
           if-no-files-found: error
-      - run: ./caapi-headless content-check
-      - run: ./caapi-headless --out laws.txt laws
-      - run: ./caapi-headless views
-      - run: ./caapi-headless films
-      - run: ./caapi-headless --worldgen structure worlds check-repaint
-      - run: ./caapi-headless --worldgen structure lattice check-forget
+      - run: ./build/caapi-headless content-check
+      - run: ./build/caapi-headless --out claims.txt claims
+      - run: ./build/caapi-headless views
+      - run: ./build/caapi-headless films
+      - run: ./build/caapi-headless --worldgen structure worlds check-repaint
+      - run: ./build/caapi-headless --worldgen structure lattice check-forget
 
   windows:
     runs-on: windows-2025
@@ -110,14 +110,14 @@ jobs:
         with:
           name: caapi-windows-x86_64
           path: |
-            caapi.exe
-            caapi-headless.exe
-            lib/*.dll
+            build/caapi.exe
+            build/caapi-headless.exe
+            build/lib/*.dll
             README.md
             LICENSE
           if-no-files-found: error
-      - run: .\caapi-headless.exe content-check
-      - run: .\caapi-headless.exe tests flat/ structure/straight signals/ pipes/ gene/ ui/
+      - run: .\build\caapi-headless.exe content-check
+      - run: .\build\caapi-headless.exe tests flat/ structure/straight signals/ pipes/ gene/ ui/
 
   macos-arm64:
     runs-on: macos-15
@@ -127,11 +127,11 @@ jobs:
       - run: brew install ldc dub shaderc vulkan-headers vulkan-loader molten-vk
       - run: dub build -q -b release --compiler=ldc2
       - run: dub build -q -b release --compiler=ldc2 -c headless
-      - run: tar -czf caapi-macos-arm64.tar.gz caapi caapi-headless lib README.md LICENSE
+      - run: tar -czf caapi-macos-arm64.tar.gz -C build caapi caapi-headless lib -C .. README.md LICENSE
       - uses: actions/upload-artifact@v7
         with:
           name: caapi-macos-arm64
           path: caapi-macos-arm64.tar.gz
           if-no-files-found: error
-      - run: ./caapi-headless content-check
-      - run: ./caapi-headless tests flat/ structure/straight signals/ pipes/ gene/ ui/
+      - run: ./build/caapi-headless content-check
+      - run: ./build/caapi-headless tests flat/ structure/straight signals/ pipes/ gene/ ui/
