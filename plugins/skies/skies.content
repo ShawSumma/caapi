@@ -1,6 +1,6 @@
-look terraces { glow: #ffe2bc, strength: 1.1 }
-look garden { glow: #a09cd8, strength: 0.8 }
-look trellis { glow: #bfe8dc, strength: 1.1 }
+look terraces { glow: #ffe2bc, strength: 1.375 }
+look garden { glow: #a09cd8, strength: 1 }
+look trellis { glow: #bfe8dc, strength: 1.375 }
 
 area terraces-area { title: "Terraces", ground: skies:terraces }
 area garden-area { title: "Sky garden", ground: skies:garden }

@@ -47,12 +47,16 @@ const float LEAST_NORM = 1e-30;
 
 STAGE_LINK(0) flat out vec3 lamp_light;
 
+uint water_under(uint plane) {
+    return land_waters[plane / 4u][plane % 4u];
+}
+
 float water_crossed(uint plane, vec4 at, float apart) {
     float level = sinh(land_bands[plane].z);
     float over = minkowski(land_normals[plane], eye);
-    if (land_waters[plane] == 0u || minkowski(land_normals[plane], at) >= level) {
+    if (water_under(plane) == 0u || minkowski(land_normals[plane], at) >= level) {
         return 0.0;
-    } else if (water_eye == land_waters[plane]) {
+    } else if (water_eye == water_under(plane)) {
         return apart;
     } else if (over > level) {
         vec4 toward = (at - eye * cosh(apart)) / sinh(apart);
@@ -67,7 +71,7 @@ vec3 kept_by_water(vec4 at, float apart) {
     for (uint plane = 0u; plane < LAND_PLANES; plane++) {
         float crossed = water_crossed(plane, at, apart);
         if (crossed > 0.0) {
-            absorbed += clear_absorptions[land_waters[plane] - 1u].rgb * crossed;
+            absorbed += clear_absorptions[water_under(plane) - 1u].rgb * crossed;
         }
     }
     return exp(-absorbed);

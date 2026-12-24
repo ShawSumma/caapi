@@ -9,18 +9,36 @@ building-materials materials {
     trunk -> base:oak-wood
     lamp -> base:light-panel
     escape -> base:steel
+    desk -> base:wood-planks
     shops -> [grocer florist bookshop butcher hardware tailor tea-room pharmacy]
 }
 
+template cloth { grain: 0.05, break-seconds: 0.4, icon: stone }
+
+material red-awning like cloth { color: #a8322c, title: "red awning", about: "Cloth that keeps the rain off a shop window." }
+material green-awning like cloth { color: #3f6b48, title: "green awning", about: "Cloth that keeps the rain off a shop window." }
+material cream-awning like cloth { color: #e6d6b0, title: "cream awning", about: "Cloth that keeps the rain off a shop window." }
+
+group awnings {
+    label: "awning"
+    member -> [red-awning green-awning cream-awning]
+}
+
+recipe unpick-awning { seconds: 1, at -> game:workbench-station, produces -> base:red-carpet, consumes -> awnings { count: 3 } }
+recipe hang-awning-cloth { seconds: 1, at -> game:workbench-station, produces -> base:wallpaper { yield: 3 }, consumes -> [awnings { count: 3 } base:plaster] }
+recipe sew-red-awning { seconds: 1, at -> game:workbench-station, produces -> red-awning { yield: 3 }, consumes -> [base:red-carpet base:wood-planks] }
+recipe sew-green-awning { seconds: 1, at -> game:workbench-station, produces -> green-awning { yield: 3 }, consumes -> [base:red-carpet base:fern] }
+recipe sew-cream-awning { seconds: 1, at -> game:workbench-station, produces -> cream-awning { yield: 3 }, consumes -> [base:red-carpet base:plaster] }
+
 table building-shop [counter -> goods -> others -> awning ->] {
-    grocer [base:wood-planks base:oak-leaves base:mushroom-cap base:oak-leaves]
-    florist [base:birch-wood base:petals base:flower-stem base:petals]
-    bookshop [base:oak-wood base:red-sandstone base:slate base:slate]
-    butcher [base:marble base:clay base:white-brick base:red-carpet]
-    hardware [base:steel base:gravel base:steel base:basalt]
-    tailor [base:cherry-wood base:red-carpet base:carpet base:cherry-wood]
-    tea-room [base:maple-wood base:maple-wood base:plaster base:maple-leaves]
-    pharmacy [base:plaster base:ice base:white-brick base:willow-leaves]
+    grocer [base:wood-planks base:oak-leaves base:mushroom-cap green-awning]
+    florist [base:birch-wood base:petals base:flower-stem green-awning]
+    bookshop [base:oak-wood base:red-sandstone base:slate red-awning]
+    butcher [base:marble base:clay base:white-brick red-awning]
+    hardware [base:steel base:gravel base:steel cream-awning]
+    tailor [base:cherry-wood base:red-carpet base:carpet red-awning]
+    tea-room [base:maple-wood base:maple-wood base:plaster cream-awning]
+    pharmacy [base:plaster base:ice base:white-brick green-awning]
 }
 
 table building-type [form: stories: story: halves-percent: quarters-percent: yard-percent: roof -> palettes ->] {

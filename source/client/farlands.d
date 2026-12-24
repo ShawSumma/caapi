@@ -26,7 +26,7 @@ import contract.tags : KindTag;
 import geometry.honeycomb : FACE_DISTANCE;
 import geometry.lorentz : Motion, Point, Vec4;
 
-enum uint MOST_LAND_PLANES = 4;
+enum uint MOST_LAND_PLANES = 8;
 enum double PLANE_HEIGHT_SLACK = 0.5;
 enum uint MOST_LAND_SEEDS = 16;
 enum uint LAND_GENERATIONS = 2;

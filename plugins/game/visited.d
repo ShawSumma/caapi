@@ -9,10 +9,10 @@ import base.units : Time;
 import client.drawing : ScreenPoint;
 import plugins.game.areas : AREA_TOAST, AreaId, Place, PlaceKind, areaOfPlace, areaTitle, discoveryOf;
 import plugins.game.game : Game;
-import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LINE_CAPACITY, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, faded, placeTitle;
+import plugins.game.hud : BLACK, Box, CYAN, Column, DIM, GOLD, HOVERED, Hud, LEAST_ZOOM, LINE_CAPACITY, Measures, NEEDLE_THICKNESS, Panel, Pointing, RAISED, RIM, ROUTE_COLOR, SOLID, WHITE, ZOOM_STEP, faded, placeTitle;
 import plugins.game.mapabout : buildAbout, keysHint;
-import plugins.game.mapgraph : Card, GridCell, HERE_TAB, Link, MapGraph, Row, WAY_CAPACITY, areaPlace, choosePlace, graphOf, isOpened, markName, markPlace, placeCode, placeOfCode, rowOfChip;
-import plugins.game.maplayout : CardLine, LineKind, MOST_INDENTS, Picture, STRIP_LABEL, Shape, Sizes, chipWidth, isMeeting, isOnWay, labelLeft, overlapOf, pictureOf, shiftToShow, sizesFor, stripHeight;
+import plugins.game.mapgraph : Card, GridCell, HERE_TAB, Link, MapGraph, Row, WAY_CAPACITY, areaPlace, choosePlace, graphOf, isOpened, markName, markPlace, placeCode, placeOfCode;
+import plugins.game.maplayout : CardLine, LineKind, MOST_INDENTS, Picture, STRIP_LABEL, Shape, Sizes, chipWidth, isMeeting, isOnWay, labelLeft, layStrip, overlapOf, pictureOf, shiftToShow, stripHeight;
 import plugins.game.ui : UiAction;
 import plugins.game.widgets : actOn, tooltip;
 
@@ -23,14 +23,13 @@ enum uint MOST_HINT_LINES = 2;
 enum float ABOUT_SHARE = 0.42f;
 enum float LINK_SHADE = 0.22f;
 enum float GLOW_SHADE = 0.35f;
-enum float DIMMED_SHADE = 0.35f;
+enum float LEAST_OPENING_ZOOM = 0.75f;
 enum float CARD_RIM_SHADE = 0.5f;
 enum float TITLE_SHADE = 0.25f;
 enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
 enum uint MOST_PATH_POINTS = 6;
 enum string NOTHING_YET = "No places yet. Areas you enter are added here, with the paths between them.";
-enum string OFFERING_HINT = "Choose a mark and press \x01Enter\x02 to go there. Press \x01Esc\x02 to keep the votive.";
 
 enum Side : ubyte {
     left,
@@ -51,12 +50,6 @@ enum Route : ubyte {
 enum Hinting : ubyte {
     below,
     beside,
-}
-
-enum Layer : ubyte {
-    between,
-    closedCards,
-    openedCard,
 }
 
 float glowOf(ref const Game game, AreaId area) {
@@ -151,9 +144,9 @@ void clippedLine(ref Hud hud, Box clip, ScreenPoint from, ScreenPoint to, float 
     }
 }
 
-void spot(ref Hud hud, Box clip, Maybe!Box cover, Box box, UiAction action) {
+void spot(ref Hud hud, Box clip, Box box, UiAction action) {
     Box cut = overlapOf(clip, box);
-    if (cut.w > 0 && cut.h > 0 && !(cover.exists && isMeeting(cover.value, cut))) {
+    if (cut.w > 0 && cut.h > 0) {
         hud.hotspot(cut, action);
     }
 }
@@ -185,7 +178,7 @@ float laneAcross(ref const Picture picture, int column, uint lane) {
 float laneDown(ref const Picture picture, int line, uint lane) {
     Sizes sizes = picture.sizes;
     uint lanes = higherOf(cast(uint) floorf(sizes.gapY / sizes.lane), FIRST_DOWN_LANE + 1) - FIRST_DOWN_LANE;
-    return picture.origin.y + line * (sizes.cellH + sizes.gapY) + sizes.cellH + sizes.lane * (FIRST_DOWN_LANE + lane % lanes);
+    return picture.bottomOf(line) + sizes.lane * (FIRST_DOWN_LANE + lane % lanes);
 }
 
 struct Path {
@@ -254,14 +247,7 @@ Look lookOf(ref const Game game, ref const MapGraph graph, ref const Link link) 
 }
 
 ubyte shownDepth(ref const MapGraph graph, ref const Picture picture, uint line) {
-    final switch (picture.lines.ptr[line].kind) {
-        case LineKind.place:
-            return cast(ubyte) lowerOf(cast(uint) graph.rows.ptr[picture.lines.ptr[line].row].depth, MOST_INDENTS);
-        case LineKind.more:
-        case LineKind.marks:
-        case LineKind.here:
-            return 1;
-    }
+    return cast(ubyte) lowerOf(cast(uint) graph.rows.ptr[picture.lines.ptr[line].row].depth, MOST_INDENTS);
 }
 
 Path insideOf(ref const Hud hud, ref const MapGraph graph, ref const Picture picture, Ends ends) {
@@ -379,58 +365,37 @@ void drawPath(ref Hud hud, Box clip, ref const Path path, float thickness, uint 
     }
 }
 
-bool isOnLayer(ref const MapGraph graph, ref const Path path, Layer layer) {
-    final switch (layer) {
-        case Layer.between:
-            return path.route == Route.between;
-        case Layer.closedCards:
-            return path.route == Route.inside && !isOpened(graph, path.card);
-        case Layer.openedCard:
-            return path.route == Route.inside && isOpened(graph, path.card);
-    }
-}
-
-void drawLinks(ref Hud hud, ref const Game game, ref const MapGraph graph, Box clip, const(Path)[] paths, Layer layer) {
-    float thin = hud.scale;
-    float thick = NEEDLE_THICKNESS * hud.scale;
+void drawLinks(ref Hud hud, ref const Game game, Box clip, const(Path)[] paths, Route route) {
+    float thin = higherOf(hud.scale, 1.0f);
+    float thick = NEEDLE_THICKNESS * thin;
     foreach (ref path; paths) {
         float glow = wayGlowOf(game, path.crossing);
-        if (glow > 0 && isOnLayer(graph, path, layer)) {
+        if (glow > 0 && path.route == route) {
             drawPath(hud, clip, path, 2 * thick, faded(GOLD, glow * GLOW_SHADE));
         }
     }
     foreach (ref path; paths) {
-        if (path.look == Look.faint && isOnLayer(graph, path, layer)) {
+        if (path.look == Look.faint && path.route == route) {
             drawPath(hud, clip, path, thin, faded(CYAN, LINK_SHADE));
         }
     }
     foreach (ref path; paths) {
-        if (path.look == Look.touching && isOnLayer(graph, path, layer)) {
+        if (path.look == Look.touching && path.route == route) {
             drawPath(hud, clip, path, thin, CYAN);
         }
     }
     foreach (ref path; paths) {
-        if (path.look == Look.way && isOnLayer(graph, path, layer)) {
+        if (path.look == Look.way && path.route == route) {
             drawPath(hud, clip, path, thick, ROUTE_COLOR);
         }
     }
-}
-
-bool isDimmed(ref const Game game, ref const Row row) {
-    return game.offering.exists && row.chipCount == 0;
-}
-
-bool isCardDimmed(ref const Game game, ref const MapGraph graph, uint card) {
-    uint first = graph.cards.ptr[card].first;
-    uint last = first + graph.cards.ptr[card].count - 1;
-    return game.offering.exists && graph.rows.ptr[last].firstChip + graph.rows.ptr[last].chipCount == graph.rows.ptr[first].firstChip;
 }
 
 bool isHereLine(ref const MapGraph graph, ref const Picture picture, uint line) {
     return graph.here.exists && picture.standIn.ptr[graph.here.value] == line;
 }
 
-void drawPlaceLine(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, uint index, Maybe!Box cover) {
+void drawPlaceLine(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, uint index) {
     CardLine line = picture.lines.ptr[index];
     Box clip = picture.area;
     const(Row)* row = &graph.rows.ptr[line.row];
@@ -448,10 +413,8 @@ void drawPlaceLine(ref Hud hud, ref const Game game, ref const MapGraph graph, r
     if (isHereLine(graph, picture, index)) {
         clippedRect(hud, clip, band, faded(CYAN, HERE_SHADE));
         color = BLACK;
-    } else if (hud.isUnderCursor(hit) && !(cover.exists && cover.value.holds(hud.cursor))) {
+    } else if (hud.isUnderCursor(hit) && clip.holds(hud.cursor)) {
         clippedRect(hud, clip, band, HOVERED);
-    } else if (isDimmed(game, *row)) {
-        color = faded(DIM, DIMMED_SHADE);
     }
     clippedLabel(hud, clip, labelLeft(hud, band.x, row.depth), band.y, game.tables.areaKinds.slice().areaTitle(row.area), color);
     if (graph.chosen == Maybe!Place.of(place)) {
@@ -459,30 +422,13 @@ void drawPlaceLine(ref Hud hud, ref const Game game, ref const MapGraph graph, r
     } else if (isOnWay(graph.way.slice(), row.area)) {
         clippedOutline(hud, clip, band, hud.scale, ROUTE_COLOR);
     }
-    spot(hud, clip, cover, hit, actOn(&choosePlace, placeCode(place)));
+    spot(hud, clip, hit, actOn(&choosePlace, placeCode(place)));
 }
 
-void drawMoreLine(ref Hud hud, ref const MapGraph graph, ref const Picture picture, uint index, Maybe!Box cover) {
-    CardLine line = picture.lines.ptr[index];
-    Box clip = picture.area;
-    Box band = Box(picture.cards.ptr[line.card].box.x, line.top, picture.sizes.cardW, picture.sizes.rowH - hud.scale);
-    if (isHereLine(graph, picture, index)) {
-        clippedRect(hud, clip, band, faded(CYAN, HERE_SHADE));
-    } else if (hud.isUnderCursor(band) && !(cover.exists && cover.value.holds(hud.cursor))) {
-        clippedRect(hud, clip, band, HOVERED);
-    }
-    char[LINE_CAPACITY] buffer;
-    const(char)[] label = printed(buffer[], "%u more rooms", line.hidden);
-    if (line.hidden == 1) {
-        label = "1 more room";
-    }
-    clippedLabel(hud, clip, labelLeft(hud, band.x, 1), band.y, label, DIM);
-    spot(hud, clip, cover, band, actOn(&choosePlace, placeCode(areaPlace(graph.cards.ptr[line.card].area))));
-}
-
-void drawChip(ref Hud hud, ref const MapGraph graph, Box clip, Box box, uint mark, const(char)[] label, uint fill, Maybe!Box cover) {
+void drawChip(ref Hud hud, ref const MapGraph graph, Box clip, Box box, uint mark, const(char)[] label) {
     Place place = markPlace(mark);
-    if (hud.isUnderCursor(box) && !(cover.exists && cover.value.holds(hud.cursor))) {
+    uint fill = GOLD;
+    if (hud.isUnderCursor(box) && clip.holds(hud.cursor)) {
         fill = WHITE;
     }
     clippedRect(hud, clip, box, fill);
@@ -497,10 +443,10 @@ void drawChip(ref Hud hud, ref const MapGraph graph, Box clip, Box box, uint mar
     if (graph.chosen == Maybe!Place.of(place)) {
         clippedOutline(hud, clip, box, 2 * hud.scale, WHITE);
     }
-    spot(hud, clip, cover, box, actOn(&choosePlace, placeCode(place)));
+    spot(hud, clip, box, actOn(&choosePlace, placeCode(place)));
 }
 
-void drawChips(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, Box clip, uint first, uint end, Maybe!Box cover) {
+void drawChips(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, Box clip, uint first, uint end) {
     foreach (chip; first .. end) {
         if (picture.chips.ptr[chip].exists) {
             char[LINE_CAPACITY] buffer;
@@ -510,33 +456,22 @@ void drawChips(ref Hud hud, ref const Game game, ref const MapGraph graph, ref c
             if (picture.chips.ptr[chip].value.w > chipWidth(hud)) {
                 label = printed(buffer[], "%u %.*s", mark + 1, cast(int) name.length, name.ptr);
             }
-            drawChip(hud, graph, clip, picture.chips.ptr[chip].value, mark, label, GOLD, cover);
+            drawChip(hud, graph, clip, picture.chips.ptr[chip].value, mark, label);
         }
     }
 }
 
-void drawCard(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, uint index, Maybe!Box cover) {
+void drawCard(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture, uint index) {
     Shape shape = picture.cards.ptr[index];
     Box clip = picture.area;
     clippedRect(hud, clip, shape.box, SOLID | OPAQUE);
-    uint fill = RAISED;
-    if (isCardDimmed(game, graph, index)) {
-        fill = faded(RAISED, DIMMED_SHADE);
-    }
-    clippedRect(hud, clip, shape.box, fill);
+    clippedRect(hud, clip, shape.box, RAISED);
     foreach (line; shape.first .. shape.first + shape.count) {
         final switch (picture.lines.ptr[line].kind) {
             case LineKind.place:
-                drawPlaceLine(hud, game, graph, picture, line, cover);
-                break;
-            case LineKind.more:
-                drawMoreLine(hud, graph, picture, line, cover);
+                drawPlaceLine(hud, game, graph, picture, line);
                 break;
             case LineKind.marks:
-                break;
-            case LineKind.here:
-                CardLine here = picture.lines.ptr[line];
-                clippedLabel(hud, clip, labelLeft(hud, shape.box.x, graph.rows.ptr[here.row].depth), here.top, HERE_TAB, CYAN);
                 break;
         }
     }
@@ -547,15 +482,9 @@ void drawCard(ref Hud hud, ref const Game game, ref const MapGraph graph, ref co
     }
     const(Card)* card = &graph.cards.ptr[index];
     const(Row)* last = &graph.rows.ptr[card.first + card.count - 1];
-    drawChips(hud, game, graph, picture, clip, graph.rows.ptr[card.first].firstChip, last.firstChip + last.chipCount, cover);
-    foreach (ref overflow; picture.overflows.slice()) {
-        if (graph.rows.ptr[rowOfChip(graph, overflow.chip).value].card == index) {
-            char[LINE_CAPACITY] buffer;
-            drawChip(hud, graph, clip, overflow.box, graph.chips.ptr[overflow.chip], printed(buffer[], "+%u", overflow.count), faded(GOLD, CARD_RIM_SHADE), cover);
-        }
-    }
+    drawChips(hud, game, graph, picture, clip, graph.rows.ptr[card.first].firstChip, last.firstChip + last.chipCount);
     Box tab = Box(shape.box.x, shape.box.y + shape.box.h, hud.textWidth(HERE_TAB) + 2 * hud.padding(), picture.sizes.rowH - hud.scale);
-    if (!isOpened(graph, index) && graph.here.exists && picture.lines.ptr[picture.standIn.ptr[graph.here.value]].card == index && !isOverCard(picture, index, tab)) {
+    if (graph.here.exists && picture.lines.ptr[picture.standIn.ptr[graph.here.value]].card == index && !isOverCard(picture, index, tab)) {
         clippedRect(hud, clip, tab, faded(CYAN, HERE_SHADE));
         clippedLabel(hud, clip, tab.x + hud.padding(), tab.y, HERE_TAB, BLACK);
     }
@@ -572,7 +501,7 @@ bool isOverCard(ref const Picture picture, uint card, Box box) {
 void drawStrip(ref Hud hud, ref const Game game, ref const MapGraph graph, ref const Picture picture) {
     if (graph.strip < graph.chips.length) {
         clippedLabel(hud, picture.strip, picture.strip.x, picture.strip.y, STRIP_LABEL, DIM);
-        drawChips(hud, game, graph, picture, picture.strip, graph.strip, cast(uint) graph.chips.length, Maybe!Box.init);
+        drawChips(hud, game, graph, picture, picture.strip, graph.strip, cast(uint) graph.chips.length);
     }
 }
 
@@ -589,57 +518,64 @@ void drawGraph(ref Hud hud, ref const Game game, ref const MapGraph graph, Box p
     Box area = Box(pane.x, pane.y, pane.w, pane.h - strip);
     Box below = Box(pane.x, pane.y + pane.h - strip, pane.w, strip);
     hud.panning.box = area;
-    Sizes sizes = sizesFor(hud, graph, area);
-    Picture picture = pictureOf(hud, game, graph, sizes, area, below, hud.panning.by);
+    if (!hud.panning.zoom.exists) {
+        hud.panning.zoom = Maybe!float.of(openingZoom(hud, game, graph, area));
+    }
+    Measures kept = hud.zoomTo(hud.panning.zoom.value);
+    Picture picture = pictureOf(hud, game, graph, area, hud.panning.by);
     uint code = placeCode(graph.chosen.value);
     if (hud.shownPlace != Maybe!uint.of(code)) {
         if (graph.opened.exists) {
             ScreenPoint shift = shiftToShow(area, picture.cards.ptr[graph.opened.value].box);
             hud.panning.by = ScreenPoint(hud.panning.by.x + shift.x, hud.panning.by.y + shift.y);
             picture.release();
-            picture = pictureOf(hud, game, graph, sizes, area, below, hud.panning.by);
+            picture = pictureOf(hud, game, graph, area, hud.panning.by);
         }
         hud.shownPlace = Maybe!uint.of(code);
     }
     Array!Path paths;
     pathsOf(hud, game, graph, picture, paths);
-    drawLinks(hud, game, graph, area, paths.slice(), Layer.between);
-    Maybe!Box cover;
-    if (graph.opened.exists) {
-        cover = Maybe!Box.of(overlapOf(area, picture.cards.ptr[graph.opened.value].box));
-    }
+    drawLinks(hud, game, area, paths.slice(), Route.between);
     foreach (index; 0 .. cast(uint) graph.cards.length) {
-        if (!isOpened(graph, index)) {
-            drawCard(hud, game, graph, picture, index, cover);
-        }
+        drawCard(hud, game, graph, picture, index);
     }
-    drawLinks(hud, game, graph, area, paths.slice(), Layer.closedCards);
-    if (graph.opened.exists) {
-        drawCard(hud, game, graph, picture, graph.opened.value, Maybe!Box.init);
-        drawLinks(hud, game, graph, area, paths.slice(), Layer.openedCard);
-    }
+    drawLinks(hud, game, area, paths.slice(), Route.inside);
+    hud.restore(kept);
+    layStrip(hud, graph, picture, below);
     drawStrip(hud, game, graph, picture);
     markTooltip(hud, game);
     paths.release();
     picture.release();
 }
 
+float openingZoom(ref Hud hud, ref const Game game, ref const MapGraph graph, Box area) {
+    float zoom = 1;
+    while (zoom > LEAST_OPENING_ZOOM && !isWholeAt(hud, game, graph, area, zoom)) {
+        zoom /= ZOOM_STEP;
+    }
+    return higherOf(zoom, LEAST_ZOOM);
+}
+
+bool isWholeAt(ref Hud hud, ref const Game game, ref const MapGraph graph, Box area, float zoom) {
+    Measures kept = hud.zoomTo(zoom);
+    Picture picture = pictureOf(hud, game, graph, area, ScreenPoint(0, 0));
+    bool whole = picture.isFitting();
+    picture.release();
+    hud.restore(kept);
+    return whole;
+}
+
 void buildPlaces(ref Hud hud, ref const Game game, Box body) {
     char[WAY_CAPACITY] buffer;
     PlacesPanes panes = panesOf(hud, body);
     const(char)[] hint = keysHint(buffer[]);
-    uint color = DIM;
-    if (game.offering.exists) {
-        hint = OFFERING_HINT;
-        color = GOLD;
-    }
     uint lines = hud.linesIn(hint, panes.map.w);
     Hinting hinting = Hinting.beside;
     if (lines <= MOST_HINT_LINES) {
         hinting = Hinting.below;
         panes.map.h -= lines * hud.rowHeight();
         Panel hinted = Panel(panes.map.x, panes.map.y + panes.map.h, hud.rowHeight(), panes.map.w, lines);
-        hud.row(hinted, hint, color);
+        hud.row(hinted, hint, DIM);
     }
     MapGraph graph = graphOf(game);
     if (!graph.chosen.exists) {
@@ -655,7 +591,7 @@ void buildPlaces(ref Hud hud, ref const Game game, Box body) {
         case Hinting.below:
             break;
         case Hinting.beside:
-            hud.row(panel, hint, color);
+            hud.row(panel, hint, DIM);
             break;
     }
     hud.closeScroll(panel, panes.about, Column.second);

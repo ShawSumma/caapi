@@ -128,7 +128,7 @@ void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
     Array!uint offered;
     Choice choiceAt(uint index, char[] buffer) {
         uint action = offered.ptr[index];
-        return Choice(arrivalTitle(game, action, buffer), actOn(&goToArrival, action), markOf(false));
+        return Choice(sightTitle(game, action), actOn(&goToArrival, action), markOf(false));
     }
     foreach (kind, title; GO_TITLES) {
         offered.clear();
@@ -185,17 +185,6 @@ uint sightAction(uint sight, Arrival arrival) {
 void goToArrival(ref Game game, uint index) {
     if (goToSight(game, index / (Arrival.max + 1), cast(Arrival)(index % (Arrival.max + 1)))) {
         game.closeScreen();
-    }
-}
-
-const(char)[] arrivalTitle(ref const Game game, uint action, char[] buffer) {
-    const(char)[] title = sightAt(game.world.graph, action / (Arrival.max + 1)).title;
-    final switch (cast(Arrival)(action % (Arrival.max + 1))) {
-        case Arrival.beside:
-        case Arrival.upon:
-            return title;
-        case Arrival.below:
-            return printed(buffer, "%.*s, far end", cast(int) title.length, title.ptr);
     }
 }
 

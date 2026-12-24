@@ -514,6 +514,7 @@ enum uint BACKLOG_CHECKS = 8;
 
 void meshFrame(ref Script world, ref MeshBatch batch, Deadline deadline) {
     LocalWorld* local = &world.game.world;
+    batch.sort(*local);
     batch.begin(*local, 1, local.graph.layout.dimension, deadline, Help.given);
     Executor(null).run(&batch.job);
     batch.settle(local.graph, local.streamer, local.listVersion);

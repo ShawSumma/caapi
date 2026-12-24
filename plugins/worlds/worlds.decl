@@ -92,6 +92,4 @@ kind temples {
     altar: one -> material "the block that makes the place a temple"
     offering: one -> material "the chest before the altar"
     flame: one -> material "the flames between the columns, by the door and on the walls of the room"
-    odds: odds "the share of the lattice's vertices just over the bottom rock that hold a temple; a temple stands only where the rock under its court lies within its footing"
-    ruined-odds: odds "the share of temples that are ruined: columns broken and part of the roof fallen"
-}
+    odds: odds "the share of the lattice's vertices just over the bottom rock that hold a temple; a temple stands only where the rock under its court lies within its footing"}

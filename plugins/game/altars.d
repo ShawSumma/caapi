@@ -11,7 +11,7 @@ import plugins.game.areas : Place;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
 import plugins.game.hud : LINE_CAPACITY, placeTitle;
-import plugins.game.mapgraph : firstMarkOn;
+import plugins.game.mapgraph : markPlace;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.ui : Screen;
 
@@ -36,7 +36,7 @@ void offerAtAltar(ref Game game) {
     } else {
         game.openScreen(Screen.map);
         game.offering = Maybe!BlockSpot.of(BlockSpot(game.machine, game.machineCell));
-        game.areas.chosen = Maybe!Place.of(firstMarkOn(game));
+        game.areas.chosen = Maybe!Place.of(markPlace(0));
     }
 }
 

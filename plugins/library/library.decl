@@ -55,8 +55,10 @@ kind library-materials {
     editor: one -> material
     plate: one -> material
     notice: one -> material
-    copy-sign: one -> material
-    room-sign: one -> material
+    letter: one -> material
+    board: one -> material
+    trail: one -> material
+    fruit: one -> material
     weight: one -> material
     placed: one -> material
     tallies: 4..4 -> material

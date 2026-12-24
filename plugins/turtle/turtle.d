@@ -1022,6 +1022,7 @@ struct Doorstep {
     int plane;
     int headroom;
     int least;
+    Cover how = Cover.over;
 }
 
 Drawing besideDoor(Turtle door, ref const Doorstep step, int away) {
@@ -1059,7 +1060,7 @@ void layDoorstep(Turtle door, Doorstep step, Material landing) {
     foreach (away; 1 .. run + 1) {
         int height = doorstepHeight(rise, away, run);
         Span x = Span(-step.wall - away, -step.wall - away);
-        door.paint(landing, boxOf(x, step.width, risenSpan(step.level, step.rising, height, height)));
+        door.cover(landing, boxOf(x, step.width, risenSpan(step.level, step.rising, height, height)), EVERY_HEIGHT, step.how);
         door.paint(Material.none, boxOf(x, step.width, risenSpan(step.level, step.rising, height + 1, height + step.headroom)));
         if (deepest < height) {
             door.fill(soil, boxOf(x, step.width, risenSpan(step.level, step.rising, deepest, height - 1)));

@@ -41,7 +41,24 @@ void landing(ref const Arm arm, ref const Materials materials) {
     arm.paint(Material.none, at(CHANNEL), Span(0, LANDING_TREAD - 1), at(1));
 }
 
-void bridge(ref const Arm arm, int far, ref const Materials materials) {
+enum ulong BRIDGE_SALT = 0x42524944;
+enum int PARAPET_PIER = 3;
+enum int PYLON = 7;
+enum int RAIL = 2;
+enum int LAMP_POST = 4;
+
+enum BridgeKind : ubyte {
+    truss,
+    arch,
+    timber,
+    cable,
+}
+
+BridgeKind bridgeKindOf(Turtle edge) {
+    return cast(BridgeKind)(mixed(edge.probeHash(SitePart.edge), BRIDGE_SALT) % (BridgeKind.max + 1));
+}
+
+void bridge(ref const Arm arm, int far, BridgeKind kind, ref const Materials materials) {
     Span road = Span(far - ROAD_HALF + 1, far);
     Span walk = Span(road.low - SIDEWALK_WIDTH, road.low - 1);
     Span wide = Span(0, CHANNEL);
@@ -49,6 +66,50 @@ void bridge(ref const Arm arm, int far, ref const Materials materials) {
     arm.paint(Material.none, wide, Span(walk.low, far), at(0));
     arm.paint(materials.road, wide, road, at(-1));
     arm.paint(materials.sidewalk, wide, walk, Span(-1, 0));
+    final switch (kind) {
+        case BridgeKind.truss:
+            truss(arm, wide, edge, materials);
+            break;
+        case BridgeKind.arch:
+            arch(arm, wide, edge, Span(walk.low, far), materials);
+            break;
+        case BridgeKind.timber:
+            timber(arm, edge, materials);
+            break;
+        case BridgeKind.cable:
+            cable(arm, wide, edge, materials);
+            break;
+    }
+}
+
+void arch(ref const Arm arm, Span wide, Span edge, Span deck, ref const Materials materials) {
+    arm.paint(materials.quay, wide, edge, at(1));
+    arm.paint(materials.quay, at(0), edge, Span(1, PARAPET_PIER));
+    arm.paint(materials.quay, at(CHANNEL), edge, Span(1, PARAPET_PIER));
+    arm.paint(materials.quay, Span(CHANNEL - 3, CHANNEL - 1), deck, at(-2));
+    arm.paint(materials.quay, at(CHANNEL - 1), deck, at(-3));
+}
+
+void timber(ref const Arm arm, Span edge, ref const Materials materials) {
+    int post = 0;
+    while (post <= CHANNEL) {
+        arm.paint(materials.trunk, at(post), edge, Span(1, RAIL));
+        post += 2;
+    }
+    arm.paint(materials.bench, Span(0, CHANNEL), edge, at(RAIL));
+    arm.paint(materials.trunk, at(CHANNEL), edge, Span(1, LAMP_POST - 1));
+    arm.paint(materials.boreLight, at(CHANNEL), edge, at(LAMP_POST));
+}
+
+void cable(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
+    arm.paint(materials.frame, wide, edge, at(1));
+    arm.paint(materials.frame, at(CHANNEL - 1), edge, Span(1, PYLON));
+    foreach (across; 0 .. CHANNEL - 1) {
+        arm.paint(materials.frame, at(across), edge, at(across + 2));
+    }
+}
+
+void truss(ref const Arm arm, Span wide, Span edge, ref const Materials materials) {
     arm.paint(materials.bridge, wide, edge, at(1));
     arm.paint(materials.bridge, at(0), edge, Span(1, CHORD));
     arm.paint(materials.bridge, Span(0, CHORD_END), edge, at(CHORD));
@@ -76,9 +137,10 @@ void river(Turtle corner, ref const Root root) {
             channel(arm, far, root.materials);
         }
     }
+    Turtle[2] edges = [corner, corner.right()];
     foreach (index, ref arm; arms) {
         if (arm.isRunning()) {
-            bridge(arm, far, root.materials);
+            bridge(arm, far, bridgeKindOf(edges[index]), root.materials);
             if (!arms[1 - index].isRunning() && roll(own, LANDING_SALT) < LANDING_SHARE) {
                 landing(arm, root.materials);
             }

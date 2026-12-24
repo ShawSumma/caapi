@@ -11,4 +11,5 @@ kind canopy-materials {
     hut: one -> material
     roof: one -> material
     bridge: one -> material
+    vine: one -> material
 }

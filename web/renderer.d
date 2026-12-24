@@ -311,6 +311,7 @@ struct WebRenderer {
 
     void meshChanged(ref LocalWorld world) {
         if (world.graph.chunks.hasChanges()) {
+            meshes.batch.sort(world);
             meshes.batch.begin(world, world.streamer.pool.participants(), meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(WEB_MESH_BUDGET_MILLISECONDS)), Help.given);
             world.streamer.runParallel(&meshes.batch.job);
             meshes.batch.settle(world.graph, world.streamer, world.listVersion);

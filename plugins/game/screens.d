@@ -4,6 +4,7 @@ import base.array : Array;
 import base.maybe : MaybeIndex;
 import base.numbers : lowerOf;
 import base.stdio : printed;
+import plugins.game.altarscreen : buildAltar;
 import plugins.game.bindings : Action, Bound, Extra, boundNamed;
 import plugins.game.cheats : buildCheats, buildSenses;
 import plugins.game.clonescreen : buildClone, buildClones;
@@ -32,14 +33,14 @@ struct LinkedScreen {
 }
 
 void buildMap(ref Hud hud, ref const Game game, Box area) {
-    string title = "Map";
     if (game.offering.exists) {
-        title = "Altar: choose a mark to go to";
+        buildAltar(hud, game, area);
+    } else {
+        MapButtons buttons = mapButtonsOf(game);
+        frame(hud, area);
+        Box content = titledAmong(hud, area, "Map", buttons.slice());
+        buildPlaces(hud, game, content);
     }
-    MapButtons buttons = mapButtonsOf(game);
-    frame(hud, area);
-    Box content = titledAmong(hud, area, title, buttons.slice());
-    buildPlaces(hud, game, content);
 }
 
 MaybeIndex!uint linkOf(ref const Game game, ScreenBuild screen) {

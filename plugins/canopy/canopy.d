@@ -1,32 +1,43 @@
 module plugins.canopy.canopy;
 
-import core.stdc.math : cosh, sqrt;
+import core.stdc.math : atan2, cosh, sqrt;
 import contract.api : Api, dataOf;
 import contract.binding : bound, settingsOf;
 import contract.content : Content;
 import contract.grounds : Risen;
 import contract.material : Material;
-import contract.site : Site, SitePart, Span, Spot;
+import contract.site : Section, Site, SitePart, Span, Spot;
 import contract.tags : KindTag, kindNamed;
-import plugins.turtle.turtle : Drawing, FACE_CORNERS, Turtle, boxOf, cornersOf, higherOf, lowerOf, mixed, roll, upright;
+import plugins.turtle.turtle : Drawing, FACE_CORNERS, PI, Turtle, between, boxOf, cornersOf, higherOf, lowerOf, mixed, roll, smoothed, upright;
 
 enum KindTag CANOPY_TAG = kindNamed("canopy:canopy");
 enum string LOOK = "base:sky";
 enum uint PLANE_WAYS = 4;
-enum int LEAST_RADIUS = 5;
-enum int RADIUS_CHOICES = 6;
+enum int LEAST_RADIUS = 6;
+enum int RADIUS_CHOICES = 5;
+enum double LEAST_OUTLINE = 0.8;
+enum double MOST_OUTLINE = 1.3;
+enum double LEAST_TAPER = 0.5;
+enum double MOST_TAPER = 1.3;
+enum uint RAGGED = 3;
 enum int SOIL = 2;
-enum int MOST_ROOTS = 3;
-enum int LIMB_Z = -2;
+enum double LIMB_Z = -4;
 enum int MOST_LIMB = 4;
 enum int LIMB_STEPS = 4;
-enum int BRIDGE_HALF = 1;
-enum double BRIDGE_SAG = 4;
+enum double LIMB_THIN = 0.6;
+enum double BRIDGE_SAG = 1;
 enum double BRIDGE_STEP = 0.5;
 enum double BRIDGE_OVERLAP = 0.5;
-enum double BRIDGE_RADIUS = 1;
-enum double BRIDGE_DECK = -0.5;
+enum double BRIDGE_WIDE = 1.5;
+enum double BRIDGE_ONTO = 1;
 enum double UPRIGHT_DEGREES = 90;
+enum int TRUNK_CELLS = 5;
+enum double TRUNK_RADIUS = 2.5;
+enum double TRUNK_FOOT = 4;
+enum int TRUNK_FLARE = 5;
+enum int FLOOR_DEEP = 3;
+enum double FLOOR_RISE = 5;
+enum double VINE_ODDS = 0.4;
 enum int TRUNK_TALL = 9;
 enum int CROWN = 4;
 enum ulong ISLAND_SALT = 0x49534C4E;
@@ -35,6 +46,11 @@ enum ulong FORM_SALT = 0x464F524D;
 enum ulong PALM_SALT = 0x50414C4D;
 enum ulong RANK_SALT = 0x52414E4B;
 enum ulong BRIDGE_SALT = 0x42524447;
+enum ulong OUTLINE_SALT = 0x4F55544C;
+enum ulong TAPER_SALT = 0x54415052;
+enum ulong RAGGED_SALT = 0x52414747;
+enum ulong FLOOR_SALT = 0x464C4F52;
+enum ulong VINE_SALT = 0x56494E45;
 enum ulong HOUSE_SALT = 0x484F5553;
 enum int HOUSE_HALF = 4;
 enum int HOUSE_TALL = 4;
@@ -61,6 +77,7 @@ struct Materials {
     Material hut;
     Material roof;
     Material bridge;
+    Material vine;
 }
 
 struct Tuning {
@@ -93,6 +110,27 @@ enum Form : ubyte {
 struct Island {
     int radius;
     Form form;
+    double ahead = 1;
+    double middle = 1;
+    double behind = 1;
+    double taper = 1;
+
+    double reachTo(double x, double y) const {
+        double share = atan2(y, x) / (PI / 2);
+        double wide = 0;
+        if (share < 0.5) {
+            wide = ahead + (middle - ahead) * smoothed(2 * share);
+        } else {
+            wide = middle + (behind - middle) * smoothed(2 * share - 1);
+        }
+        return lowerOf(wide * radius, cast(double) MOST_REACH);
+    }
+}
+
+enum int MOST_REACH = 12;
+
+double outlineOf(ulong vertex, ulong side) {
+    return between(vertex ^ side, OUTLINE_SALT, LEAST_OUTLINE, MOST_OUTLINE);
 }
 
 struct Root {
@@ -145,7 +183,7 @@ int depthOf(Turtle corner) {
     return steps;
 }
 
-double heightAt(double away, int radius) {
+double heightAt(double away, double radius) {
     double share = away / radius;
     return 1 - share * share;
 }
@@ -224,14 +262,16 @@ bool isStacked(ulong vertex, Island shape, ref const Tuning tuning) {
     return shape.form == Form.mesa && shape.radius >= STACK_RADIUS && roll(vertex, STACK_SALT) < tuning.stackOdds;
 }
 
-void island(Turtle quarter, Island shape, ref const Materials materials) {
-    foreach (x; 0 .. shape.radius) {
-        foreach (y; 0 .. shape.radius) {
+void island(Turtle quarter, Island shape, ulong side, ref const Materials materials) {
+    foreach (x; 0 .. MOST_REACH) {
+        foreach (y; 0 .. MOST_REACH) {
             double away = sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5));
-            if (away < shape.radius) {
-                double rise = heightAt(away, shape.radius);
+            double reach = shape.reachTo(x + 0.5, y + 0.5);
+            if (away < reach) {
+                double rise = heightAt(away, reach);
                 int top = topAt(shape, rise);
-                int bottom = -cast(int)(sqrt(rise) * shape.radius);
+                int ragged = cast(int)(mixed(side ^ (cast(ulong) x * MOST_REACH + y), RAGGED_SALT) % RAGGED);
+                int bottom = -cast(int)(sqrt(rise) * shape.radius * shape.taper) - ragged;
                 Span column = Span(x, x);
                 Span row = Span(y, y);
                 stack(quarter, materials.stone, column, row, bottom, top - SOIL - 1);
@@ -250,90 +290,156 @@ void palm(Turtle quarter, Island shape, ref const Materials materials) {
     quarter.fill(materials.leaves, boxOf(Span(0, 1), Span(0, 1), Span(base + TRUNK_TALL + 1, base + TRUNK_TALL + 1)));
 }
 
-enum Joint : ubyte {
+enum Crossing : ubyte {
     none,
-    limb,
-    bridge,
+    bridged,
 }
 
 struct Link {
-    Joint joint;
-    int width;
+    int limb;
+    Crossing crossing;
 }
 
 Link linkOf(Turtle start, ref const Root root) {
     Turtle end = start.forward(1).pitchUp().pitchUp();
     ulong here = start.probeHash(SitePart.vertex);
     ulong there = end.probeHash(SitePart.vertex);
-    if (parentOf(start) == there || parentOf(end) == here) {
-        return Link(Joint.limb, higherOf(MOST_LIMB - lowerOf(depthOf(start), depthOf(end)), 1));
-    } else if (isIsland(here, root) && isIsland(there, root) && roll(start.probeHash(SitePart.edge), BRIDGE_SALT) < root.canopy.tuning.bridgeOdds) {
-        return Link(Joint.bridge, BRIDGE_HALF);
-    } else {
-        return Link.init;
+    Link made;
+    bool grown = parentOf(start) == there || parentOf(end) == here;
+    if (grown) {
+        made.limb = higherOf(MOST_LIMB - lowerOf(depthOf(start), depthOf(end)), 1);
+    }
+    if (isLanding(start, here, root) && isLanding(end, there, root) && (grown || roll(start.probeHash(SitePart.edge), BRIDGE_SALT) < root.canopy.tuning.bridgeOdds)) {
+        made.crossing = Crossing.bridged;
+    }
+    return made;
+}
+
+bool isLanding(Turtle corner, ulong vertex, ref const Root root) {
+    return isIsland(vertex, root) || corner.probeRising().exists;
+}
+
+Drawing liftedAlong(Turtle end, double along, double height) {
+    return end.openPen().forward(along).lift(UPRIGHT_DEGREES).forward(LIFT_EDGES * end.edgeCells() + height).lift(-UPRIGHT_DEGREES);
+}
+
+double stretchOf(Turtle end) {
+    return cosh(end.edgeLength() * LIFT_EDGES);
+}
+
+void limbHalf(Turtle end, int width, ref const Materials materials) {
+    double half = end.edgeCells() / 2.0;
+    double length = BRIDGE_STEP * stretchOf(end) + BRIDGE_OVERLAP;
+    double radius = LIMB_THIN + width / 2.0;
+    double along = 0;
+    while (along < half) {
+        liftedAlong(end, along, LIMB_Z - radius).limbFilled(materials.limb, length, radius, radius);
+        along += BRIDGE_STEP;
     }
 }
 
-enum Along : ubyte {
-    x,
-    y,
-}
-
-void across(Turtle quarter, Along along, Material material, Span length, Span side, Span z) {
-    final switch (along) {
-        case Along.x:
-            quarter.paint(material, boxOf(length, side, z));
-            break;
-        case Along.y:
-            quarter.paint(material, boxOf(side, length, z));
-            break;
-    }
-}
-
-void joinAlong(Turtle quarter, Along along, Link link, int from, int far, ref const Materials materials) {
-    final switch (link.joint) {
-        case Joint.none:
-        case Joint.bridge:
-            break;
-        case Joint.limb:
-            if (from <= far) {
-                across(quarter, along, materials.limb, Span(from, far), Span(0, link.width - 1), Span(LIMB_Z - link.width, LIMB_Z + link.width - 1));
-            }
-            break;
-    }
-}
-
-void bridgeHalf(Turtle end, int reach, ref const Materials materials) {
-    int edge = end.edgeCells();
-    double lift = LIFT_EDGES * edge;
-    double stretch = cosh(end.edgeLength() * LIFT_EDGES);
-    double half = edge / 2.0;
-    double rim = reach / stretch;
+void bridgeHalf(Turtle end, double reach, ref const Materials materials) {
+    double half = end.edgeCells() / 2.0;
+    double stretch = stretchOf(end);
+    double rim = higherOf(reach - BRIDGE_ONTO, 0.0) / stretch;
     double along = rim;
-    Drawing plane = end.openPen();
     while (along < half) {
         double share = (along - rim) / (half - rim) / 2;
         double dip = BRIDGE_SAG * 4 * share * (1 - share);
-        plane.forward(along).lift(UPRIGHT_DEGREES).forward(lift - dip + BRIDGE_DECK).lift(-UPRIGHT_DEGREES).limbBuilt(materials.bridge, BRIDGE_STEP * stretch + BRIDGE_OVERLAP, BRIDGE_RADIUS, BRIDGE_RADIUS);
+        liftedAlong(end, along, -dip).limbBoxed(materials.bridge, BRIDGE_STEP * stretch + BRIDGE_OVERLAP, Section(-BRIDGE_WIDE, BRIDGE_WIDE, 0, 1));
         along += BRIDGE_STEP;
     }
+}
+
+double floorRise(ulong hash) {
+    return between(hash, FLOOR_SALT, 0, FLOOR_RISE);
+}
+
+struct Mounds {
+    double vertex;
+    double ahead;
+    double behind;
+    double face;
+
+    int topAt(int x, int y, int cells) const {
+        double across = smoothed((x + 0.5) / cells);
+        double along = smoothed((y + 0.5) / cells);
+        double near = vertex + (ahead - vertex) * across;
+        double far = behind + (face - behind) * across;
+        return cast(int)(near + (far - near) * along);
+    }
+}
+
+void leafFloor(Turtle base, Mounds mounds, ref const Materials materials) {
+    int cells = base.column().high + 1;
+    foreach (x; 0 .. cells) {
+        int from = 0;
+        while (from < cells) {
+            int top = mounds.topAt(x, from, cells);
+            int to = from;
+            while (to + 1 < cells && mounds.topAt(x, to + 1, cells) == top) {
+                to += 1;
+            }
+            base.fill(materials.leaves, boxOf(Span(x, x), Span(from, to), Span(-FLOOR_DEEP, top)));
+            from = to + 1;
+        }
+    }
+}
+
+void trunk(Turtle quarter, int top, ref const Materials materials) {
+    int foot = -LIFT_EDGES * quarter.edgeCells() - FLOOR_DEEP;
+    int flared = foot + FLOOR_DEEP + TRUNK_FLARE + cast(int) FLOOR_RISE;
+    foreach (x; 0 .. TRUNK_CELLS) {
+        foreach (y; 0 .. TRUNK_CELLS) {
+            double away = sqrt((x + 0.5) * (x + 0.5) + (y + 0.5) * (y + 0.5));
+            if (away < TRUNK_RADIUS) {
+                quarter.paint(materials.limb, boxOf(Span(x, x), Span(y, y), Span(foot, top)));
+            } else if (away < TRUNK_FOOT) {
+                quarter.paint(materials.limb, boxOf(Span(x, x), Span(y, y), Span(foot, flared)));
+            }
+        }
+    }
+}
+
+void climbingVine(Turtle quarter, Island shape, ref const Materials materials) {
+    int at = 0;
+    while (sqrt(0.5) * 2 * (at + 0.5) < shape.reachTo(1, 1)) {
+        at += 1;
+    }
+    quarter.fill(materials.vine, boxOf(Span(at, at), Span(at, at), Span(-LIFT_EDGES * quarter.edgeCells(), 1)));
 }
 
 void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
     const(Materials)* materials = &root.canopy.materials;
     const(Tuning)* tuning = &root.canopy.tuning;
     Turtle quarter = upright(corner).forward(LIFT_EDGES);
-    int far = quarter.column().high;
     ulong vertex = corner.probeHash(SitePart.vertex);
-    int reach = 0;
+    ulong side = corner.probeHash(SitePart.face);
+    ulong aheadEdge = corner.probeHash(SitePart.edge);
+    ulong behindEdge = previous.probeHash(SitePart.edge);
+    leafFloor(upright(corner), Mounds(floorRise(vertex), floorRise(aheadEdge), floorRise(behindEdge), floorRise(side)), *materials);
+    double aheadReach = 0;
+    double behindReach = 0;
     bool bearing = corner.probeRising().exists;
-    if (isIsland(vertex, root) || bearing) {
+    Link ahead = linkOf(corner, root);
+    Link behind = linkOf(previous, root);
+    if (isLanding(corner, vertex, root)) {
         Island shape = islandOf(vertex);
         if (vertex == root.vertex || bearing) {
             shape = Island(LEAST_RADIUS + RADIUS_CHOICES - 1, Form.mesa);
+        } else {
+            shape.ahead = outlineOf(vertex, aheadEdge);
+            shape.middle = outlineOf(vertex, side);
+            shape.behind = outlineOf(vertex, behindEdge);
+            shape.taper = between(vertex, TAPER_SALT, LEAST_TAPER, MOST_TAPER);
         }
-        island(quarter, shape, *materials);
-        reach = shape.radius;
+        trunk(quarter, -SOIL - 1, *materials);
+        island(quarter, shape, vertex ^ side, *materials);
+        if (roll(vertex ^ side, VINE_SALT) < VINE_ODDS) {
+            climbingVine(quarter, shape, *materials);
+        }
+        aheadReach = shape.reachTo(1, 0);
+        behindReach = shape.reachTo(0, 1);
         if (vertex != root.vertex && !bearing) {
             if (isStacked(vertex, shape, *tuning)) {
                 stackedHouse(quarter, shape, *materials);
@@ -346,26 +452,31 @@ void quarterOf(Turtle corner, Turtle previous, ref const Root root) {
             }
         }
     }
-    if (!isIsland(vertex, root) && roll(vertex, PERCH_SALT) < tuning.perchOdds) {
+    if (!isLanding(corner, vertex, root) && roll(vertex, PERCH_SALT) < tuning.perchOdds) {
         quarter.paint(materials.plank, boxOf(Span(0, PERCH_HALF), Span(0, PERCH_HALF), Span(0, 0)));
         hut(quarter, 0, UPPER_HALF, *materials);
-        reach = PERCH_HALF + 1;
+        trunk(quarter, -1, *materials);
     }
-    Link ahead = linkOf(corner, root);
-    Link behind = linkOf(previous, root);
-    joinAlong(quarter, Along.x, ahead, reach, far, *materials);
-    joinAlong(quarter, Along.y, behind, reach, far, *materials);
-    if (ahead.joint == Joint.bridge) {
-        bridgeHalf(corner, reach, *materials);
+    joinAlong(corner, ahead, aheadReach, *materials);
+    joinAlong(previous.forward(1).pitchUp().pitchUp(), behind, behindReach, *materials);
+}
+
+void joinAlong(Turtle end, Link link, double reach, ref const Materials materials) {
+    if (link.limb > 0) {
+        limbHalf(end, link.limb, materials);
     }
-    if (behind.joint == Joint.bridge) {
-        bridgeHalf(previous.forward(1).pitchUp().pitchUp(), reach, *materials);
+    final switch (link.crossing) {
+        case Crossing.none:
+            break;
+        case Crossing.bridged:
+            bridgeHalf(end, reach, materials);
+            break;
     }
 }
 
 enum int LIFT_EDGES = 1;
 enum double REACH_ABOVE = 46;
-enum double REACH_BELOW = 2;
+enum double REACH_BELOW = FLOOR_DEEP + 1;
 immutable Spot ARRIVAL = Spot(7.5, 0.5, 28);
 immutable Spot ARRIVAL_TOWARD = Spot(12, 0.5, 28);
 

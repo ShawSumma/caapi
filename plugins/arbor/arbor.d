@@ -59,10 +59,10 @@ const(Arbor)* arborIn(const(void)* data) {
     return dataOf!(const(Arbor)*)(data);
 }
 
-void climb(Turtle tower, int bottom, int ground, ref const Materials materials) {
+void climb(Turtle tower, int bottom, int ground, int treadsHere, ref const Materials materials) {
     Rows[TURN_TREADS] treads = wedgeRows(tower.column(), TREAD_IN, TREAD_OUT);
     Rows[TURN_TREADS] rooms = wedgeRows(tower.column(), ROOM_IN, TREAD_OUT);
-    foreach (tread; -STAIR_HEADROOM .. TURN_TREADS) {
+    foreach (tread; -STAIR_HEADROOM .. treadsHere) {
         Rows* wedge = &treads[floorMod(tread, TURN_TREADS)];
         Rows* room = &rooms[floorMod(tread, TURN_TREADS)];
         int height = bottom + tread;
@@ -282,6 +282,14 @@ bool isDeckAt(Growth growth, int segment, int cells) {
     return isClimbedAt(growth, segment, cells) && floorMod(segment, DECK_EVERY) == 0 && segment * cells > growth.ground;
 }
 
+bool isLeadingToDeck(Growth growth, int segment, int cells) {
+    int above = segment + 1;
+    while (above <= segment + DECK_EVERY && !isDeckAt(growth, above, cells)) {
+        above += 1;
+    }
+    return above <= segment + DECK_EVERY;
+}
+
 void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
     const(Arbor)* arbor = arborIn(data);
     Turtle tower = Turtle(api, base);
@@ -302,7 +310,13 @@ void tile(const(Api)* api, Site base, const(Risen)* risen, const(void)* data) {
                 balcony(tower, growth, risen.segment, *arbor);
             }
         }
-        climb(tower, bottom, risen.ground, arbor.materials);
+        int treadsHere = 0;
+        if (isLeadingToDeck(growth, risen.segment, cells)) {
+            treadsHere = TURN_TREADS;
+        }
+        if (treadsHere > 0 || isDeckAt(growth, risen.segment, cells)) {
+            climb(tower, bottom, risen.ground, treadsHere, arbor.materials);
+        }
     }
 }
 
@@ -465,7 +479,7 @@ RoomTag builtRoomAt(Growth growth, int segment, int cells, Trunk trunk, Spot at)
         return RoomTag.init;
     } else if (isDeckAt(growth, segment, cells) && across < DECK_OUT && !(at.z < 1) && at.z < 1 + DECK_HEADROOM) {
         return RoomTag.of(DECK_AREA);
-    } else if (across < TREAD_OUT && segment * cells + at.z > growth.ground) {
+    } else if (across < TREAD_OUT && segment * cells + at.z > growth.ground && isLeadingToDeck(growth, segment, cells)) {
         return RoomTag.of(STAIR_AREA);
     } else {
         return RoomTag.init;

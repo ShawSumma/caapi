@@ -13,10 +13,6 @@ import plugins.worlds.tuning : Pass, Worlds;
 enum ulong TEMPLE_SALT = 0x544D_504C;
 enum ulong STONE_SALT = 0x5453_544E;
 enum ulong FACING_SALT = 0x5446_4143;
-enum ulong RUINED_SALT = 0x5452_554E;
-enum ulong GAP_SALT = 0x5447_4150;
-enum ulong GAP_LENGTH_SALT = 0x5447_4C4E;
-enum ulong BREAK_SALT = 0x5442_4854;
 enum size_t MOST_TEMPLE_STONES = 8;
 enum uint WAYS = 6;
 enum uint QUARTERS = 4;
@@ -50,10 +46,6 @@ enum int STAND_AHEAD = 2;
 enum double STAND_OVER = 1.5;
 enum int DOOR_FLAME_HIGH = 2;
 enum int SCONCE_HIGH = 3;
-enum int LEAST_BREAK = 1;
-enum int MOST_BREAK = 3;
-enum int LEAST_GAP_COLUMNS = 2;
-enum int MOST_GAP_COLUMNS = 3;
 enum int MOST_RISE_OVER_COURT = 9;
 enum double LEAST_TEMPLE_ELEVATION = 60;
 enum double ANCHOR_SLACK = 0.02;
@@ -79,7 +71,6 @@ struct TempleMaterials {
     Material offering;
     Material flame;
     double odds;
-    double ruinedOdds;
 }
 
 TempleMaterials templesOf(const(Content)* content) {
@@ -106,11 +97,6 @@ enum Way : ubyte {
     down,
     ahead,
     back,
-}
-
-enum Ruined : ubyte {
-    whole,
-    ruined,
 }
 
 struct Layout {
@@ -223,13 +209,6 @@ Vec offeringSpotOf()(ref const Layout layout) {
     return Vec(0.5, layout.offeringY + 0.5, 0.5);
 }
 
-struct Collapse {
-    Ruined ruined;
-    int first;
-    int last;
-    ulong seed;
-}
-
 struct Approach {
     Found found;
     int length;
@@ -245,26 +224,7 @@ struct Temple {
     double face = 0;
     TempleStone stone;
     Layout layout;
-    Collapse ruin;
     const(TempleMaterials)* materials;
-}
-
-bool isBroken()(ref const Temple temple, int j) {
-    return temple.ruin.ruined == Ruined.ruined && j >= temple.ruin.first && j <= temple.ruin.last;
-}
-
-int shaftOf()(ref const Temple temple, int i, int j) {
-    if (!isBroken(temple, j)) {
-        return SHAFT;
-    } else {
-        ulong seed = temple.ruin.seed ^ (cast(ulong)(i + 1) << 20) ^ cast(ulong)(j + 1);
-        int height = LEAST_BREAK + cast(int)(unitOf(seed, BREAK_SALT) * (MOST_BREAK - LEAST_BREAK + 1));
-        return lowerOf(height, MOST_BREAK);
-    }
-}
-
-bool isInGap()(ref const Temple temple, int y) {
-    return temple.ruin.ruined == Ruined.ruined && y >= columnY(temple.layout, temple.ruin.first) - ABACUS_OUT && y <= columnY(temple.layout, temple.ruin.last) + ABACUS_OUT;
 }
 
 bool isColumnAt()(ref const Temple temple, int x, int y, int z) {
@@ -273,10 +233,10 @@ bool isColumnAt()(ref const Temple temple, int x, int y, int z) {
     int j = floorDiv(y + layout.shaftY + ABACUS_OUT, PITCH);
     if (i < 0 || i >= layout.across || j < 0 || j >= layout.along || !isColumn(*layout, i, j)) {
         return false;
-    } else if (z < shaftOf(temple, i, j)) {
+    } else if (z < SHAFT) {
         return x == columnX(*layout, i) && y == columnY(*layout, j);
     } else {
-        return z == SHAFT && shaftOf(temple, i, j) == SHAFT && isCapitalAt(*layout, i, j, x - columnX(*layout, i), y - columnY(*layout, j));
+        return z == SHAFT && isCapitalAt(*layout, i, j, x - columnX(*layout, i), y - columnY(*layout, j));
     }
 }
 
@@ -303,8 +263,7 @@ bool isWallAt()(ref const Layout layout, int x, int y, int z) {
 bool isBetweenColumns()(ref const Temple temple, int x, int y) {
     const(Layout)* layout = &temple.layout;
     if ((x == -layout.shaftX || x == layout.shaftX - 1) && isWithinY(y, layout.shaftY) && (y + layout.shaftY) % PITCH != 0) {
-        int j = (y + layout.shaftY) / PITCH;
-        return !isBroken(temple, j) && !isBroken(temple, j + 1);
+        return true;
     } else {
         return (y == -layout.shaftY || y == layout.shaftY) && isWithinX(x, layout.shaftX) && (x + layout.shaftX) % PITCH != 0;
     }
@@ -335,22 +294,10 @@ bool isAcroterionAt()(ref const Layout layout, int x, int y) {
     return (x == -layout.corniceX || x == layout.corniceX - 1) && (y == -layout.corniceY || y == layout.corniceY);
 }
 
-bool isDrumAt()(ref const Temple temple, int x, int y, int z) {
-    const(Layout)* layout = &temple.layout;
-    int outward = layout.stylobateX + TREAD;
-    if (temple.ruin.ruined == Ruined.whole || z != -1 || !(x == -outward || x == outward - 1) || (y + layout.shaftY) % PITCH != 0) {
-        return false;
-    } else {
-        return isBroken(temple, (y + layout.shaftY) / PITCH);
-    }
-}
-
 Part stepPart()(ref const Temple temple, int x, int y, int z) {
     const(Layout)* layout = &temple.layout;
     int inset = (z + STEPS) * TREAD;
     if (isWithinX(x, layout.baseX - inset) && isWithinY(y, layout.baseY - inset)) {
-        return Part.stone;
-    } else if (isDrumAt(temple, x, y, z)) {
         return Part.stone;
     } else {
         return Part.air;
@@ -376,9 +323,7 @@ Part lowerPart()(ref const Temple temple, int x, int y, int z) {
 
 Part upperPart()(ref const Temple temple, int x, int y, int z) {
     const(Layout)* layout = &temple.layout;
-    if (isInGap(temple, y)) {
-        return Part.air;
-    } else if (z < layout.cornice) {
+    if (z < layout.cornice) {
         if (!isWithinX(x, layout.shaftX) || !isWithinY(y, layout.shaftY)) {
             return Part.air;
         } else if (z == layout.frieze && isTriglyphAt(*layout, x, y)) {
@@ -670,19 +615,6 @@ TempleStone stoneOf(ulong vertex, ref const TempleMaterials materials) {
     return materials.stones.items[index];
 }
 
-Collapse ruinOf(ulong vertex, ref const Layout layout, ref const TempleMaterials materials) {
-    Collapse made;
-    made.seed = vertex;
-    if (unitOf(vertex, RUINED_SALT) < materials.ruinedOdds) {
-        made.ruined = Ruined.ruined;
-        int count = lowerOf(LEAST_GAP_COLUMNS + cast(int)(unitOf(vertex, GAP_LENGTH_SALT) * (MOST_GAP_COLUMNS - LEAST_GAP_COLUMNS + 1)), MOST_GAP_COLUMNS);
-        int room = layout.along - 1 - count;
-        made.first = 1 + lowerOf(cast(int)(unitOf(vertex, GAP_SALT) * room), room - 1);
-        made.last = made.first + count - 1;
-    }
-    return made;
-}
-
 struct Bedrock {
     double middle = 0;
     double[2] across = 0;
@@ -863,7 +795,6 @@ Temple planOf(Turtle anchor, Anchor found, double[16] frame, ref const Worlds wo
         made.face = anchor.gridKlein(cells / 2);
         made.stone = stoneOf(found.vertex, worlds.temples);
         made.layout = siting.layout;
-        made.ruin = ruinOf(found.vertex, siting.layout, worlds.temples);
         made.materials = &worlds.temples;
     }
     return made;

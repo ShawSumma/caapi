@@ -434,6 +434,7 @@ struct Renderer {
         bool backlogged = meshes.batch.stage == MeshStage.joined || world.graph.chunks.hasChanges();
         applyMeshes(world);
         if (world.graph.chunks.hasChanges() && !isMeshedAcross(world)) {
+            meshes.batch.sort(world);
             meshes.batch.begin(world, world.streamer.workerCount + 1, meshes.dimension, Deadline.at(nowMilliseconds() + world.meshMilliseconds(inFrameMeshMilliseconds())), Help.given);
             world.streamer.runParallel(&meshes.batch.job);
             meshes.batch.tally.join.add(nowMilliseconds() - meshes.batch.began);
@@ -471,6 +472,7 @@ struct Renderer {
 
     void passMeshes(ref LocalWorld world) {
         if (world.graph.chunks.hasChanges() && isMeshedAcross(world)) {
+            meshes.batch.sort(world);
             meshes.batch.begin(world, world.streamer.workerCount + 1, meshes.dimension, Deadline.at(nowMilliseconds() + MESH_PASS_MILLISECONDS), Help.withheld);
             world.passMeshes(Rider(&meshes.batch.job, &settleMeshPass, &this), meshes.batch.began + MESH_BUDGET_MILLISECONDS);
         }

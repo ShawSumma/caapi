@@ -1,0 +1,52 @@
+module plugins.game.altarscreen;
+
+import base.maybe : Maybe;
+import base.numbers : lowerOf;
+import base.stdio : printed;
+import plugins.game.altars : goToMark;
+import plugins.game.areas : AreaId, Place, areaTitle;
+import plugins.game.beacons : sightingOfPlace;
+import plugins.game.game : Game;
+import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, placeTitle;
+import plugins.game.input : CLOSE_LABEL;
+import plugins.game.mapgraph : WAY_CAPACITY, markPlace;
+import plugins.game.overlays : inBlocks;
+import plugins.game.ui : UiAction, UiKind;
+import plugins.game.widgets : actOn, buttonRow, titledIn, windowOf;
+
+enum uint ALTAR_COLUMNS = 64;
+enum string ALTAR_TITLE = "Altar: where do you want to go?";
+enum string ALTAR_HINT = "Click a place to go there. This uses up 1 votive.";
+enum string KEEP_HINT = "Close this to keep the votive.";
+
+const(char)[] destinationText(ref const Game game, uint mark, char[] buffer) {
+    char[LINE_CAPACITY] named;
+    const(char)[] title = placeTitle(game, mark + 1, named[]);
+    float away = game.inBlocks(game.sightingOfPlace(game.marks.ptr[mark].at).distance.value);
+    Maybe!AreaId area = game.marks.ptr[mark].area;
+    if (area.exists) {
+        const(char)[] around = game.tables.areaKinds.slice().areaTitle(area.value);
+        return printed(buffer, "%.*s, %.0f blocks away, in: %.*s", cast(int) title.length, title.ptr, cast(double) away, cast(int) around.length, around.ptr);
+    } else {
+        return printed(buffer, "%.*s, %.0f blocks away", cast(int) title.length, title.ptr, cast(double) away);
+    }
+}
+
+void buildAltar(ref Hud hud, ref const Game game, Box area) {
+    char[WAY_CAPACITY] buffer;
+    UiAction closing = {kind: UiKind.close};
+    Box content = titledIn(hud, windowOf(hud, area, ALTAR_COLUMNS), ALTAR_TITLE, CLOSE_LABEL, closing);
+    Panel panel = hud.scrollPanel(content, Column.first);
+    hud.row(panel, ALTAR_HINT, WHITE);
+    foreach (mark; 0 .. cast(uint) game.marks.length) {
+        const(char)[] label = destinationText(game, mark, buffer[]);
+        size_t room = hud.charactersIn(panel.width - 2 * hud.padding());
+        Panel before = panel;
+        buttonRow(hud, panel, label[0 .. lowerOf(label.length, room)], Maybe!UiAction.of(actOn(&goToMark, mark)));
+        if (panel.left < before.left && game.areas.chosen == Maybe!Place.of(markPlace(mark))) {
+            hud.outline(Box(before.x, before.y, before.width, before.row - hud.scale), hud.scale, GOLD);
+        }
+    }
+    hud.row(panel, KEEP_HINT, DIM);
+    hud.closeScroll(panel, content, Column.first);
+}

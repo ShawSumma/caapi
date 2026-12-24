@@ -135,6 +135,7 @@ Flags!Arrival groundArrivals(ref const Graph graph, ref const Sight sight) {
                 break;
         }
         if (sight.below != Material.none) {
+            offered = Flags!Arrival.init;
             offered.set(Arrival.below);
         }
     }

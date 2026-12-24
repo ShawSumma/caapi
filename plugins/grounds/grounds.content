@@ -1,4 +1,4 @@
-look city { glow: #c2d2ea, strength: 0.7 }
+look city { glow: #c2d2ea, strength: 0.875 }
 look backrooms { glow: #f2e2a8, strength: 1.2, glows-from: -4, glows-to: 3 }
 
 area wild-area { title: "Wilderness", ground: grounds:wild }

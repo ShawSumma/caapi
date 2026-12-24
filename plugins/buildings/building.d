@@ -21,6 +21,9 @@ enum int LEAST_PAD = 6;
 enum int CORE_WIDTH = 5;
 enum int WALKWAY = 2;
 enum int SECOND_LANE = 3;
+enum int STAIRWELL_ROOM = 4;
+enum int DESK_CLEAR = 2;
+enum int DESK_SPACING = 3;
 enum int ROAD_STOP = 3;
 enum int SIDEWALK_STOP = 2;
 enum int PODIUM_STORIES = 3;
@@ -91,6 +94,7 @@ struct Materials {
     Material trunk;
     Material lamp;
     Material escape;
+    Material desk;
     List!(Shop, MOST_SHOPS) shops;
 }
 
@@ -640,6 +644,39 @@ int backOf(Core core, Box inside) {
         return inside.high[axis] - core.first;
     } else {
         return core.first - inside.low[axis];
+    }
+}
+
+void stairwell(ref const Part part, Tier top, Material wall) {
+    Box inside = footprint(part, top.shrink + 1, 0, 0);
+    Core core = coreOf(part, inside);
+    size_t across = 1 - axisIndex(core.along);
+    if (width(Span(inside.low[across], inside.high[across])) >= CORE_WIDTH + STAIRWELL_ROOM) {
+        Span z = Span(1, top.high - 1);
+        part.tower.paint(wall, coreBox(core, 0, part.story, -1, -1, z), part.rooms());
+        part.tower.paint(wall, coreBox(core, 0, part.story, CORE_WIDTH, CORE_WIDTH, z), part.rooms());
+    }
+}
+
+void offices(ref const Part part, Tier top) {
+    Box inside = footprint(part, top.shrink + 1, 0, 0);
+    Core core = coreOf(part, inside);
+    size_t acrossAxis = 1 - axisIndex(core.along);
+    Span wide = Span(inside.low[acrossAxis] - core.across, inside.high[acrossAxis] - core.across);
+    Span z = Span(1, top.high - 1);
+    int back = backOf(core, inside);
+    int row = part.story + DESK_CLEAR;
+    while (row < back) {
+        part.tower.paint(part.materials.desk, coreBox(core, row, row, wide.low + 1, WALKWAY - DESK_CLEAR, z), Rhythm(part.story, 1, 1));
+        part.tower.paint(part.materials.desk, coreBox(core, row, row, WALKWAY + 1 + DESK_CLEAR, wide.high - 1, z), Rhythm(part.story, 1, 1));
+        part.tower.paint(part.materials.lamp, coreBox(core, row, row, WALKWAY, WALKWAY + 1, z), Rhythm(part.story, part.story - 1, 1));
+        row += DESK_SPACING;
+    }
+    if (back > part.story) {
+        part.tower.paint(part.materials.trunk, coreBox(core, back, back, wide.low, wide.low, Span(1, 1)));
+        part.tower.paint(part.materials.leaves, coreBox(core, back, back, wide.low, wide.low, Span(2, 2)));
+        part.tower.paint(part.materials.trunk, coreBox(core, back, back, wide.high, wide.high, Span(1, 1)));
+        part.tower.paint(part.materials.leaves, coreBox(core, back, back, wide.high, wide.high, Span(2, 2)));
     }
 }
 

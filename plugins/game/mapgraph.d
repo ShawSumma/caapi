@@ -379,16 +379,6 @@ bool isOpened(ref const MapGraph graph, uint card) {
     return graph.opened == MaybeIndex!uint.of(card);
 }
 
-Place firstMarkOn(ref const Game game) {
-    MapGraph graph = graphOf(game);
-    Place first = markPlace(0);
-    if (graph.chips.length > 0) {
-        first = markPlace(graph.chips.ptr[0]);
-    }
-    graph.release();
-    return first;
-}
-
 Maybe!Place chosenNow(ref const Game game) {
     MapGraph graph = graphOf(game);
     Maybe!Place chosen = graph.chosen;
@@ -494,7 +484,30 @@ Maybe!ChoiceStep choiceStepOf(Bound bound) {
     }
 }
 
+void stepMark(ref Game game, ChoiceStep step) {
+    uint mark = game.areas.chosen.value.index;
+    final switch (step) {
+        case ChoiceStep.up:
+        case ChoiceStep.left:
+            mark -= lowerOf(mark, 1u);
+            break;
+        case ChoiceStep.down:
+        case ChoiceStep.right:
+            mark = lowerOf(mark + 1, cast(uint) game.marks.length - 1);
+            break;
+    }
+    game.areas.chosen = Maybe!Place.of(markPlace(mark));
+}
+
 void stepChoice(ref Game game, ChoiceStep step) {
+    if (game.offering.exists) {
+        stepMark(game, step);
+    } else {
+        stepOnMap(game, step);
+    }
+}
+
+void stepOnMap(ref Game game, ChoiceStep step) {
     MapGraph graph = graphOf(game);
     if (graph.chosen.exists) {
         Array!Target targets;

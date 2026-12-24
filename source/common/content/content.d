@@ -25,7 +25,7 @@ kind channel {
 kind look {
     glow: color light "the light the air sends down, as a look straight up through its band gathers it; air with none is dark"
     strength: number 0.. = 1 "how many times that light it sends"
-    glows-from: number = 4 "the height over the ground its glowing band starts at"
+    glows-from: number = -2 "the height over the ground its glowing band starts at"
     glows-to: number = 8 "the height its glowing band ends at"
 }
 `;

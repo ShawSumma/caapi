@@ -37,7 +37,8 @@ enum float GRAVITY_FALLOFF = 0.15f;
 enum float COLUMN_GRAVITY_REACH = 0.8f;
 enum float COLUMN_GRAVITY_FULL = 0.55f;
 enum float COLUMN_GRAVITY_RISE = 0.3f;
-enum float HANGING_HOLD = 0.35f;
+enum float HANGING_HOLD = 1.5f;
+enum float HANGING_RELEASE = 0.5f;
 enum float HANGING_FADE = 0.1f;
 
 enum Hold : ubyte {
@@ -271,7 +272,7 @@ Gravity groundGravity(ref const Graph graph, uint slot, Position position, Point
 }
 
 float holdOf(float altitude) {
-    return smoothRamp(altitude, -HANGING_FADE, 0) * (1 - smoothRamp(altitude, HANGING_HOLD - HANGING_FADE, HANGING_HOLD));
+    return smoothRamp(altitude, -HANGING_FADE, 0) * (1 - smoothRamp(altitude, HANGING_HOLD - HANGING_RELEASE, HANGING_HOLD));
 }
 
 Gravity heldByHanging(ref const Graph graph, Gravity field, ref const Grounds grounds, Position position, Point!float point) {

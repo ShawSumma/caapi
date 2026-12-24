@@ -200,7 +200,7 @@ void standOnPerch(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         Position feet = world.game.world.graph.movedBy(world.game.characterState.position, gravityAt(world.game.world.graph, world.game.characterState.position).up.scaled(-BELOW_FEET * world.game.blockLength().value));
         bool onPlank = isPlankAt(world, feet);
-        world.claim(Topic.blocks, "Some canopy vertices with no island hold a small hut on its own floating plank deck, with nothing under the deck but air: a body set on the deck stands on it.", world.isOnGround() && onPlank, Measure.of("vertices looked at", at.looked));
+        world.claim(Topic.blocks, "Some canopy vertices with no island hold a small hut on its own plank deck, with air under the deck's corners: a body set on the deck stands on it.", world.isOnGround() && onPlank, Measure.of("vertices looked at", at.looked));
     }
 }
 
@@ -276,7 +276,7 @@ void crossBridge(ref Script world) {
         if (!world.isFailed) {
             Material plank = world.game.materialNamed("base:spruce-wood");
             BridgeWalk crossing = walkBridgeTo(world, farTop.value, plank);
-            world.claim(Topic.blocks, "A canopy bridge sags between two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.", started && isOffBridge(world, crossing.under, plank) && crossing.left < FAR_ISLAND_REACH, Measure.of("blocks from the first planks at the end", crossing.crossed), Measure.of("blocks from the far island's top at the end", crossing.left), Measure.of("stands on at the end", walk.nameOf(world,crossing.under)), Measure.of("standing at the start", cast(int) started));
+            world.claim(Topic.blocks, "A canopy bridge joins two islands without rails, and a body walking along it from its first planks comes off on the island at the far end, not into the air.", started && isOffBridge(world, crossing.under, plank) && crossing.left < FAR_ISLAND_REACH, Measure.of("blocks from the first planks at the end", crossing.crossed), Measure.of("blocks from the far island's top at the end", crossing.left), Measure.of("stands on at the end", walk.nameOf(world,crossing.under)), Measure.of("standing at the start", cast(int) started));
         }
     }
 }
@@ -1537,5 +1537,5 @@ void rootIsland(ref Script world) {
         }
         z += 1;
     }
-    world.claim(Topic.blocks, "The canopy's first island floats over its root vertex an edge above the ground plane, with nothing under it, and the body stands on it.", top >= LIFT_CELLS && solid < top - LIFT_CELLS + ISLAND_DEPTH && world.isOnGround(), Measure.of("solid cells on the root line", solid), Measure.of("highest solid cell", top), Measure.of("body altitude", world.altitude().value));
+    world.claim(Topic.blocks, "The canopy's first island stands on a trunk over its root vertex, solid from the floor of leaves an edge below up to the turf, and the body stands on it.", top >= LIFT_CELLS && solid == top - LOWEST_CELL + 1 && world.isOnGround(), Measure.of("solid cells on the root line", solid), Measure.of("highest solid cell", top), Measure.of("body altitude", world.altitude().value));
 }

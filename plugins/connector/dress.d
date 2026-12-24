@@ -20,8 +20,10 @@ enum int BOUGH_STEPS = 4;
 enum double BOUGH_RADIUS = 1.6;
 enum double BOUGH_TIP = 1.1;
 enum double BOUGH_WANDER = 9;
-enum int TWIG_LEAVES = 2;
-enum int TIP_LEAVES = 3;
+enum int TWIG_LEAVES = 3;
+enum int TWIG_TALL = 2;
+enum int TIP_LEAVES = 4;
+enum int TIP_TALL = 3;
 enum int CROWN_LEAST = 14;
 enum int CROWN_DEPTH = 7;
 enum int CROWN_RADIUS = 9;
@@ -42,7 +44,8 @@ enum double ROOT_RADIUS = 1.9;
 enum double ROOT_TAPER = 0.4;
 enum double ROOT_WANDER = 30;
 enum double ROOT_DOOR_CLEAR = 45;
-enum Span KNOT = Span(-1, 0);
+enum Span LAMP_WIDE = Span(-1, 0);
+enum int LAMP_EVERY = 2 * STORY;
 
 enum End : ubyte {
     lower,
@@ -161,8 +164,8 @@ void bough(Turtle tower, Palette palette, Half half, double around, int away) {
         }
         disc(tower, palette.wall, half, asideAt(around + step * BOUGH_WANDER, BOUGH_OUT + step), radius, away + step, away + step + 1);
     }
-    blob(tower, palette.trim, half, asideAt(around + BOUGH_WANDER, BOUGH_OUT + BOUGH_STEPS / 2), away + BOUGH_STEPS / 2 + 1, TWIG_LEAVES, 1);
-    blob(tower, palette.trim, half, asideAt(around + BOUGH_STEPS * BOUGH_WANDER, BOUGH_OUT + BOUGH_STEPS), away + BOUGH_STEPS + 1, TIP_LEAVES, 2);
+    blob(tower, palette.trim, half, asideAt(around + BOUGH_WANDER, BOUGH_OUT + BOUGH_STEPS / 2), away + BOUGH_STEPS / 2 + 1, TWIG_LEAVES, TWIG_TALL);
+    blob(tower, palette.trim, half, asideAt(around + BOUGH_STEPS * BOUGH_WANDER, BOUGH_OUT + BOUGH_STEPS), away + BOUGH_STEPS + 1, TIP_LEAVES, TIP_TALL);
 }
 
 void boughs(Turtle tower, Palette palette, Half half) {
@@ -190,9 +193,10 @@ void crown(Turtle tower, Material leaves, Half half) {
     }
 }
 
-void knots(Turtle tower, Span z, Rhythm rows) {
-    tower.paint(Material.none, boxOf(KNOT, Span(-TRUNK_HALF, -HALF_WIDTH), z), rows);
-    tower.paint(Material.none, boxOf(KNOT, Span(HALF_WIDTH - 1, TRUNK_HALF - 1), z), rows);
+void lampsInside(Turtle tower, Half half, Material light) {
+    Rhythm rows = Rhythm(LAMP_EVERY, floorMod(half.floor + LAMP_EVERY / 2, LAMP_EVERY), 1);
+    tower.paint(light, boxOf(LAMP_WIDE, Span(-HALF_WIDTH, -HALF_WIDTH), roomsOf(half)), rows);
+    tower.paint(light, boxOf(LAMP_WIDE, Span(HALF_WIDTH - 1, HALF_WIDTH - 1), roomsOf(half)), rows);
 }
 
 void lamp(Turtle tower, Half half, Material light) {

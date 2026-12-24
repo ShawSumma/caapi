@@ -35,5 +35,6 @@ kind building-materials {
     trunk: one -> material
     lamp: one -> material
     escape: one -> material
+    desk: one -> material
     shops: some -> building-shop
 }

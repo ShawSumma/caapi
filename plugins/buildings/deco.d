@@ -1,7 +1,7 @@
 module plugins.buildings.deco;
 
 import contract.site : Box, Span;
-import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, enter, footprint, masonry, middlePair, partOf, pickCrown, pyramid, roof, setbacks, shell, shop, storefront, tiers, widened, xSpan, ySpan;
+import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, enter, footprint, masonry, middlePair, partOf, pickCrown, pyramid, roof, setbacks, shell, shop, stairwell, storefront, tiers, widened, xSpan, ySpan;
 import plugins.turtle.turtle : Turtle, boxOf;
 
 enum int SETBACKS = 2;
@@ -25,6 +25,7 @@ void build(Turtle site, ref const Spec spec, ref const Traits traits) {
     }
     storefront(part);
     shop(part, stack.top());
+    stairwell(part, stack.top(), spec.palette.wall);
     enter(part, spec, stack.top());
     uint choice = pickCrown(site, Form.deco);
     if (choice < 2) {

@@ -37,7 +37,6 @@ import plugins.game.hud : Box, Hud;
 import plugins.game.input : Controls, ENTER_KEY, ESCAPE_KEY;
 import plugins.game.save : Writer, writeGame;
 import plugins.game.storage : chestAt, openChest, openedChest;
-import plugins.game.mapgraph : choosePlace, placeCode;
 import plugins.game.marks : toggleMark;
 import geometry.cube : Cell;
 import app.scripts.areas : clickAt, keysTo, loadsBack, pressKey;
@@ -422,9 +421,7 @@ enum string FLAME = "worlds:temple-flame";
 
 struct Census {
     uint temples;
-    uint ruined;
     uint columns;
-    uint broken;
     uint roofed;
     uint plumb;
     uint capitals;
@@ -463,30 +460,26 @@ bool isCapitalAsBuilt(ref Script world, ref const Seen seen, int x, int y) {
 
 void countColumn(ref Script world, ref const Seen seen, int x, int y, ref Census census) {
     census.columns += 1;
-    if (!isSolidCell(world, seen, x, y, SHAFT - 1)) {
-        census.broken += 1;
-        if (isSolidCell(world, seen, x, y, seen.layout.ceiling)) {
-            census.roofed += 1;
+    if (isSolidCell(world, seen, x, y, seen.layout.ceiling) && isSolidCell(world, seen, x, y, seen.layout.cornice)) {
+        census.roofed += 1;
+    }
+    uint held = 0;
+    foreach (z; 0 .. SHAFT) {
+        if (isSolidCell(world, seen, x, y, z)) {
+            held += 1;
         }
-    } else {
-        uint held = 0;
-        foreach (z; 0 .. SHAFT) {
-            if (isSolidCell(world, seen, x, y, z)) {
-                held += 1;
-            }
+    }
+    uint bare = 0;
+    foreach (z; 0 .. SHAFT - 1) {
+        if (!isSolidCell(world, seen, x - 1, y, z) && !isSolidCell(world, seen, x + 1, y, z) && !isSolidCell(world, seen, x, y - 1, z) && !isSolidCell(world, seen, x, y + 1, z)) {
+            bare += 1;
         }
-        uint bare = 0;
-        foreach (z; 0 .. SHAFT - 1) {
-            if (!isSolidCell(world, seen, x - 1, y, z) && !isSolidCell(world, seen, x + 1, y, z) && !isSolidCell(world, seen, x, y - 1, z) && !isSolidCell(world, seen, x, y + 1, z)) {
-                bare += 1;
-            }
-        }
-        if (held == SHAFT && bare == SHAFT - 1) {
-            census.plumb += 1;
-        }
-        if (isCapitalAsBuilt(world, seen, x, y)) {
-            census.capitals += 1;
-        }
+    }
+    if (held == SHAFT && bare == SHAFT - 1) {
+        census.plumb += 1;
+    }
+    if (isCapitalAsBuilt(world, seen, x, y)) {
+        census.capitals += 1;
     }
 }
 
@@ -500,7 +493,6 @@ void countTread(ref Script world, ref const Seen seen, int x, int y, int z, ref 
 void countTemple(ref Script world, ref const Seen seen, ref Census census) {
     const(Layout)* layout = &seen.layout;
     census.temples += 1;
-    uint brokenBefore = census.broken;
     int middle = layout.along / 2;
     int[2] flankX = [columnX(*layout, 0), columnX(*layout, layout.across - 1)];
     int[2] endY = [columnY(*layout, 0), columnY(*layout, layout.along - 1)];
@@ -537,9 +529,6 @@ void countTemple(ref Script world, ref const Seen seen, ref Census census) {
             }
         }
     }
-    if (census.broken > brokenBefore) {
-        census.ruined += 1;
-    }
 }
 
 void templeCensus(ref Script world) {
@@ -554,7 +543,7 @@ void templeCensus(ref Script world) {
     if (found.length > 0) {
         corners = found.ptr[found.length - 1].corners;
     }
-    world.claim(Topic.structures, "The temples on the bottom rock near spawn are built square to the block grid: every column standing whole is one block thick from its base to its top with open air on its four sides, and its capital reaches out over each side that faces no neighbouring column and leaves open air toward each neighbour; a column stands broken only where the entablature over it has fallen with it; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.", census.temples > 0 && census.plumb + census.broken == census.columns && census.capitals + census.broken == census.columns && census.roofed == 0 && census.open == census.treads && census.founded == census.corners && census.lit == census.flames, Measure.of("temples", census.temples), Measure.of("ground corners searched", corners), Measure.of("ruined", census.ruined), Measure.of("columns sampled", census.columns), Measure.of("broken", census.broken), Measure.of("broken under a standing entablature", census.roofed), Measure.of("one block thick and free on four sides", census.plumb), Measure.of("with a capital over each open side and air toward each neighbour", census.capitals), Measure.of("tread edges sampled", census.treads), Measure.of("open above", census.open), Measure.of("corners of the lowest step", census.corners), Measure.of("on stone", census.founded), Measure.of("flames between front columns sampled", census.flames), Measure.of("lit", census.lit));
+    world.claim(Topic.structures, "The temples on the bottom rock near spawn stand whole and square to the block grid: every column is one block thick from its base to its top with open air on its four sides, carries the entablature and the cornice, and its capital reaches out over each side that faces no neighbouring column and leaves open air toward each neighbour; every step's edge is a tread with open air over it, every corner of the lowest step stands on stone, and flames hang between the columns of the front.", census.temples > 0 && census.plumb == census.columns && census.capitals == census.columns && census.roofed == census.columns && census.open == census.treads && census.founded == census.corners && census.lit == census.flames, Measure.of("temples", census.temples), Measure.of("ground corners searched", corners), Measure.of("columns sampled", census.columns), Measure.of("under the entablature and cornice", census.roofed), Measure.of("one block thick and free on four sides", census.plumb), Measure.of("with a capital over each open side and air toward each neighbour", census.capitals), Measure.of("tread edges sampled", census.treads), Measure.of("open above", census.open), Measure.of("corners of the lowest step", census.corners), Measure.of("on stone", census.founded), Measure.of("flames between front columns sampled", census.flames), Measure.of("lit", census.lit));
     found.release();
 }
 
@@ -835,7 +824,7 @@ void votiveRules(ref Script world) {
         bool offered = isOffering(world) && world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(0, PlaceKind.mark));
         pressKey(world, controls, ESCAPE_KEY);
         bool kept = world.game.screen == Screen.none && !world.game.offering.exists && votives(world) == VOTIVES_GIVEN && isSamePlace(world.game.characterState.position, atAltar);
-        world.claim(Topic.navigation, "Used with a votive carried, an altar opens where you have been on the map with the first mark chosen, and Esc closes it again with nothing spent and the body where it was.", offered && kept, Measure.of("offered the marks", offered), Measure.of("votives after Esc", votives(world)));
+        world.claim(Topic.navigation, "Used with a votive carried, an altar lists the marks with the first one chosen, and Esc closes it again with nothing spent and the body where it was.", offered && kept, Measure.of("offered the marks", offered), Measure.of("votives after Esc", votives(world)));
         Position homeMark = world.game.marks.ptr[0].at;
         world.game.generateWithin(homeMark, world.game.bodyReach());
         Maybe!BlockSpot spot = spotAt(world.game, homeMark);
@@ -899,22 +888,13 @@ void builtAltar(ref Script world, ref Controls controls) {
         world.claim(Topic.screens, "At an altar the marks are chosen with the movement keys as on the map: opened with the first mark chosen, the keys move the choice to the temple's mark and back.", offered && first && keyed && keyedBack, Measure.of("keys pressed to the temple's mark", pressed), Measure.of("reached it", keyed), Measure.of("came back", keyedBack));
         Hud hud;
         hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-        Maybe!Box row = spotActing(hud, &choosePlace, placeCode(MapPlace(1, PlaceKind.mark)));
-        bool chose = false;
-        bool went = false;
-        if (row.exists) {
-            clickAt(world, hud, controls, row.value);
-            chose = world.game.areas.chosen == Maybe!MapPlace.of(MapPlace(1, PlaceKind.mark));
-            hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
-            Maybe!Box go = spotActing(hud, &goToMark, 1);
-            if (go.exists) {
-                clickAt(world, hud, controls, go.value);
-                went = true;
-            }
+        Maybe!Box go = spotActing(hud, &goToMark, 1);
+        if (go.exists) {
+            clickAt(world, hud, controls, go.value);
         }
         hud.release();
         bool there = isSamePlace(world.game.characterState.position, world.game.marks.ptr[1].at);
-        world.claim(Topic.navigation, "An altar set down away from any temple works as a temple's does: placed near the start of Worlds and used with a votive, a click on the temple's mark and a click on go there take the body back to the temple and spend one votive.", placed && aimed && offered && chose && went && there && votives(world) == VOTIVES_GIVEN - 2, Measure.of("altar set down", placed), Measure.of("clicked the mark", chose), Measure.of("clicked go there", went), Measure.of("at the temple's mark", there), Measure.of("votives left", votives(world)), Measure.of("last said", lastNote(world.game)));
+        world.claim(Topic.navigation, "An altar set down away from any temple works as a temple's does: placed near the start of Worlds and used with a votive, one click on the temple's mark in its list takes the body back to the temple and spends one votive.", placed && aimed && offered && go.exists && there && votives(world) == VOTIVES_GIVEN - 2, Measure.of("altar set down", placed), Measure.of("mark listed", go.exists), Measure.of("at the temple's mark", there), Measure.of("votives left", votives(world)), Measure.of("last said", lastNote(world.game)));
     }
 }
 

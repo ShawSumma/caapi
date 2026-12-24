@@ -11,6 +11,7 @@ canopy-materials materials {
     hut -> base:birch-wood
     roof -> base:red-sandstone
     bridge -> base:spruce-wood
+    vine -> base:hangvine
 }
 
 connector-ground ground {

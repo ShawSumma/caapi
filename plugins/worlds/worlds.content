@@ -35,7 +35,8 @@ worlds-sights sights {
         { title: "Wilderness", tag: grounds:wild }
         { title: "City", tag: grounds:city }
         { title: "Library", tag: library:library }
-        { title: "Library stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
+        { title: "Library stacks", tag: library:stacks, over: library:library }
+        { title: "Copy room", tag: library:stacks, over: library:library, below -> game:collating-desk }
         { title: "Vaults", tag: vaults:vaults }
         { title: "Terraces", tag: skies:terraces }
         { title: "Sky garden", tag: skies:garden }
@@ -210,7 +211,6 @@ temples worlds:temples {
     offering -> game:chest
     flame -> worlds:temple-flame
     odds: 0.9
-    ruined-odds: 0.3
 }
 
 material worlds:altar {

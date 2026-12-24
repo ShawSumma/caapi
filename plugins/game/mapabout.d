@@ -4,7 +4,6 @@ import core.stdc.math : fabsf;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.stdio : printed;
-import plugins.game.altars : goToMark;
 import plugins.game.areas : AreaId, AreaKind, AreaPath, Crossing, Place, PlaceKind, areaTitle, discoveryOf, foundPathOf, isCrossed, journeyStart, otherEnd, pathText, targetArea;
 import plugins.game.beacons : BeaconSighting, sightingOfPlace;
 import plugins.game.bindings : Rules;
@@ -21,7 +20,6 @@ import plugins.game.ui : UiAction, UiKind;
 import plugins.game.widgets : RowButton, actOn, buttonRow, heading, isNaming, typedName;
 
 enum string PUT_HERE = "Nothing yet. You started here.";
-enum string GO_THERE = "Use the votive here";
 enum string LEAD_HERE = "Show the way";
 enum string STOP_LEADING = "Hide the way";
 enum string RENAME = "Rename";
@@ -152,9 +150,6 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
     BeaconSighting seen = game.sightingOfPlace(game.marks.ptr[mark].at);
     float rise = riseOf(game, seen);
     hud.row(panel, printed(named[], "%.0f blocks away, %.0f %s", game.inBlocks(seen.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down")), DIM);
-    if (game.offering.exists) {
-        buttonRow(hud, panel, GO_THERE, Maybe!UiAction.of(actOn(&goToMark, mark)));
-    }
     if (game.rules == Rules.creative) {
         buttonRow(hud, panel, GO_TO_MARK, Maybe!UiAction.of(actOn(&visitMark, mark)));
     }
@@ -185,12 +180,12 @@ struct MapButtons {
 
 MapButtons mapButtonsOf(ref const Game game) {
     MapButtons made;
-    if (!game.offering.exists && game.home.exists && game.rules == Rules.creative) {
+    if (game.home.exists && game.rules == Rules.creative) {
         made.add(GO_HOME, actOn(&visitHome, 0));
     }
-    if (!game.offering.exists && game.markWithin(MARK_REACH).exists) {
+    if (game.markWithin(MARK_REACH).exists) {
         made.add(UNMARK_HERE, actOn(&markHere, 0));
-    } else if (!game.offering.exists && game.marks.length < MOST_MARKS) {
+    } else if (game.marks.length < MOST_MARKS) {
         made.add(MARK_HERE, actOn(&markHere, 0));
     }
     UiAction closing = {kind: UiKind.close};
@@ -204,7 +199,7 @@ const(char)[] keysHint(char[] buffer) {
     const(char)[] mark = keyCap(MARK_HERE_KEY, caps[1][]);
     const(char)[] rename = keyCap(RENAME_KEY, caps[2][]);
     const(char)[] remove = keyCap(REMOVE_KEY, caps[3][]);
-    return printed(buffer, "%.*s Show the way   %.*s Mark this place   %.*s Rename   %.*s Remove   Arrow keys: choose   Drag: move the map", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr, cast(int) rename.length, rename.ptr, cast(int) remove.length, remove.ptr);
+    return printed(buffer, "%.*s Show the way   %.*s Mark this place   %.*s Rename   %.*s Remove   Wheel: zoom   Drag: move the map   Arrow keys: choose", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr, cast(int) rename.length, rename.ptr, cast(int) remove.length, remove.ptr);
 }
 
 void buildAbout(ref Hud hud, ref const Game game, ref Panel panel, Maybe!Place place, const(AreaId)[] way, Joined joined) {

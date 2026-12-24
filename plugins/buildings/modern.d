@@ -1,7 +1,7 @@
 module plugins.buildings.modern;
 
 import contract.site : Box, Rhythm, Span;
-import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, banded, enter, faceOf, footprint, helipad, masts, middlePair, movedOut, partOf, pickCrown, roof, setbacks, shell, shop, storefront, tiers, widened, withAlong, withHeights, xSpan, ySpan;
+import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, banded, enter, faceOf, footprint, helipad, masts, middlePair, movedOut, partOf, pickCrown, roof, setbacks, shell, shop, stairwell, storefront, tiers, widened, withAlong, withHeights, xSpan, ySpan;
 import plugins.turtle.turtle : SIDES, Side, Turtle, boxOf, higherOf, mixed;
 
 enum int SETBACKS = 1;
@@ -62,6 +62,7 @@ void build(Turtle site, ref const Spec spec, ref const Traits traits) {
     }
     storefront(part);
     shop(part, stack.top());
+    stairwell(part, stack.top(), spec.palette.wall);
     enter(part, spec, stack.top());
     uint choice = pickCrown(site, Form.modern);
     if (choice == 0) {

@@ -264,7 +264,9 @@ build/caapi --help
   (`meshpass.d`).
 - Chunks are meshed in order of their `Cause`: the player's own edits, which do
   not wait for light, then loading by distance from the camera, then what
-  clones and machines changed (`ranks.d`). `setVoxel` is told the cause.
+  clones and machines changed (`ranks.d`). `setVoxel` is told the cause. A long
+  queue is sorted again only once the camera has moved, a block was changed or
+  much was added (`isRankDue`), and sorting is outside the pass's own time.
 - Whatever changes a chunk's cells queues it and its loaded neighbours to mesh
   again, and marks those not loaded to mesh when they return
   (`markAbsentBeside`). A dropped chunk comes back without its laid plants,
@@ -287,7 +289,8 @@ build/caapi --help
   colour of the crystal around them.
 - Water is a `clear` material: absorption along the path in water, a Fresnel
   share of the sky, and its own glow. Its surface is drawn on the sea's own
-  level, not on the grid's steps (`sea_plane`, `laid_on_sea`).
+  level, not on the grid's steps (`sea_plane`, `laid_on_sea`). Other water, such
+  as a river, is drawn a little under the top of its cells (`laid_level`).
 - The `through` attachment holds how much of what lies behind the water comes
   through it. `compose.frag` adds the sky by that share where no solid is.
 - Nothing stands in for what is not loaded: far land (`farview.d`,
@@ -353,8 +356,11 @@ Screens in `plugins/game/`:
 - `itemscreen.d`: the inventory, stations and the catalog. The catalog is
   grouped by kind of thing and scrolls beside the player's slots.
 - `visited.d`, `mapgraph.d`, `maplayout.d`: the map, a graph of the areas found
-  and the ways walked between them. `mapabout.d` is the panel beside it. Its
-  title bar holds go home, mark here and close.
+  and the ways walked between them. Every card lists all its rooms. The wheel
+  zooms about the pointer (`Panning.zoomAbout`), which draws everything on the
+  map, text included, at another scale (`Hud.zoomTo`). `mapabout.d` is the panel
+  beside it. Its title bar holds go home, mark here and close.
+- `altarscreen.d`: the marks an altar can take the body to, a click on each.
 - `session.d`: which save is played and when it is written. A snapshot is a
   save of its own beside a picture. Opening one goes on under a new name, so
   the snapshot stays as it was.
@@ -399,6 +405,8 @@ world is in the files beside it. A new one needs a subpackage and a
   a kind with its own weave, rocks and plants. `storeys.d` and `ways.d` are the
   walkways nearer the ground. `decks.d` lays their decks one layer thick, level
   across and even along the way, with round landings and the lamps under them.
+  `maze.d` is a ground of walkways hung by posts from rocks over them, which
+  keeps its own gravity well above its decks (`HANGING_HOLD`).
 - `blocks`: the city. A building stands at each vertex, centred on the vertical
   line there, so its floors stay flat however tall it is. Roads run between
   them. `lots.d` decides what each vertex holds: a building, or one of the
@@ -418,8 +426,13 @@ world is in the files beside it. A new one needs a subpackage and a
 - `staircases`: three impossible staircases, sown in Escher halls.
 - `library`, `vaults`, `arbor`, `palace`, `skies`, `canopy`, `ship`: places.
   The round stair down the library's wells is in `flights.d`, and the void of
-  shelves under it in `bookvoid.d`, which `worlds` calls by name. The arbor's
-  vines are climbed by a ladder of pads.
+  shelves under it in `bookvoid.d`, which `worlds` calls by name. Faces of the
+  library near each other tend to be of one kind (`kindAt`), and floors mix
+  along the border of two (`blend`). Its small rooms are content, among them
+  stock rooms with racks of one biome's blocks. The arbor's
+  vines are climbed by a ladder of pads, and its stair stops at the highest deck
+  (`isLeadingToDeck`). The canopy's islands stand on trunks from a floor of
+  leaves and are joined by limbs and level bridges.
 - `hollow`: a debug world inside a shell with a maze on it.
 - `base`: materials, terrain and tree forms.
 - `worlds`: the default world, which puts the rest in one space. It adds

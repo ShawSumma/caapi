@@ -235,7 +235,7 @@ table tree-rule [relief: warmth: wetness: one-in: draw: picks ->] {
     mild-trees [_ _ _ _ _ [oak { weight: 2 } birch big-oak cherry maple giant-flower]]
 }
 
-look sky { glow: #b2d0f6, strength: 1.15 }
+look sky { glow: #b2d0f6, strength: 1.44 }
 
 perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }
 perception-preset light { sets -> [engine:gravity { level: -0.9 } engine:jump-height { level: 0.9 }] }

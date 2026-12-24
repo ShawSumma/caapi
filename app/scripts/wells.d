@@ -283,8 +283,8 @@ void routeShaftTop(ref Script view) {
     view.step();
 }
 
-enum float COPY_ROOM_VIEW_X = 7.5f;
-enum float COPY_ROOM_VIEW_Y = -2.5f;
+enum float COPY_ROOM_VIEW_X = -4;
+enum float COPY_ROOM_VIEW_Y = 5.5f;
 enum float COPY_ROOM_VIEW_Z = 3.5f;
 enum float MOUTH_VIEW_X = 9.5f;
 enum float MOUTH_VIEW_Y = 1.5f;
@@ -319,8 +319,7 @@ void copyRoomView(ref Script view) {
         if (depth.exists) {
             Graph* graph = &view.game.world.graph;
             SiteFrame room = graph.view.moveToLevel(forwarded(well.value.up, -depth.value), 0);
-            viewColumn(view, room, COPY_ROOM_VIEW_X, COPY_ROOM_VIEW_Y, COPY_ROOM_VIEW_Z, -4, 0, 2);
-            view.look(degrees(0), degrees(12));
+            viewColumn(view, room, COPY_ROOM_VIEW_X, COPY_ROOM_VIEW_Y, COPY_ROOM_VIEW_Z, 0, -9, COPY_ROOM_VIEW_Z);
             view.step();
         }
     }
@@ -335,7 +334,7 @@ void copyRoomCopies(ref Script view) {
     view.check(desk.exists, "no desk lies where the stair ends");
     if (!view.isFailed) {
         view.look(climb.waypointTo(view, desk.value).yaw, degrees(0));
-        view.look(degrees(65), degrees(18));
+        view.look(degrees(65), degrees(0));
         view.step();
     }
 }

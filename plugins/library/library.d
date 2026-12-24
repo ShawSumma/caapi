@@ -7,13 +7,13 @@ import contract.content : Content, stateOf;
 import contract.grounds : GroundKind, Heights, HorosphereForm, Risen, Thickness;
 import contract.material : Material;
 import contract.registry : Entered;
-import contract.site : Rhythm, Site, SitePart, Span, Spot;
+import contract.site : Box, Rhythm, Site, SitePart, Span, Spot;
 import contract.tags : KindTag, MaybeIndex, RoomTag, kindNamed, tagNamed;
 import plugins.connector.connector : Connection, connect, footTile;
 import plugins.connector.settings : ConnectorMaterials = Materials, HALF_WIDTH, Routing, Style, connectorOf;
 import plugins.library.bookvoid : BookVoid, VoidMaterials, VoidTuning;
 import plugins.library.flights : FlightStop, STORY, eachFlightStop, stairDown;
-import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, ringRows, roll, upright;
+import plugins.turtle.turtle : Along, Cell, EVERY_HEIGHT, FACE_CORNERS, Rows, TURN_TREADS, Turtle, boxOf, cornersOf, floorDiv, higherOf, line, lowerOf, mixed, probeTaken, ringRows, roll, strongestNear, upright;
 
 enum string LOOK = "library:look";
 
@@ -66,14 +66,45 @@ enum uint ATRIUM_AREA = tagNamed("library:atrium-area");
 enum size_t MOST_CHOICES = 16;
 immutable Rhythm[2] WALL_BOOKS = [Rhythm(2 * STORY, 2, 2), Rhythm(2 * STORY, STORY + 2, 2)];
 
-enum int SIGN_HEIGHT = 3;
+enum ulong REGION_SALT = 0x5245474E;
+enum ulong BLEND_SALT = 0x424C454E;
+enum ulong CENTRE_SALT = 0x43484E44;
+enum int BLEND = 4;
+enum int CHAIN = 6;
+enum int RING_OUT = 4;
+enum int CROWN_OUT = 2;
+enum int CROWN_UNDER = 3;
+enum int LONGEST_TRAIL = 3;
+
+enum size_t LETTER_ROWS = 5;
+enum int LETTER_WIDE = 3;
+enum int LETTER_STEP = LETTER_WIDE + 1;
+enum char LETTER_INK = '#';
+enum int WORD_FROM = -7;
+enum int SIGN_NEAR = 7;
+enum int SIGN_WALL = -10;
+enum Span BOARD_ALONG = Span(-9, 8);
+
+struct Letter {
+    char name;
+    string[LETTER_ROWS] rows;
+}
+
+immutable Letter[6] LETTERS = [
+    Letter('C', ["###", "#..", "#..", "#..", "###"]),
+    Letter('O', ["###", "#.#", "#.#", "#.#", "###"]),
+    Letter('P', ["###", "#.#", "###", "#..", "#.."]),
+    Letter('Y', ["#.#", "#.#", "###", ".#.", ".#."]),
+    Letter('R', ["###", "#.#", "##.", "#.#", "#.#"]),
+    Letter('M', ["#.#", "###", "###", "#.#", "#.#"]),
+];
+
+enum int SIGN_HEIGHT = 2;
 immutable Cell[4] MOUTH_POSTS = [Cell(6, 6), Cell(-7, 6), Cell(6, -7), Cell(-7, -7)];
 enum int ROOM_ROOF = STORY + 1;
 enum Span DESK_SPAN = Span(-1, 0);
 enum int PLATE_X = -2;
 enum int EDITOR_X = -4;
-enum int ROOM_SIGN_X = -10;
-enum int ROOM_SIGN_HIGH = 4;
 enum size_t SHOWN_COPIES = 4;
 immutable int[SHOWN_COPIES] EXHIBIT_X = [-6, -3, 1, 4];
 enum int EXHIBIT_BACK = -8;
@@ -171,8 +202,10 @@ struct Materials {
     Material editor;
     Material plate;
     Material notice;
-    Material copySign;
-    Material roomSign;
+    Material letter;
+    Material board;
+    Material trail;
+    Material fruit;
     Material weight;
     Material placed;
     List!(Material, SHOWN_COPIES) tallies;
@@ -201,6 +234,9 @@ struct Tuning {
     double roomOdds;
     double basementRoomOdds;
     double roomLoopOdds;
+    double regionShare;
+    double chandelierOdds;
+    double gardenOdds;
 }
 
 struct Library {
@@ -285,6 +321,64 @@ Kind kindOf(ulong face, ref const Tuning tuning) {
         }
     }
     return cast(Kind) kind;
+}
+
+Kind kindAt(Turtle face, ref const Tuning tuning) {
+    ulong hash = face.probeHash(SitePart.face);
+    if (roll(hash, REGION_SALT) < tuning.regionShare) {
+        return kindOf(mixed(strongestNear(face), REGION_SALT), tuning);
+    } else {
+        return kindOf(hash, tuning);
+    }
+}
+
+Material floorAt(Turtle face, ref const Library library) {
+    Kind kind = kindAt(face, library.tuning);
+    if (kind == Kind.lounge) {
+        return library.materials.lounge;
+    } else if (kind == Kind.staff) {
+        return library.materials.staffFloor;
+    } else {
+        return floorOf(strongestNear(face), library.materials);
+    }
+}
+
+enum Centre : ubyte {
+    bare,
+    chandelier,
+    garden,
+}
+
+Centre centreOf(ulong face, ref const Tuning tuning) {
+    double chance = roll(face, CENTRE_SALT);
+    if (chance < tuning.chandelierOdds) {
+        return Centre.chandelier;
+    } else if (chance < tuning.chandelierOdds + tuning.gardenOdds) {
+        return Centre.garden;
+    } else {
+        return Centre.bare;
+    }
+}
+
+struct Beside {
+    Material alongX;
+    Material alongY;
+}
+
+void blend(ref const Quarter q, Along direction, Material own, Material other, int story, ulong edge) {
+    if (other != own && !q.isClear()) {
+        foreach (depth; 0 .. BLEND) {
+            foreach (cell; 0 .. q.tower.column().high + 1) {
+                if (roll(mixed(edge, BLEND_SALT + depth * TURN_TREADS + cell), BLEND_SALT) < (BLEND - depth) / (2.0 * BLEND)) {
+                    Box spot = boxOf(Span(cell, cell), Span(depth, depth), Span(BOTTOM, ROOF));
+                    if (direction == Along.y) {
+                        spot = boxOf(Span(depth, depth), Span(cell, cell), Span(BOTTOM, ROOF));
+                    }
+                    q.tower.paint(other, spot, Rhythm(story, 0, 1));
+                }
+            }
+        }
+    }
 }
 
 Wall wallOf(ulong edge, ref const Tuning tuning) {
@@ -480,7 +574,7 @@ ulong quarterHash(Turtle corner) {
     return corner.probeHash(SitePart.vertex) ^ corner.probeHash(SitePart.face);
 }
 
-void floors(ref const Quarter q, Kind kind, Material material, Turtle corner, ref const Library library) {
+void floors(ref const Quarter q, Kind kind, Material material, Beside beside, Turtle corner, ref const Library library) {
     const(Materials)* materials = &library.materials;
     Span whole = Span(BOTTOM, ROOF);
     int story = STORY;
@@ -493,6 +587,8 @@ void floors(ref const Quarter q, Kind kind, Material material, Turtle corner, re
     }
     spread(q, Material.none, Span(BOTTOM + 1, ROOF - 1), EVERY_HEIGHT);
     spread(q, material, whole, Rhythm(story, 0, 1));
+    blend(q, Along.x, material, beside.alongX, story, corner.probeHash(SitePart.edge));
+    blend(q, Along.y, material, beside.alongY, story, corner.right().probeHash(SitePart.edge));
     spread(q, ceiling, whole, Rhythm(story, story - 1, 1));
     q.tower.paint(materials.lamp, boxOf(Span(LAMP.x, LAMP.x), Span(LAMP.y, LAMP.y), whole), Rhythm(story, story - 1, 1));
     if (kind == Kind.hall) {
@@ -507,7 +603,46 @@ void floors(ref const Quarter q, Kind kind, Material material, Turtle corner, re
     }
 }
 
-void atrium(ref const Quarter q, Material material, size_t index, ref const Materials materials) {
+void ring(Turtle tower, int out_, int z, Material arm, Material light) {
+    int far = tower.column().high;
+    Span across = Span(far - out_, far);
+    Span rim = Span(far - out_, far - out_);
+    Span middle = Span(far, far);
+    Span level = Span(z, z);
+    Span under = Span(z - 1, z - 1);
+    tower.paint(arm, boxOf(rim, across, level));
+    tower.paint(arm, boxOf(across, rim, level));
+    tower.paint(arm, boxOf(across, middle, level));
+    tower.paint(light, boxOf(rim, rim, under));
+    tower.paint(light, boxOf(rim, middle, under));
+    tower.paint(light, boxOf(middle, rim, under));
+}
+
+void hangCentre(Turtle tower, Centre centre, ref const Materials materials) {
+    int far = tower.column().high;
+    Span middle = Span(far, far);
+    int low = ROOF - CHAIN - 1;
+    final switch (centre) {
+        case Centre.bare:
+            break;
+        case Centre.chandelier:
+            tower.paint(materials.pipe, boxOf(middle, middle, Span(low, ROOF - 1)));
+            ring(tower, RING_OUT, low, materials.pipe, materials.lamp);
+            ring(tower, CROWN_OUT, ROOF - CROWN_UNDER, materials.pipe, materials.lamp);
+            break;
+        case Centre.garden:
+            tower.paint(materials.frame, boxOf(middle, middle, Span(low, ROOF - 1)));
+            ring(tower, RING_OUT, low, materials.frame, materials.fruit);
+            foreach (cell; far - RING_OUT + 1 .. far) {
+                int length = 1 + cast(int) tower.pick(LONGEST_TRAIL);
+                tower.paint(materials.trail, boxOf(Span(far - RING_OUT, far - RING_OUT), Span(cell, cell), Span(low - length, low - 1)));
+                tower.paint(materials.trail, boxOf(Span(cell, cell), Span(far - RING_OUT, far - RING_OUT), Span(low - length, low - 1)));
+            }
+            break;
+    }
+}
+
+void atrium(ref const Quarter q, Material material, size_t index, Centre centre, ref const Materials materials) {
     Span whole = Span(BOTTOM, ROOF);
     int far = q.tower.column().high;
     spread(q, Material.none, Span(BOTTOM + 1, ROOF - 1), EVERY_HEIGHT);
@@ -522,6 +657,7 @@ void atrium(ref const Quarter q, Material material, size_t index, ref const Mate
         q.tower.paint(material, boxOf(Span(0, far), Span(0, BALCONY), whole), Rhythm(STORY, 0, 1));
         q.tower.paint(material, boxOf(Span(0, BALCONY), Span(0, far), whole), Rhythm(STORY, 0, 1));
     }
+    hangCentre(q.tower, centre, materials);
 }
 
 Material stationOf(ulong hash, size_t place, ref const Library library) {
@@ -602,14 +738,14 @@ void stairwell(Turtle tower, Material stair) {
     }
 }
 
-void quarter(Turtle corner, size_t index, Kind kind, Material material, ref const Risen risen, ref const Library library) {
+void quarter(Turtle corner, size_t index, Kind kind, Material material, Beside beside, ref const Risen risen, ref const Library library) {
     KindTag rising = corner.probeRising();
     if (rising != STACKS_TAG) {
         Quarter q = Quarter(upright(corner), clearingAt(corner, risen));
         if (kind == Kind.atrium) {
-            atrium(q, material, index, library.materials);
+            atrium(q, material, index, centreOf(corner.probeHash(SitePart.face), library.tuning), library.materials);
         } else {
-            floors(q, kind, material, corner, library);
+            floors(q, kind, material, beside, corner, library);
         }
         if (!q.isClear()) {
             wall(q.tower, Along.x, corner.probeHash(SitePart.edge), library);
@@ -660,17 +796,16 @@ void threads(ref const Turtle[FACE_CORNERS] corners, ref const Risen risen, Mate
 void tile(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
     const(Library)* library = libraryIn(data);
     Turtle face = Turtle(api, site);
-    ulong hash = face.probeHash(SitePart.face);
-    Kind kind = kindOf(hash, library.tuning);
-    Material material = floorOf(hash, library.materials);
-    if (kind == Kind.lounge) {
-        material = library.materials.lounge;
-    } else if (kind == Kind.staff) {
-        material = library.materials.staffFloor;
-    }
+    Kind kind = kindAt(face, library.tuning);
+    Material material = floorAt(face, *library);
     Turtle[FACE_CORNERS] corners = cornersOf(face);
+    Material[FACE_CORNERS] over;
     foreach (index, corner; corners) {
-        quarter(corner, index, kind, material, *risen, *library);
+        over[index] = floorAt(corner.left(), *library);
+    }
+    foreach (index, corner; corners) {
+        Beside beside = Beside(over[index], over[(index + FACE_CORNERS - 1) % FACE_CORNERS]);
+        quarter(corner, index, kind, material, beside, *risen, *library);
     }
     if (kind != Kind.atrium) {
         threads(corners, *risen, library.materials.thread);
@@ -724,12 +859,54 @@ void block(Turtle tower, Material material, int x, int y, int z) {
     tower.paint(material, boxOf(Span(x, x), Span(y, y), Span(z, z)));
 }
 
-void mouthSigns(Turtle tower, ref const Materials materials) {
-    foreach (post; MOUTH_POSTS) {
-        block(tower, materials.notice, post.x, post.y, SIGN_HEIGHT - 2);
-        block(tower, materials.roomSign, post.x, post.y, SIGN_HEIGHT - 1);
-        block(tower, materials.copySign, post.x, post.y, SIGN_HEIGHT);
+bool isInked(char name, size_t row, int column) {
+    size_t index = 0;
+    while (LETTERS[index].name != name) {
+        index += 1;
     }
+    return LETTERS[index].rows[row][column] == LETTER_INK;
+}
+
+void eachInked(alias mark)(string word) {
+    foreach (index, name; word) {
+        foreach (row; 0 .. LETTER_ROWS) {
+            foreach (column; 0 .. LETTER_WIDE) {
+                if (isInked(name, row, column)) {
+                    mark(-WORD_FROM - cast(int) index * LETTER_STEP - column, cast(int)(LETTER_ROWS - 1 - row));
+                }
+            }
+        }
+    }
+}
+
+void mouthSigns(Turtle tower, ref const Materials materials) {
+    void inlay(int x, int y) {
+        tower.replace(materials.letter, boxOf(Span(x, x), Span(y, y), Span(0, 0)));
+    }
+    void ahead(int x, int up) {
+        inlay(x, SIGN_NEAR + up);
+    }
+    void behind(int x, int up) {
+        inlay(-1 - x, -1 - SIGN_NEAR - up);
+    }
+    eachInked!ahead("COPY");
+    eachInked!behind("ROOM");
+    foreach (post; MOUTH_POSTS) {
+        block(tower, materials.frame, post.x, post.y, SIGN_HEIGHT - 1);
+        block(tower, materials.notice, post.x, post.y, SIGN_HEIGHT);
+    }
+}
+
+void roomSign(Turtle tower, ref const Materials materials) {
+    void onWall(int along, int up) {
+        block(tower, materials.letter, SIGN_WALL, along, up + 2);
+    }
+    Span tall = Span(1, ROOM_ROOF - 1);
+    Span before = Span(SIGN_WALL + 1, SIGN_WALL + 1);
+    tower.paint(materials.frame, boxOf(before, BOARD_ALONG, tall));
+    tower.paint(Material.none, boxOf(before, Span(BOARD_ALONG.low + 1, BOARD_ALONG.high - 1), tall));
+    tower.paint(materials.board, boxOf(Span(SIGN_WALL, SIGN_WALL), BOARD_ALONG, tall));
+    eachInked!onWall("COPY");
 }
 
 void roomShell(Turtle tower, ref const Materials materials) {
@@ -769,8 +946,7 @@ void copyRoom(Turtle tower, Material floor, ref const Materials materials) {
     tower.paint(materials.plate, boxOf(Span(PLATE_X, PLATE_X), DESK_SPAN, Span(2, 2)));
     tower.paint(materials.frame, boxOf(Span(PLATE_X, PLATE_X), DESK_SPAN, Span(1, 1)));
     tower.paint(materials.editor, boxOf(Span(EDITOR_X, EDITOR_X), DESK_SPAN, Span(1, 1)));
-    tower.paint(materials.copySign, boxOf(Span(ROOM_SIGN_X, ROOM_SIGN_X), DESK_SPAN, Span(ROOM_SIGN_HIGH, ROOM_SIGN_HIGH)));
-    tower.paint(materials.roomSign, boxOf(Span(ROOM_SIGN_X, ROOM_SIGN_X), DESK_SPAN, Span(ROOM_SIGN_HIGH - 1, ROOM_SIGN_HIGH - 1)));
+    roomSign(tower, materials);
     foreach (copies; 0 .. cast(int) SHOWN_COPIES) {
         exhibit(tower, copies, materials);
     }
@@ -794,7 +970,7 @@ RoomTag hallOf(const(Api)* api, Site corner, const(Risen)* risen, Spot at, const
     if (at.z < BOTTOM || !(at.z < ROOF + 1) || quarter.probeRising() == STACKS_TAG) {
         return RoomTag.init;
     } else {
-        final switch (kindOf(quarter.probeHash(SitePart.face), library.tuning)) {
+        final switch (kindAt(quarter, library.tuning)) {
             case Kind.hall:
                 return RoomTag.of(HALL_AREA);
             case Kind.atrium:

@@ -4,10 +4,10 @@ import contract.api : Api, dataOf;
 import contract.binding : Named;
 import contract.grounds : Risen;
 import contract.material : Material;
-import contract.site : Box, Rhythm, Site, SitePart, Span;
+import contract.site : Box, Cover, Rhythm, Site, SitePart, Span;
 import contract.tags : KindTag;
 import plugins.connector.course : Course, GRAND, Gate, IMPERIAL, Step, TIGHT, quartersOf;
-import plugins.connector.dress : End, Half, band, boughs, crown, knots, lamp, roomsOf, roots, trunk;
+import plugins.connector.dress : End, Half, band, boughs, crown, lamp, lampsInside, roomsOf, roots, trunk;
 import plugins.connector.flight : FLIGHT_SPREAD, Gaps, Sweeps, isKnownThrough, sweep, sweepsOf;
 import plugins.connector.settings : Bridge, DOOR, DOOR_TOP, Dress, Ground, HALF_WIDTH, Materials, Pair, Palette, Routing, Style;
 import plugins.turtle.turtle : CORNER_WAYS, Doorstep, Drawing, FACE_CORNERS, Offset, STORY, Turtle, aroundCorner, boxOf, cellFrom, cornersOf, floorMod, layDoorstep, mixed, risenSpan, surfaceCell, upright;
@@ -237,9 +237,9 @@ Span upward(int level, End end, int from, int to) {
     return risenSpan(level, risingOf(end), from, to);
 }
 
-void fitDoor(Turtle door, int half, int level, End end, int plane, Material landing) {
+void fitDoor(Turtle door, int half, int level, End end, int plane, Material landing, Cover how) {
     door.paint(Material.none, boxOf(Span(-half, -half), DOOR, upward(level, end, 1, DOOR_TOP)));
-    layDoorstep(door, Doorstep(half, APRON_WIDTH, level, risingOf(end), plane, DOOR_TOP, APRON), landing);
+    layDoorstep(door, Doorstep(half, APRON_WIDTH, level, risingOf(end), plane, DOOR_TOP, APRON, how), landing);
 }
 
 void footing(Turtle tower, Material material, int half, int level, End end) {
@@ -299,7 +299,7 @@ void dress(Turtle tower, Dress dress, Palette palette, Half half, ref const Mate
             boughs(tower, palette, half);
             roots(tower, palette.wall, half);
             trunk(tower, palette.wall, half, materials.knot);
-            knots(tower, roomsOf(half), band(half, 1, 2));
+            lampsInside(tower, half, materials.light);
             lamp(tower, half, materials.light);
             break;
         case Dress.stairwell:
@@ -342,9 +342,8 @@ int lastBeforeFlip(Layout layout, int layer, int period) {
     return layout.flip - floorMod(layout.flip - layer, period);
 }
 
-void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout layout) {
+void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout layout, Span treads) {
     int base = layout.base;
-    int top = layout.top;
     int period = stair.course.period;
     foreach (position; 0 .. period) {
         const(Step)* step = &stair.course.steps[position];
@@ -353,11 +352,11 @@ void climb(Turtle tower, Stair stair, Material lower, Material upper, Layout lay
         int last = lastBeforeFlip(layout, below, period);
         int first = firstPastFlip(layout, above, period);
         foreach (part; step.parts[0 .. step.partCount]) {
-            if (last >= 0) {
-                tower.paint(lower, boxOf(part.x, part.y, Span(base, base + last)), Rhythm(period, floorMod(base + below - 1, period), 2));
+            if (base + last >= treads.low) {
+                tower.paint(lower, boxOf(part.x, part.y, Span(treads.low, base + last)), Rhythm(period, floorMod(base + below - 1, period), 2));
             }
-            if (first <= top) {
-                tower.paint(upper, boxOf(part.x, part.y, Span(base + first, base + top)), Rhythm(period, floorMod(base + above, period), 2));
+            if (base + first <= treads.high) {
+                tower.paint(upper, boxOf(part.x, part.y, Span(base + first, treads.high)), Rhythm(period, floorMod(base + above, period), 2));
             }
         }
     }
@@ -675,14 +674,22 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
             hall(tower, palette, layout, *materials);
             break;
         case Shell.hidden:
-            tower.paint(palette.wall, square(stair.half, riseOf(layout)));
-            deck(tower, palette, stair.half - 1, layout);
+            tower.paint(palette.wall, square(stair.half, roomOf(layout)));
+            tower.paint(Material.none, square(stair.half - 1, roomOf(layout)));
+            tower.fill(palette.floor, square(stair.half, Span(layout.base, layout.base)));
+            tower.fill(palette.floor, square(stair.half, Span(layout.base + layout.top, layout.base + layout.top)));
             break;
         case Shell.paired:
             paired(tower, ends, palette, above, layout, *materials);
             break;
     }
-    climb(tower, stair, palette.floor, above.floor, layout);
+    Span treads = riseOf(layout);
+    Cover landingCover = Cover.over;
+    if (kind == Shell.hidden) {
+        treads = roomOf(layout);
+        landingCover = Cover.intoAir;
+    }
+    climb(tower, stair, palette.floor, above.floor, layout, treads);
     if (stair.course is &TIGHT) {
         int flip = layout.base + layout.flip;
         tower.paint(above.floor, boxOf(CORE, CORE, Span(flip + WELL_CATCH, flip + WELL_CATCH + 1)));
@@ -702,8 +709,8 @@ void climbingBridge(Turtle site, ref const Risen risen, Shell kind, Palette chos
     }
     footing(tower, palette.wall, stair.half, layout.base, End.lower);
     footing(tower, above.wall, stair.half, layout.base + layout.top, End.upper);
-    fitDoor(lowerDoor, stair.half, layout.base, End.lower, 0, landing);
-    fitDoor(upperDoor, stair.half, layout.base + layout.top, End.upper, plane, landing);
+    fitDoor(lowerDoor, stair.half, layout.base, End.lower, 0, landing, landingCover);
+    fitDoor(upperDoor, stair.half, layout.base + layout.top, End.upper, plane, landing, landingCover);
     if (how.routing != Routing.unrouted) {
         route(tower, stair, layout);
     }

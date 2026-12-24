@@ -351,12 +351,12 @@ void libraryCopyRoom(ref Script world) {
         SiteFrame mouth = graph.view.moveToLevel(well.value.up, 0);
         uint posts = 0;
         foreach (post; MOUTH_CELLS) {
-            if (isHeldAt(world, mouth, post.x, post.y, 1, WELL_NOTICE) && isHeldAt(world, mouth, post.x, post.y, 2, "library:room-sign") && isHeldAt(world, mouth, post.x, post.y, 3, "library:copy-sign")) {
+            if (isHeldAt(world, mouth, post.x, post.y, 2, WELL_NOTICE)) {
                 posts += 1;
             }
         }
-        world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts stand on the library floor, each two plates over a notice.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
-        Position at = walk.cellPosition(world, mouth, MOUTH_CELLS[0].x, MOUTH_CELLS[0].y, 1);
+        world.claim(Topic.navigation, "At the mouth of a well that ends in a copy room, four posts stand on the library floor, each with a sign on top.", posts == MOUTH_CELLS.length, Measure.of("posts standing", posts));
+        Position at = walk.cellPosition(world, mouth, MOUTH_CELLS[0].x, MOUTH_CELLS[0].y, 2);
         Maybe!BlockSpot notice = spotAt(world.game, at);
         uint wanted = world.game.insightNamed(WELL_NOTICE_INSIGHT).id;
         bool unknown = !world.game.noticed.has(wanted);

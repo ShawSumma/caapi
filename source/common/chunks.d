@@ -428,6 +428,10 @@ struct ChunkStore {
         }
     }
 
+    bool hasCauses() const {
+        return causes.current.used > 0 || causes.previous.used > 0;
+    }
+
     inout(ChunkSlot)[] pending() inout {
         return changed.slice()[changedHead .. $];
     }

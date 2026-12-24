@@ -20,6 +20,8 @@ const float FADE_STARTS = 0.75;
 const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
 const float SOLID_OVERLAP = 0.001;
+const float WATER_DROP = 0.12;
+const float WATER_TOP_FACING = 0.9;
 
 STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) flat out float glowing;
@@ -121,6 +123,29 @@ vec3 cube_of(uvec3 grid) {
     return cube_at(vec3(grid));
 }
 
+bool is_water_top(vec4 at, vec4 outward) {
+    float steepest = 0.0;
+    float nearest = LAND_NONE;
+    for (uint plane = 0u; plane < LAND_PLANES; plane++) {
+        float along = minkowski(land_normals[plane], at);
+        if (land_normals[plane] != vec4(0.0) && abs(along) < nearest) {
+            nearest = abs(along);
+            steepest = minkowski(land_normals[plane], outward) / sqrt(1.0 + along * along);
+        }
+    }
+    return steepest > WATER_TOP_FACING;
+}
+
+vec4 unit_column(vec4 column) {
+    return column / cube_scale;
+}
+
+vec4 laid_level(vec4 base, float klein, vec4 at) {
+    float along = minkowski(base, at);
+    float level = klein / sqrt(1.0 - klein * klein);
+    return (at - base * along) * sqrt((1.0 + level * level) / (1.0 + along * along)) + base * level;
+}
+
 float edge_length(vec3 middle, vec3 edge) {
     float along = dot(middle, edge);
     return sqrt(dot(edge, edge) + along * along / (1.0 - dot(middle, middle)));
@@ -204,6 +229,15 @@ void main() {
         if (sea < LAND_PLANES) {
             water_side = sign(sinh(land_bands[sea].z) - minkowski(land_normals[sea], eye));
             at = laid_on_sea(sea, at);
+            point = at;
+            world_point = at;
+        } else if (is_water_top(at, lit_normal)) {
+            vec4 base = unit_column(column_of(draw.transform, axis));
+            float level = float(face_position(face)[axis]) + WATER_DROP;
+            if ((code & REVERSED_BIT) != 0u) {
+                level -= 2.0 * WATER_DROP;
+            }
+            at = laid_level(base, cube_scale * cube_at(vec3(level)).x, at);
             point = at;
             world_point = at;
         }

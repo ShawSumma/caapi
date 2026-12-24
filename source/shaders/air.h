@@ -5,7 +5,7 @@
 #include "scene.h"
 
 const float LAND_NONE = 1e30;
-const uint LAND_PLANES = 4u;
+const uint LAND_PLANES = 8u;
 const float SKY_FARTHEST = 40.0;
 const float OPEN_DEPTH = 1.5;
 const float GROUND_SHARE = 0.35;

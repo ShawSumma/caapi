@@ -41,14 +41,24 @@ library-materials materials {
     editor -> game:spool-editor
     plate -> collation-plate
     notice -> stacks-notice
-    copy-sign -> copy-sign
-    room-sign -> room-sign
+    letter -> sign-letter
+    board -> sign-board
+    trail -> base:hangvine
+    fruit -> base:hangfruit
     weight -> base:steel
     placed -> base:red-sandstone
     tallies -> [tally-none tally-once tally-twice tally-thrice]
     floors -> [base:wood-planks base:spruce-wood base:marble base:red-carpet]
-    books -> [base:red-carpet base:acacia-wood base:jungle-wood base:birch-wood base:oak-wood base:carpet base:red-sandstone]
+    books -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
     rooms -> [
+        timber-room
+        hardwood-room
+        meadow-room
+        desert-room
+        tundra-room
+        masonry-room
+        quarry-room
+        deep-rock-room { weight: 2 }
         reading-room { weight: 3 }
         childrens-corner { weight: 2 }
         meeting-room { weight: 2 }
@@ -70,16 +80,169 @@ library-void void-materials {
     lamp -> base:light-panel
     star -> base:light-panel
     decks -> [base:wood-planks base:marble base:red-carpet]
-    books -> [base:red-carpet base:acacia-wood base:jungle-wood base:birch-wood base:oak-wood base:carpet base:red-sandstone]
+    books -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
     rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
 
 material thread { title: "red line", color: #eb1e28, unbreakable }
 
-template sign { color: #e8e0c4, glows, unbreakable }
+material sign-letter { title: "copy room sign", color: #a82420, unbreakable }
+material sign-board { title: "copy room sign", color: #e8e0c4, unbreakable }
 
-material copy-sign like sign { title: "way to the copy room" }
-material room-sign like sign { title: "copy room" }
+template bound { break-seconds: 0.5, about: "Old books from the library's shelves." }
+
+material red-books like bound { title: "red books", color: #802428, grain: 0.14 }
+material grey-books like bound { title: "grey books", color: #8c735f, grain: 0.16 }
+material umber-books like bound { title: "umber books", color: #7d5f37, grain: 0.16 }
+material cream-books like bound { title: "cream books", color: #d7d2c3, grain: 0.1 }
+material brown-books like bound { title: "brown books", color: #694b2d, grain: 0.16 }
+material tan-books like bound { title: "tan books", color: #a6945c, grain: 0.13 }
+material orange-books like bound { title: "orange books", color: #aa5037, grain: 0.14 }
+
+group books {
+    label: "books"
+    member -> [red-books grey-books umber-books cream-books brown-books tan-books orange-books]
+}
+
+recipe burn-books { seconds: 2, at -> game:furnace-station, produces -> game:charcoal, consumes -> books { count: 3 } }
+recipe unbind-books { seconds: 1, at -> game:workbench-station, produces -> base:red-carpet, consumes -> books { count: 3 } }
+
+library-room timber-room {
+    level: main
+    wall -> base:plaster
+    light -> base:light-panel
+    floor -> base:wood-planks
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:oak-wood, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:birch-wood, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:spruce-wood, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:maple-wood, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:wood-planks, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
+    ]
+}
+
+library-room hardwood-room {
+    level: main
+    wall -> base:plaster
+    light -> base:light-panel
+    floor -> base:wood-planks
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:cherry-wood, x: 1, y: 2, wide: 6, z: 2, tall: 2 }
+        { material -> base:jungle-wood, x: 1, y: 4, wide: 6, z: 2, tall: 2 }
+        { material -> base:acacia-wood, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
+    ]
+}
+
+library-room meadow-room {
+    level: main
+    wall -> base:plaster
+    light -> base:light-panel
+    floor -> base:lush-grass
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:dirt, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:clay, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:sandy-loam, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:clay-loam, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:oak-leaves, x: 1, y: 6, wide: 3, z: 2, tall: 2 }
+        { material -> base:petals, x: 4, y: 6, wide: 3, z: 2, tall: 2 }
+    ]
+}
+
+library-room desert-room {
+    level: main
+    light -> base:light-panel
+    wall -> base:sandstone
+    floor -> base:sand
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:sand, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:red-sand, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:sandstone, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:red-sandstone, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:cactus, x: 1, y: 6, wide: 3, z: 2, tall: 2 }
+        { material -> base:glass, x: 4, y: 6, wide: 3, z: 2, tall: 2 }
+    ]
+}
+
+library-room tundra-room {
+    level: main
+    wall -> base:plaster
+    light -> base:light-panel
+    floor -> base:snow
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:snow, x: 1, y: 2, wide: 6, z: 2, tall: 2 }
+        { material -> base:ice, x: 1, y: 4, wide: 6, z: 2, tall: 2 }
+        { material -> base:gravel, x: 1, y: 6, wide: 3, z: 2, tall: 2 }
+        { material -> base:spruce-leaves, x: 4, y: 6, wide: 3, z: 2, tall: 2 }
+    ]
+}
+
+library-room masonry-room {
+    level: main
+    wall -> base:plaster
+    floor -> base:concrete
+    light -> base:light-panel
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:grey-brick, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:white-brick, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:concrete, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:plaster, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:glass, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
+    ]
+}
+
+library-room quarry-room {
+    level: basement
+    floor -> base:concrete
+    light -> base:light-panel
+    wall -> base:grey-brick
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:limestone, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:marble, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:slate, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:dolomite, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:shale, x: 1, y: 6, wide: 6, z: 2, tall: 2 }
+    ]
+}
+
+library-room deep-rock-room {
+    level: basement
+    floor -> base:concrete
+    light -> base:light-panel
+    wall -> base:grey-brick
+    pieces -> [
+        { material -> base:steel, x: 1, y: 2, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 4, wide: 6, tall: 3 }
+        { material -> base:steel, x: 1, y: 6, wide: 6, tall: 3 }
+        { material -> base:granite, x: 1, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:diorite, x: 4, y: 2, wide: 3, z: 2, tall: 2 }
+        { material -> base:andesite, x: 1, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:gabbro, x: 4, y: 4, wide: 3, z: 2, tall: 2 }
+        { material -> base:basalt, x: 1, y: 6, wide: 3, z: 2, tall: 2 }
+        { material -> base:olivine, x: 4, y: 6, wide: 3, z: 2, tall: 2 }
+    ]
+}
+
 material tally-none { title: "counter: 0", color: #e8e0c4, unbreakable }
 material tally-once { title: "counter: 1", color: #d8b88c, unbreakable }
 material tally-twice { title: "counter: 2", color: #c08050, unbreakable }
@@ -92,7 +255,7 @@ material collation-plate {
     unbreakable
 }
 
-material stacks-notice { title: "library notice", color: #d6c48c, grain: 0.06, glows, unbreakable }
+material stacks-notice { title: "sign: copy room, down these stairs", color: #d6c48c, grain: 0.06, glows, unbreakable }
 
 insight the-copy-room {
     title: "The copy room"

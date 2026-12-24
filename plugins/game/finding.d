@@ -71,6 +71,8 @@ Arrival firstArrivalOf(ref const Game game, uint index) {
     Flags!Arrival offered = arrivalsOf(game.world.graph, index);
     if (offered.has(Arrival.upon)) {
         return Arrival.upon;
+    } else if (offered.has(Arrival.below)) {
+        return Arrival.below;
     } else {
         return Arrival.beside;
     }

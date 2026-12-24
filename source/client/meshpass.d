@@ -5,10 +5,10 @@ import base.array : Array;
 import base.clock : Deadline, PhaseTimes, nowMilliseconds;
 import base.bits : Bits;
 import base.maybe : Maybe, MaybeIndex;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import base.parallel : Help, Pace, ParallelJob;
 import base.splitmix : SplitMix;
-import client.lightpass : LIGHT_STEP, isLightAwaited;
+import client.lightpass : LIGHT_STEP, RERANK_TRAVEL, isLightAwaited;
 import client.meshing : Blended, CORNERS_PER_FACE, Meshed, Mesher, Quad;
 import client.ranks : MACHINE_RANK, PLAYER_RANK, Ranking, Vantage, sortByRank;
 import client.streaming : Streamer;
@@ -25,6 +25,7 @@ import geometry.cube : DIRECTIONS;
 import geometry.honeycomb : CORNER_COUNT, Corner;
 
 enum uint MOST_DEFERRED = 1 << 16;
+enum size_t RANKED_EACH_PASS = 1 << 13;
 
 struct MeshRecord {
     ChunkSlot slot;
@@ -175,6 +176,8 @@ struct MeshBatch {
     Array!PutOff held;
     Array!ChunkSlot caused;
     Ranking ranking;
+    double rankedTravel = 0;
+    size_t rankedLeft;
     size_t playerCount;
     Bits gone;
     Deadline deadline;
@@ -189,14 +192,28 @@ struct MeshBatch {
     double settling = 0;
     MeshStage stage;
 
+    void sort(ref LocalWorld world) {
+        playerCount = 0;
+        if (isRankDue(world)) {
+            rank(world);
+            rankedTravel = world.streamer.travel;
+            rankedLeft = world.graph.chunks.pending().length;
+        }
+    }
+
     void begin(ref LocalWorld world, uint workerCount, ubyte dimension, Deadline until, Help help) {
         prepare(world, workerCount, dimension);
-        rank(world);
         deadline = until;
         job = ParallelJob(&meshJob, &this, until, world.graph.chunks.pending().length);
         job.help = help;
         began = nowMilliseconds();
         stage = MeshStage.open;
+    }
+
+    bool isRankDue(ref const LocalWorld world) const {
+        size_t length = world.graph.chunks.pending().length;
+        size_t unranked = length - lowerOf(rankedLeft, length);
+        return length <= RANKED_EACH_PASS || world.graph.chunks.hasCauses() || world.streamer.travel - rankedTravel >= RERANK_TRAVEL || unranked > higherOf(rankedLeft / 4, RANKED_EACH_PASS);
     }
 
     void rank(ref LocalWorld world) {
@@ -232,6 +249,7 @@ struct MeshBatch {
                 caused.append(taken);
             }
         }
+        rankedLeft -= lowerOf(rankedLeft, job.count);
         tallyPass(nowMilliseconds() - began);
         settleWaits(target, scanner);
         settleDeferred(target, listVersion);

@@ -1,6 +1,6 @@
 module plugins.game.hud;
 
-import core.stdc.math : cosf, floorf, sinf, sqrtf;
+import core.stdc.math : cosf, floorf, roundf, sinf, sqrtf;
 import core.stdc.string : memcpy;
 import base.array : Array;
 import base.maybe : Maybe;
@@ -292,6 +292,9 @@ enum Pointing : ubyte {
 
 enum uint COLUMN_COUNT = Column.max + 1;
 enum uint WHEEL_ROWS = 3;
+enum float ZOOM_STEP = 1.2f;
+enum float LEAST_ZOOM = 0.3f;
+enum float MOST_ZOOM = 2;
 
 struct Scrolled {
     Box box = Box(0, 0, 0, 0);
@@ -303,6 +306,32 @@ struct Panning {
     Box box = Box(0, 0, 0, 0);
     ScreenPoint by = ScreenPoint(0, 0);
     Maybe!ScreenPoint grabbed;
+    Maybe!float zoom;
+
+    void zoomAbout(ScreenPoint at, Cycle direction) {
+        float from = zoom.value;
+        float to = from;
+        final switch (direction) {
+            case Cycle.back:
+                to = lowerOf(from * ZOOM_STEP, MOST_ZOOM);
+                break;
+            case Cycle.ahead:
+                to = higherOf(from / ZOOM_STEP, LEAST_ZOOM);
+                break;
+        }
+        float acrossFromMiddle = at.x - box.x - box.w / 2;
+        float downFromMiddle = at.y - box.y - box.h / 2;
+        by = ScreenPoint(acrossFromMiddle - (acrossFromMiddle - by.x) * to / from, downFromMiddle - (downFromMiddle - by.y) * to / from);
+        zoom = Maybe!float.of(to);
+    }
+}
+
+struct Measures {
+    float scale = 1;
+    float glyphs = 1;
+    uint advance;
+    uint ascent;
+    uint lineHeight;
 }
 
 struct Dragging {
@@ -378,6 +407,7 @@ struct Hud {
     float width = 0;
     float height = 0;
     float scale = 1;
+    float glyphs = 1;
     Screen shownScreen;
     ScreenBuild shownAdded;
     const(GameTables)* tables;
@@ -386,6 +416,24 @@ struct Hud {
     Pointing pointing;
     Overruns overruns;
     ClientConfig config;
+
+    Measures zoomTo(float zoom) {
+        Measures kept = Measures(scale, glyphs, atlas.advance, atlas.ascent, atlas.lineHeight);
+        scale *= zoom;
+        glyphs = zoom;
+        atlas.advance = higherOf(cast(uint) roundf(atlas.advance * zoom), 1u);
+        atlas.ascent = cast(uint) roundf(atlas.ascent * zoom);
+        atlas.lineHeight = higherOf(cast(uint) roundf(atlas.lineHeight * zoom), 1u);
+        return kept;
+    }
+
+    void restore(Measures kept) {
+        scale = kept.scale;
+        glyphs = kept.glyphs;
+        atlas.advance = kept.advance;
+        atlas.ascent = kept.ascent;
+        atlas.lineHeight = kept.lineHeight;
+    }
 
     void rect(float x, float y, float w, float h, uint color) {
         quad(ScreenPoint(x, y), ScreenPoint(x + w, y), ScreenPoint(x + w, y + h), ScreenPoint(x, y + h), color);
@@ -432,10 +480,10 @@ struct Hud {
             } else if (character >= FIRST_CHARACTER && character <= LAST_CHARACTER) {
                 AtlasGlyph glyph = atlas.glyphs[character - FIRST_CHARACTER];
                 if (glyph.box.width > 0 && glyph.box.height > 0) {
-                    float left = pen + glyph.box.left;
-                    float upper = baseline + glyph.box.top;
-                    float right = left + glyph.box.width;
-                    float lower = upper + glyph.box.height;
+                    float left = pen + glyph.box.left * glyphs;
+                    float upper = baseline + glyph.box.top * glyphs;
+                    float right = left + glyph.box.width * glyphs;
+                    float lower = upper + glyph.box.height * glyphs;
                     uint atlasRight = glyph.atlasX + glyph.box.width;
                     uint atlasLower = glyph.atlasY + glyph.box.height;
                     texturedQuad(ScreenPoint(left, upper), ScreenPoint(right, upper), ScreenPoint(right, lower), ScreenPoint(left, lower), color, [texelOf(glyph.atlasX, glyph.atlasY), texelOf(atlasRight, glyph.atlasY), texelOf(atlasRight, atlasLower), texelOf(glyph.atlasX, atlasLower)]);
@@ -664,15 +712,7 @@ struct Hud {
 
     void scroll(Cycle direction) {
         if (panning.box.holds(cursor)) {
-            float rows = WHEEL_ROWS * rowHeight();
-            final switch (direction) {
-                case Cycle.back:
-                    panning.by.y += rows;
-                    break;
-                case Cycle.ahead:
-                    panning.by.y -= rows;
-                    break;
-            }
+            panning.zoomAbout(cursor, direction);
         }
         foreach (ref kept; scrolled) {
             if (kept.box.holds(cursor)) {

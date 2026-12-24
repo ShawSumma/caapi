@@ -1,6 +1,6 @@
 module app.scripts.areas;
 
-import core.stdc.math : acos, cos, floor, sin, sqrt;
+import core.stdc.math : acos, cos, fabs, floor, sin, sqrt;
 import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, RADIANS_PER_DEGREE, clamped, higherOf, lowerOf;
@@ -46,11 +46,11 @@ import plugins.game.keys : Key, KeyStroke;
 import plugins.game.marks : MOST_MARKS, keepMark, route, toggleMark;
 import client.drawing : Marker, ScreenPoint;
 import geometry.lorentz : Point, Vec4;
-import plugins.game.hud : Box, Hud, LINE_CAPACITY, WHEEL_ROWS;
+import plugins.game.hud : Box, Hud, LINE_CAPACITY, Measures;
 import plugins.game.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
 import plugins.game.mapabout : wayText;
-import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, isOpened, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, toggleLead, unmark;
-import plugins.game.maplayout : MOST_CARD_COLUMNS, Picture, cardWidth, chipWidth, pictureOf, sizesFor;
+import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, toggleLead, unmark;
+import plugins.game.maplayout : Picture, cardWidth, chipWidth, pictureOf;
 import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
 import plugins.game.restart : placeStructure;
 import plugins.game.save : SaveData, Section, Writer, applyEdits, applyState, readGame, writeGame;
@@ -1294,10 +1294,11 @@ bool isNextTo(GridCell one, GridCell other) {
     return (across != 0 || down != 0) && across * across <= 1 && down * down <= 1;
 }
 
-Array!Box cardBoxes(ref Script world, ref const Hud hud) {
+Array!Box cardBoxes(ref Script world, ref Hud hud) {
     MapGraph graph = graphOf(world.game);
-    Box area = hud.panning.box;
-    Picture picture = pictureOf(hud, world.game, graph, sizesFor(hud, graph, area), area, Box(area.x, area.y + area.h, area.w, 0), hud.panning.by);
+    Measures kept = hud.zoomTo(hud.panning.zoom.value);
+    Picture picture = pictureOf(hud, world.game, graph, hud.panning.box, hud.panning.by);
+    hud.restore(kept);
     Array!Box boxes;
     foreach (ref shape; picture.cards.slice()) {
         boxes.append(shape.box);
@@ -1321,16 +1322,15 @@ void layout(ref Script world) {
     Array!Box lone = cardBoxes(world, hud);
     Box pane = hud.panning.box;
     MapGraph found = graphOf(world.game);
-    float narrowest = cardWidth(hud, found);
+    float wanted = cardWidth(hud, world.game, found);
     found.release();
     float drawn = 0;
     if (lone.length > 0) {
         drawn = lone.ptr[0].w;
     }
-    float widest = hud.columns(MOST_CARD_COLUMNS);
-    bool wide = lone.length == 1 && drawn > narrowest && drawn == widest && drawn <= pane.w;
+    bool wide = lone.length == 1 && hud.panning.zoom.value == 1 && drawn == wanted && drawn <= pane.w;
     bool shown = spotOf(hud, placeNamed(world.game,STACKS_AREA)).exists && spotOf(hud, placeNamed(world.game,COPY_ROOM_AREA)).exists;
-    world.claim(Topic.screens, "A card uses the room it has: the library alone on where you have been, at 1280x720, is drawn wider than the narrowest card, as wide as a card grows, within the pane, and shows its rooms.", wide && shown, Measure.of("card width", drawn), Measure.of("widest card", widest), Measure.of("pane width", pane.w), Measure.of("narrowest card", narrowest));
+    world.claim(Topic.screens, "A map that fits opens at its full size: the library alone on where you have been, at 1280x720, is drawn unshrunk, as wide as its longest row, within the pane, and shows its rooms.", wide && shown, Measure.of("card width", drawn), Measure.of("its longest row", wanted), Measure.of("pane width", pane.w), Measure.of("zoom", hud.panning.zoom.value));
     lone.release();
     world.game.closeScreen();
     world.game.areas.forget();
@@ -1494,12 +1494,13 @@ struct Drawn {
     uint ended;
 }
 
-Drawn drawnOf(ref Script world, ref const Hud hud) {
+Drawn drawnOf(ref Script world, ref Hud hud) {
     MapGraph graph = graphOf(world.game);
-    Box area = hud.panning.box;
-    Picture picture = pictureOf(hud, world.game, graph, sizesFor(hud, graph, area), area, Box(area.x, area.y + area.h, area.w, 0), hud.panning.by);
+    Measures kept = hud.zoomTo(hud.panning.zoom.value);
+    Picture picture = pictureOf(hud, world.game, graph, hud.panning.box, hud.panning.by);
     Array!Path paths;
     pathsOf(hud, world.game, graph, picture, paths);
+    hud.restore(kept);
     Drawn drawn;
     foreach (ref path; paths.slice()) {
         drawn.links += 1;
@@ -1512,7 +1513,7 @@ Drawn drawnOf(ref Script world, ref const Hud hud) {
         foreach (k; 1 .. path.count) {
             foreach (index, ref shape; picture.cards.slice()) {
                 Box inside = Box(shape.box.x + 1, shape.box.y + 1, shape.box.w - 2, shape.box.h - 2);
-                if (!(path.route == Route.inside && path.card == index) && !isOpened(graph, cast(uint) index) && isThrough(inside, path.points[k - 1], path.points[k])) {
+                if (!(path.route == Route.inside && path.card == index) && isThrough(inside, path.points[k - 1], path.points[k])) {
                     drawn.through += 1;
                 }
             }
@@ -1532,6 +1533,7 @@ Drawn drawnOf(ref Script world, ref const Hud hud) {
 
 enum float DRAGGED_ACROSS = 30;
 enum float DRAGGED_DOWN = 20;
+enum float ZOOM_SLACK = 2;
 
 void view(ref Script world) {
     world.defaultWorld();
@@ -1601,8 +1603,11 @@ void view(ref Script world) {
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     Box wheeled = spotOf(hud, placeNamed(world.game,LIBRARY_AREA)).value;
     bool moved = dragged.x == title.x + DRAGGED_ACROSS && dragged.y == title.y + DRAGGED_DOWN;
-    bool rolled = wheeled.x == dragged.x && wheeled.y == dragged.y + WHEEL_ROWS * hud.rowHeight();
-    world.claim(Topic.screens, "Where you have been moves under the mouse: dragged from a bare spot, every card follows the pointer, and the wheel moves it a few rows.", bare && moved && rolled, Measure.of("dragged across", dragged.x - title.x), Measure.of("dragged down", dragged.y - title.y), Measure.of("rolled down", wheeled.y - dragged.y));
+    clickHud(world.game, hud, controls, HudClick(Pressed.wheelAhead, Click.primary));
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    Box returned = spotOf(hud, placeNamed(world.game,LIBRARY_AREA)).value;
+    bool zoomed = wheeled.w > dragged.w && wheeled.h > dragged.h && fabs(returned.w - dragged.w) <= ZOOM_SLACK && fabs(returned.x - dragged.x) <= ZOOM_SLACK && fabs(returned.y - dragged.y) <= ZOOM_SLACK;
+    world.claim(Topic.screens, "Where you have been moves under the mouse: dragged from a bare spot, every card follows the pointer, and the wheel zooms: turned back it draws the cards larger, and turned ahead again it draws them as they were.", bare && moved && zoomed, Measure.of("dragged across", dragged.x - title.x), Measure.of("dragged down", dragged.y - title.y), Measure.of("row width", dragged.w), Measure.of("zoomed in", wheeled.w), Measure.of("zoomed back", returned.w));
     pressKey(world, controls, ACTIONS[Action.mark].key);
     world.claim(Topic.screens, "The map key closes the map again, and nothing new waits unseen.", world.game.screen == Screen.none && !hasUnseen(world.game));
     hud.release();
