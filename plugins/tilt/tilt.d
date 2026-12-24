@@ -47,7 +47,7 @@ struct Tilting {
 }
 
 enum string PLUMB_ROLE = "tilt:plumb-role";
-enum string PLUMBED = "down now points at the block the plumb was used on, until a grounding plate gives the world's down back";
+enum string PLUMBED = "Down now points at that block. Step on a grounding plate to reset it.";
 
 struct TiltTables {
     Array!Tilt tilts;

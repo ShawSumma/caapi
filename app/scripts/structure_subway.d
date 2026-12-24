@@ -4,29 +4,28 @@ import common.graph : Graph;
 import common.character.controller : MovementMode;
 import common.position : Position;
 import common.worldgen.horospheres : edgeOf;
-import common.worldgen.structure : edgeCells;
+import common.worldgen.structure : SiteFrame, edgeCells, ensureSiteHash, forwarded, moveToLevel, rootSite, turnSite;
 import app.script : Script, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
+import base.hashmap : HashMap, Present;
 import base.maybe : Maybe;
 import base.units : Length;
 import contract.material : Material;
+import contract.site : SitePart, Turn;
 import plugins.game.keys : Key;
 import walk = app.scripts.walk;
 import climb = app.scripts.climb;
 
-enum string TUNNEL_MATERIAL = "base:gravel";
 immutable string[2] TRACK_MATERIALS = ["base:gravel", "base:steel"];
-enum uint TUNNEL_RINGS = 3;
-enum float TUNNEL_LIFT = 0.12f;
+enum float TUNNEL_LIFT = 4;
 
 void structureCityTunnel(ref Script world) {
     world.structure("city");
-    walk.spawn(world);
-    Maybe!Position found = walk.ensureNearest(world, world.game.characterState.position, world.game.materialNamed(TUNNEL_MATERIAL), TUNNEL_RINGS);
-    world.check(found.exists, "no track bed lies within %u hops of the city's start", TUNNEL_RINGS);
+    Maybe!(walk.Sided) found = walk.ensureSided!(walk.isTrack)(world);
+    world.check(found.exists, "no track runs under a street near the city's start");
     if (!world.isFailed) {
         world.mode(MovementMode.noclip);
-        world.game.placeAt(found.value, Length(TUNNEL_LIFT));
+        world.game.placeAt(found.value.spot(world, 0, walk.SUBWAY_BED + TUNNEL_LIFT, TRACK_MIDDLE), Length(0));
         world.mode(MovementMode.walk);
         world.wait(walk.LANDING_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
@@ -40,10 +39,12 @@ enum size_t MOST_SUBWAY_STOPS = 24;
 enum int STAIR_STEPS = 4;
 enum int STAIR_TREAD = 2;
 enum float STAIR_MIDDLE = 9;
-enum float LEAST_DESCENT = 7;
+enum float DESCENT_MIDDLE = 5;
+enum float DESCENT_TOP = 10.5f;
+enum float LEAST_DESCENT = 11;
 enum float SUBWAY_SKIN = 0.001f;
 enum float TRACK_MIDDLE = 10.5f;
-enum float STEPS_MIDDLE = 5;
+enum float STEPS_MIDDLE = 8;
 
 struct Stops {
     Position[MOST_SUBWAY_STOPS] items;
@@ -72,13 +73,20 @@ void addDescent(ref Script world, walk.Sided end, ref Stops stops) {
     foreach (step; 1 .. STAIR_STEPS + 1) {
         stops.add(end.spot(world, (step - 0.5f) * STAIR_TREAD, 1 - step, STAIR_MIDDLE));
     }
+    int loft = walk.SUBWAY_LOFT;
     int platform = walk.SUBWAY_PLATFORM;
-    stops.add(end.spot(world, 8.5f, platform + 1, 8.5f));
-    stops.add(end.spot(world, 7.5f, platform + 1, 7.5f));
-    stops.add(end.spot(world, 7.5f, platform + 1, STEPS_MIDDLE));
-    stops.add(end.spot(world, 8.5f, platform, STEPS_MIDDLE));
-    stops.add(end.spot(world, 9.5f, platform - 1, STEPS_MIDDLE));
-    stops.add(end.spot(world, TRACK_MIDDLE, platform - 1, STEPS_MIDDLE));
+    stops.add(end.spot(world, 8.5f, loft + 1, STAIR_MIDDLE));
+    stops.add(end.spot(world, DESCENT_TOP, loft + 1, STAIR_MIDDLE));
+    stops.add(end.spot(world, DESCENT_TOP, loft + 1, DESCENT_MIDDLE));
+    foreach (step; 1 .. STAIR_STEPS + 1) {
+        stops.add(end.spot(world, DESCENT_TOP + 0.5f - step * STAIR_TREAD, loft + 1 - step, DESCENT_MIDDLE));
+    }
+    stops.add(end.spot(world, 1.5f, platform + 1, DESCENT_MIDDLE));
+    stops.add(end.spot(world, 1.5f, platform + 1, 8.5f));
+    stops.add(end.spot(world, 6.5f, platform + 1, 8.5f));
+    stops.add(end.spot(world, STEPS_MIDDLE, platform, 8.5f));
+    stops.add(end.spot(world, STEPS_MIDDLE, platform - 1, 9.5f));
+    stops.add(end.spot(world, STEPS_MIDDLE, platform - 1, TRACK_MIDDLE));
 }
 
 void structureSubwayWalk(ref Script world) {
@@ -96,7 +104,7 @@ void structureSubwayWalk(ref Script world) {
         world.wait(walk.SETTLE_SECONDS);
         Maybe!Material below = walk.lookBelow(world);
         float down = cellsDown(world, street);
-        world.claim(Topic.structures, "A subway station is reached on foot from the street: from the sidewalk a body walks down the entrance's stair onto the platform, and down the platform's steps onto the track.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, TRACK_MATERIALS[]) && down >= LEAST_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(world,below)));
+        world.claim(Topic.structures, "A subway station is reached on foot from the street: from the sidewalk a body walks down the entrance's stair into the concourse, down a second stair onto the platform, and down the platform's steps onto the track.", started && reached == stops.count && world.isOnGround() && walk.isOneOf(world,below, TRACK_MATERIALS[]) && down >= LEAST_DESCENT, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("cells walked down", down), Measure.of("standing on", walk.nameOf(world,below)));
     }
 }
 
@@ -117,34 +125,67 @@ void structureSubwayReturn(ref Script world) {
         bool started = world.isOnGround();
         size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
         world.wait(walk.SETTLE_SECONDS);
-        world.claim(Topic.structures, "Nobody is trapped on the track: from it a body climbs the platform's steps and the entrance's stair back to the street.", started && reached == stops.count && world.isOnGround() && world.altitude().value > 0, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("altitude at the end", world.altitude().value));
+        world.claim(Topic.structures, "Nobody is trapped on the track: from it a body climbs the platform's steps, the stair to the concourse and the entrance's stair back to the street.", started && reached == stops.count && world.isOnGround() && world.altitude().value > 0, Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("altitude at the end", world.altitude().value));
     }
 }
 
-void structureSubwayAround(ref Script world) {
-    world.structure("city");
-    Maybe!(walk.Sided) found = walk.ensureSided!(walk.isEntrance)(world);
-    world.check(found.exists, "no station near the city's start has a street entrance");
-    if (!world.isFailed) {
-        walk.Sided end = found.value;
-        int floor = walk.SUBWAY_BED + 2;
-        float out_ = TRACK_MIDDLE;
-        Stops stops;
-        stops.add(end.spot(world, out_, floor, out_));
-        stops.add(end.spot(world, out_, floor, 0));
-        stops.add(end.spot(world, out_, floor, -out_));
-        stops.add(end.spot(world, 0, floor, -out_));
-        stops.add(end.spot(world, -out_, floor, -out_));
-        stops.add(end.spot(world, -out_, floor, 0));
-        stops.add(end.spot(world, -out_, floor, out_));
-        stops.add(end.spot(world, 0, floor, out_));
-        standAt(world, end.spot(world, 0, floor, out_));
-        bool started = world.isOnGround();
-        float start = world.traveled().value;
-        size_t reached = climb.followStops(world, stops.items[0 .. stops.count]);
-        world.wait(walk.SETTLE_SECONDS);
-        world.claim(Topic.structures, "The subway's lines join: along the tracks a body walks right round a city block, through the junctions under four faces and the four tunnels between them, back to where it began.", started && reached == stops.count && world.isOnGround(), Measure.of("stops reached", reached), Measure.of("stops", stops.count), Measure.of("walked", world.traveled().value - start));
+enum uint LINE_FACES = 80;
+enum uint FACE_EDGES = 5;
+enum size_t MOST_LINE_SITES = 512;
+enum float LINE_REACH = 0.8f;
+
+struct FaceKey {
+    ulong face;
+
+    size_t toHash() const {
+        return cast(size_t) face;
     }
+}
+
+uint tracksUnder(ref Script world, SiteFrame corner) {
+    Graph* graph = &world.game.world.graph;
+    uint tracks = 0;
+    foreach (_; 0 .. FACE_EDGES) {
+        world.game.generateWithin(walk.ensureVertex(*graph, corner), Length(LINE_REACH));
+        if (walk.isTrack(world, walk.Sided(corner, walk.Mirror.same))) {
+            tracks += 1;
+        }
+        corner = graph.view.moveToLevel(graph.view.turnSite(forwarded(corner, 1), Turn.right), 0);
+    }
+    return tracks;
+}
+
+void structureSubwayLines(ref Script world) {
+    world.structure("city");
+    Graph* graph = &world.game.world.graph;
+    SiteFrame[MOST_LINE_SITES] sites;
+    HashMap!(FaceKey, Present) seen;
+    sites[0] = graph.view.moveToLevel(rootSite(graph.anchorSlot), 0);
+    size_t count = 1;
+    size_t next = 0;
+    uint faces = 0;
+    uint[FACE_EDGES + 1] having;
+    while (faces < LINE_FACES && next < count) {
+        SiteFrame site = sites[next];
+        next += 1;
+        FaceKey face = FaceKey(graph.view.ensureSiteHash(site, SitePart.face));
+        if (seen.find(face) is null) {
+            seen.insert(face, Present.init);
+            having[tracksUnder(world, site)] += 1;
+            faces += 1;
+            SiteFrame corner = site;
+            foreach (_; 0 .. FACE_EDGES) {
+                if (count < sites.length) {
+                    sites[count] = graph.view.moveToLevel(graph.view.turnSite(corner, Turn.left), 0);
+                    count += 1;
+                }
+                corner = graph.view.moveToLevel(graph.view.turnSite(forwarded(corner, 1), Turn.right), 0);
+            }
+        }
+    }
+    seen.release();
+    uint joined = having[3] + having[4] + having[5];
+    world.claim(Topic.structures, "The subway is lines, not a web: a track that comes in under a crossing always goes on, at four crossings in five straight through to one other street and only at the rest to more.", faces == LINE_FACES && having[1] == 0 && having[2] >= 4 * joined && joined > 0 && having[0] > 0, Measure.of("crossings", faces), Measure.of("with no track", having[0]), Measure.of("where a track ends", having[1]), Measure.of("on a line", having[2]), Measure.of("where three meet", having[3]), Measure.of("where four meet", having[4]), Measure.of("where five meet", having[5]));
 }
 
 enum double INTO_SHAFT_SECONDS = 0.15;

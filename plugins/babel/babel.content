@@ -9,7 +9,7 @@ babel-materials materials {
 }
 
 insight rumor-maps {
-    title: "a rumor: where maps work"
-    notice: "Up a trunk and over a bridge there are floors where a map drawn square stays square: four equal legs with four right turns bring you back, and a rope walked round a post measures what the schoolbook says."
+    title: "Where maps work"
+    notice: "On some high floors, walking the same distance 4 times with 4 right turns brings you back to where you started. Almost everywhere else it does not."
     noticed: reading { read -> game:pamphlet }
 }

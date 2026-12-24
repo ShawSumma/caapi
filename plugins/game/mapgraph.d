@@ -26,7 +26,7 @@ enum float SIDEWAYS_WEIGHT = 2;
 enum float OUTSIDE_CONE = 1000;
 enum uint PLACE_KIND_STRIDE = 1 << 16;
 enum size_t WAY_CAPACITY = 1024;
-enum string HERE_TAB = "you are here";
+enum string HERE_TAB = "You are here";
 
 enum ChoiceStep : ubyte {
     up,
@@ -496,7 +496,6 @@ Maybe!ChoiceStep choiceStepOf(Bound bound) {
 
 void stepChoice(ref Game game, ChoiceStep step) {
     MapGraph graph = graphOf(game);
-    game.areas.removing = MaybeIndex!uint.init;
     if (graph.chosen.exists) {
         Array!Target targets;
         targetsOf(graph, targets);
@@ -525,7 +524,6 @@ void confirmChosen(ref Game game) {
 
 void choosePlace(ref Game game, uint code) {
     game.areas.chosen = Maybe!Place.of(placeOfCode(code));
-    game.areas.removing = MaybeIndex!uint.init;
 }
 
 void showWayTo(ref Game game, uint code) {
@@ -539,7 +537,6 @@ void showWayBack(ref Game game, uint code) {
 
 void markHere(ref Game game, uint index) {
     size_t before = game.marks.length;
-    game.areas.removing = MaybeIndex!uint.init;
     game.toggleMark();
     if (game.marks.length > before) {
         game.areas.chosen = Maybe!Place.of(markPlace(cast(uint) game.marks.length - 1));
@@ -570,19 +567,14 @@ void toggleLeadHome(ref Game game, uint index) {
 }
 
 void renameMark(ref Game game, uint mark) {
-    game.areas.removing = MaybeIndex!uint.init;
     game.startNaming(NameOwner.mark, mark, game.marks.ptr[mark].name);
 }
 
-void removeMarkTwice(ref Game game, uint mark) {
-    if (game.areas.removing == MaybeIndex!uint.of(mark)) {
-        Maybe!AreaId area = game.marks.ptr[mark].area;
-        game.removeMark(mark);
-        if (area.exists) {
-            game.areas.chosen = Maybe!Place.of(areaPlace(area.value));
-        }
-    } else {
-        game.areas.removing = MaybeIndex!uint.of(mark);
+void unmark(ref Game game, uint mark) {
+    Maybe!AreaId area = game.marks.ptr[mark].area;
+    game.removeMark(mark);
+    if (area.exists) {
+        game.areas.chosen = Maybe!Place.of(areaPlace(area.value));
     }
 }
 
@@ -610,6 +602,6 @@ void renameChosen(ref Game game) {
 void removeChosen(ref Game game) {
     Maybe!Place chosen = chosenNow(game);
     if (chosen.exists && chosen.value.kind == PlaceKind.mark) {
-        removeMarkTwice(game, chosen.value.index);
+        unmark(game, chosen.value.index);
     }
 }

@@ -517,9 +517,6 @@ struct Graph {
             Array!uint stack;
             HashMap!(SlotKey, Present) seen;
             foreach (slot; slots) {
-                seen.insert(SlotKey(slot), Present.init);
-            }
-            foreach (slot; slots) {
                 pushUnfinishedParents(slot, stack, seen);
             }
             while (stack.length > 0) {
@@ -539,6 +536,15 @@ struct Graph {
             seen.release();
         }
         return covering;
+    }
+
+    bool probeCovered(uint slot) {
+        size_t lacking = coverAncestors((&slot)[0 .. 1], Deadline.init);
+        if (structures.grower.coverAll !is null && !structures.at(slot).isPainted) {
+            structures.grower.coverAll(structures.grower.context, this, (&slot)[0 .. 1], Deadline.init);
+            lacking += 1;
+        }
+        return lacking == 0;
     }
 
     void pushUnfinishedParents(uint slot, ref Array!uint stack, ref HashMap!(SlotKey, Present) seen) {

@@ -6,6 +6,7 @@ import app.scripts.claims : Measure, Topic, claim, link;
 import app.scripts.tests : AHEAD_DEGREES, GIVEN_BLOCKS, GROUND_BRED, MINING_SLACK_SECONDS, SPOOL_TURN_SECONDS, USE_LOOK_DOWN, apartOn, placeSpool;
 import walk = app.scripts.walk;
 import base.maybe : Maybe, MaybeIndex;
+import base.units : Time;
 import base.vector3 : Vec3, magnitude, rejectAlong;
 import common.character.controller : CharacterState, MovementMode;
 import common.graph : Graph;
@@ -321,6 +322,37 @@ void cloneLoopSeconds(ref Script world) {
     const(Clone)* clone = world.game.clones.ptr[world.game.clones.length - 1];
     double loop = clone.tape.duration().value;
     world.claim(Topic.clones, "A clone's loop lasts a whole number of seconds: a recording is stood out to the next whole second, so clones on loops of different lengths meet again.", fabs(loop - ceil(RECORDED_SECONDS)) < 1e-3, Measure.of("seconds recorded", RECORDED_SECONDS), Measure.of("loop", loop));
+}
+
+enum double PACE_SECONDS = 0.5;
+enum Time PACE_FINE_STEP = Time(0.008f);
+enum Time PACE_COARSE_STEP = Time(0.032f);
+
+double secondsPlayed(ref const Clone clone) {
+    double played = 0;
+    foreach (ref frame; clone.tape.frames.slice()[0 .. clone.frame]) {
+        played += frame.dt.value;
+    }
+    return played;
+}
+
+double playedWhileWaiting(ref Script world, Time step) {
+    world.setTimestep(step);
+    double before = secondsPlayed(*world.game.clones.ptr[0]);
+    world.wait(PACE_SECONDS);
+    return secondsPlayed(*world.game.clones.ptr[0]) - before;
+}
+
+void clonePace(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.toggleRecording();
+    world.wait(CLONE_WALK_SECONDS);
+    world.game.toggleRecording();
+    double fine = playedWhileWaiting(world, PACE_FINE_STEP);
+    double coarse = playedWhileWaiting(world, PACE_COARSE_STEP);
+    double slack = 2 * PACE_COARSE_STEP.value;
+    world.claim(Topic.clones, "A clone plays at the pace it was recorded at, however many frames a second the game runs at.", fabs(fine - PACE_SECONDS) < slack && fabs(coarse - PACE_SECONDS) < slack, Measure.of("seconds waited", PACE_SECONDS), Measure.of("seconds played at twice the frames", fine), Measure.of("seconds played at half the frames", coarse));
 }
 
 enum double USE_BEFORE_SECONDS = 0.2;

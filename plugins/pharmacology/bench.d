@@ -2,7 +2,6 @@ module plugins.pharmacology.bench;
 
 import base.clock : MILLISECONDS_PER_SECOND;
 import base.maybe : MaybeIndex;
-import base.names : ENUM_NAMES;
 import base.stdio : printed;
 import base.units : Ratio;
 import common.position : Position;
@@ -15,7 +14,7 @@ import plugins.pharmacology.breeding : crossed;
 import plugins.pharmacology.compounds : assayAll;
 import plugins.pharmacology.genome : MOST_GENES;
 import plugins.pharmacology.living : blockPosition, heftAt, isPlantItem;
-import plugins.pharmacology.metabolism : Enzyme, Operation;
+import plugins.pharmacology.metabolism : Enzyme, OPERATION_WORK;
 import plugins.pharmacology.sowing : placeMutationAt;
 import plugins.pharmacology.state : CHOSEN_PLANTS, NAME_CAPACITY, Pharma, Told, chosen, pharma, pharmacy;
 import plugins.pharmacology.wild : FIRST_ENZYME_GENE, enzymeFromSeed;
@@ -105,7 +104,7 @@ bool crossChosen(ref Game game) {
     Pharma* own = &pharma(game);
     MaybeIndex!uint bench = game.world.graph.slotOf(game.machine.node);
     if (!isChosenBreedable(game, 0) || !isChosenBreedable(game, 1) || !bench.exists) {
-        game.write(Told.needPlants, "mark two plants to cross");
+        game.write(Told.needPlants, "Click 2 plants to cross them.");
         return false;
     } else {
         Ratio odds = mutationOddsAt(game, blockPosition(game, game.machine, game.machineCell));
@@ -120,9 +119,9 @@ bool crossChosen(ref Game game) {
         const(char)[] name = game.materialName(first.item.block, storage[]);
         if (spent) {
             const(char)[] mutagen = game.itemName(game.pharmacy.machines.mutagenItem, itemStorage[]);
-            game.write(Told.crossedWithMutagen, printed(buffer[], "one %.*s became a cross, %.*s used, mutation %.0f%%", cast(int) name.length, name.ptr, cast(int) mutagen.length, mutagen.ptr, cast(double) odds.value * 100));
+            game.write(Told.crossedWithMutagen, printed(buffer[], "You bred a new %.*s and used 1 %.*s. Mutation chance: %.0f%%.", cast(int) name.length, name.ptr, cast(int) mutagen.length, mutagen.ptr, cast(double) odds.value * 100));
         } else {
-            game.write(Told.crossed, printed(buffer[], "one %.*s became a cross, mutation %.0f%%", cast(int) name.length, name.ptr, cast(double) odds.value * 100));
+            game.write(Told.crossed, printed(buffer[], "You bred a new %.*s. Mutation chance: %.0f%%.", cast(int) name.length, name.ptr, cast(double) odds.value * 100));
         }
         return true;
     }
@@ -132,18 +131,18 @@ bool spliceChosen(ref Game game) {
     char[NOTE_CAPACITY] buffer;
     Pharma* own = &pharma(game);
     if (!isChosenBreedable(game, 0)) {
-        game.write(Told.noPlant, "mark a plant first");
+        game.write(Told.noPlant, "Click a plant first.");
         return false;
     } else if (own.organism.genome.count == MOST_GENES) {
-        game.write(Told.genomeFull, "your genome is full");
+        game.write(Told.genomeFull, "Your genome is full. It cannot take another enzyme.");
         return false;
     } else {
         Lineage source = genesOfPick(game, own.chosen[0].value);
         spendPick(game, own.chosen[0].value);
         Enzyme enzyme = enzymeFromSeed(source.seeds[FIRST_ENZYME_GENE]);
         own.organism.splice(enzyme);
-        string operation = ENUM_NAMES!Operation[enzyme.operation];
-        game.write(Told.spliced, printed(buffer[], "spliced in a %.*s enzyme", cast(int) operation.length, operation.ptr));
+        string work = OPERATION_WORK[enzyme.operation];
+        game.write(Told.spliced, printed(buffer[], "Your body has a new enzyme: %.*s.", cast(int) work.length, work.ptr));
         assayAll(game);
         return true;
     }

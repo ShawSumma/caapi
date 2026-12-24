@@ -29,8 +29,8 @@ enum float TITLE_SHADE = 0.25f;
 enum float HERE_SHADE = 0.9f;
 enum uint OPAQUE = 0xFF000000;
 enum uint MOST_PATH_POINTS = 6;
-enum string NOTHING_YET = "no place yet: each area you enter is kept here, with the ways you walk between them";
-enum string OFFERING_HINT = "the votive takes you to the chosen mark: Enter or its button beside the map. Esc keeps it";
+enum string NOTHING_YET = "No places yet. Areas you enter are added here, with the paths between them.";
+enum string OFFERING_HINT = "Choose a mark and press \x01Enter\x02 to go there. Press \x01Esc\x02 to keep the votive.";
 
 enum Side : ubyte {
     left,
@@ -115,7 +115,11 @@ void clippedLabel(ref Hud hud, Box clip, float x, float top, const(char)[] text,
     if (top >= clip.y && top + hud.atlas.lineHeight <= clip.y + clip.h) {
         size_t first = cast(size_t) clamped(ceilf((clip.x - x) / advance), 0.0f, cast(float) text.length);
         size_t end = cast(size_t) clamped(floorf((clip.x + clip.w - x) / advance), cast(float) first, cast(float) text.length);
-        hud.text(x + first * advance, top, text[first .. end], color);
+        if (first == 0) {
+            hud.opening(x, top, text[0 .. end], color);
+        } else {
+            hud.text(x + first * advance, top, text[first .. end], color);
+        }
     }
 }
 
@@ -468,9 +472,9 @@ void drawMoreLine(ref Hud hud, ref const MapGraph graph, ref const Picture pictu
         clippedRect(hud, clip, band, HOVERED);
     }
     char[LINE_CAPACITY] buffer;
-    const(char)[] label = printed(buffer[], "+%u rooms", line.hidden);
+    const(char)[] label = printed(buffer[], "%u more rooms", line.hidden);
     if (line.hidden == 1) {
-        label = "+1 room";
+        label = "1 more room";
     }
     clippedLabel(hud, clip, labelLeft(hud, band.x, 1), band.y, label, DIM);
     spot(hud, clip, cover, band, actOn(&choosePlace, placeCode(areaPlace(graph.cards.ptr[line.card].area))));

@@ -112,7 +112,7 @@ void structureBackroomsWorld(ref Script world) {
     world.claim(Topic.structures, "The backrooms world starts the body standing in the backrooms.", !world.isFailed);
 }
 
-enum string BACKROOMS_SIGHT = "the backrooms";
+enum string BACKROOMS_SIGHT = "Backrooms";
 
 void structureBackroomsInWorlds(ref Script world) {
     world.defaultWorld();

@@ -13,7 +13,7 @@ import plugins.crafting.crafting : IdSet;
 import plugins.crafting.inventory : Cycle;
 import plugins.game.bindings : Bindings, Bound, Rules;
 import plugins.game.clones : cloneIndexOf;
-import plugins.game.clicks : HudClick, clickHud;
+import plugins.game.clicks : HudClick, clickHud, pointHud;
 import plugins.game.game : Game;
 import plugins.game.hud : Hud;
 import plugins.game.input : Controls, isButtonName, typeText;
@@ -26,8 +26,10 @@ import plugins.game.ui : Click, Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, SaveEntry, Saving, WorldMenu;
 
 enum uint CAPTURE_MAGIC = 0x63617074;
-enum uint CAPTURE_FORMAT = 8;
+enum uint CAPTURE_FORMAT = 9;
 enum size_t PROBLEM_CAPACITY = 1280;
+enum string OTHER_VERSION = "was recorded with another version of the game and cannot be played.";
+enum string DAMAGED = "is damaged and cannot be played.";
 
 enum Captured : ubyte {
     keyframe,
@@ -107,15 +109,9 @@ CaptureHeader captureHeaderOf(ref const Game game, Length reach, uint width, uin
 const(char)* headerProblem(const(ubyte)[] bytes, ref CaptureHeader header) {
     Reader reader = Reader(bytes);
     if (!reader.take(header) || header.magic != CAPTURE_MAGIC) {
-        return "is not a caapi capture";
-    } else if (header.format != CAPTURE_FORMAT) {
-        return "was written by another capture format";
-    } else if (header.saveFormat != SAVE_FORMAT) {
-        return "was captured with another save format";
-    } else if (header.worldgen != WORLDGEN_VERSION) {
-        return "was captured with another version of world generation, so its world would not be the same";
-    } else if (header.entry != entryField()) {
-        return "was captured with another plugin interface version";
+        return "is not a Caapi recording.";
+    } else if (header.format != CAPTURE_FORMAT || header.saveFormat != SAVE_FORMAT || header.worldgen != WORLDGEN_VERSION || header.entry != entryField()) {
+        return OTHER_VERSION;
     } else {
         return null;
     }
@@ -261,7 +257,7 @@ struct Replay {
         if (reader.at == reader.bytes.length) {
             return Advance.ended;
         } else if (!reader.take(kind)) {
-            return fail("is cut short in a record");
+            return fail(DAMAGED);
         } else {
             final switch (kind) {
                 case Captured.keyframe:
@@ -297,7 +293,7 @@ struct Replay {
     Advance readKeyframe() {
         Keyframe kept;
         if (!reader.take(kept) || reader.at + kept.saveBytes > reader.bytes.length) {
-            return fail("is cut short in a keyframe");
+            return fail(DAMAGED);
         } else {
             const(ubyte)[] save = reader.bytes[reader.at .. reader.at + kept.saveBytes];
             reader.at += kept.saveBytes;
@@ -308,13 +304,13 @@ struct Replay {
             const(char)* refused = readGame(save, *game, saved);
             Advance advanced = Advance.read;
             if (refused !is null) {
-                snprintf(problem.ptr, problem.length, "holds a keyframe whose save %s", refused);
+                snprintf(problem.ptr, problem.length, "holds a save that %s", refused);
                 advanced = Advance.failed;
             } else {
                 applyEdits(*game, saved);
                 StructureProblem placed = placeStructure(*game);
                 if (placed.isPresent) {
-                    snprintf(problem.ptr, problem.length, "holds a keyframe whose world did not start: %s", placed.text.ptr);
+                    snprintf(problem.ptr, problem.length, "holds a world that did not start: %s", placed.text.ptr);
                     advanced = Advance.failed;
                 } else {
                     applyState(*game, saved);
@@ -360,14 +356,14 @@ struct Replay {
         if (whole) {
             return Advance.read;
         } else {
-            return fail("is cut short in a keyframe's clones");
+            return fail(DAMAGED);
         }
     }
 
     Advance readFrame() {
         CapturedFrame captured;
         if (!reader.take(captured)) {
-            return fail("is cut short in a frame");
+            return fail(DAMAGED);
         } else {
             game.step(captured.input, captured.dt);
             if (!game.world.graph.slotOf(captured.body.position.node).exists) {
@@ -391,7 +387,7 @@ struct Replay {
         KeyStroke stroke;
         const(char)[] name;
         if (!reader.take(stroke) || !reader.takeName(name)) {
-            return fail("is cut short in a key press");
+            return fail(DAMAGED);
         } else {
             controls.keyDown(*game, name, stroke);
             return Advance.read;
@@ -401,7 +397,7 @@ struct Replay {
     Advance readKeyUp() {
         const(char)[] name;
         if (!reader.takeName(name)) {
-            return fail("is cut short in a key release");
+            return fail(DAMAGED);
         } else {
             if (isButtonName(name)) {
                 hud.letGo();
@@ -414,7 +410,7 @@ struct Replay {
     Advance readTyped() {
         char made;
         if (!reader.take(made)) {
-            return fail("is cut short in a typed character");
+            return fail(DAMAGED);
         } else {
             typeText(*game, made);
             return Advance.read;
@@ -424,7 +420,7 @@ struct Replay {
     Advance readMenu() {
         MenuStage stage;
         if (!reader.take(stage)) {
-            return fail("is cut short in opening the menu");
+            return fail(DAMAGED);
         } else {
             game.openScreen(Screen.menu);
             game.worlds.stage = stage;
@@ -435,9 +431,9 @@ struct Replay {
     Advance readPointer() {
         PointedAt at;
         if (!reader.take(at)) {
-            return fail("is cut short in a pointer move");
+            return fail(DAMAGED);
         } else {
-            hud.pointAt(at.x, at.y);
+            pointHud(*game, hud, at.x, at.y);
             return Advance.read;
         }
     }
@@ -445,7 +441,7 @@ struct Replay {
     Advance readClick() {
         HudClick clicked;
         if (!reader.take(clicked)) {
-            return fail("is cut short in a click");
+            return fail(DAMAGED);
         } else {
             clickHud(*game, hud, controls, clicked);
             return Advance.read;
@@ -455,7 +451,7 @@ struct Replay {
     Advance readListing() {
         Listing listing;
         if (!reader.take(listing)) {
-            return fail("is cut short in a list of saves");
+            return fail(DAMAGED);
         } else {
             game.worlds.saves.clear();
             uint read = 0;
@@ -474,7 +470,7 @@ struct Replay {
             if (whole) {
                 return Advance.read;
             } else {
-                return fail("is cut short in a list of saves");
+                return fail(DAMAGED);
             }
         }
     }
@@ -482,7 +478,7 @@ struct Replay {
     Advance readFailure() {
         StructureProblem told;
         if (!reader.take(told)) {
-            return fail("is cut short in a failure");
+            return fail(DAMAGED);
         } else {
             game.worlds.failure = told;
             return Advance.read;
@@ -492,7 +488,7 @@ struct Replay {
     Advance readNote() {
         NoteKind kind;
         if (!reader.take(kind)) {
-            return fail("is cut short in a note");
+            return fail(DAMAGED);
         } else {
             game.post(kind);
             return Advance.read;

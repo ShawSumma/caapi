@@ -64,10 +64,10 @@ string slotTitle(uint slot) {
         case Wears.nothing:
             return "";
         case Wears.tool:
-            return "tool";
+            return "Tool slot, for a pickaxe";
         case Wears.frame:
-            return "frame";
+            return "Frame slot, for gear that moves you";
         case Wears.instrument:
-            return "instrument";
+            return "Instrument slot";
     }
 }

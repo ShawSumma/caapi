@@ -221,7 +221,7 @@ void buildOrganism(ref ContentGraph graph, ref Starter starter) {
     }
     if (bodies != 1) {
         char[PROBLEM_CAPACITY] buffer;
-        graph.report(graph.owner, printed(buffer[], "the mods define %u starter bodies, and the body reads exactly one", bodies));
+        graph.report(graph.owner, printed(buffer[], "The plugins define %u starter bodies. There must be exactly one.", bodies));
     }
     starter.breathed = starter.vapor;
     if (starter.vapor.exists) {

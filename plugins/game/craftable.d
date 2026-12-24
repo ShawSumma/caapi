@@ -2,7 +2,7 @@ module plugins.game.craftable;
 
 import base.array : Array;
 import base.units : Time;
-import plugins.crafting.crafting : Recipe, Station;
+import plugins.crafting.crafting : Recipe, Station, canCraft;
 import plugins.game.crafts : canQueue, isRepeatedUpgrade;
 import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
@@ -11,6 +11,7 @@ enum string CRAFTABLE_SECTION = "game:craftable";
 
 enum Craftable : ubyte {
     now,
+    through,
     lacking,
     never,
 }
@@ -27,8 +28,10 @@ bool hasBeenCraftable(ref const Game game, uint recipe) {
 }
 
 Craftable standingOf(ref const Game game, uint recipe) {
-    if (game.canQueue(recipe)) {
+    if (game.canQueue(recipe) && game.inventory.canCraft(game.crafting.recipes.ptr[recipe])) {
         return Craftable.now;
+    } else if (game.canQueue(recipe)) {
+        return Craftable.through;
     } else if (hasBeenCraftable(game, recipe) || game.isRepeatedUpgrade(recipe)) {
         return Craftable.lacking;
     } else {
@@ -49,11 +52,13 @@ Array!Listing listingsAt(ref const Game game, Station station) {
 string headingOf(Craftable standing) {
     final switch (standing) {
         case Craftable.now:
-            return "can be made now";
+            return "Can make now";
+        case Craftable.through:
+            return "Can make, parts first";
         case Craftable.lacking:
-            return "short of something";
+            return "Missing something";
         case Craftable.never:
-            return "never had what it takes";
+            return "Ingredients not found yet";
     }
 }
 

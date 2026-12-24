@@ -46,7 +46,7 @@ void buildDrips(ref ContentGraph graph, ref Array!DripRule dripRules) {
             if (rule.rate > 0 && !(rule.low < rule.high)) {
                 char[PROBLEM_CAPACITY] buffer;
                 const(char)[] name = graph.nameOf(node);
-                graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the drip '%.*s' has a band whose low level is not under its high one", cast(int) name.length, name.ptr));
+                graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Drip '%.*s': the low level must be below the high level.", cast(int) name.length, name.ptr));
             }
             dripRules.append(rule);
         }
@@ -143,23 +143,23 @@ bool loadDrip(ref Game game) {
     Pharma* own = &pharma(game);
     MaybeIndex!uint near = dripNear(game);
     if (!near.exists || !own.chosenCompound.exists) {
-        game.write(Told.dripRefused, "stand by a drip with a compound chosen to load it");
+        game.write(Told.dripRefused, "To load a drip, stand next to it and choose a compound on the Body screen.");
         return false;
     } else {
         Drip* drip = &own.drips.ptr[near.value];
         Compound* compound = &own.compounds.ptr[own.chosenCompound.value];
         const(char)[] name = moleculeName(compound.molecule, storage[]);
         if (compound.doses < 1) {
-            game.write(Told.dripRefused, printed(buffer[], "no dose of %.*s to load", cast(int) name.length, name.ptr));
+            game.write(Told.dripRefused, printed(buffer[], "You have no dose of %.*s.", cast(int) name.length, name.ptr));
             return false;
         } else if (drip.doses > 0 && drip.molecule != compound.molecule) {
-            game.write(Told.dripRefused, "the drip holds another compound. Break it to take that back");
+            game.write(Told.dripRefused, "The drip holds another compound. Break the drip to get it back.");
             return false;
         } else {
             compound.doses -= 1;
             drip.molecule = compound.molecule;
             drip.doses += 1;
-            game.write(Told.dripLoaded, printed(buffer[], "loaded a dose of %.*s: the drip holds %.1f", cast(int) name.length, name.ptr, cast(double) drip.doses));
+            game.write(Told.dripLoaded, printed(buffer[], "Loaded 1 dose of %.*s. Doses in the drip: %.1f.", cast(int) name.length, name.ptr, cast(double) drip.doses));
             return true;
         }
     }

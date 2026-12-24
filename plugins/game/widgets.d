@@ -6,10 +6,12 @@ import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
 import plugins.crafting.inventory : ALL_SLOTS, HOTBAR_SLOTS, Inventory, PACK_ROWS, SLOT_COUNT, Stack, Wears, wearsOf;
 import plugins.crafting.items : Item;
+import plugins.game.bindings : Action;
 import plugins.game.equipment : slotTitle;
 import plugins.game.game : Game;
 import plugins.game.guide : aboutOf;
 import plugins.game.hud : BAR_SHARE, Box, CYAN, DIM, GOLD, HOVERED, Hud, LINE_CAPACITY, Panel, RAISED, RIM, SOLID, STRIP_CELLS, TITLE_BAND, WHITE, faded, geneStrip, lineEnd, nextLineStart, stackName, strainColor;
+import plugins.game.input : CAP_CAPACITY, NAMING_KEYS;
 import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : NameOwner;
 import plugins.game.ui : Act, UiAction, UiKind;
@@ -21,6 +23,7 @@ enum uint WIDE_COLUMNS = 112;
 enum uint LABEL_COLUMNS = 10;
 enum uint CHEAT_LABEL_COLUMNS = 7;
 enum uint STRAIN_COLUMNS = 22;
+enum uint HINT_ROWS = 2;
 
 alias NameAt = const(char)[] function(ref const Game game, uint index, char[] buffer);
 
@@ -29,7 +32,13 @@ bool isNaming(ref const Game game, NameOwner owner, uint id) {
 }
 
 const(char)[] typedName(ref const Game game, char[] buffer) {
-    return printed(buffer, "name: %.*s_  (Enter keeps it, Esc cancels)", cast(int) game.naming.value.text.length, game.naming.value.text.text.ptr);
+    return printed(buffer, "Name: %.*s_  %s", cast(int) game.naming.value.text.length, game.naming.value.text.text.ptr, NAMING_KEYS.ptr);
+}
+
+const(char)[] acrossHint(ref const Hud hud, char[] buffer) {
+    char[CAP_CAPACITY] cap;
+    const(char)[] key = hud.capOf(Action.sink, cap[]);
+    return printed(buffer, "Click to pick up a stack. Hold %.*s and click to send it across.", cast(int) key.length, key.ptr);
 }
 
 struct RowButton {
@@ -51,7 +60,7 @@ void labelledButtons(ref Hud hud, ref Panel panel, const(char)[] label, uint col
     }
     if (panel.takes(1)) {
         if (label.length > 0) {
-            hud.clippedText(panel.x, panel.y, panel.width - all - pad, label, color);
+            hud.clippedOpening(panel.x, panel.y, panel.width - all - pad, label, color);
         }
         float width = lowerOf(each, (panel.width - pad * (buttons.length - 1)) / buttons.length);
         float x = panel.x + panel.width - buttons.length * (width + pad) + pad;
@@ -95,7 +104,7 @@ void choiceGrid(ref Hud hud, ref Panel panel, float indent, const(char)[] label,
     while (first < count) {
         if (panel.takes(1)) {
             if (first == 0 && label.length > 0) {
-                hud.clippedText(panel.x, panel.y, indent - pad, label, GOLD);
+                hud.clippedOpening(panel.x, panel.y, indent - pad, label, GOLD);
             }
             foreach (index; first .. lowerOf(first + across, count)) {
                 Box cell = Box(panel.x + indent + (index - first) * (width + pad), panel.y, width, panel.row - hud.scale);
@@ -133,10 +142,6 @@ void choiceRows(ref Hud hud, ref const Game game, ref Panel panel, const(char)[]
     choiceGrid(hud, panel, 0, "", count, &choiceAt);
 }
 
-const(char)[] closingTitle(const(char)[] title, const(char)[] key, char[] buffer) {
-    return printed(buffer, "%.*s  (%.*s or Esc closes)", cast(int) title.length, title.ptr, cast(int) key.length, key.ptr);
-}
-
 Box centered(Box area, float w, float h) {
     return Box(floorf(area.x + (area.w - w) / 2), floorf(area.y + (area.h - h) / 2), w, h);
 }
@@ -159,7 +164,7 @@ void tooltip(ref Hud hud, const(char)[] shown) {
     float pad = hud.padding();
     const(char)[] line = hud.fitting(shown, hud.width - 2 * hud.margin() - 2 * pad);
     Box box = tooltipBox(hud, hud.textWidth(line) + 2 * pad, hud.rowHeight() + pad);
-    hud.text(box.x + pad, box.y + pad, line, WHITE);
+    hud.opening(box.x + pad, box.y + pad, line, WHITE);
 }
 
 enum uint TIP_COLUMNS = 44;
@@ -194,7 +199,11 @@ void tooltipLines(ref Hud hud, const(Tip)[] tips) {
     foreach (ref tip; tips) {
         size_t start = 0;
         while (start < tip.text.length) {
-            hud.text(box.x + pad, y, nextTipLine(tip.text, room, start), tip.color);
+            if (start == 0) {
+                hud.opening(box.x + pad, y, nextTipLine(tip.text, room, start), tip.color);
+            } else {
+                hud.text(box.x + pad, y, nextTipLine(tip.text, room, start), tip.color);
+            }
             y += hud.rowHeight();
         }
     }
@@ -205,11 +214,11 @@ const(char)[] wearText(ref const Game game, Item item) {
         case Wears.nothing:
             return null;
         case Wears.tool:
-            return "goes in the tool slot";
+            return "Goes in the tool slot.";
         case Wears.frame:
-            return "goes in the frame slot";
+            return "Goes in the frame slot.";
         case Wears.instrument:
-            return "goes in an instrument slot";
+            return "Goes in an instrument slot.";
     }
 }
 
@@ -231,7 +240,7 @@ void stackTooltip(ref Hud hud, ref const Game game, Stack stack) {
         const(char)[] line = hud.fitting(title, hud.width - 2 * hud.margin() - 2 * pad);
         float runs = row + strip + pad + hud.columns(STRAIN_COLUMNS);
         Box box = tooltipBox(hud, higherOf(hud.textWidth(line), runs) + 2 * pad, (stack.strainCount + 1) * row + pad);
-        hud.text(box.x + pad, box.y + pad, line, WHITE);
+        hud.opening(box.x + pad, box.y + pad, line, WHITE);
         foreach (index, ref run; stack.strains[0 .. stack.strainCount]) {
             char[LINE_CAPACITY] counted;
             char[NAME_CAPACITY] makes;
@@ -268,7 +277,7 @@ void heading(ref Hud hud, ref Panel panel, const(char)[] shown) {
     if (hud.linesIn(shown, panel.width) > 1) {
         hud.row(panel, shown, GOLD);
     } else if (panel.takes(1)) {
-        hud.put(panel, 0, shown, GOLD);
+        hud.putOpening(panel, 0, shown, GOLD);
         ruleAfter(hud, panel, hud.textWidth(shown));
         panel.advance();
     }
@@ -278,7 +287,7 @@ void barRow(ref Hud hud, ref Panel panel, const(char)[] label, float share, uint
     if (panel.takes(1)) {
         float labelWidth = hud.columns(LABEL_COLUMNS + 4);
         float bar = higherOf(lowerOf(BAR_SHARE * hud.height, panel.width - labelWidth - hud.columns(12)), 0.0f);
-        hud.put(panel, 0, label, WHITE);
+        hud.putOpening(panel, 0, label, WHITE);
         hud.fillBar(panel.x + labelWidth, panel.y, bar, share, color);
         hud.put(panel, labelWidth + bar + hud.padding(), after, DIM);
         panel.advance();
@@ -320,12 +329,12 @@ Box titledAmong(ref Hud hud, Box box, const(char)[] title, const(RowButton)[] bu
     float band = row + 2 * pad;
     hud.rect(box.x + hud.scale, box.y + hud.scale, box.w - 2 * hud.scale, band - hud.scale, TITLE_BAND);
     foreach_reverse (ref button; buttons) {
-        float wide = lowerOf(hud.columns(cast(uint) button.label.length + 2), box.w / (buttons.length + 2));
+        float wide = hud.columns(cast(uint) button.label.length + 2);
         right -= wide;
         hud.button(Box(right, box.y + pad, wide, row), button.label, Maybe!UiAction.of(button.action));
         right -= pad;
     }
-    hud.clippedText(box.x + inset, box.y + pad + floorf((row - hud.atlas.lineHeight) / 2), right - box.x - inset, title, GOLD);
+    hud.clippedOpening(box.x + inset, box.y + pad + floorf((row - hud.atlas.lineHeight) / 2), right - box.x - inset, title, GOLD);
     return Box(box.x + inset, box.y + band + inset, box.w - 2 * inset, box.h - band - 2 * inset);
 }
 

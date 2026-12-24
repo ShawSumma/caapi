@@ -11,21 +11,31 @@ extend material [
     base:fern base:flower base:thornbush base:moss base:mushroom-cap base:petals base:pollen
 ] { break-seconds: 0.3 }
 
-extend material [base:ice base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster] { break-seconds: 3, mining-tier: 1 }
-extend material [base:lava base:light-panel base:sunlight] { break-seconds: 4.5 }
+extend material [base:ice base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:yellow-tile] { break-seconds: 3, mining-tier: 1 }
+extend material [base:lava base:light-panel] { break-seconds: 4.5 }
+extend material base:sunlight { break-seconds: 4.5, title: "sun lamp" }
 extend material [base:copper-ore base:sulfur] { break-seconds: 4.5, mining-tier: 2 }
 extend material base:iron-ore { break-seconds: 4.5, mining-tier: 3 }
 extend material base:steel { break-seconds: 4.5, mining-tier: 4 }
 
-material beacon { color: #78e6ff, glows, fills -> beacon-role, about: "The blue needle of the compass always points at it, with how far it is." }
-material workbench { color: #a07846, grain: 0.08, about: "Set it down and use it: the first tools and stations are made at it." }
-material furnace { color: #5f5a58, grain: 0.15, mining-tier: 1, burns, about: "Smelts ore, melts sand, fires clay and chars wood, where the air burns." }
-material anvil { color: #464850, grain: 0.05, mining-tier: 1, about: "Where metal is worked into tools and instruments." }
-material sieve { color: #aa8c64, grain: 0.2, about: "Gets a little ore out of plain rock." }
-material fine-sieve { color: #be7d50, grain: 0.18, mining-tier: 1, about: "Gets three times what a sieve does." }
-material spool { color: #be96ff, glows, icon: electrical, signal: spool, break-seconds: 0.3, fills -> spool-role, about: "Carried blank, the next recording goes onto it. Set down, it starts a clone that plays what it holds. Use it to say whether it always loops or waits for a signal." }
-material spool-editor { color: #846cb0, grain: 0.06, icon: station, fills -> spool-editor-role, about: "Changes how long a spool's loop lasts, and copies it with some loss." }
-material collating-desk { color: #d6b048, grain: 0.04, icon: station, glows, unbreakable, fills -> collating-desk-role, about: "Copies a spool without loss, for three blank ones." }
+extend material [base:mist-stone base:mist-light] { about: "You can see and stand on it only while your mist sense is on." }
+extend material [base:tide-stone base:tide-light] { about: "You can see and stand on it only while your tide sense is on." }
+extend material [base:ember-stone base:ember-light] { about: "You can see and stand on it only while your ember sense is on." }
+extend material base:rockglow { about: "A glowing plant that grows on bare rock." }
+extend material base:hangvine { about: "A vine that hangs from rock. You can climb it." }
+extend material base:hangfruit { about: "The glowing fruit of a hangvine. It can be eaten." }
+extend material base:manyhead { about: "The stem of a branching plant that grows on bare rock." }
+extend material base:manyhead-bud { about: "The glowing bud of a manyhead plant. It can be eaten." }
+
+material beacon { color: #78e6ff, glows, fills -> beacon-role, about: "The blue compass needle always points to it and shows the distance." }
+material workbench { color: #a07846, grain: 0.08, about: "Place it, then use it to make your first tools and stations." }
+material furnace { color: #5f5a58, grain: 0.15, mining-tier: 1, burns, about: "Smelts ore, melts sand, fires clay and turns wood into charcoal. It needs air that can feed a fire." }
+material anvil { color: #464850, grain: 0.05, mining-tier: 1, about: "Makes tools and instruments from metal." }
+material sieve { color: #aa8c64, grain: 0.2, about: "Makes {game:sieve-copper.produces.yield} ore from {game:sieve-copper.consumes.count} rock." }
+material fine-sieve { color: #be7d50, grain: 0.18, mining-tier: 1, about: "Makes {game:fine-sieve-copper.produces.yield} ore from {game:fine-sieve-copper.consumes.count} rock." }
+material spool { color: #be96ff, glows, icon: electrical, signal: spool, break-seconds: 0.3, fills -> spool-role, about: "If you carry a blank spool, your next recording goes onto it. Place a recorded spool to start its clone there. Use it to choose when the clone runs." }
+material spool-editor { color: #846cb0, grain: 0.06, icon: station, fills -> spool-editor-role, about: "Changes how long a recorded spool runs before it repeats. It also copies spools, but each copy is worse than the last." }
+material collating-desk { color: #d6b048, grain: 0.04, icon: station, glows, unbreakable, fills -> collating-desk-role, about: "Copies a recorded spool perfectly. Uses 3 blank spools." }
 
 recipe game:make-spool-editor {
     seconds: 3
@@ -35,12 +45,12 @@ recipe game:make-spool-editor {
     consumes -> game:lens { count: 3 }
 }
 
-material pamphlet { color: #e8e0c4, grain: 0.04, break-seconds: 0.3, about: "Use it where it lies to read what it says." }
+material pamphlet { color: #e8e0c4, grain: 0.04, break-seconds: 0.3, about: "Use it where it lies to read it." }
 
-ware copper-bar { color: #c87846 }
-ware iron-bar { color: #afafb4 }
-ware lens { color: #bee1f0, fills -> lens-role, about: "Spent to glide to what you zoomed in on, with a glider equipped." }
-ware charcoal { color: #2d2826 }
+ware copper-bar { color: #c87846, about: "Made from copper ore in a furnace. Used for tools, wires and pipes." }
+ware iron-bar { color: #afafb4, about: "Made from iron ore in a furnace. Used for tools, instruments and steel." }
+ware lens { color: #bee1f0, fills -> lens-role, about: "A part of beacons, spools and instruments. Gliding uses up 1." }
+ware charcoal { color: #2d2826, about: "Put 1 in a furnace with 3 ore to get 3 bars instead of 1." }
 
 table station [placed-as ->] {
     workbench-station [workbench]
@@ -53,6 +63,11 @@ table station [placed-as ->] {
 group game:copper-hosts {
     label: "marble or slate"
     member -> [base:marble base:slate]
+}
+
+group game:coppers {
+    label: "copper"
+    member -> [base:copper-ore game:copper-bar]
 }
 
 group game:iron-hosts {
@@ -122,7 +137,7 @@ group game:waters {
 
 group game:masonry {
     label: "masonry"
-    member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile]
+    member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile base:yellow-tile]
 }
 
 group game:cloth {
@@ -137,93 +152,93 @@ group game:lamps {
 
 group game:built-materials {
     label: "built material"
-    member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile base:wallpaper base:stained-wallpaper base:carpet base:damp-carpet base:red-carpet base:light-panel base:sunlight base:steel]
+    member -> [base:grey-brick base:white-brick base:concrete base:wet-concrete base:plaster base:ceiling-tile base:yellow-tile base:wallpaper base:stained-wallpaper base:carpet base:damp-carpet base:red-carpet base:light-panel base:sunlight base:steel]
 }
 
 extend material in game:built-materials { laid-by: "the builders", laid-years: 240, laid-over: 80 }
 
 table found-tape [title: weight: copies: walks: jumps: share:] {
-    found-walk ["someone's walk, and it plays anywhere" 0 0 4 1 1]
-    found-heavy-walk ["someone's walk, wound at 2 g" 2 0 4 1 1]
-    found-worn-copy ["a copy of a copy of a copy: whoever it was only jumps" 0 3 4 3 1]
+    found-walk ["recorded spool, works anywhere" 0 0 4 1 1]
+    found-heavy-walk ["recorded spool, made at 2 g" 2 0 4 1 1]
+    found-worn-copy ["worn-out copy, its clone only jumps" 0 3 4 3 1]
 }
 
 ware glider {
     color: #c4965c
     equips: frame { kicks, glides }
     fills -> glider-role
-    about: "Equipped, it pushes you off a wall you jump beside with no movement key held, zooms, and with a lens carries you to what you zoomed in on."
+    about: "Put it in the frame slot. Jump next to a wall without holding a movement key to push off from it. Hold the zoom key to zoom, then let go to glide there. Each glide uses 1 lens."
 }
 
-ware tag-reader { color: #8c96c8, equips: instrument, fills -> tag-reader-role, about: "Equipped, it tells who set a block down and when: use the block with an empty hand." }
-ware rangefinder { color: #b4a078, icon: instrument, baseline: 0.1, about: "Held and used, it sights what you look at from two eyes a little apart and gives the distance by the rule for flat ground. Far things all read about one." }
+ware tag-reader { color: #8c96c8, equips: instrument, fills -> tag-reader-role, about: "Shows who placed a block, and when. Put it in an instrument slot, then use a block with an empty hand." }
+ware rangefinder { color: #b4a078, icon: instrument, baseline: 0.1, about: "Hold it and use it to measure the distance to what you look at. It assumes that space is flat, so it is wrong for anything far away." }
 recipe make-rangefinder { seconds: 3, at -> anvil-station, produces -> rangefinder, consumes -> [lens { count: 3 } copper-bar { count: 3 }] }
-ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Equipped, it reads the air truly, on the map beside the place you stand in." }
-ware votive { color: #8e7a5e, fills -> votive-role, about: "A small figure cast from a temple's old iron. Laid on an altar, it carries whoever lays it to a place they marked, and is gone." }
-ware clockwork { color: #b8995a, icon: part, fills -> clockwork-role, about: "A logic block geared to steel hands. Set into a station, it makes one of the station's recipes by itself, over and over, from what the station's store holds, while its place is loaded. Use the station and press clockwork to set it in." }
+ware air-cell { color: #a0d2d2, equips: instrument, fills -> air-cell-role, about: "Shows exact air values on the map screen, next to the place you are in. Put it in an instrument slot." }
+ware votive { color: #8e7a5e, fills -> votive-role, about: "Use it at a temple altar to travel to a place you marked. It is used up. Temples keep some in their chests." }
+ware clockwork { color: #b8995a, icon: part, fills -> clockwork-role, about: "Works a station for you, as long as the station has the ingredients. Open a station and click Clockwork to install it." }
 
 table ware [color: mining-tier: equips: about:] {
-    wooden-pickaxe [#a67c48 1 tool "Equipped or in your hand, it breaks stone."]
-    stone-pickaxe [#807e7a 2 tool "Equipped or in your hand, it breaks copper ore and sulfur too."]
-    copper-pickaxe [#c87846 3 tool "Equipped or in your hand, it breaks iron ore too."]
-    iron-pickaxe [#afafb4 4 tool "Equipped or in your hand, it breaks steel too."]
+    wooden-pickaxe [#a67c48 1 tool "Breaks stone. Put it in the tool slot and it works whatever you hold."]
+    stone-pickaxe [#807e7a 2 tool "Breaks everything a wooden pickaxe does, and also copper ore and sulfur. It is faster."]
+    copper-pickaxe [#c87846 3 tool "Breaks everything a stone pickaxe does, and also iron ore. It is faster."]
+    iron-pickaxe [#afafb4 4 tool "Breaks everything a copper pickaxe does, and also steel. It is faster."]
 }
 
 insight charring {
-    title: "charring"
-    notice: "Wood left in the furnace's heat turns to charcoal, and charcoal worked through ore gives back more metal."
+    title: "Charcoal"
+    notice: "Wood turns to charcoal in a furnace, and ore smelted with charcoal gives more metal."
     noticed: working { worked -> furnace-station }
 }
 
 insight sifting {
-    title: "sifting"
-    notice: "Loam, grass and dirt are sand and clay held together. Sifted, they come apart, and the finest of them melts to glass."
+    title: "Sifting"
+    notice: "Loam, grass and dirt are sand and clay mixed together. Sift them at a workbench to separate them. The finest soils melt to glass."
     noticed: breaking { broken -> siftable }
 }
 
 insight quenching {
-    title: "quenching"
-    notice: "Water poured over hot sand sets more glass, and lava cools to glass."
+    title: "Cooling glass"
+    notice: "Water added to sand in a furnace gives more glass. Lava cools to glass."
     noticed: breaking { broken -> waters }
 }
 
 insight salvage {
-    title: "salvage"
-    notice: "What others built can be taken apart: masonry stacks into a furnace, cloth chars, lamps keep their glass and steel gives back its iron."
+    title: "Taking buildings apart"
+    notice: "You can take apart what others built. Masonry makes a furnace, cloth makes charcoal, lamps give glass and steel gives iron."
     noticed: breaking { broken -> built-materials }
 }
 
 insight sieving {
-    title: "sieving"
-    notice: "Every stone holds a little of the ore that veins in it: crushed through a sieve, {game:sieve-copper.consumes.count} of a host rock give up one ore, and the deepest rocks give more iron than the rocks above them. A vein gives one ore for every block."
+    title: "Ore from rock"
+    notice: "Rock holds a little of the ore that is found in it. A sieve makes 1 ore from {game:sieve-copper.consumes.count} rock. The deepest rocks give more iron than the ones above them. A vein gives 1 ore for every block."
     noticed: working { worked -> sieve-station }
 }
 
 template rumor { noticed: reading { read -> pamphlet } }
 
 insight rumor-quarter-turn like rumor {
-    title: "a rumor: the quarter turn"
-    notice: "Walk five equal lengths, turning right after each, and you stand where you began, facing the way you set out. Only the compass disagrees, by a quarter turn."
+    title: "The quarter turn"
+    notice: "Walk 5 equal lengths and turn right by a quarter after each. You are back where you began and face the same way. Only the compass has turned, by a quarter."
 }
 
 insight rumor-panels like rumor {
-    title: "a rumor: the light panels"
-    notice: "The panels that light these rooms are mostly glass. A furnace would give it back."
+    title: "The light panels"
+    notice: "The panels that light these rooms are mostly glass. A furnace gets it back."
 }
 
 insight rumor-bindings like rumor {
-    title: "a rumor: bound in cloth"
-    notice: "Many of the books here are bound in cloth, and cloth chars in a furnace like wood."
+    title: "Bound in cloth"
+    notice: "Many of the books here are bound in cloth. Cloth turns to charcoal in a furnace, like wood."
 }
 
 insight rumor-ores like rumor {
-    title: "a rumor: where the ores keep"
-    notice: "Copper keeps to marble and slate, iron to the hard rocks further down, sulfur to the pale layered stone near the top."
+    title: "Where ores are found"
+    notice: "Copper is found in marble and slate, iron in the hard rocks further down, and sulfur in the pale layered stone near the top."
 }
 
 insight rumor-charcoal like rumor {
-    title: "a rumor: ore and charcoal"
-    notice: "Ore smelted alone gives back less metal than ore worked with charcoal."
+    title: "Ore and charcoal"
+    notice: "Ore smelted alone gives less metal than ore smelted with charcoal."
 }
 
 recipe game:planks {
@@ -240,7 +255,7 @@ recipe game:make-workbench {
     consumes -> base:wood-planks { count: 9 }
 }
 
-ware chisel { color: #96826e, icon: tool, fills -> chisel-role, about: "Held, with use held on bare rock, it chips pieces off and leaves the rock." }
+ware chisel { color: #96826e, icon: tool, fills -> chisel-role, about: "Hold it and mine bare rock to cut off small pieces. The rest of the block stays. A better pickaxe makes it faster too." }
 
 recipe game:make-chisel {
     seconds: 1
@@ -250,12 +265,12 @@ recipe game:make-chisel {
 }
 
 insight game:chipping {
-    title: "chipping"
-    notice: "Hold use on bare rock with a chisel in hand and now and then a piece comes away, leaving the rock as it was. It is slow beside a pickaxe, but a clone carrying a chisel will keep at it."
+    title: "Chisels"
+    notice: "A chisel cuts pieces off bare rock and leaves the block standing. It is slower than a pickaxe, but the rock never runs out, so a clone can keep at it."
     noticed: working { worked -> workbench-station }
 }
 
-material chest { color: #8c6236, grain: 0.1, container, signal: container, about: "Holds as much as you do. Breaking it gives you what is in it." }
+material chest { color: #8c6236, grain: 0.1, container, signal: container, about: "Has as many slots as your inventory. If you break it, you get what is in it." }
 
 recipe game:make-chest {
     seconds: 2
@@ -264,44 +279,44 @@ recipe game:make-chest {
     consumes -> base:wood-planks { count: 9 }
 }
 
-template wire { grain: 0, ink: #ffffff, break-seconds: 0.5, signal: conductor, about: "Wires of one color that touch share every signal any of them is given, added up. Use one to read it." }
+template wire { grain: 0, ink: #ffffff, break-seconds: 0.5, signal: conductor, about: "Wires of the same color that touch share all their signals. Signals with the same name are added up. Use a wire to read it." }
 material red-wire like wire { color: #b03a30, mark: thin }
 material yellow-wire like wire { color: #a08618, mark: double }
 material green-wire like wire { color: #2e8440, mark: thick }
 material blue-wire like wire { color: #3058b0, mark: dotted }
 material violet-wire like wire { color: #8438a0, mark: cored }
 group wires { label: "wire", member -> [red-wire yellow-wire green-wire blue-wire violet-wire] }
-material logic-block { color: #32343c, grain: 0.03, glows, break-seconds: 0.5, signal: logic, about: "Reads the wires touching it, works out up to six lines you write, such as c = a + 1, and puts what they make on the wires touching it, sixty times a second. Use it to write the lines and choose which wire colors it hears and sends on." }
-material lever { color: #785a46, break-seconds: 0.5, signal: lever, turns -> lever-on, about: "Use it to turn it on and off. On, it gives the signal a, as 1." }
-material lever-on { color: #a08c46, glows, break-seconds: 0.5, signal: lever, turns -> lever, unsignaled -> lever, about: "On, it gives the signal a, as 1." }
-material tally { color: #6e5a8c, break-seconds: 0.5, signal: tally, about: "Gives how many of each item the chests touching it hold." }
-material signal-lamp { color: #3c3a34, grain: 0.04, break-seconds: 0.5, signal: reactor, signaled -> signal-lamp-lit, about: "Lit while its condition holds of the signals touching it." }
-material signal-lamp-lit { color: #ffe696, glows, break-seconds: 0.5, signal: reactor, unsignaled -> signal-lamp, about: "Lit while its condition holds of the signals touching it." }
-template shown { glows, break-seconds: 0.5, signal: display, unsignaled -> signal-display }
+material logic-block { color: #32343c, grain: 0.03, glows, break-seconds: 0.5, signal: logic, about: "Runs up to 6 rules, 60 times a second. A rule such as c = a + 1 reads the wires next to the block and writes its result to them. Use it to write the rules." }
+material lever { color: #785a46, break-seconds: 0.5, signal: lever, turns -> lever-on, about: "Use it to turn it on and off. While it is on, it sends signal a with the value 1." }
+material lever-on { color: #a08c46, glows, break-seconds: 0.5, signal: lever, turns -> lever, unsignaled -> lever, about: "While it is on, it sends signal a with the value 1." }
+material tally { color: #6e5a8c, break-seconds: 0.5, signal: tally, about: "Counts the items in the chests next to it and sends the count of each as a signal." }
+material signal-lamp { color: #3c3a34, grain: 0.04, break-seconds: 0.5, signal: reactor, signaled -> signal-lamp-lit, about: "Lights up while its condition is true. Use it to write the condition." }
+material signal-lamp-lit { color: #ffe696, glows, break-seconds: 0.5, signal: reactor, unsignaled -> signal-lamp, about: "Lights up while its condition is true. Use it to write the condition." }
+template shown { title: "digit display", glows, break-seconds: 0.5, signal: display, unsignaled -> signal-display }
 
-material signal-display { color: #101418, glows, break-seconds: 0.5, signal: display, about: "Shows one digit of a number as a green that is brighter the higher the digit, and red for a minus. Look at it to read the digit. Use it to say which number, and which digit of it." }
-material display-0 like shown { title: "display: 0", color: #14281a, shows: 0 }
-material display-1 like shown { title: "display: 1", color: #1a3c26, shows: 1 }
-material display-2 like shown { title: "display: 2", color: #205032, shows: 2 }
-material display-3 like shown { title: "display: 3", color: #28643e, shows: 3 }
-material display-4 like shown { title: "display: 4", color: #30784a, shows: 4 }
-material display-5 like shown { title: "display: 5", color: #3a8e58, shows: 5 }
-material display-6 like shown { title: "display: 6", color: #46a466, shows: 6 }
-material display-7 like shown { title: "display: 7", color: #56ba76, shows: 7 }
-material display-8 like shown { title: "display: 8", color: #66d086, shows: 8 }
-material display-9 like shown { title: "display: 9", color: #78e696, shows: 9 }
-material display-minus like shown { title: "display: minus", color: #c83c32, shows: 10 }
+material signal-display { title: "digit display", color: #101418, glows, break-seconds: 0.5, signal: display, about: "Shows 1 digit of a signal. The green is brighter for a higher digit, and red is a minus sign. Look at it to read the digit. Use it to choose the signal and the digit." }
+material display-0 like shown { color: #14281a, shows: 0 }
+material display-1 like shown { color: #1a3c26, shows: 1 }
+material display-2 like shown { color: #205032, shows: 2 }
+material display-3 like shown { color: #28643e, shows: 3 }
+material display-4 like shown { color: #30784a, shows: 4 }
+material display-5 like shown { color: #3a8e58, shows: 5 }
+material display-6 like shown { color: #46a466, shows: 6 }
+material display-7 like shown { color: #56ba76, shows: 7 }
+material display-8 like shown { color: #66d086, shows: 8 }
+material display-9 like shown { color: #78e696, shows: 9 }
+material display-minus like shown { color: #c83c32, shows: 10 }
 recipe make-signal-display { seconds: 1, at -> workbench-station, produces -> signal-display, consumes -> [wires lens] }
 
-material signal-door { color: #5a6e78, grain: 0.05, break-seconds: 1, signal: reactor, signaled -> signal-door-open, about: "A block you can walk through while its condition holds." }
-material signal-door-open { color: #8cb4c8, grain: 0.02, see-through, passable, break-seconds: 1, signal: reactor, unsignaled -> signal-door, about: "Open while its condition holds." }
-template pipe-like { grain: 0.03, see-through, break-seconds: 0.3, conveys: pipe, signal: pipe, about: "Carries items one at a time toward the nearest outlet that will take them. Use it to set a condition, a filter and what it tells the wires touching it. A better pipe carries faster." }
+material signal-door { color: #5a6e78, grain: 0.05, break-seconds: 1, signal: reactor, signaled -> signal-door-open, about: "You can walk through it while its condition is true. Use it to write the condition." }
+material signal-door-open { color: #8cb4c8, grain: 0.02, see-through, passable, break-seconds: 1, signal: reactor, unsignaled -> signal-door, about: "You can walk through it while its condition is true. Use it to write the condition." }
+template pipe-like { grain: 0.03, see-through, break-seconds: 0.3, conveys: pipe, signal: pipe, about: "Carries items one at a time to the nearest outlet with room for them. Iron pipes are 2 times as fast, steel pipes 4 times. Use it to choose which item it carries and when." }
 material pipe like pipe-like { color: #a8b0a4, carry-seconds: 0.2 }
 material iron-pipe like pipe-like { color: #c4c8d2, carry-seconds: 0.1 }
 material steel-pipe like pipe-like { color: #6e8cb4, carry-seconds: 0.05 }
-material pipe-carrying { color: #d8b048, grain: 0.03, break-seconds: 0.3, conveys: pipe, unsignaled -> pipe, about: "A pipe with an item in it." }
-material pipe-inlet { color: #8c7a3c, grain: 0.04, break-seconds: 0.5, conveys: inlet, signal: conveyor, about: "Takes items out of a chest touching it into a pipe touching it." }
-material pipe-outlet { color: #4a7a5a, grain: 0.04, break-seconds: 0.5, conveys: outlet, signal: conveyor, about: "Puts items from a pipe touching it into a chest touching it." }
+material pipe-carrying { title: "pipe", color: #d8b048, grain: 0.03, break-seconds: 0.3, conveys: pipe, unsignaled -> pipe, about: "Carries items one at a time to the nearest outlet with room for them." }
+material pipe-inlet { color: #8c7a3c, grain: 0.04, break-seconds: 0.5, conveys: inlet, signal: conveyor, about: "Takes items out of the chest or station next to it and puts them into the pipe next to it." }
+material pipe-outlet { color: #4a7a5a, grain: 0.04, break-seconds: 0.5, conveys: outlet, signal: conveyor, about: "Takes items from the pipe next to it and puts them into the chest or station next to it." }
 
 recipe make-wire { seconds: 0.5, at -> workbench-station, produces -> red-wire { yield: 9 }, consumes -> [copper-bar base:clay] }
 recipe make-red-wire { seconds: 0.5, at -> workbench-station, produces -> red-wire, consumes -> wires }
@@ -319,30 +334,6 @@ recipe make-iron-pipe { seconds: 1, at -> anvil-station, produces -> iron-pipe {
 recipe make-steel-pipe { seconds: 1, at -> anvil-station, produces -> steel-pipe { yield: 9 }, consumes -> [iron-pipe { count: 9 } base:steel] }
 recipe make-pipe-inlet { seconds: 1, at -> workbench-station, produces -> pipe-inlet, consumes -> [pipe base:wood-planks { count: 3 }] }
 recipe make-pipe-outlet { seconds: 1, at -> workbench-station, produces -> pipe-outlet, consumes -> [pipe base:wood-planks { count: 3 }] }
-
-guide-page guide-signals {
-    title: "signals"
-    topic: "Signals"
-    text: "Wires of one color that touch make one network. Wires of different colors do not join. Everything given to a network is added up, and every wire of it has the sum: many signals at once, each with a name and a whole number. A name is a letter or an item. Look at a wire to read it, or use it to read all of it.|A lever gives a, as 1. A tally gives how many of each item the chests touching it hold. Lamps and doors react: use one and write a condition, such as iron-ore > 20. Left empty, any signal above nothing will do. A display shows one digit: write what number and which digit, 0 for ones, 1 for tens. Set several side by side for a long one."
-}
-
-guide-page guide-logic {
-    title: "logic blocks"
-    topic: "Signals"
-    text: "A logic block reads every wire touching it and puts what it makes on every wire touching it. Use it to write up to six lines, each a name, = and a value or two values with an op between: c = a + b, d = iron-ore > 20. The ops are + - * / rest, > < equals, and, or. Comparing gives 1 or 0. Each line sees what the lines above it made. A name it makes is its own: it reads what it made the tick before, not the wires, so c = c + 1 counts.|Use it also to choose the wire colors it hears and the colors it sends on. Hearing red and sending only on blue, it reads the red wires and answers on the blue ones, so signals go one way through it. A line such as b = a carries a from one color to the other."
-}
-
-guide-page guide-pipes {
-    title: "pipes"
-    topic: "Pipes"
-    text: "An inlet takes items out of a chest touching it, a line of pipes carries them, and an outlet puts them into a chest touching it. Items go to the nearest outlet that will take them and wait where they are if none will. Iron pipes carry twice as fast, steel pipes four times.|Use a pipe, an inlet or an outlet to say which one item it moves, and when: a condition on the signals of a wire touching it. A chest has the same under circuit. All of them can tell the wires touching them what they hold, and choose which colors of wire they hear and send on.|Signals and pipes work while the place they are in is loaded around you."
-}
-
-guide-page guide-clockworks {
-    title: "clockworks"
-    topic: "Pipes"
-    text: "A clockwork is cast at a lab from a logic block and steel. Set into a station, it makes one of the station's recipes by itself, over and over, as you would make it there: the same ingredients, the same time, the station's own air, and only where what the recipe asks for touches the station, as aurora for a cut lens. Use the station and press clockwork to set one in and choose what it makes.|It works from the station's store. An outlet touching the station puts into the store what the recipe takes and nothing else. An inlet touching it takes out everything else, first what it made. You can open the store yourself. A wire, lever or tally touching the station sets it going: write a condition, such as a > 0. With none touching it, it always works. Stop stops it, and its screen says what it waits for.|It works while its place is loaded around you, as pipes do. A lab with a clockwork set to cast votives still needs temple iron, and that lies only in the temples on the bottom rock."
-}
 
 recipe game:make-wooden-pickaxe {
     seconds: 1.5
@@ -540,10 +531,9 @@ recipe game:make-spool {
     consumes -> game:lens
 }
 
-insight game:rumor-spool {
-    title: "a rumor: spools"
-    notice: "A spool remembers a walk. Wind one while you work and set it down: someone who is not there walks it again from that spot, over and over, and may set down spools of their own."
-    noticed: reading { read -> pamphlet }
+insight game:rumor-spool like rumor {
+    title: "Spools"
+    notice: "Record a spool while you work, then place it. A clone repeats what you did from that spot, over and over. It can even place spools of its own."
 }
 
 recipe game:spool-beacon {
@@ -655,203 +645,262 @@ recipe game:steel-anvil {
     consumes -> base:steel
 }
 
-goal game:find-wood {
-    title: "find wood"
-    text: "Look at a tree trunk and hold {mine} until it breaks. Bare hands are enough. Walk with {forward} {left} {back} {right}, jump with {jump}."
-    broke -> game:woods
+goal find-wood {
+    title: "Find wood"
+    text: "Look at a tree trunk and hold {mine} until it breaks. You need no tool. Walk with {forward} {left} {back} {right} and jump with {jump}."
+    broke -> woods
 }
 
-goal game:first-planks {
-    title: "make planks"
-    text: "Open the inventory with {inventory} and click a recipe on the right. What you cannot make yet shows what it is short of."
+goal first-planks {
+    title: "Make planks"
+    text: "Press {inventory} to open your inventory, then click the wood planks recipe. Recipes you cannot make yet show what is missing."
     made -> base:wood-planks
+    after -> find-wood
 }
 
-goal game:first-workbench {
-    title: "make a workbench"
-    text: "Nine planks in the inventory ({inventory}). Queue it and the planks it needs are queued too."
-    made -> game:workbench
+goal first-workbench {
+    title: "Make a workbench"
+    text: "Make it in your inventory ({inventory}) from {game:make-workbench.consumes.count} planks. If you have wood, the missing planks are made first."
+    made -> workbench
+    after -> first-planks
 }
 
-goal game:set-down-workbench {
-    title: "set the workbench down"
-    text: "Pick its slot with a number key or {previousSlot} and {nextSlot}, look at the ground and press {use}. Press {use} on it to open it."
-    placed -> game:workbench
+goal set-down-workbench {
+    title: "Place the workbench"
+    text: "Pick its slot with a number key, look at the ground and press {use}. Then press {use} on the workbench to open it."
+    placed -> workbench
+    after -> first-workbench
 }
 
-goal game:first-pickaxe {
-    title: "make a pickaxe"
-    text: "At the workbench, from {game:make-wooden-pickaxe.consumes.count} planks. It goes into the tool slot by itself if that is empty. The inventory shows what you have equipped."
-    made -> game:wooden-pickaxe
+goal first-pickaxe {
+    title: "Make a pickaxe"
+    text: "Make it at the workbench from {game:make-wooden-pickaxe.consumes.count} planks. It goes into the tool slot of your inventory, where it works whatever you hold."
+    made -> wooden-pickaxe
+    after -> set-down-workbench
 }
 
-goal game:first-clone {
-    title: "let a clone work"
-    text: "Press {record}, mine a few blocks, and press {record} again: a clone of you does the same where you began, over and over, with the pickaxe you used, and keeps what it mines. Look at it and press {use} to take what it has. {clones} lists your clones."
+goal first-clone {
+    title: "Let a clone work"
+    text: "Press {record}, mine a few blocks and press {record} again. A clone now repeats it and keeps what it mines. Press {use} on the clone to take that."
     cloned
+    after -> first-pickaxe
 }
 
-goal game:find-stone {
-    title: "mine stone"
-    text: "Dig down through the soil or find a slope of bare rock. The name of what you look at is at the top right, with what it needs."
-    broke -> game:stones
+goal find-stone {
+    title: "Mine stone"
+    text: "Dig down through the soil, or look for bare rock on a slope. The top right shows the name of what you look at and the pickaxe it needs."
+    broke -> stones
+    after -> first-pickaxe
 }
 
-goal game:first-furnace {
-    title: "make a furnace"
-    text: "Nine stone at the workbench. Set down, it smelts ore, sand and clay and chars wood."
-    made -> game:furnace
+goal first-furnace {
+    title: "Make a furnace"
+    text: "Make it at the workbench from {game:make-furnace.consumes.count} stone. It turns ore into metal, sand into glass and wood into charcoal."
+    made -> furnace
+    after -> find-stone
 }
 
-goal game:look-at-map {
-    title: "mark this place"
-    text: "Space is wide here: the farther you go, the more there is. Open the map with {mark}, mark where you are, and {nextMark} leads you back."
-    opened: "map"
+goal find-copper {
+    title: "Find copper"
+    text: "Copper ore is found in marble and slate. You need a stone pickaxe to mine it. A sieve also makes 1 ore from {game:sieve-copper.consumes.count} marble or slate."
+    broke -> coppers
+    after -> find-stone
 }
 
-goal game:find-copper {
-    title: "find copper"
-    text: "Copper ore keeps to marble and slate, and takes a stone pickaxe. Nine of either rock through a sieve also gives one."
-    broke -> base:copper-ore
+goal first-anvil {
+    title: "Make an anvil"
+    text: "Make it at the workbench from 3 copper bars and 3 stone. In a furnace, 3 ore make 1 bar. With 1 charcoal added they make 3 bars."
+    made -> anvil
+    after -> [find-copper first-furnace]
 }
 
-goal game:first-anvil {
-    title: "make an anvil"
-    text: "Three copper bars from the furnace and three stone, at the workbench. Charcoal in with the ore gives three bars for one."
-    made -> game:anvil
+goal first-lens {
+    title: "Make a lens"
+    text: "Melt sand into glass in the furnace, then make 3 lenses from 1 glass at the workbench. Lenses are parts of beacons, spools and instruments."
+    made -> lens
+    after -> first-furnace
 }
 
-goal game:first-lens {
-    title: "grind a lens"
-    text: "Sand melts to glass in the furnace, glass grinds to lenses at the workbench. Lenses go into beacons, spools and instruments."
-    made -> game:lens
+goal first-spool {
+    title: "Make a blank spool"
+    text: "Make spools at the workbench from 1 plank and 1 lens. If you carry a blank spool, your next recording goes onto it. You can then place that clone anywhere."
+    made -> spool
+    after -> [first-lens first-clone]
 }
 
-goal game:first-spool {
-    title: "wind a spool"
-    text: "Press {record}, do some work, press {record} again: a clone repeats it for ever. With a blank spool carried the recording is kept on the spool instead."
-    made -> game:spool
+goal look-at-map { topic: "Finding the way", title: "Open the map", text: "Press {mark} to open the map. It shows the places you have been. You can mark places there and find the way back to them.", opened: "map" }
+goal quest-beacon { topic: "Finding the way", title: "Place a beacon", text: "Make it at the anvil from 1 lens and 1 copper bar. Once it is placed, the blue compass needle always points to it.", placed -> beacon, after -> [first-anvil first-lens] }
+goal quest-chisel { topic: "Mining and placing", title: "Make a chisel", text: "Make it at the workbench from {game:make-chisel.consumes.count} planks. Hold it and press {mine} on bare rock to cut off small pieces.", made -> chisel, after -> first-pickaxe }
+goal quest-chest { topic: "Mining and placing", title: "Place a chest", text: "Make it at the workbench from {game:make-chest.consumes.count} planks. It has as many slots as your inventory.", placed -> chest, after -> set-down-workbench }
+goal quest-sieve { topic: "Crafting", title: "Make a sieve", text: "Make it at the workbench from {game:make-sieve.consumes.count} planks. It makes 1 ore from {game:sieve-copper.consumes.count} rock that carries copper, iron or sulfur.", made -> sieve, after -> find-stone }
+goal quest-fine-sieve { topic: "Crafting", title: "Make a fine sieve", text: "Make it at the anvil from 1 sieve and 3 copper bars. It gives 3 times as much ore as a sieve.", made -> fine-sieve, after -> [quest-sieve first-anvil] }
+goal quest-iron-pickaxe { topic: "Crafting", title: "Make an iron pickaxe", text: "Make it at the anvil from 3 iron bars and 2 planks. Iron ore is found in the hard rocks further down and needs a copper pickaxe.", made -> iron-pickaxe, after -> first-anvil }
+goal quest-steel { topic: "Crafting", title: "Make steel", text: "Make it at the anvil from 3 iron bars and 1 charcoal.", made -> base:steel, after -> quest-iron-pickaxe }
+goal quest-wire { topic: "Signals", title: "Place a wire", text: "Make {game:make-wire.produces.yield} wires at the workbench from 1 copper bar and 1 clay. Wires of the same color that touch share their signals.", placed -> red-wire, after -> [first-furnace find-copper] }
+goal quest-lever { topic: "Signals", title: "Place a lever", text: "Make it at the workbench from 1 wire and 1 plank. While it is on, it sends signal a with the value 1.", placed -> lever, after -> quest-wire }
+goal quest-lamp { topic: "Signals", title: "Light a lamp", text: "Make a signal lamp at the workbench from 1 wire and 1 glass. Connect it to a lever with wires, use it and write a > 0 as its condition.", placed -> signal-lamp, after -> quest-lever }
+goal quest-logic { topic: "Signals", title: "Place a logic block", text: "Make it at the anvil from 3 wires and 1 iron bar. Use it to write rules such as c = a + 1.", placed -> logic-block, after -> [quest-lever first-anvil] }
+goal quest-tally { topic: "Signals", title: "Count a chest", text: "Make a tally at the workbench from 1 wire and 1 lens. Next to a chest, it sends the count of each item in the chest as a signal.", placed -> tally, after -> [quest-wire first-lens] }
+goal quest-pipe-inlet { topic: "Pipes", title: "Place an inlet", text: "Make it at the workbench from 1 pipe and 3 planks. Next to a chest, it takes items out of the chest and into pipes.", placed -> pipe-inlet, after -> [quest-chest first-furnace find-copper] }
+goal quest-pipe-outlet { topic: "Pipes", title: "Place an outlet", text: "Make it at the workbench from 1 pipe and 3 planks. It puts what the pipes carry into a chest.", placed -> pipe-outlet, after -> quest-pipe-inlet }
+goal quest-clones { topic: "Clones", title: "Look over your clones", text: "Press {clones} to list your clones, how far away they are and how often they repeat.", opened: "clones", after -> first-clone }
+goal quest-spool-editor { topic: "Clones", title: "Make a spool editor", text: "Make it at the workbench from 9 planks and 3 lenses. It changes how long a recorded spool runs, and copies spools.", made -> spool-editor, after -> first-spool }
+
+guide-section section-start { title: "Start here" }
+guide-section section-making { title: "Making things" }
+guide-section section-world { title: "The world" }
+guide-section section-clones { title: "Clones" }
+guide-section section-automation { title: "Automation" }
+guide-section section-life { title: "Life and body" }
+
+guide-page guide-start {
+    section -> section-start
+    title: "The basics"
+    text: "Everything here is made of blocks that you can take and place. You start with nothing.|Walk with {forward} {left} {back} {right}, jump with {jump} and look with the mouse. Hold {mine} to break a block. Press {use} to place a block or to use the one you look at.|Press {inventory} for your inventory and recipes, {mark} for the map, {journal} for the journal, {clones} for your clones and {guide} for this guide. Press [Esc] for the menu, where you can change the controls.|Click an item in the list on the left to see how to make it and what it is used for. Quests you can do now are in the list too. Click one to follow it. You can do them in any order, or none."
 }
 
-goal quest-iron-pickaxe { topic: "Crafting", title: "an iron pickaxe", text: "Iron keeps to the hard rocks further down and takes a copper pickaxe. Three bars at the anvil.", made -> game:iron-pickaxe }
-goal quest-sieve { topic: "Crafting", title: "a sieve", text: "Nine planks at the workbench. Nine of a host rock through it gives up an ore.", made -> game:sieve }
-goal quest-fine-sieve { topic: "Crafting", title: "a fine sieve", text: "A sieve and three copper bars at the anvil: three times the ore.", made -> game:fine-sieve }
-goal quest-steel { topic: "Crafting", title: "forge steel", text: "Three iron bars and charcoal at the anvil.", made -> base:steel }
-goal quest-beacon { topic: "Finding the way", title: "a beacon", text: "A lens and a copper bar at the anvil. Set down, the blue needle always points at it.", placed -> game:beacon }
-goal quest-chisel { topic: "Mining and placing", title: "a chisel", text: "Three planks at the workbench. In hand, with {use} held on bare rock, it chips pieces off without breaking it.", made -> game:chisel }
-goal quest-chest { topic: "Mining and placing", title: "a chest", text: "Nine planks. It holds as much as you do.", placed -> game:chest }
-goal quest-lever { topic: "Signals", title: "set a lever", text: "Wire and planks at the workbench. On, it gives the signal a.", placed -> game:lever }
-goal quest-wire { topic: "Signals", title: "lay a wire", text: "Copper and clay at the workbench give nine. Wires of one color that touch share every signal.", placed -> game:red-wire }
-goal quest-lamp { topic: "Signals", title: "light a lamp", text: "Wire and glass. Write a condition on it, such as a > 0, and wire it to the lever.", placed -> game:signal-lamp }
-goal quest-logic { topic: "Signals", title: "a logic block", text: "Three wires and an iron bar at the anvil. Write lines like c = a + 1 on it.", placed -> game:logic-block }
-goal quest-tally { topic: "Signals", title: "count a chest", text: "A tally beside a chest tells the wires touching it what the chest holds.", placed -> game:tally }
-goal quest-pipe-inlet { topic: "Pipes", title: "an inlet", text: "A pipe and three planks. Set against a chest, it takes items out into pipes.", placed -> game:pipe-inlet }
-goal quest-pipe-outlet { topic: "Pipes", title: "an outlet", text: "The same, the other way: it puts what pipes carry into a chest.", placed -> game:pipe-outlet }
-goal quest-spool-editor { topic: "Clones", title: "a spool editor", text: "Nine planks and three lenses: it changes how long a spool loops and copies it.", made -> game:spool-editor }
-goal quest-clones { topic: "Clones", title: "look over your clones", text: "{clones} lists them all, how far away they are and how long they loop.", opened: "clones" }
-
-guide-page game:guide-start {
-    title: "start here"
-    text: "This is a world in curved space. You are on foot, with nothing, and everything is made of blocks you can take and set down.|{forward} {left} {back} {right} walk, {jump} jumps, the mouse looks. Hold {mine} to break a block, press {use} to set one down or to use what you look at. {inventory} opens what you carry and what you can make. {guide} opens this guide, {journal} the journal, {mark} the map, {clones} your clones. Esc opens the menu, where the controls can be changed.|On the left is a page for every system. Below them is a page for what you look at and for each thing you carry: how it is made, what it goes into and what it does."
-}
-
-guide-page game:guide-space {
-    title: "curved space"
-    topic: "Space"
-    text: "Space here is hyperbolic. Lines that start side by side spread apart, and there is more room within a given distance than you expect, growing without end. Going straight and turning back is easy, finding a place again after wandering is not, so mark places.|Walking round a loop turns you. Five equal walks with a right turn after each bring you back where you started, facing as you set out, and the gold compass needle a quarter turn off. The needle keeps the way it was carried, so it tells you how much a loop has turned you.|The disk at the top right is the map of the ground about you, drawn so that all of it fits: gold lines are places you have been."
-}
-
-guide-page game:guide-gravity {
-    title: "ground and down"
-    topic: "Ground and gravity"
-    text: "Down is toward the nearest ground. Other grounds rise over this one, some with cities or rooms on them, and each pulls its own way: between two grounds down turns from one to the other.|In spun places, such as the Ship, down is the way the place says it is, and weight changes as you go. Look at a weight band to read the weight where it stands. Heavy weight slows mining and lowers jumps until your body is used to it.|Where weight is almost nothing you float: hold a movement key near a surface to pull along it."
-}
-
-guide-page game:guide-movement {
-    title: "getting about"
+guide-page guide-movement {
+    section -> section-start
+    title: "Moving around"
     topic: "Movement"
-    text: "You step up one block by walking into it. {jump} jumps, {sink} crouches.|With a glider equipped, hold {zoom} to zoom. Let go and, with a lens carried, you glide to what you zoomed in on, which costs the lens.|A kick-frame or a glider equipped pushes you off a wall: in the air beside one, press {jump} with no movement key held. With a movement key held nothing pushes you, so you can jump your way up a wall.|Kick-frames stand on roofs of a moon of the Ship. A glider is strapped together from one, or earned by walking out onto two moons."
+    text: "Walk into a block to step up onto it. Press {jump} to jump and hold {sink} to crouch.|Put a glider in the frame slot of your inventory to glide. Hold {zoom} to zoom in on a place, then let go to glide there. Each glide uses 1 lens.|A glider or a kick-frame also lets you push off walls. Next to a wall in the air, let go of the movement keys and press {jump}.|Kick-frames stand on roofs on Ochre, a moon of the Ship. You can make a glider from one, or earn it by walking on 2 moons."
 }
 
-guide-page game:guide-mining {
-    title: "mining and placing"
+guide-page guide-mining {
+    section -> section-start
+    title: "Mining and placing"
     topic: "Mining and placing"
-    text: "Hold {mine} on a block until the ring closes. Hard blocks need a better pickaxe, equipped or in your hand. The top right says which. A better pickaxe is also faster. Wood, then stone, then copper, then iron.|{use} sets down the block in your hand against what you look at. With {sink} held it sets down even on a block that would be used.|A chest holds as much as you do. Breaking it gives you what is in it. {drop} drops one of what you hold. Walk over it to pick it up.|A chisel in hand and {use} held on bare rock chips pieces off without breaking the rock."
+    text: "Hold {mine} on a block until the ring closes. Put your pickaxe in the tool slot of the inventory. It then works whatever you hold.|A wooden pickaxe breaks stone. A stone one also breaks copper ore and sulfur, a copper one iron ore, and an iron one steel. Better pickaxes are faster. The top right shows what a block needs.|Press {use} to place the block in your hand. Hold {sink} as well to place it against a block that would open.|A chest has as many slots as your inventory. If you break it, you get what is in it. Press {drop} to drop 1 item, and walk over it to pick it up.|Hold a chisel and mine bare rock to cut off small pieces. The rest of the block stays."
 }
 
-guide-page game:guide-crafting {
-    title: "making things"
-    topic: "Crafting"
-    text: "Recipes are beside the inventory ({inventory}) and at stations: workbench, furnace, anvil, sieve, press and lab. Set a station down and use it once. From then on its recipes are queued ahead for you, and its work moves on while you are near it.|Click makes one, right click three, click with {sink} held as many as you can pay for. What a job needs leaves your inventory at once. Cancelling gives it back. Ingredients you can make yourself are queued first.|The furnace needs air that burns. The map ({mark}) says beside the place you stand in how well it works there."
-}
-
-guide-page game:guide-ores {
-    title: "metal and glass"
-    topic: "Climate and terrain"
-    text: "Copper keeps to marble and slate, iron to the hard rocks further down, sulfur to the pale layered stone near the top. A sieve gets a little from the rock itself, nine rock to one ore. The fine sieve gets three times that.|One charcoal with three ore gives three bars in place of one. Wood and cloth char in a furnace. Sand melts to glass, and with water or ice gives three times as much. Loam, dirt and grass sift into sand or clay at a workbench.|What others built comes apart too: lamps are glass, steel is iron, masonry stacks into a furnace."
-}
-
-guide-page game:guide-journal {
-    title: "learning"
+guide-page guide-journal {
+    section -> section-start
+    title: "The journal"
     topic: "Learning"
-    text: "Breaking the right block, working at a station, reading a pamphlet or standing on a new ground makes you notice something, and the journal ({journal}) keeps it. No recipe is locked: what you notice tells you what is worth trying.|Some things you notice earn you something. The journal says how far along that is."
+    text: "You notice things when you break certain blocks, work at a station, read a pamphlet or walk on new ground. The journal ({journal}) keeps them. Some are hints for recipes, but no recipe is locked.|Noticing enough things earns upgrades. The journal shows your progress."
 }
 
-guide-page game:guide-navigation {
-    title: "finding the way"
-    topic: "Finding the way"
-    text: "The map ({mark}) shows where you have been: a card for each place with its rooms as rows, your marks on the row they were made in, and a line for each passage you walked. On it space marks the place you stand. Choose a mark with the movement keys or a click, and Enter leads to it and shows the way, n names it and backspace twice removes it. {nextMark} leads to home, then to each mark, then to nothing. The green needle points there and says how far and how far up or down.|A beacon is a block the blue needle always points at, with its distance beneath. The home mark is where you started.|A votive laid on an altar carries you to one of your marks, and is spent. Temples keep votives in their chests, a lab casts them from temple iron and steel, and a lab with a clockwork in it casts them by itself."
-}
-
-guide-page game:guide-clones {
-    title: "clones"
-    topic: "Clones"
-    text: "{record} starts a recording and {record} again ends it. A clone then repeats what you did from where you began: walking, jumping, mining, placing, using. It loops for ever, each loop a whole number of seconds.|A recording is made with your tools and what you wear. The rest of what you carry is set aside and comes back when you finish, with whatever you gathered. A tool that does something in the recording goes to the clone when it starts, and comes back when the clone is gone. One you did not use stays with you. The clone keeps what it mines and places only what you give it. Look at it and press {use} to trade. {clones} lists them all."
-}
-
-guide-page game:guide-spools {
-    title: "spools"
-    topic: "Clones"
-    text: "With a blank spool carried, a recording goes onto the spool. Set the spool down to start the clone there. Break it to stop the clone. Use it to choose how it plays: it always loops, or each loop needs a signal to start, or it needs the signal all the while and stands still without it. The spool editor changes how long a loop lasts and copies spools, losing something each time. A collating desk copies without loss."
-}
-
-guide-page game:guide-instruments {
-    title: "instruments"
-    text: "Boards are read by using them. Tag readers, air cells and assay kits work while equipped.|A tag reader tells who set a block down and when: use a block with an empty hand. An air cell reads the air truly, on the map ({mark}) beside the place you stand in.|A switching card lists steps. It follows the breakers and handles near it as you turn them. A stacking console keeps records of its own."
-}
-
-guide-page game:guide-traces {
-    title: "what others left"
-    topic: "Learning"
-    text: "What others built carries tags a tag reader tells, each block its own year, and so does some ground that only looks as if it had always lain there.|A spool found already set down in a bunker is wound: break it to carry it. Some play only at the weight they were wound at, and a copy of a copy of a copy only jumps.|A rangefinder, held and used, gives the distance to what you look at by the rule for flat ground, and reads about one for everything far. A stacking console whose exposures are aligned on the right reference marks a place on your map once it holds twenty-seven."
-}
-
-guide-page game:guide-air {
-    title: "air"
-    topic: "Air"
-    text: "Every ground has its own air, and on the moons it comes in layers by height. How well it burns sets how fast a furnace works, and where nothing burns it will not light. Thin or strange air also changes how plants ripen and how their genes change. Some air and some ground gives off vapor that settles in your body.|Frost at the edges of your sight is helium."
-}
-
-guide-page game:guide-structures {
-    title: "places to find"
-    topic: "Built worlds"
-    text: "Cities, backrooms, libraries, vaults and gardens stand on grounds risen over the land, and stairs, towers and trunks connect them. Ruins, bunkers, labs, geodes and temples lie under it. Caves run through the rock and open on the deep, where things hang.|The Ship hangs over all of it: find a trunk, a tall shaft with a landing at every edge, and climb it. Inside, weight is spin, cabins hang between pivots, and each cabin lets a trunk down to a ground of its own, some of them moons."
-}
-
-guide-page game:guide-deep {
-    title: "falling and the deep"
-    topic: "Falling and the deep"
-    text: "The rock has an end. Under the caves the ground is thick in some places and thin in others, and below it is the open: lattices, islands, and things that hang. A fall ends on rock in time, and you keep what you carry. The way back up is the trouble, so mark the way you came."
-}
-
-guide-page game:guide-perception {
-    title: "seeing"
-    topic: "Perception"
-    text: "Your eye sees three directions out of five colors of light, and what you take into your body turns those directions. It can also change the shapes of things, blur or sharpen them, or show blocks that were not there: hidden stones hold you up only while you see them.|A lens block does this only for what is seen through it. Lenses are cut from glass at an anvil, and only while you stand inside an aurora."
-}
-
-guide-page game:guide-saves {
-    title: "saving"
+guide-page guide-saves {
+    section -> section-start
+    title: "Saving"
     topic: "Saves"
-    text: "The game saves by itself, and when you leave. Each world can have several saves. The menu lists the newest first. Creative worlds let you take any block, fly and look at single structures, and are kept apart from survival ones."
+    text: "The game saves by itself, and when you leave. You can have several saves of each world.|In Creative you can take any item (press {catalog}), fly (press {fly}) and open single structures. Creative and Survival saves are kept apart."
+}
+
+guide-page guide-crafting {
+    section -> section-making
+    title: "Crafting"
+    topic: "Crafting"
+    text: "Recipes are next to your inventory ({inventory}) and at stations: the workbench, furnace, anvil, sieve, extract press and lab. Place a station and use it to see its recipes.|Click a recipe to make 1. Right-click to make 3. Click with {sink} held to make as many as you can. The materials leave your inventory at once, and you get them back if you cancel. If you can make a missing ingredient, it is made first.|Once a station is placed, you can queue its recipes from your inventory. They are made while you stand near the station.|A furnace needs air that can feed a fire. The map ({mark}) shows how well a furnace works where you are."
+}
+
+guide-page guide-ores {
+    section -> section-making
+    title: "Metal and glass"
+    topic: "Climate and terrain"
+    text: "Copper is found in marble and slate, iron in the hard rocks further down, and sulfur in the pale layered stone near the top. A sieve makes {game:sieve-copper.produces.yield} ore from {game:sieve-copper.consumes.count} rock, a fine sieve {game:fine-sieve-copper.produces.yield}.|In a furnace, 3 ore make 1 bar. With 1 charcoal added they make 3. Wood and cloth turn into charcoal in a furnace.|Sand melts into glass. With water or ice added it gives 3 times as much. Loam, dirt and grass can be sifted into sand or clay at a workbench.|You can also take ruins apart. Lamps give glass, steel gives iron, and masonry can be used to build a furnace."
+}
+
+guide-page guide-instruments {
+    section -> section-making
+    title: "Instruments"
+    text: "Tag readers, air cells and assay kits work in an instrument slot of your inventory.|A tag reader shows who placed a block, and when. Use a block with an empty hand. An air cell shows exact air values on the map ({mark}), next to the place you are in.|Hold a rangefinder and use it to measure the distance to what you look at. It assumes that space is flat, so it is wrong for anything far away."
+}
+
+guide-page guide-space {
+    section -> section-world
+    title: "Curved space"
+    topic: "Space"
+    text: "Space here is hyperbolic. Lines that start side by side spread apart, and there is much more room nearby than in flat space. That makes it easy to lose your way. Marks on the map help you find a place again.|Walking in a loop turns you. Walk 5 equal lengths and turn right by a quarter after each. You are back where you started and face the same way, but the gold compass needle has turned by a quarter.|The round map at the top right shows all the ground around you. The gold lines are paths you have walked."
+}
+
+guide-page guide-gravity {
+    section -> section-world
+    title: "Gravity"
+    topic: "Ground and gravity"
+    text: "Down is toward the nearest ground. Other grounds hang above this one, some with cities or rooms on them, and each has its own gravity. Between 2 grounds, down turns from one to the other.|In spinning places, such as the Ship, down points away from the axis, and your weight changes as you move. Look at a weight band to read the gravity there. High gravity slows mining and lowers your jumps until your body gets used to it.|Where there is almost no gravity you float. Hold a movement key near a surface to pull yourself along it."
+}
+
+guide-page guide-navigation {
+    section -> section-world
+    title: "Finding the way"
+    topic: "Finding the way"
+    text: "The map ({mark}) has a card for each place you have been, and lines for the paths between them. Press [Space] there to mark where you stand. Click a mark and press [Enter] to see the way to it, [N] to rename it or [Delete] to remove it.|Press {nextMark} to switch the green needle between home, each mark and off. It shows the distance and how far up or down the mark is. Home is where you started.|A beacon is a block that the blue needle always points to.|A votive takes you to one of your marks. Use it at a temple altar. Temples keep votives in their chests, and a lab makes them from temple iron and steel."
+}
+
+guide-page guide-structures {
+    section -> section-world
+    title: "Places to find"
+    topic: "Built worlds"
+    text: "Cities, backrooms, libraries, vaults and gardens stand on grounds above the land. Stairs, towers and trunks lead up to them. Ruins, bunkers, labs, geodes and temples lie under the land. Caves run through the rock and open to the deep, the space below it.|The Ship hangs above everything. To get there, find a trunk, a tall shaft that joins the Ship to the ground, and climb it. The Ship spins, and that is what gives you weight. Each of its cabins has a trunk down to a ground of its own. Some of those grounds are moons."
+}
+
+guide-page guide-deep {
+    section -> section-world
+    title: "The deep"
+    topic: "Falling and the deep"
+    text: "The rock under the caves ends. Below it is open space with beams, islands and hanging plants.|If you fall, you land on the bottom rock in the end. You keep everything you carry. Marks on the map can help you find the way back up."
+}
+
+guide-page guide-air {
+    section -> section-world
+    title: "Air"
+    topic: "Air"
+    text: "Every ground has its own air, and on the moons it changes with height. The air sets how fast a furnace works, how fast plants ripen and how much their genes change. In some air a furnace does not work at all. Some air and some ground gives off vapor that builds up in your body.|White edges on your view mean that there is helium in the air."
+}
+
+guide-page guide-traces {
+    section -> section-world
+    title: "Found spools and records"
+    topic: "Learning"
+    text: "Spools you find in bunkers are already recorded. Break one to take it. Some work only at the gravity they were recorded at, and the clone of a worn-out copy only jumps.|A stacking console combines exposures into a picture. Line up 27 exposures the right way and the picture marks a place on your map.|A switching card lists the steps that turn the power back on. It ticks them off as you turn the breakers and handles near it."
+}
+
+guide-page guide-clones {
+    section -> section-clones
+    title: "Clones"
+    topic: "Clones"
+    text: "Press {record} to start a recording and {record} again to end it. A clone then repeats what you did from where you began: walking, jumping, mining, placing and using. It repeats forever, and each run lasts a whole number of seconds.|You record with your tools and equipment only. The rest of your inventory is set aside and comes back when you finish, together with what you gathered.|The clone takes the tools it needs, and you get them back when it is gone. It keeps what it mines, and places only blocks that you give it. Look at it and press {use} to trade. Press {clones} to list all clones."
+}
+
+guide-page guide-spools {
+    section -> section-clones
+    title: "Spools"
+    topic: "Clones"
+    text: "If you carry a blank spool, your recording goes onto it. Place the recorded spool to start its clone there. Break the spool to stop the clone.|Use the spool to choose when its clone runs: always, once per signal, or while a signal is on.|A spool editor changes how long a run lasts. It also copies spools, but each copy is worse than the last. A collating desk copies them perfectly."
+}
+
+guide-page guide-signals {
+    section -> section-automation
+    title: "Wires and signals"
+    topic: "Signals"
+    text: "Wires of the same color that touch share their signals. Wires of different colors do not. A signal has a name, which is a letter or an item, and a whole number as its value. Signals with the same name are added up. Look at a wire to read it.|A lever sends signal a with the value 1 while it is on. A tally sends the count of each item in the chests next to it.|Lamps and doors switch on while their condition is true. Use one to write it, such as iron ore > 20. Without a condition, any signal above 0 turns it on.|A display shows 1 digit of a number. Place several side by side for a longer number."
+}
+
+guide-page guide-logic {
+    section -> section-automation
+    title: "Logic blocks"
+    topic: "Signals"
+    text: "A logic block runs up to 6 rules, 60 times a second. A rule gives a signal a value: c = a + 1, or d = iron ore > 20 and not a.|You can use + - * / % for sums, > >= < <= = != to compare, and, or, not, and parentheses. A comparison gives 1 if it is true and 0 if it is not. / rounds down, % gives the remainder, and dividing by 0 gives 0.|Rules run from top to bottom, and each sees the results above it. A signal that a rule sets keeps its last value, so c = c + 1 counts up.|A logic block can read some wire colors and write to others. If it reads red and writes to blue, b = a carries signal a from the red wire to the blue one."
+}
+
+guide-page guide-pipes {
+    section -> section-automation
+    title: "Pipes"
+    topic: "Pipes"
+    text: "An inlet takes items out of the chest next to it, pipes carry them, and an outlet puts them into the chest next to it. Items go to the nearest outlet with room for them. If there is none, they wait. Iron pipes are 2 times as fast as plain ones, and steel pipes 4 times.|Use a pipe, inlet or outlet to choose the only item it moves, and a condition for when it moves it. A chest has the same settings. Open it and click Signals. All of them can also send what they hold as signals.|Signals and pipes stop when you are too far away."
+}
+
+guide-page guide-clockworks {
+    section -> section-automation
+    title: "Clockworks"
+    topic: "Pipes"
+    text: "A clockwork works a station for you. Make it at a lab from a logic block and steel. Then open a station, click Clockwork to install it and choose what it makes. It uses the same recipes, the same time and the same air as you do. Some recipes need a block next to the station, such as aurora for a cut lens.|It takes its ingredients from the storage of the station. An outlet next to the station fills the storage, and an inlet takes out what is made. You can also open the storage yourself.|With a wire, lever or tally next to the station, it works only while its condition is true. Press Stop to pause it. Its screen shows what it is waiting for.|A clockwork stops when you are too far away."
+}
+
+guide-page guide-perception {
+    section -> section-life
+    title: "Seeing"
+    topic: "Perception"
+    text: "There are 5 basic colors, and your eye sees 3 mixes of them. Some compounds change which mixes you see. They can also change the shapes of things, blur or sharpen them, or show blocks that were not there. You can stand on hidden stones only while you see them.|A lens block does this only for what you see through it. Cut one from glass at an anvil while you stand inside an aurora."
 }

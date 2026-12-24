@@ -31,6 +31,7 @@ enum float FLAT_BLEND = 1.4f;
 enum uint FLAT_DEPTH_SPAN = 8;
 enum float CALM_SLACK = 0.05f;
 enum uint SEEDED_PARTS = 3;
+enum uint SIDES_OF_LINE = 4;
 enum ulong LINE_SALT = 0x4C494E45;
 enum size_t NEAR_PATH = 512;
 
@@ -444,7 +445,7 @@ ClaimKey ensureSiteFace(ref GraphView view, SiteFrame site) {
 }
 
 ClaimKey ensureClaimKey(ref GraphView view, SiteFrame site, SitePart part) {
-    assert(part != SitePart.edge && part != SitePart.line);
+    assert(part == SitePart.vertex || part == SitePart.face);
     if (part == SitePart.vertex) {
         return view.ensureSiteOrigin(site).key;
     } else {
@@ -466,6 +467,9 @@ ulong ensureSiteHash(ref GraphView view, SiteFrame site, SitePart part) {
         case SitePart.line:
             seed = view.ensureLineSeed(site);
             break;
+        case SitePart.side:
+            seed = view.ensureSideSeed(site);
+            break;
     }
     return SplitMix(seed).next();
 }
@@ -481,6 +485,20 @@ uint lineFeature(ref const LineSpec line) {
 ulong ensureLineSeed(ref GraphView view, SiteFrame site) {
     LineSpec line = view.canonicalOf(site).line;
     return mixedSeed(view.idAt(line.node.value).spice() ^ LINE_SALT, lineFeature(line), SitePart.line);
+}
+
+uint sideFeature(LineTransform transform) {
+    uint feature = 2 * transform.order;
+    if (transform.xSign < 0) {
+        feature += 1;
+    }
+    return feature;
+}
+
+ulong ensureSideSeed(ref GraphView view, SiteFrame site) {
+    CanonicalSite canonical = view.canonicalOf(site);
+    LineSpec line = canonical.line;
+    return mixedSeed(view.idAt(line.node.value).spice() ^ LINE_SALT, lineFeature(line) * SIDES_OF_LINE + sideFeature(canonical.transform), SitePart.side);
 }
 
 ulong ensureEdgeSeed(ref GraphView view, SiteFrame site) {

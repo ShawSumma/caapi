@@ -3,20 +3,24 @@ module plugins.buildings.glass;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Span;
 import plugins.buildings.building : ANTENNA, Form, Palette, Part, Spec, Tier, Tiers, Traits, enter, faceOf, footprint, helipad, masts, middlePair, narrowing, partOf, pickCrown, roof, setbacks, shell, strips, tiers, xSpan, ySpan;
-import plugins.turtle.turtle : SIDES, STORY, Turtle, boxOf;
+import plugins.turtle.turtle : SIDES, Turtle, boxOf, mixed;
 
 enum int SETBACKS = 1;
-enum Rhythm SPANDRELS = Rhythm(STORY, STORY - 1, 1);
-enum int MULLION_SPACING = 3;
+enum int LEAST_MULLION_SPACING = 2;
+enum uint MULLION_CHOICES = 3;
+enum ulong MULLION_SALT = 0x4D554C4C;
 enum int PENTHOUSE_SETBACK = 2;
 enum int LEAST_WIDTH = 3;
 
 void curtain(ref const Part part, Palette palette, Box box) {
+    int spacing = LEAST_MULLION_SPACING + cast(int)(mixed(part.seed, MULLION_SALT) % MULLION_CHOICES);
     foreach (side; SIDES) {
-        Box face = faceOf(box, side);
-        part.tower.paint(palette.band, face, SPANDRELS);
-        foreach (mullion; strips(face, MULLION_SPACING).slice()) {
-            part.tower.paint(palette.trim, mullion);
+        if (part.isOpen(side)) {
+            Box face = faceOf(box, side);
+            part.tower.paint(palette.band, face, Rhythm(part.story, part.story - 1, 1));
+            foreach (mullion; strips(face, spacing).slice()) {
+                part.tower.paint(palette.trim, mullion);
+            }
         }
     }
 }
@@ -24,7 +28,7 @@ void curtain(ref const Part part, Palette palette, Box box) {
 Tier penthouse(ref const Part part, Palette palette, Tier tier) {
     Box roofBox = footprint(part, tier.shrink, tier.high, tier.high);
     int inset = narrowing(xSpan(roofBox), ySpan(roofBox), PENTHOUSE_SETBACK, LEAST_WIDTH);
-    Tier cap = Tier(tier.high + 1, tier.high + STORY, tier.shrink + inset);
+    Tier cap = Tier(tier.high + 1, tier.high + part.story, tier.shrink + inset);
     shell(part, Palette(palette.band, Material.none, palette.floor), cap);
     return cap;
 }

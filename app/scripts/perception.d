@@ -6,20 +6,22 @@ import app.scripts.tests : IDEAL_RISE, Jump, LEAST_RISE_FRACTION, LEAST_WALKED_F
 import base.array : Array;
 import base.hashmap : HashMap;
 import base.maybe : Maybe;
-import base.numbers : higherOf;
+import base.numbers : higherOf, lowerOf;
 import base.splitmix : SplitMix;
 import base.units : Length;
-import base.vector3 : Vec3, minus, magnitude;
-import client.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
+import base.vector3 : Vec3, minus, magnitude, scaled;
 import client.meshing : Mesher, Quad;
 import common.character.controller : MovementMode;
+import common.character.features : Features, visitCells;
 import common.color : ColorMatrix, SEEN_CHANNELS, Seen, SpectralFilter;
+import common.detail : DETAIL_CORNERS, DetailSampler, VertexDetail;
 import common.graph : Graph;
 import common.material : has;
 import common.neighbors : needsMesh;
 import common.node : ChunkSlot, Level;
-import common.perception : CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, SHAPE_OCTAVES, ViewEffects, effectiveFor;
+import common.perception : Bend, CHANNEL_COUNT, CHANNEL_NAMES, Channel, DIALS, GRAIN_FREQUENCIES, GRAIN_OCTAVES, GrainBands, OctaveFilter, Perception, SHAPE_OCTAVES, ViewEffects, effectiveFor;
 import common.position : Position;
+import common.raycast.graph : GraphCastHit;
 import common.settings : CharacterConfig;
 import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
 import core.stdc.math : coshf, fabs, fabsf, floor, sqrtf;
@@ -106,7 +108,7 @@ immutable Channel[5] FILTER_GAINS = [Channel.shapeGain, Channel.patchGain, Chann
 
 uint filtersMoved(ref const ViewEffects view) {
     uint moved = 0;
-    if (!view.shapes.isPlain()) {
+    if (!view.bend.isPlain()) {
         moved |= 1u << 0;
     }
     if (!view.patches.isPlain()) {
@@ -289,6 +291,73 @@ void perceptionShapeSeams(ref Script world) {
     seams.release();
     mesher.release();
     sampler.release();
+}
+
+enum uint SHAPE_TURNS = 6;
+enum uint SHAPE_SPOTS = 12;
+enum double SHAPE_WALK_SECONDS = 0.5;
+enum double SHAPE_REST_SECONDS = 1;
+enum double SHAPE_TURN_DEGREES = 50;
+enum double SHAPE_LOOK_DEGREES = 50;
+enum float SHAPE_AIM_APART_BLOCKS = 0.1f;
+enum float SHAPE_MOST_GAP_SKINS = 3;
+enum float SHAPE_MOST_DRIFT_BLOCKS = 0.01f;
+
+float gapUnderFeet(ref Script world, Bend bend) {
+    CharacterConfig body = world.game.character;
+    Vec3!float foot = world.game.characterState.up.scaled(-(body.halfHeight - body.radius).value);
+    Features features;
+    features.begin(body.solid, bend);
+    visitCells(world.game.world.graph, world.game.characterState.position, world.game.characterState.collisionReach(body, world.game.world.graph.layout), features);
+    float nearest = float.infinity;
+    foreach (ref quad; features.quads.slice()) {
+        nearest = lowerOf(nearest, quad.distanceTo(foot));
+    }
+    features.release();
+    return nearest - body.radius.value;
+}
+
+void perceptionShapeBody(ref Script world) {
+    world.defaultWorld();
+    walk.spawn(world);
+    foreach (_; 0 .. SHAPE_TURNS) {
+        world.game.dial(Channel.shapeGain, DialTurn.up);
+    }
+    world.wait(SHAPE_REST_SECONDS);
+    float skin = world.game.character.skin.value;
+    float block = world.game.blockLength().value;
+    uint standing = 0;
+    uint aimed = 0;
+    uint apart = 0;
+    uint mined = 0;
+    float drift = 0;
+    foreach (_; 0 .. SHAPE_SPOTS) {
+        world.look(degrees(SHAPE_TURN_DEGREES), degrees(0));
+        world.press(SHAPE_WALK_SECONDS, Key.forward);
+        world.wait(SHAPE_REST_SECONDS);
+        float rested = world.traveled().value;
+        world.wait(SHAPE_REST_SECONDS);
+        drift = higherOf(drift, (world.traveled().value - rested) / block);
+        float gap = gapUnderFeet(world, world.game.world.view.bend);
+        if (world.isOnGround() && gap > 0 && gap < SHAPE_MOST_GAP_SKINS * skin) {
+            standing += 1;
+        }
+        world.look(degrees(0), degrees(SHAPE_LOOK_DEGREES));
+        Maybe!GraphCastHit bent = world.game.world.castCenterRay();
+        Maybe!GraphCastHit plain = world.game.world.castRayFrom(world.game.world.cameraPosition, world.game.world.tanhReach, world.game.world.view.visible, Bend.init);
+        if (bent.exists) {
+            aimed += 1;
+            if (plain.exists && fabsf(bent.value.tanhDistance - plain.value.tanhDistance) > SHAPE_AIM_APART_BLOCKS * block) {
+                apart += 1;
+            }
+            if (world.breakBlock() && world.game.world.materialAtHit(bent.value) == Material.none) {
+                mined += 1;
+            }
+        }
+        world.look(degrees(0), degrees(-SHAPE_LOOK_DEGREES));
+    }
+    world.claim(Topic.perception, "A body at rest on altered ground stays where it is.", drift < SHAPE_MOST_DRIFT_BLOCKS, Measure.of("farthest moved in a second at rest, in blocks", drift));
+    world.claim(Topic.perception, "With the shape of the ground altered, a body stands on the ground as it is seen, and the block it aims at and mines is the one seen there.", standing == SHAPE_SPOTS && aimed == SHAPE_SPOTS && mined == SHAPE_SPOTS && apart > 0, Measure.of("spots tried", SHAPE_SPOTS), Measure.of("stood on the altered surface", standing), Measure.of("aimed at a block", aimed), Measure.of("mined it", mined), Measure.of("aimed a tenth of a block nearer or farther than on plain blocks", apart));
 }
 
 enum uint ORE_RINGS = 6;

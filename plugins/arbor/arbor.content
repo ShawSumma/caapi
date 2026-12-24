@@ -1,5 +1,5 @@
-area deck-area { title: "deck", within -> grounds:great-tree-area }
-area stair-area { title: "stair", within -> grounds:great-tree-area }
+area deck-area { title: "Tree deck", within -> grounds:great-tree-area }
+area stair-area { title: "Tree stairs", within -> grounds:great-tree-area }
 
 arbor-materials materials {
     step -> base:spruce-wood

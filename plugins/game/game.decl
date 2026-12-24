@@ -112,10 +112,15 @@ kind area {
     within: optional -> area "the place it lies in, for a room a rule names"
 }
 
+kind guide-section {
+    title: text "the heading its pages are listed under, in the order the sections are written"
+}
+
 kind guide-page {
     title: text
     text: text
     topic: text?
+    section: one -> guide-section
 }
 
 kind goal {
@@ -129,6 +134,7 @@ kind goal {
     used: optional -> material "met when a block of it is used"
     tagged: flag "met when the tag reader reads a block"
     topic: text = "First steps" "the system of the wiki it is a quest in"
+    after: many -> goal "the goals met before it is offered"
 }
 
 extend upgrade {

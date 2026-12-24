@@ -1,4 +1,4 @@
-module client.detail;
+module common.detail;
 
 import core.stdc.math : roundf, sqrtf;
 import core.stdc.stdlib : calloc, free;
@@ -10,7 +10,7 @@ import common.graph : Graph;
 import common.material : ByteColor, Materials, isOccluding, materialCount;
 import common.neighbors : Lacking, acrossBorder, chunkNeighborSlot, indexIn, isAssumedOccupied, isCellOccupied, isInside, neighborAxisMap;
 import common.node : Chunk, ChunkSlot, ChunkState;
-import common.perception : SHAPE_FREQUENCIES, SHAPE_OCTAVES;
+import common.perception : Bend, SHAPE_FREQUENCIES, SHAPE_OCTAVES;
 import common.settings : CHUNK_DIMENSION;
 import common.traversal : NearbyScratch;
 import common.worldgen.structure : edgeCells, edgeLength;
@@ -89,6 +89,11 @@ enum Sampled : ubyte {
     color,
 }
 
+enum Sampling : ubyte {
+    shape,
+    shapeAndColor,
+}
+
 struct VertexDetail {
     uint stamp;
     float[SHAPE_OCTAVES] heights = 0;
@@ -133,9 +138,15 @@ struct DetailSampler {
     ChunkSlot chunk;
     uint stamp;
     float blockLength = 0;
+    Sampling sampling;
+
+    void setupShape() {
+        scratch = cast(DetailScratch*) calloc(1, DetailScratch.sizeof);
+    }
 
     void setup(ref const Materials materials) {
-        scratch = cast(DetailScratch*) calloc(1, DetailScratch.sizeof);
+        setupShape();
+        sampling = Sampling.shapeAndColor;
         foreach (index; 0 .. materials.materialCount()) {
             ByteColor written = materials.colors.ptr[index];
             scratch.colors[index] = [srgbToLinear(written.red / BYTE_MOST), srgbToLinear(written.green / BYTE_MOST), srgbToLinear(written.blue / BYTE_MOST)];
@@ -186,6 +197,11 @@ struct DetailSampler {
             made.normal = perBlockNormal(pointOf(vertex), slope);
         }
         return made;
+    }
+
+    Vec4!float bentCorner(Vec3!int vertex, ref const Bend bend) {
+        const(VertexDetail)* detail = vertexAt(vertex);
+        return Vec4!float([graph.layout.gridToCube(vertex.x), graph.layout.gridToCube(vertex.y), graph.layout.gridToCube(vertex.z), 1]) + detail.normal * bend.shiftOf(detail.heights);
     }
 
     Point!float pointOf(Vec3!int vertex) const {
@@ -353,7 +369,7 @@ struct DetailSampler {
                         Material material = own.voxels.at(indexIn(CHUNK_DIMENSION, cell));
                         if (graph.materials().isOccluding(material)) {
                             made.solid += 1;
-                            if (isExposed(held, cell)) {
+                            if (sampling == Sampling.shapeAndColor && isExposed(held, cell)) {
                                 made.shown += 1;
                                 foreach (channel; 0 .. SEEN_CHANNELS) {
                                     made.color[channel] += scratch.colors[material.id][channel];

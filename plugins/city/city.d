@@ -81,7 +81,7 @@ const(lots.Holdings)* holdingsAt(const(Api)* api, Turtle face, ref const blocks.
         Traced traced = api.retrace(api, face.site);
         lots.TilePlan plan;
         Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, traced.site));
-        lots.planTile!(lots.Planning.asking)(corners, root, plan);
+        lots.planTile!(lots.Planning.asking)(corners, *blocks.districtAt(corners[0], root.blocks.zoning), root, plan);
         lots.Holdings* made = &kept.items[kept.next];
         *made = lots.holdingsOf(plan, hash);
         kept.roots[kept.next] = root;
@@ -101,6 +101,6 @@ RoomTag buildingRoom(const(Api)* api, Site corner, const(Risen)* risen, Spot at,
     if (lot is null) {
         return RoomTag.init;
     } else {
-        return lots.buildingRoomAt(*lot, at);
+        return lots.buildingRoomAt(*lot, quarter, at);
     }
 }

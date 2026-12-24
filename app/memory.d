@@ -24,6 +24,7 @@ import client.tilework : TileWork;
 import client.world : LocalWorld;
 import common.graph : Graph, Node, NodeContent;
 import common.lightfield : ChunkLight;
+import common.neighbors : touchChunksAround;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
 import common.traversal : Collected, NearbyNode, NearbyScratch;
 import common.view : GraphView;
@@ -295,6 +296,7 @@ struct DistanceShell {
     size_t holding;
     size_t singleFill;
     size_t dense;
+    size_t undrawn;
     size_t faces;
     size_t buildings;
     size_t buildingBytes;
@@ -332,7 +334,23 @@ bool isFilledLike(const(Chunk)* chunk, const(Chunk)* first) {
     return chunk.state == ChunkState.populated && chunk.voxels.isUniform() && !chunk.isEdited && !chunk.isQueued && chunk.voxels.bits == first.voxels.bits && chunk.hasDeferredMaterials == first.hasDeferredMaterials;
 }
 
+bool hasFaces(ref const Renderer renderer, ref const Graph graph, ChunkSlot chunk) {
+    return renderer.meshes.faceCountOf(graph.chunks.blockOf(chunk.slot), chunk.corner) > 0;
+}
+
+bool isBesideFaces(ref const Renderer renderer, ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot around) {
+    around.clear();
+    around.append(chunk);
+    graph.touchChunksAround(chunk, around);
+    size_t index = 0;
+    while (index < around.length && !hasFaces(renderer, graph, around.ptr[index])) {
+        index += 1;
+    }
+    return index < around.length;
+}
+
 void printShells(FILE* report, ref const LocalWorld world, ref const Renderer renderer) {
+    Array!ChunkSlot around;
     const(Graph)* graph = &world.graph;
     const(NearbyScratch)* nearby = &world.nearby[world.published];
     Point!float eye = world.cameraInNearbyFrame() * Point!float.origin();
@@ -350,6 +368,9 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
                 Corner corner = cast(Corner) index;
                 if (!graph.chunks.at(ChunkSlot(node.slot, corner)).voxels.isUniform()) {
                     shell.dense += 1;
+                    if (!isBesideFaces(renderer, *graph, ChunkSlot(node.slot, corner), around)) {
+                        shell.undrawn += 1;
+                    }
                 }
                 shell.faces += renderer.meshes.faceCountOf(graph.chunks.blockOf(node.slot), corner);
             }
@@ -360,6 +381,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
             shell.buildingBytes += building.paintBytes();
         }
     }
+    around.release();
     shells[OUTSIDE_SHELLS].nodes = graph.liveCount - nearby.nodes.length;
     uint cameraSlot = graph.slotOf(world.cameraPosition.node).value;
     Point!float cameraEye = world.cameraPosition.local * Point!float.origin();
@@ -398,7 +420,7 @@ void printShells(FILE* report, ref const LocalWorld world, ref const Renderer re
             float chunkPixels = 2 * asinf(lowerOf(1.0f, sinhf(CUBE_RADIUS) / sinhf(higherOf(inner, CUBE_RADIUS)))) / pixelAngle;
             fprintf(report, "  %u-%u: chunk %.1fpx:", cast(uint) index, cast(uint) index + 1, cast(double) chunkPixels);
         }
-        fprintf(report, " nodes %zu holding chunks %zu (one uniform fill %zu), dense chunks %zu, faces %zu, buildings %zu (%zuMB), tiles %zu (%zu outside the set), brushes %zu, about %zuMB\n", shell.nodes, shell.holding, shell.singleFill, shell.dense, shell.faces, shell.buildings, megabytes(shell.buildingBytes), shell.tiles, shell.unlistedTiles, shell.brushes, megabytes(bytes));
+        fprintf(report, " nodes %zu holding chunks %zu (one uniform fill %zu), dense chunks %zu (%zu neither drawn nor beside a drawn one), faces %zu, buildings %zu (%zuMB), tiles %zu (%zu outside the set), brushes %zu, about %zuMB\n", shell.nodes, shell.holding, shell.singleFill, shell.dense, shell.undrawn, shell.faces, shell.buildings, megabytes(shell.buildingBytes), shell.tiles, shell.unlistedTiles, shell.brushes, megabytes(bytes));
         fprintf(report, "    tiles that painted nothing %zu, edge tiles %zu of which %zu painted nothing; nodes by content:", shell.blankTiles, shell.edgeTiles, shell.blankEdgeTiles);
         foreach (kind, name; ENUM_NAMES!NodeContent) {
             fprintf(report, " %.*s %zu", cast(int) name.length, name.ptr, shell.contents[kind]);

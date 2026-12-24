@@ -13,6 +13,7 @@ import contract.material : Material;
 import plugins.game.around : BlockSearch, BlockSpot, NearBlock, coordsOfBlock, searchAround;
 import plugins.game.game : Game, Held;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.naming : Label, NameOwner;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.turning : Turning, isTurnable, targetedBy;
@@ -76,7 +77,7 @@ void addCard(ref ContentGraph graph, uint node, ref Switching switching) {
             if (made.count == MOST_STEPS) {
                 char[LINE_CAPACITY] buffer;
                 const(char)[] name = graph.nameOf(node);
-                graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the card '%.*s' has more than %u steps", cast(int) name.length, name.ptr, MOST_STEPS));
+                graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Card '%.*s' has more than %u steps.", cast(int) name.length, name.ptr, MOST_STEPS));
             } else {
                 made.steps[made.count] = CardStep(graph.textAt(ContentRef(step, Holder.node), "text"), targetedBy(graph, step, "wants"), targetedBy(graph, step, "plate"), targetedBy(graph, step, "holding"));
                 made.count += 1;
@@ -274,14 +275,14 @@ void buildCard(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
     Maybe!Material held = game.materialAt(game.machine, game.machineCell);
     if (!held.exists || !game.tables.switching.isCard(held.value)) {
-        titled(hud, area, "that card is gone", "close", closing);
+        titled(hud, area, "This card is no longer there.", CLOSE_LABEL, closing);
     } else {
         const(SwitchingCard)* card = game.tables.switching.cardOf(held.value);
-        Box content = titled(hud, area, card.title, "close", closing);
+        Box content = titled(hud, area, card.title, CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         BlockSpot at = BlockSpot(game.machine, game.machineCell);
         uint done = stepsDone(game, at);
-        hud.row(panel, "Act on this card. Do not wait for instruction.", WHITE);
+        hud.row(panel, "Do these steps in order.", WHITE);
         foreach (index; 0 .. card.count) {
             char[LINE_CAPACITY] buffer;
             uint color = DIM;
@@ -295,7 +296,7 @@ void buildCard(ref Hud hud, ref const Game game, Box area) {
             hud.row(panel, printed(buffer[], "[%.*s] %u. %.*s", cast(int) mark.length, mark.ptr, index + 1, cast(int) card.steps[index].text.length, card.steps[index].text.ptr), color);
         }
         if (done == card.count) {
-            hud.row(panel, "the section has power", CYAN);
+            hud.row(panel, "This section has power now.", CYAN);
         }
         MaybeIndex!uint state = stateOf(game, at);
         if (state.exists && isNaming(game, NameOwner.cardMark, state.value)) {
@@ -304,9 +305,9 @@ void buildCard(ref Hud hud, ref const Game game, Box area) {
         } else if (state.exists && game.cardStates.ptr[state.value].mark.length > 0) {
             char[LINE_CAPACITY] buffer;
             const(char)[] mark = game.cardStates.ptr[state.value].mark.slice();
-            hud.row(panel, printed(buffer[], "on the sleeve: %.*s", cast(int) mark.length, mark.ptr), WHITE);
+            hud.row(panel, printed(buffer[], "Note: %.*s", cast(int) mark.length, mark.ptr), WHITE);
         }
-        buttonRow(hud, panel, "mark the sleeve", Maybe!UiAction.of(actOn(&markSleeve, 0)));
+        buttonRow(hud, panel, "Write a note on the card", Maybe!UiAction.of(actOn(&markSleeve, 0)));
         hud.closeScroll(panel, content, Column.first);
     }
 }

@@ -3,7 +3,7 @@ let built-third = 3.9
 
 look look { }
 
-area caves-area { title: "caves", under: caves:look }
+area caves-area { title: "Caves", under: caves:look }
 
 caves-materials materials {
     stair -> base:limestone
@@ -240,7 +240,7 @@ caves-theme sealed-crystal {
     vein-odds: 0.05
     lit -> base:tide-light
     veined -> base:tide-stone
-    formations -> [glass-beams]
+    formations -> [selenite-beams]
 }
 
 caves-theme sealed-ember {
@@ -285,7 +285,7 @@ caves-theme crystal {
     patched -> base:silt
     ceiling-odds: 0.012
     lit -> base:tide-light
-    formations -> [glass-beams]
+    formations -> [selenite-beams]
 }
 
 caves-theme ember {
@@ -324,4 +324,6 @@ caves-formation glass-chandelier { growing: chandelier, material -> base:glass, 
 caves-formation snow-chandelier { growing: chandelier, material -> base:snow, fewest: 6, most: 9, shortest: 3, longest: 7, thinnest: 0.7, thickest: 1.1 }
 
 caves-formation steel-beams { growing: beam, material -> base:steel, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
-caves-formation glass-beams { growing: beam, material -> base:glass, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
+caves-formation selenite-beams { growing: beam, material -> selenite, fewest: 3, most: 5, shortest: 10, longest: 18, thinnest: 0.9, thickest: 1.9 }
+
+material selenite { color: #b4e2e6, faceted }

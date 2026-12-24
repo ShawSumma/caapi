@@ -26,7 +26,7 @@ import connector = plugins.connector.plugin;
 import bastion = plugins.bastion.plugin;
 import escher = plugins.escher.plugin;
 import fixtures = plugins.fixtures.plugin;
-import plugins.game.clicks : clickHud, hudClickOf;
+import plugins.game.clicks : clickHud, hudClickOf, pointHud;
 import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : Game, MOST_STEP_SECONDS;
@@ -490,7 +490,7 @@ extern (C) void web_button_up(Session* session, uint released) {
 }
 
 extern (C) void web_pointer(Session* session, float x, float y) {
-    session.hud.pointAt(x, y);
+    pointHud(session.game, session.hud, x, y);
 }
 
 extern (C) void web_motion(Session* session, double dx, double dy) {

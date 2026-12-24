@@ -148,7 +148,7 @@ void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk
         case Ripeness.wild:
             break;
         case Ripeness.growing:
-            game.write(Told.unripeHarvest, printed(buffer[], "the %.*s was not ripe: only the plant back", cast(int) name.length, name.ptr));
+            game.write(Told.unripeHarvest, printed(buffer[], "The %.*s was not ripe. You got only the plant back.", cast(int) name.length, name.ptr));
             break;
         case Ripeness.ripe:
             if (marksGivenAt(game, blockPosition(game, chunk, cell)).has(CompoundMark.grown) && !isRipened(game, genes.genes)) {
@@ -156,9 +156,9 @@ void harvest(ref Game game, ref Inventory into, LivingGenes genes, ChunkId chunk
             }
             if (isFittedTo(genes.bred, heftAt(game, chunk, cell))) {
                 count += cast(uint) roundf(MOST_EXTRA_YIELD * game.pharmacy.habits.expressionIn(game.world.graph.palette, genes.species, game.world.graph.stateAt(slot).climate.climate(game.world.graph.palette)));
-                game.write(Told.harvested, printed(buffer[], "the ripe %.*s gave %.0f", cast(int) name.length, name.ptr, cast(double) count));
+                game.write(Told.harvested, printed(buffer[], "Harvested a ripe %.*s: %.0f plants.", cast(int) name.length, name.ptr, cast(double) count));
             } else {
-                game.write(Told.unfitHarvest, printed(buffer[], "the %.*s was bred for %.1f g and set nothing here: only the plant back", cast(int) name.length, name.ptr, cast(double)(genes.bred.tenths / TENTHS)));
+                game.write(Told.unfitHarvest, printed(buffer[], "This %.*s is bred for %.1f g gravity, so it bore nothing here. You got only the plant back.", cast(int) name.length, name.ptr, cast(double)(genes.bred.tenths / TENTHS)));
             }
             break;
     }
@@ -263,10 +263,10 @@ void placeLiving(ref Game game, ChunkId chunk, uint cell, Stack stack) {
         plantBud(game, chunk, cell, genes, bred, rooting.value, name, ripening);
     } else if (game.pharmacy.habits.isPlant(block) && stack.genes.exists) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
-        game.write(Told.planted, printed(buffer[], "planted a %.*s, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
+        game.write(Told.planted, printed(buffer[], "Planted: %.*s. Ripe in %.0f s.", cast(int) name.length, name.ptr, ripening));
     } else if (game.pharmacy.habits.isPlant(block)) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
-        game.write(Told.plantedWild, printed(buffer[], "planted a %.*s with no genes of its own. It took this place's, ripe in %.0fs", cast(int) name.length, name.ptr, ripening));
+        game.write(Told.plantedWild, printed(buffer[], "Planted: %.*s. It took on the genes of the plants here. Ripe in %.0f s.", cast(int) name.length, name.ptr, ripening));
     } else {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
     }
@@ -279,9 +279,9 @@ void plantBud(ref Game game, ChunkId chunk, uint cell, Lineage genes, Heft bred,
     Maybe!int rising = risingAt(game, known, at);
     if (rising.exists && game.world.graph.palette.isGroundAt(game.heldBeside(at, downOfRising(rising.value)), species) && game.world.setVoxel(chunk, at.coords, species)) {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLANTED_RECORD, bred));
-        game.write(Told.rooted, printed(buffer[], "the %.*s took root: its stalk stands with a bud in %.0fs", cast(int) name.length, name.ptr, ripening));
+        game.write(Told.rooted, printed(buffer[], "The %.*s took root. It has a new bud in %.0f s.", cast(int) name.length, name.ptr, ripening));
     } else {
         game.world.graph.edits.keepRecord(chunk, BlockRecord(genes, game.time, cell, PLACED_LIVING_RECORD, bred));
-        game.write(Told.unrooted, printed(buffer[], "the %.*s takes root only standing on the rock its kind grows on", cast(int) name.length, name.ptr));
+        game.write(Told.unrooted, printed(buffer[], "The %.*s does not take root here. Place it on bare rock.", cast(int) name.length, name.ptr));
     }
 }

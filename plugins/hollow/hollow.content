@@ -15,7 +15,7 @@ material garden-chest {
     icon: storage
     draws: 3
     finds -> [garden-glass garden-copper garden-iron garden-lamp]
-    about: "A chest left at the heart of one of the hollow's great gardens. The first to open it finds what was left there."
+    about: "A chest from the middle of a hedge garden. There is something inside the first time you open it."
 }
 
 found-stack garden-glass { item -> base:glass, count: 6, share: 3 }
@@ -30,7 +30,7 @@ hollow-hedge hollow:oak-hedge {
 
 hollow-hedge hollow:birch-hedge {
     leaves -> base:birch-leaves
-    feature -> base:pollen
+    feature -> base:petals
 }
 
 hollow-hedge hollow:spruce-hedge {
@@ -45,7 +45,7 @@ hollow-hedge hollow:cherry-hedge {
 
 hollow-hedge hollow:maple-hedge {
     leaves -> base:maple-leaves
-    feature -> base:pollen
+    feature -> base:petals
 }
 
 hollow-hedge hollow:willow-hedge {

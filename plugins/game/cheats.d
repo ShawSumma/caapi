@@ -2,21 +2,23 @@ module plugins.game.cheats;
 
 import base.array : Array;
 import base.maybe : Maybe;
-import base.names : ENUM_NAMES;
 import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.sights : Arrival, arrivalsOf, sightAt, sightCount;
 import common.character.controller : MovementMode;
-import common.color : SpectralFilter, Spectrum;
+import common.color : SpectralFilter;
 import common.perception : Channel, DIALS, DIAL_GROUP_TITLES, DialGroup, GRAIN_FREQUENCIES, GrainBands, SHAPE_FREQUENCIES, SPECTRUM_BAND_NAMES, SurfaceBands, dialOf, dialText;
 import contract.flags : Flags;
+import contract.sights : SightKind;
 import plugins.crafting.crafting : Insight;
 import plugins.crafting.inventory : Inventory;
 import plugins.game.crafts : advanceCrafting;
 import plugins.game.finding : goToSight;
 import plugins.game.game : Game;
+import plugins.game.guide : isBefore;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.names : displayName;
 import plugins.game.senses : dial, isSeeing, toggleSense, undial, undialAll;
 import plugins.game.ui : DialTurn, Screen, UiAction, UiKind;
@@ -24,10 +26,18 @@ import plugins.game.widgets : Choice, NameAt, RowButton, WIDE_COLUMNS, actOn, bu
 
 enum uint SENSE_COLUMNS = 44;
 enum Time FINISHING_TIME = Time(1e6f);
+immutable string[SightKind.max + 1] GO_TITLES = [SightKind.place: "Go to a landmark", SightKind.ground: "Go to the nearest landscape", SightKind.sought: "Go to the nearest find"];
+immutable string[MovementMode.max + 1] MODE_TITLES = [MovementMode.walk: "Walking", MovementMode.fly: "Flying", MovementMode.noclip: "Flying through walls"];
+
+enum CheatGroup : ubyte {
+    having,
+    body,
+}
 
 struct Cheat {
     NameAt label;
     void function(ref Game game) act;
+    CheatGroup group;
 }
 
 const(char)[] fixedName(string text)(ref const Game game, uint index, char[] buffer) {
@@ -35,18 +45,19 @@ const(char)[] fixedName(string text)(ref const Game game, uint index, char[] buf
 }
 
 immutable Cheat[4] BUILT_IN_CHEATS = [
-    Cheat(&fixedName!"empty the inventory", &emptyInventory),
-    Cheat(&fixedName!"finish the crafting queue", &finishCrafting),
-    Cheat(&fixedName!"notice everything", &noticeEverything),
-    Cheat(&fixedName!"own every upgrade", &ownEverything),
+    Cheat(&fixedName!"Empty the inventory", &emptyInventory, CheatGroup.having),
+    Cheat(&fixedName!"Finish all crafting", &finishCrafting, CheatGroup.having),
+    Cheat(&fixedName!"Get all upgrades", &ownEverything, CheatGroup.having),
+    Cheat(&fixedName!"Notice everything", &noticeEverything, CheatGroup.having),
 ];
 
 struct CheatScreen {
     string label;
     Screen screen;
+    CheatGroup group;
 }
 
-immutable CheatScreen[2] CHEAT_SCREENS = [CheatScreen("every block and ware", Screen.catalog), CheatScreen("each sense by itself", Screen.senses)];
+immutable CheatScreen[2] CHEAT_SCREENS = [CheatScreen("All items", Screen.catalog, CheatGroup.having), CheatScreen("Senses",Screen.senses, CheatGroup.body)];
 
 void emptyInventory(ref Game game) {
     game.inventory = Inventory.init;
@@ -79,12 +90,8 @@ const(Cheat)* cheatAt(ref const Game game, uint index) {
     }
 }
 
-const(char)[] cheatName(ref const Game game, uint index, char[] buffer) {
-    return cheatAt(game, index).label(game, index, buffer);
-}
-
 const(char)[] modeName(ref const Game game, uint index, char[] buffer) {
-    return ENUM_NAMES!MovementMode[index];
+    return MODE_TITLES[index];
 }
 
 const(char)[] presetName(ref const Game game, uint index, char[] buffer) {
@@ -103,25 +110,72 @@ void choosePreset(ref Game game, uint index) {
     game.toggleSense(index);
 }
 
+const(char)[] sightTitle(ref const Game game, uint action) {
+    return sightAt(game.world.graph, action / (Arrival.max + 1)).title;
+}
+
+void offerSight(ref const Game game, ref Array!uint offered, uint action) {
+    size_t at = offered.length;
+    offered.append(action);
+    while (at > 0 && isBefore(sightTitle(game, action), sightTitle(game, offered.ptr[at - 1]))) {
+        offered.ptr[at] = offered.ptr[at - 1];
+        at -= 1;
+    }
+    offered.ptr[at] = action;
+}
+
 void buildSights(ref Hud hud, ref const Game game, ref Panel panel) {
     Array!uint offered;
-    foreach (index; 0 .. sightCount(game.world.graph)) {
-        Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
-        foreach (arrival; 0 .. Arrival.max + 1) {
-            if (arrivals.has(cast(Arrival) arrival)) {
-                offered.append(sightAction(index, cast(Arrival) arrival));
+    Choice choiceAt(uint index, char[] buffer) {
+        uint action = offered.ptr[index];
+        return Choice(arrivalTitle(game, action, buffer), actOn(&goToArrival, action), markOf(false));
+    }
+    foreach (kind, title; GO_TITLES) {
+        offered.clear();
+        foreach (index; 0 .. sightCount(game.world.graph)) {
+            Flags!Arrival arrivals = arrivalsOf(game.world.graph, index);
+            foreach (arrival; 0 .. Arrival.max + 1) {
+                if (sightAt(game.world.graph, index).kind == kind && arrivals.has(cast(Arrival) arrival)) {
+                    offerSight(game, offered, sightAction(index, cast(Arrival) arrival));
+                }
             }
         }
-    }
-    if (offered.length > 0) {
-        Choice choiceAt(uint index, char[] buffer) {
-            uint action = offered.ptr[index];
-            return Choice(arrivalTitle(game, action, buffer), actOn(&goToArrival, action), markOf(false));
+        if (offered.length > 0) {
+            heading(hud, panel, title);
+            choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
         }
-        heading(hud, panel, "go to the nearest");
-        choiceGrid(hud, panel, 0, "", cast(uint) offered.length, &choiceAt);
     }
     offered.release();
+}
+
+void buildCheatGroup(ref Hud hud, ref const Game game, ref Panel panel, const(char)[] title, CheatGroup group) {
+    Array!uint listed;
+    foreach (index; 0 .. cast(uint)(CHEAT_SCREENS.length + BUILT_IN_CHEATS.length + game.linkage.cheats.length)) {
+        if (groupAt(game, index) == group) {
+            listed.append(index);
+        }
+    }
+    Choice choiceAt(uint index, char[] buffer) {
+        uint shown = listed.ptr[index];
+        if (shown < CHEAT_SCREENS.length) {
+            UiAction opening = {kind: UiKind.open, index: CHEAT_SCREENS[shown].screen};
+            return Choice(CHEAT_SCREENS[shown].label, opening, markOf(false));
+        } else {
+            uint cheat = shown - cast(uint) CHEAT_SCREENS.length;
+            return Choice(cheatAt(game, cheat).label(game, cheat, buffer), actOn(&runCheat, cheat), markOf(false));
+        }
+    }
+    heading(hud, panel, title);
+    choiceGrid(hud, panel, 0, "", cast(uint) listed.length, &choiceAt);
+    listed.release();
+}
+
+CheatGroup groupAt(ref const Game game, uint index) {
+    if (index < CHEAT_SCREENS.length) {
+        return CHEAT_SCREENS[index].group;
+    } else {
+        return cheatAt(game, index - cast(uint) CHEAT_SCREENS.length).group;
+    }
 }
 
 uint sightAction(uint sight, Arrival arrival) {
@@ -141,7 +195,7 @@ const(char)[] arrivalTitle(ref const Game game, uint action, char[] buffer) {
         case Arrival.upon:
             return title;
         case Arrival.below:
-            return printed(buffer, "%.*s, its end", cast(int) title.length, title.ptr);
+            return printed(buffer, "%.*s, far end", cast(int) title.length, title.ptr);
     }
 }
 
@@ -153,24 +207,15 @@ bool isSenseChosen(ref const Game game, uint index) {
     return game.isSeeing(index);
 }
 
-bool isNeverChosen(ref const Game game, uint index) {
-    return false;
-}
-
 void buildCheats(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "cheats", "close", closing);
+    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "Cheats", CLOSE_LABEL, closing);
     Panel panel = hud.scrollPanel(content, Column.first);
-    Choice screenAt(uint index, char[] buffer) {
-        UiAction opening = {kind: UiKind.open, index: CHEAT_SCREENS[index].screen};
-        return Choice(CHEAT_SCREENS[index].label, opening, markOf(false));
-    }
-    choiceRows(hud, game, panel, "move", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
-    heading(hud, panel, "take and tune");
-    choiceGrid(hud, panel, 0, "", CHEAT_SCREENS.length, &screenAt);
+    buildCheatGroup(hud, game, panel, "Items and progress", CheatGroup.having);
+    choiceRows(hud, game, panel, "Movement", MovementMode.max + 1, &modeName, &isModeChosen, &chooseMode);
+    buildCheatGroup(hud, game, panel, "Your body", CheatGroup.body);
+    choiceRows(hud, game, panel, "Effects", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
     buildSights(hud, game, panel);
-    choiceRows(hud, game, panel, "do", cast(uint)(BUILT_IN_CHEATS.length + game.linkage.cheats.length), &cheatName, &isNeverChosen, &runCheat);
-    choiceRows(hud, game, panel, "see", cast(uint) game.loaded.lenses.presets.length, &presetName, &isSenseChosen, &choosePreset);
     hud.closeScroll(panel, content, Column.first);
 }
 
@@ -190,28 +235,24 @@ void dialAllBack(ref Game game, uint index) {
     game.undialAll();
 }
 
-const(char)[] directionText(ref const Spectrum look, char[] buffer) {
-    return printed(buffer, "it looks along %.2f %.2f %.2f %.2f %.2f", cast(double) look[0], cast(double) look[1], cast(double) look[2], cast(double) look[3], cast(double) look[4]);
-}
-
 void surfaceBandRows(ref Hud hud, ref Panel panel, SurfaceBands bands) {
     char[LINE_CAPACITY] buffer;
     foreach (octave, frequency; SHAPE_FREQUENCIES) {
-        hud.row(panel, printed(buffer[], "%.3f /block (waves %.0f blocks): x%.2f", cast(double) frequency, cast(double)(1 / frequency), cast(double)(1 + bands.added[octave])), DIM);
+        hud.row(panel, printed(buffer[], "Waves %.0f blocks long: %.0f%%", cast(double)(1 / frequency), 100.0 * (1 + bands.added[octave])), DIM);
     }
 }
 
 void grainRows(ref Hud hud, ref Panel panel, GrainBands grain) {
     char[LINE_CAPACITY] buffer;
     foreach (octave, frequency; GRAIN_FREQUENCIES) {
-        hud.row(panel, printed(buffer[], "%.2f /block: x%.2f, now at %.2f /block", cast(double) frequency, cast(double) grain.gains[octave], cast(double)(frequency * grain.scales[octave])), DIM);
+        hud.row(panel, printed(buffer[], "Waves %.2f blocks long: %.0f%%, now %.2f blocks", cast(double)(1 / frequency), 100.0 * grain.gains[octave], cast(double)(1 / (frequency * grain.scales[octave]))), DIM);
     }
 }
 
 void spectrumRows(ref Hud hud, ref Panel panel, SpectralFilter filter) {
     char[LINE_CAPACITY] buffer;
     foreach (band, name; SPECTRUM_BAND_NAMES) {
-        hud.row(panel, printed(buffer[], "band %zu %.*s: x%.2f, now at %.2f", band + 1, cast(int) name.length, name.ptr, cast(double) filter.gains[band], cast(double)(band + 1 + filter.shifts[band])), DIM);
+        hud.row(panel, printed(buffer[], "%.*s: %.0f%%, moved by %.1f colors", cast(int) name.length, name.ptr, 100.0 * filter.gains[band], cast(double) filter.shifts[band]), DIM);
     }
 }
 
@@ -219,17 +260,8 @@ void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup grou
     char[LINE_CAPACITY] buffer;
     heading(hud, panel, DIAL_GROUP_TITLES[group]);
     final switch (group) {
-        case DialGroup.firstEye:
-            hud.row(panel, directionText(game.world.view.eye.looks[0], buffer[]), DIM);
-            break;
-        case DialGroup.secondEye:
-            hud.row(panel, directionText(game.world.view.eye.looks[1], buffer[]), DIM);
-            break;
-        case DialGroup.thirdEye:
-            hud.row(panel, directionText(game.world.view.eye.looks[2], buffer[]), DIM);
-            break;
         case DialGroup.worldShapes:
-            surfaceBandRows(hud, panel, game.world.view.shapes);
+            surfaceBandRows(hud, panel, game.world.view.bend.bands);
             break;
         case DialGroup.surfaceColor:
             surfaceBandRows(hud, panel, game.world.view.patches);
@@ -240,6 +272,9 @@ void groupRows(ref Hud hud, ref const Game game, ref Panel panel, DialGroup grou
         case DialGroup.grain:
             grainRows(hud, panel, game.world.view.grain);
             break;
+        case DialGroup.firstEye:
+        case DialGroup.secondEye:
+        case DialGroup.thirdEye:
         case DialGroup.body:
         case DialGroup.view:
         case DialGroup.warp:
@@ -273,10 +308,10 @@ bool isOverWorld(Screen screen) {
 void buildSenses(ref Hud hud, ref const Game game, Box area) {
     UiAction back = {kind: UiKind.open, index: Screen.cheats};
     float docked = lowerOf(area.w, hud.columns(SENSE_COLUMNS) + 2 * hud.padding());
-    Box content = titled(hud, Box(area.x, area.y, docked, area.h), "senses", "back", back);
+    Box content = titled(hud, Box(area.x, area.y, docked, area.h), "Senses", "Back", back);
     Panel panel = hud.scrollPanel(content, Column.first);
-    hud.row(panel, "what you feel, gold where dialed", DIM);
-    buttonRow(hud, panel, "dial nothing", Maybe!UiAction.of(actOn(&dialAllBack, 0)));
+    hud.row(panel, "Effects on you. Gold ones are set by you.", DIM);
+    buttonRow(hud, panel, "Reset all", Maybe!UiAction.of(actOn(&dialAllBack, 0)));
     foreach (group; 0 .. DialGroup.max + 1) {
         groupRows(hud, game, panel, cast(DialGroup) group);
     }

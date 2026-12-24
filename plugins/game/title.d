@@ -1,9 +1,8 @@
 module plugins.game.title;
 
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND;
-import base.names : ENUM_NAMES;
 import base.stdio : snprintf;
-import plugins.game.bindings : Rules;
+import plugins.game.bindings : RULES_TITLES;
 import plugins.game.game : Game;
 import plugins.game.names : NAME_CAPACITY, shownName, worldNameOf;
 
@@ -45,13 +44,13 @@ char[STATUS_CAPACITY] statusLine(ref const Game game, MouseCapture mouse, ref co
     char[STATUS_CAPACITY] text;
     char[NAME_CAPACITY] named;
     const(char)[] world = shownName(worldNameOf(game.world.graph.worldgen, game.loaded.palette), named[]);
-    string rules = ENUM_NAMES!Rules[game.rules];
+    string rules = RULES_TITLES[game.rules];
     final switch (mouse) {
         case MouseCapture.captured:
-            snprintf(text.ptr, text.length, "caapi - %.*s - %.*s - Esc opens the menu - %.0f fps",cast(int) world.length, world.ptr, cast(int) rules.length, rules.ptr, cast(double) meter.fps);
+            snprintf(text.ptr, text.length, "Caapi - %.*s - %.*s - Esc: menu - %.0f fps", cast(int) world.length, world.ptr, cast(int) rules.length, rules.ptr, cast(double) meter.fps);
             break;
         case MouseCapture.released:
-            snprintf(text.ptr, text.length, "caapi - %.*s - %.*s - click to play - %.0f fps", cast(int) world.length, world.ptr, cast(int) rules.length, rules.ptr, cast(double) meter.fps);
+            snprintf(text.ptr, text.length, "Caapi - %.*s - %.*s - Click to play - %.0f fps", cast(int) world.length, world.ptr, cast(int) rules.length, rules.ptr, cast(double) meter.fps);
             break;
     }
     return text;

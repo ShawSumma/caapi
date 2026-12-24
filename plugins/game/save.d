@@ -32,7 +32,7 @@ import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 42;
+enum uint SAVE_FORMAT = 43;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 7;
@@ -793,47 +793,40 @@ void writeGame(ref const Game game, ref Writer writer) {
 const(char)* readGame(const(ubyte)[] bytes, ref const Game game, ref SaveData data) {
     Reader reader = Reader(bytes);
     if (!reader.take(data.header) || data.header.magic != SAVE_MAGIC) {
-        return "is not a caapi save";
-    } else if (data.header.format != SAVE_FORMAT) {
-        return "was written by another save format";
-    } else if (data.header.worldgen != WORLDGEN_VERSION) {
-        return "was written for another version of world generation, so its edits would not line up";
+        return "is not a Caapi save.";
+    } else if (data.header.format != SAVE_FORMAT || data.header.worldgen != WORLDGEN_VERSION) {
+        return "was made with another version of the game and cannot be opened.";
     } else if (data.header.world != headerFor(game).world) {
-        return "belongs to another world";
+        return "belongs to another world.";
     } else if (data.header.rules != game.rules) {
-        return "was played in the other mode";
+        return otherRules(data.header.rules);
+    } else if (reader.takeNameTables(data.remap, game) && readBody(reader, data)) {
+        remapData(data);
+        return null;
     } else {
-        const(char)* problem = "is cut short in its names";
-        if (reader.takeNameTables(data.remap, game)) {
-            problem = readBody(reader, data);
-        }
-        if (problem is null) {
-            remapData(data);
-        }
-        return problem;
+        return "is damaged and cannot be opened.";
     }
 }
 
-const(char)* readBody(ref Reader reader, ref SaveData data) {
-    if (!readPath(reader, data)) {
-        return "is cut short in the body's place";
-    } else if (!reader.take(data.local) || !reader.take(data.up) || !reader.take(data.heading) || !reader.take(data.pitch) || !reader.take(data.inventory) || !reader.take(data.taping) || !reader.take(data.aside) || !reader.take(data.carried) || !reader.take(data.owned) || !readNoticed(reader, data) || !reader.take(data.time)) {
-        return "is cut short in the inventory";
-    } else if (!readJobs(reader, data) || !readSteps(reader, data)) {
-        return "is cut short in the crafting queue";
-    } else if (!readEdits(reader, data)) {
-        return "is cut short in the edits";
-    } else if (!readBeacons(reader, data)) {
-        return "is cut short in the beacons";
-    } else if (!readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) || !readMarkNames(reader, data) || !reader.take(data.led) || (data.led.exists && data.led.value > data.marks.length)) {
-        return "is cut short in the marks";
-    } else if (!readTapes(reader, data)) {
-        return "is cut short in the clones";
-    } else if (!readSections(reader, data)) {
-        return "is cut short in what the mods saved";
-    } else {
-        return null;
+const(char)* otherRules(Rules saved) {
+    final switch (saved) {
+        case Rules.survival:
+            return "is a Survival world and cannot be opened in Creative.";
+        case Rules.creative:
+            return "is a Creative world and cannot be opened in Survival.";
     }
+}
+
+bool readBody(ref Reader reader, ref SaveData data) {
+    return readPath(reader, data) && readCharacter(reader, data) && readJobs(reader, data) && readSteps(reader, data) && readEdits(reader, data) && readBeacons(reader, data) && readMarks(reader, data) && readTapes(reader, data) && readSections(reader, data);
+}
+
+bool readCharacter(ref Reader reader, ref SaveData data) {
+    return reader.take(data.local) && reader.take(data.up) && reader.take(data.heading) && reader.take(data.pitch) && reader.take(data.inventory) && reader.take(data.taping) && reader.take(data.aside) && reader.take(data.carried) && reader.take(data.owned) && readNoticed(reader, data) && reader.take(data.time);
+}
+
+bool readMarks(ref Reader reader, ref SaveData data) {
+    return readPlaces(reader, MOST_MARKS, data.marks, data.markPaths) && readMarkNames(reader, data) && reader.take(data.led) && !(data.led.exists && data.led.value > data.marks.length);
 }
 
 bool readNoticed(ref Reader reader, ref SaveData data) {

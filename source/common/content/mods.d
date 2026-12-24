@@ -218,13 +218,13 @@ const(char)[] describe(const(Manifest)[] manifests, Refusal refusal, char[] buff
     int modLength = cast(int) mod.name.length;
     final switch (refusal.reason) {
         case Reason.undeclared:
-            return printed(buffer, "the plugin declares no manifest, so it is left out");
+            return printed(buffer, "This plugin has no manifest, so it was not loaded.");
         case Reason.duplicate:
-            return printed(buffer, "the mod '%.*s' is loaded twice; the second copy is left out", modLength, mod.name.ptr);
+            return printed(buffer, "The plugin '%.*s' is there twice. The second copy was skipped.", modLength, mod.name.ptr);
         case Reason.cycle:
-            return printed(buffer, "the mod '%.*s' depends on itself through other mods, so it is left out", modLength, mod.name.ptr);
+            return printed(buffer, "The plugin '%.*s' was skipped because it needs a plugin that needs it.", modLength, mod.name.ptr);
         case Reason.unbound:
-            return printed(buffer, "the mod '%.*s' could not read the content it needs, so it is left out", modLength, mod.name.ptr);
+            return printed(buffer, "The plugin '%.*s' was skipped because its content could not be read.", modLength, mod.name.ptr);
         case Reason.missing:
         case Reason.tooOld:
         case Reason.otherMajor:
@@ -238,12 +238,12 @@ const(char)[] describeDependency(const(Manifest)* mod, Refusal refusal, char[] b
     int modLength = cast(int) mod.name.length;
     int nameLength = cast(int) needed.name.length;
     if (refusal.reason == Reason.missing) {
-        return printed(buffer, "the mod '%.*s' needs '%.*s', which is not installed", modLength, mod.name.ptr, nameLength, needed.name.ptr);
+        return printed(buffer, "The plugin '%.*s' needs '%.*s', which is not installed.", modLength, mod.name.ptr, nameLength, needed.name.ptr);
     } else if (refusal.reason == Reason.tooOld) {
-        return printed(buffer, "the mod '%.*s' needs '%.*s' %u.%u.%u or newer", modLength, mod.name.ptr, nameLength, needed.name.ptr, needed.least.major, needed.least.minor, needed.least.patch);
+        return printed(buffer, "The plugin '%.*s' needs '%.*s' %u.%u.%u or newer.", modLength, mod.name.ptr, nameLength, needed.name.ptr, needed.least.major, needed.least.minor, needed.least.patch);
     } else if (refusal.reason == Reason.otherMajor) {
-        return printed(buffer, "the mod '%.*s' needs '%.*s' %u.x, and another major version is installed", modLength, mod.name.ptr, nameLength, needed.name.ptr, needed.least.major);
+        return printed(buffer, "The plugin '%.*s' needs version %u of '%.*s', but another version is installed.", modLength, mod.name.ptr, needed.least.major, nameLength, needed.name.ptr);
     } else {
-        return printed(buffer, "the mod '%.*s' is left out because '%.*s' was", modLength, mod.name.ptr, nameLength, needed.name.ptr);
+        return printed(buffer, "The plugin '%.*s' was skipped because it needs '%.*s', which was skipped.", modLength, mod.name.ptr, nameLength, needed.name.ptr);
     }
 }

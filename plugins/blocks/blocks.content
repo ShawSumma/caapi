@@ -1,11 +1,13 @@
-area subway-area { title: "subway" }
-area station-area { title: "station", within -> subway-area }
-area house-area { title: "house", within -> grounds:city-area }
-area apartments-area { title: "apartments", within -> grounds:city-area }
-area shop-area { title: "shop", within -> grounds:city-area }
-area offices-area { title: "offices", within -> grounds:city-area }
-area hall-area { title: "hall", within -> grounds:city-area }
-area warehouse-area { title: "warehouse", within -> grounds:city-area }
+area subway-area { title: "Subway" }
+area station-area { title: "Subway station", within -> subway-area }
+area arcade-area { title: "Underground arcade", within -> grounds:city-area }
+area plant-area { title: "Pump room", within -> grounds:city-area }
+area house-area { title: "House", within -> grounds:city-area }
+area apartments-area { title: "Apartments", within -> grounds:city-area }
+area shop-area { title: "Shop", within -> grounds:city-area }
+area offices-area { title: "Office building", within -> grounds:city-area }
+area hall-area { title: "City hall", within -> grounds:city-area }
+area warehouse-area { title: "Warehouse", within -> grounds:city-area }
 
 blocks-materials blocks:materials {
     road -> base:basalt
@@ -27,7 +29,7 @@ blocks-materials blocks:materials {
     ballast -> base:gravel
     rail -> base:steel
     platform -> base:concrete
-    platform-edge -> base:pollen
+    platform-edge -> base:yellow-tile
     entrance -> base:steel
     stop -> base:lava
     go -> base:sunlight
@@ -35,6 +37,12 @@ blocks-materials blocks:materials {
     tablet -> base:slate
     letter -> base:white-brick
     rubble -> base:gravel
+    quay -> base:limestone
+    bridge -> base:red-sandstone
+    path -> base:sandy-loam
+    outcrop -> base:shale
+    pipe -> base:clay
+    beds -> [base:petals base:pollen base:lush-grass base:cherry-leaves]
     graffiti -> [base:red-sandstone base:clay base:slate base:dolomite]
     palettes -> [blocks:local blocks:express blocks:uptown blocks:terminal blocks:crosstown]
     abandoned -> blocks:abandoned
@@ -57,48 +65,88 @@ extend connector-materials connector:materials {
 }
 
 blocks-zoning blocks:zoning {
-    districts -> [blocks:midtown blocks:downtown blocks:rows blocks:works blocks:green]
+    districts -> [blocks:midtown blocks:downtown blocks:brownstones blocks:houses blocks:tenements { weight: 2 } blocks:lofts blocks:docks blocks:civic-center blocks:park { weight: 2 }]
     route -> buildings:tenement
 }
 
 blocks-district blocks:midtown {
-    most-stories: 24
-    types -> [buildings:tenement { weight: 2 } buildings:brownstone buildings:rowhouse buildings:warehouse buildings:civic buildings:deco buildings:glass buildings:modern { weight: 2 }]
+    street-trees: 0.3
+    park-percent: 2
+    plaza-percent: 6
+    most-stories: 19
+    types -> [buildings:deco { weight: 3 } buildings:glass { weight: 2 } buildings:modern { weight: 2 } buildings:tenement]
 }
 
 blocks-district blocks:downtown {
-    street-trees: 0.15
-    park-percent: 2
-    plaza-percent: 10
-    parking-percent: 1
-    most-stories: 38
-    types -> [buildings:deco buildings:glass { weight: 2 } buildings:modern]
-}
-
-blocks-district blocks:rows {
-    street-trees: 0.9
-    park-percent: 9
-    plaza-percent: 3
-    parking-percent: 0
-    most-stories: 7
-    types -> [buildings:rowhouse { weight: 2 } buildings:brownstone { weight: 2 } buildings:tenement { weight: 2 } buildings:civic]
-}
-
-blocks-district blocks:works {
-    street-trees: 0.05
-    ports: 0.15
+    street-trees: 0.1
     park-percent: 1
-    plaza-percent: 2
-    parking-percent: 14
-    most-stories: 10
-    types -> [buildings:warehouse { weight: 3 } buildings:tenement { weight: 2 } buildings:modern]
+    plaza-percent: 10
+    parking-percent: 0
+    most-stories: 30
+    types -> [buildings:deco { weight: 2 } buildings:glass { weight: 3 }]
 }
 
-blocks-district blocks:green {
-    street-trees: 0.8
-    park-percent: 30
-    plaza-percent: 14
+blocks-district blocks:brownstones {
+    street-trees: 0.95
+    park-percent: 6
+    plaza-percent: 0
     parking-percent: 0
-    most-stories: 6
-    types -> [buildings:civic { weight: 2 } buildings:rowhouse buildings:brownstone]
+    most-stories: 4
+    types -> [buildings:brownstone { weight: 5 } buildings:tenement]
+}
+
+blocks-district blocks:houses {
+    street-trees: 0.8
+    park-percent: 8
+    plaza-percent: 0
+    parking-percent: 2
+    most-stories: 3
+    types -> [buildings:rowhouse { weight: 6 } buildings:brownstone]
+}
+
+blocks-district blocks:tenements {
+    street-trees: 0.35
+    park-percent: 5
+    plaza-percent: 2
+    parking-percent: 3
+    most-stories: 7
+    types -> [buildings:tenement { weight: 5 } buildings:brownstone buildings:modern]
+}
+
+blocks-district blocks:lofts {
+    street-trees: 0.1
+    park-percent: 1
+    plaza-percent: 3
+    parking-percent: 5
+    most-stories: 5
+    types -> [buildings:warehouse { weight: 3 } buildings:tenement { weight: 2 }]
+}
+
+blocks-district blocks:docks {
+    street-trees: 0.02
+    ports: 0.3
+    park-percent: 0
+    plaza-percent: 0
+    parking-percent: 20
+    most-stories: 2
+    types -> buildings:warehouse
+}
+
+blocks-district blocks:civic-center {
+    street-trees: 0.5
+    park-percent: 10
+    plaza-percent: 25
+    parking-percent: 0
+    most-stories: 12
+    types -> [buildings:civic { weight: 3 } buildings:deco buildings:modern]
+}
+
+blocks-district blocks:park {
+    streets: paths
+    street-trees: 0.7
+    park-percent: 92
+    plaza-percent: 50
+    parking-percent: 0
+    most-stories: 2
+    types -> buildings:civic
 }

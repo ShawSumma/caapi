@@ -12,7 +12,7 @@ import plugins.caves.tables : Caves, Entrance, NAME, OPEN_UNDER, resolveCaves;
 import plugins.caves.tiles : layCaves, tile, underlie;
 import plugins.turtle.turtle : Found, Turtle;
 
-immutable string[2] MOUTH_KINDS = ["gully", "adit"];
+immutable string[2] MOUTH_KINDS = ["sinkhole", "tunnel"];
 immutable Parameter[1] MOUTH_PARAMETERS = [Parameter("kind", MOUTH_KINDS[])];
 static assert(MOUTH_KINDS.length == Entrance.max);
 
@@ -88,7 +88,7 @@ immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, ON_BASE[], null, &re
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "caves", "Caves", &world);
-    registry.addDebug(registry, "underground", "Caves below", &underground);
-    registry.addParametric(registry, "mouth", "Cave mouths", &mouthRig, MOUTH_PARAMETERS[]);
-    registry.addDebug(registry, "wellstair", "Well stair", &wellStair);
+    registry.addDebug(registry, "underground", "Ground with caves", &underground);
+    registry.addParametric(registry, "mouth", "Cave entrances", &mouthRig, MOUTH_PARAMETERS[]);
+    registry.addDebug(registry, "wellstair", "Stairs down a shaft", &wellStair);
 }

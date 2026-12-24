@@ -8,7 +8,6 @@ import contract.site : Box, Down, Pen, SitePart, Span, Spot, Turn, Weight;
 import plugins.turtle.lorentz : inverted, product;
 import plugins.turtle.turtle : DEGREES_PER_RADIAN, Found, PI, Turtle, UPRIGHT_ELEVATION, boxOf, floorDiv, higherOf, isPainter, lowerOf, signedKleinOf, unitOf;
 import plugins.turtle.vectors : Vec;
-import plugins.worlds.finds : ruinUnder;
 import plugins.worlds.tuning : Pass, Worlds;
 
 enum ulong TEMPLE_SALT = 0x544D_504C;
@@ -56,7 +55,7 @@ enum int MOST_BREAK = 3;
 enum int LEAST_GAP_COLUMNS = 2;
 enum int MOST_GAP_COLUMNS = 3;
 enum int MOST_RISE_OVER_COURT = 9;
-enum double LEAST_TEMPLE_ELEVATION = 70;
+enum double LEAST_TEMPLE_ELEVATION = 60;
 enum double ANCHOR_SLACK = 0.02;
 enum double NEAR_ABOVE_EDGES = 1.6;
 enum double NEAR_BELOW_EDGES = 1.2;
@@ -588,14 +587,14 @@ bool isOverRock(Turtle at) {
     }
 }
 
-bool isColumnTaken(Turtle at, Turtle up, ref const Worlds worlds) {
+bool isColumnTaken(Turtle at, Turtle up) {
     double levels = -at.openPen().height() / at.edgeCells();
     int depth = cast(int) floor(levels + 0.5);
     if (depth < 1 || !(fabs(levels - depth) < ANCHOR_SLACK) || !(up.openPen().rise() > UPRIGHT_ELEVATION)) {
         return false;
     } else {
         Turtle ground = up.forward(depth).rollLeft().pitchDown();
-        return ground.probePort() || ground.probeRising().exists || ruinUnder(ground, worlds.finds).found == Found.some;
+        return ground.probePort() || ground.probeRising().exists;
     }
 }
 
@@ -604,7 +603,7 @@ bool isTempleVertex(Turtle at, ref const Worlds worlds) {
         return false;
     } else {
         Turtle up = wayOf(at, upWayOf(at));
-        return up.openPen().rise() > LEAST_TEMPLE_ELEVATION && !isColumnTaken(at, up, worlds);
+        return up.openPen().rise() > LEAST_TEMPLE_ELEVATION && !isColumnTaken(at, up) && sitingOf(rolledBy(up, settledRoll(up)), at.probeHash(SitePart.vertex)).approach.found == Found.some;
     }
 }
 
@@ -830,29 +829,42 @@ Approach foundedApproach(Turtle anchor, ref const Layout layout, int front) {
     }
 }
 
+struct Siting {
+    Layout layout;
+    Approach approach;
+    int front = 1;
+}
+
+Siting sitingOf(Turtle anchor, ulong vertex) {
+    Siting made;
+    int cells = anchor.edgeCells();
+    made.layout = layoutOf(cells);
+    if (made.layout.across > 0 && made.layout.top <= cells / 2 && made.layout.approach < cells + cells / 2) {
+        made.front = frontOf(vertex) * handOf(anchor);
+        made.approach = foundedApproach(anchor, made.layout, made.front);
+        if (made.approach.found == Found.none) {
+            made.front = -made.front;
+            made.approach = foundedApproach(anchor, made.layout, made.front);
+        }
+    }
+    return made;
+}
+
 Temple planOf(Turtle anchor, Anchor found, double[16] frame, ref const Worlds worlds) {
     Temple made;
-    int cells = anchor.edgeCells();
-    Layout layout = layoutOf(cells);
-    if (layout.across > 0 && layout.top <= cells / 2 && layout.approach < cells + cells / 2) {
-        int front = frontOf(found.vertex) * handOf(anchor);
-        Approach approach = foundedApproach(anchor, layout, front);
-        if (approach.found == Found.none) {
-            front = -front;
-            approach = foundedApproach(anchor, layout, front);
-        }
-        if (approach.found == Found.some) {
-            made.found = Found.some;
-            made.approach = approach;
-            made.anchor = frame;
-            made.front = front;
-            made.cells = cells;
-            made.face = anchor.gridKlein(cells / 2);
-            made.stone = stoneOf(found.vertex, worlds.temples);
-            made.layout = layout;
-            made.ruin = ruinOf(found.vertex, layout, worlds.temples);
-            made.materials = &worlds.temples;
-        }
+    Siting siting = sitingOf(anchor, found.vertex);
+    if (siting.approach.found == Found.some) {
+        int cells = anchor.edgeCells();
+        made.found = Found.some;
+        made.approach = siting.approach;
+        made.anchor = frame;
+        made.front = siting.front;
+        made.cells = cells;
+        made.face = anchor.gridKlein(cells / 2);
+        made.stone = stoneOf(found.vertex, worlds.temples);
+        made.layout = siting.layout;
+        made.ruin = ruinOf(found.vertex, siting.layout, worlds.temples);
+        made.materials = &worlds.temples;
     }
     return made;
 }

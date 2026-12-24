@@ -9,7 +9,6 @@ import base.numbers : higherOf;
 import base.units : Length;
 import base.vector3 : Vec3, dot;
 import client.growing : collectWaitingGrowth, growthProblem;
-import client.hosting : probeBottom;
 import client.structures : StructureProblem;
 import client.growing : placeWorldStructure, worldHost;
 import common.worldgen.generation : Worldgen;
@@ -23,9 +22,9 @@ import common.position : Position;
 import common.worldgen.climatehere : ensurePlaneHeight, ensureUndersideAt;
 import common.worldgen.gravity : Gravity, ensureGravityAt;
 import common.worldgen.horospheres : ROOT, edgeOf;
-import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, siteOf, turnSite;
+import common.worldgen.structure : SiteFrame, edgeCells, forwarded, moveToLevel, rootSite, turnSite;
 import common.worldgen.strokes : PlacedStroke, StrokeForm, StrokeReached, StrokeWalk, placedStroke;
-import core.stdc.math : fabs, floor;
+import core.stdc.math : fabs;
 import geometry.honeycomb : CORNER_COUNT, Corner, Face;
 import geometry.lorentz : Moved = Motion;
 import contract.material : Material;
@@ -223,81 +222,6 @@ void structureRegions(ref Script world) {
         }
     }
     world.claim(Topic.structures, "The void under the default world changes going sideways: within five edges under the top of its broken section, under some of the ground vertices nearest spawn what hangs is almost wholly a lattice of steel and concrete, under others almost wholly white marble limbs.", latticeSites > 0 && limbSites > 0, Measure.of("ground vertices under which the upper void holds either", sampled), Measure.of("ninefold more lattice than limb", latticeSites), Measure.of("ninefold more limb than lattice", limbSites), Measure.of("lattice cells", latticeCells), Measure.of("limb cells", limbCells));
-}
-
-enum uint MOST_RUIN_SITES = 160;
-enum float RUIN_REACH = 0.25f;
-enum float RUIN_LIFT_CELLS = 3;
-
-struct RuinCells {
-    Material wall;
-    Material crystal;
-    uint walls;
-    uint crystals;
-
-    void visitMissingNode(uint, Face) {
-    }
-
-    void visitChunk(ref const Graph graph, LocalFrame frame, ChunkSlot slot, CellRange range) {
-        if (graph.chunks.at(slot).state == ChunkState.populated) {
-            foreach (x; range.low.x .. range.high.x + 1) {
-                foreach (y; range.low.y .. range.high.y + 1) {
-                    foreach (z; range.low.z .. range.high.z + 1) {
-                        Material held = graph.chunks.at(slot).voxels.at(cellIndex(graph.layout.dimension, x, y, z));
-                        if (held == wall) {
-                            walls += 1;
-                        } else if (held == crystal) {
-                            crystals += 1;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct BottomFinds {
-    size_t searched;
-    uint found;
-    uint hearts;
-}
-
-BottomFinds findsOnBottom(ref Script world, Material shell, Material heart) {
-    Graph* graph = &world.game.world.graph;
-    int cells = edgeCells(graph.layout.dimension);
-    SiteFrame[MOST_RUIN_SITES] sites;
-    sites[0] = rootSite(graph.anchorSlot);
-    size_t count = 1;
-    BottomFinds made;
-    while (made.searched < count && !world.isFailed) {
-        SiteFrame site = graph.view.moveToLevel(sites[made.searched], 0);
-        made.searched += 1;
-        double bottom = graph.view.probeBottom(siteOf(site), ROOT);
-        int whole = cast(int) floor(bottom);
-        SiteFrame lower = graph.view.moveToLevel(forwarded(graph.view.turnSite(site, Turn.pitchDown), whole), 0);
-        Position above = walk.columnPosition(world, lower, 0, 0, cast(float)((bottom - whole) * cells - RUIN_LIFT_CELLS));
-        world.game.generateWithin(above, Length(RUIN_REACH));
-        RuinCells found = RuinCells(shell, heart);
-        visitCells(*graph, above, Length(RUIN_REACH), found);
-        if (found.walls > 0 && found.crystals > 0) {
-            made.found += 1;
-            made.hearts += found.crystals;
-        }
-        if (count + 3 <= MOST_RUIN_SITES) {
-            SiteFrame ahead = forwarded(site, 1);
-            sites[count] = ahead;
-            sites[count + 1] = graph.view.turnSite(ahead, Turn.left);
-            sites[count + 2] = graph.view.turnSite(ahead, Turn.right);
-            count += 3;
-        }
-    }
-    return made;
-}
-
-void structureRuins(ref Script world) {
-    world.defaultWorld();
-    BottomFinds ruins = findsOnBottom(world, world.game.materialNamed("base:concrete"), world.game.materialNamed("worlds:crystal"));
-    world.claim(Topic.structures, "Below the void there is something to find: on the rock at the bottom, under some of the ground vertices near spawn, stand ruins of concrete with crystal at their heart.", ruins.found > 0, Measure.of("ground vertices searched", ruins.searched), Measure.of("ruins found on the bottom rock", ruins.found), Measure.of("crystal cells in them", ruins.hearts));
 }
 
 enum string INLAY_RIG = "inlay";

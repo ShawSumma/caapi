@@ -9,7 +9,7 @@ import base.stdio : printed;
 import base.units : Ratio, Time;
 import client.drawing : ScreenPoint;
 import common.material : materialCount;
-import common.perception : MOST_SENSES;
+import common.perception : DIALS, Dial, MOST_SENSES, Sense, SenseKind;
 import common.worldgen.climate : Climate;
 import common.worldgen.lineage : Lineage;
 import contract.material : Material;
@@ -19,21 +19,21 @@ import plugins.crafting.items : ItemKind;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.game : Game;
 import plugins.game.hud : Anchor, BAR_BACK_SHARE, Box, CYAN, Column, DIM, Display, GOLD, Hud, LINE_CAPACITY, Panel, RAISED, STRIP_CELLS, WHITE, faded, geneStrip, letterColor, markColor, rgba, stackName;
-import plugins.game.input : Controls, keyLabel;
+import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
 import plugins.game.itemscreen : CRAFT_COLUMNS, buildQueue, buildRecipes, recipeTooltip;
-import plugins.game.names : NAME_CAPACITY, itemName, materialName;
+import plugins.game.names : NAME_CAPACITY, displayName, itemName, materialName;
 import plugins.game.naming : NameOwner;
 import plugins.game.overlays : EFFECT_COLUMNS, Effect, effectLabel, effectsOf;
 import plugins.game.ui : Act, UiAction, UiKind;
-import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, WINDOW_COLUMNS, barRow, buttonRow, centered, frame, heading;
+import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, WINDOW_COLUMNS, barRow, buttonRow, centered, frame, heading, typedName;
 import plugins.pharmacology.air : AirMix, GAS_COUNT, GAS_NAMES, airOf;
 import plugins.pharmacology.assay : SCREENING_TEXTS, hasBit, screeningOf;
 import plugins.pharmacology.breeding : Habits, expressionIn, isPlant, productOf;
 import plugins.pharmacology.drips : dripNear, loadDrip;
 import plugins.pharmacology.genome : GeneKind, MOST_GENES, Receptor, enzymeOf;
 import plugins.pharmacology.kinetics : Species, clearanceOf;
-import plugins.pharmacology.metabolism : Operation;
-import plugins.pharmacology.catalog : CALL_DIGITS, callNumber, digitOf;
+import plugins.pharmacology.metabolism : OPERATION_WORK;
+import plugins.pharmacology.catalog : CALL_DIGITS, CELL_STATES, callNumber, digitOf;
 import plugins.pharmacology.drives : SIGNAL_NAMES;
 import plugins.pharmacology.molecule : Fragment, GRID_CELLS, GRID_SIDE, Molecule, Property, fragmentAt, fragmentCount, isConjugated, rotated;
 import plugins.pharmacology.organism : MOST_HYDRATION, Organism;
@@ -60,13 +60,16 @@ enum Ratio BINDS_SHOWN = Ratio(0.1f);
 enum Ratio HARM_SHOWN = Ratio(0.02f);
 enum Ratio TOLERANT_SHOWN = Ratio(0.9f);
 enum Ratio LASTING_SHOWN = Ratio(0.02f);
-enum uint BENCH_FIXED_ROWS = 4;
+enum uint BENCH_FIXED_ROWS = 5;
 enum uint BUTTON_COUNT = 3;
 enum uint TWO_COLUMNS = 60;
-enum string BODY_TITLE = "your body";
-enum string BODY_NAME = "body";
+enum string BODY_NAME = "Body";
+enum string ASSAY_HINT = "Use an assay kit, made at a lab, to see what it does to you.";
+enum size_t EFFECTS_CAPACITY = 512;
 enum uint BODY_COLUMNS = 116;
-enum uint CATALOG_ROWS = 5;
+enum uint TOLD_ROWS = 4;
+enum uint CATALOG_ROWS = TOLD_ROWS + 4;
+immutable string[CELL_STATES] PIECE_LETTERS = ["", "o", "B", "C", "BC", "P", "BP", "CP", "BCP"];
 enum float CATALOG_CELL_ROWS = 1.2f;
 enum uint LEAST_SHADE = 60;
 enum uint SHADE_SPAN = 190;
@@ -80,8 +83,8 @@ enum float TURN_SHARE = 0.3f;
 enum Ratio HELD_SHOWN = Ratio(0.01f);
 enum uint PLANTS_SHOWN = 3;
 enum uint LEAST_FEELING_BAR = 6;
-enum string WIDEST_HELD = "9.9 in the stomach, halves in 999s";
-enum string WIDEST_RECEPTOR = "100% held, worn to 100%, offset 100%";
+enum string WIDEST_HELD = "9.9 doses in the stomach, half-life 999 s";
+enum string WIDEST_RECEPTOR = "100% full, sensitivity 100%, aftereffect 100%";
 immutable uint[SIGNAL_COUNT] SIGNAL_COLORS = [rgba(170, 200, 255, 255), rgba(255, 140, 200, 255), rgba(255, 210, 100, 255)];
 
 UiAction acting(Act act, uint index) {
@@ -120,13 +123,21 @@ const(char)[] receptorName(ref const Receptor receptor, char[] buffer) {
     return buffer[0 .. 2];
 }
 
-char efficacySign(Ratio efficacy) {
-    if (efficacy.value > 0) {
-        return '+';
-    } else if (efficacy.value < 0) {
-        return '-';
+enum Way : ubyte {
+    up,
+    down,
+    blocked,
+}
+
+immutable string[Way.max + 1] WAY_NAMES = [Way.up: "up", Way.down: "down", Way.blocked: "blocked"];
+
+Way wayOf(float efficacy) {
+    if (efficacy > 0) {
+        return Way.up;
+    } else if (efficacy < 0) {
+        return Way.down;
     } else {
-        return '0';
+        return Way.blocked;
     }
 }
 
@@ -143,24 +154,102 @@ bool actsOnAny(Ratio dose, const(Ratio)[] affinity) {
 }
 
 const(char)[] bindsOf(Ratio dose, const(Ratio)[] affinity, const(Ratio)[] efficacy, const(Receptor)[] receptors, Ratio danger, char[] buffer) {
-    string opening = "acts on";
+    string opening = "Receptors:";
     if (danger.value > 0) {
-        opening = "harms you, and acts on";
+        opening = "Harmful. Receptors:";
     }
     size_t length = printed(buffer, "%.*s", cast(int) opening.length, opening.ptr).length;
     foreach (index; 0 .. affinity.length) {
         if (occupancyAt(dose, affinity[index]) > BINDS_SHOWN) {
             char[2] name;
             receptorName(receptors[index], name[]);
-            length += printed(buffer[length .. $], " %c%c%c", name[0], name[1], efficacySign(efficacy[index])).length;
+            string joining = ",";
+            if (length == opening.length) {
+                joining = "";
+            }
+            string way = WAY_NAMES[wayOf(efficacy[index].value)];
+            length += printed(buffer[length .. $], "%.*s %c%c %.*s", cast(int) joining.length, joining.ptr, name[0], name[1], cast(int) way.length, way.ptr).length;
         }
     }
     if (length == opening.length && !(danger.value > 0)) {
-        return printed(buffer, "does nothing to you");
+        return printed(buffer, "No effect on you.");
     } else if (length == opening.length) {
-        return printed(buffer, "harms you, and does nothing else");
+        return printed(buffer, "Harmful, with no other effect.");
     } else {
         return buffer[0 .. length];
+    }
+}
+
+char lowered(char letter) {
+    if (letter >= 'A' && letter <= 'Z') {
+        return cast(char)(letter - 'A' + 'a');
+    } else {
+        return letter;
+    }
+}
+
+const(char)[] drivenLabel(ref const Game game, Sense sense, float level, char[] buffer) {
+    final switch (sense.kind) {
+        case SenseKind.channel:
+            const(Dial)* dial = &DIALS[sense.index];
+            if (level > 0) {
+                return dial.raised;
+            } else if (dial.least < 0) {
+                return dial.lowered;
+            } else {
+                return null;
+            }
+        case SenseKind.family:
+            if (level > 0) {
+                const(char)[] name = displayName(game.loaded.materials.families.ptr[sense.index].name, buffer);
+                return printed(buffer[name.length .. $], "%.*s sense on", cast(int) name.length, name.ptr);
+            } else {
+                return null;
+            }
+    }
+}
+
+size_t listed(const(char)[] label, size_t length, char[] buffer) {
+    if (label.length == 0) {
+        return 0;
+    } else {
+        string joining = ", ";
+        if (length == 0) {
+            joining = "";
+        }
+        return printed(buffer[length .. $], "%.*s%c%.*s", cast(int) joining.length, joining.ptr, lowered(label[0]), cast(int)(label.length - 1), label.ptr + 1).length;
+    }
+}
+
+const(char)[] receptorEffects(ref const Game game, ref const Receptor receptor, Way way, char[] buffer) {
+    float sign = 1;
+    if (way == Way.down) {
+        sign = -1;
+    }
+    size_t length = 0;
+    foreach (ref drive; game.pharmacy.drives.receptors.slice()) {
+        if (drive.isOn(receptor)) {
+            char[LINE_CAPACITY] storage;
+            length += listed(drivenLabel(game, drive.sense, sign * drive.gain, storage[]), length, buffer);
+        }
+    }
+    foreach (ref drive; game.pharmacy.drives.catalysts.slice()) {
+        if (drive.isOn(receptor) && way != Way.down) {
+            length += listed("plants near you grow faster", length, buffer);
+        }
+    }
+    return buffer[0 .. length];
+}
+
+void effectRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Receptor receptor, Way way) {
+    char[EFFECTS_CAPACITY] effects;
+    char[EFFECTS_CAPACITY] buffer;
+    char[2] named;
+    const(char)[] shown = receptorEffects(game, receptor, way, effects[]);
+    if (shown.length > 0) {
+        receptorName(receptor, named[]);
+        string which = WAY_NAMES[way];
+        hud.row(panel, printed(buffer[], "%c%c %.*s: %.*s", named[0], named[1], cast(int) which.length, which.ptr, cast(int) shown.length, shown.ptr), DIM);
     }
 }
 
@@ -170,7 +259,7 @@ const(char)[] makeOf(ref const Game game, Molecule product, char[] buffer) {
         const(char)[] molecule = moleculeName(product, storage[]);
         return printed(buffer, "makes %.*s", cast(int) molecule.length, molecule.ptr);
     } else {
-        return printed(buffer, "unidentified");
+        return printed(buffer, "makes an unknown compound");
     }
 }
 
@@ -210,11 +299,12 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
         return false;
     } else {
         char[LINE_CAPACITY] growthBuffer;
-        char[LINE_CAPACITY] effectBuffer;
+        char[EFFECTS_CAPACITY] effectBuffer;
         char[LINE_CAPACITY] carryBuffer;
         char[NAME_CAPACITY] storage;
+        char[CAP_CAPACITY] cap;
         const(LivingReading)* reading = &own.living;
-        const(char)[] mine = keyLabel(controls.bindings.keys[Action.mine].slice());
+        const(char)[] mine = keyCap(controls.bindings.keys[Action.mine].slice(), cap[]);
         const(Ratio)[] affinity = reading.affinity[0 .. reading.receptors];
         float plot = PLOT_SHARE * hud.height;
         uint plotRows = cast(uint)(plot / hud.rowHeight()) + 1;
@@ -234,19 +324,19 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
                 growth = make;
                 break;
             case Ripeness.ripe:
-                growth = printed(growthBuffer[], "%.*s, ripe, %.0f%% suited here", cast(int) make.length, make.ptr, cast(double) reading.fit.value * 100);
+                growth = printed(growthBuffer[], "%.*s. Ripe. This climate suits it %.0f%%.", cast(int) make.length, make.ptr, cast(double) reading.fit.value * 100);
                 break;
             case Ripeness.growing:
-                growth = printed(growthBuffer[], "%.*s, ripe in %.0fs", cast(int) make.length, make.ptr, cast(double) reading.left.value);
+                growth = printed(growthBuffer[], "%.*s. Ripe in %.0f s.", cast(int) make.length, make.ptr, cast(double) reading.left.value);
                 break;
         }
-        const(char)[] effect = "a press shows what it makes";
+        const(char)[] effect = "Put it in an extract press to see what it makes.";
         if (hasAssay(game)) {
             effect = bindsOf(PLANT_DOSE, affinity, reading.efficacy[0 .. reading.receptors], own.organism.receptors.slice(), reading.danger, effectBuffer[]);
         } else if (isKnownProduct(game, reading.product)) {
-            effect = "an assay kit reads its effect";
+            effect = ASSAY_HINT;
         }
-        const(char)[] carry = printed(carryBuffer[], "%.*s: break it to carry", cast(int) mine.length, mine.ptr);
+        const(char)[] carry = printed(carryBuffer[], "%.*s Pick up", cast(int) mine.length, mine.ptr);
         float w = hud.panelWidth(hud.columns(TARGET_COLUMNS));
         uint rows = hud.linesIn(name, w) + hud.linesIn(growth, w) + hud.linesIn(effect, w) + hud.linesIn(carry, w);
         Panel panel = hud.openPanel(Anchor.topRight, hud.columns(TARGET_COLUMNS), rows + 1 + plotRows);
@@ -268,9 +358,9 @@ bool target(ref Hud hud, ref const Game game, ref const Controls controls, const
 void compoundList(ref Hud hud, ref const Game game, ref Panel panel) {
     char[NAME_CAPACITY] storage;
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, "compounds you hold");
+    heading(hud, panel, "Your compounds");
     if (game.compounds.length == 0) {
-        hud.row(panel, "none. A press squeezes extract out of living blocks", WHITE);
+        hud.row(panel, "None. Use an extract press to get extract from living blocks.", WHITE);
     }
     foreach (index, ref compound; game.compounds.slice()) {
         if (panel.takes(1)) {
@@ -280,7 +370,8 @@ void compoundList(ref Hud hud, ref const Game game, ref Panel panel) {
                 hud.rect(line.x, line.y, line.w, line.h - hud.scale, RAISED);
             }
             const(char)[] name = moleculeName(compound.molecule, storage[]);
-            hud.put(panel, 0, printed(buffer[], "%-8.*s extract %4.1f  doses %.0f", cast(int) name.length, name.ptr, cast(double) compound.raw, cast(double) compound.doses), CYAN);
+            Panel written = Panel(panel.x, panel.y, panel.row, panel.width, 1);
+            hud.row(written, printed(buffer[], "%-8.*s extract %.1f, doses %.0f", cast(int) name.length, name.ptr, cast(double) compound.raw, cast(double) compound.doses), CYAN);
             hud.hotspot(line, acting(&chooseCompound, cast(uint) index));
             if (picked) {
                 hud.outline(line, hud.scale, GOLD);
@@ -302,21 +393,29 @@ const(Compound)* chosenOf(ref const Game game) {
 
 void compoundDetail(ref Hud hud, ref const Game game, ref Panel panel) {
     char[NAME_CAPACITY] storage;
-    char[LINE_CAPACITY] buffer;
+    char[EFFECTS_CAPACITY] buffer;
     const(Compound)* compound = chosenOf(game);
     if (compound is null) {
-        heading(hud, panel, "choose a compound");
-        hud.row(panel, "press extract into doses at a press", DIM);
-        hud.row(panel, "change compounds at a lab", DIM);
+        heading(hud, panel, "Choose a compound");
+        hud.row(panel, "An extract press makes doses from extract.", DIM);
+        hud.row(panel, "A lab adds pieces to a compound or cuts them off.", DIM);
     } else {
         const(char)[] name = moleculeName(compound.molecule, storage[]);
         heading(hud, panel, name);
         float half = LN_TWO / clearanceOf(compound.molecule).value;
-        hud.row(panel, printed(buffer[], "leaves the blood by half every %.0fs", cast(double) half), WHITE);
+        hud.row(panel, printed(buffer[], "Half of it leaves your blood every %.0f s.", cast(double) half), WHITE);
         if (hasAssay(game)) {
-            hud.row(panel, bindsOf(DOSE_SIZE, compound.affinity[0 .. compound.receptors], compound.efficacy[0 .. compound.receptors], game.organism.receptors.slice(), compound.danger, buffer[]), DIM);
+            const(Ratio)[] affinity = compound.affinity[0 .. compound.receptors];
+            const(Ratio)[] efficacy = compound.efficacy[0 .. compound.receptors];
+            const(Receptor)[] receptors = game.organism.receptors.slice();
+            hud.row(panel, bindsOf(DOSE_SIZE, affinity, efficacy, receptors, compound.danger, buffer[]), DIM);
+            foreach (index; 0 .. affinity.length) {
+                if (occupancyAt(DOSE_SIZE, affinity[index]) > BINDS_SHOWN && efficacy[index].value != 0) {
+                    effectRow(hud, game, panel, receptors[index], wayOf(efficacy[index].value));
+                }
+            }
         } else {
-            hud.row(panel, "an assay kit from a lab shows what it does", DIM);
+            hud.row(panel, ASSAY_HINT, DIM);
         }
     }
 }
@@ -359,21 +458,21 @@ const(char)[] foundLabel(ref const Game game, ref const FoundCompound found, cha
 
 void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, "find a compound");
+    heading(hud, panel, "Find a compound");
     const(char)[] wanted = searchedText(game);
     if (game.naming.exists && game.naming.value.owner == NameOwner.search) {
-        buttonRow(hud, panel, printed(buffer[], "name: %.*s_ (Enter, Esc)", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.init);
+        buttonRow(hud, panel, typedName(game, buffer[]), Maybe!UiAction.init);
     } else if (wanted.length == 0) {
-        buttonRow(hud, panel, "name: any (click to type)", Maybe!UiAction.of(acting(&startSearch, 0)));
+        buttonRow(hud, panel, "Name: any", Maybe!UiAction.of(acting(&startSearch, 0)));
     } else {
-        buttonRow(hud, panel, printed(buffer[], "name holds \"%.*s\"", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.of(acting(&startSearch, 0)));
+        buttonRow(hud, panel, printed(buffer[], "Name contains \"%.*s\"", cast(int) wanted.length, wanted.ptr), Maybe!UiAction.of(acting(&startSearch, 0)));
     }
     final switch (pharma(game).shape) {
         case ShapeFilter.any:
-            buttonRow(hud, panel, "shape: any", Maybe!UiAction.of(acting(&toggleShape, 0)));
+            buttonRow(hud, panel, "Shape: any", Maybe!UiAction.of(acting(&toggleShape, 0)));
             break;
         case ShapeFilter.drawn:
-            buttonRow(hud, panel, "shape: as drawn at a catalog", Maybe!UiAction.of(acting(&toggleShape, 0)));
+            buttonRow(hud, panel, "Shape: as drawn at a book finder", Maybe!UiAction.of(acting(&toggleShape, 0)));
             break;
     }
     Array!FoundCompound found;
@@ -386,7 +485,7 @@ void compoundSearch(ref Hud hud, ref const Game game, ref Panel panel) {
         }
     }
     if (shown == 0) {
-        hud.row(panel, "nothing matches", DIM);
+        hud.row(panel, "No matches.", DIM);
     }
     found.release();
 }
@@ -396,14 +495,14 @@ void carriedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     compoundList(hud, game, panel);
     const(Compound)* compound = chosenOf(game);
     if (compound is null && game.compounds.length > 0) {
-        hud.row(panel, "click one to dose it or test it", DIM);
+        hud.row(panel, "Click a compound to take it or test it.", DIM);
     } else if (compound !is null) {
         compoundDetail(hud, game, panel);
         compoundPlot(hud, game, panel);
-        heading(hud, panel, "take a dose");
+        heading(hud, panel, "Take 1 dose");
         MaybeIndex!uint pressing = game.pharmacy.syntheses.synthesisBy(Reaction.press);
         if (compound.doses < 1 && pressing.exists) {
-            hud.row(panel, printed(buffer[], "no doses: a press makes one from %.0f extract", cast(double) game.pharmacy.syntheses.rules.ptr[pressing.value].extract), DIM);
+            hud.row(panel, printed(buffer[], "No doses. An extract press makes 1 from %.0f extract.", cast(double) game.pharmacy.syntheses.rules.ptr[pressing.value].extract), DIM);
         }
         foreach (index, ref route; game.pharmacy.syntheses.routes.slice()) {
             Maybe!UiAction take;
@@ -418,7 +517,7 @@ void carriedRows(ref Hud hud, ref const Game game, ref Panel panel) {
             if (compound.doses >= 1) {
                 load = Maybe!UiAction.of(acting(&actLoadDrip, 0));
             }
-            buttonRow(hud, panel, printed(buffer[], "load the drip beside you (it holds %.1f)", cast(double) pharma(game).drips.ptr[drip.value].doses), load);
+            buttonRow(hud, panel, printed(buffer[], "Put 1 dose into the drip next to you (it holds %.1f)", cast(double) pharma(game).drips.ptr[drip.value].doses), load);
         }
         reagentRows(hud, game, panel, *compound);
     }
@@ -427,33 +526,31 @@ void carriedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     }
 }
 
-const(char)[] testResult(ref const Compound compound, uint index) {
-    if (!hasBit(compound.tested, index)) {
-        return "not tried";
-    } else if (hasBit(compound.turned, index)) {
-        return "turned";
-    } else {
+string testResult(ref const Compound compound, uint index, uint held) {
+    if (hasBit(compound.turned, index)) {
+        return "changed color";
+    } else if (hasBit(compound.tested, index)) {
         return "stayed clear";
+    } else if (held > 0) {
+        return "not tried yet";
+    } else {
+        return "you have none";
     }
 }
 
 void reagentRows(ref Hud hud, ref const Game game, ref Panel panel, ref const Compound compound) {
     char[LINE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
-    heading(hud, panel, "reagent tests");
+    heading(hud, panel, "Test it for harm");
     foreach (index, ref test; game.pharmacy.tests.slice()) {
         Maybe!UiAction trying;
-        if (game.inventory.countOf(test.reagent) > 0) {
+        uint held = game.inventory.countOf(test.reagent);
+        if (held > 0) {
             trying = Maybe!UiAction.of(acting(&actTest, cast(uint) index));
         }
         const(char)[] reagent = game.itemName(test.reagent, storage[]);
-        const(char)[] result = testResult(compound, cast(uint) index);
-        uint held = lowerOf(game.inventory.countOf(test.reagent), 1u);
-        const(char)[] shown = printed(buffer[], "%.*s: %.*s, %u/1 %.*s", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, held, cast(int) reagent.length, reagent.ptr);
-        if (hud.textWidth(shown) > panel.width - 2 * hud.padding()) {
-            shown = printed(buffer[], "%.*s: %.*s, %u/1", cast(int) test.title.length, test.title.ptr, cast(int) result.length, result.ptr, held);
-        }
-        buttonRow(hud, panel, shown, trying);
+        string result = testResult(compound, cast(uint) index, held);
+        buttonRow(hud, panel, printed(buffer[], "%.*s: %.*s", cast(int) reagent.length, reagent.ptr, cast(int) result.length, result.ptr), trying);
     }
     hud.row(panel, SCREENING_TEXTS[game.pharmacy.screeningOf(compound.tested, compound.turned)], DIM);
 }
@@ -537,9 +634,9 @@ void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extracti
     char[LINE_CAPACITY] buffer;
     const(SynthesisRule)* rule = &game.pharmacy.syntheses.rules.ptr[extraction];
     if (rule.reaction == Reaction.separate) {
-        heading(hud, panel, printed(buffer[], "run a living block down for %.0f extract of each compound in it", cast(double) rule.extract));
+        heading(hud, panel, printed(buffer[], "Separate a living block: %.0f extract of each compound in it", cast(double) rule.extract));
     } else {
-        heading(hud, panel, printed(buffer[], "press a living block for %.0f extract", cast(double) rule.extract));
+        heading(hud, panel, printed(buffer[], "Squeeze a living block: %.0f extract", cast(double) rule.extract));
     }
     uint listed = 0;
     foreach (slot; 0 .. SLOT_COUNT) {
@@ -555,7 +652,7 @@ void livingList(ref Hud hud, ref const Game game, ref Panel panel, uint extracti
         }
     }
     if (listed == 0) {
-        hud.row(panel, "nothing living. Break leaves, plants or cactus", DIM);
+        hud.row(panel, "You have no living blocks. Break leaves, plants or cactus to get some.", DIM);
     }
 }
 
@@ -567,21 +664,24 @@ void synthesisButton(ref Hud hud, ref const Game game, ref Panel panel, ref cons
     const(char)[] label = rule.title;
     Maybe!Molecule product = game.pharmacy.syntheses.synthesized(compound.molecule, synthesis);
     Maybe!UiAction action;
-    if (standingOf(game, compound, synthesis) == SynthesisStanding.ready) {
-        action = Maybe!UiAction.of(acting(&actSynthesize, synthesis.id));
-    }
     const(char)[] shown;
     if (rule.reaction == Reaction.press) {
+        action = Maybe!UiAction.of(acting(&actSynthesize, synthesis.id));
         shown = printed(buffer[], "%.*s from %.0f extract", cast(int) label.length, label.ptr, cast(double) rule.extract);
-    } else if (!product.exists || product.value == compound.molecule) {
-        shown = printed(buffer[], "%.*s: no effect on it", cast(int) label.length, label.ptr);
     } else {
-        const(char)[] name = moleculeName(product.value, storage[]);
-        const(char)[] reagent = game.itemName(rule.reagent, reagentStorage[]);
-        uint held = game.inventory.countOf(rule.reagent);
-        shown = printed(buffer[], "%.*s -> %.*s, %u/1 %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr, lowerOf(held, 1u), cast(int) reagent.length, reagent.ptr);
-        if (hud.textWidth(shown) > panel.width - 2 * hud.padding()) {
-            shown = printed(buffer[], "%.*s -> %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr);
+        final switch (standingOf(game, compound, synthesis)) {
+            case SynthesisStanding.ready:
+                const(char)[] name = moleculeName(product.value, storage[]);
+                action = Maybe!UiAction.of(acting(&actSynthesize, synthesis.id));
+                shown = printed(buffer[], "%.*s: makes %.*s", cast(int) label.length, label.ptr, cast(int) name.length, name.ptr);
+                break;
+            case SynthesisStanding.lacking:
+                const(char)[] reagent = game.itemName(rule.reagent, reagentStorage[]);
+                shown = printed(buffer[], "%.*s: needs 1 %.*s", cast(int) label.length, label.ptr, cast(int) reagent.length, reagent.ptr);
+                break;
+            case SynthesisStanding.useless:
+                shown = printed(buffer[], "%.*s: changes nothing", cast(int) label.length, label.ptr);
+                break;
         }
     }
     buttonRow(hud, panel, shown, action);
@@ -620,12 +720,12 @@ void afterRows(ref Hud hud, ref const Game game, ref Panel panel) {
 
 void feelingRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, "how you feel");
+    heading(hud, panel, "How you feel");
     Effect[MOST_SENSES] effects;
     uint count = effectsOf(game, effects[]);
     const(Organism)* body = &game.organism;
     if (count == 0 && !(body.harm.value > HARM_SHOWN.value)) {
-        hud.row(panel, "as usual", WHITE);
+        hud.row(panel, "Normal", WHITE);
     }
     float pad = hud.padding();
     float label = hud.columns(EFFECT_COLUMNS + 1);
@@ -649,10 +749,10 @@ void feelingRows(ref Hud hud, ref const Game game, ref Panel panel) {
         first += across;
     }
     if (body.harm.value > HARM_SHOWN.value) {
-        barRow(hud, panel, "harm", body.harm.value, GOLD, "heals with time");
+        barRow(hud, panel, "Injury", body.harm.value, GOLD, "heals");
     }
     if (body.hydrated > Time(0)) {
-        barRow(hud, panel, "watered", body.hydrated.value / MOST_HYDRATION.value, CYAN, printed(buffer[], "%.0fs more", cast(double) body.hydrated.value));
+        barRow(hud, panel, "Hydrated", body.hydrated.value / MOST_HYDRATION.value, CYAN, printed(buffer[], "%.0f s more", cast(double) body.hydrated.value));
     }
 }
 
@@ -687,7 +787,7 @@ void rowText(ref Hud hud, ref const Panel panel, ref const RowParts parts, strin
 void heldRows(ref Hud hud, ref const Game game, ref Panel panel) {
     const(Organism)* body = &game.organism;
     if (panel.takes(1)) {
-        string title = "in you";
+        string title = "In your body";
         hud.put(panel, 0, title, GOLD);
         if (body.body.count > 0 || pharma(game).receptorsShown == ReceptorsShown.all) {
             float legend = panel.x + hud.textWidth(title) + 2 * hud.padding();
@@ -699,7 +799,7 @@ void heldRows(ref Hud hud, ref const Game game, ref Panel panel) {
         panel.advance();
     }
     if (body.body.count == 0) {
-        hud.row(panel, "nothing. Eat, breathe or take a dose", WHITE);
+        hud.row(panel, "Nothing. Eat something, breathe in a gas or take a dose.", WHITE);
     }
     foreach (held; 0 .. body.body.count) {
         heldRow(hud, panel, body, cast(uint) held);
@@ -730,8 +830,8 @@ void heldRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint held) {
         hud.clippedText(panel.x, panel.y, parts.glyph - panel.x, moleculeName(molecule, storage[]), WHITE);
         moleculeGlyph(hud, parts.glyph, panel.y, glyphCellOf(hud), molecule);
         hud.fillBar(parts.bar, panel.y, parts.barWide, total / BAR_DOSES, speciesColor(molecule));
-        const(char)[] full = printed(buffer[], "%.1f in the %.*s, halves in %.0fs", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
-        const(char)[] brief = printed(briefBuffer[], "%.1f %.*s %.0fs", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
+        const(char)[] full = printed(buffer[], "%.1f doses in the %.*s, half-life %.0f s", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
+        const(char)[] brief = printed(briefBuffer[], "%.1f %.*s %.0f s", cast(double) total, cast(int) where.length, where.ptr, cast(double) half);
         rowText(hud, panel, parts, WIDEST_HELD, full, brief);
         panel.advance();
     }
@@ -751,25 +851,30 @@ void receptorRows(ref Hud hud, ref const Game game, ref Panel panel) {
             resting += 1;
         }
     }
-    heading(hud, panel, "receptors");
+    heading(hud, panel, "Receptors");
     if (resting < body.receptors.length) {
-        hud.row(panel, "bar: what holds each. Gold: how far it is turned. White: the cells it rewrites", DIM);
+        hud.row(panel, "Each bar shows how full a receptor is. The gold strip shows how strongly it is switched. White outlines mark the pieces it changes.", DIM);
     }
     foreach (index; 0 .. body.receptors.length) {
         if (shown == ReceptorsShown.all || isWorking(body, index)) {
             receptorRow(hud, panel, body, cast(uint) index);
+            Way way = Way.up;
+            if (body.activity.ptr[index].value < 0) {
+                way = Way.down;
+            }
+            effectRow(hud, game, panel, body.receptors.ptr[index], way);
         }
     }
     final switch (shown) {
         case ReceptorsShown.working:
             if (resting == body.receptors.length) {
-                buttonRow(hud, panel, printed(buffer[], "%.*s all %u at rest", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+                buttonRow(hud, panel, printed(buffer[], "%.*s Show all %u", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
             } else if (resting > 0) {
-                buttonRow(hud, panel, printed(buffer[], "%.*s %u more at rest", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+                buttonRow(hud, panel, printed(buffer[], "%.*s Show %u inactive", cast(int) FOLDED_SIGN.length, FOLDED_SIGN.ptr, resting), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
             }
             break;
         case ReceptorsShown.all:
-            buttonRow(hud, panel, printed(buffer[], "%.*s only those at work", cast(int) UNFOLDED_SIGN.length, UNFOLDED_SIGN.ptr), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
+            buttonRow(hud, panel, printed(buffer[], "%.*s Show active only", cast(int) UNFOLDED_SIGN.length, UNFOLDED_SIGN.ptr), Maybe!UiAction.of(acting(&toggleReceptors, 0)));
             break;
     }
 }
@@ -803,18 +908,16 @@ void receptorRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint index
             filled += parts.barWide * share;
         }
         hud.rect(parts.bar, panel.y + line - strip, parts.barWide * clamped(fabsf(body.activity.ptr[index].value), 0.0f, 1.0f), strip, GOLD);
-        char[LINE_CAPACITY] briefBuffer;
+        char[NAME_CAPACITY] briefBuffer;
         float held = body.occupancy.ptr[index].value * 100;
         float left = body.reserve.ptr[index].value * 100;
         float lasting = body.lasting.ptr[index].value * 100;
-        const(char)[] full = printed(buffer[], "%.0f%% held", cast(double) held);
-        const(char)[] brief = full;
+        const(char)[] brief = printed(briefBuffer[], "%.0f%% full", cast(double) held);
+        const(char)[] full = brief;
         if (body.lasting.ptr[index].value > LASTING_SHOWN.value) {
-            full = printed(buffer[], "%.0f%% held, worn to %.0f%%, offset %.0f%%", cast(double) held, cast(double) left, cast(double) lasting);
-            brief = printed(briefBuffer[], "%.0f%%, worn %.0f%%, +%.0f%%", cast(double) held, cast(double) left, cast(double) lasting);
+            full = printed(buffer[], "%.0f%% full, sensitivity %.0f%%, aftereffect %.0f%%", cast(double) held, cast(double) left, cast(double) lasting);
         } else if (body.reserve.ptr[index].value < TOLERANT_SHOWN.value) {
-            full = printed(buffer[], "%.0f%% held, worn to %.0f%%", cast(double) held, cast(double) left);
-            brief = printed(briefBuffer[], "%.0f%%, worn %.0f%%", cast(double) held, cast(double) left);
+            full = printed(buffer[], "%.0f%% full, sensitivity %.0f%%", cast(double) held, cast(double) left);
         }
         rowText(hud, panel, parts, WIDEST_RECEPTOR, full, brief);
         panel.advance();
@@ -824,8 +927,8 @@ void receptorRow(ref Hud hud, ref Panel panel, const(Organism)* body, uint index
 void genomeRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     const(Organism)* body = &game.organism;
-    heading(hud, panel, "genome");
-    size_t length = printed(buffer[], "receptor halves").length;
+    heading(hud, panel, "Your genome");
+    size_t length = printed(buffer[], "Receptor halves:").length;
     char half = FIRST_HALF_NAME;
     foreach (ref gene; body.genome.slice()) {
         if (gene.kind == GeneKind.receptorHalf) {
@@ -834,14 +937,12 @@ void genomeRows(ref Hud hud, ref const Game game, ref Panel panel) {
         }
     }
     hud.row(panel, buffer[0 .. length], WHITE);
-    length = printed(buffer[], "enzymes").length;
     foreach (ref gene; body.genome.slice()) {
         if (gene.kind == GeneKind.enzyme) {
-            string operation = ENUM_NAMES!Operation[enzymeOf(gene).operation];
-            length += printed(buffer[length .. $], " %.*s", cast(int) operation.length, operation.ptr).length;
+            string work = OPERATION_WORK[enzymeOf(gene).operation];
+            hud.row(panel, printed(buffer[], "Enzyme: %.*s", cast(int) work.length, work.ptr), WHITE);
         }
     }
-    hud.row(panel, buffer[0 .. length], WHITE);
 }
 
 void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) {
@@ -849,7 +950,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
     Climate climate = game.world.graph.stateAt(slot).climate.climate(game.world.graph.palette);
     const(Habits)* habits = &game.pharmacy.habits;
     AirMix air = airOf(game.world.graph.palette, climate);
-    size_t length = printed(buffer[], "air:").length;
+    size_t length = printed(buffer[], "Gases in the air:").length;
     foreach (gas; 0 .. GAS_COUNT) {
         string separator = ",";
         if (gas == 0) {
@@ -878,7 +979,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
             }
         }
     }
-    length = printed(buffer[], "grows best:").length;
+    length = printed(buffer[], "Plants that grow best here:").length;
     foreach (index; 0 .. count) {
         char[NAME_CAPACITY] storage;
         const(char)[] name = game.materialName(best[index], storage[]);
@@ -891,7 +992,7 @@ void surroundings(ref Hud hud, ref const Game game, ref Panel panel, uint slot) 
     if (count > 0) {
         hud.row(panel, buffer[0 .. length], WHITE);
     }
-    hud.row(panel, printed(buffer[], "seeds crossed here mutate %.0f%%", cast(double) mutationOddsAt(game, game.characterState.position).value * 100), DIM);
+    hud.row(panel, printed(buffer[], "Mutation chance here: %.0f%%", cast(double) mutationOddsAt(game, game.characterState.position).value * 100), DIM);
 }
 
 char markOf(ref const Game game, uint slot) {
@@ -942,21 +1043,23 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
     MaybeIndex!uint bench = game.world.graph.slotOf(game.machine.node);
     if (bench.exists) {
         float odds = mutationOddsAt(game, blockPosition(game, game.machine, game.machineCell)).value;
-        hud.clippedText(x, y, inner, printed(buffer[], "bench: crossing here mutates %.0f%%", cast(double) odds * 100), GOLD);
+        hud.clippedText(x, y, inner, printed(buffer[], "Breeding bench. Mutation chance: %.0f%%", cast(double) odds * 100), GOLD);
     }
     y += row;
-    hud.clippedText(x, y, half, "your plants: click two", DIM);
-    hud.clippedText(x + half + pad, y, half, "your genome", DIM);
+    hud.clippedText(x, y, inner, "Taking an enzyme uses up plant 1.", DIM);
+    y += row;
+    hud.clippedText(x, y, half, "Your plants (click 2)", DIM);
+    hud.clippedText(x + half + pad, y, half, "Your genome", DIM);
     y += row;
     if (plants == 0) {
-        hud.clippedText(x, y, half, "none. Break a plant to carry one", WHITE);
+        hud.clippedText(x, y, half, "None. Break a plant.", WHITE);
     }
     uint listed = 0;
     foreach (pick; 0 .. SLOT_COUNT * MOST_STRAINS) {
         if (isBreedable(game, pick) && listed < plantRows) {
             Box line = Box(x, y + listed * row, half, row);
             if (listed + 1 == plantRows && plants > plantRows) {
-                hud.clippedText(line.x, line.y, half, printed(buffer[], "+%u more strains", plants - plantRows + 1), DIM);
+                hud.clippedText(line.x, line.y, half, printed(buffer[], "%u more kinds", plants - plantRows + 1), DIM);
             } else {
                 plantRow(hud, game, line, pick, cell);
             }
@@ -968,12 +1071,12 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
         const(char)[] label;
         final switch (gene.kind) {
             case GeneKind.receptorHalf:
-                label = printed(buffer[], "receptor %c", halfName);
+                label = printed(buffer[], "Receptor half %c", halfName);
                 halfName += 1;
                 break;
             case GeneKind.enzyme:
-                string operation = ENUM_NAMES!Operation[enzymeOf(gene).operation];
-                label = printed(buffer[], "enzyme, %.*s", cast(int) operation.length, operation.ptr);
+                string work = OPERATION_WORK[enzymeOf(gene).operation];
+                label = printed(buffer[], "Enzyme: %.*s", cast(int) work.length, work.ptr);
                 break;
         }
         if (shown < geneRows) {
@@ -998,9 +1101,9 @@ void buildBench(ref Hud hud, ref const Game game, Box area) {
         splice = Maybe!UiAction.of(acting(&actSplice, 0));
     }
     UiAction closing = {kind: UiKind.close};
-    hud.button(Box(x, y, wide, row), "cross 1 with 2", cross);
-    hud.button(Box(x + wide + pad, y, wide, row), "splice 1 into you", splice);
-    hud.button(Box(x + 2 * (wide + pad), y, wide, row), "close", Maybe!UiAction.of(closing));
+    hud.button(Box(x, y, wide, row), "Cross plants", cross);
+    hud.button(Box(x + wide + pad, y, wide, row), "Take enzyme", splice);
+    hud.button(Box(x + 2 * (wide + pad), y, wide, row), CLOSE_LABEL, Maybe!UiAction.of(closing));
 }
 
 void plantRow(ref Hud hud, ref const Game game, Box line, uint pick, float cell) {
@@ -1036,9 +1139,9 @@ void buildCollector(ref Hud hud, ref const Game game, Box area) {
     frame(hud, box);
     Panel panel = Panel(box.x + pad, box.y + pad, row, inner, GAS_COUNT + 4);
     char[LINE_CAPACITY] buffer;
-    heading(hud, panel, "collector");
-    hud.row(panel, "fills with the air around it", DIM);
-    barRow(hud, panel, "full", own.machineFill.value, GOLD, printed(buffer[], "%.0f%%", cast(double) own.machineFill.value * 100));
+    heading(hud, panel, "Air collector");
+    hud.row(panel, "It fills with the air around it.", DIM);
+    barRow(hud, panel, "Full", own.machineFill.value, GOLD, printed(buffer[], "%.0f%%", cast(double) own.machineFill.value * 100));
     float most = (COLLECTION_RATE * MOST_COLLECTED_SECONDS).value;
     float total = 0;
     foreach (gas; 0 .. GAS_COUNT) {
@@ -1053,8 +1156,8 @@ void buildCollector(ref Hud hud, ref const Game game, Box area) {
         breathe = Maybe!UiAction.of(acting(&actBreathe, 0));
     }
     UiAction closing = {kind: UiKind.close};
-    hud.button(Box(box.x + pad, y, wide, row), "breathe it in", breathe);
-    hud.button(Box(box.x + 2 * pad + wide, y, wide, row), "close", Maybe!UiAction.of(closing));
+    hud.button(Box(box.x + pad, y, wide, row), "Breathe in", breathe);
+    hud.button(Box(box.x + 2 * pad + wide, y, wide, row), CLOSE_LABEL, Maybe!UiAction.of(closing));
 }
 
 void actCycleCell(ref Game game, uint cell) {
@@ -1075,11 +1178,13 @@ void buildCatalog(ref Hud hud, ref const Game game, Box area) {
     frame(hud, box);
     float x = box.x + pad;
     float y = box.y + pad;
-    char[LINE_CAPACITY] buffer;
+    char[EFFECTS_CAPACITY] buffer;
     char[CALL_DIGITS] call = callNumber(draft.molecule);
-    hud.clippedText(x, y, inner, "catalog: set a shape to find its shelf", GOLD);
+    hud.clippedText(x, y, inner, "Book finder. Draw a compound to find its book.", GOLD);
     y += row;
-    hud.clippedText(x, y, inner, printed(buffer[], "shelf %.*s", cast(int) call.length, call.ptr), CYAN);
+    hud.clippedText(x, y, inner, shelfText(call, buffer[]), CYAN);
+    y += row;
+    hud.clippedText(x, y, inner, "Pieces: B bulky, C charged, P polar, o plain", DIM);
     y += row;
     float layer = (inner - (GRID_SIDE - 1) * pad) / GRID_SIDE;
     foreach (cellIndex; 0 .. GRID_CELLS) {
@@ -1088,27 +1193,35 @@ void buildCatalog(ref Hud hud, ref const Game game, Box area) {
         uint down = cellIndex / GRID_SIDE % GRID_SIDE;
         float side = layer / GRID_SIDE;
         Box spot = Box(x + level * (layer + pad) + across * side, y + down * cell, side - hud.scale, cell - hud.scale);
-        uint digit = digitOf(draft.molecule.fragmentAt(cellIndex));
-        hud.button(spot, printed(buffer[], "%u", digit), Maybe!UiAction.of(acting(&actCycleCell, cellIndex)));
+        hud.button(spot, PIECE_LETTERS[digitOf(draft.molecule.fragmentAt(cellIndex))], Maybe!UiAction.of(acting(&actCycleCell, cellIndex)));
     }
     y += GRID_SIDE * cell + pad;
     float half = LN_TWO / clearanceOf(draft.molecule).value;
-    hud.clippedText(x, y, inner, printed(buffer[], "%u fragments, leaves the blood by half every %.0fs", fragmentCount(draft.molecule), cast(double) half), WHITE);
-    y += row;
+    Panel told = Panel(x, y, row, inner, TOLD_ROWS);
+    hud.row(told, printed(buffer[], "Pieces: %u. Half of it leaves the blood every %.0f s.", fragmentCount(draft.molecule), cast(double) half), WHITE);
     if (hasAssay(game)) {
-        hud.clippedText(x, y, inner, bindsOf(DOSE_SIZE, draft.affinity[0 .. draft.receptors], draft.efficacy[0 .. draft.receptors], game.organism.receptors.slice(), draft.danger, buffer[]), DIM);
+        hud.row(told, bindsOf(DOSE_SIZE, draft.affinity[0 .. draft.receptors], draft.efficacy[0 .. draft.receptors], game.organism.receptors.slice(), draft.danger, buffer[]), DIM);
     } else {
-        hud.clippedText(x, y, inner, "an assay kit reads what it would do to you", DIM);
+        hud.row(told, ASSAY_HINT, DIM);
     }
-    y += row;
+    y += TOLD_ROWS * row;
     float wide = (inner - pad) / 2;
-    const(char)[] conjugation = "conjugate it";
+    const(char)[] conjugation = "Wears off: normal";
     if (isConjugated(draft.molecule)) {
-        conjugation = "unconjugate it";
+        conjugation = "Wears off: faster";
     }
     UiAction closing = {kind: UiKind.close};
     hud.button(Box(x, y, wide, row), conjugation, Maybe!UiAction.of(acting(&actConjugation, 0)));
-    hud.button(Box(x + wide + pad, y, wide, row), "close", Maybe!UiAction.of(closing));
+    hud.button(Box(x + wide + pad, y, wide, row), CLOSE_LABEL, Maybe!UiAction.of(closing));
+}
+
+const(char)[] shelfText(ref const char[CALL_DIGITS] call, char[] buffer) {
+    size_t length = printed(buffer, "Shelf %c", call[0]).length;
+    foreach (group; 0 .. GRID_CELLS / GRID_SIDE) {
+        const(char)[] digits = call[1 + group * GRID_SIDE .. 1 + (group + 1) * GRID_SIDE];
+        length += printed(buffer[length .. $], " %.*s", cast(int) digits.length, digits.ptr).length;
+    }
+    return buffer[0 .. length];
 }
 
 uint fragmentColor(Fragment fragment) {
@@ -1168,10 +1281,9 @@ ScreenPoint tracePoint(Box trace, uint sample, Ratio level) {
 }
 
 void signalRows(ref Hud hud, const(Pharma)* own, ref Panel panel) {
+    heading(hud, panel, "Body signals, last 60 s");
     if (panel.takes(1)) {
-        string title = "signals, the last minute";
-        hud.put(panel, 0, title, GOLD);
-        float legend = panel.x + hud.textWidth(title) + 2 * hud.padding();
+        float legend = panel.x;
         foreach (signal; 0 .. SIGNAL_COUNT) {
             hud.clippedText(legend, panel.y, panel.x + panel.width - legend, SIGNAL_NAMES[signal], SIGNAL_COLORS[signal]);
             legend += hud.columns(cast(uint) SIGNAL_NAMES[signal].length + 1);

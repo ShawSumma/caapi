@@ -65,8 +65,8 @@ kind lattice-region {
     pole-odds: odds = 0 "share of steep lines along which a tall pole with a spiral of bead lamps stands through the region"
     area: name area? "the place a body is in among its pieces"
     way-floor: one -> material "what its walkways, stairs and landings are made of"
-    way-width: integer 1..3 = 2 "how wide its walkways are, in cells"
-    way-landing: integer 2..3 = 2 "half the side, in cells, of the landing where walkways of different lines meet"
+    way-width: number 2..6 = 4 "how wide its walkways are, in cells, measured evenly to both sides of the level line between two landings"
+    way-landing: number 3..8 = 4 "radius, in cells, of the round landing where its walkways meet or end"
 }
 
 kind lattice-regions {

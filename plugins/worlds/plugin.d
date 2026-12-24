@@ -27,6 +27,7 @@ import plugins.turtle.turtle : Found, Hashes, SKY_LOOK, Turtle, cornersOf, faces
 import plugins.worlds.escherstairs : escherStaircase, isEscherRoom;
 import plugins.worlds.finds : findsOf;
 import plugins.worlds.homesteads : isClearing, isRisingAt;
+import plugins.worlds.ruins : ruinsOf;
 import plugins.worlds.sights : GroundSights, declareGround, declareGrounds, declareMouth, declareShips, declareSought;
 import plugins.worlds.temples : templesOf;
 import plugins.worlds.tuning : Fixtures, Land, Tuning, Worlds;
@@ -133,13 +134,13 @@ caves.Root mouthsOf(const(Declare)* declare, Turtle at,ref const Clear clear, re
             root.forced.add(beside.surface.frame.probeHash(SitePart.vertex));
             declare.flatten(declare, beside.surface.frame.site);
             if (shown == 0) {
-                declareMouth(declare, beside.surface.frame,"cave mouth by landmark");
+                declareMouth(declare, beside.surface.frame,"Cave near a landmark");
                 shown += 1;
             }
         }
     }
     if (entry.found == Found.some) {
-        declareMouth(declare, entry.surface.frame,"cave mouth by start");
+        declareMouth(declare, entry.surface.frame,"Cave near the start");
     }
     return root;
 }
@@ -160,7 +161,7 @@ void addCanopy(const(Declare)* declare, ref const Worlds worlds) {
     declare.tileReach(declare, canopy.CANOPY_TAG, canopy.REACH_ABOVE, canopy.REACH_BELOW);
     declare.bears(declare, canopy.CANOPY_TAG, worlds.canopy.tuning.riserShare, canopy.RISER_EDGES);
     declare.foot(declare, canopy.CANOPY_TAG, &footTile, &climb, Connection.sizeof, spreadFor(climb));
-    declareGround(declare, "the canopy", canopy.CANOPY_TAG, canopy.ARRIVAL, canopy.ARRIVAL_TOWARD);
+    declareGround(declare, "Canopy", canopy.CANOPY_TAG, canopy.ARRIVAL, canopy.ARRIVAL_TOWARD);
 }
 
 void addEscher(const(Declare)* declare, ref const Worlds worlds) {
@@ -170,7 +171,7 @@ void addEscher(const(Declare)* declare, ref const Worlds worlds) {
     declare.dropUnder(declare, BACKROOMS_TAG, escher.ESCHER_TAG, ESCHER_DROP);
     escher.Root root = escher.Root(0, &worlds.escher);
     declare.tileEdges(declare, &escher.edge, &root, escher.Root.sizeof);
-    declareGround(declare, "the Escher world", escher.ESCHER_TAG, escher.ARRIVAL, escher.ARRIVAL_TOWARD);
+    declareGround(declare, "Escher", escher.ESCHER_TAG, escher.ARRIVAL, escher.ARRIVAL_TOWARD);
 }
 
 void world(const(Declare)* declare, Site site, const(void)* data) {
@@ -209,7 +210,7 @@ void world(const(Declare)* declare, Site site, const(void)* data) {
     Sowing staircases = Sowing(tuning.staircaseOdds, Heights(-double.infinity, double.infinity), &isEscherRoom, &worlds, worlds.sizeof, &escherStaircase, &worlds, worlds.sizeof, escher.ESCHER_TAG);
     declare.sow(declare, &staircases);
     declareShips(declare);
-    declareGround(declare, "the backrooms", BACKROOMS_TAG, onFloor(ARRIVAL, worlds.groundTables.backrooms), onFloor(ARRIVAL_TOWARD, worlds.groundTables.backrooms));
+    declareGround(declare, "Backrooms", BACKROOMS_TAG, onFloor(ARRIVAL, worlds.groundTables.backrooms), onFloor(ARRIVAL_TOWARD, worlds.groundTables.backrooms));
     declareGrounds(declare, worlds.sights);
     declareSought(declare, land);
 }
@@ -235,6 +236,7 @@ void resolve(const(Content)* content, void* state) {
     worlds.palace = palace.palaceOf(content);
     worlds.ship = shipOf(content);
     worlds.finds = findsOf(content);
+    worlds.ruins = ruinsOf(content);
     worlds.temples = templesOf(content);
     canopy.resolveCanopy(content, worlds.canopy);
     escher.resolveEscher(content, &worlds.escher);

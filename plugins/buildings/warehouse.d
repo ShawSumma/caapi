@@ -1,16 +1,32 @@
 module plugins.buildings.warehouse;
 
 import contract.site : Rhythm;
-import plugins.buildings.building : Form, Part, Spec, Tiers, Traits, banded, chimney, enter, partOf, pickCrown, roof, shell, tiers, waterTower;
-import plugins.turtle.turtle : STORY, Turtle;
+import plugins.buildings.building : Form, Part, Spec, Tiers, Traits, banded, chimney, enter, fireEscape, masonry, partOf, pickCrown, roof, shell, tiers, waterTower;
+import plugins.turtle.turtle : Turtle, mixed;
 
-enum Rhythm HIGH_ROWS = Rhythm(STORY, 2, 1);
+enum ulong WINDOWS_SALT = 0x57494E44;
+
+enum Windows : ubyte {
+    high,
+    tall,
+}
+
+enum uint WINDOWS_COUNT = Windows.max + 1;
 
 void build(Turtle site, ref const Spec spec, ref const Traits traits) {
     Part part = partOf(site, spec);
     Tiers stack = tiers(spec, 0);
+    Windows windows = cast(Windows)(mixed(spec.seed, WINDOWS_SALT) % WINDOWS_COUNT);
     foreach (tier; stack.slice()) {
-        banded(part, shell(part, spec.palette, tier), HIGH_ROWS);
+        final switch (windows) {
+            case Windows.high:
+                banded(part, shell(part, spec.palette, tier), Rhythm(spec.story, spec.story - 2, 1));
+                break;
+            case Windows.tall:
+                masonry(part, spec.palette, shell(part, spec.palette, tier));
+                fireEscape(part, tier);
+                break;
+        }
         roof(part, spec.palette, traits.roof, tier);
     }
     enter(part, spec, stack.top());

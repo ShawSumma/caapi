@@ -35,6 +35,8 @@ STAGE_LINK(9) flat out uint water;
 STAGE_LINK(10) flat out vec4 face_normal;
 STAGE_LINK(11) flat out float water_side;
 STAGE_LINK(12) centroid out vec3 light;
+STAGE_LINK(13) flat out vec4 across_face;
+STAGE_LINK(14) flat out vec4 along_face;
 
 #if defined(GL_ES)
     const uint FACE_ROW_SHIFT = 12u;
@@ -111,6 +113,11 @@ vec3 cube_at(vec3 grid) {
     }
 }
 
+vec4 direction_at(vec4 at, vec4 column) {
+    vec4 along = column + at * minkowski(at, column);
+    return along / sqrt(max(minkowski(along, along), LEAST_LEAD));
+}
+
 vec3 cube_of(uvec3 grid) {
     return cube_at(vec3(grid));
 }
@@ -185,6 +192,8 @@ void main() {
         }
         lit_normal = sea_normal(at, lit_normal);
     }
+    across_face = direction_at(at, column_of(draw.transform, (axis + 1u) % 3u));
+    along_face = direction_at(at, column_of(draw.transform, (axis + 2u) % 3u));
     vec3 day = day_on(at, lit_normal);
     exposed = 0u;
     if (is_coarse_face(face)) {

@@ -247,6 +247,6 @@ void toggleReceptors(ref Game game, uint index) {
     }
 }
 
-immutable Extra EAT = Extra("eat", ActionInfo("eat or drink what you hold (hold)", "f", Rules.survival), &bite, &letGo);
-immutable Extra DOSE = Extra("dose", ActionInfo("take a test dose", "o", Rules.creative), &doseNext, null);
-immutable Extra BODY = Extra("body", ActionInfo("your body and compounds", "x", Rules.survival), &toggleBody, null);
+immutable Extra EAT = Extra("eat", ActionInfo("Eat or drink the item in your hand (hold)", "f", Rules.survival), &bite, &letGo);
+immutable Extra DOSE = Extra("dose", ActionInfo("Take a test dose (Creative)", "o", Rules.creative), &doseNext, null);
+immutable Extra BODY = Extra("body", ActionInfo("Body", "x", Rules.survival), &toggleBody, null);

@@ -1,15 +1,21 @@
 module plugins.blocks.lots;
 
+import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : SitePart, Span, Spot;
 import contract.tags : RoomTag, tagNamed;
-import plugins.blocks.blocks : AROUND, District, FRONT, Materials, Root, Zoning, districtAt, probeOwner, probeRootVertex, quartersOf;
-import plugins.buildings.building : Form, Palette, Part, Spec, Traits, partOf, pickCrown, widened;
+import plugins.blocks.blocks : AROUND, District, FRONT, Materials, Root, Zoning, isOnRiver, probeOwner, probeRootVertex, quartersOf;
+import plugins.blocks.river : UNDER_DECK;
+import plugins.buildings.building : Form, Palette, Plot, Spec, Traits, pickCrown, widened;
 import types = plugins.buildings.types;
 import plugins.connector.connector : connect;
-import plugins.turtle.turtle : FACE_CORNERS, PORT, STORY, Turtle, boxOf, floorDiv, higherOf, isWithin, lowerOf, upright;
+import plugins.turtle.turtle : FACE_CORNERS, PERCENT, PORT, Side, Turtle, boxOf, floorDiv, higherOf, isWithin, lowerOf, mixed, upright;
 
+enum ulong SEED_SALT = 0x53454544;
+enum ulong BED_SALT = 0x42454453;
+enum ulong STONE_SALT = 0x53544F4E;
 enum uint MOST_INSET = 1;
+enum uint MOST_PIECES = 4;
 enum int PARKING_SPACING = 3;
 enum int CROWN_ROOM = 10;
 enum int PORT_FRAME = 6;
@@ -17,6 +23,13 @@ enum int ROUTE_STORIES = 2;
 enum int ROUTE_BUILDING_STORIES = 4;
 enum int TREE_INSET = 3;
 enum int FOUNTAIN_HALF = 3;
+enum int GARDEN_PATH = 1;
+enum int GARDEN_EDGE = 2;
+enum int GROVE_SPACING = 5;
+enum int STONES = 4;
+enum int STONE_SPREAD = 4;
+enum int STONE_HALF = 2;
+enum int MOST_STONE = 4;
 
 struct Area {
     Turtle tower;
@@ -25,8 +38,12 @@ struct Area {
 
 Area areaOf(Turtle site) {
     Turtle tower = upright(site);
+    return Area(tower, sideOf(tower, FRONT));
+}
+
+Span sideOf(Turtle tower, int front) {
     Span column = tower.column();
-    return Area(tower, Span(column.low + FRONT, column.high - FRONT));
+    return Span(column.low + front, column.high - front);
 }
 
 void tree(Turtle tower, int x, int y, ref const Materials materials) {
@@ -89,9 +106,49 @@ void fountain(Turtle tower, ref const Materials materials) {
 }
 
 void pond(Area area, ref const Materials materials) {
-    Span side = widened(area.side, -2);
-    area.tower.paint(materials.pondBed, boxOf(side, side, Span(-2, -2)));
-    area.tower.paint(materials.water, boxOf(side, side, Span(-1, 0)));
+    Span wide = widened(area.side, -1);
+    Span narrow = widened(area.side, -3);
+    area.tower.paint(materials.pondBed, boxOf(wide, narrow, Span(-1, -1)));
+    area.tower.paint(materials.pondBed, boxOf(narrow, wide, Span(-1, -1)));
+    area.tower.paint(materials.water, boxOf(wide, narrow, Span(0, 0)));
+    area.tower.paint(materials.water, boxOf(narrow, wide, Span(0, 0)));
+}
+
+void garden(Area area, ulong seed, ref const Materials materials) {
+    Span path = Span(-GARDEN_PATH, GARDEN_PATH - 1);
+    Span ground = Span(0, 0);
+    area.tower.paint(materials.path, boxOf(path, area.side, ground));
+    area.tower.paint(materials.path, boxOf(area.side, path, ground));
+    uint bed = 0;
+    foreach (x; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
+        foreach (y; [Span(area.side.low + GARDEN_EDGE, path.low - GARDEN_EDGE), Span(path.high + GARDEN_EDGE, area.side.high - GARDEN_EDGE)]) {
+            area.tower.paint(materials.beds.items[mixed(seed, BED_SALT + bed) % materials.beds.count], boxOf(x, y, Span(1, 1)));
+            bed += 1;
+        }
+    }
+}
+
+void grove(Area area, ref const Materials materials) {
+    foreach (across; -1 .. 2) {
+        foreach (along; -1 .. 2) {
+            if (across != 0 || along != 0) {
+                tree(area.tower, across * GROVE_SPACING, along * GROVE_SPACING, materials);
+            }
+        }
+    }
+}
+
+void outcrop(Area area, ulong seed, ref const Materials materials) {
+    foreach (stone; 0 .. STONES) {
+        ulong rolled = mixed(seed, STONE_SALT + stone);
+        int x = cast(int)(rolled % (2 * STONE_SPREAD + 1)) - STONE_SPREAD;
+        int y = cast(int)((rolled >> 8) % (2 * STONE_SPREAD + 1)) - STONE_SPREAD;
+        int tall = 1 + cast(int)((rolled >> 16) % MOST_STONE);
+        foreach (level; 0 .. tall) {
+            int half = STONE_HALF - level / 2;
+            area.tower.paint(materials.outcrop, boxOf(Span(x - half, x + half), Span(y - half, y + half - 1), Span(level + 1, level + 1)));
+        }
+    }
 }
 
 void parking(Area area, ref const Materials materials) {
@@ -105,51 +162,148 @@ void parking(Area area, ref const Materials materials) {
     }
 }
 
+void yard(Area area, ref const Materials materials) {
+    Span half = Span(0, area.side.high);
+    area.tower.paint(materials.park, boxOf(half, area.side, Span(-1, 0)));
+    tree(area.tower, FRONT, area.side.low + TREE_INSET, materials);
+    tree(area.tower, FRONT, area.side.high - TREE_INSET, materials);
+}
+
+enum Division : ubyte {
+    whole,
+    halves,
+    quarters,
+    yard,
+}
+
+struct Pieces {
+    Plot[MOST_PIECES] items;
+    uint count;
+
+    void add(Plot plot) {
+        items[count] = plot;
+        count += 1;
+    }
+
+    const(Plot)[] slice() const return {
+        return items[0 .. count];
+    }
+}
+
 struct Chosen {
     const(Traits)* traits;
-    Spec spec;
+    Division division;
+    Spec[MOST_PIECES] specs;
+    uint count;
+
+    const(Spec)[] slice() const return {
+        return specs[0 .. count];
+    }
+}
+
+Division divisionOf(uint rolled, ref const Traits traits) {
+    if (rolled < traits.halvesPercent) {
+        return Division.halves;
+    } else if (rolled < traits.halvesPercent + traits.quartersPercent) {
+        return Division.quarters;
+    } else if (rolled < traits.halvesPercent + traits.quartersPercent + traits.yardPercent) {
+        return Division.yard;
+    } else {
+        return Division.whole;
+    }
+}
+
+Flags!Side joinedOn(const(Side)[] sides...) {
+    Flags!Side joined;
+    foreach (side; sides) {
+        joined.set(side);
+    }
+    return joined;
+}
+
+Pieces piecesOf(Turtle site, Division division) {
+    Turtle tower = upright(site);
+    Pieces pieces;
+    Span side = sideOf(tower, FRONT);
+    Span low = Span(side.low, -1);
+    Span high = Span(0, side.high);
+    final switch (division) {
+        case Division.whole:
+            Span inset = sideOf(tower, FRONT + cast(int) site.pick(MOST_INSET + 1));
+            pieces.add(Plot(inset, inset, Side.yHigh));
+            break;
+        case Division.halves:
+            pieces.add(Plot(low, side, Side.yHigh, joinedOn(Side.xHigh)));
+            pieces.add(Plot(high, side, Side.yLow, joinedOn(Side.xLow)));
+            break;
+        case Division.quarters:
+            pieces.add(Plot(low, low, Side.yLow, joinedOn(Side.xHigh, Side.yHigh)));
+            pieces.add(Plot(high, low, Side.yLow, joinedOn(Side.xLow, Side.yHigh)));
+            pieces.add(Plot(low, high, Side.yHigh, joinedOn(Side.xHigh, Side.yLow)));
+            pieces.add(Plot(high, high, Side.yHigh, joinedOn(Side.xLow, Side.yLow)));
+            break;
+        case Division.yard:
+            pieces.add(Plot(low, side, Side.yHigh));
+            break;
+    }
+    return pieces;
 }
 
 Chosen chosenFor(Turtle site, ref const District district, ref const Root root) {
     const(Traits)* traits = &district.types.items[site.pick(district.types.count)];
     Span range = traits.stories;
-    int count = site.pickBetween(range.low, mostStoriesOf(range, district));
     const(Palette)[] options = traits.palettes.slice();
-    Spec spec = {stories: fit(site, count), palette: options[site.pick(cast(uint) options.length)], front: FRONT + cast(int) site.pick(MOST_INSET + 1), materials: &root.blocks.buildings};
-    return Chosen(traits, spec);
+    Chosen chosen = Chosen(traits, divisionOf(site.pick(PERCENT), *traits));
+    Pieces pieces = piecesOf(site, chosen.division);
+    ulong seed = site.probeHash(SitePart.vertex);
+    foreach (index, plot; pieces.slice()) {
+        int count = fit(site, site.pickBetween(range.low, mostStoriesOf(range, district)), traits.story);
+        Palette palette = options[site.pick(cast(uint) options.length)];
+        if (count >= 1) {
+            chosen.specs[chosen.count] = Spec(count, traits.story, palette, plot, mixed(seed, SEED_SALT + index), 0, &root.blocks.buildings);
+            chosen.count += 1;
+        }
+    }
+    return chosen;
 }
 
 double reachAbove(ref const Zoning zoning) {
-    int most = ROUTE_BUILDING_STORIES;
+    int most = ROUTE_BUILDING_STORIES * zoning.route.story;
     foreach (ref district; zoning.districts.slice()) {
         foreach (ref traits; district.types.slice()) {
-            most = higherOf(most, mostStoriesOf(traits.stories, district));
+            most = higherOf(most, mostStoriesOf(traits.stories, district) * traits.story);
         }
     }
-    return most * STORY + CROWN_ROOM + 1;
+    return most + CROWN_ROOM + 1;
 }
 
 int mostStoriesOf(Span range, ref const District district) {
     return higherOf(range.low, lowerOf(range.high, district.mostStories));
 }
 
-int fit(Turtle site, int stories) {
+int fit(Turtle site, int stories, int story) {
     int room = CROWN_ROOM + 1;
-    int fitting = floorDiv(site.probeBalance(stories * STORY + room) - room, STORY);
+    int fitting = floorDiv(site.probeBalance(stories * story + room) - room, story);
     return lowerOf(stories, fitting);
 }
 
 enum Holding : ubyte {
     plaza,
+    river,
     port,
-    park,
+    lawn,
     pond,
+    garden,
+    grove,
+    outcrop,
     square,
     fountain,
     parking,
     open,
     building,
 }
+
+immutable Holding[5] PARKS = [Holding.lawn, Holding.pond, Holding.garden, Holding.grove, Holding.outcrop];
 
 enum Planning : ubyte {
     painting,
@@ -188,7 +342,16 @@ Turtle rootSiteAmong(ref const Turtle[AROUND] quarters, ref const Root root) {
     }
 }
 
-LotPlan lotAt(ref const Turtle[AROUND] quarters, ref const Root root) {
+Chosen routeBuilding(Turtle site, ref const Root root) {
+    const(Traits)* traits = &root.blocks.zoning.route;
+    Span side = sideOf(upright(site), FRONT);
+    Chosen chosen = Chosen(traits, Division.whole);
+    chosen.specs[0] = Spec(ROUTE_BUILDING_STORIES, traits.story, traits.palettes.items[0], Plot(side, side, Side.yHigh), site.probeHash(SitePart.vertex), ROUTE_STORIES, &root.blocks.buildings);
+    chosen.count = 1;
+    return chosen;
+}
+
+LotPlan lotAt(ref const Turtle[AROUND] quarters, ref const District district, ref const Root root) {
     bool rooted = probeRootVertex(quarters[0], root);
     bool plaza = rooted && root.isRisen();
     if (!plaza) {
@@ -196,24 +359,21 @@ LotPlan lotAt(ref const Turtle[AROUND] quarters, ref const Root root) {
     }
     if (plaza) {
         return LotPlan(quarters[0], Holding.plaza);
+    } else if (rooted) {
+        Turtle site = rootSiteAmong(quarters, root);
+        return LotPlan(site, Holding.building, routeBuilding(site, root));
+    } else if (isOnRiver(quarters[0], root.tuning)) {
+        return LotPlan(quarters[0], Holding.river);
     } else if (quarters[0].probePort()) {
         return LotPlan(quarters[0], Holding.port);
-    } else if (rooted) {
-        Spec spec = {stories: ROUTE_BUILDING_STORIES, palette: root.blocks.zoning.route.palettes.items[0], front: FRONT, routeStories: ROUTE_STORIES, materials: &root.blocks.buildings};
-        return LotPlan(rootSiteAmong(quarters, root), Holding.building, Chosen(&root.blocks.zoning.route, spec));
     } else {
-        return rolledLot(quarters[0], root);
+        return rolledLot(quarters[0], district, root);
     }
 }
 
-LotPlan rolledLot(Turtle site, ref const Root root) {
-    const(District)* district = districtAt(site, root.blocks.zoning);
+LotPlan rolledLot(Turtle site, ref const District district, ref const Root root) {
     if (site.rollPercent(district.parkPercent)) {
-        if (site.rollPercent(root.tuning.pondPercent)) {
-            return LotPlan(site, Holding.pond);
-        } else {
-            return LotPlan(site, Holding.park);
-        }
+        return LotPlan(site, PARKS[site.pick(PARKS.length)]);
     } else if (site.rollPercent(district.plazaPercent)) {
         if (site.rollPercent(root.tuning.fountainPercent)) {
             return LotPlan(site, Holding.fountain);
@@ -223,8 +383,8 @@ LotPlan rolledLot(Turtle site, ref const Root root) {
     } else if (site.rollPercent(district.parkingPercent)) {
         return LotPlan(site, Holding.parking);
     } else {
-        Chosen chosen = chosenFor(site, *district, root);
-        if (chosen.spec.stories >= 1) {
+        Chosen chosen = chosenFor(site, district, root);
+        if (chosen.count > 0) {
             return LotPlan(site, Holding.building, chosen);
         } else {
             return LotPlan(site, Holding.open);
@@ -234,32 +394,69 @@ LotPlan rolledLot(Turtle site, ref const Root root) {
 
 void settleLot(Planning planning)(ref const LotPlan made, ref const Root root) {
     static if (planning == Planning.painting) {
+        if (made.holding != Holding.river && isOnRiver(made.site, root.tuning)) {
+            Area area = areaOf(made.site);
+            area.tower.paint(root.materials.kerb, boxOf(area.side, area.side, UNDER_DECK));
+        }
         paintLot(made, root.materials);
     } else {
         if (made.holding == Holding.building) {
-            pickCrown(made.site, made.chosen.traits.form);
+            foreach (ref spec; made.chosen.slice()) {
+                pickCrown(made.site, made.chosen.traits.form);
+            }
         }
+    }
+}
+
+void paintBuildings(Area area, ref const LotPlan made, ref const Materials materials) {
+    pave(area, materials.lot);
+    final switch (made.chosen.division) {
+        case Division.whole:
+        case Division.halves:
+        case Division.quarters:
+            break;
+        case Division.yard:
+            yard(area, materials);
+            break;
+    }
+    foreach (ref spec; made.chosen.slice()) {
+        types.build(*made.chosen.traits, made.site, spec);
     }
 }
 
 void paintLot(ref const LotPlan made, ref const Materials materials) {
     Area area = areaOf(made.site);
+    ulong seed = made.site.probeHash(SitePart.vertex);
     final switch (made.holding) {
         case Holding.plaza:
             pave(area, materials.plaza);
+            break;
+        case Holding.river:
             break;
         case Holding.port:
             paveAroundPort(area, materials.plaza);
             plant(area, materials);
             portFrame(area.tower, materials);
             break;
-        case Holding.park:
+        case Holding.lawn:
             pave(area, materials.park);
             plant(area, materials);
             break;
         case Holding.pond:
             pave(area, materials.park);
             pond(area, materials);
+            break;
+        case Holding.garden:
+            pave(area, materials.park);
+            garden(area, seed, materials);
+            break;
+        case Holding.grove:
+            pave(area, materials.park);
+            grove(area, materials);
+            break;
+        case Holding.outcrop:
+            pave(area, materials.park);
+            outcrop(area, seed, materials);
             break;
         case Holding.square:
         case Holding.open:
@@ -275,17 +472,16 @@ void paintLot(ref const LotPlan made, ref const Materials materials) {
             parking(area, materials);
             break;
         case Holding.building:
-            pave(area, materials.lot);
-            types.build(*made.chosen.traits, made.site, made.chosen.spec);
+            paintBuildings(area, made, materials);
             break;
     }
 }
 
-void planTile(Planning planning)(ref const Turtle[FACE_CORNERS] corners, ref const Root root, ref TilePlan plan) {
+void planTile(Planning planning)(ref const Turtle[FACE_CORNERS] corners, ref const District district, ref const Root root, ref TilePlan plan) {
     foreach (corner; corners) {
         Turtle[AROUND] quarters = quartersOf(corner);
         if (probeOwner(quarters)) {
-            LotPlan made = lotAt(quarters, root);
+            LotPlan made = lotAt(quarters, district, root);
             settleLot!planning(made, root);
             plan.add(made);
         }
@@ -306,12 +502,21 @@ enum uint OFFICES_AREA = tagNamed("blocks:offices-area");
 enum uint HALL_AREA = tagNamed("blocks:hall-area");
 enum uint WAREHOUSE_AREA = tagNamed("blocks:warehouse-area");
 
+struct HeldPiece {
+    Span x;
+    Span y;
+    int top;
+}
+
 struct HeldLot {
     ulong vertex;
+    ulong ahead;
+    ulong aside;
     Holding holding;
     Form form;
-    int top;
-    Span side;
+    int story;
+    HeldPiece[MOST_PIECES] pieces;
+    uint count;
 }
 
 struct Holdings {
@@ -336,12 +541,14 @@ Holdings holdingsOf(ref const TilePlan plan, ulong face) {
     Holdings made;
     made.face = face;
     foreach (ref planned; plan.slice()) {
-        HeldLot held = HeldLot(planned.site.probeHash(SitePart.vertex), planned.holding);
+        HeldLot held = HeldLot(planned.site.probeHash(SitePart.vertex), planned.site.probeHash(SitePart.edge), planned.site.right().probeHash(SitePart.edge), planned.holding);
         if (planned.holding == Holding.building) {
-            Part part = partOf(planned.site, planned.chosen.spec);
             held.form = planned.chosen.traits.form;
-            held.top = planned.chosen.spec.stories * STORY;
-            held.side = part.x;
+            held.story = planned.chosen.traits.story;
+            foreach (ref spec; planned.chosen.slice()) {
+                held.pieces[held.count] = HeldPiece(spec.plot.x, spec.plot.y, spec.top());
+                held.count += 1;
+            }
         }
         made.lots[made.count] = held;
         made.count += 1;
@@ -363,8 +570,25 @@ Turtle ownerOf(Turtle corner) {
     return owner;
 }
 
-RoomTag useOf(Form form, float z) {
-    final switch (form) {
+float reachToward(ulong edge, ref const Turtle[AROUND] quarters, Spot at) {
+    if (quarters[0].probeHash(SitePart.edge) == edge) {
+        return at.x;
+    } else if (quarters[1].probeHash(SitePart.edge) == edge) {
+        return at.y;
+    } else if (quarters[2].probeHash(SitePart.edge) == edge) {
+        return -at.x;
+    } else {
+        return -at.y;
+    }
+}
+
+Spot spotInLot(ref const HeldLot lot, Turtle quarter, Spot at) {
+    Turtle[AROUND] quarters = quartersOf(quarter);
+    return Spot(reachToward(lot.ahead, quarters, at), reachToward(lot.aside, quarters, at), at.z);
+}
+
+RoomTag useOf(ref const HeldLot lot, float z) {
+    final switch (lot.form) {
         case Form.brownstone:
         case Form.rowhouse:
             return RoomTag.of(HOUSE_AREA);
@@ -375,25 +599,34 @@ RoomTag useOf(Form form, float z) {
         case Form.warehouse:
             return RoomTag.of(WAREHOUSE_AREA);
         case Form.deco:
-            return shopUnder(z, OFFICES_AREA);
+            return shopUnder(z, lot.story, OFFICES_AREA);
         case Form.modern:
         case Form.tenement:
-            return shopUnder(z, APARTMENTS_AREA);
+            return shopUnder(z, lot.story, APARTMENTS_AREA);
     }
 }
 
-RoomTag shopUnder(float z, uint above) {
-    if (z < STORY) {
+RoomTag shopUnder(float z, int story, uint above) {
+    if (z < story) {
         return RoomTag.of(SHOP_AREA);
     } else {
         return RoomTag.of(above);
     }
 }
 
-RoomTag buildingRoomAt(ref const HeldLot lot, Spot at) {
-    if (lot.holding == Holding.building && isWithin(at.x, lot.side) && isWithin(at.y, lot.side) && !(at.z < 1) && at.z < lot.top) {
-        return useOf(lot.form, at.z);
+RoomTag buildingRoomAt(ref const HeldLot lot, Turtle quarter, Spot spot) {
+    Spot at = spotInLot(lot, quarter, spot);
+    uint index = 0;
+    while (index < lot.count && !isInPiece(lot.pieces[index], at)) {
+        index += 1;
+    }
+    if (index < lot.count) {
+        return useOf(lot, at.z);
     } else {
         return RoomTag.init;
     }
+}
+
+bool isInPiece(HeldPiece piece, Spot at) {
+    return isWithin(at.x, piece.x) && isWithin(at.y, piece.y) && !(at.z < 1) && at.z < piece.top;
 }

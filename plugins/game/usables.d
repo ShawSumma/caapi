@@ -80,17 +80,17 @@ void useStation(ref Game game) {
 }
 
 immutable Usable[11] USABLES = [
-    Usable(&isSpinControl, &openSpinControl, "set"),
-    Usable(&isBeacon, &trimCompass, "trim the compass against"),
-    Usable(&opensSignalsHere, &openSignals, "open"),
-    Usable(&isSpoolEditor, &openSpoolEditor, "open"),
-    Usable(&isCollatingDesk, &collating, "use"),
-    Usable(&isCardHere, &openCard, "read"),
-    Usable(&isAirBoardHere, &openAirBoard, "read"),
-    Usable(&isStackConsole, &openStackConsole, "open"),
-    Usable(&isContainerHere, &openChest, "open"),
-    Usable(&isStationBlock, &useStation, "open"),
-    Usable(&isAltar, &offerAtAltar, "lay a votive on"),
+    Usable(&isSpinControl, &openSpinControl, "Set"),
+    Usable(&isBeacon, &trimCompass, "Correct the compass"),
+    Usable(&opensSignalsHere, &openSignals, "Open"),
+    Usable(&isSpoolEditor, &openSpoolEditor, "Open"),
+    Usable(&isCollatingDesk, &collating, "Copy the spool in your hand"),
+    Usable(&isCardHere, &openCard, "Read"),
+    Usable(&isAirBoardHere, &openAirBoard, "Read"),
+    Usable(&isStackConsole, &openStackConsole, "Open"),
+    Usable(&isContainerHere, &openChest, "Open"),
+    Usable(&isStationBlock, &useStation, "Open"),
+    Usable(&isAltar, &offerAtAltar, "Offer a votive"),
 ];
 
 MaybeIndex!uint usableOf(ref const Game game, Material material) {

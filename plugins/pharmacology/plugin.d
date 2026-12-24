@@ -6,7 +6,7 @@ import common.content.load : Loaded;
 import contract.content : Content, Dependency, FIRST_VERSION, Manifest, dependencyOn, stateOf;
 import contract.registry : Registry;
 import plugins.game.bindings : Extra;
-import plugins.game.cheats : Cheat, fixedName;
+import plugins.game.cheats : Cheat, CheatGroup, fixedName;
 import plugins.game.hud : Display;
 import game = plugins.game.plugin;
 import plugins.game.save : Section;
@@ -19,7 +19,7 @@ import plugins.pharmacology.drives : buildCatalystDrives, buildDrives, buildHarm
 import plugins.pharmacology.eating : buildDrinks;
 import plugins.pharmacology.machines : buildMachines, defineMachines;
 import plugins.pharmacology.organism : buildOrganism;
-import plugins.pharmacology.panels : BODY_COLUMNS, BODY_NAME, BODY_TITLE, DISPLAY, buildBody;
+import plugins.pharmacology.panels : BODY_COLUMNS, BODY_NAME, DISPLAY, buildBody;
 import plugins.pharmacology.grounds : buildGrounds;
 import plugins.pharmacology.player : BODY, DOSE, EAT, buildFumes;
 import plugins.pharmacology.saved : SECTION;
@@ -54,8 +54,8 @@ immutable Manifest MANIFEST = Manifest(NAME, FIRST_VERSION, NEEDS[], &defineMach
 immutable Section[1] SECTIONS = [SECTION];
 immutable Extra[3] EXTRAS = [EAT, DOSE, BODY];
 immutable Display[1] DISPLAYS = [DISPLAY];
-immutable Cheat[2] CHEATS = [Cheat(&doseNextName, &doseNext), Cheat(&fixedName!"clear your body", &clearBody)];
-immutable LinkedScreen[1] LINKED = [LinkedScreen(BODY_TITLE, BODY_NAME, &buildBody, BODY.name, BODY_COLUMNS)];
+immutable Cheat[2] CHEATS = [Cheat(&doseNextName, &doseNext, CheatGroup.body), Cheat(&fixedName!"Remove all compounds from your body", &clearBody, CheatGroup.body)];
+immutable LinkedScreen[1] LINKED = [LinkedScreen(BODY_NAME, BODY_NAME, &buildBody, BODY.name, BODY_COLUMNS)];
 
 void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);

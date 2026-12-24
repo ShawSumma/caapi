@@ -2,8 +2,8 @@ const STROKE_FIRST = 0;
 const STROKE_REPEATED = 1;
 const CAPTURE_RELEASED = 0;
 const CAPTURE_CAPTURED = 1;
-const LOCK_REFUSED = "the browser refused to capture the mouse; click the game again";
-const CLICK_TO_PLAY = "click the game to play";
+const LOCK_REFUSED = "Your browser did not lock the mouse. Click the game again.";
+const CLICK_TO_PLAY = "Click to play";
 const ESCAPE_NAME = "Escape";
 
 const play = async () => {

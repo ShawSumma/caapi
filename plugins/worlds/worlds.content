@@ -17,10 +17,10 @@ worlds-grounds grounds {
 worlds-voids voids {
     world: lattice:regions
     layers -> [
-        { until: 5, look: worlds:ways, load-radius: 4.023, title: "the hanging ways" }
-        { until: 8, look: worlds:upper, load-radius: 4.023, title: "the upper void" }
-        { until: 10, look: worlds:drift, load-radius: 3.455, title: "the middle void" }
-        { until: 100, look: worlds:branch, load-radius: 2.887, title: "the deep void" }
+        { until: 5, look: worlds:ways, load-radius: 4.023, title: "Hanging ways" }
+        { until: 8, look: worlds:upper, load-radius: 4.023, title: "Upper void" }
+        { until: 10, look: worlds:drift, load-radius: 3.455, title: "Middle void" }
+        { until: 100, look: worlds:branch, load-radius: 2.887, title: "Deep void" }
     ]
     over-bottom -> [
         { within: 3.4, look: worlds:branch, load-radius: 4.3 }
@@ -32,16 +32,16 @@ worlds-library risen-library { ground: library:library, stacks: library:stacks, 
 
 worlds-sights sights {
     sights -> [
-        { title: "a wild ground", tag: grounds:wild }
-        { title: "a city", tag: grounds:city }
-        { title: "a library", tag: library:library }
-        { title: "the library's stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
-        { title: "a vault", tag: vaults:vaults }
-        { title: "terraces", tag: skies:terraces }
-        { title: "a sky garden", tag: skies:garden }
-        { title: "a trellis", tag: skies:trellis }
-        { title: "a great tree", tag: grounds:tree }
-        { title: "a hanging maze", tag: lattice:maze }
+        { title: "Wilderness", tag: grounds:wild }
+        { title: "City", tag: grounds:city }
+        { title: "Library", tag: library:library }
+        { title: "Library stacks", tag: library:stacks, over: library:library, below -> game:collating-desk }
+        { title: "Vaults", tag: vaults:vaults }
+        { title: "Terraces", tag: skies:terraces }
+        { title: "Sky garden", tag: skies:garden }
+        { title: "Trellis", tag: skies:trellis }
+        { title: "Great tree", tag: grounds:tree }
+        { title: "Hanging maze", tag: lattice:maze }
     ]
 }
 
@@ -50,18 +50,18 @@ look upper { }
 look drift { }
 look branch { }
 
-area upper-area { title: "upper void", under: worlds:upper }
-area drift-area { title: "middle void", under: worlds:drift }
-area branch-area { title: "deep void", under: worlds:branch }
-area book-void-area { title: "book void", ground: library:library, under: lattice:look }
-area bottom-rock-area { title: "bottom rock" }
-area geode-area { title: "geode" }
-area bunker-area { title: "bunker" }
-area lab-area { title: "lab" }
-area ruin-area { title: "ruin", within -> bottom-rock-area }
-area watchtower-area { title: "watchtower" }
-area crown-area { title: "crown" }
-area palace-area { title: "palace" }
+area upper-area { title: "Upper void", under: worlds:upper }
+area drift-area { title: "Middle void", under: worlds:drift }
+area branch-area { title: "Deep void", under: worlds:branch }
+area book-void-area { title: "Endless library", ground: library:library, under: lattice:look }
+area bottom-rock-area { title: "Bottom rock" }
+area geode-area { title: "Geode" }
+area bunker-area { title: "Buried bunker" }
+area lab-area { title: "Buried lab" }
+area ruin-area { title: "Ruin", within -> bottom-rock-area }
+area watchtower-area { title: "Watchtower" }
+area crown-area { title: "Ring of towers" }
+area palace-area { title: "Palace" }
 
 worlds-fixtures worlds:fixtures {
     watch-lamp -> worlds:watch-lamp
@@ -119,6 +119,7 @@ recipe worlds:break-bead-lamp {
 material worlds:crystal {
     color: #be78eb
     glows
+    faceted
 }
 
 recipe worlds:cut-crystal {
@@ -136,21 +137,35 @@ recipe worlds:crystal-lamp {
     consumes -> base:glass
 }
 
+recipe worlds:split-selenite {
+    seconds: 1
+    at -> game:workbench-station
+    produces -> game:lens { yield: 3 }
+    consumes -> caves:selenite
+}
+
+recipe worlds:bake-selenite {
+    seconds: 2
+    at -> game:furnace-station
+    produces -> base:plaster
+    consumes -> caves:selenite
+}
+
 insight worlds:rumor-geode {
-    title: "a rumor: the hollows"
-    notice: "A short dig under the hills there are hollows shelled in pale crystal that gives its own light. One cut piece of it makes {worlds:cut-crystal.produces.yield} lenses."
+    title: "Geodes"
+    notice: "Under the hills, a short dig down, there are round hollows lined with glowing crystal. One crystal cuts into {worlds:cut-crystal.produces.yield} lenses at a workbench."
     noticed: reading { read -> game:pamphlet }
 }
 
 insight worlds:rumor-deep {
-    title: "a rumor: the deep"
-    notice: "Under the crust the deep is a country of its own: girder works with lanterns, broken gardens hung with glowing fruit, groves of white limbs, drifts of floating islands, fields of rock that glows, and long empty reaches with a lit pole standing in them. From inside one you can see the next. Below all of it a maze hangs on nothing, and below the maze is rock again. Nobody falls forever."
+    title: "The void"
+    notice: "Below the ground there is a void with places of its own: girders with lanterns, hanging gardens with glowing fruit, white trees, floating islands and glowing rocks. From one you can see the next. At the very bottom there is rock again."
     noticed: reading { read -> game:pamphlet }
 }
 
 insight worlds:rumor-bunkers {
-    title: "a rumor: the bunkers"
-    notice: "Someone dug in before us. Concrete rooms lie sealed under the land, each with a lamp and a sieve, and a few are labs of plaster and glass with a desk for drawing compounds."
+    title: "Buried bunkers"
+    notice: "There are sealed concrete rooms under the land. Each has a lamp and a sieve. A few are labs, with a lab bench inside."
     noticed: reading { read -> game:pamphlet }
 }
 
@@ -170,7 +185,17 @@ finds-materials worlds:finds {
     bunker-odds: 0.02
     lab-odds: 0.01
     geode-odds: 0.04
-    ruin-odds: 0.05
+}
+
+ruins worlds:ruins {
+    stones -> [
+        { stone -> base:limestone, worn -> base:andesite }
+        { stone -> base:dolomite, worn -> base:slate }
+        { stone -> base:sandstone, worn -> base:limestone }
+    ]
+    plinth -> base:slate
+    crystal -> worlds:crystal
+    odds: 0.7
 }
 
 temples worlds:temples {
@@ -194,7 +219,7 @@ material worlds:altar {
     break-seconds: 8
     mining-tier: 4
     title: "altar"
-    about: "The block that makes a place a temple. A votive laid on it carries whoever lays it to a place they marked. It is hard to break: only an iron pickaxe takes it, and it can be set down anywhere."
+    about: "Use a votive on it to travel to one of your marks. Needs an iron pickaxe to mine. It works wherever you place it."
     fills -> game:altar-role
 }
 
@@ -214,7 +239,7 @@ material worlds:temple-flame {
     color: #ffd9a6
     glows
     title: "temple flame"
-    about: "A flame kept in a temple: hung between the columns of its colonnade, beside its door, on the walls of its room and at the four corners of its roof."
+    about: "The lamp that lights a temple."
 }
 
 recipe worlds:unhang-temple-flame {
@@ -231,18 +256,18 @@ recipe worlds:break-temple-flame {
     consumes -> worlds:temple-flame
 }
 
-area temple-area { title: "temple", within -> bottom-rock-area }
+area temple-area { title: "Temple", within -> bottom-rock-area }
 
 material worlds:made-ground {
     color: #866043
     grain: 0.12
-    title: "dirt"
+    title: "packed dirt"
     break-seconds: 0.7
     icon: stone
-    laid-by: "the ones who dug in"
+    laid-by: "the bunker builders"
     laid-years: 410
     laid-over: 6
-    about: "It looks like any dirt. A tag reader says otherwise."
+    about: "Soil that somebody put here. A tag reader shows who and when."
 }
 
 recipe worlds:sift-made-ground {
@@ -260,6 +285,7 @@ recipe worlds:sift-made-clay {
 }
 
 material worlds:temple-iron {
+    about: "Old iron from a temple. Smelt it into iron bars, or use it for a lens frame or a votive."
     color: #6c6a68
     grain: 0.12
     break-seconds: 3
@@ -283,7 +309,7 @@ recipe worlds:frame-temple-lens {
 }
 
 insight worlds:rumor-temples {
-    title: "a rumor: the temples on the bottom"
-    notice: "Where the deep ends in rock again, someone set up temples of pale stone, as if they had come from somewhere else. Each keeps a block of old iron on its floor: weaker than the iron that falls on Monu, but it holds a lens."
+    title: "Temples on the bottom rock"
+    notice: "Temples of pale stone stand on the rock below the void. Each has a block of old iron on its floor. It is weaker than iron from Monu, but strong enough for a lens frame."
     noticed: reading { read -> game:pamphlet }
 }

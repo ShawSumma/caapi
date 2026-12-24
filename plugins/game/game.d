@@ -45,14 +45,14 @@ import contract.site : Spin, Turn;
 import geometry.cube : Cell, DIRECTIONS, Direction;
 import geometry.lorentz : Motion, Point, Vec4;
 import plugins.crafting.crafting : CraftingTables, IdSet, Insight, InsightRule, Job, Station, Trigger;
-import plugins.crafting.inventory : Inventory, Stack, isAmong;
+import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack, isAmong;
 import plugins.crafting.items : Item, ItemKind, itemNamed, itemOf, placedBlock;
 import plugins.game.areas : Areas, Arrival, closedMap, openedMap;
 import plugins.game.around : BlockSpot, cellPointIn, spotAt;
 import plugins.game.beacons : Beacon;
 import plugins.game.bindings : Extra, Rules;
 import plugins.game.cheats : Cheat;
-import plugins.game.chipping : CHIP_SECONDS, chipStep;
+import plugins.game.chipping : chipStep, chipTimeWith;
 import plugins.game.clockworks : Clockwork;
 import plugins.game.clones : Clone, Tape, Taping, Use, bringBack, cloneInView, cloneIndexOf, noteTool, recordFrame, releaseClones, startCloneOnSpool, stopClonesFrom, sweepClones, writtenSpool;
 import plugins.game.conditioning : Conditioning, STRIP_JUMP_SHARE, STRIP_LASTS, STRIP_WORN;
@@ -61,14 +61,14 @@ import plugins.game.dropping : Dropped;
 import plugins.game.equipment : Power, hasPower, slotGiving;
 import plugins.game.found : foundSpool, isFoundSpool;
 import plugins.game.gliding : Dolly, DollyStage, glide, zoomWith;
-import plugins.game.guide : Deed, noticeDeed, noticeOpened, noticeUsed;
+import plugins.game.guide : Deed, GuideShown, noticeDeed, noticeOpened, noticeUsed;
 import plugins.game.holding : keepSprung, releaseUnheld;
 import plugins.game.hud : Display;
 import plugins.game.journal : Journal, closedJournal, openedJournal;
 import plugins.game.keys : FrameInput, Key, axisValue;
 import plugins.game.landing : grantEarned;
 import plugins.game.marks : Mark, keepHome;
-import plugins.game.mining : highestMiningTier, requiredTierOf, tierInUse, toolFor, toolInUse;
+import plugins.game.mining : highestMiningTier, requiredTierOf, takeUp, tierInUse, tierOf, toolFor, toolInUse;
 import plugins.game.naming : Label, NameOwner, Naming;
 import plugins.game.needle : needleOf;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
@@ -84,7 +84,7 @@ import plugins.game.save : Section;
 import plugins.game.screens : LinkedScreen, ScreenBuild;
 import plugins.game.senses : sensed, settleReveal;
 import plugins.game.signals : SignalWork, isLaidInLines, keepLine;
-import plugins.game.slots : clickCloneSlot, clickSlot, clickTrash, takeFromCatalog;
+import plugins.game.slots : clickCloneSlot, clickSlot, clickTrash, refillHeld, takeFromCatalog;
 import plugins.game.spinning : SpinSetting, stepSpins;
 import plugins.game.stacking : KeptStack;
 import plugins.game.storage : Chest, clickChestSlot;
@@ -387,6 +387,7 @@ struct Game {
     Array!(Clone*) clones;
     uint lastClone;
     uint shownClone;
+    Screen cloneOpenedFrom;
     Tape recording;
     Taping taping;
     Item pendingPlaced;
@@ -430,8 +431,8 @@ struct Game {
     @(Lasts.run) IdSet goalsDone;
     @(Lasts.run) Bits beenCraftable;
     uint nextCraftable;
-    uint guidePage;
-    Maybe!Item guideItem;
+    @(Lasts.run) MaybeIndex!uint followed;
+    GuideShown guideShown;
     MovementMode mode = MovementMode.walk;
     IdSet seeing;
     Ratio[CHANNEL_COUNT] dialed;
@@ -767,7 +768,16 @@ struct Game {
     }
 
     void storeInto(ref Inventory into, Stack stack) {
-        uint lost = into.gain(stack, tables.worn());
+        Stack left = stack;
+        if (tables.mining.tierOf(stack.item) > 0) {
+            Stack worse = tables.mining.takeUp(into, left);
+            if (!worse.isEmpty) {
+                storeInto(into, worse);
+            }
+            into.equip(left, tables.worn());
+            into.pourWithin(HOTBAR_SLOTS, SLOT_COUNT, left);
+        }
+        uint lost = into.gain(left, tables.worn());
         if (lost > 0) {
             Note made = {kind: NoteKind.inventoryFull, item: stack.item, amount: lost};
             post(made);
@@ -860,7 +870,7 @@ struct Game {
         if (mining.exists) {
             return Ratio(lowerOf((mining.value.spent / breakTimeOf(aim.material)).value, 1.0f));
         } else if (chipping.exists) {
-            return Ratio(lowerOf((chipping.value.spent / CHIP_SECONDS).value, 1.0f));
+            return Ratio(lowerOf((chipping.value.spent / chipTimeWith(miningTier())).value, 1.0f));
         } else {
             return Ratio(0);
         }
@@ -921,6 +931,7 @@ struct Game {
     }
 
     void openClone(uint id) {
+        cloneOpenedFrom = screen;
         openScreen(Screen.clone);
         shownClone = id;
     }
@@ -1425,6 +1436,7 @@ struct Game {
             bool done = world.setVoxel(placement.value.chunk, placement.value.coords, held);
             if (done) {
                 inventory.spendHeld();
+                refillHeld(this, stack);
                 pendingPlaced = stack.item;
                 pendingTape = stack.tape;
                 settlePlaced(stack, held, placement.value, Placer.init);
@@ -1565,21 +1577,20 @@ struct Game {
         releaseUnheld(this, input.held);
         Maybe!GraphCastHit hit = world.castCenterRay();
         updateAim(hit);
-        if (input.held.has(Key.mine)) {
-            mine(hit, dt);
-        } else {
+        if (!input.held.has(Key.mine)) {
             mining = Maybe!Mining.init;
-        }
-        if (input.held.has(Key.use) && inventory.held() == tables.roles.chiselItem && hit.exists) {
+            chipping = Maybe!Mining.init;
+        } else if (hit.exists && inventory.held() == tables.roles.chiselItem && tables.chippable.has(world.materialAtHit(hit.value))) {
+            mining = Maybe!Mining.init;
             chipStep(this, inventory, chipping, hit.value.chunk, hit.value.voxelCoords, dt);
-            if (chipping.exists) {
-                noteTool(this, tables.roles.chiselItem);
+            noteTool(this, tables.roles.chiselItem);
+            if (tables.mining.tierInUse(inventory) > 0) {
+                noteTool(this, tables.mining.toolInUse(inventory));
             }
-            if (pendingUse == Use.none) {
-                pendingUse = Use.chipping;
-            }
+            pendingUse = Use.chipping;
         } else {
             chipping = Maybe!Mining.init;
+            mine(hit, dt);
         }
         advanceCrafting(this, dt);
         trackCameraAcceleration(altitude + camera.eyeOffset, dt);
@@ -1611,11 +1622,11 @@ struct Game {
     }
 
     Stepped runGenerating(ref CharacterState body, ref const CharacterConfig config, CharacterInput input, Time dt) {
-        generateAroundBody(body.position, regionReach(config));
+        generateAroundBody(body.position, body.collisionReach(config, world.graph.layout));
         CharacterState trial = body;
         Stepped stepped = trial.runStep(config, world.graph, input, dt);
         while (stepped.isStalled) {
-            generateAroundBody(trial.position, regionReach(config));
+            generateAroundBody(trial.position, body.collisionReach(config, world.graph.layout));
             trial = body;
             stepped = trial.runStep(config, world.graph, input, dt);
         }

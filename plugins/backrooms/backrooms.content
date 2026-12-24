@@ -24,10 +24,10 @@ backrooms-materials materials {
     levels -> [offices houses mazes works]
 }
 
-area offices-area { title: "offices", within -> grounds:backrooms-area }
-area houses-area { title: "houses", within -> grounds:backrooms-area }
-area mazes-area { title: "mazes", within -> grounds:backrooms-area }
-area works-area { title: "works", within -> grounds:backrooms-area }
+area offices-area { title: "Endless offices", within -> grounds:backrooms-area }
+area houses-area { title: "Endless houses", within -> grounds:backrooms-area }
+area mazes-area { title: "Mazes", within -> grounds:backrooms-area }
+area works-area { title: "Machine rooms", within -> grounds:backrooms-area }
 
 rooms-level works {
     room: 3

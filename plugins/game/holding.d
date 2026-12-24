@@ -23,7 +23,7 @@ bool isLookedAt(ref const Game game, Maybe!GraphCastHit hit, BlockSpot spot) {
 }
 
 bool isHeldByClone(ref const Game game, ref const Clone clone, BlockSpot spot) {
-    return clone.life == CloneLife.running && clone.lastHeld.has(Key.use) && game.world.graph.slotOf(clone.state.position.node).exists && isLookedAt(game, game.world.castRayFrom(clone.camera.orientedPosition(), game.world.tanhReach), spot);
+    return clone.life == CloneLife.running && clone.lastHeld.has(Key.use) && game.world.graph.slotOf(clone.state.position.node).exists && isLookedAt(game, game.world.castRayFrom(clone.camera.orientedPosition(), game.world.tanhReach, game.world.view.visible, clone.tape.body.bend), spot);
 }
 
 bool isHeldDown(ref const Game game, Flags!Key held, BlockSpot spot) {

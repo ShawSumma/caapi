@@ -83,7 +83,7 @@ immutable Manifest MANIFEST = Manifest("canopy", FIRST_VERSION, NEEDS[], null, &
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "canopy", "The canopy", &world);
+    registry.addDebug(registry, "canopy", "Canopy", &world);
     registry.addDebug(registry, "canopyclimb", "Climb to the canopy", &climbRig);
-    registry.addDebug(registry, "canopyriser", "Climb from the canopy to a riser", &riserRig);
+    registry.addDebug(registry, "canopyriser", "Climb up from the canopy", &riserRig);
 }

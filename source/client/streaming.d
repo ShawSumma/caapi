@@ -157,10 +157,10 @@ Maybe!float nearerOf(Maybe!float a, Maybe!float b) {
 
 struct ScanRange {
     Point!float camera;
-    float range;
-    float keepRange;
-    float deepRange;
-    float shellRange;
+    float range = 0;
+    float keepRange = 0;
+    float deepRange = 0;
+    float shellRange = 0;
     Maybe!(Point!float) anchor;
     float shellNearest = 0;
     float shellFarthest = 0;
@@ -182,6 +182,10 @@ struct ScanRange {
         } else {
             return range;
         }
+    }
+
+    float widenedFrom(ref const ScanRange before) const {
+        return higherOf(higherOf(range - before.range, deepRange - before.deepRange), higherOf(shellRange - before.shellRange, 0.0f));
     }
 
     NextScan nextAfter(double travel, ScanOutcome outcome) const {
@@ -475,6 +479,7 @@ struct Streamer {
     DriveTimes times;
     AwaitedTally awaitedTally;
     double travel = 0;
+    double widened = 0;
     double nearTravel = 0;
     double keyedTravel = 0;
     double msPerPlanned = 0;
@@ -602,7 +607,7 @@ struct Streamer {
             ChunkState state = graph.chunks.at(chunk).state;
             if (state == ChunkState.dropped) {
                 plan(graph, chunk, GenKind.restoring, NEAREST_KEY);
-            } else if (state == ChunkState.fresh) {
+            } else if (state == ChunkState.fresh && probeStructureReady(graph, chunk.slot)) {
                 bool ready = probeBuildingReady(graph, chunk.slot);
                 if (ready) {
                     plan(graph, chunk, GenKind.fresh, NEAREST_KEY);
@@ -637,8 +642,10 @@ struct Streamer {
         } else {
             rest = Rest.moving;
         }
+        float grown = range.widenedFrom(lastRange);
+        widened += grown;
         lastRange = range;
-        if (scanVersion != nearbyVersion) {
+        if (scanVersion != nearbyVersion || grown > 0) {
             scanVersion = nearbyVersion;
             scanCursor = 0;
             waiting.clear();
@@ -729,7 +736,7 @@ struct Streamer {
             graph.ensureDepthAt(nearbyNode.slot);
             ScanOutcome outcome = scanNode(graph, nearbyNode, scanFacts(graph, nearbyNode, range), range, budget, Urgency.normal);
             if (outcome.end == ScanEnd.finished) {
-                rescanAt.ptr[nearbyNode.slot] = range.nextAfter(travel, outcome);
+                rescanAt.ptr[nearbyNode.slot] = range.nextAfter(travel + widened, outcome);
                 return true;
             } else {
                 return false;
@@ -761,7 +768,7 @@ struct Streamer {
     }
 
     bool isScanPending(uint slot) const {
-        return slot < rescanAt.length && rescanAt.ptr[slot].rescan == Rescan.onceTraveled && rescanAt.ptr[slot].travel <= travel;
+        return slot < rescanAt.length && rescanAt.ptr[slot].rescan == Rescan.onceTraveled && rescanAt.ptr[slot].travel <= travel + widened;
     }
 
     void collectUnstructured(ref const Graph graph, const(NearbyNode)[] nearby, ref Array!uint into, size_t limit) const {
@@ -864,14 +871,14 @@ struct Streamer {
             graph.threadViews.begin(graph, ViewSet.graph, pool.participants(), Foresight.blocking);
             pool.run(&job);
             graph.threadViews.finish(graph);
-            keepExposures(graph, nearby[first .. first + job.count]);
+            keepExposures(graph, nearby[first .. first + job.count], range);
             times.facts += nowMilliseconds() - gathering;
             return first + job.count;
         }
     }
 
     bool probeAwaitingPaint(ref Graph graph, uint slot, ref const ScanFacts found, Ancestry ancestry) {
-        if (!graph.hasPainter || graph.overlap != Overlap.pipelined || found.freshInRange == 0 || found.exposure == Exposure.buried || graph.isFinished(slot)) {
+        if (!graph.hasPainter || graph.overlap != Overlap.pipelined || found.freshInRange == 0 || graph.isFinished(slot)) {
             return false;
         } else {
             return isUnpainted(graph, slot, found) || (ancestry == Ancestry.uncovered && graph.coverAncestors((&slot)[0 .. 1], Deadline.init) > 0);
@@ -909,7 +916,7 @@ struct Streamer {
         unpainted.clear();
         foreach (offset; from .. to) {
             uint slot = window[offset].slot;
-            if (isScanPending(slot) && facts.ptr[offset].freshInRange != 0 && facts.ptr[offset].exposure != Exposure.buried && !graph.isFinished(slot)) {
+            if (isScanPending(slot) && facts.ptr[offset].freshInRange != 0 && !graph.isFinished(slot)) {
                 unpainted.append(slot);
             }
         }
@@ -917,13 +924,17 @@ struct Streamer {
     }
 
     bool isUnpainted(ref const Graph graph, uint slot, ref const ScanFacts found) const {
-        return found.freshInRange != 0 && found.exposure != Exposure.buried && !graph.isFinished(slot) && !graph.structures.at(slot).isPainted;
+        return found.freshInRange != 0 && !graph.isFinished(slot) && !graph.structures.at(slot).isPainted;
     }
 
-    void keepExposures(ref Graph graph, const(NearbyNode)[] nodes) {
+    void keepExposures(ref Graph graph, const(NearbyNode)[] nodes, ScanRange range) {
         foreach (offset, ref node; nodes) {
-            if (isScanPending(node.slot) && facts.ptr[offset].freshInRange != 0 && facts.ptr[offset].exposure != Exposure.unjudged) {
-                graph.nodeAt(node.slot).exposure = facts.ptr[offset].exposure;
+            if (isScanPending(node.slot) && facts.ptr[offset].freshInRange != 0) {
+                Exposure settled = settleExposure(graph, node.slot, facts.ptr[offset].exposure);
+                if (settled != facts.ptr[offset].exposure) {
+                    facts.ptr[offset] = scanFacts(graph, node, range);
+                    facts.ptr[offset].exposure = settled;
+                }
             }
         }
     }
@@ -939,10 +950,7 @@ struct Streamer {
     ScanEnd scanAt(ref Graph graph, const(NearbyNode)[] nearby, size_t index, ScanFacts found, ScanRange range, Maybe!uint budget, Urgency urgency) {
         uint slot = nearby[index].slot;
         ScanFacts settled = found;
-        if (found.exposure == Exposure.buried) {
-            graph.bury(slot);
-            settled = scanFacts(graph, nearby[index], range);
-        } else if (graph.nodeAt(slot).content == NodeContent.unknown) {
+        if (graph.nodeAt(slot).content == NodeContent.unknown) {
             graph.ensureDepthAt(slot);
             settled = scanFacts(graph, nearby[index], range);
         }
@@ -951,7 +959,7 @@ struct Streamer {
             rescanAt.ptr[slot] = RESCAN_NOW;
             waiting.append(cast(uint) index);
         } else if (outcome.end == ScanEnd.finished) {
-            rescanAt.ptr[slot] = range.nextAfter(travel, outcome);
+            rescanAt.ptr[slot] = range.nextAfter(travel + widened, outcome);
         }
         return outcome.end;
     }
@@ -991,11 +999,9 @@ struct Streamer {
             uint index = awaitedIndices.ptr[item];
             uint slot = nearby[index].slot;
             if (isScanPending(slot) && !graph.structures.at(slot).isBuildingQueued) {
-                if (exposures.ptr[item] != Exposure.unjudged) {
-                    graph.nodeAt(slot).exposure = exposures.ptr[item];
-                }
+                Exposure settled = settleExposure(graph, slot, exposures.ptr[item]);
                 ScanFacts found = scanFacts(graph, nearby[index], range);
-                found.exposure = exposures.ptr[item];
+                found.exposure = settled;
                 bool awaiting = probeAwaitingPaint(graph, slot, found, Ancestry.uncovered);
                 if (awaiting) {
                     uint[1] asked = [slot];
@@ -1145,7 +1151,7 @@ struct Streamer {
         unpainted.clear();
         foreach (at; first .. end) {
             NearbyNode node = nearby[nearCamera.ptr[at]];
-            if (isScanPending(node.slot) && exposures.ptr[at - first] != Exposure.buried && !graph.isFinished(node.slot) && scanFacts(graph, node, range).freshInRange != 0) {
+            if (isScanPending(node.slot) && !graph.isFinished(node.slot) && scanFacts(graph, node, range).freshInRange != 0) {
                 unpainted.append(node.slot);
             }
         }
@@ -1175,10 +1181,8 @@ struct Streamer {
             ParallelJob job = ParallelJob(&judgeExposure, &context, leastDeadline(deadline, start), end - first);
             pool.run(&job);
             graph.threadViews.finish(graph);
-            foreach (item, judged; exposures.slice()[0 .. job.count]) {
-                if (judged != Exposure.unjudged) {
-                    graph.nodeAt(nearby[nearCamera.ptr[first + item]].slot).exposure = judged;
-                }
+            foreach (item, ref judged; exposures.slice()[0 .. job.count]) {
+                judged = settleExposure(graph, nearby[nearCamera.ptr[first + item]].slot, judged);
             }
             times.exposures += nowMilliseconds() - start;
             return first + job.count;
@@ -1485,6 +1489,22 @@ struct Streamer {
         awaitedIndices.release();
         unpainted.release();
         restoring.release();
+    }
+}
+
+bool probeStructureReady(ref Graph graph, uint slot) {
+    return graph.overlap != Overlap.pipelined || graph.isFinished(slot) || graph.probeCovered(slot);
+}
+
+Exposure settleExposure(ref Graph graph, uint slot, Exposure judged) {
+    if (judged != Exposure.unjudged) {
+        graph.nodeAt(slot).exposure = judged;
+    }
+    if (judged == Exposure.buried) {
+        graph.bury(slot);
+        return Exposure.mixed;
+    } else {
+        return judged;
     }
 }
 

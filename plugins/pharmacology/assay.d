@@ -17,7 +17,6 @@ enum uint MOST_TESTS = 32;
 
 struct ReagentTest {
     const(char)[] name;
-    const(char)[] title;
     Item reagent;
     Property detects;
 }
@@ -30,17 +29,17 @@ enum Screening : ubyte {
 }
 
 immutable string[Screening.max + 1] SCREENING_TEXTS = [
-    Screening.untested: "no reagent that bears on harm tried yet",
-    Screening.suspect: "a reagent turned: it may harm you, and the other reagents would tell",
-    Screening.marked: "every reagent turned: it holds each kind of piece that harms",
-    Screening.cleared: "a reagent stayed clear: it lacks a piece that harm needs",
+    Screening.untested: "Not tested for harm yet.",
+    Screening.suspect: "It may harm you. Try the other reagents to be sure.",
+    Screening.marked: "It is likely to harm you.",
+    Screening.cleared: "It lacks a piece that causes harm, so it is safe.",
 ];
 
 void buildTests(ref ContentGraph graph, ref Array!ReagentTest testTable) {
     foreach (node, ref record; graph.nodes.slice()) {
         if (graph.isKind(cast(uint) node, TEST_KIND) && testTable.length < MOST_TESTS) {
             ContentRef at = nodeRef(cast(uint) node);
-            testTable.append(ReagentTest(graph.nameOf(cast(uint) node), graph.textAt(at, "title"), itemOfNode(graph, targetOf(graph, cast(uint) node, "reagent").value).value, enumNamed!Property(graph.textAt(at, "detects")).value));
+            testTable.append(ReagentTest(graph.nameOf(cast(uint) node), itemOfNode(graph, targetOf(graph, cast(uint) node, "reagent").value).value, enumNamed!Property(graph.textAt(at, "detects")).value));
         } else if (graph.isKind(cast(uint) node, TEST_KIND)) {
             char[PROBLEM_CAPACITY] buffer;
             const(char)[] name = graph.nameOf(cast(uint) node);

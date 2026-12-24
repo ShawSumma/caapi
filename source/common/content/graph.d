@@ -94,7 +94,6 @@ struct HeldKey {
 }
 
 enum size_t INTERPOLATED_CAPACITY = 2048;
-immutable string[13] NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 struct Constant {
     uint name;
@@ -420,9 +419,6 @@ struct ContentGraph {
             char[PROBLEM_CAPACITY] buffer;
             report(asking, printed(buffer[], "a text names '%.*s', which is no number", cast(int) path.length, path.ptr));
             return 0;
-        } else if (found.value >= 0 && found.value < NUMBER_WORDS.length && found.value == cast(uint) found.value) {
-            string word = NUMBER_WORDS[cast(uint) found.value];
-            return printed(into, "%.*s", cast(int) word.length, word.ptr).length;
         } else {
             return printed(into, "%g", found.value).length;
         }

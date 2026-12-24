@@ -38,7 +38,7 @@ void lawn(const(Api)* api, Site site, const(Risen)* risen, const(void)* data) {
 void landmark(const(Declare)* declare, Site site, const(void)* data) {
     Halls built = halls(Turtle(&declare.api, site), *palaceIn(data));
     float door = middle(DOOR_X);
-    Sight sight = {title: "the palace by start", kind: SightKind.place, at: Sighting(built.entranceRun.near.site, Spot(door, -DOOR_AHEAD, GROUND + 2), Spot(door, 1, GROUND + 2))};
+    Sight sight = {title: "Palace near the start", kind: SightKind.place, at: Sighting(built.entranceRun.near.site, Spot(door, -DOOR_AHEAD, GROUND + 2), Spot(door, 1, GROUND + 2))};
     declare.sight(declare, &sight);
 }
 

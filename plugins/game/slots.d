@@ -6,8 +6,10 @@ import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, 
 import plugins.crafting.items : Item, itemOf;
 import plugins.game.clones : canTradeWith, cloneIndexOf;
 import plugins.game.game : Game;
+import plugins.game.icons : iconOf;
 import plugins.game.notes : Note, NoteKind;
 import plugins.game.storage : openedChest;
+import plugins.game.tables : GameTables;
 import plugins.game.turning : restingForm;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
 
@@ -144,6 +146,165 @@ void clickPack(ref Game game, ref Stack clicked, uint slot, Click click) {
                 *stack = moving;
             }
             break;
+    }
+}
+
+bool isSlotKind(UiKind kind) {
+    return kind == UiKind.slot || kind == UiKind.cloneSlot || kind == UiKind.chestSlot;
+}
+
+Inventory* inventoryUnder(ref Game game, UiKind kind) {
+    MaybeIndex!uint trading = game.tradingClone();
+    MaybeIndex!uint chest = openedChest(game);
+    if (kind == UiKind.cloneSlot && trading.exists) {
+        return &game.clones.ptr[trading.value].inventory;
+    } else if (kind == UiKind.chestSlot && chest.exists) {
+        return &game.chests.ptr[chest.value].held;
+    } else if (kind == UiKind.slot) {
+        return &game.inventory;
+    } else {
+        return null;
+    }
+}
+
+struct Slots {
+    Inventory* held;
+    uint first;
+    uint end;
+}
+
+Slots slotsAcross(ref Game game, UiAction from) {
+    MaybeIndex!uint trading = game.tradingClone();
+    MaybeIndex!uint chest = openedChest(game);
+    if (from.kind != UiKind.slot) {
+        return Slots(&game.inventory, 0, SLOT_COUNT);
+    } else if (trading.exists) {
+        return Slots(&game.clones.ptr[trading.value].inventory, 0, SLOT_COUNT);
+    } else if (chest.exists) {
+        return Slots(&game.chests.ptr[chest.value].held, 0, SLOT_COUNT);
+    } else if (sectionOf(from.index) == Section.hotbar) {
+        return Slots(&game.inventory, HOTBAR_SLOTS, SLOT_COUNT);
+    } else {
+        return Slots(&game.inventory, 0, HOTBAR_SLOTS);
+    }
+}
+
+void dragOver(ref Game game, UiAction over, Click click) {
+    Inventory* held = inventoryUnder(game, over.kind);
+    if (held !is null) {
+        final switch (click) {
+            case Click.primary:
+                if (!game.carried.isEmpty) {
+                    held.slots[over.index].pourInto(game.carried);
+                }
+                break;
+            case Click.secondary:
+                if (!game.carried.isEmpty) {
+                    game.apply(over, click);
+                }
+                break;
+            case Click.quick:
+                game.apply(over, click);
+                break;
+        }
+    }
+}
+
+bool moveOneAt(ref Game game, Maybe!UiAction under, Cycle direction) {
+    if (!under.exists || !isSlotKind(under.value.kind) || under.value.index >= SLOT_COUNT) {
+        return false;
+    } else {
+        Inventory* held = inventoryUnder(game, under.value.kind);
+        if (held is null || held.slots[under.value.index].isEmpty) {
+            return false;
+        } else {
+            Slots across = slotsAcross(game, under.value);
+            final switch (direction) {
+                case Cycle.back:
+                    drawOne(across, held.slots[under.value.index]);
+                    break;
+                case Cycle.ahead:
+                    sendOne(across, held.slots[under.value.index]);
+                    break;
+            }
+            return true;
+        }
+    }
+}
+
+void sendOne(Slots across, ref Stack from) {
+    Stack one = from.draw(1);
+    across.held.pourWithin(across.first, across.end, one);
+    if (!one.isEmpty) {
+        one.pourInto(from);
+    }
+}
+
+void drawOne(Slots across, ref Stack into) {
+    uint slot = across.end;
+    while (slot > across.first && (across.held.slots[slot - 1].isEmpty || !across.held.slots[slot - 1].canJoin(into))) {
+        slot -= 1;
+    }
+    if (slot > across.first && into.room > 0) {
+        Stack one = across.held.slots[slot - 1].draw(1);
+        one.pourInto(into);
+        if (!one.isEmpty) {
+            one.pourInto(across.held.slots[slot - 1]);
+        }
+    }
+}
+
+bool isSortedBefore(ref const GameTables tables, ref const Stack stack, ref const Stack other) {
+    if (stack.isEmpty || other.isEmpty) {
+        return !stack.isEmpty && other.isEmpty;
+    } else if (iconOf(tables, stack.item) != iconOf(tables, other.item)) {
+        return iconOf(tables, stack.item) < iconOf(tables, other.item);
+    } else if (stack.item != other.item) {
+        return stack.item.id < other.item.id;
+    } else {
+        return stack.count > other.count;
+    }
+}
+
+void sortSlots(ref const GameTables tables, ref Inventory held, uint first, uint end) {
+    foreach (slot; first .. end) {
+        Stack moving = held.slots[slot];
+        held.slots[slot] = Stack.init;
+        held.joinWithin(first, slot, moving);
+        uint at = slot;
+        while (at > first && isSortedBefore(tables, moving, held.slots[at - 1])) {
+            held.slots[at] = held.slots[at - 1];
+            at -= 1;
+        }
+        held.slots[at] = moving;
+    }
+}
+
+void sortUnder(ref Game game, Maybe!UiAction under) {
+    if (under.exists && isSlotKind(under.value.kind)) {
+        sortOf(game, under.value.kind);
+    }
+}
+
+void sortOf(ref Game game, uint kind) {
+    Inventory* held = inventoryUnder(game, cast(UiKind) kind);
+    if (held is &game.inventory) {
+        sortSlots(*game.tables, *held, HOTBAR_SLOTS, SLOT_COUNT);
+    } else if (held !is null) {
+        sortSlots(*game.tables, *held, 0, SLOT_COUNT);
+    }
+}
+
+void refillHeld(ref Game game, Stack spent) {
+    if (game.inventory.slots[game.inventory.selected].isEmpty) {
+        uint slot = HOTBAR_SLOTS;
+        while (slot < SLOT_COUNT && (game.inventory.slots[slot].isEmpty || !game.inventory.slots[slot].canJoin(spent))) {
+            slot += 1;
+        }
+        if (slot < SLOT_COUNT) {
+            game.inventory.slots[game.inventory.selected] = game.inventory.slots[slot];
+            game.inventory.slots[slot] = Stack.init;
+        }
     }
 }
 

@@ -21,9 +21,9 @@ immutable Manifest MANIFEST = Manifest("library", FIRST_VERSION, NEEDS[], null, 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "library", "Library", &world);
-    registry.addDebug(registry, "risenlibrary", "Risen library", &risenLibrary);
-    registry.addDebug(registry, "stackedlibraries", "Library over library", &stackedLibraries);
-    registry.addDebug(registry, "copyroom", "Library's end", &copyRoomScene);
+    registry.addDebug(registry, "risenlibrary", "Library in the sky", &risenLibrary);
+    registry.addDebug(registry, "stackedlibraries", "Library above a library", &stackedLibraries);
+    registry.addDebug(registry, "copyroom", "Copy room", &copyRoomScene);
     RisingKind rising = {share: 1, form: HorosphereForm.solid, tag: LIBRARY_TAG, tile: &tile, look: LOOK, cellsAbove: ROOF + 1, cellsBelow: -BOTTOM, foot: &foot, heights: RISING_HEIGHTS};
     registry.addKind(registry, "library", &rising);
     RisingKind stacks = {share: SHAFT_SHARE, form: HorosphereForm.sunken, tag: STACKS_TAG, tile: &shaft, look: LOOK, under: LIBRARY_TAG};

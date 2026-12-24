@@ -164,11 +164,16 @@ bool isStubFrom(W, S)(ref W walker, S edge) {
     return !reachesOn(walker, walker.backOf(edge), hash, STUB_EDGES) && hasRawWalks(walker, edge, hash, 2);
 }
 
+bool isLone(W, S)(ref W walker, S edge) {
+    ulong hash = walker.edgeHashOf(edge);
+    return !hasRawWalks(walker, edge, hash, 1) && !hasRawWalks(walker, walker.backOf(edge), hash, 1);
+}
+
 bool isWalkway(W, S)(ref W walker, S edge) {
     ulong hash = walker.edgeHashOf(edge);
     final switch (walker.walkways.known(hash)) {
         case Laid.unknown:
-            return walker.walkways.keep(hash, isRawWalk(walker, edge) && !isStubFrom(walker, edge) && !isStubFrom(walker, walker.backOf(edge)));
+            return walker.walkways.keep(hash, isRawWalk(walker, edge) && !isLone(walker, edge) && !isStubFrom(walker, edge) && !isStubFrom(walker, walker.backOf(edge)));
         case Laid.no:
             return false;
         case Laid.yes:

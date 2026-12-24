@@ -18,8 +18,8 @@ enum uint TAGGED_BLOCKS = 3;
 enum double TAG_RECORD_SECONDS = 0.5;
 enum double TAG_CLONE_SECONDS = 3;
 enum uint TAG_EMPTY_SLOT = 5;
-enum string TAG_BY_YOU = "tag: set down by you";
-enum string TAG_AS_MADE = "tag: part of the place as it was made";
+enum string TAG_BY_YOU = "Placed by you";
+enum string TAG_AS_MADE = "This block has always been here.";
 
 bool isBeginning(const(char)[] text, const(char)[] start) {
     return text.length >= start.length && text[0 .. start.length] == start;

@@ -10,21 +10,21 @@ immutable Manifest MANIFEST = Manifest("fixtures", FIRST_VERSION, NEEDS[], null,
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.addParametric(registry, "stair", "Stairs", &stair, STAIR_PARAMETERS[]);
-    registry.addDebug(registry, "chain", "City chain", &chain);
-    registry.addDebug(registry, "basement", "Basement stair", &basement);
-    registry.addDebug(registry, "backroomsstairs", "Room stairs", &backroomsStairs);
+    registry.addParametric(registry, "stair", null, &stair, STAIR_PARAMETERS[]);
+    registry.addDebug(registry, "chain", null, &chain);
+    registry.addDebug(registry, "basement", null, &basement);
+    registry.addDebug(registry, "backroomsstairs", null, &backroomsStairs);
     registry.addDebug(registry, "showcase", "Buildings", &asWorld!showcase);
     registry.addDebug(registry, "hamlet", "Hamlet", &asWorld!hamlet);
-    registry.addDebug(registry, "abyss", "Abyss", &abyss);
-    registry.addDebug(registry, "weights", "Weights", &asWorld!weights);
+    registry.addDebug(registry, "abyss", null, &abyss);
+    registry.addDebug(registry, "weights", null, &asWorld!weights);
     registry.addRefused(registry, "backgrowth", &asWorld!backgrowth);
-    registry.addDebug(registry, "cousins", "Grown on placed", &asWorld!cousins);
-    registry.addDebug(registry, "inlay", "Inlaid stair", &asWorld!inlay);
-    registry.addDebug(registry, "everyport", "Every well", &everyPort);
+    registry.addDebug(registry, "cousins", null, &asWorld!cousins);
+    registry.addDebug(registry, "inlay", null, &asWorld!inlay);
+    registry.addDebug(registry, "everyport", null, &everyPort);
     registry.addRefused(registry, "rolledport", &rolledPort);
-    registry.addDebug(registry, "facedport", "Wells by face", &facedPort);
+    registry.addDebug(registry, "facedport", null, &facedPort);
     registry.addRefused(registry, "overreach", &overreach);
-    registry.addDebug(registry, "twoedges", "Two edge tiles", &twoEdges);
-    registry.addDebug(registry, "vertexmarks", "Vertex marks", &vertexMarks);
+    registry.addDebug(registry, "twoedges", null, &twoEdges);
+    registry.addDebug(registry, "vertexmarks", null, &vertexMarks);
 }

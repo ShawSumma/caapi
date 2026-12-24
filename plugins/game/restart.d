@@ -18,7 +18,7 @@ StructureProblem placeStructure(ref Game game) {
     if (problem.isPresent) {
         return problem;
     } else if (game.placeAtSpawn() == Footing.airborne) {
-        return StructureProblem.fromMessage(worldNameOf(game.world.graph.worldgen, game.loaded.palette), "the body set down at the start finds no ground to stand on");
+        return StructureProblem.toPlayer("This world has no ground at the starting place.");
     } else {
         if (game.worlds.startAt.exists) {
             startAtSight(game, game.worlds.startAt.value);

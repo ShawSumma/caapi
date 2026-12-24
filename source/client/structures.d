@@ -40,8 +40,16 @@ enum string SPROUT_CANNOT_CLAIM = "a grown structure cannot claim: it runs when 
 enum string SPROUT_CANNOT_ROUTE = "a grown structure cannot lay the route or the entrance: it runs when someone comes near, in any order";
 enum string ONLY_WORLD_DRAWS = "only the world's own structure draws with a pen";
 
+enum string WORLD_FAILED = "This world could not start. The details are in the terminal.";
+
+enum Audience : ubyte {
+    developer,
+    player,
+}
+
 struct StructureProblem {
     char[MESSAGE_CAPACITY] text = 0;
+    Audience audience;
 
     bool isPresent() const {
         return text[0] != 0;
@@ -49,6 +57,22 @@ struct StructureProblem {
 
     const(char)[] message() const return {
         return textIn(text);
+    }
+
+    const(char)[] shown() const return {
+        final switch (audience) {
+            case Audience.developer:
+                return WORLD_FAILED;
+            case Audience.player:
+                return message();
+        }
+    }
+
+    static StructureProblem toPlayer(const(char)[] message) {
+        StructureProblem problem;
+        snprintf(problem.text.ptr, problem.text.length, "%.*s", cast(int) message.length, message.ptr);
+        problem.audience = Audience.player;
+        return problem;
     }
 
     static StructureProblem fromMessage(const(char)[] name, const(char)[] message) {

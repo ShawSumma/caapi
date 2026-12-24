@@ -151,6 +151,25 @@ void cavesGlow(ref Script view) {
     view.wait(SETTLE_SECONDS);
 }
 
+enum float CRYSTAL_DEPTH = 2.6f;
+enum float CRYSTAL_ROOM = 0.15f;
+enum double CRYSTAL_PITCH = 25;
+
+void cavesCrystal(ref Script view) {
+    view.structure("caves");
+    view.enterRoute(CAVES_DEEP_STOP);
+    view.mode(MovementMode.noclip);
+    noclip(view, CRYSTAL_DEPTH, Key.down);
+    view.game.generateWithin(Position.origin(), Length(CAVES_FOUND_REACH));
+    Maybe!Position beam = openFloorOf(view, view.game.materialNamed("caves:selenite"), CAVES_RISE, CRYSTAL_ROOM);
+    view.check(beam.exists, "no selenite among the first %u found has %.2f of open room in front of it", MOST_FLOOR_TRIES, CRYSTAL_ROOM);
+    if (beam.exists) {
+        view.game.placeAt(beam.value, Length(CAVES_RISE));
+        view.look(degrees(0), degrees(CRYSTAL_PITCH));
+    }
+    view.wait(SETTLE_SECONDS);
+}
+
 void foundIn(string name, string wanted, float depth, float rise, float back, double pitch)(ref Script view) {
     view.structure(name);
     view.live();

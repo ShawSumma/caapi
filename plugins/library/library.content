@@ -10,11 +10,11 @@ extend connector-materials connector:materials {
 
 look look { glow: #f0dcb4, strength: 1.2, glows-from: -3, glows-to: 3 }
 
-area library-area { title: "library", ground: library:library }
-area stacks-area { title: "stacks", within -> library-area }
-area copy-room-area { title: "copy room", within -> stacks-area }
-area hall-area { title: "reading hall", within -> library-area }
-area atrium-area { title: "atrium", within -> library-area }
+area library-area { title: "Library", ground: library:library }
+area stacks-area { title: "Library stacks", within -> library-area }
+area copy-room-area { title: "Copy room", within -> stacks-area }
+area hall-area { title: "Reading hall", within -> library-area }
+area atrium-area { title: "Atrium", within -> library-area }
 
 library-materials materials {
     frame -> base:spruce-wood
@@ -74,34 +74,35 @@ library-void void-materials {
     rocks -> [base:andesite base:basalt base:gabbro base:granite base:slate base:diorite]
 }
 
-material thread { color: #eb1e28, glows, unbreakable }
+material thread { title: "red line", color: #eb1e28, unbreakable }
 
-template sign { title: "copy room", color: #e8e0c4, glows, unbreakable }
+template sign { color: #e8e0c4, glows, unbreakable }
 
-material copy-sign like sign { }
-material room-sign like sign { }
-material tally-none { title: "tally: none", color: #e8e0c4, unbreakable }
-material tally-once { title: "tally: one", color: #d8b88c, unbreakable }
-material tally-twice { title: "tally: two", color: #c08050, unbreakable }
-material tally-thrice { title: "tally: three", color: #8c3c20, unbreakable }
+material copy-sign like sign { title: "way to the copy room" }
+material room-sign like sign { title: "copy room" }
+material tally-none { title: "counter: 0", color: #e8e0c4, unbreakable }
+material tally-once { title: "counter: 1", color: #d8b88c, unbreakable }
+material tally-twice { title: "counter: 2", color: #c08050, unbreakable }
+material tally-thrice { title: "counter: 3", color: #8c3c20, unbreakable }
 
 material collation-plate {
+    title: "spool copier plate"
     color: #a8843c
     grain: 0.04
     unbreakable
 }
 
-material stacks-notice { color: #d6c48c, grain: 0.06, glows, unbreakable }
+material stacks-notice { title: "library notice", color: #d6c48c, grain: 0.06, glows, unbreakable }
 
 insight the-copy-room {
-    title: "a notice: the end of the library"
-    notice: "This stair goes down through the library floor and out under the rock. Where it stops is the copy room, the end of the library: a spool collated at its desk loses nothing."
+    title: "The copy room"
+    notice: "These stairs lead down to the copy room. At the desk there you can copy a recorded spool without wearing it out."
     noticed: reading { read -> stacks-notice }
 }
 
 insight rumor-red-thread {
-    title: "a rumor: the red thread"
-    notice: "A red thread laid in a library floor runs to a round well. The stair in the well ends at a copy room, where a spool can be copied without wearing it."
+    title: "The red line in the library"
+    notice: "Follow the red line on a library floor. It leads to a round stairwell, and the stairs go down to the copy room. There you can copy a recorded spool without wearing it out."
     noticed: reading { read -> game:pamphlet }
 }
 

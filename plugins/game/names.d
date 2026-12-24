@@ -3,6 +3,7 @@ module plugins.game.names;
 import base.maybe : Maybe;
 import base.numbers : lowerOf;
 import base.stdio : printed;
+import base.units : Time;
 import common.worldgen.generation : Worldgen, WorldgenKind;
 import common.worldgen.palette : Palette;
 import contract.material : Material;
@@ -12,6 +13,8 @@ import plugins.game.game : Game;
 
 enum size_t NAME_CAPACITY = 32;
 enum string VOWELS = "aeiouAEIOU";
+enum uint SECONDS_PER_MINUTE = 60;
+enum uint SECONDS_PER_HOUR = 3600;
 
 const(char)[] worldNameOf(ref const Worldgen worldgen, ref const Palette palette) {
     final switch (worldgen.kind) {
@@ -88,10 +91,21 @@ const(char)[] itemName(ref const Game game, Item item, char[] buffer) {
 
 const(char)[] toolName(ref const Game game, Item tool, char[] buffer) {
     if (tool.kind == ItemKind.nothing) {
-        return "a tool no recipe makes";
+        return "a tool that cannot be crafted";
     } else {
         char[NAME_CAPACITY] storage;
         return withArticle(game.itemName(tool, storage[]), buffer);
+    }
+}
+
+const(char)[] spanText(Time span, char[] buffer) {
+    uint seconds = cast(uint) span.value;
+    if (seconds < SECONDS_PER_MINUTE) {
+        return printed(buffer, "%u s", seconds);
+    } else if (seconds < SECONDS_PER_HOUR) {
+        return printed(buffer, "%u min %u s", seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE);
+    } else {
+        return printed(buffer, "%u h %u min", seconds / SECONDS_PER_HOUR, seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE);
     }
 }
 
@@ -125,7 +139,7 @@ const(char)[] stationName(ref const Game game, Station station, char[] buffer) {
     if (block.exists) {
         return game.itemName(block.value, buffer);
     } else {
-        return printed(buffer, "hand");
+        return printed(buffer, "by hand");
     }
 }
 

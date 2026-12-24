@@ -15,9 +15,9 @@ import plugins.game.mapgraph : firstMarkOn;
 import plugins.game.notes : NOTE_CAPACITY, Note, NoteKind;
 import plugins.game.ui : Screen;
 
-enum string NO_VOTIVE = "the altar takes a votive, and you carry none: temples keep them in their offering chests";
-enum string NO_MARKS = "a votive carries you only to a place you marked: mark one on the map first";
-enum string ALTAR_GONE = "the altar is gone. The votive stays with you";
+enum string NO_VOTIVE = "The altar needs a votive, an offering that takes you to a mark. Look in temple chests.";
+enum string NO_MARKS = "A votive takes you to a mark. Mark a place on the map first.";
+enum string ALTAR_GONE = "The altar is gone. You keep the votive.";
 
 bool isAltar(ref const Game game, Material material) {
     return game.tables.roles.altarBlocks.has(material);
@@ -62,13 +62,13 @@ bool travelToMark(ref Game game, uint index) {
         game.generateWithin(at, game.bodyReach());
         CharacterState there = game.placedState(at, Length(0));
         if (game.isInsideAt(there, game.bodySolid())) {
-            game.write(0, printed(buffer[], "blocks fill %.*s now: clear it or choose another mark. The votive stays with you", cast(int) title.length, title.ptr));
+            game.write(0, printed(buffer[], "Blocks are in the way at %.*s. Clear them or choose another mark. You keep the votive.", cast(int) title.length, title.ptr));
             return false;
         } else {
             game.inventory.spend(game.tables.roles.votiveItem, 1);
             game.closeScreen();
             game.standAs(there);
-            game.write(0, printed(buffer[], "the votive is gone, and you stand at %.*s", cast(int) title.length, title.ptr));
+            game.write(0, printed(buffer[], "The votive took you to %.*s.", cast(int) title.length, title.ptr));
             return true;
         }
     }

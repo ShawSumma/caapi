@@ -54,9 +54,9 @@ void face(ref Game game, Position toward) {
     game.updateView();
 }
 
-void tellNotFound(ref Game game, const(char)[] title, uint corners) {
+void tellNotFound(ref Game game, const(char)[] title) {
     char[NOTE_CAPACITY] buffer;
-    game.write(0, printed(buffer[], "no %.*s within %u corners of the ground by the start", cast(int) title.length, title.ptr, corners));
+    game.write(0, printed(buffer[], "Not found near the start: %.*s.", cast(int) title.length, title.ptr));
 }
 
 bool goToSight(ref Game game, uint index, Arrival arrival) {
@@ -100,7 +100,7 @@ bool arriveAtSight(ref Game game, uint index, Arrival arrival) {
             target = Maybe!Position.of(probed.found.value.stand);
         }
         if (!target.exists) {
-            tellNotFound(game, title, probed.corners);
+            tellNotFound(game, title);
             return false;
         } else {
             game.mode = MovementMode.fly;
@@ -108,7 +108,7 @@ bool arriveAtSight(ref Game game, uint index, Arrival arrival) {
             face(game, probed.found.value.toward);
             char[NOTE_CAPACITY] buffer;
             if (probed.corners > 0) {
-                game.write(0, printed(buffer[], "%.*s: the nearest to the start, found after %u corners of ground", cast(int) title.length, title.ptr, probed.corners));
+                game.write(0, printed(buffer[], "%.*s. It is the nearest one to the start.", cast(int) title.length, title.ptr));
             } else {
                 game.write(0, printed(buffer[], "%.*s", cast(int) title.length, title.ptr));
             }

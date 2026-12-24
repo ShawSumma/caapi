@@ -22,7 +22,7 @@ import geometry.cube : Cell;
 import contract.material : Material;
 import contract.registry : Choices, Parameter;
 import plugins.crafting.crafting : HAND, IdSet, Station;
-import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, STACK_LIMIT, Stack;
+import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount;
 import plugins.game.air : buildAirBoard;
 import plugins.game.altars : offerAtAltar;
@@ -30,6 +30,7 @@ import plugins.game.areas : AreaId, AreaPath, Finding, MapPlace = Place, Toast;
 import plugins.game.around : BlockSpot;
 import plugins.game.bindings : ACTIONS, Action, Rules;
 import plugins.game.chat : CHAT;
+import plugins.game.clicks : HudClick, Pressed, clickHud, pointHud;
 import plugins.game.clones : toggleRecording;
 import plugins.game.config : ClientConfig;
 import plugins.game.craftable : CRAFTABLE, Craftable, Listing, listingsAt, standingOf;
@@ -42,7 +43,7 @@ import plugins.game.input : Controls, ESCAPE_KEY, Request;
 import plugins.game.itemscreen : clearTrash, miningLine;
 import plugins.game.keys : FrameInput, Key, KeyStroke;
 import plugins.game.mapabout : aboutArea;
-import plugins.game.mapgraph : markPlace, removeMarkTwice, renameMark, visitHome, visitMark;
+import plugins.game.mapgraph : markPlace, renameMark, visitHome, visitMark;
 import plugins.game.menuscreen : unfold;
 import plugins.game.markers : buildMarkers;
 import plugins.game.marks : toggleMark;
@@ -58,6 +59,7 @@ import plugins.game.screens : ScreenBuild, isAddedShown, linkOf, openLinked;
 import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow;
 import plugins.game.signals : keepSignalBlock;
 import plugins.game.signalscreen : buildSignalScreen;
+import plugins.game.slots : moveOneAt, sortOf;
 import plugins.game.spinning : buildSpinControl;
 import plugins.game.stacking : buildStack;
 import plugins.game.storage : Chest, buildChest;
@@ -86,6 +88,7 @@ immutable ScreenBuild[11] ADDED_SCREENS = [&buildSpinControl, &buildSignalScreen
 void uiChat(ref Script world) {
     world.plane(degrees(0));
     walk.spawn(world);
+    world.game.inventory = Inventory.init;
     world.game.chat.clear();
     foreach (index; 0 .. CHAT_POSTED) {
         char[LINE_CAPACITY] buffer;
@@ -290,6 +293,71 @@ void uiScreenHolds(ref Script world) {
     world.game.apply(closing, Click.primary);
     world.claim(Topic.screens, "A click picks up a slot's stack, a right click puts one of what is carried into a slot, and closing the inventory puts back what is still carried.", picked && putOne == 1 && leftCarried == first.count - 1 && world.game.carried.isEmpty && world.game.inventory.countOf(first.item) == first.count, Measure.of("put by the right click", putOne), Measure.of("still carried", leftCarried), Measure.of("held after closing", world.game.inventory.countOf(first.item)), Measure.of("held before", first.count));
     walk.forward(world, SCREEN_WALK_SECONDS, LEAST_FREE_FRACTION);
+    dragAndSort(world);
+}
+
+enum uint DRAGGED_SLOTS = 3;
+
+void dragAndSort(ref Script world) {
+    Item planks = world.game.named("base:wood-planks");
+    Item dirt = world.game.named("base:dirt");
+    world.game.inventory = Inventory.init;
+    foreach (index; 0 .. DRAGGED_SLOTS) {
+        world.game.inventory.slots[PACK_SLOT + index] = Stack(planks, index + 1);
+    }
+    world.game.openScreen(Screen.inventory);
+    Hud hud;
+    Controls controls = Controls.make(world.game.linkage.extras);
+    hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
+    foreach (index; 0 .. DRAGGED_SLOTS) {
+        UiAction slot = {kind: UiKind.slot, index: PACK_SLOT + index};
+        size_t spot = 0;
+        while (spot < hud.hotspots.length && hud.hotspots.ptr[spot].action != slot) {
+            spot += 1;
+        }
+        world.check(spot < hud.hotspots.length, "the inventory shows no slot %u", PACK_SLOT + index);
+        if (!world.isFailed) {
+            Box box = hud.hotspots.ptr[spot].box;
+            pointHud(world.game, hud, box.x + box.w / 2, box.y + box.h / 2);
+            if (index == 0) {
+                clickHud(world.game, hud, controls, HudClick(Pressed.button, Click.quick));
+            }
+        }
+    }
+    uint left = 0;
+    foreach (ref stack; world.game.inventory.slots[HOTBAR_SLOTS .. SLOT_COUNT]) {
+        left += stack.count;
+    }
+    world.claim(Topic.screens, "Holding the button after a crouch click and drawing the pointer over more slots sends each of their stacks across.", left == 0 && world.game.inventory.countOf(planks) == 6, Measure.of("left in the pack", left));
+    hud.letGo();
+    world.game.inventory = Inventory.init;
+    foreach (index; 0 .. DRAGGED_SLOTS) {
+        world.game.inventory.slots[PACK_SLOT + 2 * index] = Stack(planks, index + 1);
+        world.game.inventory.slots[PACK_SLOT + 2 * index + 1] = Stack(dirt, index + 1);
+    }
+    sortOf(world.game, UiKind.slot);
+    uint stacks = 0;
+    foreach (ref stack; world.game.inventory.slots[HOTBAR_SLOTS .. SLOT_COUNT]) {
+        if (!stack.isEmpty) {
+            stacks += 1;
+        }
+    }
+    world.claim(Topic.screens, "Sorting the pack joins stacks of one thing and lines what is left up from its first slot.", stacks == 2 && !world.game.inventory.slots[HOTBAR_SLOTS].isEmpty && !world.game.inventory.slots[HOTBAR_SLOTS + 1].isEmpty && world.game.inventory.countOf(planks) == 6 && world.game.inventory.countOf(dirt) == 6, Measure.of("stacks after", stacks));
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[PACK_SLOT] = Stack(dirt, DRAGGED_SLOTS);
+    UiAction pack = {kind: UiKind.slot, index: PACK_SLOT};
+    moveOneAt(world.game, Maybe!UiAction.of(pack), Cycle.ahead);
+    uint sent = world.game.inventory.slots[0].count;
+    moveOneAt(world.game, Maybe!UiAction.of(pack), Cycle.back);
+    world.claim(Topic.screens, "Turning the wheel over a stack sends one of it across, and turning it back brings one back.", sent == 1 && world.game.inventory.slots[0].isEmpty && world.game.inventory.slots[PACK_SLOT].count == DRAGGED_SLOTS, Measure.of("sent across", sent), Measure.of("in the stack after", world.game.inventory.slots[PACK_SLOT].count));
+    hud.release();
+    world.game.closeScreen();
+    world.game.inventory.slots[0] = Stack(dirt, 1);
+    world.material(1);
+    world.look(degrees(0), degrees(AHEAD_DEGREES));
+    world.step();
+    bool placed = world.placeBlock();
+    world.claim(Topic.blocks, "When the last block in the hand is placed, more of the same comes up from the pack.", placed && world.game.inventory.slots[0] == Stack(dirt, DRAGGED_SLOTS) && world.game.inventory.slots[PACK_SLOT].isEmpty, Measure.of("in the hand after", world.game.inventory.slots[0].count));
 }
 
 void uiCatalog(ref Script world) {
@@ -310,7 +378,16 @@ void uiCatalog(ref Script world) {
         world.game.apply(button.value, Click.primary);
     }
     bool byButton = world.game.screen == Screen.catalog;
-    world.claim(Topic.screens, "In creative the catalog is a screen of its own: its key opens and closes it, and a button on the cheats screen opens it.", byKey && closedByKey && byButton);
+    world.game.openScreen(Screen.inventory);
+    UiAction toCatalog = {kind: UiKind.open, index: Screen.catalog};
+    UiAction toInventory = {kind: UiKind.open, index: Screen.inventory};
+    bool fromInventory = clickFor(world, hud, controls, toCatalog) && world.game.screen == Screen.catalog;
+    bool backToInventory = clickFor(world, hud, controls, toInventory) && world.game.screen == Screen.inventory;
+    world.game.rules = Rules.survival;
+    bool inSurvival = clickFor(world, hud, controls, toCatalog);
+    world.game.rules = Rules.creative;
+    world.game.openScreen(Screen.catalog);
+    world.claim(Topic.screens, "In creative the catalog is a screen of its own: its key opens and closes it, and buttons on the inventory and the cheats screen open it. In survival the inventory has no such button.", byKey && closedByKey && byButton && fromInventory && backToInventory && !inSurvival);
     Item lab = world.game.named("pharmacology:lab");
     UiAction take = {kind: UiKind.takeItem, index: lab.id};
     world.game.apply(take, Click.primary);
@@ -436,7 +513,7 @@ void uiScenes(ref Script world) {
     hud.build(world.game, controls, MENU_WIDTH, MENU_HEIGHT);
     worldsListed = hotspotsOf(hud, UiKind.pickWorld);
     scenesListed = offeredScrolledThrough(world, hud, controls, UiKind.pickScene);
-    world.claim(Topic.screens, "A new world in creative may also be any debug structure, as a scene.", worldsListed == world.game.plugins.worldCount() && scenesListed == world.game.plugins.sceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("debug structures registered", world.game.plugins.sceneCount()));
+    world.claim(Topic.screens, "A new world in creative may also be any scene that has a title.", worldsListed == world.game.plugins.worldCount() && scenesListed == world.game.plugins.listedSceneCount(), Measure.of("worlds listed", worldsListed), Measure.of("scenes listed", scenesListed), Measure.of("scenes with a title", world.game.plugins.listedSceneCount()));
     uint scene = sceneNamed(world, SCENE_PICKED);
     world.check(scene < world.game.plugins.sceneCount(), "no debug structure is named %s", SCENE_PICKED.ptr);
     if (!world.isFailed) {
@@ -516,7 +593,12 @@ void problemUnheard(void* host, StructureProblem problem) {
 void noteUnheard(void* host, NoteKind note) {
 }
 
-void refusalUnheard(void* host, const(char)* problem) {
+enum size_t CUT_SHORT_BYTES = 4;
+
+Maybe!(Array!ubyte) cutShortSave(void* host, SaveName name) {
+    Array!ubyte bytes;
+    bytes.resize(CUT_SHORT_BYTES);
+    return Maybe!(Array!ubyte).of(bytes);
 }
 
 struct MenuBuilt {
@@ -536,7 +618,7 @@ void uiStartMenu(ref Script world) {
     fresh.supply = ChunkSupply.onDemand;
     WorldFlow flow;
     flow.store = SaveStore(null, &noSaveNames, &noSaveStart, &noSave, &keepNoSave, &removeNoSave);
-    flow.hooks = SessionHooks(null, &menuUnheard, &gameUnheard, &problemUnheard, &noteUnheard, &gameUnheard, &problemUnheard, &refusalUnheard);
+    flow.hooks = SessionHooks(null, &menuUnheard, &gameUnheard, &problemUnheard, &noteUnheard, &gameUnheard, &problemUnheard);
     fresh.rules = flow.rules;
     flow.listSaves(fresh);
     flow.openMenu(fresh, MenuStage.opening);
@@ -554,6 +636,10 @@ void uiStartMenu(ref Script world) {
         MenuBuilt left = buildMenuHud(hud, fresh, controls);
         world.claim(Topic.screens, "Leaving a world for the menu after it has stepped shows the in-game menu: its controls are built and the game still counts itself in the world it left.",left.screen == Screen.menu && left.controls > 0 && flow.isInWorld() && !fresh.isOutsideWorld(),Measure.of("controls", left.controls), Measure.of("markers", left.markers));
     }
+    WorldFlow refusing;
+    refusing.store = SaveStore(null, &noSaveNames, &noSaveStart, &cutShortSave, &keepNoSave, &removeNoSave);
+    StructureProblem refused = refusing.startFrom(fresh, SaveName.of("cut-short"));
+    world.claim(Topic.saves, "A save that cannot be read is refused with the reason, and no world is started in its place.", refused.isPresent && !refusing.isInWorld(), Measure.of("refused", refused.isPresent), Measure.of("in a world", refusing.isInWorld()));
     hud.release();
     fresh.release();
 }
@@ -692,11 +778,9 @@ void uiFits(ref Script world) {
     world.game.openScreen(Screen.map);
     world.game.areas.chosen = Maybe!MapPlace.of(markPlace(0));
     measureFit(world, hud, controls, broken);
-    removeMarkTwice(world.game, 0);
-    measureFit(world, hud, controls, broken);
     renameMark(world.game, 0);
     measureFit(world, hud, controls, broken);
-    measured += 3;
+    measured += 2;
     world.game.closeScreen();
     world.game.store(Stack(world.game.tables.roles.votiveItem, 1));
     offerAtAltar(world.game);
@@ -722,7 +806,7 @@ void uiFits(ref Script world) {
         measured += 1;
     }
     keepSignalBlock(world.game, BlockSpot(world.game.machine, world.game.machineCell), world.game.materialNamed("game:logic-block"));
-    writeLine(world, BlockSpot(world.game.machine, world.game.machineCell), 0, "sulfur is iron-ore plus 9");
+    writeLine(world, BlockSpot(world.game.machine, world.game.machineCell), 0, "sulfur = iron ore + 9");
     foreach (added; ADDED_SCREENS) {
         world.game.openAdded(added);
         measureFit(world, hud, controls, broken);
@@ -831,6 +915,14 @@ void uiGuide(ref Script world) {
     GOALS.read(world.game, writer.bytes.slice(), remap);
     world.link(Topic.saves, Topic.learning, "Which of the first things to do are done is in the save.", currentGoal(world.game) == second);
     writer.bytes.release();
+    uint copper = goalNamed(world, "game:find-copper");
+    world.check(copper < world.game.tables.guide.goals.length, "no goal asks for copper");
+    if (!world.isFailed) {
+        bool before = world.game.goalsDone.has(copper);
+        world.game.store(Stack(world.game.named("game:copper-bar"), 1));
+        world.step();
+        world.claim(Topic.learning, "Having copper meets the goal that asks for it, however it was come by.", !before && world.game.goalsDone.has(copper));
+    }
 }
 
 bool isInOrder(const(Listing)[] listings, Station station, ref const Hud hud) {
@@ -897,7 +989,7 @@ void uiCraftable(ref Script world) {
 }
 
 enum string SPOKEN_VOWELS = "aeiou";
-enum string IRON_MINING = "mining with an iron pickaxe";
+enum string IRON_MINING = "You mine with an iron pickaxe.";
 
 bool isSpokenVowel(char letter) {
     size_t index = 0;
@@ -929,7 +1021,7 @@ void uiToolNames(ref Script world) {
             }
             const(char)[] line = miningLine(world.game, buffer[]);
             tools += 1;
-            if (line == printed(wanted[], "mining with %.*s %.*s", cast(int) article.length, article.ptr, cast(int) name.length, name.ptr)) {
+            if (line == printed(wanted[], "You mine with %.*s %.*s.", cast(int) article.length, article.ptr, cast(int) name.length, name.ptr)) {
                 fitting += 1;
             } else if (wrongLength == 0) {
                 wrongLength = printed(wrong[], "%.*s", cast(int) line.length, line.ptr).length;
@@ -939,7 +1031,7 @@ void uiToolNames(ref Script world) {
             }
         }
     }
-    world.claim(Topic.screens, "The inventory names the pickaxe the body mines with by its article, a before a consonant and an before a vowel: holding an iron pickaxe it reads mining with an iron pickaxe.", tools > 0 && fitting == tools && iron, Measure.of("tools", tools), Measure.of("named with the right article", fitting), Measure.of("first named wrong", wrong[0 .. wrongLength]));
+    world.claim(Topic.screens, "The inventory names the pickaxe the body mines with by its article, a before a consonant and an before a vowel: holding an iron pickaxe it reads You mine with an iron pickaxe.", tools > 0 && fitting == tools && iron, Measure.of("tools", tools), Measure.of("named with the right article", fitting), Measure.of("first named wrong", wrong[0 .. wrongLength]));
 }
 
 enum double CHEAT_WALK_SECONDS = 2;
@@ -959,7 +1051,7 @@ void uiCheats(ref Script world) {
     uint offered = hotspotsOf(hud, UiKind.act);
     uint expected = cast(uint)(MovementMode.max + 1 + world.game.loaded.lenses.presets.length + BUILT_IN_CHEATS.length + world.game.linkage.cheats.length);
     world.claim(Topic.screens, "The cheats screen offers every movement mode, every perception preset and every cheat.", offered == expected, Measure.of("offered", offered), Measure.of("expected", expected));
-    uint widens = presetIndexOf(world, "base:wide");
+    uint widens = presetIndexOf(world, "base:wide-view");
     uint lightens = presetIndexOf(world, "base:light");
     world.game.toggleSense(widens);
     world.game.toggleSense(lightens);

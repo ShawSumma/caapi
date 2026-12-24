@@ -66,7 +66,18 @@ kind finds-materials {
     bunker-odds: odds
     lab-odds: odds
     geode-odds: odds
-    ruin-odds: odds
+}
+
+kind ruin-stone {
+    stone: one -> material "what the walls, columns and floor were built of"
+    worn: one -> material "the blocks among them that have weathered"
+}
+
+kind ruins {
+    stones: some -> ruin-stone
+    plinth: one -> material "what the crystal stands on"
+    crystal: one -> material "the crystal in the middle"
+    odds: odds "the share of the lattice's vertices just over the bottom rock that hold a ruin, rolled after the temples"
 }
 
 kind temple-stone {
@@ -81,6 +92,6 @@ kind temples {
     altar: one -> material "the block that makes the place a temple"
     offering: one -> material "the chest before the altar"
     flame: one -> material "the flames between the columns, by the door and on the walls of the room"
-    odds: odds "the share of ground vertices over a bottom that hold a temple, rolled after the ruins; a temple stands only where the rock under its court lies within its footing"
+    odds: odds "the share of the lattice's vertices just over the bottom rock that hold a temple; a temple stands only where the rock under its court lies within its footing"
     ruined-odds: odds "the share of temples that are ruined: columns broken and part of the roof fallen"
 }

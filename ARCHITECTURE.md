@@ -36,7 +36,7 @@ build/caapi-headless claims|wiki                     # the laws the tests state
 build/caapi-headless content-check                   # every item reachable and useful
 build/caapi-headless world-digest                    # hash of the generated world
 build/caapi-headless check-order                     # same places in any visiting order
-build/caapi-headless --worldgen structure city check-repaint
+build/caapi-headless --worldgen world city check-repaint
 build/caapi-headless --out <file> save-view <view>   # a save standing where a view does
 build/caapi-headless --help                          # the other checks, censuses, dumps, benches
 
@@ -48,8 +48,9 @@ build/caapi --bench-load --brief [--legs N]          # load, flight and frame ti
 build/caapi --help
 ```
 
-- `--worldgen` takes `plane <tilt>`, `structure <world>` or
-  `debug <structure>`. Without it the default world starts.
+- `--worldgen` takes `world <name>`, `scene <name> [choices]` or
+  `plane <degrees>`. Without it the default world starts. `build/caapi --list`
+  prints every name.
 - The builder compiles in 8 batches at once and does nothing when the
   executable is newer than its sources. It builds the world plugins first.
 - A change to shared plugin code needs every library that compiles it rebuilt,
@@ -131,7 +132,8 @@ build/caapi --help
 - Nodes near the camera are scanned first, by distance (`scanNearCamera`). Next
   come the nodes whose chunks keep a near chunk from being lit
   (`addMissingNear`), which joins them to the nearby set if they are not in it.
-  The rest follow in the order they were found.
+  The rest follow in the order they were found. The scan starts over when the
+  nearby set is replaced or the range grows (`widenedFrom`).
 - What is loaded ends at the load radius, which a layer or a world may set. A
   layer is counted from a ground's surface, from its crust or up from its
   bottom (`Below`). Near the bottom the radius is wide, since the rock curves
@@ -227,10 +229,19 @@ build/caapi --help
   its light changes, and a neighbour when the change crosses their border.
 - A chunk is lit only when every chunk around it is known, so the result does
   not depend on the order of loading. Until then it is not drawn, so nothing
-  shows dark for want of light (`isLightable`). Chunks in buried nodes count as
-  rock. New chunks are judged on all threads as they arrive (`judgeArrival`),
-  and one in open air on every side has full room without being measured.
-  `light/rocks` checks the light beside the void's rocks.
+  shows dark for want of light (`isLightable`), but it still passes glow on.
+- A chunk in a buried node counts as rock until it is generated. Past the
+  underside of the crust the buried nodes are open instead, so a chunk there
+  waits for them (`deepBeside`). A node found to be past it later has its
+  chunks measured again (`opened`).
+- Room is measured afresh only where it may have grown, and light only where it
+  may have dimmed (`roomLapsed`, `lightLapsed`). Otherwise both only move on
+  from what they were. Glow spreads through a chunk only in the channels a
+  border brings more of (`channelsBrought`).
+- New chunks are judged on all threads as they arrive (`judgeArrival`). One in
+  open air on every side, with no glow beside it, has full room without being
+  measured. `light/rocks` checks the light beside the void's rocks, and
+  `light/streamed` that streaming ends in the same light as loading at once.
 - Meshes carry sky, glow and closed corners per face corner. `voxels.vert`
   combines them with the air's light.
 - The eye does not adapt. Every face gets a small dark light, scaled by night
@@ -251,6 +262,16 @@ build/caapi --help
   which counts as such a change (`mesh/relaid`).
 - Native passes: voxels, far lamps, clear faces and markers, multisampled;
   then the far field, then the compose pass, glare and the post pass.
+- Substances can alter the shape of the ground. `Bend` (`common/perception.d`)
+  says how far each corner of a block moves, from the heights `DetailSampler`
+  (`common/detail.d`) works out. What is drawn, the outline of the block aimed
+  at, the body's collision (`character/features.d`) and aiming
+  (`raycast/bent.d`) all use it. Where the altered shape leaves a body no room,
+  the body stands on the plain blocks for that step (`freed`).
+- A ray through plain blocks overlaps a little at the border of a chunk
+  (`SEAM_OVERLAP`), so it cannot slip between two (`flat/seams`).
+- A `faceted` material is drawn as crystal faces inside the block, taking the
+  colour of the crystal around them.
 - Water is a `clear` material: absorption along the path in water, a Fresnel
   share of the sky, and its own glow. Its surface is drawn on the sea's own
   level, not on the grid's steps (`sea_plane`, `laid_on_sea`).
@@ -306,7 +327,9 @@ the plugins before it: `tilt`, `crafting`, `game`, `pharmacology`.
   each step, when a block breaks, when one is placed) in `SYSTEMS`. A field of
   `Game` marked `@(Lasts.world)` or `@(Lasts.run)` is emptied with the world or
   the run. Later plugins add to it through `Extension`, `Work`, `Display`,
-  `Section`, `addScreen` and `addAction`.
+  `Section`, `addScreen` and `addAction`. `clones.d` plays each recording by
+  the time that has passed, so its pace does not follow the frame rate
+  (`clone/pace`).
 - `pharmacology`: compounds, receptors, genomes, breeding and wild life. Wild
   plants live as a layer over generated cells, not as edits.
 
@@ -355,18 +378,24 @@ world is in the files beside it. A new one needs a subpackage and a
   and dry, a spiral stands instead. The sky grounds leave the corners a
   walkway may land on empty (`probeUnderFlight`).
 - `caves`: a graph of kept vertices and the tubes between them. A cave is
-  entered by a gully in the ground or an adit in a hillside (`routes.d`), and
+  entered by a sinkhole in the ground or a tunnel in a hillside (`routes.d`), and
   a well goes down from a port. Galleries stay under roofed ground
   (`isRoofed`), clear of the water. What grows in a cave is content: a theme
   lists `caves-formation` nodes, and one `grow` lays them all.
 - `lattice`: what hangs in the void. `regions.d` divides it into places, each
   a kind with its own weave, rocks and plants. `storeys.d` and `ways.d` are the
-  walkways nearer the ground.
+  walkways nearer the ground. `decks.d` lays their decks one layer thick, level
+  across and even along the way, with round landings and the lamps under them.
 - `blocks`: the city. A building stands at each vertex, centred on the vertical
   line there, so its floors stay flat however tall it is. Roads run between
-  them. `subway.d` is one level of track and stations under the streets, with
-  stairs to the street and doors into the wells.
-- `buildings`: the kinds of building a city lays.
+  them. `lots.d` decides what each vertex holds: a building, or one of the
+  parks, squares and car parks, by the shares of its district. `river.d` is a
+  channel with quays, bridges and landings. `subway.d` is one level of track
+  under the streets. A line runs beside the edges round a chosen vertex. A
+  station has its platforms by the track, a concourse over them and stairs to
+  the street, and doors open into the wells.
+- `buildings`: the kinds of building a city lays, one file each, and their
+  shops.
 - `backrooms`: levels of rooms on exact corner columns. Its tree court is a
   lawn that steps down into the floor, and a chapel on the top level has a low
   ceiling, so the roof over them stays flat.
@@ -383,7 +412,9 @@ world is in the files beside it. A new one needs a subpackage and a
 - `worlds`: the default world, which puts the rest in one space. It adds
   homesteads, trails, finds, temples and what the cheats can go to. Temples
   stand on the bottom rock, each upright on the slope it is on, and what is
-  offered in one lies in an ordinary chest before its altar.
+  offered in one lies in an ordinary chest before its altar. `ruins.d` stands
+  broken halls, towers and rings of columns on the bottom rock, clear of the
+  temples, each round a crystal.
 - `babel`, `tower`, `bastion`, `road`, `footpath`, `fixtures`: debug structures.
   None of them stands in the default world.
 

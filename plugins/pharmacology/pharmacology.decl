@@ -67,7 +67,6 @@ extend insight {
 }
 
 kind reagent-test {
-    title: text
     detects: "polar" | "charged" | "bulky" "the property of a piece that turns it"
     reagent: one -> ware
 }

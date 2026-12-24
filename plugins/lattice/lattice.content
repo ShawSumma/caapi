@@ -1,14 +1,14 @@
 look look { glow: #8ea2c8, strength: 0.9, glows-from: -12, glows-to: 4 }
 
-area maze-area { title: "hanging maze", ground: lattice:maze }
-area lattice-area { title: "lattice void", under: lattice:look }
-area works-area { title: "girder works" }
-area gardens-area { title: "gardens" }
-area grove-area { title: "white grove" }
-area islands-area { title: "island drift" }
-area rocks-area { title: "rock field" }
-area open-area { title: "empty reach" }
-area ways-area { title: "hanging ways" }
+area maze-area { title: "Hanging maze", ground: lattice:maze }
+area lattice-area { title: "Lattice", under: lattice:look }
+area works-area { title: "Girders" }
+area gardens-area { title: "Hanging gardens" }
+area grove-area { title: "White trees" }
+area islands-area { title: "Floating islands" }
+area rocks-area { title: "Floating rocks" }
+area open-area { title: "Open void" }
+area ways-area { title: "Hanging ways" }
 
 lattice-materials lattice:materials {
     pole -> base:steel
@@ -56,7 +56,7 @@ lattice-region lattice:works {
     hut-odds: 0.25
     area: lattice:works-area
     way-floor -> base:diorite
-    way-landing: 3
+    way-landing: 5.5
 }
 
 lattice-region lattice:gardens {

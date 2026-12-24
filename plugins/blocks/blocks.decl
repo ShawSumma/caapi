@@ -1,6 +1,7 @@
 type odds = number 0..1
 
 kind blocks-district {
+    streets: "paved" | "paths" = "paved"
     street-trees: odds = 0.5
     ports: odds = 0
     park-percent: integer 0..100 = 6
@@ -13,7 +14,9 @@ kind blocks-district {
 }
 
 kind blocks-zoning {
-    districts: some -> blocks-district
+    districts: some -> blocks-district {
+        weight: integer 1.. = 1
+    }
     route: one -> building-type
 }
 
@@ -51,6 +54,12 @@ kind blocks-materials {
     tablet: one -> material
     letter: one -> material
     rubble: one -> material
+    quay: one -> material
+    bridge: one -> material
+    path: one -> material
+    outcrop: one -> material
+    pipe: one -> material
+    beds: some -> material
     graffiti: some -> material
     palettes: some -> subway-palette
     abandoned: one -> subway-palette

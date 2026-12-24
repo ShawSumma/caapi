@@ -83,7 +83,7 @@ extend lamp a { label += "!", near -> b }
         world.check(false, "the sample content has a problem: %.*s", cast(int) problem.message.length, problem.message.ptr);
     }
     world.claim(Topic.mods, "Content names its own things without the mod's name, and templates, tables, colors, ranges, flags and guarded choices become plain attributes and links.", graph.number(a, "red") == 16 && graph.number(a, "bright") == 1 && graph.number(a, "height-above") == 2 && graph.number(a, "height-below") == 5 && graph.number(ContentRef(graph.nodeNamed("sample:b").value, Holder.node), "blue") == 6, Measure.of("problems", graph.problems.length));
-    world.claim(Topic.mods, "A number of one thing written into another's text is the number that thing has, and += adds to a text.", graph.textAt(a, "label") == "holds four!");
+    world.claim(Topic.mods, "A number of one thing written into another's text is the number that thing has, and += adds to a text.", graph.textAt(a, "label") == "holds 4!");
     graph.release();
     size_t clean = problemsIn(`lamp a { color: #102030, shape: round }`);
     size_t misspelled = problemsIn(`extend lamp absent { bright }`);

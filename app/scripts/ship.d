@@ -870,7 +870,7 @@ void shipTwoHands(ref Script world) {
         world.wait(HANDLE_CLONE_SECONDS);
         bool heldByClone = heldAt(world, handle) == detent;
         Clone* playing = world.game.clones.ptr[0];
-        world.check(heldByClone, "clone frame %u of %zu, holding %d, facing the handle %d", playing.frame, playing.tape.frames.length, cast(int) playing.lastHeld.has(Key.use), cast(int) isLookedAt(world.game, world.game.world.castRayFrom(playing.camera.orientedPosition(), world.game.world.tanhReach), handle));
+        world.check(heldByClone, "clone frame %u of %zu, holding %d, facing the handle %d", playing.frame, playing.tape.frames.length, cast(int) playing.lastHeld.has(Key.use), cast(int) isLookedAt(world.game, world.game.world.castRayFrom(playing.camera.orientedPosition(), world.game.world.tanhReach, world.game.world.view.visible, playing.tape.body.bend), handle));
         turnAt(world, feed);
         uint closed = stepsDone(world.game, card);
         turnAt(world, handle);

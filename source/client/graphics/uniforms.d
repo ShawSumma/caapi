@@ -17,6 +17,7 @@ import client.texels : OCTAVES;
 import client.world : LocalWorld;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
+import common.detail : DetailSampler;
 import common.graph : Graph;
 import common.material : ByteColor, MOST_CLEAR_MATERIALS, MaterialSet, Materials, clearSlotOf, has, joined, within, without;
 import common.node : ChunkLayout, ChunkSlot, ChunkState, cellIndex;
@@ -25,7 +26,6 @@ import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
 import contract.material : Material;
-import geometry.cube : Cell;
 import geometry.honeycomb : CUBE_RADIUS, Face, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
@@ -69,6 +69,7 @@ struct CommonUniforms {
     float darkSight;
     align(4 * float.sizeof) MaterialSet hazyMaterials;
     align(4 * float.sizeof) MaterialSet clearMaterials;
+    align(4 * float.sizeof) MaterialSet facetedMaterials;
     align(4 * float.sizeof) LensUniforms lenses;
     align(4 * float.sizeof) FarUniforms far;
     align(4 * float.sizeof) WaterUniforms water;
@@ -390,10 +391,10 @@ DetailUniforms detailUniforms(ref const ViewEffects view, DetailStage stage) {
     DetailUniforms made;
     if (stage == DetailStage.shown && view.wantsSurfaceDetail()) {
         foreach (octave; 0 .. SHAPE_OCTAVES) {
-            made.shapes[octave] = view.shapes.added[octave];
+            made.shapes[octave] = view.bend.bands.added[octave];
             made.patches[octave] = view.patches.added[octave];
         }
-        made.shapes[SHAPE_OCTAVES] = view.shapeReach;
+        made.shapes[SHAPE_OCTAVES] = view.bend.reach;
         made.patches[SHAPE_OCTAVES] = view.patchDistance;
         made.shown = 1;
     }
@@ -401,9 +402,7 @@ DetailUniforms detailUniforms(ref const ViewEffects view, DetailStage stage) {
 }
 
 struct HighlightTarget {
-    float[MATRIX_FLOATS] model;
-    Vec3!float low;
-    Vec3!float high;
+    Vec4!float[CUBE_CORNERS] corners;
 }
 
 CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors) {
@@ -445,11 +444,12 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         world.view.sought.perUnit,
         world.view.sought.perSecond,
         detail.shown,
-        world.view.shapeDistance,
+        world.view.shapeSight(),
         world.view.sought.rim,
         world.view.darkSight,
         world.graph.materials.hazy,
         world.graph.materials.clear,
+        world.graph.materials.faceted,
         lensUniforms(world, camera * Point!float.origin()),
         farUniforms(world, shellColors, pixelsTall, renderScale),
     );
@@ -495,14 +495,32 @@ Maybe!HighlightTarget findHighlightTarget(ref const LocalWorld world) {
         if (!index.exists) {
             return Maybe!HighlightTarget.init;
         } else {
-            ChunkLayout layout = world.graph.layout;
-            float[MATRIX_FLOATS] chunkToWorld = flatten(world.cachedNodes[index.value].transform.m * hit.value.chunk.corner.cubeToNode);
-            Cell cell = hit.value.voxelCoords;
-            Vec3!float low = Vec3!float(layout.gridToCube(cell.x), layout.gridToCube(cell.y), layout.gridToCube(cell.z));
-            Vec3!float high = Vec3!float(layout.gridToCube(cell.x + 1), layout.gridToCube(cell.y + 1), layout.gridToCube(cell.z + 1));
-            return Maybe!HighlightTarget.of(HighlightTarget(chunkToWorld, low, high));
+            return Maybe!HighlightTarget.of(outlined(world, hit.value, world.cachedNodes[index.value].transform.m * hit.value.chunk.corner.cubeToNode));
         }
     }
+}
+
+HighlightTarget outlined(ref const LocalWorld world, GraphCastHit hit, Mat4!float toWorld) {
+    ChunkLayout layout = world.graph.layout;
+    DetailSampler shaper;
+    if (!world.view.bend.isPlain()) {
+        shaper.setupShape();
+        shaper.begin(world.graph, ChunkSlot(world.graph.slotOf(hit.chunk.node).value, hit.chunk.corner));
+    }
+    HighlightTarget made;
+    foreach (corner; 0 .. CUBE_CORNERS) {
+        Vec3!int vertex = hit.voxelCoords.as!int();
+        foreach (axis; 0 .. 3) {
+            vertex[axis] += (corner >> axis) & 1;
+        }
+        if (world.view.bend.isPlain()) {
+            made.corners[corner] = toWorld * Vec4!float([layout.gridToCube(vertex.x), layout.gridToCube(vertex.y), layout.gridToCube(vertex.z), 1]);
+        } else {
+            made.corners[corner] = toWorld * shaper.bentCorner(vertex, world.view.bend);
+        }
+    }
+    shaper.release();
+    return made;
 }
 
 float parityOf(float value) {

@@ -204,19 +204,24 @@ struct Registered(T, size_t capacity) {
             at += 1;
         }
         if (at < count) {
-            string found = names[at];
-            T item = items[at];
-            uint owner = owners[at];
-            while (at > 0) {
-                names[at] = names[at - 1];
-                items[at] = items[at - 1];
-                owners[at] = owners[at - 1];
-                at -= 1;
-            }
-            names[0] = found;
-            items[0] = item;
-            owners[0] = owner;
+            moveTo(at, 0);
         }
+    }
+
+    void moveTo(size_t from, size_t to) {
+        string name = names[from];
+        T item = items[from];
+        uint owner = owners[from];
+        size_t at = from;
+        while (at > to) {
+            names[at] = names[at - 1];
+            items[at] = items[at - 1];
+            owners[at] = owners[at - 1];
+            at -= 1;
+        }
+        names[to] = name;
+        items[to] = item;
+        owners[to] = owner;
     }
 }
 
@@ -251,6 +256,14 @@ struct Worlds {
 
     uint sceneCount() const {
         return cast(uint) scenes.count;
+    }
+
+    uint listedSceneCount() const {
+        uint index = 0;
+        while (index < scenes.count && scenes.items[index].title.length > 0) {
+            index += 1;
+        }
+        return index;
     }
 
     const(char)[] sceneNameAt(uint index) const {
@@ -333,10 +346,21 @@ struct Worlds {
         dropRefused();
     }
 
+    void moveUntitledLast() {
+        size_t titled = 0;
+        foreach (index; 0 .. scenes.count) {
+            if (scenes.items[index].title.length > 0) {
+                scenes.moveTo(index, titled);
+                titled += 1;
+            }
+        }
+    }
+
     void sort() {
         structures.sortByName();
         structures.moveToFront(loaded.palette.world);
         scenes.sortByName();
+        moveUntitledLast();
         kinds.sortByName();
         landmarks.sortByName();
     }
@@ -364,7 +388,7 @@ struct Worlds {
             }
             enterLinked(linked);
             if (length == 0) {
-                fprintf(stderr, "cannot find the executable's own path, so only the linked plugins are loaded\n");
+                fprintf(stderr, "Could not find the folder Caapi is in, so no plugins were loaded from it.\n");
                 settle(null);
                 sort();
             } else {
@@ -398,7 +422,7 @@ struct Worlds {
                 WIN32_FIND_DATAA found;
                 HANDLE search = FindFirstFileA(pattern.ptr, &found);
                 if (search == INVALID_HANDLE_VALUE) {
-                    fprintf(stderr, "found no plugins in '%s'\n", path);
+                    fprintf(stderr, "No plugins were found in '%s'.\n", path);
                 } else {
                     int more = 1;
                     while (more != 0) {
@@ -414,7 +438,7 @@ struct Worlds {
                 snprintf(path.ptr, path.length, "%s/%.*s", directory, cast(int) file.length, file.ptr);
                 HMODULE library = LoadLibraryA(path.ptr);
                 if (library is null) {
-                    fprintf(stderr, "cannot load the plugin '%s': error %u\n", path.ptr, GetLastError());
+                    fprintf(stderr, "Could not load the plugin '%s': error %u\n", path.ptr, GetLastError());
                 } else {
                     enterLoaded(path.ptr, file, cast(Entry) GetProcAddress(library, ENTRY.ptr));
                 }
@@ -423,7 +447,7 @@ struct Worlds {
             void gatherFrom(const(char)* path) {
                 DIR* directory = opendir(path);
                 if (directory is null) {
-                    fprintf(stderr, "cannot open the plugin directory '%s'\n", path);
+                    fprintf(stderr, "Could not open the plugin folder '%s'.\n", path);
                 } else {
                     dirent* entry = readdir(directory);
                     while (entry !is null) {
@@ -442,7 +466,7 @@ struct Worlds {
                 snprintf(path.ptr, path.length, "%s/%.*s", directory, cast(int) file.length, file.ptr);
                 void* library = dlopen(path.ptr, RTLD_NOW);
                 if (library is null) {
-                    fprintf(stderr, "cannot load the plugin '%s': %s\n", path.ptr, dlerror());
+                    fprintf(stderr, "Could not load the plugin '%s': %s\n", path.ptr, dlerror());
                 } else {
                     enterLoaded(path.ptr, file, cast(Entry) dlsym(library, ENTRY.ptr));
                 }
@@ -451,7 +475,7 @@ struct Worlds {
 
         void enterLoaded(const(char)* path, const(char)[] file, Entry plugin) {
             if (plugin is null) {
-                fprintf(stderr, "the plugin '%s' has no '%s'; it may have been built against another version of the API\n", path, ENTRY.ptr);
+                fprintf(stderr, "The plugin '%s' has no '%s'. It may be made for another version of Caapi.\n", path, ENTRY.ptr);
             } else {
                 Registry registry = registryOf();
                 enter(keptName(file));
@@ -553,10 +577,10 @@ struct Worlds {
 
 bool hasRoomFor(T, size_t capacity)(ref const Registered!(T, capacity) listed, string what, string name) {
     if (listed.isFull()) {
-        fprintf(stderr, "too many %.*ss, '%.*s' is left out (at most %zu)\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr, capacity);
+        fprintf(stderr, "The %.*s '%.*s' was skipped. The limit is %zu.\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr, capacity);
         return false;
     } else if (listed.has(name)) {
-        fprintf(stderr, "a %.*s named '%.*s' is added already, so a second is left out\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr);
+        fprintf(stderr, "There is already a %.*s named '%.*s'. The second was skipped.\n", cast(int) what.length, what.ptr, cast(int) name.length, name.ptr);
         return false;
     } else {
         return true;
@@ -577,8 +601,8 @@ void addDebug(const(Registry)* registry, string name, string title, World world)
 void addParametric(const(Registry)* registry, string name, string title, World world, const(Parameter)[] parameters) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (parameters.length > MOST_PARAMETERS) {
-        fprintf(stderr, "the debug world '%.*s' has too many parameters, so it is left out (at most %zu)\n", cast(int) name.length, name.ptr, cast(size_t) MOST_PARAMETERS);
-    } else if (hasRoomFor(worlds.scenes, "debug world", name)) {
+        fprintf(stderr, "The scene '%.*s' has too many choices and was skipped. The limit is %zu.\n", cast(int) name.length, name.ptr, cast(size_t) MOST_PARAMETERS);
+    } else if (hasRoomFor(worlds.scenes, "scene", name)) {
         worlds.scenes.add(name, Listed(world, title, parameters), worlds.current());
     }
 }
@@ -607,9 +631,9 @@ void addLandmark(const(Registry)* registry, string name, World landmark) {
 void addForm(const(Registry)* registry, string name, const(Form)* form) {
     Worlds* worlds = cast(Worlds*) registry.host;
     if (worlds.formCount == MOST_FORMS) {
-        fprintf(stderr, "too many tree forms, '%.*s' is left out (at most %zu)\n", cast(int) name.length, name.ptr, MOST_FORMS);
+        fprintf(stderr, "The tree form '%.*s' was skipped. The limit is %zu.\n", cast(int) name.length, name.ptr, MOST_FORMS);
     } else if (worlds.hasForm(name)) {
-        fprintf(stderr, "a tree form named '%.*s' is added already, so a second is left out\n", cast(int) name.length, name.ptr);
+        fprintf(stderr, "There is already a tree form named '%.*s'. The second was skipped.\n", cast(int) name.length, name.ptr);
     } else {
         worlds.forms[worlds.formCount] = NamedForm(name, *form);
         worlds.formCount += 1;
@@ -631,7 +655,7 @@ void addVoidLamps(const(Registry)* registry, string name, VoidEdge lamps) {
         index += 1;
     }
     if (index == worlds.voids.count) {
-        fprintf(stderr, "the lamps of '%.*s' are left out: the same plugin adds the void world first\n", cast(int) name.length, name.ptr);
+        fprintf(stderr, "The lamps of '%.*s' were skipped. The same plugin must add the void world first.\n", cast(int) name.length, name.ptr);
     } else {
         worlds.voids.items[index].lamps = lamps;
     }

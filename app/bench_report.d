@@ -23,7 +23,11 @@ import common.worldgen.blueprint : Blueprint, EdgeRecord;
 import common.worldgen.store : holdsTouch;
 
 void printMeshTally(FILE* report, const(char)[] name, ref const MeshTally tally, ref const ulong[Wake.max + 1] before, ref const ulong[Wake.max + 1] after) {
-    fprintf(report, "%.*s: meshes by kind: first %u, coarse to fine %u, fine to coarse %u, same level unchanged %u, same level changed %u; rebuilt identical to the drawn mesh and not applied %u; again in this phase %u; coarse for a node outside the list %u; coarse chunks marked by the fine zone %u (%u of them queued to mesh); requeued by a chunk %llu, a node made %llu, ground data %llu, put off %llu\n", cast(int) name.length, name.ptr, tally.by[MeshKind.first], tally.by[MeshKind.toFine], tally.by[MeshKind.toCoarse], tally.by[MeshKind.unchanged], tally.by[MeshKind.changed], tally.dropped, tally.repeats, tally.unlistedCoarse, tally.zoneMarked, tally.zoneQueued, after[Wake.chunk] - before[Wake.chunk], after[Wake.face] - before[Wake.face], after[Wake.ground] - before[Wake.ground], after[Wake.putOff] - before[Wake.putOff]);
+    fprintf(report, "%.*s: meshes by kind: first %u, coarse to fine %u, fine to coarse %u, same level unchanged %u, same level changed %u; rebuilt identical to the drawn mesh and not applied %u; again in this phase %u; coarse for a node outside the list %u; coarse chunks marked by the fine zone %u (%u of them queued to mesh); requeued by a chunk %llu, a node made %llu, ground data %llu, put off %llu; drawn chunks whose faces then glowed brighter, by twentieths of a full lamp averaged over the chunk:", cast(int) name.length, name.ptr, tally.by[MeshKind.first], tally.by[MeshKind.toFine], tally.by[MeshKind.toCoarse], tally.by[MeshKind.unchanged], tally.by[MeshKind.changed], tally.dropped, tally.repeats, tally.unlistedCoarse, tally.zoneMarked, tally.zoneQueued, after[Wake.chunk] - before[Wake.chunk], after[Wake.face] - before[Wake.face], after[Wake.ground] - before[Wake.ground], after[Wake.putOff] - before[Wake.putOff]);
+    foreach (count; tally.brightened) {
+        fprintf(report, " %u", count);
+    }
+    fprintf(report, "\n");
 }
 
 void printPassTally(FILE* report, const(char)[] name, ref const PassTally tally) {

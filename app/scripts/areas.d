@@ -49,7 +49,7 @@ import geometry.lorentz : Point, Vec4;
 import plugins.game.hud : Box, Hud, LINE_CAPACITY, WHEEL_ROWS;
 import plugins.game.input : Controls, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, typeText;
 import plugins.game.mapabout : wayText;
-import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, isOpened, markHere, markPlace, placeCode, placeOfCode, removeMarkTwice, renameMark, rowOf, rowOfChip, toggleLead;
+import plugins.game.mapgraph : GridCell, MapGraph, WAY_CAPACITY, cardOf, chipOf, choosePlace, graphOf, isOpened, markHere, markPlace, placeCode, placeOfCode, renameMark, rowOf, rowOfChip, toggleLead, unmark;
 import plugins.game.maplayout : MOST_CARD_COLUMNS, Picture, cardWidth, chipWidth, pictureOf, sizesFor;
 import plugins.game.markers : MARK_HALF, MOST_MARKER_ANGLE, buildMarkers, nearbyEyeOf;
 import plugins.game.restart : placeStructure;
@@ -1320,7 +1320,9 @@ void layout(ref Script world) {
     hud.build(world.game, controls, GRAPH_SIZES[0][0], GRAPH_SIZES[0][1]);
     Array!Box lone = cardBoxes(world, hud);
     Box pane = hud.panning.box;
-    float narrowest = cardWidth(hud);
+    MapGraph found = graphOf(world.game);
+    float narrowest = cardWidth(hud, found);
+    found.release();
     float drawn = 0;
     if (lone.length > 0) {
         drawn = lone.ptr[0].w;
@@ -1687,11 +1689,8 @@ void marksByKeys(ref Script world) {
     world.claim(Topic.screens, "The rename key names the chosen mark: typed and kept with Enter, the map stays open and the mark's chip on its card shows the name.", naming && named && shown, Measure.of("name", world.game.marks.ptr[0].name.slice()), Measure.of("chip shows the name", shown));
     keysTo(world, controls, markPlace(1));
     pressKey(world, controls, REMOVE_KEY);
-    size_t once = world.game.marks.length;
-    bool asked = world.game.areas.removing == MaybeIndex!uint.of(1);
-    pressKey(world, controls, REMOVE_KEY);
     bool removed = world.game.marks.length == 1 && world.game.marks.ptr[0].name.slice() == KEYED_MARK_NAME && world.game.led == MaybeIndex!uint.of(1);
-    world.claim(Topic.screens, "The remove key takes the chosen mark away on its second press: after one press both marks are there, after two the chosen one is gone and the other keeps its name and lead.", once == 2 && asked && removed, Measure.of("marks after one press", once), Measure.of("marks after two", world.game.marks.length));
+    world.claim(Topic.screens, "The remove key takes the chosen mark away: after one press the chosen one is gone and the other keeps its name and lead.", removed, Measure.of("marks after the press", world.game.marks.length));
     pressKey(world, controls, ACTIONS[Action.mark].key);
     world.check(world.game.screen == Screen.none, "the mark key did not close the map");
     hud.release();
@@ -1845,9 +1844,8 @@ void marksByMouse(ref Script world) {
     bool named = world.game.marks.ptr[0].name.slice() == CLICKED_MARK_NAME && isShownNamed(world, hud, controls, 0);
     world.claim(Topic.screens, "A mark is chosen, led to and renamed by mouse: a click on its chip chooses it, its lead here button leads the needle and shows the way, and its rename button takes a typed name that the chip then shows.", chose && lead && led && renamed && named, Measure.of("chosen", chose), Measure.of("led", led), Measure.of("named", named));
     bool other = clickChosen(world, hud, controls, markPlace(1));
-    bool once = clickActing(world, hud, controls, &removeMarkTwice, 1) && world.game.marks.length == 2;
-    bool twice = clickActing(world, hud, controls, &removeMarkTwice, 1) && world.game.marks.length == 1 && world.game.marks.ptr[0].name.slice() == CLICKED_MARK_NAME;
-    world.claim(Topic.screens, "A mark is removed by mouse with a second click: its remove button asks once and takes it away on the next click, and the other mark stays.", other && once && twice, Measure.of("marks", world.game.marks.length));
+    bool removed = clickActing(world, hud, controls, &unmark, 1) && world.game.marks.length == 1 && world.game.marks.ptr[0].name.slice() == CLICKED_MARK_NAME;
+    world.claim(Topic.screens, "A mark is removed by mouse: a click on its remove button takes it away, and the other mark stays.", other && removed, Measure.of("marks", world.game.marks.length));
     world.check(clickClose(world, hud, controls), "the close button did not close the map");
     hud.release();
 }
@@ -2002,11 +2000,11 @@ void arborTree(ref Script world) {
 
 immutable string[6] BUILDING_AREAS = ["blocks:house-area", "blocks:apartments-area", "blocks:shop-area", "blocks:offices-area", "blocks:hall-area", "blocks:warehouse-area"];
 enum size_t BUILDING_FACES = 60;
-enum int ROOM_CELL = 8;
+enum int ROOM_CELL = 2;
 enum int ROOM_FLOOR_Z = 2;
-enum int OVERHEAD_Z = 4;
-enum int SKY_Z = 8;
-enum int YARD_CELL = 1;
+immutable int[2] CEILINGS_Z = [5, 6];
+enum int SKY_Z = 24;
+enum int STREET_CELL = 11;
 enum float CELL_MIDDLE = 0.5f;
 
 struct BuildingTally {
@@ -2032,11 +2030,19 @@ bool isBuildingPath(ref const Game game, ref const AreaPath path) {
 }
 
 bool isRoomAt(ref Script world, SiteFrame column, int cell) {
-    return isOpenCell(world, column, cell, cell, ROOM_FLOOR_Z) && isSolidCell(world, column, cell, cell, OVERHEAD_Z);
+    bool covered = false;
+    foreach (z; CEILINGS_Z) {
+        covered = covered || isSolidCell(world, column, cell, cell, z);
+    }
+    return covered && isOpenCell(world, column, cell, cell, ROOM_FLOOR_Z);
 }
 
 bool isUnderSky(ref Script world, SiteFrame column, int cell) {
-    return isOpenCell(world, column, cell, cell, ROOM_FLOOR_Z) && isOpenCell(world, column, cell, cell, OVERHEAD_Z) && isOpenCell(world, column, cell, cell, SKY_Z);
+    int z = ROOM_FLOOR_Z;
+    while (z < SKY_Z && isOpenCell(world, column, cell, cell, z)) {
+        z += 1;
+    }
+    return z == SKY_Z;
 }
 
 void tallyBuildingAt(ref Script world, ref BuildingTally tally, SiteFrame column, int cell) {
@@ -2096,7 +2102,7 @@ void cityBuildings(ref Script world) {
         foreach (index; 0 .. FACE_CORNERS) {
             SiteFrame column = upright(*graph, corner);
             tallyBuildingAt(world, tally, column, ROOM_CELL);
-            tallyBuildingAt(world, tally, column, YARD_CELL);
+            tallyBuildingAt(world, tally, column, STREET_CELL);
             corner = graph.view.turnSite(forwarded(corner, 1), Turn.right);
         }
     }

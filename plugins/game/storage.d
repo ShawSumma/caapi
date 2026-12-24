@@ -5,24 +5,26 @@ import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.splitmix : SplitMix;
-import common.node : ChunkSlot;
-import plugins.crafting.items : Item, itemOfNode;
-import plugins.game.found : FOUND_CORNER_SHIFT;
 import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, has, including, materialOfNode;
+import common.node : ChunkSlot;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, Stack;
+import plugins.crafting.items : Item, itemOfNode;
 import plugins.game.around : BlockSpot;
+import plugins.game.found : FOUND_CORNER_SHIFT;
 import plugins.game.game : Game, System;
-import plugins.game.hud : Box, DIM, GOLD, Hud;
+import plugins.game.hud : Box, DIM, GOLD, Hud, LINE_CAPACITY, Panel;
+import plugins.game.input : CLOSE_LABEL;
+import plugins.game.itemscreen : SORT_COLUMNS;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.signalscreen : openSignals;
-import plugins.game.slots : clickStack, moveStack;
+import plugins.game.slots : clickStack, moveStack, sortOf;
 import plugins.game.ui : Click, Screen, UiAction, UiKind;
-import plugins.game.widgets : actOn, slotGrid, stackTooltip, titled;
+import plugins.game.widgets : HINT_ROWS, WIDE_COLUMNS, acrossHint, actOn, slotGrid, stackTooltip, titledIn, windowOf;
 
-enum uint CIRCUIT_COLUMNS = 9;
+enum uint SIGNALS_COLUMNS = 9;
 enum string CHESTS_SECTION = "game:chests";
 
 struct Chest {
@@ -183,28 +185,32 @@ uint stacksIn(ref const Inventory held) {
     return count;
 }
 
-void openCircuit(ref Game game, uint index) {
+void openChestSignals(ref Game game, uint index) {
     openSignals(game);
 }
 
 void buildChest(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "chest", "close", closing);
+    Box content = titledIn(hud, windowOf(hud, area, WIDE_COLUMNS), "Chest", CLOSE_LABEL, closing);
     MaybeIndex!uint found = openedChest(game);
     if (found.exists) {
         float pad = hud.padding();
         float row = hud.rowHeight();
         float wide = (content.w - 4 * pad) / 2;
         float cell = lowerOf(hud.hotbarSide(), wide / HOTBAR_SLOTS - pad);
-        float circuit = hud.columns(CIRCUIT_COLUMNS);
-        hud.clippedText(content.x, content.y, content.w, "click moves stacks as in your inventory. Crouch click sends a stack across", DIM);
+        float signals = hud.columns(SIGNALS_COLUMNS);
+        char[LINE_CAPACITY] hinted;
+        Panel hint = Panel(content.x, content.y, row, content.w, HINT_ROWS);
+        hud.row(hint, acrossHint(hud, hinted[]), DIM);
         Maybe!Stack hovered;
-        float top = content.y + 2 * row;
+        float top = content.y + HINT_ROWS * row;
         float right = content.x + wide + 4 * pad;
-        hud.clippedText(content.x, top, wide - circuit - pad, "in the chest", GOLD);
-        hud.button(Box(content.x + wide - circuit, top, circuit, row - hud.scale), "circuit", Maybe!UiAction.of(actOn(&openCircuit, 0)));
+        float sorting = hud.columns(SORT_COLUMNS);
+        hud.clippedText(content.x, top, wide - signals - sorting - 2 * pad, "In the chest", GOLD);
+        hud.button(Box(content.x + wide - signals - pad - sorting, top, sorting, row - hud.scale), "Sort", Maybe!UiAction.of(actOn(&sortOf, UiKind.chestSlot)));
+        hud.button(Box(content.x + wide - signals, top, signals, row - hud.scale), "Signals", Maybe!UiAction.of(actOn(&openChestSignals, 0)));
         slotGrid(hud, game.chests.ptr[found.value].held, UiKind.chestSlot, content.x, top + row, cell, hovered);
-        hud.clippedText(right, top, wide, "what you have", GOLD);
+        hud.clippedText(right, top, wide, "Your inventory", GOLD);
         slotGrid(hud, game.inventory, UiKind.slot, right, top + row, cell, hovered);
         if (hovered.exists && !hovered.value.isEmpty) {
             stackTooltip(hud, game, hovered.value);

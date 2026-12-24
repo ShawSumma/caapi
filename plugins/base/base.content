@@ -9,11 +9,11 @@ table material [color: grain:] {
     silty-loam [#82694b 0.1]
     clay-loam [#875a41 0.1]
     gravel [#87827d 0.22]
-    grass [#5a8c32 0.12]
-    lush-grass [#469632 0.12]
-    coarse-grass [#6e823c 0.14]
-    tan-grass [#aaa05a 0.12]
-    mud-grass [#5a6e32 0.12]
+    grass [#7c9650 0.2]
+    lush-grass [#669448 0.2]
+    coarse-grass [#8a8f58 0.2]
+    tan-grass [#b8a868 0.18]
+    mud-grass [#757a48 0.2]
     cave-grass [#466450 0.12]
     snow [#f5f8fa 0.02]
     ice [#b4d7f0 0.03]
@@ -38,11 +38,11 @@ material lava { color: #dc5014, grain: 0.3, glows, fluid }
 
 table material [color: grain:] {
     oak-wood [#694b2d 0.1]
-    oak-leaves [#3c7828 0.1]
+    oak-leaves [#5c7d3c 0.28]
     birch-wood [#d7d2c3 0.05]
-    birch-leaves [#7daf46 0.1]
+    birch-leaves [#93ab58 0.28]
     spruce-wood [#503a26 0.1]
-    spruce-leaves [#2d5537 0.1]
+    spruce-leaves [#465f42 0.28]
     wood-planks [#b48c5a 0.07]
     grey-brick [#828287 0.07]
     white-brick [#dcdcd7 0.05]
@@ -54,14 +54,14 @@ material glass { color: #a5cde1, see-through }
 
 table material [color: grain:] {
     jungle-wood [#7d5f37 0.1]
-    jungle-leaves [#237d23 0.1]
+    jungle-leaves [#4a7c38 0.28]
     acacia-wood [#8c735f 0.1]
-    acacia-leaves [#7d9132 0.1]
+    acacia-leaves [#8f9448 0.28]
     cherry-wood [#7a4238 0.08]
-    cherry-leaves [#eba5c3 0.08]
+    cherry-leaves [#eeb4c4 0.2]
     maple-wood [#a98a68 0.08]
-    maple-leaves [#cd5f28 0.1]
-    willow-leaves [#91af4b 0.1]
+    maple-leaves [#cc7440 0.26]
+    willow-leaves [#9fab5e 0.28]
     cactus [#46823c 0.08]
     wallpaper [#d6c57c 0.025]
     stained-wallpaper [#bca862 0.05]
@@ -75,6 +75,7 @@ material red-carpet { color: #802428, grain: 0.07 }
 material sunlight { color: #fceca8, glows }
 material plaster { color: #dad0ba, grain: 0.025 }
 material wet-concrete { color: #767670, grain: 0.07 }
+material yellow-tile { color: #e8c030, grain: 0.04 }
 
 material mist-stone { color: #b0bed6, grain: 0.06, hidden-in -> mist }
 material mist-light { color: #dee8fc, glows, hidden-in -> mist }
@@ -238,23 +239,23 @@ look sky { glow: #b2d0f6, strength: 1.15 }
 
 perception-preset heavy { sets -> [engine:walk-speed { level: -0.4 } engine:gravity { level: 0.7 } engine:jump-height { level: -0.7 }] }
 perception-preset light { sets -> [engine:gravity { level: -0.9 } engine:jump-height { level: 0.9 }] }
-perception-preset wide { sets -> engine:field-of-view { level: 0.9 } }
-perception-preset narrow { sets -> engine:field-of-view { level: -0.6 } }
-perception-preset behind { sets -> engine:eye-offset { level: 0.4 } }
-perception-preset swaying { sets -> engine:warp { level: 0.1 } }
+perception-preset wide-view { sets -> engine:field-of-view { level: 0.9 } }
+perception-preset narrow-view { sets -> engine:field-of-view { level: -0.6 } }
+perception-preset view-from-behind { sets -> engine:eye-offset { level: 0.4 } }
+perception-preset swaying-view { sets -> engine:warp { level: 0.1 } }
 perception-preset mist-sight { sets -> mist { level: 1 } }
 perception-preset ore-sight { sets -> engine:ore-sight { level: 1 } }
 perception-preset afterimage { sets -> engine:afterimage { level: 1 } }
-perception-preset sharp { sets -> engine:texture-sharpen { level: 0.9 } }
+perception-preset sharp-textures { sets -> engine:texture-sharpen { level: 0.9 } }
 perception-preset smoothed-shapes { sets -> [engine:shape-frequency { level: 0.5 } engine:shape-width { level: 2 } engine:shape-gain { level: -1 }] }
 perception-preset craggy-shapes { sets -> [engine:shape-width { level: 0.5 } engine:shape-gain { level: 2 }] }
 perception-preset bleeding-colors { sets -> [engine:patch-width { level: 2 } engine:patch-gain { level: -1 }] }
 perception-preset blotchy-colors { sets -> [engine:patch-width { level: 1 } engine:patch-gain { level: 3 }] }
-perception-preset slid-spectrum { sets -> [engine:spectrum-width { level: 4 } engine:spectrum-shift { level: 1 }] }
-perception-preset gritty-grain { sets -> [engine:grain-width { level: 1 } engine:grain-gain { level: 3 }] }
-perception-preset coarse-grain { sets -> [engine:grain-frequency { level: 1 } engine:grain-width { level: 3 } engine:grain-gain { level: 1 } engine:grain-shift { level: -2 }] }
-perception-preset soft { sets -> engine:texture-sharpen { level: -1 } }
-perception-preset flat { sets -> engine:flatten { level: 0.85 } }
+perception-preset shifted-colors { sets -> [engine:spectrum-width { level: 4 } engine:spectrum-shift { level: 1 }] }
+perception-preset rough-textures { sets -> [engine:grain-width { level: 1 } engine:grain-gain { level: 3 }] }
+perception-preset coarse-textures { sets -> [engine:grain-frequency { level: 1 } engine:grain-width { level: 3 } engine:grain-gain { level: 1 } engine:grain-shift { level: -2 }] }
+perception-preset soft-textures { sets -> engine:texture-sharpen { level: -1 } }
+perception-preset flat-shading { sets -> engine:flatten { level: 0.85 } }
 
 terrain terrain {
     flat-fill -> dirt

@@ -36,6 +36,8 @@ enum int PORTHOLE_SPAN = 2;
 enum int LAMP_EVERY = 8;
 enum int LAMP_FROM = 3;
 enum int LAMP_SPAN = 2;
+enum Span MIDDLE_LAMP_X = Span(-1, 0);
+enum Span MIDDLE_LAMP_ALONG = Span(7, 16);
 enum int KEEL_EDGE = 14;
 enum int HATCH_HALF = 4;
 enum int CORRIDOR_HALF = 3;
@@ -442,6 +444,10 @@ void tetherEdge(Turtle up, Link link, int fromPivot) {
     }
 }
 
+void middleLamps(Turtle site, int height, ref const Materials materials) {
+    site.paint(materials.lamp, boxOf(MIDDLE_LAMP_X, Span(height, height), MIDDLE_LAMP_ALONG), Rhythm(LAMP_EVERY, MIDDLE_LAMP_ALONG.low, LAMP_SPAN));
+}
+
 void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, ref const Materials materials) {
     Span column = site.column();
     Span inside = Span(column.low + 1, column.high - 1);
@@ -462,6 +468,10 @@ void cabinEdge(Turtle site, int within, CabinKind kind, Spin spin, Keel keel, re
         site.paint(materials.lamp, boxOf(Span(column.low, column.low), Span(high, high), along), Rhythm(LAMP_EVERY, LAMP_FROM, LAMP_SPAN));
         site.paint(materials.lamp, boxOf(Span(column.high, column.high), Span(high, high), along), Rhythm(LAMP_EVERY, LAMP_FROM, LAMP_SPAN));
     }
+    foreach (deck; 1 .. DECKS) {
+        middleLamps(site, deckFloor(deck), materials);
+    }
+    middleLamps(site, column.high, materials);
     if (isStairEdge(within)) {
         cabinStairs(site, materials);
     }

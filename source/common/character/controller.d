@@ -3,15 +3,17 @@ module common.character.controller;
 import core.stdc.math : acosf, atanhf, ceilf, cosf, expf, fabsf, sinf, sqrtf;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : clamped, higherOf;
-import base.units : Length, Ratio, Speed, Time;
+import base.units : Blocks, Length, Ratio, Speed, Time;
 import base.vector3 : Vec3, ZERO_VECTOR, cappedTo, cross, dot, magnitude, minus, negated, plus, projectedOntoPlane, rejectAlong, scaled;
 import common.character.features : CellProbe, Features, NearestCell, Surroundings, visitCells;
 import common.character.sweep : Capsule, Contact, ContactPlane, LEAST_CREASE_SINE, SectionRank, Sweep, isSameDirection, sectionCenters;
 import common.graph : Graph;
+import common.node : ChunkLayout;
+import common.perception : Bend;
 import common.position : Position;
 import common.settings : CharacterConfig;
 import common.worldgen.gravity : Gravity, Hold, gravityAt, isGravityKnown;
-import common.worldgen.structure : nodeToNode;
+import common.worldgen.structure : edgeCells, edgeLength, nodeToNode;
 import contract.flags : Flags;
 import contract.site : Spin;
 import geometry.lorentz : Motion, Point;
@@ -134,6 +136,26 @@ Length regionReach(ref const CharacterConfig character) {
     return character.halfHeight + character.radius * 2.0f + character.skin * 2.0f;
 }
 
+Maybe!(Vec3!float) liftFrom(ref const Features features, Capsule capsule, Length most) {
+    Vec3!float[MOST_GRIP_SECTIONS] storage;
+    if (!features.isAnyBuried(sectionCenters(capsule, ZERO_VECTOR, storage[]))) {
+        return Maybe!(Vec3!float).of(ZERO_VECTOR);
+    } else {
+        float feet = capsule.halfHeight + capsule.skin;
+        Maybe!float ground = features.highestGround(capsule.axis, -feet, most.value - feet);
+        if (!ground.exists) {
+            return Maybe!(Vec3!float).init;
+        } else {
+            Vec3!float lift = capsule.axis.scaled(ground.value + feet);
+            if (features.isAnyBuried(sectionCenters(capsule, lift, storage[]))) {
+                return Maybe!(Vec3!float).init;
+            } else {
+                return Maybe!(Vec3!float).of(lift);
+            }
+        }
+    }
+}
+
 struct CharacterState {
     Position position;
     Vec3!float velocity = Vec3!float(0, 0, 0);
@@ -146,9 +168,36 @@ struct CharacterState {
     GravityShift shift;
     Grip grip;
     Length climbed;
+    Blocks bent;
 
     bool isOnGround() const {
         return footing == Footing.grounded;
+    }
+
+    Length mostLift(ref const CharacterConfig character, ref const ChunkLayout layout) const {
+        return edgeLength(layout) * (higherOf(character.bend.farthest().value, bent.value) / edgeCells(layout.dimension));
+    }
+
+    Length collisionReach(ref const CharacterConfig character, ref const ChunkLayout layout) const {
+        return regionReach(character) + mostLift(character, layout) * 2.0f;
+    }
+
+    Vec3!float freed(ref const CharacterConfig character, ref const Graph graph, ref Features features) {
+        Length most = mostLift(character, graph.layout);
+        if (most.value == 0) {
+            return ZERO_VECTOR;
+        } else {
+            Maybe!(Vec3!float) lift = features.liftFrom(Capsule(up, character.radius.value, character.halfHeight.value, character.skin.value), most);
+            if (lift.exists) {
+                bent = character.bend.farthest();
+                return lift.value;
+            } else {
+                bent = Blocks(0);
+                features.begin(character.solid, Bend.init);
+                visitCells(graph, position, regionReach(character), features);
+                return ZERO_VECTOR;
+            }
+        }
     }
 
     Stepped runStep(ref const CharacterConfig character, ref const Graph graph, CharacterInput input, Time step) {
@@ -186,12 +235,13 @@ struct CharacterState {
                 offset = noclipStep(character, input, dt);
             } else {
                 Vec3!float[MOST_GRIP_SECTIONS] storage;
-                features.begin(character.solid);
+                features.begin(character.solid, character.bend);
                 Surroundings around = Surroundings(&features, vineSearch(character, storage[]));
-                visitCells(graph, position, regionReach(character), around);
+                visitCells(graph, position, collisionReach(character, graph.layout), around);
                 if (features.isLoaded) {
+                    Vec3!float free = freed(character, graph, features);
                     Mover mover = Mover.make(character, features, up, stepRiseAhead(character, graph, input));
-                    Vec3!float pivoted = mover.slide(ZERO_VECTOR, pivot, ZERO_VECTOR, SlideKind.move, PlaneSet.init).position;
+                    Vec3!float pivoted = mover.slide(free, pivot, ZERO_VECTOR, SlideKind.move, PlaneSet.init).position;
                     if (input.mode == MovementMode.fly) {
                         offset = flyStep(mover, pivoted, input, dt);
                     } else {

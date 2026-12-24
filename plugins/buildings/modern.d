@@ -1,24 +1,43 @@
 module plugins.buildings.modern;
 
 import contract.site : Box, Rhythm, Span;
-import plugins.buildings.building : FLOORS, Form, Palette, Part, Spec, Tier, Tiers, Traits, WINDOW_ROWS, along, banded, enter, faceOf, footprint, helipad, masts, middlePair, movedOut, partOf, pickCrown, roof, setbacks, shell, storefront, tiers, widened, withAlong, xSpan, ySpan;
-import plugins.turtle.turtle : SIDES, STORY, Turtle, boxOf, higherOf;
+import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, banded, enter, faceOf, footprint, helipad, masts, middlePair, movedOut, partOf, pickCrown, roof, setbacks, shell, shop, storefront, tiers, widened, withAlong, withHeights, xSpan, ySpan;
+import plugins.turtle.turtle : SIDES, Side, Turtle, boxOf, higherOf, mixed;
 
 enum int SETBACKS = 1;
-enum Rhythm RAILS = Rhythm(STORY, 1, 1);
+enum ulong BALCONY_SALT = 0x42414C43;
+
+enum Balconies : ubyte {
+    allRound,
+    front,
+    none,
+}
+
+enum uint BALCONY_COUNT = Balconies.max + 1;
+
+bool hasBalconies(ref const Part part, Side side) {
+    final switch (cast(Balconies)(mixed(part.seed, BALCONY_SALT) % BALCONY_COUNT)) {
+        case Balconies.allRound:
+            return part.isOpen(side);
+        case Balconies.front:
+            return side == part.front;
+        case Balconies.none:
+            return false;
+    }
+}
 
 void balconied(ref const Part part, Palette palette, Box box, Tier tier) {
-    banded(part, box, WINDOW_ROWS);
-    int low = higherOf(tier.low, STORY);
+    banded(part, box, part.windowRows());
+    int low = higherOf(tier.low, part.story);
     if (low < tier.high) {
         foreach (side; SIDES) {
-            Box slab = movedOut(faceOf(box, side), side, 1);
-            Span run = along(slab, side);
-            slab = withAlong(slab, side, Span(run.low + 1, run.high - 1));
-            slab.low[2] = low;
-            slab.high[2] = tier.high - 1;
-            part.tower.paint(palette.floor, slab, FLOORS);
-            part.tower.paint(palette.trim, slab, RAILS);
+            if (hasBalconies(part, side)) {
+                Box slab = movedOut(faceOf(box, side), side, 1);
+                Span run = along(slab, side);
+                slab = withHeights(withAlong(slab, side, Span(run.low + 1, run.high - 1)), low, tier.high - 1);
+                part.tower.paint(palette.floor, slab, part.floors());
+                part.tower.paint(palette.trim, slab, Rhythm(part.story, 1, 1));
+            }
         }
     }
 }
@@ -42,6 +61,7 @@ void build(Turtle site, ref const Spec spec, ref const Traits traits) {
         roof(part, spec.palette, traits.roof, tier);
     }
     storefront(part);
+    shop(part, stack.top());
     enter(part, spec, stack.top());
     uint choice = pickCrown(site, Form.modern);
     if (choice == 0) {

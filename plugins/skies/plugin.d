@@ -13,7 +13,7 @@ immutable Manifest MANIFEST = Manifest("skies", FIRST_VERSION, NEEDS[], null, &r
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
     registry.add(registry, "terraces", "Terraces", &world!(terraces, TERRACES_TAG, TERRACES_LOOK));
-    registry.add(registry, "garden", "Garden", &world!(garden, GARDEN_TAG, GARDEN_LOOK));
+    registry.add(registry, "garden", "Sky garden", &world!(garden, GARDEN_TAG, GARDEN_LOOK));
     registry.add(registry, "trellis", "Trellis", &world!(trellis, TRELLIS_TAG, TRELLIS_LOOK));
     RisingKind rising = {share: RISING_SHARE, form: HorosphereForm.solid, tag: TERRACES_TAG, tile: &risenTile!terraces, look: TERRACES_LOOK, cellsAbove: REACH_ABOVE, cellsBelow: REACH_BELOW, foot: &foot, heights: TERRACES_HEIGHTS, footSpread: footSpread()};
     registry.addKind(registry, "zenith-terraces", &rising);

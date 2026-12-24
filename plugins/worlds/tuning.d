@@ -13,6 +13,7 @@ import plugins.ship.materials : ShipMaterials = Materials;
 import plugins.staircases.staircases : StairMaterials = Materials;
 import plugins.turtle.turtle : Hashes;
 import plugins.worlds.finds : FindsMaterials;
+import plugins.worlds.ruins : RuinMaterials;
 import plugins.worlds.sights : GroundSights;
 import plugins.worlds.temples : TempleMaterials;
 import plugins.worlds.underground : GroundRules, RisenLibrary, Voids;
@@ -57,6 +58,7 @@ struct Worlds {
     PalaceMaterials palace;
     ShipMaterials ship;
     FindsMaterials finds;
+    RuinMaterials ruins;
     TempleMaterials temples;
     Canopy canopy;
     Escher escher;

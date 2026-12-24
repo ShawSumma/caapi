@@ -1,13 +1,13 @@
 module client.graphics.shaderchecks;
 
 import base.vector3 : Vec3;
-import client.detail : DETAIL_CORNERS, DETAIL_HEIGHT_MOST, DETAIL_WORDS, SNORM_NARROW_MOST, SNORM_WIDE_MOST;
 import client.farlands : LandUniforms, MOST_LAND_PLANES;
 import client.graphics.core : SCENE_SAMPLES;
 import client.graphics.frustum : FRUSTUM_PLANE_COUNT;
 import client.graphics.uniforms : CELL_FACES, CommonUniforms, FarUniforms, LENS_CELLS, LensUniforms, MAP_VECTORS, VECTOR_FLOATS, WaterUniforms;
 import client.meshing : AXIS_MASK, AXIS_SHIFT, CLOSED_BITS, COARSE_BIT, COORD_BITS, COORD_MASK, HUE_BITS, HUE_SHIFT, MATERIAL_MASK, MOST_CLOSED, MOST_HUE, Quad, REVERSED_BIT, SKY_BITS, SKY_SHIFT, WATER_SHIFT, WINDOW_BITS, WINDOW_SHIFT;
 import common.color : COLOR_CHANNELS;
+import common.detail : DETAIL_CORNERS, DETAIL_HEIGHT_MOST, DETAIL_WORDS, SNORM_NARROW_MOST, SNORM_WIDE_MOST;
 import common.lightfield : LEVEL_BITS, MOST_LEVEL, OPEN_LEVEL;
 import common.material : MOST_CLEAR_MATERIALS, MaterialSet;
 import common.node : COARSE_SCALE;
@@ -409,6 +409,7 @@ static assert(shaderConstant(COMMON_HEADER, "SPECTRUM_BANDS") == COLOR_CHANNELS)
 static assert(shaderLength(COMMON_HEADER, "frustum_planes") == FRUSTUM_PLANE_COUNT);
 static assert(shaderLength(COMMON_HEADER, "hazy_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderLength(COMMON_HEADER, "clear_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
+static assert(shaderLength(COMMON_HEADER, "faceted_materials") * VECTOR_FLOATS * uint.sizeof == MaterialSet.sizeof);
 static assert(shaderLength(COMMON_HEADER, "far_directions") == MOST_SHELL_REGIONS);
 static assert(shaderLength(COMMON_HEADER, "far_colors") == MOST_SHELL_REGIONS);
 static assert(shaderLength(COMMON_HEADER, "far_spreads") == MOST_SHELL_REGIONS);

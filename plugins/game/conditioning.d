@@ -21,7 +21,7 @@ enum float HEAVIEST = 1.8f;
 enum float HEAVY_MINING_SLOWING = 0.5f;
 enum Time STRIP_LASTS = Time(600);
 enum float STRIP_JUMP_SHARE = 0.8f;
-enum string STRIP_WORN = "a motion strip is on: no turnsick, and a lower jump";
+enum string STRIP_WORN = "Motion strip on. You do not get dizzy, but you jump lower.";
 
 void buildConditioning(ref ContentGraph graph, ref Array!float paces) {
     foreach (node; 0 .. cast(uint) graph.nodes.length) {

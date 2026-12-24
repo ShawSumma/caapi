@@ -74,7 +74,7 @@ struct Evidence {
     string block;
 }
 
-immutable Evidence[5] SIGHT_EVIDENCE = [Evidence("a buried bunker", "game:sieve"), Evidence("a buried lab", "pharmacology:lab"), Evidence("a crystal geode", "worlds:crystal"), Evidence("a ruin on bottom rock", "worlds:crystal"), Evidence("a watchtower", "worlds:watch-lamp")];
+immutable Evidence[5] SIGHT_EVIDENCE = [Evidence("Buried bunker", "game:sieve"), Evidence("Buried lab", "pharmacology:lab"), Evidence("Geode", "worlds:crystal"), Evidence("Ruin on the bottom rock", "worlds:crystal"), Evidence("Watchtower", "worlds:watch-lamp")];
 
 bool hasEvidence(ref Script world, const(char)[] title) {
     size_t index = 0;

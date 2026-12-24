@@ -6,7 +6,7 @@ import common.content.graph : ContentGraph;
 import common.material : MATERIAL_KIND, MaterialSet, including;
 import contract.content : ContentRef, Holder;
 import contract.material : Material;
-import plugins.crafting.inventory : Inventory, SLOT_COUNT;
+import plugins.crafting.inventory : Inventory, SLOT_COUNT, Stack;
 import plugins.crafting.items : Item, ItemKind, WARE_KIND, wareItem;
 
 struct MiningRules {
@@ -61,6 +61,17 @@ Item toolInUse(ref const MiningRules mining, ref const Inventory inventory) {
         }
     }
     return best;
+}
+
+Stack takeUp(ref const MiningRules mining, ref Inventory into, ref Stack stack) {
+    Stack worse;
+    foreach (ref worn; into.slots[SLOT_COUNT .. $]) {
+        if (!stack.isEmpty && mining.tierOf(worn.item) > 0 && mining.tierOf(stack.item) > mining.tierOf(worn.item)) {
+            worse = worn;
+            worn = stack.draw(1);
+        }
+    }
+    return worse;
 }
 
 uint tierInUse(ref const MiningRules mining, ref const Inventory inventory) {

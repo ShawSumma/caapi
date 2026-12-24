@@ -85,6 +85,7 @@ import truths = app.scripts.truths;
 import wilds = app.scripts.wilds;
 import strands = app.scripts.strands;
 import manyhead = app.scripts.manyhead;
+import ruins = app.scripts.ruins;
 import ways = app.scripts.ways;
 import areas = app.scripts.areas;
 import temples = app.scripts.temples;
@@ -222,6 +223,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("flat/tiers", &flatTiers),
     NamedScript("flat/jump", &flatJump),
     NamedScript("flat/near", &flatNear),
+    NamedScript("flat/seams", &flatSeams),
     NamedScript("flat/place", &flatPlace),
     NamedScript("flat/stair", &flatStair),
     NamedScript("flat/stepover", &flatStepover),
@@ -238,7 +240,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("biology/route", &biologyRoute),
     NamedScript("biology/shield", &biologyShield),
     NamedScript("structure/regions", &structureRegions),
-    NamedScript("structure/ruins", &structureRuins),
+    NamedScript("structure/ruins", &ruins.bottomBuildings),
     NamedScript("biology/every-effect", &biologyEveryEffect),
     NamedScript("biology/tape", &biologyTape),
     NamedScript("biology/keys", &biologyKeys),
@@ -286,6 +288,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("perception/body", &perceptionBody),
     NamedScript("perception/bands", &perceptionBands),
     NamedScript("perception/shape-seams", &perceptionShapeSeams),
+    NamedScript("perception/shape-body", &perceptionShapeBody),
     NamedScript("plant/collector", &plantCollector),
     NamedScript("plant/eat", &plantEat),
     NamedScript("plant/mixtures", &plantMixtures),
@@ -392,8 +395,8 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/cavenetwork", &structureCaveNetwork),
     NamedScript("structure/cavewalk", &structureCaveWalk),
     NamedScript("structure/cavefloor", &structureCaveFloor),
-    NamedScript("structure/mouthgully", &caveMouth!("gully", "A gully is a slot cut into the ground whose floor slopes down one side and back down the other: a body walks down it from the open into a passage of the network and comes back up.")),
-    NamedScript("structure/mouthadit", &caveMouth!("adit", "A hillside mouth is a level way into a slope: from the low ground a body walks into the hill, down the ramp inside into a passage of the network, and comes back out.")),
+    NamedScript("structure/mouthsinkhole", &caveMouth!("sinkhole", "A sinkhole entrance is a slot cut into the ground whose floor slopes down one side and back down the other: a body walks down it from the open into a passage of the network and comes back up.")),
+    NamedScript("structure/mouthtunnel", &caveMouth!("tunnel", "A tunnel entrance is a level way into a slope: from the low ground a body walks into the hill, down the ramp inside into a passage of the network, and comes back out.")),
     NamedScript("structure/latticeconnected", &structureLatticeConnected),
     NamedScript("structure/lattice", &structureLattice),
     NamedScript("structure/library", &structureLibrary),
@@ -491,7 +494,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("structure/citytunnel", &structureCityTunnel),
     NamedScript("structure/subwaywalk", &structureSubwayWalk),
     NamedScript("structure/subwayreturn", &structureSubwayReturn),
-    NamedScript("structure/subwayaround", &structureSubwayAround),
+    NamedScript("structure/subwaylines", &structureSubwayLines),
     NamedScript("structure/subwaywell", &structureSubwayWell),
     NamedScript("structure/subwayabandoned", &structureSubwayAbandoned),
     NamedScript("structure/streets", &structureStreets),
@@ -538,6 +541,7 @@ immutable NamedScript[] TESTS = [
     NamedScript("zones/clone", &zonesClone),
     NamedScript("zones/float", &zonesFloat),
     NamedScript("clone/walk", &cloneWalk),
+    NamedScript("clone/pace", &clonePace),
     NamedScript("clone/inventory", &cloneInventory),
     NamedScript("clone/unlimited", &cloneUnlimited),
     NamedScript("clone/mine", &cloneMine),
@@ -1032,24 +1036,24 @@ void loadUnderSpawn(ref Script world) {
     }
 }
 
-enum size_t ADIT_HALVES = 2;
+enum size_t TUNNEL_HALVES = 2;
 
-void loadAdit(size_t halves)(ref Script world) {
-    world.structure("mouth adit");
+void loadTunnel(size_t halves)(ref Script world) {
+    world.structure("mouth tunnel");
     world.enterRoute();
     world.wait(walk.SETTLE_SECONDS);
     size_t stops = world.game.world.graph.structures.blueprint.route.length;
     if (halves > 0) {
-        climb.follow(world, Maybe!size_t.of((stops - 1) * halves / ADIT_HALVES));
+        climb.follow(world, Maybe!size_t.of((stops - 1) * halves / TUNNEL_HALVES));
     }
 }
 
 immutable NamedScript[10] LOAD_PLACES = [
     NamedScript("under-spawn", &loadUnderSpawn),
     NamedScript("bottom-rock", &temples.loadBottomRock),
-    NamedScript("adit-mouth", &loadAdit!0),
-    NamedScript("adit-inside", &loadAdit!1),
-    NamedScript("adit-end", &loadAdit!ADIT_HALVES),
+    NamedScript("tunnel-mouth", &loadTunnel!0),
+    NamedScript("tunnel-inside", &loadTunnel!1),
+    NamedScript("tunnel-end", &loadTunnel!TUNNEL_HALVES),
     NamedScript("climbing", &loadClimbing),
     NamedScript("trunk-ground", &loadTrunkGround),
     NamedScript("links-2", &loadAlong!LOAD_NEAR_LINKS),
@@ -1221,7 +1225,7 @@ enum string PLANKS_RECIPE = "game:planks";
 
 enum float LEAST_FREE_FRACTION = 0.8f;
 
-immutable uint[2][3] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080]];
+immutable uint[2][5] SCREEN_SIZES = [[640, 360], [1280, 720], [1920, 1080], [720, 720], [1080, 1080]];
 
 uint overlappingControls(ref const Hud hud) {
     uint overlapping = 0;
@@ -1384,9 +1388,9 @@ void signalsLogic(ref Script world) {
         BlockSpot lamp = bench.set(world, Cell(6, 3, 3), "game:signal-lamp");
         BlockSpot door = bench.set(world, Cell(5, 4, 3), "game:signal-door");
         writeLine(world, logic, 0, "b = a + 2");
-        writeLine(world, logic, 1, "c is b times b");
+        writeLine(world, logic, 1, "c = b * b");
         writeLine(world, lamp, 0, "b > 2");
-        writeLine(world, door, 0, "c equals 9");
+        writeLine(world, door, 0, "c = 9");
         world.wait(0.2);
         int idle = signalAt(world.game, after, letterSignal('b'));
         bool dark = isShowing(world, lamp, "game:signal-lamp") && isShowing(world, door, "game:signal-door");
@@ -1429,8 +1433,8 @@ void signalsDisplay(ref Script world) {
         BlockSpot ones = bench.set(world, Cell(3, 4, 3), "game:signal-display");
         BlockSpot tens = bench.set(world, Cell(3, 2, 3), "game:signal-display");
         BlockSpot hundreds = bench.set(world, Cell(4, 4, 3), "game:signal-display");
-        writeLine(world, logic, 0, "b is a times 99");
-        writeLine(world, logic, 1, "c is 42 minus b");
+        writeLine(world, logic, 0, "b = a * 99");
+        writeLine(world, logic, 1, "c = 42 - b");
         foreach (display; [ones, tens, hundreds]) {
             writeLine(world, display, 0, "c");
         }
@@ -1501,7 +1505,7 @@ void signalsTyped(ref Script world) {
         }
         world.check(found.exists, "the logic block's screen offers no line to write");
         if (found.exists) {
-            immutable string[4] lines = ["b = a * 3 + 1", "c = a * 3", "d = c > 2", "e = c < 2"];
+            immutable string[5] lines = ["b = 1 + a * 3", "c = (1 + a) * 3", "d = c > 2 and b < 2 or a", "e = not c > 2", "f = a +"];
             foreach (index, line; lines) {
                 world.game.apply(actOn(&setLine, cast(uint) index), Click.primary);
                 foreach (typed; line) {
@@ -1511,11 +1515,12 @@ void signalsTyped(ref Script world) {
             }
             world.game.closeScreen();
             world.wait(0.2);
-            int wrong = signalAt(world.game, after, letterSignal('b'));
-            int tripled = signalAt(world.game, after, letterSignal('c'));
-            int above = signalAt(world.game, after, letterSignal('d'));
-            int below = signalAt(world.game, after, letterSignal('e'));
-            world.claim(Topic.signals, "Lines typed on a logic block's screen with = * > < are read as written, and a line with two ops makes nothing.", wrong == 0 && tripled == 3 && above == 1 && below == 0, Measure.of("from b = a * 3 + 1", wrong), Measure.of("from c = a * 3", tripled), Measure.of("from d = c > 2", above), Measure.of("from e = c < 2", below));
+            int product = signalAt(world.game, after, letterSignal('b'));
+            int grouped = signalAt(world.game, after, letterSignal('c'));
+            int either = signalAt(world.game, after, letterSignal('d'));
+            int denied = signalAt(world.game, after, letterSignal('e'));
+            int unfinished = signalAt(world.game, after, letterSignal('f'));
+            world.claim(Topic.signals, "Lines typed on a logic block's screen are read as arithmetic is written: * before +, brackets first, comparisons before not, and before or, and a line that is not finished makes nothing.", product == 4 && grouped == 6 && either == 1 && denied == 0 && unfinished == 0, Measure.of("from b = 1 + a * 3", product), Measure.of("from c = (1 + a) * 3", grouped), Measure.of("from d = c > 2 and b < 2 or a", either), Measure.of("from e = not c > 2", denied), Measure.of("from f = a +", unfinished));
         }
         hud.release();
     }
@@ -1528,7 +1533,7 @@ void signalsAsleep(ref Script world) {
     if (!world.isFailed) {
         BlockSpot logic = bench.set(world, Cell(4, 8, 3), "game:logic-block");
         BlockSpot ring = bench.set(world, Cell(5, 8, 3), "game:red-wire");
-        writeLine(world, logic, 0, "c is c plus 1");
+        writeLine(world, logic, 0, "c = c + 1");
         world.wait(1);
         Position home = world.game.characterState.position;
         int before = signalAt(world.game, ring, letterSignal('c'));
@@ -1611,7 +1616,7 @@ void signalsSettings(ref Script world) {
         actAt(world, into, &turnSent, wireIndex(world, "game:green-wire"));
         world.wait(0.2);
         world.claim(Topic.signals, "A block told not to send on a color of wire sends nothing on it.", signalAt(world.game, red, ofDirt) == KEPT && signalAt(world.game, green, ofDirt) == 0, Measure.of("on the green wire", signalAt(world.game, green, ofDirt)));
-        writeLine(world, valve, 0, "a above 0");
+        writeLine(world, valve, 0, "a > 0");
         writeLine(world, valve, 1, "dirt");
         actAt(world, valve, &turnHeard, wireIndex(world, "game:violet-wire"));
         actAt(world, valve, &chooseReads, Reads.passing);
@@ -1629,7 +1634,7 @@ void signalsSettings(ref Script world) {
         uint open = countIn(world, into, dirt);
         world.claim(Topic.pipes, "A pipe with a condition carries nothing while it does not hold, by the colors of wire it was told to hear, and only the item it was told to let in.", shut == KEPT && open == KEPT + MOVED && countIn(world, into, sand) == 0, Measure.of("in the far chest while shut", shut), Measure.of("while open", open), Measure.of("of another item", countIn(world, into, sand)));
         world.claim(Topic.signals, "A pipe told to read out each item as it passes gives one tick of signal for each.", passed >= MOVED && signalAt(world.game, gate, ofDirt) == 0 && signalAt(world.game, other, ofDirt) == 0, Measure.of("items", MOVED), Measure.of("steps a signal was seen on", passed));
-        writeLine(world, into, TAKES_LINE, "dirt below 8");
+        writeLine(world, into, TAKES_LINE, "dirt < 8");
         world.wait(0.2);
         fillChest(world, from, dirt, MOVED);
         world.wait(3);
@@ -1864,7 +1869,7 @@ void pipesCarry(ref Script world) {
         world.claim(Topic.pipes, "An item in a pipe is shown on its way from the block it came out of, further along the longer it has been there.", shown > 0 && isShowing(world, middle, "game:pipe"), Measure.of("times seen on its way", shown));
         bench.set(world, Cell(7, 4, 6), "game:red-wire");
         bench.set(world, Cell(8, 4, 6), "game:tally");
-        writeLine(world, outlet, 0, "dirt below 8");
+        writeLine(world, outlet, 0, "dirt < 8");
         world.wait(0.2);
         fillChest(world, from, dirt, MORE);
         world.wait(8);
@@ -2028,7 +2033,7 @@ void everyWorldStarts(ref Script world) {
 }
 
 enum string SPAWN_WORLD = "worlds";
-enum string SPAWN_START = "Ochre, a moon";
+enum string SPAWN_START = "Ochre (moon)";
 enum string SPAWN_GROUND = "ship:ochre";
 enum double SPAWN_SETTLE_SECONDS = 2;
 
@@ -2443,7 +2448,7 @@ void worldPlaces(ref Script world) {
     world.game.reached.clear();
     world.wait(walk.SETTLE_SECONDS);
     size_t atStart = world.game.reached.length;
-    uint city = sightTitled(world, "a city");
+    uint city = sightTitled(world, "City");
     if (!world.isFailed) {
         KindTag cityTag = sightAt(world.game.world.graph, city).ground;
         world.game.rules = Rules.creative;

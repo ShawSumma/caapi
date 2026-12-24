@@ -8,14 +8,15 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf;
 import base.parallel : Help, Pace, ParallelJob;
 import base.splitmix : SplitMix;
-import client.detail : DetailSampler, DetailZone, FaceDetail;
-import client.lightpass : isLightAwaited;
-import client.meshing : Blended, Meshed, Mesher, Quad;
+import client.lightpass : LIGHT_STEP, isLightAwaited;
+import client.meshing : Blended, CORNERS_PER_FACE, Meshed, Mesher, Quad;
 import client.streaming : Streamer;
 import client.world : LocalWorld;
 import common.chunks : Registration;
+import common.detail : DetailSampler, DetailZone, FaceDetail;
 import common.eviction : Unloaded;
 import common.graph : Graph;
+import common.lightfield : LEVEL_BITS, MOST_LEVEL;
 import common.neighbors : Neighborhood, chunkNeighborSlot;
 import common.node : Awaited, COARSE_SCALE, Chunk, ChunkSlot, ChunkState, Drawn, Glow, Level;
 import common.traversal : NearbyScratch;
@@ -37,6 +38,29 @@ struct MeshRecord {
     Neighborhood read;
     ulong facesDigest;
     ulong detailsDigest;
+    float shine = 0;
+}
+
+immutable float[MOST_LEVEL + 1] GLOW_SHARES = glowShares();
+
+float[MOST_LEVEL + 1] glowShares() {
+    float[MOST_LEVEL + 1] shares = 0;
+    float share = 1;
+    foreach_reverse (level; 1 .. MOST_LEVEL + 1) {
+        shares[level] = share;
+        share *= LIGHT_STEP;
+    }
+    return shares;
+}
+
+float shineOf(const(Quad)[] quads) {
+    float total = 0;
+    foreach (ref quad; quads) {
+        foreach (corner; 0 .. CORNERS_PER_FACE) {
+            total += GLOW_SHARES[quad.glow >> (LEVEL_BITS * corner) & MOST_LEVEL];
+        }
+    }
+    return total / higherOf(quads.length * CORNERS_PER_FACE, cast(size_t) 1);
 }
 
 static assert(Quad.sizeof % uint.sizeof == 0);
@@ -466,7 +490,7 @@ void settleMeshed(MeshBatch* batch, ref WorkerMeshes output, ChunkSlot slot, Mes
     }
     if (applied) {
         const(Quad)[] meshed = made.quads;
-        MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended, level, made.read, facesDigestOf(meshed), 0);
+        MeshRecord record = MeshRecord(slot, graph.chunks.blockOf(slot.slot), cast(uint) output.faces.length, cast(uint) meshed.length, cast(uint) output.details.length, 0, made.glow, made.blended, level, made.read, facesDigestOf(meshed), 0, shineOf(meshed));
         output.faces.appendAll(meshed);
         if (batch.zone.holds(slot)) {
             sampleDetails(*graph, slot, meshed, output);

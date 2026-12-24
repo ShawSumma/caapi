@@ -15,21 +15,22 @@ import client.text : AtlasGlyph, FIRST_CHARACTER, GlyphAtlas, LAST_CHARACTER, WH
 import plugins.crafting.crafting : Product, Recipe, Station;
 import plugins.crafting.inventory : Cycle, HOTBAR_SLOTS, Stack;
 import plugins.crafting.items : Item, ItemKind, colorOf;
+import plugins.game.bindings : Action;
 import plugins.game.cheats : isOverWorld;
 import plugins.game.clones : Clone;
 import plugins.game.config : ClientConfig;
 import plugins.game.crafts : CraftKind, Crafting;
 import plugins.game.disk : DiskPoint, DiskReach, buildPoincareDisk;
 import plugins.game.game : Game, MOST_NOTES;
-import plugins.game.guide : buildGoalPanel;
+import plugins.game.guide : GuideShown, buildGoalPanel;
 import plugins.game.icons : DRAWINGS, Drawing, ICON_SIDE, iconOf;
-import plugins.game.input : Controls;
+import plugins.game.input : CAP_CLOSES, CAP_OPENS, Controls, keyCap;
 import plugins.game.names : NAME_CAPACITY, itemName, rewardTitle;
 import plugins.game.overlays : buildCarried, buildCold, buildCompass, buildCrafting, buildEffects, buildHotbar, buildMiningRing, buildMode, buildNotes, buildRecording, buildTarget, buildToast, buildUnseen;
 import plugins.game.screens : ScreenBuild, buildScreen;
-import plugins.game.slots : turnBundleAt;
+import plugins.game.slots : moveOneAt, turnBundleAt;
 import plugins.game.tables : GameTables;
-import plugins.game.ui : Screen, UiAction;
+import plugins.game.ui : Click, Screen, UiAction;
 
 enum float SENSE_BLOCKS = 12;
 enum float PART_SHARE = 0.4f;
@@ -72,6 +73,9 @@ enum uint RED = rgba(240, 110, 90, 255);
 enum uint TRASH = rgba(150, 36, 30, 245);
 enum uint DIM = rgba(170, 175, 185, 255);
 enum uint ROUTE_COLOR = rgba(150, 240, 140, 255);
+enum uint KEY_CAP = rgba(62, 72, 98, 255);
+enum float CAP_INSET_SHARE = 0.4f;
+enum float CAP_RIM_SHARE = 0.55f;
 enum float STRAY_SLACK = 1.5f;
 
 struct Display {
@@ -143,13 +147,15 @@ const(char)[] stackName(ref const Game game, Stack stack, char[] buffer) {
         }
     }
     if (stack.tape.exists && game.tapes.ptr[stack.tape.value].weight.exists) {
-        return printed(buffer, "%.*s with a recording made at %.1f g", cast(int) name.length, name.ptr, cast(double) game.tapes.ptr[stack.tape.value].weight.value.value);
+        return printed(buffer, "Recorded %.*s, made at %.1f g", cast(int) name.length, name.ptr, cast(double) game.tapes.ptr[stack.tape.value].weight.value.value);
+    } else if (stack.tape.exists && game.tapes.ptr[stack.tape.value].copies > 0) {
+        return printed(buffer, "Recorded %.*s, copy %u", cast(int) name.length, name.ptr, game.tapes.ptr[stack.tape.value].copies);
     } else if (stack.tape.exists) {
-        return printed(buffer, "%.*s with a copy of a recording, %u from the first", cast(int) name.length, name.ptr, game.tapes.ptr[stack.tape.value].copies);
+        return printed(buffer, "Recorded %.*s", cast(int) name.length, name.ptr);
     } else if (stack.strainCount > 0 && stack.bred != Heft.of(1)) {
-        return printed(buffer, "%.*s bred for %.1f g", cast(int) name.length, name.ptr, cast(double)(stack.bred.tenths / TENTHS));
+        return printed(buffer, "%.*s, bred for %.1f g gravity", cast(int) name.length, name.ptr, cast(double)(stack.bred.tenths / TENTHS));
     } else if (stack.isBundle) {
-        return printed(buffer, "%.*s, a bundle of %u kinds", cast(int) name.length, name.ptr, stack.strainCount);
+        return printed(buffer, "%.*s, %u kinds", cast(int) name.length, name.ptr, stack.strainCount);
     } else if (strain.length > 0) {
         return printed(buffer, "%.*s, %.*s", cast(int) name.length, name.ptr, cast(int) strain.length, strain.ptr);
     } else {
@@ -185,11 +191,11 @@ void craftIcon(ref Hud hud, ref const Game game, Box box, ref const Crafting cra
 
 const(char)[] placeTitle(ref const Game game, uint index, char[] buffer) {
     if (index == 0) {
-        return "home";
+        return "Home";
     } else if (game.marks.ptr[index - 1].name.length > 0) {
         return printed(buffer, "%.*s", cast(int) game.marks.ptr[index - 1].name.length, game.marks.ptr[index - 1].name.text.ptr);
     } else {
-        return printed(buffer, "mark %u", index);
+        return printed(buffer, "Mark %u", index);
     }
 }
 
@@ -197,7 +203,7 @@ const(char)[] cloneTitle(ref const Clone clone, char[] buffer) {
     if (clone.name.length > 0) {
         return printed(buffer, "%.*s", cast(int) clone.name.length, clone.name.text.ptr);
     } else {
-        return printed(buffer, "clone %u", clone.id);
+        return printed(buffer, "Clone %u", clone.id);
     }
 }
 
@@ -299,6 +305,11 @@ struct Panning {
     Maybe!ScreenPoint grabbed;
 }
 
+struct Dragging {
+    UiAction last;
+    Click click;
+}
+
 struct Overruns {
     uint cuts;
     uint strays;
@@ -327,6 +338,22 @@ void kept(ref char[LINE_CAPACITY] into, const(char)[] line) {
     into[length] = 0;
 }
 
+size_t capLength(const(char)[] line) {
+    size_t length = 1;
+    while (length < line.length && line[length - 1] != CAP_CLOSES) {
+        length += 1;
+    }
+    return length;
+}
+
+char raised(char letter) {
+    if (letter >= 'a' && letter <= 'z') {
+        return cast(char)(letter - 'a' + 'A');
+    } else {
+        return letter;
+    }
+}
+
 bool hasSemicolon(const(char)[] line) {
     size_t index = 0;
     while (index < line.length && line[index] != ';') {
@@ -346,6 +373,7 @@ struct Hud {
     float[ANCHOR_COUNT] used = 0;
     Scrolled[COLUMN_COUNT] scrolled;
     Panning panning;
+    Maybe!Dragging dragging;
     ScreenPoint cursor = ScreenPoint(0, 0);
     float width = 0;
     float height = 0;
@@ -353,8 +381,7 @@ struct Hud {
     Screen shownScreen;
     ScreenBuild shownAdded;
     const(GameTables)* tables;
-    uint shownPage;
-    Maybe!Item shownItem;
+    GuideShown shownGuide;
     Maybe!uint shownPlace;
     Pointing pointing;
     Overruns overruns;
@@ -399,8 +426,10 @@ struct Hud {
         if (hasSemicolon(line)) {
             overruns.punctuate(line);
         }
-        foreach (character; line) {
-            if (character >= FIRST_CHARACTER && character <= LAST_CHARACTER) {
+        foreach (index, character; line) {
+            if (character == CAP_OPENS) {
+                keyCapBehind(pen, top, capLength(line[index .. $]), color);
+            } else if (character >= FIRST_CHARACTER && character <= LAST_CHARACTER) {
                 AtlasGlyph glyph = atlas.glyphs[character - FIRST_CHARACTER];
                 if (glyph.box.width > 0 && glyph.box.height > 0) {
                     float left = pen + glyph.box.left;
@@ -413,6 +442,39 @@ struct Hud {
                 }
             }
             pen += atlas.advance;
+        }
+    }
+
+    void keyCapBehind(float pen, float top, size_t characters, uint color) {
+        float inset = floorf(atlas.advance * CAP_INSET_SHARE);
+        Box cap = Box(pen + inset, floorf(top), characters * atlas.advance - 2 * inset, atlas.lineHeight);
+        rect(cap.x, cap.y, cap.w, cap.h, (KEY_CAP & 0x00FFFFFF) | (color & 0xFF000000));
+        outline(cap, scale, faded(color, CAP_RIM_SHARE));
+    }
+
+    void opening(float x, float top, const(char)[] line, uint color) {
+        if (line.length > 0 && raised(line[0]) != line[0]) {
+            char[1] first = raised(line[0]);
+            text(x, top, first[], color);
+            text(floorf(x) + atlas.advance, top, line[1 .. $], color);
+        } else {
+            text(x, top, line, color);
+        }
+    }
+
+    void clippedOpening(float x, float top, float room, const(char)[] line, uint color) {
+        opening(x, top, fitting(line, room), color);
+    }
+
+    void putOpening(ref const Panel panel, float offset, const(char)[] line, uint color) {
+        clippedOpening(panel.x + offset, panel.y, panel.width - offset, line, color);
+    }
+
+    void putWrapped(ref const Panel panel, float offset, const(char)[] shown, size_t start, size_t end, uint color) {
+        if (start == 0) {
+            putOpening(panel, offset, shown[start .. end], color);
+        } else {
+            put(panel, offset, shown[start .. end], color);
         }
     }
 
@@ -430,6 +492,10 @@ struct Hud {
 
     void put(ref const Panel panel, float offset, const(char)[] line, uint color) {
         clippedText(panel.x + offset, panel.y, panel.width - offset, line, color);
+    }
+
+    const(char)[] capOf(Action action, char[] buffer) const {
+        return keyCap(config.bindings.keys[action].slice(), buffer);
     }
 
     float textWidth(const(char)[] line) const {
@@ -546,7 +612,7 @@ struct Hud {
                 if (mark.exists) {
                     rect(panel.x - padding(), panel.y, 2 * scale, panel.row, mark.value);
                 }
-                put(panel, 0, shown[start .. end], color);
+                putWrapped(panel, 0, shown, start, end, color);
                 panel.advance();
             }
             start = nextLineStart(shown, end);
@@ -558,7 +624,7 @@ struct Hud {
         size_t start = 0;
         while (start < shown.length) {
             size_t end = lineEnd(shown, start, characters);
-            put(panel, indent, shown[start .. end], color);
+            putWrapped(panel, indent, shown, start, end, color);
             panel.advance();
             start = nextLineStart(shown, end);
         }
@@ -591,7 +657,7 @@ struct Hud {
     }
 
     void wheel(ref Game game, Cycle direction) {
-        if (!game.turnBundleAt(actionAt(), direction)) {
+        if (!game.turnBundleAt(actionAt(), direction) && !game.moveOneAt(actionAt(), direction)) {
             scroll(direction);
         }
     }
@@ -657,7 +723,7 @@ struct Hud {
             fill = HOVERED;
         }
         rect(box.x, box.y, box.w, box.h, fill);
-        clippedText(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
+        clippedOpening(box.x + padding() + indent, box.y + (box.h - atlas.lineHeight) / 2, box.w - 2 * padding() - indent, label, color);
     }
 
     void pointAt(float x, float y) {
@@ -677,6 +743,7 @@ struct Hud {
 
     void letGo() {
         panning.grabbed = Maybe!ScreenPoint.init;
+        dragging = Maybe!Dragging.init;
     }
 
     bool isOverWindow() const {
@@ -701,6 +768,7 @@ struct Hud {
 
     void build(ref const Game game, ref const Controls controls, uint pixelsWide, uint pixelsHigh) {
         tables = game.tables;
+        config.bindings = controls.bindings;
         vertices.clear();
         hotspots.clear();
         windows.clear();
@@ -721,11 +789,10 @@ struct Hud {
                 kept.above = 0;
             }
         }
-        if (game.guidePage != shownPage || game.guideItem != shownItem) {
+        if (game.guideShown != shownGuide) {
             scrolled[Column.second].above = 0;
         }
-        shownPage = game.guidePage;
-        shownItem = game.guideItem;
+        shownGuide = game.guideShown;
         shownScreen = game.screen;
         shownAdded = game.addedScreen;
         width = pixelsWide;

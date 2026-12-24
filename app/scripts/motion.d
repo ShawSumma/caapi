@@ -169,12 +169,12 @@ void glideEnding(ref Script world) {
     Insight monu = world.game.insightNamed("ship:monu-landfall");
     world.wait(1);
     world.check(!world.game.noticed.has(ochre.id) && !world.game.noticed.has(monu.id), "a landfall was learned at the start");
-    checkMoon(world, "Ochre, a moon", "ship:ochre");
+    checkMoon(world, "Ochre (moon)", "ship:ochre");
     if (!world.isFailed) {
         landOn(world);
         bool first = world.game.noticed.has(ochre.id);
         uint early = world.game.inventory.countOf(world.game.tables.roles.gliderItem);
-        checkMoon(world, "Monu, a moon", "ship:monu");
+        checkMoon(world, "Monu (moon)", "ship:monu");
         if (!world.isFailed) {
             landOn(world);
             uint gliders = world.game.inventory.countOf(world.game.tables.roles.gliderItem);

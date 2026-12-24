@@ -24,6 +24,13 @@ enum Operation : ubyte {
     conjugate,
 }
 
+immutable string[Operation.max + 1] OPERATION_WORK = [
+    Operation.cleave: "cuts off a piece",
+    Operation.attach: "adds a piece",
+    Operation.oxidize: "changes a polar piece",
+    Operation.conjugate: "clears faster",
+];
+
 enum Presence : ubyte {
     any,
     filled,

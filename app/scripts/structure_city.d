@@ -219,7 +219,7 @@ bool isAmongGrounds(const(HorosphereId)[] grounds, HorosphereId wanted) {
 }
 
 enum size_t ENTRY_STOPS = 2;
-enum size_t STOPS_PER_STORY = 7;
+enum size_t STOPS_PER_STORY = 8;
 enum size_t ROUTE_STORIES = 2;
 enum float CITY_LEAST_CLIMB = 0.25f;
 

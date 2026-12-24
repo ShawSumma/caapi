@@ -19,17 +19,16 @@ import plugins.game.bindings : Rules;
 import plugins.game.crafts : noticeCrafted;
 import plugins.game.game : Game, Held, System;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.names : NAME_CAPACITY, displayName, materialName, rewardTitle, stationName;
-import plugins.game.naming : NameOwner;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.pipes : ensureChest, hasRoom, isWorking;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signallang : LineState;
-import plugins.game.signals : SignalBlock, forgetSignalBlock, keepSignalBlock, signalText;
-import plugins.game.signalscreen : setLine;
+import plugins.game.signals : SignalPart, forgetSignalBlock, keepSignalBlock, signalText;
+import plugins.game.signalscreen : hintRows, lineRow;
 import plugins.game.storage : buildChest, chestAt, emptyChest;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.widgets : RowButton, actOn, buttonRow, choiceRows, heading, isNaming, labelledButtons, titled, titledAmong, window;
+import plugins.game.widgets : RowButton, actOn, buttonRow, choiceRows, heading, labelledButtons, titled, titledAmong, window;
 
 enum string CLOCKWORKS_SECTION = "game:clockworks";
 
@@ -246,27 +245,27 @@ const(char)[] stateText(ref const Game game, ref const Clockwork clockwork, char
         case Waiting.nothing:
             const(Recipe)* making = &recipes[clockwork.recipe.value];
             const(char)[] made = rewardTitle(game, making.made, named[]);
-            return printed(buffer, "makes %u %.*s, %.1f s left", making.yield, cast(int) made.length, made.ptr, cast(double) clockwork.left.value);
+            return printed(buffer, "Making %u %.*s. %.1f s left.", making.yield, cast(int) made.length, made.ptr, cast(double) clockwork.left.value);
         case Waiting.recipe:
-            return "set to nothing: choose below what it makes";
+            return "Choose what it should make.";
         case Waiting.stopped:
-            return "stopped";
+            return "Stopped.";
         case Waiting.unloaded:
-            return "its place is not loaded, so it waits";
+            return "Paused. You are too far away.";
         case Waiting.signal:
-            return "waits for its signal";
+            return "Waiting for a signal.";
         case Waiting.place:
             const(char)[] place = withinName(game, recipes[clockwork.recipe.value], named[]);
-            return printed(buffer, "waits for %.*s touching the station", cast(int) place.length, place.ptr);
+            return printed(buffer, "Needs %.*s next to the station.", cast(int) place.length, place.ptr);
         case Waiting.fire:
-            return "waits for air that burns";
+            return "Needs air that can feed a fire.";
         case Waiting.ingredients:
             Inventory store = storeOf(game, clockwork.at);
             Shortfall missing = store.shortOf(recipes[clockwork.recipe.value]);
             const(char)[] wanted = displayName(missing.label, named[]);
-            return printed(buffer, "waits for %u %.*s", missing.count, cast(int) wanted.length, wanted.ptr);
+            return printed(buffer, "Needs %u %.*s.", missing.count, cast(int) wanted.length, wanted.ptr);
         case Waiting.room:
-            return "waits for room in its store";
+            return "Its storage is full.";
     }
 }
 
@@ -276,7 +275,7 @@ void tell(ref Game game, ref const Clockwork clockwork) {
     char[NOTE_CAPACITY] buffer;
     const(char)[] name = stationName(game, stationAt(game, clockwork.at).value, named[]);
     const(char)[] text = stateText(game, clockwork, state[]);
-    game.write(0, printed(buffer[], "the %.*s's clockwork %.*s", cast(int) name.length, name.ptr, cast(int) text.length, text.ptr));
+    game.write(0, printed(buffer[], "Clockwork at the %.*s: %.*s", cast(int) name.length, name.ptr, cast(int) text.length, text.ptr));
 }
 
 void removeClockwork(ref Game game, ref Inventory into, BlockSpot at) {
@@ -362,58 +361,42 @@ bool isRecipeChosen(ref const Game game, uint listed) {
     return found.exists && station.exists && game.clockworks.ptr[found.value].recipe == game.crafting.recipes.slice().listedRecipe(station.value, listed);
 }
 
-void whenRow(ref Hud hud, ref const Game game, ref Panel panel) {
-    const(uint)* found = game.signals.blockAt.find(machineSpot(game));
-    if (found !is null) {
-        char[LINE_CAPACITY] buffer;
-        const(SignalBlock)* block = &game.signals.blocks.ptr[*found];
-        if (isNaming(game, NameOwner.program, 0)) {
-            const(char)[] typed = game.naming.value.text.slice();
-            hud.row(panel, printed(buffer[], "when: %.*s_  (enter keeps it, escape cancels)", cast(int) typed.length, typed.ptr), WHITE);
-        } else {
-            const(char)[] text = block.text[0].slice();
-            string wrong = "";
-            if (text.length > 0 && block.lines[0].state == LineState.wrong) {
-                wrong = " (not understood)";
-            }
-            buttonRow(hud, panel, printed(buffer[], "when: %.*s%.*s", cast(int) text.length, text.ptr, cast(int) wrong.length, wrong.ptr), Maybe!UiAction.of(actOn(&setLine, 0)));
-        }
-    }
-}
-
 void clockworkRows(ref Hud hud, ref const Game game, ref Panel panel, ref const Clockwork clockwork, Station station) {
     char[LINE_CAPACITY] buffer;
     char[LINE_CAPACITY] heard;
     char[LINE_CAPACITY] hearing;
-    heading(hud, panel, "now");
+    heading(hud, panel, "Status");
     hud.row(panel, stateText(game, clockwork, buffer[]), CYAN);
     const(char)[] signals = signalText(game, clockwork.at, heard[]);
-    hud.row(panel, printed(hearing[], "hears: %.*s", cast(int) signals.length, signals.ptr), DIM);
-    string going = "stop";
+    hud.row(panel, printed(hearing[], "Signals: %.*s", cast(int) signals.length, signals.ptr), DIM);
+    string going = "Stop";
     if (clockwork.going == Going.stopped) {
-        going = "start";
+        going = "Start";
     }
-    RowButton[3] acts = [RowButton(going, actOn(&toggleGoing, 0)), RowButton("its store", actOn(&openStore, 0)), RowButton("take it out", actOn(&takeClockwork, 0))];
+    RowButton[3] acts = [RowButton(going, actOn(&toggleGoing, 0)), RowButton("Storage", actOn(&openStore, 0)), RowButton("Remove", actOn(&takeClockwork, 0))];
     labelledButtons(hud, panel, "", WHITE, acts[]);
-    whenRow(hud, game, panel);
-    hud.row(panel, "when: a condition on the wires touching the station, as a > 0. With none touching it, it always works", DIM);
-    choiceRows(hud, game, panel, "makes", game.crafting.recipes.slice().recipesAt(station), &recipeTitle, &isRecipeChosen, &chooseRecipe);
-    hud.row(panel, "it makes it as you would here: the same ingredients and time, the station's air and what touches it", DIM);
-    hud.row(panel, "an outlet touching the station fills its store with what this takes. An inlet takes the rest out", DIM);
-    hud.row(panel, "taken out or broken, it comes back to you with what its store holds", DIM);
+    const(uint)* found = game.signals.blockAt.find(clockwork.at);
+    if (found !is null) {
+        lineRow(hud, game, panel, game.signals.blocks.ptr[*found], 0);
+        hintRows(hud, panel, SignalPart.works);
+    }
+    choiceRows(hud, game, panel, "Makes", game.crafting.recipes.slice().recipesAt(station), &recipeTitle, &isRecipeChosen, &chooseRecipe);
+    hud.row(panel, "It uses the same ingredients and time as you do.", DIM);
+    hud.row(panel, "Put the ingredients in its storage, or place an outlet next to the station. An inlet takes the products out.", DIM);
+    hud.row(panel, "If you remove it, you get the clockwork and its items back.", DIM);
 }
 
 void emptyRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] buffer;
     uint carried = game.inventory.countOf(game.tables.roles.clockworkItem);
-    hud.row(panel, "a clockwork set into this station makes one of its recipes by itself, over and over, from its store", WHITE);
-    hud.row(panel, "an outlet touching the station fills the store with what the recipe takes. An inlet takes the rest out", DIM);
-    hud.row(panel, "it works while its place is loaded, as pipes do. A lab casts clockworks from a logic block and steel", DIM);
+    hud.row(panel, "A clockwork makes 1 of this station's recipes by itself, again and again.", WHITE);
+    hud.row(panel, "It takes the ingredients from its own storage. An outlet next to the station fills it, and an inlet takes the products out.", DIM);
+    hud.row(panel, "It pauses while you are far away. You can make clockworks at a lab.", DIM);
     Maybe!UiAction setting;
     if (carried > 0) {
         setting = Maybe!UiAction.of(actOn(&setClockwork, 0));
     }
-    buttonRow(hud, panel, printed(buffer[], "set a clockwork in (you carry %u)", carried), setting);
+    buttonRow(hud, panel, printed(buffer[], "Install a clockwork (you have %u)", carried), setting);
 }
 
 void buildClockwork(ref Hud hud, ref const Game game, Box area) {
@@ -421,13 +404,13 @@ void buildClockwork(ref Hud hud, ref const Game game, Box area) {
     Maybe!Station station = stationAt(game, at);
     UiAction closing = {kind: UiKind.close};
     if (!station.exists) {
-        titled(hud, area, "that station is gone", "close", closing);
+        titled(hud, area, "This station is no longer there", CLOSE_LABEL, closing);
     } else {
         char[NAME_CAPACITY] named;
         char[LINE_CAPACITY] title;
         const(char)[] name = stationName(game, station.value, named[]);
-        RowButton[2] buttons = [RowButton("recipes", actOn(&backToStation, 0)), RowButton("close", closing)];
-        Box content = titledAmong(hud, window(hud, area), printed(title[], "%.*s: clockwork", cast(int) name.length, name.ptr), buttons[]);
+        RowButton[2] buttons = [RowButton("Recipes", actOn(&backToStation, 0)), RowButton(CLOSE_LABEL, closing)];
+        Box content = titledAmong(hud, window(hud, area), printed(title[], "%.*s: Clockwork", cast(int) name.length, name.ptr), buttons[]);
         Panel panel = hud.scrollPanel(content, Column.first);
         MaybeIndex!uint found = clockworkAt(game, at);
         if (found.exists) {

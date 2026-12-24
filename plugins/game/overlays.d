@@ -2,12 +2,11 @@ module plugins.game.overlays;
 
 import core.stdc.math : cosf, fabsf, floorf, sinf;
 import base.maybe : Maybe, MaybeIndex;
-import base.names : ENUM_NAMES, textFor;
+import base.names : textFor;
 import base.numbers : clamped, higherOf;
 import base.stdio : printed;
 import base.units : Time;
 import base.vector3 : dot, magnitude;
-import common.character.controller : MovementMode;
 import common.material : has;
 import common.perception : CHANNEL_COUNT, DIALS, MOST_SENSES;
 import client.drawing : ScreenPoint;
@@ -19,11 +18,12 @@ import plugins.game.air : airAround, isUnlit;
 import plugins.game.areas : AREA_TOAST, Finding, Toast, hasUnseen, pathText;
 import plugins.game.beacons : BeaconSighting, sightingOf;
 import plugins.game.bindings : Action, Rules;
+import plugins.game.cheats : MODE_TITLES;
 import plugins.game.clones : Taping, cloneIndexOf;
 import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isStationReady, timeOf;
 import plugins.game.game : AimKind, Game, Mineable, NOTE_SECONDS;
-import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, COUNT_LABEL_CAPACITY, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, placeTitle, rgba, stackName, wrapLines;
-import plugins.game.input : Controls, keyLabel;
+import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, placeTitle, rgba, stackName, wrapLines;
+import plugins.game.input : CAP_CAPACITY, Controls, keyCap, keyLabel;
 import plugins.game.journal : hasJournalNews;
 import plugins.game.marks : MARK_REACH, route;
 import plugins.game.mining : requiredTierOf, toolFor;
@@ -37,13 +37,13 @@ import plugins.game.usables : USABLES, usableOf;
 import plugins.game.weighing : isWeighing, weightText;
 
 enum float BEACON_NEEDLE_SHARE = 0.7f;
-enum uint EFFECT_COLUMNS = 18;
+enum uint EFFECT_COLUMNS = 27;
 enum float COMPASS_SHARE = 0.07f;
 enum Time NOTE_FADE = Time(1);
 enum float MINING_RING_SHARE = 0.03f;
 enum float EFFECT_SHOWN = 0.05f;
 enum float EFFECT_FULL = 1;
-enum string SENSING = "sensing";
+enum string SENSING = "sense on";
 enum uint COLD = rgba(205, 232, 255, 120);
 enum float COLD_SHARE = 0.09f;
 enum uint COLD_BANDS = 24;
@@ -54,11 +54,11 @@ const(char)[] craftWait(ref const Game game, ref const Crafting crafting, const(
     char[NAME_CAPACITY] named;
     const(char)[] where = withArticle(game.stationName(station, place[]), named[]);
     if (!game.isStationReady(station)) {
-        return printed(buffer, "%.*s waits for you at %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+        return printed(buffer, "Go to %.*s to make %.*s", cast(int) where.length, where.ptr, cast(int) name.length, name.ptr);
     } else if (isUnlit(game, station)) {
-        return printed(buffer, "%.*s waits for air that will light %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+        return printed(buffer, "%.*s: the air here cannot feed the fire of %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
     } else {
-        return printed(buffer, "%.*s waits for the steps before it", cast(int) name.length, name.ptr);
+        return printed(buffer, "%.*s: waiting for its ingredients", cast(int) name.length, name.ptr);
     }
 }
 
@@ -107,7 +107,7 @@ const(char)[] effectLabel(ref const Game game, ref const Effect effect, char[] b
     if (effect.family.exists) {
         char[NAME_CAPACITY] storage;
         const(char)[] sensed = displayName(game.loaded.materials.families.ptr[effect.family.value].name, storage[]);
-        return printed(buffer, "%.*s %.*s", cast(int) effect.label.length, effect.label.ptr, cast(int) sensed.length, sensed.ptr);
+        return printed(buffer, "%.*s %.*s", cast(int) sensed.length, sensed.ptr, cast(int) effect.label.length, effect.label.ptr);
     } else {
         return effect.label;
     }
@@ -118,10 +118,14 @@ string useVerb(ref const Game game, Material material) {
     if (usable.exists) {
         return USABLES[usable.value].verb;
     } else if (game.tables.turning.isSprung(game.tables.turning.turnedInto.ptr[material.id])) {
-        return "hold";
+        return "Hold";
     } else {
-        return "use";
+        return "Use";
     }
+}
+
+double inBlocks(ref const Game game, float distance) {
+    return distance / game.blockLength().value;
 }
 
 float riseOf(ref const Game game, BeaconSighting sighting) {
@@ -150,17 +154,18 @@ void buildCold(ref Hud hud, ref const Game game) {
 
 void buildUnseen(ref Hud hud, ref const Game game, ref const Controls controls) {
     if (hasUnseen(game)) {
-        unseenLine(hud, controls, "new on the map", Action.mark);
+        unseenLine(hud, controls, "New on the map", Action.mark);
     }
     if (hasJournalNews(game)) {
-        unseenLine(hud, controls, "new in the journal", Action.journal);
+        unseenLine(hud, controls, "New in the journal", Action.journal);
     }
 }
 
 void unseenLine(ref Hud hud, ref const Controls controls, const(char)[] what, Action opens) {
     char[LINE_CAPACITY] buffer;
-    const(char)[] key = keyLabel(controls.bindings.keys[opens].slice());
-    const(char)[] line = printed(buffer[], "%.*s (%.*s)", cast(int) what.length, what.ptr, cast(int) key.length, key.ptr);
+    char[CAP_CAPACITY] cap;
+    const(char)[] key = keyCap(controls.bindings.keys[opens].slice(), cap[]);
+    const(char)[] line = printed(buffer[], "%.*s %.*s", cast(int) what.length, what.ptr, cast(int) key.length, key.ptr);
     Panel panel = hud.openPanel(Anchor.topRight, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
     hud.row(panel, line, GOLD);
 }
@@ -181,13 +186,13 @@ void buildMiningRing(ref Hud hud, ref const Game game) {
 void buildMode(ref Hud hud, ref const Game game) {
     if (game.rules == Rules.creative) {
         char[LINE_CAPACITY] buffer;
-        string mode = ENUM_NAMES!MovementMode[game.mode];
-        size_t length = printed(buffer[], "creative: %.*s, seeing", cast(int) mode.length, mode.ptr).length;
+        string mode = MODE_TITLES[game.mode];
+        size_t length = printed(buffer[], "Creative, %.*s", cast(int) mode.length, mode.ptr).length;
         foreach (index, ref preset; game.loaded.lenses.presets.slice()) {
-            if (game.isSeeing(cast(uint) index)) {
+            if (index > 0 && game.isSeeing(cast(uint) index)) {
                 char[NAME_CAPACITY] named;
                 const(char)[] name = displayName(preset.name, named[]);
-                length += printed(buffer[length .. $], " %.*s", cast(int) name.length, name.ptr).length;
+                length += printed(buffer[length .. $], ", %.*s", cast(int) name.length, name.ptr).length;
             }
         }
         const(char)[] line = buffer[0 .. length];
@@ -206,7 +211,7 @@ void buildEffects(ref Hud hud, ref const Game game) {
         float bar = higherOf(panel.width - label, 0.0f);
         foreach (ref effect; effects[0 .. count]) {
             if (panel.takes(1)) {
-                hud.put(panel, 0, effectLabel(game, effect, buffer[]), WHITE);
+                hud.putOpening(panel, 0, effectLabel(game, effect, buffer[]), WHITE);
                 hud.fillBar(panel.x + label, panel.y, bar, effect.share, CYAN);
                 panel.advance();
             }
@@ -217,8 +222,9 @@ void buildEffects(ref Hud hud, ref const Game game) {
 void buildRecording(ref Hud hud, ref const Game game, ref const Controls controls) {
     if (game.taping == Taping.recording) {
         char[LINE_CAPACITY] buffer;
-        const(char)[] key = keyLabel(controls.bindings.keys[Action.record].slice());
-        const(char)[] line = printed(buffer[], "recording a clone: %.1f seconds, %.*s to finish", cast(double) game.recording.duration().value, cast(int) key.length, key.ptr);
+        char[CAP_CAPACITY] cap;
+        const(char)[] key = keyCap(controls.bindings.keys[Action.record].slice(), cap[]);
+        const(char)[] line = printed(buffer[], "Recording: %.1f s. Press %.*s to stop.", cast(double) game.recording.duration().value, cast(int) key.length, key.ptr);
         Panel panel = hud.openPanel(Anchor.topLeft, hud.textWidth(line), hud.linesIn(line, hud.panelWidth(hud.textWidth(line))));
         hud.row(panel, line, RED);
     }
@@ -229,7 +235,10 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
     char[LINE_CAPACITY] buffer;
     char[2 * LINE_CAPACITY] titled;
     const(char)[] name = game.materialName(game.aim.material, storage[]);
-    const(char)[] use = keyLabel(controls.bindings.keys[Action.use].slice());
+    char[CAP_CAPACITY] useCap;
+    char[CAP_CAPACITY] mineCap;
+    const(char)[] use = keyCap(controls.bindings.keys[Action.use].slice(), useCap[]);
+    const(char)[] mine = keyCap(controls.bindings.keys[Action.mine].slice(), mineCap[]);
     uint drawn = 0;
     foreach (ref display; game.linkage.displays) {
         if (game.aim.kind != AimKind.nothing && game.aim.kind != AimKind.clone && drawn == 0 && display.target(hud, game, controls, name)) {
@@ -244,11 +253,11 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
                 char[NAME_CAPACITY] named;
                 MaybeIndex!uint seen = cloneIndexOf(game, game.aim.clone);
                 if (seen.exists) {
-                    targetLines(hud, cloneTitle(*game.clones.ptr[seen.value], named[]), printed(buffer[], "%.*s: open", cast(int) use.length, use.ptr));
+                    targetLines(hud, cloneTitle(*game.clones.ptr[seen.value], named[]), printed(buffer[], "%.*s Open", cast(int) use.length, use.ptr));
                 }
                 break;
             case AimKind.block:
-                blockLines(hud, game, name, use);
+                blockLines(hud, game, name, mine);
                 break;
             case AimKind.usable:
                 const(char)[] verb = game.useVerb(game.aim.material);
@@ -256,19 +265,19 @@ void buildTarget(ref Hud hud, ref const Game game, ref const Controls controls) 
                     char[LINE_CAPACITY] signals;
                     name = signalTitle(name, signalText(game, game.aim.spot.value, signals[]), titled[]);
                 }
-                targetLines(hud, name, printed(buffer[], "%.*s: %.*s", cast(int) use.length, use.ptr, cast(int) verb.length, verb.ptr));
+                targetLines(hud, name, printed(buffer[], "%.*s %.*s", cast(int) use.length, use.ptr, cast(int) verb.length, verb.ptr));
                 break;
             case AimKind.readable:
-                targetLines(hud, name, printed(buffer[], "%.*s: read", cast(int) use.length, use.ptr));
+                targetLines(hud, name, printed(buffer[], "%.*s Read", cast(int) use.length, use.ptr));
                 break;
         }
     }
 }
 
-void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char)[] use) {
+void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char)[] mine) {
     char[LINE_CAPACITY] buffer;
     if (game.inventory.held() == game.tables.roles.chiselItem && game.tables.chippable.has(game.aim.material)) {
-        targetLines(hud, name, printed(buffer[], "hold %.*s: chip a piece off", cast(int) use.length, use.ptr));
+        targetLines(hud, name, printed(buffer[], "%.*s Cut off a piece", cast(int) mine.length, mine.ptr));
     } else if (game.isWeighing(game.aim.material)) {
         targetLines(hud, name, weightText(game, game.aim.spot.value, buffer[]));
     } else {
@@ -279,10 +288,10 @@ void blockLines(ref Hud hud, ref const Game game, const(char)[] name, const(char
             case Mineable.tooHard:
                 char[NAME_CAPACITY] named;
                 const(char)[] tool = game.toolName(game.tables.mining.toolFor(game.tables.mining.requiredTierOf(game.aim.material)), named[]);
-                targetLines(hud, name, printed(buffer[], "needs %.*s equipped", cast(int) tool.length, tool.ptr));
+                targetLines(hud, name, printed(buffer[], "Needs %.*s or better", cast(int) tool.length, tool.ptr));
                 break;
             case Mineable.never:
-                targetLines(hud, name, "cannot be broken");
+                targetLines(hud, name, "Cannot be broken");
                 break;
         }
     }
@@ -307,8 +316,10 @@ void buildCrafting(ref Hud hud, ref const Game game) {
         }
         const(char)[] name = craftLabel(game, *shownCraft, storage[]);
         const(char)[] shown;
-        if (active.exists) {
-            shown = printed(buffer[], "making %.*s, %zu in the queue", cast(int) name.length, name.ptr, game.crafts.length);
+        if (active.exists && game.crafts.length > 1) {
+            shown = printed(buffer[], "Making %.*s. %zu more in the queue.", cast(int) name.length, name.ptr, game.crafts.length - 1);
+        } else if (active.exists) {
+            shown = printed(buffer[], "Making %.*s.", cast(int) name.length, name.ptr);
         } else {
             shown = craftWait(game, *shownCraft, name, buffer[]);
         }
@@ -322,7 +333,7 @@ void buildCrafting(ref Hud hud, ref const Game game) {
         if (!active.exists) {
             color = DIM;
         }
-        hud.text(at.x + hud.padding(), at.y + hud.padding(), shown, color);
+        hud.opening(at.x + hud.padding(), at.y + hud.padding(), shown, color);
     }
 }
 
@@ -334,33 +345,44 @@ void buildNotes(ref Hud hud, ref const Game game, size_t most) {
         index -= 1;
         const(Note)* note = &game.notes.ptr[index];
         Time age = game.time - note.at;
-        if (age < NOTE_SECONDS) {
-            const(char)[][MOST_NOTE_LINES] lines;
-            uint count = wrapLines(describe(game, *note, buffer[]), hud.charactersIn(hud.columnLimit() - 2 * hud.padding()), lines);
-            if (hud.rowsFree(Anchor.bottomLeft) >= count) {
-                drawn += 1;
-                float share = clamped(((NOTE_SECONDS - age) / NOTE_FADE).value, 0.0f, 1.0f);
-                float wide = 0;
-                foreach (line; lines[0 .. count]) {
-                    wide = higherOf(wide, hud.textWidth(line));
-                }
-                float high = count * hud.rowHeight() + hud.padding();
-                ScreenPoint at = hud.place(Anchor.bottomLeft, wide + 2 * hud.padding(), high);
-                hud.rect(at.x, at.y, wide + 2 * hud.padding(), high, faded(PANEL, share));
-                foreach (row, line; lines[0 .. count]) {
-                    hud.text(at.x + hud.padding(), at.y + hud.padding() + row * hud.rowHeight(), line, faded(WHITE, share));
-                }
-            }
+        if (age < NOTE_SECONDS && passingLines(hud, Anchor.bottomLeft, describe(game, *note, buffer[]), WHITE, NOTE_SECONDS - age) == Shown.whole) {
+            drawn += 1;
         }
     }
 }
 
+enum Shown : ubyte {
+    nothing,
+    whole,
+}
+
+Shown passingLines(ref Hud hud, Anchor anchor, const(char)[] told, uint color, Time left) {
+    const(char)[][MOST_NOTE_LINES] lines;
+    uint count = wrapLines(told, hud.charactersIn(hud.columnLimit() - 2 * hud.padding()), lines);
+    if (hud.rowsFree(anchor) < count) {
+        return Shown.nothing;
+    } else {
+        float share = clamped((left / NOTE_FADE).value, 0.0f, 1.0f);
+        float wide = 0;
+        foreach (line; lines[0 .. count]) {
+            wide = higherOf(wide, hud.textWidth(line));
+        }
+        float high = count * hud.rowHeight() + hud.padding();
+        ScreenPoint at = hud.place(anchor, wide + 2 * hud.padding(), high);
+        hud.rect(at.x, at.y, wide + 2 * hud.padding(), high, faded(PANEL, share));
+        hud.opening(at.x + hud.padding(), at.y + hud.padding(), lines[0], faded(color, share));
+        foreach (row; 1 .. count) {
+            hud.text(at.x + hud.padding(), at.y + hud.padding() + row * hud.rowHeight(), lines[row], faded(color, share));
+        }
+        return Shown.whole;
+    }
+}
+
 void buildToast(ref Hud hud, ref const Game game) {
-    if (game.areas.toast.exists && hud.rowsFree(Anchor.topLeft) > 0) {
+    if (game.areas.toast.exists) {
         const(Toast)* toast = &game.areas.toast.value();
         Time age = game.time - toast.at;
         if (age < AREA_TOAST) {
-            float share = clamped(((AREA_TOAST - age) / NOTE_FADE).value, 0.0f, 1.0f);
             char[LINE_CAPACITY] storage;
             char[LINE_CAPACITY] buffer;
             const(char)[] path = pathText(game.tables.areaKinds.slice(), toast.path, storage[]);
@@ -368,18 +390,13 @@ void buildToast(ref Hud hud, ref const Game game) {
             uint color = WHITE;
             final switch (toast.finding) {
                 case Finding.discovered:
-                    line = printed(buffer[], "new: %.*s", cast(int) path.length, path.ptr);
+                    line = printed(buffer[], "New place: %.*s", cast(int) path.length, path.ptr);
                     color = GOLD;
                     break;
                 case Finding.revisited:
                     break;
             }
-            line = hud.fitting(line, hud.columnLimit() - 2 * hud.padding());
-            float wide = hud.textWidth(line) + 2 * hud.padding();
-            float high = hud.rowHeight() + hud.padding();
-            ScreenPoint at = hud.place(Anchor.topLeft, wide, high);
-            hud.rect(at.x, at.y, wide, high, faded(PANEL, share));
-            hud.text(at.x + hud.padding(), at.y + hud.padding(), line, faded(color, share));
+            passingLines(hud, Anchor.topLeft, line, color, AREA_TOAST - age);
         }
     }
 }
@@ -415,7 +432,7 @@ float buildHotbar(ref Hud hud, ref const Game game, ref const Controls controls)
         float w = hud.textWidth(name) + 2 * hud.padding();
         float x = floorf((hud.width - w) / 2);
         hud.rect(x, label, w, hud.rowHeight() + hud.padding(), PANEL);
-        hud.text(x + hud.padding(), label + hud.padding(), name, WHITE);
+        hud.opening(x + hud.padding(), label + hud.padding(), name, WHITE);
     }
     float band = hud.height - label;
     hud.used[Anchor.bottomLeft] = band;
@@ -445,11 +462,11 @@ void buildCompass(ref Hud hud, ref const Game game, float band) {
         float rise = riseOf(game, route.value);
         char[NAME_CAPACITY] named;
         const(char)[] ledName = placeTitle(game, game.led.value, named[]);
-        const(char)[] label = printed(buffer[], "%.*s: %.1f away, %.1f %s", cast(int) ledName.length, ledName.ptr, cast(double) route.value.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up", "down"));
+        const(char)[] label = printed(buffer[], "%.*s: %.0f blocks away, %.0f %s", cast(int) ledName.length, ledName.ptr, game.inBlocks(route.value.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down"));
         float wide = hud.textWidth(label) + 2 * hud.padding();
         ScreenPoint at = hud.place(Anchor.bottomRight, wide, hud.atlas.lineHeight);
         hud.rect(center.x + radius - wide, at.y, wide, hud.atlas.lineHeight, PANEL);
-        hud.text(center.x + radius - wide + hud.padding(), at.y, label, ROUTE_COLOR);
+        hud.opening(center.x + radius - wide + hud.padding(), at.y, label, ROUTE_COLOR);
     }
     Maybe!float nearest;
     foreach (beacon; game.beacons.slice()) {
@@ -462,11 +479,11 @@ void buildCompass(ref Hud hud, ref const Game game, float band) {
         }
     }
     if (nearest.exists) {
-        char[COUNT_LABEL_CAPACITY] buffer;
-        const(char)[] label = printed(buffer[], "%.1f", cast(double) nearest.value);
+        char[NAME_CAPACITY] buffer;
+        const(char)[] label = printed(buffer[], "%.0f blocks", game.inBlocks(nearest.value));
         float wide = hud.textWidth(label) + 2 * hud.padding();
         ScreenPoint at = hud.place(Anchor.bottomRight, wide, hud.atlas.lineHeight);
-        hud.rect(center.x - wide / 2, at.y, wide, hud.atlas.lineHeight, PANEL);
-        hud.text(center.x - hud.textWidth(label) / 2, at.y, label, CYAN);
+        hud.rect(center.x + radius - wide, at.y, wide, hud.atlas.lineHeight, PANEL);
+        hud.text(center.x + radius - wide + hud.padding(), at.y, label, CYAN);
     }
 }

@@ -1,31 +1,37 @@
 module plugins.buildings.building;
 
 import contract.binding : List;
+import contract.flags : Flags;
 import contract.material : Material;
 import contract.site : Box, Rhythm, Span;
-import plugins.turtle.turtle : Along, SIDES, STORY, Side, Turtle, boxOf, floorDiv, higherOf, lowerOf, middleCell, upright, width;
+import plugins.turtle.turtle : Along, SIDES, Side, Turtle, boxOf, floorDiv, higherOf, lowerOf, middleCell, mixed, upright, width;
 
 enum size_t MOST_PALETTES = 16;
+enum size_t MOST_SHOPS = 16;
 enum size_t MOST_TIERS = 8;
 enum size_t MOST_BOXES = 32;
-enum Rhythm FLOORS = Rhythm(STORY, 0, 1);
-enum Rhythm WINDOW_ROWS = Rhythm(STORY, 1, 2);
-enum Rhythm ROOMS = Rhythm(STORY, 1, STORY - 1);
-enum int DOOR_TOP = STORY - 1;
+enum int DOOR_TOP = 3;
 enum int DOOR_WIDTH = 2;
 enum int PIER_SPACING = 3;
 enum int ANTENNA = 6;
+enum int MAST_RISE = 4;
 enum int MAST_SPACING = 3;
 enum int CHIMNEY = 3;
 enum int LEAST_PAD = 6;
-enum int CORE_LENGTH = STORY + 1;
 enum int CORE_WIDTH = 5;
-enum int CORE_ROOM = CORE_WIDTH + 2;
 enum int WALKWAY = 2;
 enum int SECOND_LANE = 3;
 enum int ROAD_STOP = 3;
 enum int SIDEWALK_STOP = 2;
-enum int PODIUM = 3 * STORY;
+enum int PODIUM_STORIES = 3;
+enum int SILL = 2;
+enum int SHELF_HEIGHT = 3;
+enum int SHELF_SPACING = 3;
+enum int BACK_ROOM = 4;
+enum int BAY_HALF = 1;
+enum int ESCAPE_LENGTH = 4;
+enum ulong SHOP_SALT = 0x53484F50;
+enum ulong FRONT_SALT = 0x46524F4E;
 
 enum Stacking : ubyte {
     topmost,
@@ -38,6 +44,13 @@ struct Palette {
     Material floor;
     Material band;
     Material roof;
+}
+
+struct Shop {
+    Material counter;
+    Material goods;
+    Material others;
+    Material awning;
 }
 
 enum Form : ubyte {
@@ -55,6 +68,10 @@ struct Traits {
     Form form;
     int storiesAbove;
     int storiesBelow;
+    int story;
+    uint halvesPercent;
+    uint quartersPercent;
+    uint yardPercent;
     Material roof;
     List!(Palette, MOST_PALETTES) palettes;
 
@@ -72,14 +89,30 @@ struct Materials {
     Material lawn;
     Material leaves;
     Material trunk;
+    Material lamp;
+    Material escape;
+    List!(Shop, MOST_SHOPS) shops;
+}
+
+struct Plot {
+    Span x;
+    Span y;
+    Side front;
+    Flags!Side joined;
 }
 
 struct Spec {
     int stories;
+    int story;
     Palette palette;
-    int front;
+    Plot plot;
+    ulong seed;
     int routeStories;
     const(Materials)* materials;
+
+    int top() const {
+        return stories * story;
+    }
 }
 
 struct Tier {
@@ -100,7 +133,26 @@ struct Part {
     Span x;
     Span y;
     Side front;
+    Flags!Side joined;
+    int story;
+    ulong seed;
     const(Materials)* materials;
+
+    bool isOpen(Side side) const {
+        return !joined.has(side);
+    }
+
+    Rhythm floors() const {
+        return Rhythm(story, 0, 1);
+    }
+
+    Rhythm windowRows() const {
+        return Rhythm(story, SILL, story - SILL - 1);
+    }
+
+    Rhythm rooms() const {
+        return Rhythm(story, 1, story - 1);
+    }
 }
 
 struct Tiers {
@@ -207,6 +259,13 @@ Box withAlong(Box face, Side side, Span span) {
     return piece;
 }
 
+Box withHeights(Box box, int low, int high) {
+    Box piece = box;
+    piece.low.z = low;
+    piece.high.z = high;
+    return piece;
+}
+
 Box movedOut(Box face, Side side, int cells) {
     int sign = cells;
     if (side == Side.xLow || side == Side.yLow) {
@@ -254,24 +313,26 @@ int narrowing(Span x, Span y, int wanted, int least) {
 }
 
 Part partOf(Turtle site, ref const Spec spec) {
-    Turtle tower = upright(site);
-    Span column = tower.column();
-    Span lot = Span(column.low + spec.front, column.high - spec.front);
-    return Part(tower, site, lot, lot, Side.yHigh, spec.materials);
+    return Part(upright(site), site, spec.plot.x, spec.plot.y, spec.plot.front, spec.plot.joined, spec.story, spec.seed, spec.materials);
+}
+
+int coreRoom(int story) {
+    return higherOf(CORE_WIDTH, story + 1) + 2;
 }
 
 int setbacks(ref const Part part, int wanted) {
-    return narrowing(part.x, part.y, wanted, CORE_ROOM);
+    return narrowing(part.x, part.y, wanted, coreRoom(part.story));
 }
 
 Tiers tiers(ref const Spec spec, int setbacks) {
-    int top = spec.stories * STORY;
+    int top = spec.top();
+    int podium = PODIUM_STORIES * spec.story;
     Tiers found;
     int low = 0;
     foreach (tier; 0 .. setbacks + 1) {
         int high = top;
         if (tier < setbacks) {
-            high = lowerOf(top, PODIUM + floorDiv(floorDiv((top - PODIUM) * (tier + 1), setbacks + 1), STORY) * STORY);
+            high = lowerOf(top, podium + floorDiv(floorDiv((top - podium) * (tier + 1), setbacks + 1), spec.story) * spec.story);
         }
         if (high >= low) {
             found.items[found.count] = Tier(low, high, tier);
@@ -292,10 +353,10 @@ Box shell(ref const Part part, Palette palette, Tier tier) {
     Box inside = footprint(part, tier.shrink + 1, tier.low, tier.high);
     part.tower.paint(palette.wall, box);
     if (palette.band != Material.none) {
-        part.tower.paint(palette.band, box, FLOORS);
+        part.tower.paint(palette.band, box, part.floors());
     }
-    part.tower.paint(palette.floor, inside, FLOORS);
-    part.tower.paint(Material.none, inside, ROOMS);
+    part.tower.paint(palette.floor, inside, part.floors());
+    part.tower.paint(Material.none, inside, part.rooms());
     return box;
 }
 
@@ -315,10 +376,12 @@ void roof(ref const Part part, Palette palette, Material material, Tier tier) {
 
 void punched(ref const Part part, Palette palette, Box box, int spacing) {
     foreach (side; SIDES) {
-        Box face = faceOf(box, side);
-        part.tower.paint(part.materials.window, face, WINDOW_ROWS);
-        foreach (pier; strips(face, spacing).slice()) {
-            part.tower.paint(palette.wall, pier);
+        if (part.isOpen(side)) {
+            Box face = faceOf(box, side);
+            part.tower.paint(part.materials.window, face, part.windowRows());
+            foreach (pier; strips(face, spacing).slice()) {
+                part.tower.paint(palette.wall, pier);
+            }
         }
     }
 }
@@ -329,23 +392,92 @@ void masonry(ref const Part part, Palette palette, Box box) {
 
 void banded(ref const Part part, Box box, Rhythm rows) {
     foreach (side; SIDES) {
-        part.tower.paint(part.materials.window, faceOf(box, side), rows);
+        if (part.isOpen(side)) {
+            Box face = faceOf(box, side);
+            Span run = along(face, side);
+            part.tower.paint(part.materials.window, withAlong(face, side, Span(run.low + 1, run.high - 1)), rows);
+        }
     }
 }
 
 void storefront(ref const Part part) {
-    Box box = footprint(part, 0, 1, DOOR_TOP);
+    Box box = footprint(part, 0, 1, part.story - 1);
     foreach (side; SIDES) {
-        Box face = faceOf(box, side);
-        Span run = along(face, side);
-        part.tower.paint(part.materials.window, withAlong(face, side, Span(run.low + 1, run.high - 1)));
+        if (part.isOpen(side)) {
+            Box face = faceOf(box, side);
+            Span run = along(face, side);
+            part.tower.paint(part.materials.window, withAlong(face, side, Span(run.low + 1, run.high - 1)));
+        }
+    }
+}
+
+enum Front : ubyte {
+    plain,
+    cornice,
+    bays,
+    belts,
+}
+
+enum uint FRONT_COUNT = Front.max + 1;
+
+void cornice(ref const Part part, Palette palette, Tier tier) {
+    Box edge = footprint(part, tier.shrink, tier.high, tier.high + 1);
+    foreach (side; SIDES) {
+        if (part.isOpen(side)) {
+            part.tower.paint(palette.trim, movedOut(faceOf(edge, side), side, 1));
+        }
+    }
+}
+
+void bays(ref const Part part, Palette palette, Tier tier) {
+    Box box = movedOut(faceOf(footprint(part, 0, part.story, tier.high - 1), part.front), part.front, 1);
+    int middle = middleCell(along(box, part.front));
+    part.tower.paint(palette.wall, withAlong(box, part.front, widened(Span(middle, middle), BAY_HALF)));
+    part.tower.paint(part.materials.window, withAlong(box, part.front, Span(middle, middle)), part.windowRows());
+}
+
+void belts(ref const Part part, Palette palette, Tier tier) {
+    Box box = footprint(part, tier.shrink, part.story, tier.high - 1);
+    foreach (side; SIDES) {
+        if (part.isOpen(side)) {
+            part.tower.paint(palette.trim, faceOf(box, side), part.floors());
+        }
+    }
+}
+
+void dressed(ref const Part part, Palette palette, Tier tier) {
+    Front front = cast(Front)(mixed(part.seed, FRONT_SALT) % FRONT_COUNT);
+    if (tier.high > part.story) {
+        final switch (front) {
+            case Front.plain:
+                break;
+            case Front.cornice:
+                cornice(part, palette, tier);
+                break;
+            case Front.bays:
+                bays(part, palette, tier);
+                break;
+            case Front.belts:
+                belts(part, palette, tier);
+                break;
+        }
+    }
+}
+
+void fireEscape(ref const Part part, Tier tier) {
+    if (tier.high > part.story) {
+        Box box = movedOut(faceOf(footprint(part, 0, part.story, tier.high - 1), part.front), part.front, 1);
+        Span run = along(box, part.front);
+        Span landing = Span(run.low + 1, run.low + ESCAPE_LENGTH);
+        part.tower.paint(part.materials.escape, withAlong(box, part.front, landing), part.floors());
+        part.tower.paint(part.materials.escape, withAlong(box, part.front, Span(landing.low, landing.low)));
     }
 }
 
 void masts(ref const Part part, Palette palette, Tier tier) {
     Box roofBox = footprint(part, tier.shrink + 1, tier.high, tier.high);
     int y = middleCell(ySpan(roofBox));
-    int height = ANTENNA + STORY;
+    int height = ANTENNA + MAST_RISE;
     int cell = roofBox.low.x + 1;
     while (cell <= roofBox.high.x - 1) {
         part.tower.paint(palette.trim, boxOf(Span(cell, cell), Span(y, y), Span(tier.high + 1, tier.high + height)));
@@ -431,14 +563,15 @@ Box coreBox(Core core, int alongLow, int alongHigh, int acrossLow, int acrossHig
 }
 
 void coreStairs(ref const Part part, Core core, int top, Material material) {
-    int last = top - STORY;
+    int story = part.story;
+    int last = top - story;
     foreach (parity; 0 .. 2) {
         int lane = SECOND_LANE * parity;
-        int floor = parity * STORY;
-        foreach (tread; 1 .. STORY) {
-            part.tower.paint(material, coreBox(core, tread, tread, lane, lane + 1, Span(1, last - 1)), Rhythm(2 * STORY, floor + 1, tread));
+        int floor = parity * story;
+        foreach (tread; 1 .. story) {
+            part.tower.paint(material, coreBox(core, tread, tread, lane, lane + 1, Span(1, last - 1)), Rhythm(2 * story, floor + 1, tread));
         }
-        part.tower.paint(Material.none, coreBox(core, 0, STORY - 1, lane, lane + 1, Span(STORY, last)), Rhythm(2 * STORY, floor + STORY, 1));
+        part.tower.paint(Material.none, coreBox(core, 0, story - 1, lane, lane + 1, Span(story, last)), Rhythm(2 * story, floor + story, 1));
     }
 }
 
@@ -477,15 +610,15 @@ void coreRoute(ref const Part part, Core core, Box ground, int stories) {
     coreStop(part, core, wall - core.sign * ROAD_STOP + 0.5f, walkway, 0);
     coreStop(part, core, wall - core.sign * SIDEWALK_STOP + 0.5f, walkway, 1);
     foreach (story; 0 .. stories) {
-        int floor = story * STORY;
+        int floor = story * part.story;
         float lane = core.across + SECOND_LANE * (story % 2) + 1;
         coreStop(part, core, core.first + 0.5f, walkway, floor + 1);
         coreStop(part, core, core.first + 0.5f, lane, floor + 1);
-        foreach (tread; 1 .. STORY) {
+        foreach (tread; 1 .. part.story) {
             coreStop(part, core, core.first + core.sign * tread + 0.5f, lane, floor + tread + 1);
         }
-        coreStop(part, core, core.first + core.sign * STORY + 0.5f, lane, floor + STORY + 1);
-        coreStop(part, core, core.first + core.sign * STORY + 0.5f, walkway, floor + STORY + 1);
+        coreStop(part, core, core.first + core.sign * part.story + 0.5f, lane, floor + part.story + 1);
+        coreStop(part, core, core.first + core.sign * part.story + 0.5f, walkway, floor + part.story + 1);
     }
 }
 
@@ -494,11 +627,57 @@ void enter(ref const Part part, ref const Spec spec, Tier top) {
     Box ground = footprint(part, 0, 0, 0);
     coreDoor(part, core, ground);
     if (spec.stories > 1) {
-        coreStairs(part, core, spec.stories * STORY, spec.palette.floor);
+        coreStairs(part, core, spec.top(), spec.palette.floor);
     }
     if (spec.routeStories > 0) {
         coreRoute(part, core, ground, spec.routeStories);
     }
+}
+
+int backOf(Core core, Box inside) {
+    size_t axis = axisIndex(core.along);
+    if (core.sign > 0) {
+        return inside.high[axis] - core.first;
+    } else {
+        return core.first - inside.low[axis];
+    }
+}
+
+void awnings(ref const Part part, Material awning) {
+    int z = part.story - 1;
+    Box box = footprint(part, 0, z, z);
+    foreach (side; SIDES) {
+        if (part.isOpen(side)) {
+            Box face = movedOut(faceOf(box, side), side, 1);
+            Span run = along(face, side);
+            part.tower.paint(awning, withAlong(face, side, Span(run.low + 1, run.high - 1)));
+        }
+    }
+}
+
+void shop(ref const Part part, Tier top) {
+    const(Shop)* kind = &part.materials.shops.items[mixed(part.seed, SHOP_SALT) % part.materials.shops.count];
+    Core core = coreOf(part, footprint(part, top.shrink + 1, 0, 0));
+    Box inside = footprint(part, 1, 0, 0);
+    size_t acrossAxis = 1 - axisIndex(core.along);
+    Span wide = Span(inside.low[acrossAxis] - core.across, inside.high[acrossAxis] - core.across);
+    int back = backOf(core, inside);
+    int middle = middleCell(wide);
+    Span hung = Span(part.story - 1, part.story - 1);
+    if (back - part.story > BACK_ROOM) {
+        part.tower.paint(kind.goods, coreBox(core, back, back, wide.low, wide.high, Span(1, SHELF_HEIGHT)));
+        int cell = wide.low;
+        while (cell <= wide.high) {
+            part.tower.paint(kind.others, coreBox(core, back, back, cell, cell, Span(1, SHELF_HEIGHT)));
+            cell += SHELF_SPACING;
+        }
+        part.tower.paint(kind.counter, coreBox(core, back - 3, back - 3, wide.low + 2, wide.high, Span(1, 1)));
+        part.tower.paint(part.materials.lamp, coreBox(core, back - 2, back - 2, middle, middle + 1, hung));
+    } else {
+        part.tower.paint(kind.goods, coreBox(core, 2, back, wide.high, wide.high, Span(1, 2)));
+        part.tower.paint(part.materials.lamp, coreBox(core, back, back, middle, middle, hung));
+    }
+    awnings(part, kind.awning);
 }
 
 uint crownChoices(Form form) {

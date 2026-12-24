@@ -16,6 +16,7 @@ import common.lightfield : ChunkLight, GLOW_CHANNELS, LightMark, MOST_LEVEL, MOS
 import common.material : ByteColor, Materials, isGlowing, isSeeThrough, materialCount;
 import common.neighbors : EVERY_SIDE, acrossBorder, borderCrossed, chunkNeighborSlot, indexIn, isOutside, needsMesh, touchChunksPast;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
+import common.worldgen.burial : isPastUnderside;
 import common.worldgen.gravity : stepUpIn;
 import contract.material : MOST_MATERIALS, Material;
 import geometry.cube : AXIS_COUNT, DIRECTIONS, Direction, Sign, beyondBoundary, boundaryOf;
@@ -66,7 +67,21 @@ struct MissingNode {
     }
 }
 
+enum DeepBeside : ubyte {
+    passedOver,
+    awaited,
+}
+
+DeepBeside deepBeside(ref const Graph graph, ChunkSlot chunk) {
+    if (graph.nodeAt(chunk.slot).content == NodeContent.deep && graph.isPastUnderside(chunk.slot)) {
+        return DeepBeside.awaited;
+    } else {
+        return DeepBeside.passedOver;
+    }
+}
+
 struct Around {
+    DeepBeside deep;
     Array!ChunkSlot* found;
     Array!MissingNode* missing;
     Surroundings known;
@@ -101,7 +116,7 @@ void walkAround(ref const Graph graph, ChunkSlot chunk, Vec3!int cell, ref Aroun
                     around.found.append(beside.value);
                 }
                 walkAround(graph, beside.value, moved, around);
-            } else if (!beside.exists || graph.nodeAt(beside.value.slot).content != NodeContent.deep) {
+            } else if (!beside.exists || around.deep == DeepBeside.awaited || graph.nodeAt(beside.value.slot).content != NodeContent.deep) {
                 around.known = Surroundings.partial;
                 if (around.missing !is null) {
                     around.missing.append(MissingNode.across(chunk, direction));
@@ -124,21 +139,21 @@ void walkPast(ref const Graph graph, ChunkSlot chunk, uint corner, ref Around ar
 }
 
 void findAround(ref const Graph graph, ChunkSlot chunk, ref Array!ChunkSlot found) {
-    Around around = Around(&found);
+    Around around = Around(deepBeside(graph, chunk), &found);
     foreach (corner; 0 .. CORNERS_AROUND) {
         walkPast(graph, chunk, corner, around);
     }
 }
 
 void findMissing(ref const Graph graph, ChunkSlot chunk, ref Array!MissingNode missing) {
-    Around around = Around(null, &missing);
+    Around around = Around(deepBeside(graph, chunk), null, &missing);
     foreach (corner; 0 .. CORNERS_AROUND) {
         walkPast(graph, chunk, corner, around);
     }
 }
 
 bool isSurrounded(ref const Graph graph, ChunkSlot chunk, ref ubyte lacking) {
-    Around around;
+    Around around = Around(deepBeside(graph, chunk));
     uint looked = 0;
     uint first = lacking;
     while (looked < CORNERS_AROUND && around.isGoing()) {
@@ -184,7 +199,7 @@ struct Besides {
     static Besides of(ref const Graph graph, ChunkSlot chunk) {
         Besides made;
         foreach (side, direction; DIRECTIONS) {
-            made.sides[side] = lightBeside(graph, graph.chunkNeighborSlot(chunk, direction));
+            made.sides[side] = lightBeside(graph, chunk, graph.chunkNeighborSlot(chunk, direction));
         }
         return made;
     }
@@ -206,10 +221,10 @@ struct Besides {
     }
 }
 
-BesideLight lightBeside(ref const Graph graph, Maybe!ChunkSlot beside) {
+BesideLight lightBeside(ref const Graph graph, ChunkSlot chunk, Maybe!ChunkSlot beside) {
     if (beside.exists && graph.chunks.lightAt(beside.value).marks.has(LightMark.known)) {
         return BesideLight(graph.chunks.lightAt(beside.value));
-    } else if (beside.exists && graph.nodeAt(beside.value.slot).content == NodeContent.deep) {
+    } else if (beside.exists && graph.nodeAt(beside.value.slot).content == NodeContent.deep && deepBeside(graph, chunk) == DeepBeside.passedOver) {
         return BesideLight(null, airOf(0, 0));
     } else {
         return BesideLight(null, airOf(MOST_ROOM, 0));
@@ -333,6 +348,29 @@ bool isGaining(const(ubyte)* field, ref const ChunkLight room, ubyte dimension, 
     return gaining;
 }
 
+uint channelsBrought(ref const ChunkLight before, ref const Besides beside, ubyte dimension, Corner corner) {
+    uint brought = 0;
+    foreach (side, direction; DIRECTIONS) {
+        void test(Vec3!int past) {
+            ushort there = beside.sides[side].glowAt(indexIn(dimension, acrossBorder(dimension, corner, past, direction)));
+            if (there != 0) {
+                Vec3!int inside = past;
+                inside[direction.axis] = boundaryOf(dimension, direction.sign);
+                size_t index = indexIn(dimension, inside);
+                if (roomIn(before.airAt(index)) != 0) {
+                    foreach (channel; 0 .. GLOW_CHANNELS) {
+                        brought |= cast(uint)(glowIn(there, channel) > glowIn(before.glowAt(index), channel) + 1) << channel;
+                    }
+                }
+            }
+        }
+        if (beside.sides[side].isGlowing()) {
+            eachPast!test(dimension, direction);
+        }
+    }
+    return brought;
+}
+
 bool isNarrowing(ref const ChunkLight room, ref const Besides beside, ubyte dimension, Corner corner) {
     bool narrowing = false;
     foreach (side, direction; DIRECTIONS) {
@@ -374,6 +412,8 @@ struct LightWorker {
     Array!LightMade made;
     Array!ChunkSlot around;
     Array!ChunkSlot claimed;
+    Array!ChunkSlot aglow;
+    Array!ChunkSlot opened;
 
     void setup(ubyte dimension) {
         foreach (ref field; levels) {
@@ -395,6 +435,8 @@ struct LightWorker {
         made.release();
         around.release();
         claimed.release();
+        aglow.release();
+        opened.release();
     }
 
     void measureRoom(ref const Graph graph, ChunkSlot slot) {
@@ -402,6 +444,9 @@ struct LightWorker {
         const(Chunk)* chunk = graph.chunks.at(slot);
         Besides beside = Besides.of(graph, slot);
         ChunkLight after;
+        if (!before.marks.has(LightMark.surrounded) && before.glow is null && (chunk.isGlowing || beside.isGlowing())) {
+            aglow.append(slot);
+        }
         if (chunk.state == ChunkState.populated && chunk.voxels.isOpaqueFill(graph.materials())) {
             after.airFill = airOf(0, 0);
             note(LightStage.room, slot, *before, after, graph.layout.dimension);
@@ -478,7 +523,9 @@ struct LightWorker {
         after.air = cast(ushort*) before.air;
         after.glow = cast(ushort*) before.glow;
         bool changing = false;
-        if (before.isSolid()) {
+        if (!before.isLightable()) {
+            changing = false;
+        } else if (before.isSolid()) {
             after.airFill = airOf(0, 0);
             changing = after.airFill != before.airFill;
         } else if (before.isOpen()) {
@@ -542,10 +589,20 @@ struct LightWorker {
     }
 
     bool spreadGlow(ref const Graph graph, ChunkSlot slot, ref const Besides beside, ref const Emissions emissions, bool lapsed) {
+        uint spreading = (1u << GLOW_CHANNELS) - 1;
+        if (!lapsed) {
+            spreading = channelsBrought(*graph.chunks.lightAt(slot), beside, graph.layout.dimension, slot.corner);
+        }
+        if (spreading != 0) {
+            spreadChannels(graph, slot, beside, emissions, lapsed, spreading);
+        }
+        return spreading != 0;
+    }
+
+    void spreadChannels(ref const Graph graph, ChunkSlot slot, ref const Besides beside, ref const Emissions emissions, bool lapsed, uint spreading) {
         ubyte dimension = graph.layout.dimension;
         const(Chunk)* chunk = graph.chunks.at(slot);
         const(ChunkLight)* before = graph.chunks.lightAt(slot);
-        bool changing = lapsed;
         foreach (channel; 0 .. GLOW_CHANNELS) {
             ubyte* field = levels[GLOW_FIELD + channel];
             memset(field, 0, paddedCellCount(dimension));
@@ -560,18 +617,18 @@ struct LightWorker {
                 }
                 eachCell!load(dimension);
             }
-            foreach (side, direction; DIRECTIONS) {
-                void border(Vec3!int past) {
-                    field[paddedIndex(dimension, past)] = cast(ubyte) glowIn(beside.sides[side].glowAt(indexIn(dimension, acrossBorder(dimension, slot.corner, past, direction))), channel);
+            if ((spreading & (1u << channel)) != 0) {
+                foreach (side, direction; DIRECTIONS) {
+                    void border(Vec3!int past) {
+                        field[paddedIndex(dimension, past)] = cast(ubyte) glowIn(beside.sides[side].glowAt(indexIn(dimension, acrossBorder(dimension, slot.corner, past, direction))), channel);
+                    }
+                    if (beside.sides[side].isGlowing()) {
+                        eachPast!border(dimension, direction);
+                    }
                 }
-                eachPast!border(dimension, direction);
-            }
-            if (lapsed || isGaining(field, *before, dimension, 0)) {
                 spread(field, *before, dimension, 0);
-                changing = true;
             }
         }
-        return changing;
     }
 
     void note(LightStage stage, ChunkSlot slot, ref const ChunkLight before, ref const ChunkLight after, ubyte dimension) {
@@ -702,7 +759,11 @@ struct LightPass {
                 foreach (beside; worker.around.slice()) {
                     target.chunks.queueRoom(beside);
                 }
+                foreach (chunk; worker.opened.slice()) {
+                    target.chunks.remeasureRoom(chunk);
+                }
                 target.queueRings(worker.claimed.slice());
+                worker.opened.clear();
                 worker.around.clear();
                 worker.claimed.clear();
             }
@@ -741,6 +802,14 @@ struct LightPass {
             foreach (ref made; worker.made.slice()) {
                 store(target, made);
             }
+            foreach (slot; worker.aglow.slice()) {
+                if (target.chunks.at(slot).isGlowing) {
+                    target.chunks.relight(slot);
+                } else {
+                    target.chunks.queueLight(slot);
+                }
+            }
+            worker.aglow.clear();
             worker.made.clear();
         }
     }
@@ -788,12 +857,13 @@ struct LightPass {
             case LightStage.light:
                 made.light.marks = held.marks;
                 made.light.crossed = held.crossed | made.crossed;
+                made.light.lacking = held.lacking;
                 held.release();
                 *held = made.light;
                 noteRelit(target, made.slot);
                 foreach (side, direction; DIRECTIONS) {
                     if ((made.crossed & (1u << side)) != 0) {
-                        relightBeside(target, target.chunkNeighborSlot(made.slot, direction), (made.lapsed & (1u << side)) != 0);
+                        relightBeside(target, target.chunkNeighborSlot(made.slot, direction), held.glow !is null, (made.lapsed & (1u << side)) != 0);
                     }
                 }
                 break;
@@ -818,8 +888,8 @@ struct LightPass {
         }
     }
 
-    void relightBeside(ref Graph target, Maybe!ChunkSlot beside, bool lapsed) {
-        if (beside.exists && target.chunks.lightAt(beside.value).marks.has(LightMark.surrounded) && !target.chunks.lightAt(beside.value).isSolid()) {
+    void relightBeside(ref Graph target, Maybe!ChunkSlot beside, bool glowing, bool lapsed) {
+        if (beside.exists && target.chunks.lightAt(beside.value).takesLight(glowing)) {
             if (lapsed) {
                 target.chunks.relight(beside.value);
             } else {
@@ -883,6 +953,9 @@ void burialJob(void* context, size_t index, uint worker) {
         foreach (corner; 0 .. CORNER_COUNT) {
             ChunkSlot chunk = ChunkSlot(slot, cast(Corner) corner);
             findAround(*job.graph, chunk, output.claimed);
+            if (job.graph.chunks.lightAt(chunk).marks.has(LightMark.known) && deepBeside(*job.graph, chunk) == DeepBeside.awaited) {
+                output.opened.append(chunk);
+            }
             foreach (direction; DIRECTIONS) {
                 Maybe!ChunkSlot beside = (*job.graph).chunkNeighborSlot(chunk, direction);
                 if (beside.exists && beside.value.slot != slot && job.graph.chunks.lightAt(beside.value).marks.has(LightMark.known)) {
@@ -930,9 +1003,7 @@ void lightJob(void* context, size_t index, uint worker) {
                 output.lookAround(*pass.graph, slot);
                 break;
             case LightStage.light:
-                if (pass.graph.chunks.lightAt(slot).isLightable()) {
-                    output.spreadLight(*pass.graph, slot, pass.emissions);
-                }
+                output.spreadLight(*pass.graph, slot, pass.emissions);
                 break;
         }
     }
@@ -954,7 +1025,12 @@ bool takeRinged(ref Graph graph, ChunkSlot chunk) {
 }
 
 bool isInOpenAir(ref const Graph graph, ChunkSlot chunk) {
-    return graph.nodeAt(chunk.slot).content != NodeContent.deep && isUnboundedAir(graph, graph.chunks.at(chunk)) && Besides.of(graph, chunk).isOpen();
+    if (graph.nodeAt(chunk.slot).content == NodeContent.deep || !isUnboundedAir(graph, graph.chunks.at(chunk))) {
+        return false;
+    } else {
+        Besides beside = Besides.of(graph, chunk);
+        return beside.isOpen() && !beside.isGlowing();
+    }
 }
 
 bool isUnboundedAir(ref const Graph graph, const(Chunk)* chunk) {
@@ -974,7 +1050,7 @@ void measureFresh(ref Graph graph, ChunkSlot chunk) {
 void remeasureAround(ref Graph graph, ChunkSlot chunk) {
     foreach (direction; DIRECTIONS) {
         Maybe!ChunkSlot beside = graph.chunkNeighborSlot(chunk, direction);
-        if (beside.exists && graph.chunks.lightAt(beside.value).marks.has(LightMark.known)) {
+        if (beside.exists && graph.chunks.lightAt(beside.value).marks.has(LightMark.known) && deepBeside(graph, beside.value) == DeepBeside.passedOver) {
             graph.chunks.remeasureRoom(beside.value);
         }
     }
@@ -1005,5 +1081,5 @@ bool isLightAwaited(ref const Graph graph, ChunkSlot chunk) {
 }
 
 bool isAwaitedBeside(ref const Graph graph, Maybe!ChunkSlot beside) {
-    return beside.exists && graph.chunks.lightAt(beside.value).marks.has(LightMark.surrounded) && graph.chunks.lightAt(beside.value).isQueued();
+    return beside.exists && graph.chunks.lightAt(beside.value).isBringingLight();
 }

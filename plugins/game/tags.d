@@ -1,6 +1,5 @@
 module plugins.game.tags;
 
-import core.stdc.math : floorf;
 import base.array : Array;
 import base.hashmap : FIBONACCI_MULTIPLIER;
 import base.maybe : Maybe;
@@ -14,13 +13,13 @@ import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
+import plugins.game.names : NAME_CAPACITY, spanText;
 import plugins.game.naming : Label;
 import plugins.game.save : Reader, Remap, Section, Writer;
 
 enum string TAGS_SECTION = "game:tags";
 enum uint MOST_PLACINGS = 1 << 20;
 enum uint TAG_CAPACITY = 128;
-enum uint TAG_SECONDS_IN_A_MINUTE = 60;
 enum uint PLACED_BY_YOU = 0;
 enum uint TAG_CORNER_SHIFT = 32;
 enum ulong LAID_SALT = 0x4C_4149_44;
@@ -116,21 +115,22 @@ Tag tagOf(ref const Game game, BlockSpot at) {
 }
 
 const(char)[] tagText(Tag tag, char[] buffer) {
+    char[NAME_CAPACITY] spanned;
+    const(char)[] at = spanText(tag.placing.when, spanned[]);
     final switch (tag.origin) {
         case Origin.asMade:
-            return printed(buffer, "tag: part of the place as it was made");
+            return printed(buffer, "This block has always been here.");
         case Origin.changed:
-            return printed(buffer, "tag: changed since the place was made, and nobody set it down");
+            return printed(buffer, "This block was changed, but nobody placed it.");
         case Origin.laid:
-            return printed(buffer, "tag: set down by %.*s, %.0f years before you came", cast(int) tag.who.length, tag.who.ptr, cast(double) tag.years);
+            return printed(buffer, "Placed by %.*s, %.0f years before you came.", cast(int) tag.who.length, tag.who.ptr, cast(double) tag.years);
         case Origin.placed:
-            uint seconds = cast(uint) floorf(tag.placing.when.value);
             if (tag.placing.by.clone == PLACED_BY_YOU) {
-                return printed(buffer, "tag: set down by you at %u:%02u", seconds / TAG_SECONDS_IN_A_MINUTE, seconds % TAG_SECONDS_IN_A_MINUTE);
+                return printed(buffer, "Placed by you, %.*s into this world.", cast(int) at.length, at.ptr);
             } else if (tag.placing.by.name.length > 0) {
-                return printed(buffer, "tag: set down by your clone %.*s at %u:%02u", cast(int) tag.placing.by.name.length, tag.placing.by.name.text.ptr, seconds / TAG_SECONDS_IN_A_MINUTE, seconds % TAG_SECONDS_IN_A_MINUTE);
+                return printed(buffer, "Placed by your clone %.*s, %.*s into this world.", cast(int) tag.placing.by.name.length, tag.placing.by.name.text.ptr, cast(int) at.length, at.ptr);
             } else {
-                return printed(buffer, "tag: set down by clone %u at %u:%02u", tag.placing.by.clone, seconds / TAG_SECONDS_IN_A_MINUTE, seconds % TAG_SECONDS_IN_A_MINUTE);
+                return printed(buffer, "Placed by clone %u, %.*s into this world.", tag.placing.by.clone, cast(int) at.length, at.ptr);
             }
     }
 }

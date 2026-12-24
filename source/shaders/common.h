@@ -49,6 +49,7 @@ BOUND(0, 0) uniform Common {
     float dark_sight;
     uvec4 hazy_materials[2];
     uvec4 clear_materials[2];
+    uvec4 faceted_materials[2];
     uvec4 lens_only[SET_VECTORS];
     vec4 body_seeing[SPECTRUM_BANDS];
     vec4 lens_planes[LENS_CELLS * CELL_FACES];

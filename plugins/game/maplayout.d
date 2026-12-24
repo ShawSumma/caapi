@@ -8,7 +8,7 @@ import client.drawing : ScreenPoint;
 import plugins.game.areas : AreaId, areaTitle;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Hud;
-import plugins.game.mapgraph : Card, GridCell, MapGraph, Row, isOpened, markName, signOf;
+import plugins.game.mapgraph : Card, GridCell, MapGraph, Row, isOpened, markName;
 import plugins.game.marks : MOST_MARKS;
 
 enum uint MOST_SHOWN_ROOMS = 2;
@@ -21,7 +21,7 @@ enum uint GAP_COLUMNS = 4;
 enum float GAP_ROWS = 0.75f;
 enum float LANE_STEP = 3;
 enum uint WAY_COVER = 4;
-enum string STRIP_LABEL = "marks in no known place:";
+enum string STRIP_LABEL = "Marks outside any named place:";
 
 static assert(MOST_MARKS < 100, "a mark's chip holds two digits or a plus and two digits");
 
@@ -105,10 +105,10 @@ float chipStep(ref const Hud hud) {
     return chipWidth(hud) + hud.padding();
 }
 
-float cardWidth(ref const Hud hud) {
+float cardWidth(ref const Hud hud, ref const MapGraph graph) {
     size_t longest = 0;
-    foreach (ref kind; hud.tables.areaKinds.slice()) {
-        longest = higherOf(longest, kind.title.length);
+    foreach (ref row; graph.rows.slice()) {
+        longest = higherOf(longest, hud.tables.areaKinds.slice().areaTitle(row.area).length);
     }
     return hud.columns(cast(uint) longest + MOST_INDENTS * INDENT_COLUMNS) + CHIPS_RESERVED * chipStep(hud) + 2 * hud.padding();
 }
@@ -134,23 +134,42 @@ uint mostRoomsOf(ref const MapGraph graph) {
     return most;
 }
 
-GridCell extentOf(ref const MapGraph graph) {
-    GridCell extent = GridCell(0, 0);
+struct Extent {
+    GridCell first;
+    GridCell last;
+
+    int columns() const {
+        return last.column - first.column + 1;
+    }
+
+    int lines() const {
+        return last.line - first.line + 1;
+    }
+}
+
+Extent extentOf(ref const MapGraph graph) {
+    Extent extent;
     foreach (ref card; graph.cards.slice()) {
-        extent.column = higherOf(extent.column, card.cell.column * signOf(card.cell.column));
-        extent.line = higherOf(extent.line, card.cell.line * signOf(card.cell.line));
+        extent.first = GridCell(lowerOf(extent.first.column, card.cell.column), lowerOf(extent.first.line, card.cell.line));
+        extent.last = GridCell(higherOf(extent.last.column, card.cell.column), higherOf(extent.last.line, card.cell.line));
     }
     return extent;
 }
 
+Box spanOf(Sizes sizes, Extent extent) {
+    float w = extent.columns() * (sizes.cardW + sizes.gapX) - sizes.gapX;
+    float h = extent.lines() * (sizes.cellH + sizes.gapY) - sizes.gapY;
+    return Box(extent.first.column * (sizes.cardW + sizes.gapX), extent.first.line * (sizes.cellH + sizes.gapY), w, h);
+}
+
 Sizes sizesFor(ref const Hud hud, ref const MapGraph graph, Box area) {
-    Sizes least = sizesOf(hud, Showing.full, MOST_SHOWN_ROOMS, cardWidth(hud));
+    Sizes least = sizesOf(hud, Showing.full, MOST_SHOWN_ROOMS, cardWidth(hud, graph));
     if (!isFitting(graph, least, area)) {
         return sizesOf(hud, Showing.titles, 0, least.cardW);
     } else {
-        GridCell extent = extentOf(graph);
-        float wide = floorf((area.w / 2 - extent.column * least.gapX) / (extent.column + 0.5f));
-        float tall = (area.h / 2 - extent.line * least.gapY) / (extent.line + 0.5f);
+        Extent extent = extentOf(graph);
+        float wide = floorf((area.w + least.gapX) / extent.columns() - least.gapX);
+        float tall = (area.h + least.gapY) / extent.lines() - least.gapY;
         uint lines = cast(uint) higherOf(floorf(tall / least.rowH), 0.0f);
         uint rooms = MOST_SHOWN_ROOMS;
         if (lines > MOST_SHOWN_ROOMS + 2) {
@@ -161,16 +180,13 @@ Sizes sizesFor(ref const Hud hud, ref const MapGraph graph, Box area) {
     }
 }
 
-ScreenPoint originOf(Sizes sizes, Box area, ScreenPoint by) {
-    return ScreenPoint(floorf(area.x + (area.w - sizes.cardW) / 2 + by.x), floorf(area.y + (area.h - sizes.cellH) / 2 + by.y));
+ScreenPoint originOf(ref const MapGraph graph, Sizes sizes, Box area, ScreenPoint by) {
+    Box span = spanOf(sizes, extentOf(graph));
+    return ScreenPoint(floorf(area.x + (area.w - span.w) / 2 - span.x + by.x), floorf(area.y + (area.h - span.h) / 2 - span.y + by.y));
 }
 
 Box cellBoxAt(ScreenPoint origin, Sizes sizes, GridCell cell) {
     return Box(origin.x + cell.column * (sizes.cardW + sizes.gapX), origin.y + cell.line * (sizes.cellH + sizes.gapY), sizes.cardW, sizes.cellH);
-}
-
-bool isWithin(Box outer, Box inner) {
-    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 }
 
 Box overlapOf(Box one, Box other) {
@@ -185,12 +201,8 @@ bool isMeeting(Box one, Box other) {
 }
 
 bool isFitting(ref const MapGraph graph, Sizes sizes, Box area) {
-    ScreenPoint origin = originOf(sizes, area, ScreenPoint(0, 0));
-    size_t index = 0;
-    while (index < graph.cards.length && isWithin(area, cellBoxAt(origin, sizes, graph.cards.ptr[index].cell))) {
-        index += 1;
-    }
-    return index == graph.cards.length;
+    Box span = spanOf(sizes, extentOf(graph));
+    return span.w <= area.w && span.h <= area.h;
 }
 
 float labelLeft(ref const Hud hud, float x, ubyte depth) {
@@ -415,7 +427,7 @@ Picture pictureOf(ref const Hud hud, ref const Game game, ref const MapGraph gra
     Picture picture;
     picture.sizes = sizes;
     picture.area = area;
-    picture.origin = originOf(sizes, area, by);
+    picture.origin = originOf(graph, sizes, area, by);
     picture.standIn.resize(graph.rows.length);
     picture.chips.resize(graph.chips.length);
     foreach (index; 0 .. cast(uint) graph.cards.length) {

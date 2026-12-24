@@ -5,7 +5,7 @@ import base.stdio : printed;
 import common.character.controller : MovementMode;
 import contract.flags : Flags;
 import plugins.crafting.inventory : Cycle;
-import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, extraOf, isExtra, isSameKey;
+import plugins.game.bindings : ACTION_COUNT, Action, Bindings, Bound, Extra, KEY_NAME_CAPACITY, extraOf, isExtra, isSameKey;
 import plugins.game.clones : toggleRecording;
 import plugins.game.dropping : DropAmount, dropHeld;
 import plugins.game.game : Game;
@@ -13,7 +13,7 @@ import plugins.game.keys : Key, KeyStroke;
 import plugins.game.mapgraph : choiceStepOf, confirmChosen, isMapShown, markHere, removeChosen, renameChosen, stepChoice;
 import plugins.game.marks : leadToNextMark;
 import plugins.game.naming : Naming;
-import plugins.game.screens : toggleInventory;
+import plugins.game.screens : toggleCatalog, toggleInventory;
 import plugins.game.senses : nextPreset;
 import plugins.game.slots : pickBlock, turnHeldBundle;
 import plugins.game.ui : Screen;
@@ -23,7 +23,13 @@ enum string ENTER_KEY = "Return";
 enum string ERASE_KEY = "BackSpace";
 enum string MARK_HERE_KEY = "space";
 enum string RENAME_KEY = "n";
-enum string REMOVE_KEY = ERASE_KEY;
+enum string REMOVE_KEY = "Delete";
+enum char CAP_OPENS = '\x01';
+enum char CAP_CLOSES = '\x02';
+enum char CAP_SPACE = '\x03';
+enum size_t CAP_CAPACITY = KEY_NAME_CAPACITY + 2;
+enum string CLOSE_LABEL = "Close \x01Esc\x02";
+enum string NAMING_KEYS = "\x01Enter\x02 Save  \x01Esc\x02 Cancel";
 enum size_t BUTTON_NAME_CAPACITY = 12;
 enum string BUTTON_PREFIX = "button";
 
@@ -42,23 +48,28 @@ struct KeyLabel {
 }
 
 immutable KeyLabel[] KEY_LABELS = [
-    KeyLabel("button1", "left mouse"),
-    KeyLabel("button2", "middle mouse"),
-    KeyLabel("button3", "right mouse"),
-    KeyLabel("button4", "wheel up"),
-    KeyLabel("button5", "wheel down"),
-    KeyLabel("Shift_L", "left shift"),
+    KeyLabel("button1", "Left mouse"),
+    KeyLabel("button2", "Middle mouse"),
+    KeyLabel("button3", "Right mouse"),
+    KeyLabel("button4", "Wheel up"),
+    KeyLabel("button5", "Wheel down"),
+    KeyLabel("Shift_L", "Left Shift"),
     KeyLabel("bracketleft", "["),
     KeyLabel("bracketright", "]"),
     KeyLabel("minus", "-"),
     KeyLabel("equal", "="),
-    KeyLabel("Left", "left arrow"),
-    KeyLabel("Right", "right arrow"),
-    KeyLabel("Up", "up arrow"),
-    KeyLabel("Down", "down arrow"),
-    KeyLabel("Return", "enter"),
-    KeyLabel("BackSpace", "backspace"),
+    KeyLabel("Left", "Left arrow"),
+    KeyLabel("Right", "Right arrow"),
+    KeyLabel("Up", "Up arrow"),
+    KeyLabel("Down", "Down arrow"),
+    KeyLabel("space", "Space"),
+    KeyLabel(ESCAPE_KEY, "Esc"),
+    KeyLabel(ENTER_KEY, "Enter"),
+    KeyLabel(ERASE_KEY, "Backspace"),
+    KeyLabel(REMOVE_KEY, "Delete"),
 ];
+
+enum string LETTER_LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 const(char)[] keyLabel(const(char)[] name) {
     size_t index = 0;
@@ -68,10 +79,26 @@ const(char)[] keyLabel(const(char)[] name) {
     if (index < KEY_LABELS.length) {
         return KEY_LABELS[index].label;
     } else if (name.length == 0) {
-        return "unbound";
+        return "Not set";
+    } else if (name.length == 1 && name[0] >= 'a' && name[0] <= 'z') {
+        return LETTER_LABELS[name[0] - 'a' .. name[0] - 'a' + 1];
     } else {
         return name;
     }
+}
+
+const(char)[] keyCap(const(char)[] name, char[] buffer) {
+    const(char)[] label = keyLabel(name);
+    buffer[0] = CAP_OPENS;
+    foreach (index, letter; label) {
+        if (letter == ' ') {
+            buffer[index + 1] = CAP_SPACE;
+        } else {
+            buffer[index + 1] = letter;
+        }
+    }
+    buffer[label.length + 1] = CAP_CLOSES;
+    return buffer[0 .. label.length + 2];
 }
 
 immutable Maybe!Key[ACTION_COUNT] HELD_KEYS = [
@@ -226,7 +253,7 @@ struct Controls {
                 toggleInventory(game);
                 return Request.nothing;
             case Action.catalog:
-                game.toggle(Screen.catalog);
+                toggleCatalog(game);
                 return Request.nothing;
             case Action.journal:
                 game.toggle(Screen.journal);

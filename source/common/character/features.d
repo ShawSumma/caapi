@@ -9,10 +9,12 @@ import base.numbers : clamped, higherOf, isNan, lowerOf;
 import base.units : Length;
 import base.vector3 : Vec3, cross, dot, magnitude, minus, plus, scaled, unit;
 import common.chart : Matrix3, gridJacobian, inverted;
+import common.detail : DetailSampler;
 import common.graph : Graph;
 import common.material : MaterialSet, has;
 import common.neighbors : Lacking, chunkNeighborSlot, indexIn, isInside, materialNear;
 import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState;
+import common.perception : Bend;
 import common.position : Position;
 import common.traversal : NodeVisit, VisitQueue;
 import contract.material : Material;
@@ -26,6 +28,8 @@ enum uint CELL_CORNERS = 8;
 enum uint CELL_FACES = 6;
 enum uint QUAD_CORNERS = 4;
 enum uint VERTEX_MARKS = 4;
+enum float LEAST_FACET = 1e-9f;
+enum float SAME_DISTANCE = 1e-5f;
 
 struct Quad {
     Vec3!float[QUAD_CORNERS] corners;
@@ -175,6 +179,41 @@ struct Hexahedron {
     }
 }
 
+struct Facets {
+    Quad[2] quads;
+    uint count;
+
+    static Facets of(ref const Quad face) {
+        Facets made;
+        foreach (turn; 1 .. QUAD_CORNERS - 1) {
+            Vec3!float across = face.corners[turn].minus(face.corners[0]).cross(face.corners[turn + 1].minus(face.corners[0]));
+            float size = across.magnitude;
+            if (size > LEAST_FACET) {
+                made.quads[made.count] = Quad([face.corners[0], face.corners[turn], face.corners[turn + 1], face.corners[turn + 1]], across.scaled(1 / size));
+                made.count += 1;
+            }
+        }
+        return made;
+    }
+}
+
+CellFace bentFace(ref const CellFace plain, ref const Hexahedron bent) {
+    CellFace made = plain;
+    foreach (index, from; plain.from) {
+        made.quad.corners[index] = bent.corners[from];
+    }
+    return made;
+}
+
+Hexahedron bentCell(ref DetailSampler shaper, LocalFrame frame, Mat4!float toNode, Vec3!int cell, ref const Bend bend) {
+    Hexahedron made;
+    foreach (corner; 0 .. CELL_CORNERS) {
+        Vec3!int vertex = Vec3!int(cell.x + (corner & 1), cell.y + ((corner >> 1) & 1), cell.z + ((corner >> 2) & 1));
+        made.corners[corner] = frame.klein((toNode * shaper.bentCorner(vertex, bend)).toPoint());
+    }
+    return made;
+}
+
 struct LocalFrame {
     Motion!float toBody;
 
@@ -258,13 +297,52 @@ struct Features {
     Array!(Vec3!float) corners;
     Bits met;
     MaterialSet solid;
+    Bend bend;
+    DetailSampler shaper;
     uint unloaded;
 
     bool isLoaded() const {
         return unloaded == 0;
     }
 
+    bool isBuried(Vec3!float point) const {
+        float nearest = float.infinity;
+        float facing = 0;
+        foreach (ref quad; quads.slice()) {
+            float distance = quad.distanceTo(point);
+            float separation = quad.separation(point);
+            if (distance < nearest - SAME_DISTANCE || (distance < nearest + SAME_DISTANCE && fabsf(separation) > fabsf(facing))) {
+                nearest = lowerOf(distance, nearest);
+                facing = separation;
+            }
+        }
+        return facing < 0;
+    }
+
+    bool isAnyBuried(const(Vec3!float)[] points) const {
+        size_t index = 0;
+        while (index < points.length && !isBuried(points[index])) {
+            index += 1;
+        }
+        return index < points.length;
+    }
+
+    Maybe!float highestGround(Vec3!float up, float low, float high) const {
+        Maybe!float found;
+        foreach (ref quad; quads.slice()) {
+            float rate = quad.normal.dot(up);
+            if (rate > 0) {
+                float height = quad.normal.dot(quad.corners[0]) / rate;
+                if (height >= low && height <= high && (!found.exists || height > found.value) && quad.isAbove(up.scaled(height))) {
+                    found = Maybe!float.of(height);
+                }
+            }
+        }
+        return found;
+    }
+
     void release() {
+        shaper.release();
         quads.release();
         quadBounds.release();
         edges.release();
@@ -273,7 +351,7 @@ struct Features {
         met.release();
     }
 
-    void begin(MaterialSet chosen) {
+    void begin(MaterialSet chosen, Bend chosenBend) {
         quads.clear();
         quadBounds.clear();
         edges.clear();
@@ -281,10 +359,14 @@ struct Features {
         corners.clear();
         unloaded = 0;
         solid = chosen;
+        bend = chosenBend;
+        if (!bend.isPlain() && shaper.scratch is null) {
+            shaper.setupShape();
+        }
     }
 
     void collect(ref const Graph graph, Position body, Length reach, MaterialSet chosen) {
-        begin(chosen);
+        begin(chosen, Bend.init);
         visitCells(graph, body, reach, this);
     }
 
@@ -298,12 +380,20 @@ struct Features {
             size_t side = graph.layout.dimension + 1;
             met.cover(side * side * side * VERTEX_MARKS);
             met.clearAll();
+            if (!bend.isPlain()) {
+                shaper.begin(graph, slot);
+            }
             foreach (x; range.low.x .. range.high.x + 1) {
                 foreach (y; range.low.y .. range.high.y + 1) {
                     foreach (z; range.low.z .. range.high.z + 1) {
                         Vec3!int cell = Vec3!int(x, y, z);
                         if (cells.isSolid(cell, Vec3!int(0, 0, 0)) && cells.hasExposedFace(cell)) {
-                            addCell(cells, frame.between(toNode, walls.low(cell), walls.high(cell)), cell);
+                            Hexahedron plain = frame.between(toNode, walls.low(cell), walls.high(cell));
+                            if (bend.isPlain()) {
+                                addCell(cells, plain, cell);
+                            } else {
+                                addBentCell(cells, plain, bentCell(shaper, frame, toNode, cell, bend), cell);
+                            }
                         }
                     }
                 }
@@ -323,6 +413,27 @@ struct Features {
                     CellFace made = hexahedron.sided(axis, sign);
                     quads.append(made.quad);
                     quadBounds.append(Box.around(made.quad.corners[]));
+                    addBoundary(made, cell, cells.graph.layout.dimension + 1);
+                }
+            }
+        }
+    }
+
+    void addBentCell(ref const ChunkCellsNear cells, Hexahedron plain, Hexahedron bent, Vec3!int cell) {
+        foreach (axis; 0 .. 3) {
+            foreach (side; 0 .. 2) {
+                int sign = sideSign(side);
+                if (!cells.isSolid(cell, offsetAlong(axis, sign))) {
+                    CellFace flat = plain.sided(axis, sign);
+                    CellFace made = bentFace(flat, bent);
+                    Facets facets = Facets.of(made.quad);
+                    foreach (ref facet; facets.quads[0 .. facets.count]) {
+                        quads.append(facet);
+                        quadBounds.append(Box.around(facet.corners[]));
+                    }
+                    Edge fold = Edge([made.quad.corners[0], made.quad.corners[2]]);
+                    edges.append(fold);
+                    edgeBounds.append(Box.around(fold.ends[]));
                     addBoundary(made, cell, cells.graph.layout.dimension + 1);
                 }
             }

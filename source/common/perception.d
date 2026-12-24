@@ -5,7 +5,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : PI, clamped, higherOf, lowerOf;
 import base.stdio : printed;
-import base.units : Length, Ratio, Time;
+import base.units : Blocks, Length, Ratio, Time;
 import common.color : COLOR_CHANNELS, Eye, SEEN_CHANNELS, Seen, SpectralFilter, Spectrum, SpectrumMap, directionOf, dotOf, spectrumOf;
 import common.content.declarations : declare;
 import common.content.graph : ContentGraph, PROBLEM_CAPACITY;
@@ -48,7 +48,7 @@ enum uint GRAIN_OCTAVES = 4;
 
 immutable float[SHAPE_OCTAVES] SHAPE_FREQUENCIES = [0.5f, 0.25f, 0.125f];
 immutable float[GRAIN_OCTAVES] GRAIN_FREQUENCIES = [8, 4, 2, 1];
-immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["red", "green", "blue", "fourth", "fifth"];
+immutable string[COLOR_CHANNELS] SPECTRUM_BAND_NAMES = ["red", "green", "blue", "4th color", "5th color"];
 
 enum Channel : ubyte {
     walkSpeed,
@@ -129,20 +129,20 @@ enum DialGroup : ubyte {
 }
 
 immutable string[DialGroup.max + 1] DIAL_GROUP_TITLES = [
-    DialGroup.worldShapes: "world shapes: frequencies of the surface of the world, in cycles per block",
-    DialGroup.surfaceColor: "surface color: frequencies of block color across surfaces, in cycles per block",
-    DialGroup.colorSpectrum: "color spectrum: the five bands a color is made of, before the eye",
-    DialGroup.grain: "texture grain: frequencies of the noise on block faces, in cycles per block",
-    DialGroup.body: "body",
-    DialGroup.view: "view",
-    DialGroup.warp: "warp",
-    DialGroup.firstEye: "first direction of the eye",
-    DialGroup.secondEye: "second direction of the eye",
-    DialGroup.thirdEye: "third direction of the eye",
-    DialGroup.sharpening: "texture sharpening",
-    DialGroup.shading: "shading of faces",
-    DialGroup.oreSight: "ore sight",
-    DialGroup.soughtMarks: "marks on sought blocks",
+    DialGroup.worldShapes: "Shape of the ground",
+    DialGroup.surfaceColor: "Color patches",
+    DialGroup.colorSpectrum: "The 5 basic colors",
+    DialGroup.grain: "Textures",
+    DialGroup.body: "Body",
+    DialGroup.view: "View",
+    DialGroup.warp: "Swaying",
+    DialGroup.firstEye: "What you see as red",
+    DialGroup.secondEye: "What you see as green",
+    DialGroup.thirdEye: "What you see as blue",
+    DialGroup.sharpening: "Sharpness",
+    DialGroup.shading: "Shading",
+    DialGroup.oreSight: "Ore sight",
+    DialGroup.soughtMarks: "Highlight on the blocks you look for",
 ];
 
 enum Reading : ubyte {
@@ -173,61 +173,65 @@ struct Dial {
 }
 
 immutable Dial[CHANNEL_COUNT] DIALS = [
-    Channel.walkSpeed: Dial(DialGroup.body, "walk speed", "faster", "slower", -2, 2, 0.2f),
-    Channel.gravity: Dial(DialGroup.body, "weight", "heavier", "lighter", -2, 2, 0.2f),
-    Channel.jumpHeight: Dial(DialGroup.body, "jump height", "higher jumps", "lower jumps", -2, 2, 0.2f),
-    Channel.fieldOfView: Dial(DialGroup.view, "field of view", "wider view", "narrower view", -1, 1, 0.1f),
-    Channel.eyeOffset: Dial(DialGroup.view, "eye behind", "outside yourself", "outside yourself", 0, 2, 0.1f),
-    Channel.warp: Dial(DialGroup.warp, "strength", "swaying", "swaying", 0, 0.15f, 0.015f),
-    Channel.warpFrequency: Dial(DialGroup.warp, "frequency", "tight ripples", "wide ripples", -2, 2, 0.2f),
-    Channel.warpSpeed: Dial(DialGroup.warp, "speed", "quick sway", "slow sway", -1, 3, 0.25f),
-    Channel.firstEyeRed: Dial(DialGroup.firstEye, "red", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "green", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "blue", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "fourth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "fifth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.secondEyeRed: Dial(DialGroup.secondEye, "red", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "green", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "blue", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "fourth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "fifth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "red", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "green", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "blue", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "fourth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "fifth", "colors shifted", "colors shifted", -2, 2, 0.1f),
-    Channel.afterimage: Dial(DialGroup.view, "trails", "trails", "trails", 0, 1, 0.1f),
-    Channel.textureSharpen: Dial(DialGroup.sharpening, "strength", "sharp textures", "soft textures", -1, 3, 0.25f),
-    Channel.textureSharpenScale: Dial(DialGroup.sharpening, "size", "broad sharpening", "fine sharpening", -1.5f, 4, 0.5f),
-    Channel.flatten: Dial(DialGroup.view, "flattening", "flattened", "flattened", 0, 0.85f, 0.1f),
-    Channel.shapeFrequency: Dial(DialGroup.worldShapes, "centre", "shape tune up", "shape tune down", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock, PLAIN_SHAPE_FREQUENCY),
-    Channel.shapeWidth: Dial(DialGroup.worldShapes, "width", "wide shape band", "tight shape band", -0.75f, 3, 0.25f, Reading.octaves, PLAIN_SHAPE_WIDTH),
-    Channel.shapeGain: Dial(DialGroup.worldShapes, "gain", "craggy shapes", "smoothed shapes", -1, 4, 0.5f, Reading.gain),
-    Channel.shapeReach: Dial(DialGroup.worldShapes, "most a corner moves", "shapes reach far", "shapes held in", -0.5f, 3.5f, 0.25f, Reading.blocks, PLAIN_SHAPE_REACH),
-    Channel.shapeDistance: Dial(DialGroup.worldShapes, "fades out by", "shapes seen far", "shapes seen near", -1.5f, 1.5f, 0.5f, Reading.units, PLAIN_DETAIL_DISTANCE),
-    Channel.patchFrequency: Dial(DialGroup.surfaceColor, "centre", "patch tune up", "patch tune down", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock, PLAIN_PATCH_FREQUENCY),
-    Channel.patchWidth: Dial(DialGroup.surfaceColor, "width", "wide patch band", "tight patch band", -0.75f, 3, 0.25f, Reading.octaves, PLAIN_PATCH_WIDTH),
-    Channel.patchGain: Dial(DialGroup.surfaceColor, "gain", "blotchy blocks", "bleeding colors", -1, 4, 0.5f, Reading.gain),
-    Channel.patchDistance: Dial(DialGroup.surfaceColor, "fades out by", "patches seen far", "patches seen near", -1.5f, 1.5f, 0.5f, Reading.units, PLAIN_DETAIL_DISTANCE),
-    Channel.spectrumBand: Dial(DialGroup.colorSpectrum, "centre", "spectrum aim up", "spectrum aim down", -1, 3, 0.5f, Reading.spectrumPlace, PLAIN_SPECTRUM_BAND),
-    Channel.spectrumWidth: Dial(DialGroup.colorSpectrum, "width", "wide spectrum cut", "thin spectrum cut", -0.75f, 4, 0.25f, Reading.bandsWide, PLAIN_SPECTRUM_BANDS_WIDE),
-    Channel.spectrumGain: Dial(DialGroup.colorSpectrum, "gain", "loud hue band", "muted hue band", -1, 3, 0.25f, Reading.gain),
-    Channel.spectrumShift: Dial(DialGroup.colorSpectrum, "shift", "hues slid up", "hues slid down", -4, 4, 0.5f, Reading.bandsMoved),
-    Channel.grainFrequency: Dial(DialGroup.grain, "centre", "grain tune up", "grain tune down", -2, 3, 0.5f, Reading.cyclesPerBlock, PLAIN_GRAIN_FREQUENCY),
-    Channel.grainWidth: Dial(DialGroup.grain, "width", "wide grain band", "tight grain band", -1.75f, 5, 0.25f, Reading.octaves, PLAIN_GRAIN_WIDTH),
-    Channel.grainGain: Dial(DialGroup.grain, "gain", "gritty grain", "hushed grain", -1, 4, 0.5f, Reading.gain),
-    Channel.grainShift: Dial(DialGroup.grain, "shift", "grain made finer", "grain made coarser", -3, 3, 0.5f, Reading.octaveShift),
-    Channel.cornerShading: Dial(DialGroup.shading, "dark corners", "deep corners", "faint corners", -1, 3, 0.25f, Reading.gain),
-    Channel.oreSight: Dial(DialGroup.oreSight, "strength", "seeing ore", "seeing ore", 0, 1, 0.1f),
-    Channel.oreSightGrey: Dial(DialGroup.oreSight, "grey left", "brighter ore sight", "darker ore sight", -1, 3, 0.25f),
-    Channel.starCount: Dial(DialGroup.oreSight, "stars", "more stars", "fewer stars", -0.05f, 0.45f, 0.05f),
-    Channel.starSize: Dial(DialGroup.oreSight, "star size", "bigger stars", "smaller stars", -2, 2, 0.2f),
-    Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "hue change", "motley marks", "uniform marks", -1, 3, 0.25f, Reading.huesPerUnit, PLAIN_SOUGHT_SPREAD),
-    Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "hue turning", "flickering marks", "steady marks", -1, 3, 0.25f, Reading.huesPerSecond, PLAIN_SOUGHT_RATE),
-    Channel.markRim: Dial(DialGroup.soughtMarks, "width of outlines", "bold marks", "fine marks", -0.75f, 3, 0.25f, Reading.gain),
-    Channel.nightSight: Dial(DialGroup.view, "night sight", "night sight", "night blindness", -2, 2, 0.2f),
-    Channel.darkColor: Dial(DialGroup.view, "color in the dark", "colors in the dark", "grey in dim light", -2, 2, 0.2f),
+    Channel.walkSpeed: Dial(DialGroup.body, "Walking speed", "Faster", "Slower", -2, 2, 0.2f),
+    Channel.gravity: Dial(DialGroup.body, "Weight", "Heavier", "Lighter", -2, 2, 0.2f),
+    Channel.jumpHeight: Dial(DialGroup.body, "Jump height", "Higher jumps", "Lower jumps", -2, 2, 0.2f),
+    Channel.fieldOfView: Dial(DialGroup.view, "Field of view", "Wider view", "Narrower view", -1, 1, 0.1f),
+    Channel.eyeOffset: Dial(DialGroup.view, "View from behind", "View from behind", "View from behind", 0, 2, 0.1f),
+    Channel.warp: Dial(DialGroup.warp, "Strength", "Swaying", "Swaying", 0, 0.15f, 0.015f),
+    Channel.warpFrequency: Dial(DialGroup.warp, "Narrowness of the waves", "Narrow waves", "Wide waves", -2, 2, 0.2f),
+    Channel.warpSpeed: Dial(DialGroup.warp, "Speed", "Fast swaying", "Slow swaying", -1, 3, 0.25f),
+    Channel.firstEyeRed: Dial(DialGroup.firstEye, "From red", "More red from red", "Less red from red", -2, 2, 0.1f),
+    Channel.firstEyeGreen: Dial(DialGroup.firstEye, "From green", "More red from green", "Less red from green", -2, 2, 0.1f),
+    Channel.firstEyeBlue: Dial(DialGroup.firstEye, "From blue", "More red from blue", "Less red from blue", -2, 2, 0.1f),
+    Channel.firstEyeFourth: Dial(DialGroup.firstEye, "From the 4th color", "More red from 4th color", "Less red from 4th color", -2, 2, 0.1f),
+    Channel.firstEyeFifth: Dial(DialGroup.firstEye, "From the 5th color", "More red from 5th color", "Less red from 5th color", -2, 2, 0.1f),
+    Channel.secondEyeRed: Dial(DialGroup.secondEye, "From red", "More green from red", "Less green from red", -2, 2, 0.1f),
+    Channel.secondEyeGreen: Dial(DialGroup.secondEye, "From green", "More green from green", "Less green from green", -2, 2, 0.1f),
+    Channel.secondEyeBlue: Dial(DialGroup.secondEye, "From blue", "More green from blue", "Less green from blue", -2, 2, 0.1f),
+    Channel.secondEyeFourth: Dial(DialGroup.secondEye, "From the 4th color", "More green from 4th color", "Less green from 4th color", -2, 2, 0.1f),
+    Channel.secondEyeFifth: Dial(DialGroup.secondEye, "From the 5th color", "More green from 5th color", "Less green from 5th color", -2, 2, 0.1f),
+    Channel.thirdEyeRed: Dial(DialGroup.thirdEye, "From red", "More blue from red", "Less blue from red", -2, 2, 0.1f),
+    Channel.thirdEyeGreen: Dial(DialGroup.thirdEye, "From green", "More blue from green", "Less blue from green", -2, 2, 0.1f),
+    Channel.thirdEyeBlue: Dial(DialGroup.thirdEye, "From blue", "More blue from blue", "Less blue from blue", -2, 2, 0.1f),
+    Channel.thirdEyeFourth: Dial(DialGroup.thirdEye, "From the 4th color", "More blue from 4th color", "Less blue from 4th color", -2, 2, 0.1f),
+    Channel.thirdEyeFifth: Dial(DialGroup.thirdEye, "From the 5th color", "More blue from 5th color", "Less blue from 5th color", -2, 2, 0.1f),
+    Channel.afterimage: Dial(DialGroup.view, "Trails", "Trails", "Trails", 0, 1, 0.1f),
+    Channel.textureSharpen: Dial(DialGroup.sharpening, "Strength", "Sharp textures", "Soft textures", -1, 3, 0.25f),
+    Channel.textureSharpenScale: Dial(DialGroup.sharpening, "Size", "Broad sharpening", "Fine sharpening", -1.5f, 4, 0.5f),
+    Channel.flatten: Dial(DialGroup.view, "Flatness", "Flattened", "Flattened", 0, 0.85f, 0.1f),
+    Channel.shapeFrequency: Dial(DialGroup.worldShapes, "Size of the shapes", "Smaller shapes change", "Larger shapes change", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock, PLAIN_SHAPE_FREQUENCY),
+    Channel.shapeWidth: Dial(DialGroup.worldShapes, "Range of sizes", "More shapes change", "Fewer shapes change", -0.75f, 3, 0.25f, Reading.octaves, PLAIN_SHAPE_WIDTH),
+    Channel.shapeGain: Dial(DialGroup.worldShapes, "Roughness", "Rougher ground", "Smoother ground", -1, 4, 0.5f, Reading.gain),
+    Channel.shapeReach: Dial(DialGroup.worldShapes, "Largest corner shift", "Shapes bend more", "Shapes bend less", -0.5f, 3.5f, 0.25f, Reading.blocks, PLAIN_SHAPE_REACH),
+    Channel.shapeDistance: Dial(DialGroup.worldShapes, "Fade distance", "Bends seen farther", "Bends seen nearer", -1.5f, 1.5f, 0.5f, Reading.units, PLAIN_DETAIL_DISTANCE),
+    Channel.patchFrequency: Dial(DialGroup.surfaceColor, "Size of the patches", "Smaller color patches", "Larger color patches", -1.5f, 1.5f, 0.5f, Reading.cyclesPerBlock, PLAIN_PATCH_FREQUENCY),
+    Channel.patchWidth: Dial(DialGroup.surfaceColor, "Range of sizes", "More color patches", "Fewer color patches", -0.75f, 3, 0.25f, Reading.octaves, PLAIN_PATCH_WIDTH),
+    Channel.patchGain: Dial(DialGroup.surfaceColor, "Contrast", "Blotchy colors", "Colors run together", -1, 4, 0.5f, Reading.gain),
+    Channel.patchDistance: Dial(DialGroup.surfaceColor, "Fade distance", "Patches seen farther", "Patches seen nearer", -1.5f, 1.5f, 0.5f, Reading.units, PLAIN_DETAIL_DISTANCE),
+    Channel.spectrumBand: Dial(DialGroup.colorSpectrum, "Color that changes", "Later colors change", "Earlier colors change", -1, 3, 0.5f, Reading.spectrumPlace, PLAIN_SPECTRUM_BAND),
+    Channel.spectrumWidth: Dial(DialGroup.colorSpectrum, "Colors around it", "More colors change", "Fewer colors change", -0.75f, 4, 0.25f, Reading.bandsWide, PLAIN_SPECTRUM_BANDS_WIDE),
+    Channel.spectrumGain: Dial(DialGroup.colorSpectrum, "Strength", "Some colors stronger", "Some colors weaker", -1, 3, 0.25f, Reading.gain),
+    Channel.spectrumShift: Dial(DialGroup.colorSpectrum, "Shift", "Colors shifted up", "Colors shifted down", -4, 4, 0.5f, Reading.bandsMoved),
+    Channel.grainFrequency: Dial(DialGroup.grain, "Size of the grain", "Finer grain changes", "Coarser grain changes", -2, 3, 0.5f, Reading.cyclesPerBlock, PLAIN_GRAIN_FREQUENCY),
+    Channel.grainWidth: Dial(DialGroup.grain, "Range of sizes", "More grain changes", "Less grain changes", -1.75f, 5, 0.25f, Reading.octaves, PLAIN_GRAIN_WIDTH),
+    Channel.grainGain: Dial(DialGroup.grain, "Roughness", "Rougher textures", "Smoother textures", -1, 4, 0.5f, Reading.gain),
+    Channel.grainShift: Dial(DialGroup.grain, "Fineness", "Finer textures", "Coarser textures", -3, 3, 0.5f, Reading.octaveShift),
+    Channel.cornerShading: Dial(DialGroup.shading, "Dark corners", "Darker corners", "Lighter corners", -1, 3, 0.25f, Reading.gain),
+    Channel.oreSight: Dial(DialGroup.oreSight, "Strength", "Seeing ore", "Seeing ore", 0, 1, 0.1f),
+    Channel.oreSightGrey: Dial(DialGroup.oreSight, "Remaining gray", "Brighter ore sight", "Darker ore sight", -1, 3, 0.25f),
+    Channel.starCount: Dial(DialGroup.oreSight, "Number of stars", "More stars", "Fewer stars", -0.05f, 0.45f, 0.05f),
+    Channel.starSize: Dial(DialGroup.oreSight, "Star size", "Bigger stars", "Smaller stars", -2, 2, 0.2f),
+    Channel.soughtHueSpread: Dial(DialGroup.soughtMarks, "Number of colors", "Colorful highlights", "Plain highlights", -1, 3, 0.25f, Reading.huesPerUnit, PLAIN_SOUGHT_SPREAD),
+    Channel.soughtHueRate: Dial(DialGroup.soughtMarks, "Color changes", "Flickering highlights", "Steady highlights", -1, 3, 0.25f, Reading.huesPerSecond, PLAIN_SOUGHT_RATE),
+    Channel.markRim: Dial(DialGroup.soughtMarks, "Outline width", "Thick outlines", "Thin outlines", -0.75f, 3, 0.25f, Reading.gain),
+    Channel.nightSight: Dial(DialGroup.view, "Night sight", "Night sight", "Night blindness", -2, 2, 0.2f),
+    Channel.darkColor: Dial(DialGroup.view, "Color in the dark", "Colors in the dark", "Gray in dim light", -2, 2, 0.2f),
 ];
+
+double percentOf(float tuned, float plain) {
+    return 100.0 * tuned / plain;
+}
 
 const(char)[] dialText(Channel channel, float level, char[] buffer) {
     float plain = DIALS[channel].plain;
@@ -235,28 +239,25 @@ const(char)[] dialText(Channel channel, float level, char[] buffer) {
         case Reading.level:
             return printed(buffer, "%+.2f", cast(double) level);
         case Reading.cyclesPerBlock:
-            double frequency = plain * powf(2, level);
-            return printed(buffer, "%.3f /block, waves %.1f blocks", frequency, 1 / frequency);
+            return printed(buffer, "%.1f blocks", cast(double)(1 / (plain * powf(2, level))));
         case Reading.octaves:
-            return printed(buffer, "%.2f octaves", cast(double)(plain + level));
+        case Reading.units:
+            return printed(buffer, "%.0f%%", percentOf(plain + level, plain));
         case Reading.gain:
-            return printed(buffer, "x%.2f", cast(double)(1 + level));
+        case Reading.huesPerUnit:
+            return printed(buffer, "%.0f%%", percentOf(1 + level, 1));
         case Reading.octaveShift:
-            return printed(buffer, "frequency x%.2f", cast(double) powf(2, level));
+            return printed(buffer, "%.0f%%", percentOf(powf(2, level), 1));
         case Reading.blocks:
             return printed(buffer, "%.2f blocks", cast(double)(plain + level));
-        case Reading.units:
-            return printed(buffer, "%.2f units away", cast(double)(plain + level));
         case Reading.spectrumPlace:
-            return printed(buffer, "band %.2f of %u", cast(double)(plain + level), COLOR_CHANNELS);
+            return printed(buffer, "%.1f of %u", cast(double)(plain + level), COLOR_CHANNELS);
         case Reading.bandsWide:
-            return printed(buffer, "%.2f bands", cast(double)(plain + level));
+            return printed(buffer, "%.1f", cast(double)(plain + level));
         case Reading.bandsMoved:
-            return printed(buffer, "%+.2f bands", cast(double) level);
-        case Reading.huesPerUnit:
-            return printed(buffer, "%.2f hue circles per unit", cast(double)(plain * (1 + level)));
+            return printed(buffer, "%+.1f", cast(double) level);
         case Reading.huesPerSecond:
-            return printed(buffer, "%.2f hue circles per second", cast(double)(plain * (1 + level)));
+            return printed(buffer, "%.2f per second", cast(double)(plain * (1 + level)));
     }
 }
 
@@ -386,12 +387,41 @@ struct SurfaceBands {
         return made;
     }
 
+    bool opEquals(SurfaceBands other) const {
+        return added[] == other.added[];
+    }
+
     bool isPlain() const {
         uint octave = 0;
         while (octave < SHAPE_OCTAVES && added[octave] == 0) {
             octave += 1;
         }
         return octave == SHAPE_OCTAVES;
+    }
+}
+
+struct Bend {
+    SurfaceBands bands;
+    float reach = PLAIN_SHAPE_REACH;
+
+    bool isPlain() const {
+        return bands.isPlain();
+    }
+
+    Blocks farthest() const {
+        if (isPlain()) {
+            return Blocks(0);
+        } else {
+            return Blocks(reach);
+        }
+    }
+
+    float shiftOf(ref const float[SHAPE_OCTAVES] heights) const {
+        float shift = bands.added[0] * heights[0];
+        foreach (octave; 1 .. SHAPE_OCTAVES) {
+            shift += bands.added[octave] * (heights[octave] - heights[octave - 1]);
+        }
+        return clamped(shift, -reach, reach);
     }
 }
 
@@ -432,8 +462,7 @@ struct ViewEffects {
     OreSightLook oreSight;
     Sharpening sharpening;
     float flatten = 0;
-    SurfaceBands shapes;
-    float shapeReach = PLAIN_SHAPE_REACH;
+    Bend bend;
     float shapeDistance = PLAIN_DETAIL_DISTANCE;
     SurfaceBands patches;
     float patchDistance = PLAIN_DETAIL_DISTANCE;
@@ -443,13 +472,17 @@ struct ViewEffects {
     SoughtHues sought;
 
     bool wantsSurfaceDetail() const {
-        return !shapes.isPlain() || !patches.isPlain();
+        return !bend.isPlain() || !patches.isPlain();
+    }
+
+    float shapeSight() const {
+        return shapeDistance + eyeBack.value;
     }
 
     float detailRange() const {
         float range = 0;
-        if (!shapes.isPlain()) {
-            range = shapeDistance;
+        if (!bend.isPlain()) {
+            range = shapeSight();
         }
         if (!patches.isPlain()) {
             range = higherOf(range, patchDistance);
@@ -571,7 +604,7 @@ const(char)[] nameOf(Sense sense, ref const Materials materials) {
 
 void reportUnread(ref ContentGraph graph, uint owner, const(char)[] sense) {
     char[PROBLEM_CAPACITY] buffer;
-    graph.report(owner, printed(buffer[], "names the sense '%.*s', which no engine system reads", cast(int) sense.length, sense.ptr));
+    graph.report(owner, printed(buffer[], "names an unknown sense, '%.*s'", cast(int) sense.length, sense.ptr));
 }
 
 void buildPerception(ref ContentGraph graph, ref const Materials materials, ref Lenses lenses) {
@@ -653,7 +686,12 @@ CharacterConfig effectiveFor(ref const CharacterConfig base, ref const Perceptio
     effective.walkSpeed = base.walkSpeed * perception.scaleOf(Channel.walkSpeed);
     effective.gravity = base.gravity * perception.scaleOf(Channel.gravity);
     effective.jumpHeight = base.jumpHeight * perception.scaleOf(Channel.jumpHeight);
+    effective.bend = perception.bendOf();
     return effective;
+}
+
+Bend bendOf(ref const Perception perception) {
+    return Bend(SurfaceBands.of(perception.shapeFilterOf()), perception.tunedOf(Channel.shapeReach));
 }
 
 Warp warpOf(ref const Perception perception, Ratio comfort) {
@@ -725,8 +763,7 @@ ViewEffects viewOf(ref const Perception perception, Time time, MaterialSet revea
     made.oreSight = perception.oreSightOf();
     made.sharpening = Sharpening(perception.dialOf(Channel.textureSharpen), PLAIN_SHARPEN_SCALE + perception.dialOf(Channel.textureSharpenScale));
     made.flatten = perception.dialOf(Channel.flatten);
-    made.shapes = SurfaceBands.of(perception.shapeFilterOf());
-    made.shapeReach = perception.tunedOf(Channel.shapeReach);
+    made.bend = perception.bendOf();
     made.shapeDistance = perception.tunedOf(Channel.shapeDistance);
     made.patches = SurfaceBands.of(perception.patchFilterOf());
     made.patchDistance = perception.tunedOf(Channel.patchDistance);

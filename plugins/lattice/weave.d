@@ -94,8 +94,8 @@ struct Region {
     double poleOdds;
     Named area;
     Material wayFloor;
-    int wayWidth;
-    int wayLanding;
+    double wayWidth = 0;
+    double wayLanding = 0;
 }
 
 struct Regions {

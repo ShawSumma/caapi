@@ -6,25 +6,29 @@ import common.material : MaterialSet, has, including, joined, without;
 import contract.material : Material;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
-import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, RED, WHITE;
+import plugins.game.input : CLOSE_LABEL, NAMING_KEYS;
 import plugins.game.names : NAME_CAPACITY, materialName;
-import plugins.game.naming : NameOwner;
-import plugins.game.signallang : LineState, Readings, signalName;
-import plugins.game.signals : PROGRAM_LINES, Playing, Reads, SignalBlock, SignalPart, TAKES_LINE, isNetworkRead, keepSignalBlock, readingsFor;
+import plugins.game.naming : Label, NameOwner;
+import plugins.game.signallang : LineState, Readings, faultText, resultOf, signalName;
+import plugins.game.signals : DIGIT_LINE, MOST_DIGITS, PROGRAM_LINES, Playing, Reads, SignalBlock, SignalPart, TAKES_LINE, isNamedOnly, isNetworkRead, keepLine, keepSignalBlock, readingsFor;
 import plugins.game.ui : UiAction, UiKind;
-import plugins.game.widgets : actOn, buttonRow, choiceRows, isNaming, titled;
+import plugins.game.widgets : actOn, buttonRow, choiceRows, heading, isNaming, titled;
 
 immutable string[Reads.max + 1] READS_TITLES = [
-    Reads.nothing: "nothing",
-    Reads.contents: "what it holds",
-    Reads.passing: "each item as it passes",
+    Reads.nothing: "Nothing",
+    Reads.contents: "Items inside",
+    Reads.passing: "Items passing through",
 ];
 
 immutable string[Playing.max + 1] PLAYING_TITLES = [
-    Playing.loops: "always loops",
-    Playing.starts: "signal starts a loop",
-    Playing.runs: "only while signaled",
+    Playing.loops: "Always",
+    Playing.starts: "Start on a signal",
+    Playing.runs: "Only during a signal",
 ];
+
+immutable string[MOST_DIGITS + 1] DIGIT_TITLES = ["Ones", "Tens", "Hundreds", "Thousands", "10 thousands", "100 thousands", "Millions", "10 millions", "100 millions", "Billions"];
+immutable string[PROGRAM_LINES] RULE_TITLES = ["Rule 1", "Rule 2", "Rule 3", "Rule 4", "Rule 5", "Rule 6"];
 
 void setLine(ref Game game, uint line) {
     const(uint)* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
@@ -35,19 +39,17 @@ void setLine(ref Game game, uint line) {
 
 string askFor(SignalPart part, uint line) {
     if (part == SignalPart.logic) {
-        return "line";
+        return RULE_TITLES[line];
     } else if (part == SignalPart.container && line == TAKES_LINE) {
-        return "takes items when";
+        return "Take items while";
     } else if (part == SignalPart.container) {
-        return "gives items when";
-    } else if (part == SignalPart.display && line == 0) {
-        return "show";
+        return "Give items while";
     } else if (part == SignalPart.display) {
-        return "digit";
-    } else if (line == 0) {
-        return "when";
+        return "Show";
+    } else if (isNamedOnly(part, line)) {
+        return "Only this item";
     } else {
-        return "only";
+        return "Works while";
     }
 }
 
@@ -63,17 +65,13 @@ uint linesOf(SignalPart part) {
         case SignalPart.reactor:
         case SignalPart.spool:
         case SignalPart.works:
+        case SignalPart.display:
             return 1;
         case SignalPart.conveyor:
-        case SignalPart.display:
         case SignalPart.container:
         case SignalPart.pipe:
             return 2;
     }
-}
-
-bool isNamedOnly(SignalPart part, uint line) {
-    return (part == SignalPart.conveyor || part == SignalPart.pipe) && line == 1;
 }
 
 uint readsOf(SignalPart part) {
@@ -177,6 +175,28 @@ void choosePlaying(ref Game game, uint index) {
     }
 }
 
+const(char)[] digitTitle(ref const Game game, uint index, char[] buffer) {
+    return DIGIT_TITLES[index];
+}
+
+bool isDigitChosen(ref const Game game, uint index) {
+    const(SignalBlock)* block = blockShown(game);
+    if (block is null) {
+        return false;
+    } else if (block.lines[DIGIT_LINE].state == LineState.empty) {
+        return index == 0;
+    } else {
+        Readings none;
+        return block.lines[DIGIT_LINE].state == LineState.works && resultOf(block.lines[DIGIT_LINE], none) == index;
+    }
+}
+
+void chooseDigit(ref Game game, uint index) {
+    Label chosen;
+    chosen.append(cast(char)('0' + index));
+    keepLine(game, DIGIT_LINE, chosen);
+}
+
 void openSignals(ref Game game) {
     Maybe!Material shown = game.materialAt(game.machine, game.machineCell);
     if (shown.exists) {
@@ -190,54 +210,64 @@ void buildSignalScreen(ref Hud hud, ref const Game game, Box area) {
     Maybe!Material held = game.materialAt(game.machine, game.machineCell);
     const(uint)* found = game.signals.blockAt.find(BlockSpot(game.machine, game.machineCell));
     if (!held.exists || found is null) {
-        titled(hud, area, "that block is gone", "close", closing);
+        titled(hud, area, "This block is no longer there", CLOSE_LABEL, closing);
     } else {
         char[NAME_CAPACITY] named;
         const(SignalBlock)* block = &game.signals.blocks.ptr[*found];
-        Box content = titled(hud, area, game.materialName(held.value, named[]), "close", closing);
+        Box content = titled(hud, area, game.materialName(held.value, named[]), CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         Readings known;
         readingsFor(game, *block, known);
+        heading(hud, panel, "Signals here");
         foreach (reading; known.items.slice()) {
             char[NAME_CAPACITY] storage;
             char[LINE_CAPACITY] buffer;
             const(char)[] name = signalName(game, reading.signal, storage[]);
-            hud.row(panel, printed(buffer[], "%.*s: %d", cast(int) name.length, name.ptr, reading.value), CYAN);
+            hud.row(panel, printed(buffer[], "%.*s = %d", cast(int) name.length, name.ptr, reading.value), CYAN);
         }
         if (known.items.length == 0) {
-            hud.row(panel, "no signal reaches it", DIM);
+            hud.row(panel, "No signal", DIM);
         }
         known.release();
         if (block.part == SignalPart.spool) {
-            choiceRows(hud, game, panel, "plays", Playing.max + 1, &playingTitle, &isPlayingChosen, &choosePlaying);
+            choiceRows(hud, game, panel, "Loop",Playing.max + 1, &playingTitle, &isPlayingChosen, &choosePlaying);
         }
         if (readsOf(block.part) > 0) {
-            choiceRows(hud, game, panel, "reads", readsOf(block.part), &readsTitle, &isReadsChosen, &chooseReads);
+            choiceRows(hud, game, panel, "Reports", readsOf(block.part), &readsTitle, &isReadsChosen, &chooseReads);
         }
         uint wires = cast(uint) game.tables.signals.wires.length;
         if (isNetworkRead(block.part)) {
-            choiceRows(hud, game, panel, "hears", wires, &wireTitle, &isHeard, &turnHeard);
+            choiceRows(hud, game, panel, "Input wires", wires, &wireTitle, &isHeard, &turnHeard);
         }
         if (isSender(block.part)) {
-            choiceRows(hud, game, panel, "sends", wires, &wireTitle, &isSent, &turnSent);
+            choiceRows(hud, game, panel, "Output wires", wires, &wireTitle, &isSent, &turnSent);
+        }
+        if (block.part == SignalPart.display) {
+            choiceRows(hud, game, panel, "Digit", MOST_DIGITS + 1, &digitTitle, &isDigitChosen, &chooseDigit);
+        }
+        if (linesOf(block.part) > 0) {
+            heading(hud, panel, "Rules");
         }
         foreach (line; 0 .. linesOf(block.part)) {
-            char[LINE_CAPACITY] buffer;
-            string ask = askFor(block.part, line);
-            if (isNaming(game, NameOwner.program, line)) {
-                const(char)[] typed = game.naming.value.text.slice();
-                hud.row(panel, printed(buffer[], "%.*s: %.*s_  (enter keeps it, escape cancels)", cast(int) ask.length, ask.ptr, cast(int) typed.length, typed.ptr), WHITE);
-            } else {
-                const(char)[] text = block.text[line].slice();
-                string wrong = "";
-                if (text.length > 0 && block.lines[line].state == LineState.wrong && !isNamedOnly(block.part, line)) {
-                    wrong = " (not understood)";
-                }
-                buttonRow(hud, panel, printed(buffer[], "%.*s: %.*s%.*s", cast(int) ask.length, ask.ptr, cast(int) text.length, text.ptr, cast(int) wrong.length, wrong.ptr), Maybe!UiAction.of(actOn(&setLine, line)));
-            }
+            lineRow(hud, game, panel, *block, line);
         }
         hintRows(hud, panel, block.part);
         hud.closeScroll(panel, content, Column.first);
+    }
+}
+
+void lineRow(ref Hud hud, ref const Game game, ref Panel panel, ref const SignalBlock block, uint line) {
+    char[LINE_CAPACITY] buffer;
+    string ask = askFor(block.part, line);
+    if (isNaming(game, NameOwner.program, line)) {
+        const(char)[] typed = game.naming.value.text.slice();
+        hud.row(panel, printed(buffer[], "%.*s: %.*s_  %s", cast(int) ask.length, ask.ptr, cast(int) typed.length, typed.ptr, NAMING_KEYS.ptr), WHITE);
+    } else {
+        const(char)[] text = block.text[line].slice();
+        buttonRow(hud, panel, printed(buffer[], "%.*s: %.*s", cast(int) ask.length, ask.ptr, cast(int) text.length, text.ptr), Maybe!UiAction.of(actOn(&setLine, line)));
+        if (block.lines[line].state == LineState.wrong) {
+            hud.row(panel, faultText(block.lines[line], text, buffer[]), RED);
+        }
     }
 }
 
@@ -249,34 +279,34 @@ void hintRows(ref Hud hud, ref Panel panel, SignalPart part) {
         case SignalPart.tally:
             break;
         case SignalPart.logic:
-            hud.row(panel, "click a line, type, enter keeps it: c = a + 2, d = iron-ore > 20", DIM);
-            hud.row(panel, "ops: + - * / rest > < equals and or. A name is a-z or an item", DIM);
-            hud.row(panel, "reads the wires of the colors it hears, writes on those it sends", DIM);
-            hud.row(panel, "a name it makes keeps its last value, so c = c + 1 counts", DIM);
+            hud.row(panel, "Click a rule and type, such as c = a + 2 or d = iron ore > 20.", DIM);
+            hud.row(panel, "You can use + - * / % > >= < <= = != and or not, and parentheses.", DIM);
+            hud.row(panel, "Values are signals a to z, item names and numbers.", DIM);
+            hud.row(panel, "It reads signals from the input wires and sends its results to the output wires.", DIM);
+            hud.row(panel, "Results keep their last value, so c = c + 1 counts up 60 times a second.", DIM);
             break;
         case SignalPart.reactor:
         case SignalPart.spool:
-            hud.row(panel, "a condition reads: iron-ore above 20", DIM);
-            hud.row(panel, "left empty, any signal above nothing holds", DIM);
+            hud.row(panel, "Example: iron ore > 20", DIM);
+            hud.row(panel, "Leave it empty to react to any signal above 0.", DIM);
             break;
         case SignalPart.display:
-            hud.row(panel, "show: a signal or a sum, as iron-ore plus a. Left empty, the first signal there is", DIM);
-            hud.row(panel, "digit: 0 for ones, 1 for tens, 2 for hundreds", DIM);
+            hud.row(panel, "What to show, such as a + 2. Leave it empty to show the first signal.", DIM);
             break;
         case SignalPart.container:
-            hud.row(panel, "inlets and outlets obey these. Left empty, always", DIM);
+            hud.row(panel, "Inlets and outlets work only while these are true. Leave them empty for always.", DIM);
             break;
         case SignalPart.pipe:
-            hud.row(panel, "when: it holds what it carries while this does not hold. Left empty, it always carries", DIM);
-            hud.row(panel, "only: the item it lets in, as iron-ore. Left empty, any", DIM);
+            hud.row(panel, "Items move only while this is true. Leave it empty to always move items.", DIM);
+            hud.row(panel, "Only this item gets in, such as iron ore. Leave it empty for any item.", DIM);
             break;
         case SignalPart.conveyor:
-            hud.row(panel, "when: a condition. With no signal block beside it, it always works", DIM);
-            hud.row(panel, "only: the item it moves, as iron-ore. Left empty, any", DIM);
+            hud.row(panel, "It works only while this is true. With no signal block next to it, it always works.", DIM);
+            hud.row(panel, "Only this item is moved, such as iron ore. Leave it empty for any item.", DIM);
             break;
         case SignalPart.works:
-            hud.row(panel, "when: its clockwork works while this holds, as a > 0. Left empty, any signal above nothing holds", DIM);
-            hud.row(panel, "with no wire, lever or tally touching the station, it always works", DIM);
+            hud.row(panel, "Example: a > 0. Leave it empty to work on any signal above 0.", DIM);
+            hud.row(panel, "With no signal block next to the station, it always works.", DIM);
             break;
     }
 }

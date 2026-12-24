@@ -17,19 +17,14 @@ enum double COVER_CHOICES = 0.5;
 enum double HIGHEST = 1.5;
 enum int FIND_ABOVE = 1;
 enum int FIND_BELOW = 7;
-enum ulong RUIN_SALT = 0x5255_494E;
-enum int RUIN_FOOTING = 2;
-enum int RUIN_HEIGHT = 6;
 enum double ROCK_MARGIN = 0.5;
 enum int ROOM_HALF = 4;
 enum int ROOM_HEIGHT = 5;
 enum int PANE_HALF = 1;
 enum int GEODE_RADIUS = 4;
-enum int BACKFILL = 2;
 enum uint GEODE_AREA = tagNamed("worlds:geode-area");
 enum uint BUNKER_AREA = tagNamed("worlds:bunker-area");
 enum uint LAB_AREA = tagNamed("worlds:lab-area");
-enum uint RUIN_AREA = tagNamed("worlds:ruin-area");
 
 struct FindsMaterials {
     Material wall;
@@ -47,7 +42,6 @@ struct FindsMaterials {
     double bunkerOdds;
     double labOdds;
     double geodeOdds;
-    double ruinOdds;
 }
 
 FindsMaterials findsOf(const(Content)* content) {
@@ -156,47 +150,6 @@ Level levelled(int top, int cells) {
     }
 }
 
-void ruin(Turtle up, int ground, ref const FindsMaterials materials) {
-    up.fill(materials.madeGround, boxOf(across(ROOM_HALF + BACKFILL), across(ROOM_HALF + BACKFILL), Span(ground - RUIN_FOOTING, ground - 1)));
-    up.fill(materials.wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(ground - RUIN_FOOTING, ground)));
-    foreach (z; ground + 1 .. ground + RUIN_HEIGHT) {
-        corners(up, materials.wall, z);
-    }
-    up.fill(materials.wall, boxOf(across(ROOM_HALF), across(ROOM_HALF), Span(ground + RUIN_HEIGHT, ground + RUIN_HEIGHT)));
-    middle(up, materials.lamp, ground + RUIN_HEIGHT - 1);
-    middle(up, materials.crystal, ground + 1);
-}
-
-struct Ruin {
-    int ground;
-    int level;
-    Found found;
-}
-
-Ruin ruinUnder(Turtle at, ref const FindsMaterials materials) {
-    ulong hash = at.probeHash(SitePart.vertex);
-    double bottom = at.probeBottom();
-    if (roll(hash, RUIN_SALT) < materials.ruinOdds && bottom < double.infinity && !at.probePort() && !at.probeRising().exists) {
-        int cells = at.edgeCells();
-        int ground = cast(int) floor(-bottom * cells);
-        int level = floorDiv(-(ground + RUIN_HEIGHT) - 1, cells);
-        if (ground - RUIN_FOOTING >= -(level + 1) * cells) {
-            return Ruin(ground, level, Found.some);
-        } else {
-            return Ruin(ground, level, Found.none);
-        }
-    } else {
-        return Ruin(0, 0, Found.none);
-    }
-}
-
-void ruins(Turtle at, Turtle edge, int depth, ref const FindsMaterials materials) {
-    Ruin under = ruinUnder(at, materials);
-    if (under.found == Found.some && under.level == depth) {
-        ruin(edge.pitchUp(), under.ground + depth * at.edgeCells(), materials);
-    }
-}
-
 struct Housed {
     Find find;
     Level placed;
@@ -259,22 +212,18 @@ RoomTag findRoomOf(Turtle ground, Turtle edge, int depth, ref caves.Bed bed, ref
     int cells = ground.edgeCells();
     Spot at = edge.pitchUp().probeSpot();
     Housed housed = rolledUnder(ground, materials);
-    Ruin under = ruinUnder(ground, materials);
     Find find = Find.none;
     if (housed.placed.level == depth && isRoomed(ground, housed.placed, bed)) {
         find = housed.find;
     }
     int top = housed.placed.top + depth * cells;
     bool roomed = isWithin(at.x, -(ROOM_HALF - 1), ROOM_HALF - 1) && isWithin(at.y, -(ROOM_HALF - 1), ROOM_HALF - 1) && isWithin(at.z, top - ROOM_HEIGHT, top + 1);
-    int ruinFloor = under.ground + depth * cells;
     if (find == Find.geode && isInGeode(at, top)) {
         return RoomTag.of(GEODE_AREA);
     } else if (find == Find.bunker && roomed) {
         return RoomTag.of(BUNKER_AREA);
     } else if (find == Find.lab && roomed) {
         return RoomTag.of(LAB_AREA);
-    } else if (under.found == Found.some && under.level == depth && isWithin(at.x, -ROOM_HALF, ROOM_HALF) && isWithin(at.y, -ROOM_HALF, ROOM_HALF) && isWithin(at.z, ruinFloor + 1, ruinFloor + RUIN_HEIGHT)) {
-        return RoomTag.of(RUIN_AREA);
     } else {
         return RoomTag.init;
     }

@@ -112,7 +112,7 @@ bool contains(const(char)[] text, const(char)[] part) {
 
 bool isToldOf(ref const Game game, const(char)[] part) {
     size_t index = 0;
-    while (index < game.chat.length && !(contains(game.chat.ptr[index].written(), "clockwork") && contains(game.chat.ptr[index].written(), part))) {
+    while (index < game.chat.length && !(contains(game.chat.ptr[index].written(), "Clockwork") && contains(game.chat.ptr[index].written(), part))) {
         index += 1;
     }
     return index < game.chat.length;

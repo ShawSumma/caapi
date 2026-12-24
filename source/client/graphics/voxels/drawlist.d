@@ -20,6 +20,7 @@ enum uint INITIAL_FACE_CAPACITY = 2 ^^ 20;
 enum uint INITIAL_DETAIL_CAPACITY = 2 ^^ 18;
 enum uint DETAIL_LINGER_FRAMES = 600;
 enum float DETAIL_MARGIN = 0.4f;
+enum uint SHINE_STEPS = 20;
 enum uint PLANES_CHECKED_EVERY = 256;
 enum double PLANES_MILLISECONDS = 1.0;
 
@@ -121,11 +122,13 @@ struct MeshTally {
     uint zoneMarked;
     uint zoneQueued;
     uint dropped;
+    uint[SHINE_STEPS] brightened;
 }
 
 struct RenderChunk {
     ulong facesDigest;
     ulong detailsDigest;
+    float shine = 0;
     uint faceOffset;
     uint faceCount;
     uint detailOffset;
@@ -169,16 +172,16 @@ mixin template DrawList() {
     import base.bits : Bits;
     import base.clock : Deadline, nowMilliseconds;
     import base.maybe : Maybe, MaybeIndex;
-    import base.numbers : LN_TWO;
+    import base.numbers : LN_TWO, lowerOf;
     import base.slab : Slab;
-    import client.detail : DetailZone, FaceDetail;
     import client.farlands : LandPlanes, addGroundPlanes, addKnownGroundPlanes, eyeIn, landPlanesAt, sortGrounds;
     import client.graphics.uniforms : HALF_VERTICAL_FOV;
-    import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, PLANES_CHECKED_EVERY, RenderChunk, ScanMark, fineReachOf, recordedNode, subPixelReach;
+    import client.graphics.voxels.drawlist : ChunkMark, DETAIL_LINGER_FRAMES, DETAIL_MARGIN, DetailFill, DetailStage, DrawableRecord, ListedNode, MeshKind, MeshTally, PLANES_CHECKED_EVERY, RenderChunk, SHINE_STEPS, ScanMark, fineReachOf, recordedNode, subPixelReach;
     import client.hosting : cellLengthOf;
     import client.meshing : Blended, Quad;
     import client.meshpass : MeshBatch, MeshRecord, MeshStage;
     import client.world : LocalWorld;
+    import common.detail : DetailZone, FaceDetail;
     import common.eviction : Unloaded;
     import common.graph : Graph, MeshReach, NodeContent, NodeId;
     import common.neighbors : Neighborhood;
@@ -225,6 +228,9 @@ mixin template DrawList() {
             meshTally.by[MeshKind.unchanged] += 1;
         } else {
             meshTally.by[MeshKind.changed] += 1;
+            if (entry.faceCount > 0 && record.shine > entry.shine) {
+                meshTally.brightened[lowerOf(cast(uint)((record.shine - entry.shine) * SHINE_STEPS), SHINE_STEPS - 1)] += 1;
+            }
         }
         if (entry.meshings > 0 && entry.applied >= meshTally.since) {
             meshTally.repeats += 1;
@@ -583,6 +589,7 @@ mixin template DrawList() {
         entry.faceCount = cast(uint) meshed.length;
         entry.facesDigest = record.facesDigest;
         entry.detailsDigest = record.detailsDigest;
+        entry.shine = record.shine;
         entry.meshings += 1;
         entry.applied = meshedChunks;
         entry.slot = record.slot.slot;

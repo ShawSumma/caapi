@@ -7,17 +7,31 @@ building-materials materials {
     lawn -> base:grass
     leaves -> base:oak-leaves
     trunk -> base:oak-wood
+    lamp -> base:light-panel
+    escape -> base:steel
+    shops -> [grocer florist bookshop butcher hardware tailor tea-room pharmacy]
 }
 
-table building-type [form: stories: roof -> palettes ->] {
-    brownstone [brownstone 4..5 base:slate [brownstone-1 brownstone-2 brownstone-3 brownstone-4 brownstone-5]]
-    civic [civic 3..6 base:slate [civic-1 civic-2 civic-3 civic-4]]
-    deco [deco 14..34 base:slate [deco-1 deco-2 deco-3 deco-4 deco-5]]
-    glass [glass 12..38 base:concrete [glass-1 glass-2 glass-3 glass-4]]
-    modern [modern 6..20 base:concrete [modern-1 modern-2 modern-3 modern-4]]
-    rowhouse [rowhouse 2..3 base:wood-planks [rowhouse-1 rowhouse-2 rowhouse-3 rowhouse-4 rowhouse-5]]
-    tenement [tenement 5..9 base:basalt [tenement-1 tenement-2 tenement-3 tenement-4 tenement-5]]
-    warehouse [warehouse 2..4 base:basalt [warehouse-1 warehouse-2 warehouse-3 warehouse-4]]
+table building-shop [counter -> goods -> others -> awning ->] {
+    grocer [base:wood-planks base:oak-leaves base:mushroom-cap base:oak-leaves]
+    florist [base:birch-wood base:petals base:flower-stem base:petals]
+    bookshop [base:oak-wood base:red-sandstone base:slate base:slate]
+    butcher [base:marble base:clay base:white-brick base:red-carpet]
+    hardware [base:steel base:gravel base:steel base:basalt]
+    tailor [base:cherry-wood base:red-carpet base:carpet base:cherry-wood]
+    tea-room [base:maple-wood base:maple-wood base:plaster base:maple-leaves]
+    pharmacy [base:plaster base:ice base:white-brick base:willow-leaves]
+}
+
+table building-type [form: stories: story: halves-percent: quarters-percent: yard-percent: roof -> palettes ->] {
+    brownstone [brownstone 3..5 5 45 25 10 base:slate [brownstone-1 brownstone-2 brownstone-3 brownstone-4 brownstone-5]]
+    civic [civic 2..4 6 0 0 0 base:slate [civic-1 civic-2 civic-3 civic-4]]
+    deco [deco 10..27 5 0 0 0 base:slate [deco-1 deco-2 deco-3 deco-4 deco-5]]
+    glass [glass 9..30 5 0 0 0 base:concrete [glass-1 glass-2 glass-3 glass-4]]
+    modern [modern 5..16 5 15 0 20 base:concrete [modern-1 modern-2 modern-3 modern-4]]
+    rowhouse [rowhouse 2..3 5 15 70 5 base:wood-planks [rowhouse-1 rowhouse-2 rowhouse-3 rowhouse-4 rowhouse-5]]
+    tenement [tenement 3..7 5 45 10 10 base:basalt [tenement-1 tenement-2 tenement-3 tenement-4 tenement-5]]
+    warehouse [warehouse 2..4 6 25 0 25 base:basalt [warehouse-1 warehouse-2 warehouse-3 warehouse-4]]
 }
 
 table building-palette [wall -> trim -> floor -> roof -> band ->] {

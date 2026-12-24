@@ -367,8 +367,8 @@ void teleport(ref Script shot) {
     }
 }
 
-void aditWalk(ref Script shot) {
-    shot.structure("mouth adit");
+void tunnelWalk(ref Script shot) {
+    shot.structure("mouth tunnel");
     shot.setTimestep(FILM_STEP);
     shot.enterRoute();
     shot.wait(SETTLE_SECONDS);
@@ -597,8 +597,8 @@ immutable NamedScript[] TELEPORT = [
     NamedScript("teleport", &teleport),
 ];
 
-immutable NamedScript[] ADIT_WALK = [
-    NamedScript("aditwalk", &aditWalk),
+immutable NamedScript[] TUNNEL_WALK = [
+    NamedScript("tunnelwalk", &tunnelWalk),
 ];
 
 void sightTour(ref Script shot) {
@@ -630,7 +630,7 @@ immutable NamedFilm[] FILMS = [
     NamedFilm("cavemouth", CAVE_MOUTH),
     NamedFilm("caveexit", CAVE_EXIT),
     NamedFilm("teleport", TELEPORT),
-    NamedFilm("aditwalk", ADIT_WALK),
+    NamedFilm("tunnelwalk", TUNNEL_WALK),
     NamedFilm("flyahead", FLY_AHEAD),
     NamedFilm("sighttour", SIGHT_TOUR),
     NamedFilm("hollowseam", SEAM),

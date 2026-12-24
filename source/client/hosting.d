@@ -480,6 +480,7 @@ bool apiOwns(alias hostOf)(const(Api)* api, Site site, SitePart part) {
             return isLeastAround(hostOf(api).hostView, frameOf(site), Turn.rollRight);
         case SitePart.face:
         case SitePart.line:
+        case SitePart.side:
             hostOf(api).refuse("a face or a line is not shared among faces: ask who owns a vertex or an edge");
             return false;
     }

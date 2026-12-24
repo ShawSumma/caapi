@@ -22,8 +22,9 @@ import plugins.lattice.regions : Memo;
 import plugins.lattice.weave : Rule;
 import plugins.backrooms.rooms : SHAFT;
 import plugins.turtle.turtle : Found, Lie, MouthAbove, Turtle, UPRIGHT_ELEVATION, WellSegment, backOf, boxOf, flightAt, isTrunkLevel, isTrunkMouth, lieOf, mouthAbove, nearEndOf, upwardFrom, wellSegmentOf;
-import plugins.worlds.finds : findRoomOf, finds, ruins;
+import plugins.worlds.finds : findRoomOf, finds;
 import plugins.worlds.homesteads : SHELTER_SLACK, homesteadRoom, shelterAlong, standingAt;
+import plugins.worlds.ruins : isInRuin, ruins;
 import plugins.worlds.temples : isInTemple, temples;
 import plugins.worlds.trails : trailAlong;
 import plugins.worlds.tuning : Fixtures, Land, Pass, Tuning, Worlds;
@@ -39,6 +40,7 @@ enum size_t MOST_VOID_LAYERS = 8;
 enum size_t MOST_GROUND_RULES = 16;
 enum uint NO_VOID = tagNamed("");
 enum uint BOTTOM_ROCK_AREA = tagNamed("worlds:bottom-rock-area");
+enum uint RUIN_AREA = tagNamed("worlds:ruin-area");
 enum uint TEMPLE_AREA = tagNamed("worlds:temple-area");
 enum double BOTTOM_ROCK_EDGES = 1;
 
@@ -131,6 +133,8 @@ RoomTag undergroundRoom(const(Api)* api, Site edge, const(Risen)* risen, const(v
             return found;
         } else if (!risen.hasRisen && isInTemple(at, *worlds)) {
             return RoomTag.of(TEMPLE_AREA);
+        } else if (isInRuin(at, *worlds)) {
+            return RoomTag.of(RUIN_AREA);
         } else if (height < BOTTOM_ROCK_EDGES * cells - at.probeBottom() * cells) {
             return RoomTag.of(BOTTOM_ROCK_AREA);
         } else if (height < -at.probeCrust() * cells && worlds.voids.world.tag == lattice.REGIONS_TAG) {
@@ -230,7 +234,6 @@ void findsBelow(Turtle start, Lie lie, ref const Land land, ref const Risen rise
         caves.Memo memo;
         caves.Bed bed = caves.Bed.ofGround(&land.root, risen, &memo);
         finds(below.ground, below.corner, below.depth, bed, land.worlds.finds);
-        ruins(below.ground, below.corner, below.depth, land.worlds.finds);
     }
 }
 
@@ -327,6 +330,7 @@ void undergroundOf(const(Api)* api, Site site, const(Risen)* risen, const(void)*
     if (!worlds.library.isIn(*risen)) {
         voidOf(start, lie, abyss, worlds.voids.world, pass);
         trunkMark(start, lie, pass, worlds.fixtures);
+        ruins(start, pass, *worlds);
         final switch (pass) {
             case Pass.paint:
                 tile(api, site, risen, &land.root);

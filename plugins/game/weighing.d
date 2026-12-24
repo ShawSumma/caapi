@@ -36,8 +36,8 @@ Maybe!float weightAt(ref const Game game, BlockSpot spot) {
 const(char)[] weightText(ref const Game game, BlockSpot spot, char[] buffer) {
     Maybe!float weight = weightAt(game, spot);
     if (weight.exists) {
-        return printed(buffer, "weight here: %.2f g", cast(double) weight.value);
+        return printed(buffer, "Gravity here: %.2f g", cast(double) weight.value);
     } else {
-        return printed(buffer, "weight here: not felt yet");
+        return printed(buffer, "Gravity here: not measured yet");
     }
 }

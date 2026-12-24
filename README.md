@@ -39,8 +39,8 @@ Everything the build makes goes into `build/`. The world plugins are built into 
 
 `dub run -b release --compiler=ldc2 -- --help` lists the options. Among them:
 
-- `--worldgen structure <world> | debug <structure> | plane <tilt in degrees>` picks a world, a single structure or a flat ground.
-- `--creative` starts creative mode.
+- `--worldgen world <name> | scene <name> [choices] | plane <degrees>` picks a world, a single structure or a flat ground at a tilt.
+- `--creative` starts in Creative mode, which can also be picked under New world.
 - `--save <file>` and `--config <file>` choose the save and settings files.
 - `--screenshot <png> <view>` and `--film <directory> <film>` render a named view or film offscreen.
 
@@ -64,7 +64,7 @@ Default keys:
 - X opens your body: how you feel, each compound in you with its shape, the receptors at work with what holds them, and beside them the compounds you hold, to dose and test; then the signals of the last minute and your genome. A button on each of the two opens the other, and E and X turn one into the other.
 - H opens the guide: a page for every system, and one for each thing you carry or look at.
 - J opens the journal, one view: on the left the quests, the current one first with what to do and each finished system folded to one line; on the right what you have noticed, what it earned you and the places you reached, newest first, then every message the game has shown you, kept in the save. What came since you last opened it is marked.
-- M opens and closes the map: the places you have been as cards, their rooms as rows, your marks on the rows they were made in and the passages you walked as lines. Beside the place you stand in it says the climate, the air and what grows best there. Space marks or unmarks where you stand. The movement or look keys choose a place or a mark; Enter leads the compass to a chosen mark and shows the way there, or shows the way to a chosen place. N renames the chosen mark and Backspace pressed twice removes it. Everything can also be clicked, and the map is dragged or wheeled. G moves the route on: off, home, each mark and off again.
+- M opens and closes the map: the places you have been as cards, their rooms as rows, your marks on the rows they were made in and the passages you walked as lines. Beside the place you stand in it says the climate, the air and what grows best there. Space marks or unmarks where you stand. The movement or look keys choose a place or a mark; Enter leads the compass to a chosen mark and shows the way there, or shows the way to a chosen place. N renames the chosen mark and Delete removes it. Everything can also be clicked, and the map is dragged or wheeled. G moves the route on: off, home, each mark and off again.
 - With a glider equipped, hold Z to zoom. Letting go while carrying a lens glides you to what you zoomed in on.
 - R records a clone, and R again sets it going. K lists your clones; aiming at one and using it opens it.
 - The game opens on the list of your saved worlds; nothing is generated until you continue one or start a new one. In play, Esc opens the same menu, and Esc again closes it. In creative mode the new-world screen also offers scenes: each is one structure standing alone, and nothing in a scene is saved.
@@ -85,9 +85,9 @@ What there is to do:
 - **Beacons** and marks keep places so that you can find them again.
 - **Clones** repeat what you did: they walk your path, mine and place, over and over. A recording is as long as you like, stood out to a whole number of seconds so that clones on different loops meet again (a spool editor lengthens or shortens a spool's loop and copies it), and there can be any number of clones. Each has its own inventory, which starts empty: it keeps what it mines and places only what it holds. On its screen you can rename it, delete it, or trade with it while you stand near. A recording can be kept on a spool and set down again.
 
-`--creative` starts you with blocks and mines fast. It also adds these keys: V to switch between walking and flying, N for noclip, [ and ] for the previous and next world, O to take a test dose, P for the next perception preset, C for cheats and I for the catalog of every block and ware, which the cheats screen also opens.
+Creative mode adds these keys: V to switch between walking and flying, N to fly through walls, [ and ] for the previous and next world, O to take a test dose, P for the next view effect, C for cheats, I for the catalog of every item and the middle mouse button to pick the block you face.
 
-The game saves to `saves/<world>-<number>.save` in your user data folder: `$XDG_DATA_HOME/caapi` or `~/.local/share/caapi` on Linux, `~/Library/Application Support/caapi` on macOS and `%LOCALAPPDATA%\caapi` on Windows. F12 puts a picture in `screenshots/` there. A world can have several saves, and starting it continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
+The game saves to `saves/<world>-<number>.save` in your user data folder: `$XDG_DATA_HOME/caapi` or `~/.local/share/caapi` on Linux, `~/Library/Application Support/caapi` on macOS and `%LOCALAPPDATA%\caapi` on Windows. F12 keeps a separate save and puts a picture in `screenshots/` there. A world can have several saves. Starting a world with `--worldgen` continues the newest one of the same mode that this version can play. A save written by another version of the game is left as it is and nothing is saved over it; the menu says so.
 
 In the browser the page opens on the list of saved worlds. Once you are playing, Esc brings the menu back and Esc again closes it; click the game to take the mouse again. The saves are kept in the page's local storage.
 
@@ -98,6 +98,7 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
 - `invert_y`: `yes` inverts vertical mouse look.
 - `comfort`: from 0 to 1; lower values tone down the strongest view effects.
 - `reach`: how far you can reach to mine and place, in units of the space's curvature radius.
+- `menu_opacity`, `backdrop_shade` and `render_scale`: the sliders of the settings screen.
 - `bind_<action> = <key>` for each key, such as `bind_inventory = i`.
 
 ## Where the code lives
@@ -106,7 +107,7 @@ Settings are read from `caapi.cfg` in the working directory, one `key = value` p
   - A hidden family of materials is its own sense. Perception holds one level for each family a mod defines, beside the fixed channels the engine reads (speed, gravity, the view effects), and a preset or a body may set either.
   - A tree's shape is a function a plugin registers by name (`registry.addForm`). The engine frames the tree and asks the shape, cell by cell, whether it is wood, heart or leaves.
   - What happens in a session is passed to the mods' hooks as two names, an event and its subject. The engine names no event.
-- `plugins/api/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
+- `contract/` is the whole interface between the engine and a plugin, and `plugins/turtle/` wraps it in a turtle that walks the honeycomb.
 - `plugins/base/` is the base content: materials, the terrain, and the tree shapes its trees name (`forms.d`).
 - The world plugins (`worlds`, `city`, `backrooms`, `library`, `vaults`, `caves`, `lattice`, `skies` and the rest) each build a shared library into `build/lib/`.
 - The gameplay is three plugins linked into the program, each above the one before:

@@ -53,6 +53,10 @@ struct ChunkLight {
         return marks.has(LightMark.roomQueued) || marks.has(LightMark.lightQueued);
     }
 
+    bool isBringingLight() const {
+        return marks.has(LightMark.known) && (marks.has(LightMark.lightQueued) || (marks.has(LightMark.surrounded) && marks.has(LightMark.roomQueued)));
+    }
+
     bool isRingWanted() const {
         return marks.has(LightMark.known) && !marks.has(LightMark.surrounded) && !marks.has(LightMark.ringQueued) && !isSolid();
     }
@@ -71,6 +75,10 @@ struct ChunkLight {
 
     bool isLightable() const {
         return marks.has(LightMark.surrounded) || isSolid();
+    }
+
+    bool takesLight(bool glowing) const {
+        return marks.has(LightMark.known) && !isSolid() && (marks.has(LightMark.surrounded) || glowing || glow !is null);
     }
 
     bool isOpen() const {

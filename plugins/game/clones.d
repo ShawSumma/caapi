@@ -49,10 +49,11 @@ enum int MOST_TENTHS_OFF = 1;
 enum Time LOOP_UNIT = Time(1);
 enum float LOOP_SLACK = 1e-3f;
 enum uint LEAST_LOOP_SECONDS = 1;
-enum string NO_SPOOL_HELD = "hold a written spool to edit or copy it";
-enum string NO_BLANK_SPOOL = "a copy needs a blank spool in your inventory";
-enum string COLLATED = "collated from three drafts: nothing is lost";
-enum string NOT_COLLATED = "the desk wants a written spool in your hand and three blank ones";
+enum string NO_SPOOL_HELD = "Hold a recorded spool to edit or copy it.";
+enum string NO_BLANK_SPOOL = "You need a blank spool to make a copy.";
+enum string COPIED = "Copied onto a blank spool.";
+enum string COLLATED = "Perfect copy made.";
+enum string NOT_COLLATED = "Hold a recorded spool and carry 3 blank spools to use this desk.";
 immutable Key[4] WALKING_KEYS = [Key.forward, Key.back, Key.left, Key.right];
 
 struct CloneFrame {
@@ -180,6 +181,7 @@ struct Clone {
     CharacterState state;
     Camera camera;
     uint frame;
+    Time owed;
     Maybe!Mining mining;
     Maybe!Mining chipping;
     Flags!Key lastHeld;
@@ -399,7 +401,8 @@ bool copySpool(ref Game game) {
         Tape made = game.tapes.ptr[held.tape.value].worn(plain);
         game.tapes.append(made);
         game.store(game.writtenSpool(cast(uint) game.tapes.length - 1));
-        game.post(NoteKind.spooled);
+        Note told = {kind: NoteKind.told, label: COPIED};
+        game.post(told);
         return true;
     } else {
         Note told = {kind: NoteKind.told, label: NO_BLANK_SPOOL};
@@ -451,7 +454,7 @@ void startCloneOnSpool(ref Game game, uint index, ChunkId chunk, Cell coords, Pl
         float strength = game.world.graph.ensureGravityAt(on).strength;
         if (!game.tapes.ptr[index].playsAt(strength)) {
             char[NOTE_CAPACITY] buffer;
-            game.write(0, printed(buffer[], "this spool was wound at %.1f g and its walk falls apart at %.1f g: it plays where it was made", cast(double) game.tapes.ptr[index].weight.value.value, cast(double) strength));
+            game.write(0, printed(buffer[], "This spool was recorded at %.1f g gravity and does not work at %.1f g. Use it where gravity is the same.", cast(double) game.tapes.ptr[index].weight.value.value, cast(double) strength));
         } else {
             Position stood = game.world.graph.ensureNormalized(Position(on.node, (on.local * Motion!float.shift(up.scaled(game.blockLength().value + game.bodyExtent().value)) * Motion!float.shift(game.tapes.ptr[index].offCenter)).orthonormalized()));
             Tape played = game.tapes.ptr[index].copy();
@@ -478,7 +481,7 @@ bool isDosedBy(ref Game game, ref const Tape tape, Placer by, uint clone) {
 
 immutable System CLONES_SYSTEM = {step: &stepClones};
 
-void stepClones(ref Game game, Time) {
+void stepClones(ref Game game, Time dt) {
     size_t count = game.clones.length;
     foreach (index; 0 .. count) {
         Clone* clone = game.clones.ptr[index];
@@ -486,19 +489,37 @@ void stepClones(ref Game game, Time) {
             if (clone.frame == clone.tape.frames.length) {
                 clone.restart();
             }
-            if (isPlaying(game, *clone)) {
-                stepClone(game, *clone);
-            }
+            playClone(game, *clone, dt);
         }
     }
     sweepClones(game);
+}
+
+void playClone(ref Game game, ref Clone clone, Time dt) {
+    clone.owed = clone.owed + dt;
+    while (isFrameDue(game, clone)) {
+        Time spent = clone.tape.frames.ptr[clone.frame].dt;
+        Stepped stepped = stepClone(game, clone);
+        if (stepped.isStalled) {
+            clone.owed = Time(0);
+        } else {
+            clone.owed = clone.owed - spent;
+        }
+    }
+    if (!isPlaying(game, clone)) {
+        clone.owed = Time(0);
+    }
+}
+
+bool isFrameDue(ref const Game game, ref const Clone clone) {
+    return clone.owed > Time(0) && clone.life == CloneLife.running && clone.frame < clone.tape.frames.length && clone.owed >= clone.tape.frames.ptr[clone.frame].dt && isPlaying(game, clone);
 }
 
 bool isPlaying(ref const Game game, ref const Clone clone) {
     return !clone.spool.exists || isSpoolPlaying(game, BlockSpot(clone.spool.value.chunk, clone.spool.value.cell), clone.frame);
 }
 
-void stepClone(ref Game game, ref Clone clone) {
+Stepped stepClone(ref Game game, ref Clone clone) {
     CloneFrame at = clone.tape.frames.ptr[clone.frame];
     clone.camera.turn(-at.yaw, -at.pitch);
     float moveX = axisValue(at.held, Key.right) - axisValue(at.held, Key.left);
@@ -514,6 +535,7 @@ void stepClone(ref Game game, ref Clone clone) {
     } else {
         actAs(game, clone, at);
     }
+    return stepped;
 }
 
 void actAs(ref Game game, ref Clone clone, CloneFrame at) {
@@ -521,8 +543,8 @@ void actAs(ref Game game, ref Clone clone, CloneFrame at) {
     clone.camera.follow(clone.state.position, Motion!float.shift(clone.state.up.scaled(clone.camera.eyeOffset.value)), clone.state.up);
     clone.lastHeld = at.held;
     clone.frame += 1;
-    Maybe!GraphCastHit hit = game.world.castRayFrom(clone.camera.orientedPosition(), game.world.tanhReach);
-    if (!hit.exists || !at.held.has(Key.mine)) {
+    Maybe!GraphCastHit hit = game.world.castRayFrom(clone.camera.orientedPosition(), game.world.tanhReach, game.world.view.visible, clone.tape.body.bend);
+    if (!hit.exists || !at.held.has(Key.mine) || at.use == Use.chipping) {
         clone.mining = Maybe!Mining.init;
     } else {
         mineAs(game, clone, hit.value, at.dt);
@@ -542,7 +564,7 @@ void actAs(ref Game game, ref Clone clone, CloneFrame at) {
 }
 
 ArmWork armWorkOf(ref const Clone clone, CloneFrame at) {
-    if (at.placed.kind != ItemKind.nothing || at.use != Use.none) {
+    if (at.placed.kind != ItemKind.nothing || at.use == Use.used) {
         return ArmWork.reaching;
     } else if (clone.mining.exists || clone.chipping.exists) {
         return ArmWork.mining;

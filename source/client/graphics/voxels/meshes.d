@@ -5,10 +5,10 @@ import bindings.platform : VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BI
 import base.allocator : RangeAllocator;
 import base.array : Array, grownCapacity;
 import base.maybe : MaybeIndex;
-import client.detail : FaceDetail;
 import client.graphics.pipeline : GpuBuffer;
 import client.graphics.voxels.drawlist : CubeFrame, DrawList, DrawableRecord, INITIAL_DETAIL_CAPACITY, INITIAL_FACE_CAPACITY, ListedNode, cubeFrameTable;
 import client.meshing : Quad;
+import common.detail : FaceDetail;
 import common.traversal : NearbyScratch;
 import contract.flags : Flags;
 import geometry.honeycomb : CORNER_COUNT;

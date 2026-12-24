@@ -22,8 +22,8 @@ import plugins.game.save : Reader, Remap, Section, Writer;
 enum string COMPASS_SECTION = "game:compass";
 enum float DEFLECT_REACH_BLOCKS = 6;
 enum Time NEEDLE_REFRESH = Time(0.5f);
-enum string TRIMMED = "the compass is trimmed against this beacon: iron no longer turns it";
-enum string NOTHING_TO_TRIM = "the compass reads true here: there is nothing to trim it against";
+enum string TRIMMED = "Iron no longer pulls your compass off.";
+enum string NOTHING_TO_TRIM = "No iron is pulling your compass here.";
 
 struct Iron {
     Array!float deflections;

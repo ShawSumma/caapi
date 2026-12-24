@@ -9,25 +9,24 @@ import client.sights : sightAt, sightCount;
 import contract.sights : SightKind;
 import contract.tags : KindTag;
 import plugins.crafting.crafting : IdSet, Insight, InsightRule, Reward;
-import plugins.game.bindings : Action;
 import plugins.game.game : Game;
-import plugins.game.guide : Goal, GuideTables, TEXT_CAPACITY, currentGoal, space, withKeys;
+import plugins.game.guide : Goal, GuideTables, TEXT_CAPACITY, currentGoal, followGoal, isGoalOpen, space, withKeys;
 import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
-import plugins.game.input : Controls, keyLabel;
+import plugins.game.input : CLOSE_LABEL, Controls;
 import plugins.game.landing : Earning, earningOf, isFirstEarning, placeCount;
 import plugins.game.names : NAME_CAPACITY, rewardTitle;
 import plugins.game.notes : Note, describe;
 import plugins.game.ui : UiAction, UiKind;
-import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, actOn, centered, frame, heading, titledIn;
+import plugins.game.widgets : FOLDED_SIGN, UNFOLDED_SIGN, actOn, buttonRow, centered, frame, heading, titledIn;
 
 enum uint JOURNAL_COLUMNS = 120;
 enum uint NEW_MARK = rgba(255, 160, 40, 255);
 enum uint LEAST_SIDE_COLUMNS = 36;
 enum uint SECONDS_PER_MINUTE_WHOLE = 60;
-enum string ALL_DONE = "every quest is done";
-enum string NOTHING_NOTICED = "nothing yet. Look closely at what you mine and make, and where you stand";
-enum string PLACES_LEFT = "the rest are out there. Stand on one to have reached it";
-enum string NOTHING_SAID = "nothing has been said yet";
+enum string ALL_DONE = "All quests are done.";
+enum string NOTHING_NOTICED = "Nothing yet. Look closely at what you mine, what you make and where you stand.";
+enum string PLACES_LEFT = "There are more places to find. Walk to one to add it here.";
+enum string NOTHING_SAID = "No messages yet.";
 
 enum Freshness : ubyte {
     seen,
@@ -149,7 +148,7 @@ void doneRows(ref Hud hud, ref const Game game, ref Panel panel, uint first) {
         if ((*guide).isInTopic(index, first) && game.goalsDone.has(index)) {
             char[LINE_CAPACITY] line;
             const(char)[] title = guide.goals.ptr[index].title;
-            markedRow(hud, panel, printed(line[], "done: %.*s", cast(int) title.length, title.ptr), DIM, freshnessOf(isFreshGoal(game, index)));
+            markedRow(hud, panel, printed(line[], "Quest done: %.*s", cast(int) title.length, title.ptr), DIM, freshnessOf(isFreshGoal(game, index)));
         }
     }
 }
@@ -167,13 +166,17 @@ void openTopicRows(ref Hud hud, ref const Game game, ref const Controls controls
         char[TEXT_CAPACITY] buffer;
         char[LINE_CAPACITY] line;
         const(Goal)* goal = &guide.goals.ptr[current.value];
-        hud.row(panel, printed(line[], "now: %.*s", cast(int) goal.title.length, goal.title.ptr), CYAN);
+        hud.row(panel, printed(line[], "Current quest: %.*s", cast(int) goal.title.length, goal.title.ptr), CYAN);
         hud.row(panel, withKeys(goal.text, controls, game.linkage.extras, buffer[]), WHITE);
         space(panel);
     }
     foreach (index; first .. cast(uint) guide.goals.length) {
         if ((*guide).isInTopic(index, first) && !game.goalsDone.has(index) && current != MaybeIndex!uint.of(index)) {
-            hud.row(panel, guide.goals.ptr[index].title, WHITE);
+            if (isGoalOpen(game, index)) {
+                buttonRow(hud, panel, guide.goals.ptr[index].title, Maybe!UiAction.of(actOn(&followGoal, index)));
+            } else {
+                hud.row(panel, guide.goals.ptr[index].title, DIM);
+            }
         }
     }
     doneRows(hud, game, panel, first);
@@ -226,7 +229,7 @@ void questRows(ref Hud hud, ref const Game game, ref const Controls controls, re
 void noticedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     const(InsightRule)[] insights = game.crafting.insights.slice();
     const(Insight)[] order = game.noticed.slice();
-    countedHeading(hud, panel, "noticed", game.noticed.count(), cast(uint) insights.length);
+    countedHeading(hud, panel, "Noticed", game.noticed.count(), cast(uint) insights.length);
     if (order.length == 0) {
         hud.row(panel, NOTHING_NOTICED, WHITE);
     }
@@ -281,7 +284,7 @@ void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
         }
     }
     if (rewards > 0) {
-        countedHeading(hud, panel, "earned by noticing", cast(uint) earned.length, rewards);
+        countedHeading(hud, panel, "Upgrades from noticing things", cast(uint) earned.length, rewards);
         foreach (ref one; earned.slice()) {
             char[NAME_CAPACITY] named;
             markedRow(hud, panel, rewardTitle(game, one.reward, named[]), GOLD, freshnessOf(one.at >= game.journal.fresh.noticed));
@@ -292,7 +295,7 @@ void earnedRows(ref Hud hud, ref const Game game, ref Panel panel) {
                 char[LINE_CAPACITY] buffer;
                 Earning earning = earningOf(game, rule.earns.value);
                 const(char)[] title = rewardTitle(game, rule.earns.value, named[]);
-                hud.row(panel, printed(buffer[], "%.*s: %u of %u noticed", cast(int) title.length, title.ptr, earning.done, earning.needed), WHITE);
+                hud.row(panel, printed(buffer[], "%.*s: noticed %u of %u", cast(int) title.length, title.ptr, earning.done, earning.needed), WHITE);
             }
         }
     }
@@ -314,7 +317,7 @@ MaybeIndex!uint sightOfGround(ref const Game game, uint tag) {
 void reachedRows(ref Hud hud, ref const Game game, ref Panel panel) {
     if (placeCount(game) > 0) {
         space(panel);
-        countedHeading(hud, panel, "reached on foot", cast(uint) game.reached.length, placeCount(game));
+        countedHeading(hud, panel, "Places reached", cast(uint) game.reached.length, placeCount(game));
         size_t at = game.reached.length;
         while (at > 0) {
             at -= 1;
@@ -331,7 +334,7 @@ void reachedRows(ref Hud hud, ref const Game game, ref Panel panel) {
 
 void messageRows(ref Hud hud, ref const Game game, ref Panel panel) {
     char[LINE_CAPACITY] counted;
-    heading(hud, panel, printed(counted[], "messages: %zu", game.chat.length));
+    heading(hud, panel, printed(counted[], "Messages: %zu", game.chat.length));
     if (game.chat.length == 0) {
         hud.row(panel, NOTHING_SAID, DIM);
     }
@@ -361,14 +364,11 @@ bool isNarrow(ref const Hud hud, Box content) {
 }
 
 void buildJournal(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
-    char[LINE_CAPACITY] buffer;
     float pad = hud.padding();
     UiAction closing = {kind: UiKind.close};
-    const(char)[] key = keyLabel(controls.bindings.keys[Action.journal].slice());
-    const(char)[] title = printed(buffer[], "journal  (%.*s or Esc closes)", cast(int) key.length, key.ptr);
     Box box = centered(area, lowerOf(area.w, hud.columns(JOURNAL_COLUMNS) + 2 * pad), area.h);
     frame(hud, box);
-    Box content = titledIn(hud, box, title, "close", closing);
+    Box content = titledIn(hud, box, "Journal", CLOSE_LABEL, closing);
     if (isNarrow(hud, content)) {
         Panel panel = hud.scrollPanel(content, Column.first);
         questRows(hud, game, controls, panel);

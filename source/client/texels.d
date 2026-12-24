@@ -33,10 +33,10 @@ struct Octave {
 }
 
 immutable Octave[GRAIN_OCTAVES] OCTAVES = [
-    Octave(1, 0.2f),
-    Octave(2, 0.25f),
-    Octave(4, 0.25f),
-    Octave(8, 0.3f),
+    Octave(1, 0.4f),
+    Octave(2, 0.3f),
+    Octave(4, 0.17f),
+    Octave(8, 0.13f),
 ];
 
 static foreach (index; 0 .. GRAIN_OCTAVES) {

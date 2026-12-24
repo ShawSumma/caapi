@@ -14,7 +14,7 @@ import plugins.game.gliding : ZOOM_REACH;
 import plugins.game.notes : NOTE_CAPACITY;
 
 enum uint RANGING_AXES = 4;
-enum string NOTHING_RANGED = "the rangefinder finds nothing to range on";
+enum string NOTHING_RANGED = "There is nothing in range.";
 
 struct Rangefinder {
     Item item;
@@ -75,7 +75,7 @@ bool takeRange(ref Game game) {
             game.write(0, NOTHING_RANGED);
         } else {
             char[NOTE_CAPACITY] buffer;
-            game.write(0, printed(buffer[], "range %.2f, by two eyes %.2f apart and the rule for flat ground", cast(double) flatRange(baseline.value, Length(atanhf(hit.value.tanhDistance))).value, cast(double) baseline.value.value));
+            game.write(0, printed(buffer[], "Distance: %.0f blocks, if space were flat.", cast(double)(flatRange(baseline.value, Length(atanhf(hit.value.tanhDistance))) / game.blockLength()).value));
         }
         return true;
     }

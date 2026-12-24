@@ -44,10 +44,11 @@ enum Ratio TAPED_LEVEL = Ratio(0.5f);
 static assert(MOST_SPECIES <= MOST_TAPE_CONTENTS);
 
 immutable string[Route.max + 1] ROUTE_WORDS = [
-    Route.injected: "into the blood",
-    Route.inhaled: "breathed in",
+    Route.injected: "injected",
+    Route.inhaled: "inhaled",
     Route.ingested: "swallowed",
 ];
+enum string BODY_FULL = "Your body holds too many compounds. Wait for some to clear.";
 
 uint slotFor(ref Array!Compound compounds, Molecule molecule) {
     uint index = 0;
@@ -154,17 +155,17 @@ bool testCompound(ref Game game, uint index) {
         const(char)[] reagent = game.itemName(test.reagent, itemStorage[]);
         const(char)[] name = moleculeName(compound.molecule, storage[]);
         if (!game.inventory.spend(test.reagent, 1)) {
-            game.write(Told.needsReagent, printed(buffer[], "that test takes a %.*s", cast(int) reagent.length, reagent.ptr));
+            game.write(Told.needsReagent, printed(buffer[], "You need 1 %.*s.", cast(int) reagent.length, reagent.ptr));
             return false;
         } else {
             compound.tested |= 1u << index;
-            string result = "stays clear";
+            string result = "stayed clear";
             if (turnsOn(*test, compound.molecule)) {
                 compound.turned |= 1u << index;
-                result = "turns";
+                result = "changed color";
             }
             string read = SCREENING_TEXTS[game.pharmacy.screeningOf(compound.tested, compound.turned)];
-            game.write(Told.tested, printed(buffer[], "the %.*s %.*s on %.*s - %.*s",cast(int) reagent.length, reagent.ptr, cast(int) result.length, result.ptr, cast(int) name.length, name.ptr, cast(int) read.length, read.ptr));
+            game.write(Told.tested, printed(buffer[], "The %.*s %.*s with %.*s. %.*s", cast(int) reagent.length, reagent.ptr, cast(int) result.length, result.ptr, cast(int) name.length, name.ptr, cast(int) read.length, read.ptr));
             return true;
         }
     }
@@ -195,7 +196,7 @@ bool dosing(ref Game game, ref const Tape tape, Placer by, uint clone) {
     }
     if (lacking < tape.contentCount) {
         const(char)[] name = moleculeName(Molecule(tape.contents[lacking].compound), storage[]);
-        game.write(Told.cloneUndosed, printed(buffer[], "clone %u got no dose of %.*s, which the recording had taken: it walks with a plain body", clone, cast(int) name.length, name.ptr));
+        game.write(Told.cloneUndosed, printed(buffer[], "Clone %u needs 1 dose of %.*s, as in the recording. It goes on without it.", clone, cast(int) name.length, name.ptr));
         return false;
     } else {
         foreach (ref needed; tape.contents[0 .. tape.contentCount]) {
@@ -285,7 +286,7 @@ const(char)[] synthesisLabel(ref const Game game, ref const Crafting crafting, c
     if (!crafting.held.isEmpty) {
         subject = game.itemName(crafting.held.item, storage[]);
     }
-    return printed(buffer, "%.*s %.*s", cast(int) label.length, label.ptr, cast(int) subject.length, subject.ptr);
+    return printed(buffer, "%.*s: %.*s", cast(int) label.length, label.ptr, cast(int) subject.length, subject.ptr);
 }
 
 void finishSynthesis(ref Game game, ref const Crafting crafting) {
@@ -299,20 +300,19 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
         if (isRipened(game, crafting.held.genes.value)) {
             grown.set(CompoundMark.grown);
         }
-        size_t length = 0;
+        const(char)[] item = game.itemName(crafting.held.item, itemStorage[]);
+        size_t length = printed(buffer[], "Extract from the %.*s:", cast(int) item.length, item.ptr).length;
         foreach (index; 0 .. pressed.count) {
             float share = game.shareGained(crafting.index, pressed.shares[index]);
             keepCompound(game, pressed.molecules[index], gained * share, 0);
             mark(game, pressed.molecules[index], grown);
             const(char)[] molecule = moleculeName(pressed.molecules[index], storage[]);
-            const(char)[] joining = ", ";
+            string joining = ",";
             if (index == 0) {
                 joining = "";
             }
-            length += printed(buffer[length .. $], "%.*s+%.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * share), cast(int) molecule.length, molecule.ptr).length;
+            length += printed(buffer[length .. $], "%.*s %.1f %.*s", cast(int) joining.length, joining.ptr, cast(double)(gained * share), cast(int) molecule.length, molecule.ptr).length;
         }
-        const(char)[] item = game.itemName(crafting.held.item, itemStorage[]);
-        length += printed(buffer[length .. $], " extract from the %.*s", cast(int) item.length, item.ptr).length;
         game.write(Told.extracted, buffer[0 .. length]);
     } else {
         Synthesis worked = Synthesis(cast(ubyte) crafting.index);
@@ -329,7 +329,7 @@ void finishSynthesis(ref Game game, ref const Crafting crafting) {
         keepCompound(game, product, 0, 1);
         mark(game, product, marksAfter(game, had, game.ruleOf(crafting.index).reaction));
         const(char)[] molecule = moleculeName(product, storage[]);
-        game.write(Told.synthesized, printed(buffer[], "made a dose of %.*s", cast(int) molecule.length, molecule.ptr));
+        game.write(Told.synthesized, printed(buffer[], "Made 1 dose of %.*s.", cast(int) molecule.length, molecule.ptr));
     }
 }
 
@@ -381,7 +381,7 @@ void tellNoGenes(ref Game game, Item item) {
     char[NOTE_CAPACITY] buffer;
     char[NAME_CAPACITY] storage;
     const(char)[] name = game.itemName(item, storage[]);
-    game.write(Told.noGenes,printed(buffer[], "this %.*s has no genes of its own until it is set down somewhere", cast(int) name.length, name.ptr));
+    game.write(Told.noGenes, printed(buffer[], "Place this %.*s first. It gets its genes from the place where it grows.", cast(int) name.length, name.ptr));
 }
 
 bool canPay(ref const Game game, ref const Crafting crafting) {
@@ -426,14 +426,14 @@ bool synthesize(ref Game game, Synthesis synthesis) {
         const(char)[] name = moleculeName(molecule, storage[]);
         Item reagent = game.ruleOf(synthesis.id).reagent;
         if (!product.exists || (!game.isPressing(synthesis.id) && product.value == molecule)) {
-            game.write(Told.unchanged, printed(buffer[], "that would not change %.*s", cast(int) name.length, name.ptr));
+            game.write(Told.unchanged, printed(buffer[], "That does nothing to %.*s.", cast(int) name.length, name.ptr));
             return false;
         } else if (!canPay(game, made) && reagent.kind == ItemKind.nothing) {
-            game.write(Told.cannotPay, printed(buffer[], "not enough %.*s to hand for that", cast(int) name.length, name.ptr));
+            game.write(Told.cannotPay, printed(buffer[], "You do not have enough %.*s extract.", cast(int) name.length, name.ptr));
             return false;
         } else if (!canPay(game, made)) {
             const(char)[] item = game.itemName(reagent, itemStorage[]);
-            game.write(Told.cannotPay, printed(buffer[], "that takes a %.*s and a dose of %.*s", cast(int) item.length, item.ptr, cast(int) name.length, name.ptr));
+            game.write(Told.cannotPay, printed(buffer[], "You need 1 %.*s and 1 dose of %.*s.", cast(int) item.length, item.ptr, cast(int) name.length, name.ptr));
             return false;
         } else {
             pay(game, made);
@@ -488,7 +488,7 @@ void tellDosed(ref Game game, Molecule molecule, Route route) {
     char[NAME_CAPACITY] storage;
     const(char)[] name = moleculeName(molecule, storage[]);
     string how = ROUTE_WORDS[route];
-    game.write(Told.dosed, printed(buffer[], "took a dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr));
+    game.write(Told.dosed, printed(buffer[], "You %.*s 1 dose of %.*s.", cast(int) how.length, how.ptr, cast(int) name.length, name.ptr));
 }
 
 bool takeDose(ref Game game, uint routeIndex) {
@@ -496,14 +496,14 @@ bool takeDose(ref Game game, uint routeIndex) {
     char[NAME_CAPACITY] storage;
     const(DoseRoute)* route = &game.pharmacy.syntheses.routes.ptr[routeIndex];
     if (!game.chosenCompound.exists || game.compounds.ptr[game.chosenCompound.value].doses < 1) {
-        game.write(Told.noDose, "no doses of that. Press some extract first");
+        game.write(Told.noDose, "You have no doses of that. Make 1 at an extract press.");
         return false;
     } else if (!game.organism.body.hasRoomFor(game.compounds.ptr[game.chosenCompound.value].molecule)) {
-        game.write(Told.bodyFull, "your body holds too many compounds. Wait for some to clear");
+        game.write(Told.bodyFull, BODY_FULL);
         return false;
     } else if (route.device.kind != ItemKind.nothing && game.inventory.countOf(route.device) < higherOf(route.uses, 1u)) {
         const(char)[] device = game.itemName(route.device, storage[]);
-        game.write(Told.needsDevice, printed(buffer[], "you need the %.*s for that", cast(int) device.length, device.ptr));
+        game.write(Told.needsDevice, printed(buffer[], "You need 1 %.*s.", cast(int) device.length, device.ptr));
         return false;
     } else {
         if (route.device.kind != ItemKind.nothing && route.uses > 0) {
@@ -523,7 +523,7 @@ void doseNext(ref Game game) {
     Pharma* own = &pharma(game);
     const(Dose)[] doses = game.pharmacy.starter.doses.slice();
     if (doses.length == 0) {
-        game.write(Told.noTestDose, "no mod defines a test dose");
+        game.write(Told.noTestDose, "There is no test dose.");
     } else {
         Dose given = doses[own.doses % doses.length];
         own.organism.dose(given);
@@ -535,13 +535,13 @@ void doseNext(ref Game game) {
 const(char)[] doseNextName(ref const Game game, uint index, char[] buffer) {
     const(Dose)[] doses = game.pharmacy.starter.doses.slice();
     if (doses.length == 0) {
-        return printed(buffer, "take a test dose (no mod defines one)");
+        return printed(buffer, "There is no test dose");
     } else {
         char[NAME_CAPACITY] storage;
         Dose given = doses[pharma(game).doses % doses.length];
         const(char)[] name = moleculeName(given.molecule, storage[]);
         string how = ROUTE_WORDS[given.route];
-        return printed(buffer, "take a test dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr);
+        return printed(buffer, "Take a test dose of %.*s, %.*s", cast(int) name.length, name.ptr, cast(int) how.length, how.ptr);
     }
 }
 

@@ -3,9 +3,10 @@ module app.scripts.ways;
 import core.stdc.math : cosh, fabs;
 import base.array : Array;
 import base.maybe : Maybe;
-import base.numbers : higherOf, lowerOf;
+import base.numbers : PI, higherOf, lowerOf;
 import plugins.turtle.turtle : Found;
 import base.units : Length, Time;
+import base.vector3 : Vec3;
 import common.character.controller : MovementMode;
 import core.stdc.stdlib : calloc, free;
 import common.content.content : contentApi;
@@ -29,6 +30,7 @@ import walk = app.scripts.walk;
 import app.voidsites : AXES, Sample, Section, axesAt, belowCrust, isSeen, nextVertex, sampleVoid, seedUnderSpawn, planeHeightOf = heightOf;
 import app.scripts.walk : ensureVertex;
 import geometry.lorentz : Point;
+import common.worldgen.gravity : ensureGravityAt;
 import common.worldgen.horospheres : edgeOf;
 import plugins.lattice.regions : EdgeMemo, Memo, Nearest, REGION_REACH, fadedShare, nearestOf, richnessOf, shareFrom;
 import plugins.lattice.storeys : HeightMemo, Recalled, Run, STOREYS, Storey, WaySettings, isLevelEdge, isWalkway, keep, recalled, runThrough, storeyOf, WayClimb = Climb;
@@ -40,6 +42,9 @@ enum size_t MOST_WAY_KINDS = 16;
 enum size_t LANDING_SAMPLES = 400;
 enum size_t SEARCH_SAMPLES = 800;
 enum size_t WALK_SAMPLES = 300;
+enum uint LANDING_WAYS = 8;
+enum float LANDING_AWAY = 1.7f;
+enum int LANDING_STEPS = 3;
 enum int SMALL_HALF = 2;
 enum int WELL_HALF = 4;
 enum int BIG_HALF = 8;
@@ -50,7 +55,8 @@ enum int STRIP_FROM = 1;
 enum int STRIP_TO = 10;
 enum int STRIP_EVERY = 3;
 enum int STRIP_AHEAD = 20;
-enum int DEEPEST_SAG = -4;
+enum int HIGHEST_LIFT = 4;
+enum int DEEPEST_SAG = -5;
 enum int STAIR_LOWEST = -8;
 enum uint STAIR_LANDING_CELLS = 16;
 enum int HEADROOM = 3;
@@ -111,7 +117,6 @@ enum Toward : ubyte {
 }
 
 immutable Toward[4] TOWARDS = [Toward.east, Toward.north, Toward.west, Toward.south];
-immutable Toward[2][2] OPPOSED = [[Toward.east, Toward.west], [Toward.north, Toward.south]];
 
 struct Square {
     int x;
@@ -163,6 +168,7 @@ struct Searched {
 struct Halves {
     size_t whole;
     size_t torn;
+    size_t stairs;
 }
 
 struct Trail {
@@ -567,8 +573,23 @@ bool isHalfLaid(ref Script world, ref const WayFloors floors, SiteFrame up, Towa
     foreach (along; 0 .. SMALL_HALF) {
         foreach (across; -SMALL_HALF .. SMALL_HALF) {
             Square at = squareToward(toward, along, across);
-            laid = laid && isFloorAt(world, floors, up, at.x, at.y, 0);
+            laid = laid && floorLayerAt(world, floors, up, at.x, at.y).exists;
         }
+    }
+    return laid;
+}
+
+bool isLaidToward(ref Script world, ref const WayFloors floors, SiteFrame at, uint way) {
+    float cell = world.game.blockLength().value;
+    Position vertex = walk.ensureVertex(world.game.world.graph, at);
+    Position aside = walk.hopped(world, vertex, way * 2 * PI / LANDING_WAYS, LANDING_AWAY * cell);
+    Vec3!float asideUp = world.game.world.graph.ensureGravityAt(aside).up;
+    int step = -LANDING_STEPS;
+    bool laid = false;
+    while (!laid && step <= LANDING_STEPS) {
+        Maybe!Material held = walk.generatedAt(world, walk.liftedAlong(world, aside, asideUp, step * cell / 2));
+        laid = held.exists && floors.isFloor(held.value);
+        step += 1;
     }
     return laid;
 }
@@ -591,22 +612,24 @@ void landingsWhole(ref Script world) {
             generateAround(world, sample.up);
             uint whole = 0;
             uint torn = 0;
-            foreach (pair; OPPOSED) {
-                bool first = isHalfLaid(world, floors, sample.up, pair[0]);
-                bool second = isHalfLaid(world, floors, sample.up, pair[1]);
+            foreach (index; 0 .. LANDING_WAYS / 2) {
+                bool first = isLaidToward(world, floors, sample.up, index);
+                bool second = isLaidToward(world, floors, sample.up, index + LANDING_WAYS / 2);
                 if (first && second) {
                     whole += 1;
                 } else if (first || second) {
                     torn += 1;
                 }
             }
-            if (torn > 0) {
+            if (isStairBelow(world, floors, sample.up)) {
+                halves.stairs += 1;
+            } else if (torn > 0) {
                 halves.torn += 1;
             } else if (whole > 0) {
                 halves.whole += 1;
             }
         }
-        world.claim(Topic.structures, "A landing where ways of different lines meet in the void is laid whole: one tile lays all of it, the tile of the edge rising from the vertex, whose column holds the landing's layer, and among the vertices of the open void nearest spawn none holds one half of a landing without the other.", halves.whole > 0 && halves.torn == 0, Measure.of("vertices read", samples.length), Measure.of("with a whole landing", halves.whole), Measure.of("with half a landing", halves.torn));
+        world.claim(Topic.structures, "A landing where ways meet or end in the void is laid whole and level round its vertex: among the vertices of the open void nearest spawn that no stair comes up through, none has floor to one side at the vertex's height and none to the opposite side.", halves.whole > 0 && halves.torn == 0, Measure.of("vertices read", samples.length), Measure.of("with a stair up through them", halves.stairs), Measure.of("with a whole landing", halves.whole), Measure.of("with half a landing", halves.torn));
         samples.release();
     }
 }
@@ -749,7 +772,7 @@ void waysEndless(ref Script world) {
 }
 
 Maybe!int floorLayerAt(ref Script world, ref const WayFloors floors, SiteFrame up, int x, int y) {
-    int z = 0;
+    int z = HIGHEST_LIFT;
     while (z >= DEEPEST_SAG && !isFloorAt(world, floors, up, x, y, z)) {
         z -= 1;
     }

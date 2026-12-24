@@ -10,6 +10,7 @@ import geometry.cube : AXIS_COUNT, Axis, Cell, Sign;
 import geometry.ray : Ray;
 
 enum float PARALLEL_TOLERANCE = 1e-6f;
+enum float SEAM_OVERLAP = 1e-6f;
 
 struct ChunkRayCastHit {
     float tanhDistance;
@@ -131,19 +132,19 @@ struct GridWalk {
         float past = -klein;
         float ahead = klein - size;
         int nearWall = layout.dimension;
-        int farWall = 0;
+        float farWall = -SEAM_OVERLAP;
         if (steps[axis] > 0) {
             past = klein - size;
             ahead = -klein;
             nearWall = 0;
-            farWall = layout.dimension;
+            farWall = size + SEAM_OVERLAP;
         }
         if (steps[axis] == 0) {
-            return !(klein < 0 || klein > size);
-        } else if (past > 0) {
+            return !(klein < -SEAM_OVERLAP || klein > size + SEAM_OVERLAP);
+        } else if (past > SEAM_OVERLAP) {
             return false;
         } else {
-            Maybe!float far = wallCrossing(axis, farWall);
+            Maybe!float far = crossing(axis, farWall);
             if (far.exists) {
                 span.exit = lowerOf(far.value, span.exit);
             }
@@ -172,8 +173,12 @@ struct GridWalk {
             uint axis = nearest.value;
             float t = next[axis].value;
             cell[axis] += steps[axis];
-            if (!(t < exit) || cell[axis] < 0 || cell[axis] >= layout.dimension) {
+            if (!(t < exit)) {
                 nearest = Maybe!uint.init;
+            } else if (cell[axis] < 0 || cell[axis] >= layout.dimension) {
+                cell[axis] -= steps[axis];
+                next[axis] = Maybe!float.init;
+                nearest = nearestOf(next);
             } else if (isFilled(voxels, cell)) {
                 hit = hitAt(t, cell, axis);
                 nearest = Maybe!uint.init;

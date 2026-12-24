@@ -105,12 +105,17 @@ bool isInSurfaceBand(ref const Palette palette, Plane plane, Fill fill, Climate 
     return fill != Fill.none && altitude - NODE_RADIUS < top && altitude + NODE_RADIUS > bottom;
 }
 
+float shallowestUnderside(ref const Palette palette, Crust crust, Climate climate, float highestSurface) {
+    float lowShield = crustAt(crust, climate.shield - palette.shieldSlack());
+    float highShield = crustAt(crust, climate.shield + palette.shieldSlack());
+    return undersideUnder(lowerOf(lowShield, highShield), climate.swell - palette.swellSlack(), highestSurface);
+}
+
 bool isInBand(ref const Palette palette, Plane plane, Fill fill, Climate climate, Crust crust, MaybeIndex!ubyte dress, float cell) {
     float altitude = plane.height;
     ReliefSpan span = palette.surfaceSpan(climate, dress);
     float lowShield = crustAt(crust, climate.shield - palette.shieldSlack());
     float highShield = crustAt(crust, climate.shield + palette.shieldSlack());
-    float shallowest = undersideUnder(lowerOf(lowShield, highShield), climate.swell - palette.swellSlack(), span.highest);
     float deepest = undersideUnder(higherOf(lowShield, highShield), climate.swell + palette.swellSlack(), span.lowest);
     if (fill == Fill.none) {
         return false;
@@ -119,7 +124,7 @@ bool isInBand(ref const Palette palette, Plane plane, Fill fill, Climate climate
     } else if (altitude - NODE_RADIUS < -bottomAt(crust, climate.swell - palette.swellSlack())) {
         return true;
     } else {
-        return altitude - NODE_RADIUS < -shallowest && altitude + NODE_RADIUS > -deepest;
+        return altitude - NODE_RADIUS < -palette.shallowestUnderside(crust, climate, span.highest) && altitude + NODE_RADIUS > -deepest;
     }
 }
 
@@ -275,6 +280,13 @@ bool probeClear(ref GraphView view, uint slot) {
 
 bool mayHoldGround(ref const Horospheres horospheres, ref const Palette palette, HorosphereId id, Plane plane, Climate climate, float cell) {
     return palette.isInBand(plane, horospheres.fillOf(id), climate, horospheres.crustOf(id), horospheres.dressOf(id), cell);
+}
+
+bool isPastUnderside(ref const Graph graph, uint slot) {
+    const(Palette)* palette = &graph.palette();
+    Climate climate = graph.stateAt(slot).climate.climate(*palette);
+    float highest = (*palette).surfaceSpan(climate, graph.horospheres.dressOf(ROOT)).highest;
+    return graph.stateAt(slot).surface.height - NODE_RADIUS < -(*palette).shallowestUnderside(graph.horospheres.crustOf(ROOT), climate, highest);
 }
 
 bool isAtBottom(ref const Graph graph, uint slot) {

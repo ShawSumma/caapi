@@ -111,6 +111,6 @@ Stack foundSpool(ref Game game, BlockSpot at) {
     const(FoundTape)[] foundTapes = game.tables.foundTapes.slice();
     const(FoundTape)* found = &foundTapes[foundTapes.foundAt(at).value];
     game.tapes.append(tapeOf(game, *found));
-    game.write(0, printed(buffer[], "this spool is wound already: %.*s", cast(int) found.title.length, found.title.ptr));
+    game.write(0, printed(buffer[], "You found this: %.*s.", cast(int) found.title.length, found.title.ptr));
     return game.writtenSpool(cast(uint) game.tapes.length - 1);
 }

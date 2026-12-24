@@ -1,6 +1,6 @@
-area loop-area { title: "rising loop", within -> escher:escher-area }
-area hall-area { title: "three downs", within -> escher:escher-area }
-area mobius-area { title: "Mobius walk", within -> escher:escher-area }
+area loop-area { title: "Endless stairs", within -> escher:escher-area }
+area hall-area { title: "Hall with 3 gravities", within -> escher:escher-area }
+area mobius-area { title: "Mobius walkway", within -> escher:escher-area }
 
 staircases-materials materials {
     stone -> base:limestone

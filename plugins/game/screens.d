@@ -10,14 +10,14 @@ import plugins.game.clonescreen : buildClone, buildClones;
 import plugins.game.game : Game;
 import plugins.game.guide : buildGuideScreen;
 import plugins.game.hud : Box, Hud, LINE_CAPACITY;
-import plugins.game.input : Controls, keyLabel;
+import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls, keyCap;
 import plugins.game.itemscreen : buildCatalogScreen, buildInventory, buildStation;
 import plugins.game.journal : buildJournal;
 import plugins.game.mapabout : MapButtons, mapButtonsOf;
 import plugins.game.menuscreen : buildControls, buildMenu, buildNewWorld, buildSettings;
 import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.visited : buildPlaces;
-import plugins.game.widgets : RowButton, centered, closingTitle, frame, titledAmong;
+import plugins.game.widgets : RowButton, centered, frame, titledAmong;
 
 enum uint MOST_LINKED = 4;
 
@@ -31,12 +31,10 @@ struct LinkedScreen {
     uint columns;
 }
 
-void buildMap(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
-    char[LINE_CAPACITY] buffer;
-    const(char)[] key = keyLabel(controls.bindings.keys[Action.mark].slice());
-    const(char)[] title = closingTitle("map", key, buffer[]);
+void buildMap(ref Hud hud, ref const Game game, Box area) {
+    string title = "Map";
     if (game.offering.exists) {
-        title = "the altar: choose a mark to go to (Esc keeps the votive)";
+        title = "Altar: choose a mark to go to";
     }
     MapButtons buttons = mapButtonsOf(game);
     frame(hud, area);
@@ -58,12 +56,20 @@ MaybeIndex!uint linkOf(ref const Game game, ScreenBuild screen) {
 }
 
 bool isBesideInventory(ref const Game game) {
-    return game.screen == Screen.inventory || (game.screen == Screen.added && linkOf(game, game.addedScreen).exists);
+    return game.screen == Screen.inventory || game.screen == Screen.catalog || (game.screen == Screen.added && linkOf(game, game.addedScreen).exists);
 }
 
 void toggleInventory(ref Game game) {
     if (game.screen != Screen.inventory && (game.screen == Screen.none || isBesideInventory(game))) {
         game.openScreen(Screen.inventory);
+    } else {
+        game.leaveScreen();
+    }
+}
+
+void toggleCatalog(ref Game game) {
+    if (game.screen != Screen.catalog && (game.screen == Screen.none || isBesideInventory(game))) {
+        game.openScreen(Screen.catalog);
     } else {
         game.leaveScreen();
     }
@@ -85,13 +91,10 @@ void openLinked(ref Game game, uint index) {
     game.openAdded(game.linkage.linked[index].screen);
 }
 
-const(char)[] keyOfAction(ref const Controls controls, const(Extra)[] extras, const(char)[] action) {
-    return keyLabel(controls.bindings.keys[extras.boundNamed(action).value.id].slice());
-}
-
 const(char)[] linkLabel(ref const Controls controls, const(Extra)[] extras, ref const LinkedScreen linked, char[] buffer) {
-    const(char)[] key = controls.keyOfAction(extras, linked.action);
-    return printed(buffer, "%.*s (%.*s)", cast(int) linked.name.length, linked.name.ptr, cast(int) key.length, key.ptr);
+    char[CAP_CAPACITY] cap;
+    const(char)[] key = keyCap(controls.bindings.keys[extras.boundNamed(linked.action).value.id].slice(), cap[]);
+    return printed(buffer, "%.*s %.*s", cast(int) linked.name.length, linked.name.ptr, cast(int) key.length, key.ptr);
 }
 
 void buildAdded(ref Hud hud, ref const Game game, ref const Controls controls, Box area) {
@@ -100,16 +103,15 @@ void buildAdded(ref Hud hud, ref const Game game, ref const Controls controls, B
         game.addedScreen(hud, game, area);
     } else {
         const(LinkedScreen)* linked = &game.linkage.linked[link.value];
-        char[LINE_CAPACITY] titleBuffer;
         char[LINE_CAPACITY] back;
-        const(char)[] key = controls.keyOfAction(game.linkage.extras, linked.action);
-        const(char)[] inventoryKey = keyLabel(controls.bindings.keys[Action.inventory].slice());
+        char[CAP_CAPACITY] cap;
+        const(char)[] inventoryKey = keyCap(controls.bindings.keys[Action.inventory].slice(), cap[]);
         UiAction inventory = {kind: UiKind.open, index: Screen.inventory};
         UiAction closing = {kind: UiKind.close};
-        RowButton[2] buttons = [RowButton(printed(back[], "inventory (%.*s)", cast(int) inventoryKey.length, inventoryKey.ptr), inventory), RowButton("close", closing)];
+        RowButton[2] buttons = [RowButton(printed(back[], "Inventory %.*s", cast(int) inventoryKey.length, inventoryKey.ptr), inventory), RowButton(CLOSE_LABEL, closing)];
         Box box = centered(area, lowerOf(area.w, hud.columns(linked.columns) + 2 * hud.inset()), area.h);
         frame(hud, box);
-        Box content = titledAmong(hud, box, closingTitle(linked.title, key, titleBuffer[]), buttons[]);
+        Box content = titledAmong(hud, box, linked.title, buttons[]);
         game.addedScreen(hud, game, content);
     }
 }
@@ -125,7 +127,7 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             buildInventory(hud, game, controls, area);
             break;
         case Screen.catalog:
-            buildCatalogScreen(hud, game, controls, area);
+            buildCatalogScreen(hud, game, area);
             break;
         case Screen.guide:
             buildGuideScreen(hud, game, controls, area);
@@ -146,7 +148,7 @@ void buildScreen(ref Hud hud, ref const Game game, ref const Controls controls, 
             buildCheats(hud, game, area);
             break;
         case Screen.map:
-            buildMap(hud, game, controls, area);
+            buildMap(hud, game, area);
             break;
         case Screen.clones:
             buildClones(hud, game, area);

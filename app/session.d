@@ -5,11 +5,11 @@ import core.stdc.stdio : FILE, SEEK_END, SEEK_SET, fclose, fopen, fprintf, fread
 import app.capture : CaptureWriter, captureHeaderOf;
 import app.drive : DriveEventKind, DriveHost, DriveInput, DriveKey, LEFT_BUTTON;
 import app.linked : LINKAGE;
-import app.main : Arguments;
+import app.main : Arguments, WorldChoice;
 import base.array : Array;
 import base.clock : FrameClock, MILLISECONDS_PER_SECOND, nowSeconds;
 import base.bits : Bits;
-import base.maybe : Maybe;
+import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.numbers : lowerOf;
 import base.readiness : Readiness;
@@ -28,7 +28,8 @@ import client.tasks : usableWorkers;
 import client.world : DISPLAY_FRAME_MILLISECONDS;
 import common.settings : CHUNK_DIMENSION;
 import contract.flags : Flags;
-import plugins.game.clicks : HudClick, clickHud, hudClickOf;
+import plugins.game.bindings : Rules;
+import plugins.game.clicks : HudClick, clickHud, hudClickOf, pointHud;
 import plugins.game.config : ClientConfig;
 import plugins.game.game : Game, MOST_STEP_SECONDS;
 import plugins.game.hud : Hud;
@@ -37,11 +38,12 @@ import plugins.game.keys : FrameInput, KeyStroke, frameInputOf;
 import plugins.game.markers : buildMarkers;
 import plugins.game.menuscreen : settingOf, settingValueOf;
 import plugins.game.notes : NoteKind;
-import plugins.game.restart : pickOf;
+import plugins.game.restart : pickOf, worldIndexNamed, worldgenOf;
+import plugins.game.save : SaveHeader, entryOf;
 import plugins.game.session : SaveStore, Saved, SessionHooks, WorldFlow, tellSnapshot;
 import plugins.game.title : FrameMeter, MouseCapture, STATUS_CAPACITY, statusLine;
 import plugins.game.ui : Screen, UiAction, UiKind;
-import plugins.game.worldmenu : MenuStage, SaveName;
+import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, SaveState, WorldPick;
 
 enum uint WINDOW_WIDTH = 1280;
 enum uint WINDOW_HEIGHT = 720;
@@ -60,7 +62,7 @@ version (OSX) {
 version (OwnWindow) {
     import client.window : Button1, Button3, Button4, Button5, ButtonEvent, KeyAction, KeyEvent, WindowEvents, WindowSize;
 
-    enum string WINDOW_REQUIREMENT = "cannot open a window";
+    enum string WINDOW_REQUIREMENT = "Could not open a window.";
 }
 
 version (Windows) {
@@ -145,7 +147,7 @@ version (Windows) {
     enum string NULL_DEVICE = "/dev/null";
     import bindings.platform : Atom, BUTTON_PRESS_EVENTS, BUTTON_RELEASE_EVENTS, Button1, Button3, Button4, Button5, ButtonPress, ButtonRelease, ClientMessage, CurrentTime, Cursor, Display, FOCUS_EVENTS, False, FocusOut, GenericEvent, GrabModeAsync, GrabSuccess, KEY_PRESS_EVENTS, KEY_RELEASE_EVENTS, KeyPress, KeyRelease, KeySym, MotionNotify, POINTER_MOTION_EVENTS, Pixmap, STRUCTURE_EVENTS, Success, True, UnmapNotify, Window, XBlackPixel, XCloseDisplay, XColor, XCreateBitmapFromData, XCreatePixmapCursor, XCreateSimpleWindow, XDefaultScreen, XDestroyWindow, XDisplayHeight, XDisplayWidth, XEvent, XFlush, XFreeCursor, XFreeEventData, XFreePixmap, XGenericEventCookie, XGetEventData, XGrabPointer, XIAllMasterDevices, XIDeviceInfo, XIEventMask, XIFreeDeviceInfo, XIModeAbsolute, XIQueryDevice, XIQueryVersion, XIRawEvent, XISelectEvents, XIValuatorClass, XIValuatorClassInfo, XI_DeviceChanged, XI_RawMotion, XInternAtom, XKeysymToString, XLookupKeysym, XLookupString, XMapWindow, XNextEvent, XOpenDisplay, XPending, XQueryExtension, XRootWindow, XSelectInput, XSetWMProtocols, XStoreName, XUngrabPointer, XWarpPointer, XkbSetDetectableAutoRepeat, mallinfo2;
 
-    enum string WINDOW_REQUIREMENT = "cannot open a window: needs an X display with XInput 2.1";
+    enum string WINDOW_REQUIREMENT = "Could not open a window. Caapi needs an X11 display with XInput 2.1 or newer.";
     enum string STATM_PATH = "/proc/self/statm";
     enum string DELETE_WINDOW_ATOM = "WM_DELETE_WINDOW";
     enum string XINPUT_EXTENSION = "XInputExtension";
@@ -306,7 +308,7 @@ void savePathOf(SaveName name, ref char[PATH_CAPACITY] path) {
 }
 
 void currentPathOf(ref const Session own, SaveName name, ref char[PATH_CAPACITY] path) {
-    if (own.chosenSave !is null && name == own.flow.saveName) {
+    if (own.chosenSave !is null && name == SaveName.of(sliceOf(own.chosenSave))) {
         snprintf(path.ptr, path.length, "%s", own.chosenSave);
     } else {
         savePathOf(name, path);
@@ -347,7 +349,7 @@ Saved saveGame(void* host, SaveName name, const(ubyte)[] bytes) {
         if (writeFile(path.ptr, bytes)) {
             return Saved.present;
         } else {
-            fprintf(stderr, "cannot write the save %s\n", path.ptr);
+            fprintf(stderr, "Could not save the game to %s. Check the free space and the permissions.\n", path.ptr);
             return Saved.absent;
         }
     }
@@ -376,7 +378,6 @@ void listed(void* host, ref const Game game) {
 void failed(void* host, StructureProblem problem) {
     Session* own = cast(Session*) host;
     fprintf(stderr, "%s\n", problem.text.ptr);
-    own.chosenSave = null;
     if (own.isCapturing) {
         own.capture.failure(problem);
     }
@@ -399,10 +400,6 @@ void stopped(void* host, StructureProblem problem) {
     Session* own = cast(Session*) host;
     fprintf(stderr, "%s\n", problem.text.ptr);
     own.marks.set(SessionMark.stopped);
-}
-
-void refused(void* host, const(char)* problem) {
-    fprintf(stderr, "the save %s; playing without saving so it is kept\n", problem);
 }
 
 void configChanged(void* host) {
@@ -481,7 +478,7 @@ struct Session {
         } else {
             captureFile = fopen(arguments.capturePath, "wb");
             if (captureFile is null) {
-                StartupError(null, "cannot open the capture file", arguments.capturePath).report(arguments.program);
+                StartupError(null, "Could not open the recording file", arguments.capturePath).report(arguments.program);
                 return ExitStatus.failed;
             } else {
                 marks.set(SessionMark.capturing);
@@ -496,7 +493,7 @@ struct Session {
 
     void flushCapture() {
         if (isCapturing && !capture.flushTo(captureFile)) {
-            fprintf(stderr, "cannot write the capture; it ends here\n");
+            fprintf(stderr, "Could not write to the recording, so it ends here. Check the free space.\n");
             marks.clear(SessionMark.capturing);
         }
     }
@@ -579,12 +576,30 @@ struct Session {
         }
     }
 
+    void takeChosen(ref Arguments arguments) {
+        ubyte[SaveHeader.sizeof] start;
+        size_t length = readStart(chosenSave, start[]);
+        Maybe!SaveEntry entry = entryOf(sliceOf(chosenSave), start[0 .. length]);
+        if (entry.exists && entry.value.state == SaveState.playable) {
+            MaybeIndex!uint world = (*arguments.worlds).worldIndexNamed(entry.value.worldName());
+            if (world.exists && arguments.worldChoice == WorldChoice.picked) {
+                arguments.worldgen = (*arguments.worlds).worldgenOf(WorldPick(world.value, PickKind.world));
+            }
+            if (flow.rules == Rules.survival) {
+                flow.rules = entry.value.rules;
+            }
+        }
+    }
+
     ExitStatus runGame(Arguments arguments) {
         if (isDriven) {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
+        if (chosenSave !is null) {
+            takeChosen(arguments);
+        }
         flow.store = SaveStore(&this, &savedNames, &savedStart, &savedGame, &saveGame, &removeSaved);
-        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &refused, &configChanged, &pictureAsked);
+        flow.hooks = SessionHooks(&this, &menuOpened, &listed, &failed, &noted, &entered, &stopped, &configChanged, &pictureAsked);
         game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
         game.comfort = config.comfort;
         game.rules = flow.rules;
@@ -600,9 +615,15 @@ struct Session {
         if (!isDriven && !arguments.isWorldGiven()) {
             flow.openMenu(game, MenuStage.opening);
         } else {
-            StructureProblem problem = flow.startIn(game);
-            if (problem.isPresent && !isDriven) {
-                flow.retreat(game, problem);
+            StructureProblem problem;
+            if (chosenSave !is null) {
+                problem = flow.startFrom(game, SaveName.of(sliceOf(chosenSave)));
+            } else {
+                problem = flow.startIn(game);
+            }
+            if (problem.isPresent && !isDriven && chosenSave is null) {
+                flow.retreatHome(game, problem);
+                status = exitStatus(flow.isInWorld());
             } else if (problem.isPresent) {
                 fprintf(stderr, "%s\n", problem.text.ptr);
                 status = ExitStatus.failed;
@@ -623,7 +644,7 @@ struct Session {
         Array!char text;
         config.write(LINKAGE.extras, text);
         if (!writeFile(configPath, cast(const(ubyte)[]) text.slice())) {
-            fprintf(stderr, "cannot write the settings to %s\n", configPath);
+            fprintf(stderr, "Could not save the settings to %s. Check the free space and the permissions.\n", configPath);
         }
         text.release();
     }
@@ -1025,7 +1046,6 @@ struct Session {
             renderer.rescale(config.renderScale.value);
             saveConfig();
         } else {
-            chosenSave = null;
             flow.takeAction(game, action.value);
             flow.lastSave = nowSeconds();
         }
@@ -1035,7 +1055,7 @@ struct Session {
         if (isCapturing) {
             capture.pointer(x, y);
         }
-        hud.pointAt(x, y);
+        pointHud(game, hud, x, y);
     }
 
     void letGoAll() {
@@ -1079,7 +1099,7 @@ struct Session {
         makeParentDirectories(path.ptr);
         Saved written = Saved.present;
         if (!writePng(path.ptr, width, height, pixels.slice())) {
-            fprintf(stderr, "cannot write the picture %s\n", path.ptr);
+            fprintf(stderr, "Could not save the screenshot to %s. Check the free space and the permissions.\n", path.ptr);
             written = Saved.absent;
         }
         pixels.release();

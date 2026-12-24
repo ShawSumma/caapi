@@ -64,7 +64,6 @@ struct SaveEntry {
 
 enum Saving : ubyte {
     enabled,
-    refused,
     scene,
 }
 

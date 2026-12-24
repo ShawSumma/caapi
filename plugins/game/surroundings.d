@@ -25,7 +25,7 @@ string wetnessWord(float wetness) {
     } else if (wetness < -WET) {
         return "dry";
     } else {
-        return "neither wet nor dry";
+        return "average humidity";
     }
 }
 
@@ -34,12 +34,12 @@ void airRows(ref Hud hud, ref const Game game, ref Panel panel) {
     Air air = airAround(game);
     if (hasAirCell(game)) {
         CellReading cell = cellReadingOf(air);
-        hud.row(panel, printed(buffer[], "air cell: pressure %.2f, %.0f%% oxygen, %.0f%% residual", cast(double) cell.pressure, 100.0 * cell.oxygen, 100.0 * cell.residual), WHITE);
+        hud.row(panel, printed(buffer[], "Air here: pressure %.2f, %.0f%% oxygen, %.0f%% other gas", cast(double) cell.pressure, 100.0 * cell.oxygen, 100.0 * cell.residual), WHITE);
     }
     if (air.burn < LEAST_BURN_THAT_LIGHTS) {
-        hud.row(panel, "a furnace will not light here", RED);
+        hud.row(panel, "Furnaces do not work here.", RED);
     } else {
-        hud.row(panel, printed(buffer[], "furnace pace here: x%g", cast(double) air.burn), DIM);
+        hud.row(panel, printed(buffer[], "Furnace speed here: x%g", cast(double) air.burn), DIM);
     }
 }
 
@@ -51,7 +51,7 @@ void surroundingRows(ref Hud hud, ref const Game game, ref Panel panel) {
         string warmth = warmthWord(climate.warmth(game.loaded.palette));
         string wetness = wetnessWord(climate.wetness);
         double cell = game.blockLength().value;
-        hud.row(panel, printed(buffer[], "%.*s and %.*s, %.0f blocks up", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
+        hud.row(panel, printed(buffer[], "%.*s, %.*s. %.0f blocks above the ground.", cast(int) warmth.length, warmth.ptr, cast(int) wetness.length, wetness.ptr, game.altitude.value / cell), WHITE);
         airRows(hud, game, panel);
         foreach (ref display; game.linkage.displays) {
             display.surroundings(hud, game, panel, slot);

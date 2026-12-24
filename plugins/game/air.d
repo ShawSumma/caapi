@@ -28,6 +28,7 @@ import plugins.game.around : BlockSpot, coordsOfBlock, spotAt;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game, Held;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.roles : AIR_BOARD_ROLE, blocksFilling;
 import plugins.game.ui : UiAction, UiKind;
 import plugins.game.widgets : actOn, buttonRow, titled;
@@ -113,7 +114,7 @@ AirLayer airLayerOf(ref ContentGraph graph, uint node, ubyte dress) {
     if (air.oxygen + air.helium > 1 || air.fabricated > air.helium) {
         char[PROBLEM_CAPACITY] buffer;
         const(char)[] name = graph.nameOf(node);
-        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "the air '%.*s' is more than all oxygen and helium, or books as nitrogen more helium than it has", cast(int) name.length, name.ptr));
+        graph.report(graph.nodes.ptr[node].owner, printed(buffer[], "Air '%.*s': oxygen and helium add up to more than 1, or fabricated is more than helium.", cast(int) name.length, name.ptr));
     }
     return AirLayer(air, cast(float) graph.numberOr(at, "from", -float.infinity), dress, cast(float) graph.number(at, "thins"));
 }
@@ -397,17 +398,17 @@ bool isUnlit(ref const Game game, Station station) {
 
 void buildAirBoard(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "public atmospheric board", "close", closing);
+    Box content = titled(hud, area, "Air board", CLOSE_LABEL, closing);
     Panel panel = hud.scrollPanel(content, Column.first);
     BoardReading reading = boardReadingOf(airAround(game));
     char[LINE_CAPACITY] buffer;
-    hud.row(panel, printed(buffer[], "oxygen %.0f%%", 100.0 * reading.oxygen), WHITE);
-    hud.row(panel, printed(buffer[], "helium %.0f%%", 100.0 * reading.helium), WHITE);
-    hud.row(panel, printed(buffer[], "nitrogen %.0f%%", 100.0 * reading.nitrogen), WHITE);
-    hud.row(panel, "nitrogen is rising 0.3 a year", DIM);
+    hud.row(panel, printed(buffer[], "Oxygen: %.0f%%", 100.0 * reading.oxygen), WHITE);
+    hud.row(panel, printed(buffer[], "Helium: %.0f%%", 100.0 * reading.helium), WHITE);
+    hud.row(panel, printed(buffer[], "Nitrogen: %.0f%%", 100.0 * reading.nitrogen), WHITE);
+    hud.row(panel, "Nitrogen rises by 0.3% a year.", DIM);
     if (hasAirCell(game)) {
         CellReading cell = cellReadingOf(airAround(game));
-        hud.row(panel, printed(buffer[], "your air cell: oxygen %.0f%%, the rest one gas, %.0f%%", 100.0 * cell.oxygen, 100.0 * cell.residual), DIM);
+        hud.row(panel, printed(buffer[], "Your own reading: %.0f%% oxygen, %.0f%% other gas", 100.0 * cell.oxygen, 100.0 * cell.residual), DIM);
     }
     hud.closeScroll(panel, content, Column.first);
 }

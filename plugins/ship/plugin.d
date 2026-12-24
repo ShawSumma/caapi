@@ -27,5 +27,5 @@ immutable Manifest MANIFEST = Manifest("ship", FIRST_VERSION, NEEDS[], null, &re
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "ship", "The Ship", &scene);
+    registry.addDebug(registry, "ship", "Ship", &scene);
 }

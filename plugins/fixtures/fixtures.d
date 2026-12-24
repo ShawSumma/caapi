@@ -8,7 +8,7 @@ import contract.registry : Choices, Entered, Parameter;
 import contract.site : Down, Site, SitePart, Span, Spot, Weight;
 import contract.tags : KindTag, kindNamed;
 import box = plugins.box.box;
-import plugins.buildings.building : Spec, Traits;
+import plugins.buildings.building : Plot, Spec, Traits;
 import plugins.buildings.types : build;
 import plugins.caves.tables : Caves, cavesOf;
 import plugins.caves.tiles : underlie;
@@ -17,11 +17,11 @@ import plugins.connector.settings : Routing, Style;
 import plugins.grounds.grounds : BACKROOMS_TAG, CITY_TAG, City, GroundTables, WILD_TAG, addCity, addKinds, resolveGrounds;
 import layout = plugins.backrooms.layout;
 import plugins.backrooms.rooms : MaybeLayer;
-import plugins.turtle.turtle : FACE_CORNERS, Turtle, boxOf, cornersOf, ownerAround;
+import plugins.turtle.turtle : FACE_CORNERS, Side, Turtle, boxOf, cornersOf, ownerAround;
 
 enum uint RISE_EDGES = 2;
 enum int CHAIN_EDGES = 4;
-immutable Spot CHAIN_SPAWN = Spot(0, 4, 0);
+immutable Spot CHAIN_SPAWN = Spot(10, 0, 0);
 immutable string[6] STAIR_STYLES = ["tower", "spiral", "straight", "hall", "hidden", "paired"];
 immutable string[4] STAIR_FROMS = ["plain", "wild", "city", "backrooms"];
 immutable string[3] STAIR_ONTOS = ["wild", "city", "backrooms"];
@@ -45,7 +45,7 @@ struct Shown {
     int stories;
 }
 
-immutable Shown[4] SHOWN = [Shown("buildings:brownstone", 5), Shown("buildings:tenement", 8), Shown("buildings:deco", 24), Shown("buildings:glass", 30)];
+immutable Shown[4] SHOWN = [Shown("buildings:brownstone", 5), Shown("buildings:tenement", 6), Shown("buildings:deco", 19), Shown("buildings:glass", 24)];
 
 struct Fixtures {
     GroundTables groundTables;
@@ -112,7 +112,7 @@ void chain(const(Declare)* declare, Site site, const(void)* data) {
     declare.openHorosphere(declare, site, CITY_TAG, RISE_EDGES);
     Turtle along = Turtle(&declare.api, site).pitchUp().forward(RISE_EDGES).pitchUp().forward(CHAIN_EDGES);
     declare.openHorosphere(declare, along.site, CHAINED_CITY, RISE_EDGES);
-    along.entrance(CHAIN_SPAWN.x, CHAIN_SPAWN.y, CHAIN_SPAWN.z);
+    along.pitchDown().entrance(CHAIN_SPAWN.x, CHAIN_SPAWN.y, CHAIN_SPAWN.z);
 }
 
 void forcedStair(const(Declare)* declare, Site site, uint upper, const(void)* data) {
@@ -134,9 +134,10 @@ void backroomsStairs(const(Declare)* declare, Site site, const(void)* data) {
 void showcase(const(Api)* api, Site site, const(void)* data) {
     const(Fixtures)* fixtures = fixturesIn(data);
     Turtle[FACE_CORNERS] corners = cornersOf(Turtle(api, site));
+    Span side = Span(corners[0].column().low + SHOWCASE_FRONT, corners[0].column().high - SHOWCASE_FRONT);
     foreach (index, ref shown; SHOWN) {
         const(Traits)* traits = &fixtures.showcased[index];
-        Spec spec = {stories: shown.stories, palette: traits.palettes.items[0], front: SHOWCASE_FRONT, materials: &fixtures.groundTables.city.buildings};
+        Spec spec = {stories: shown.stories, story: traits.story, palette: traits.palettes.items[0], plot: Plot(side, side, Side.yHigh), seed: corners[index + 1].probeHash(SitePart.vertex), materials: &fixtures.groundTables.city.buildings};
         build(*traits, corners[index + 1], spec);
     }
 }

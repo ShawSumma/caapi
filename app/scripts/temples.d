@@ -49,7 +49,7 @@ import app.scripts.caves : faceToward;
 import climb = app.scripts.climb;
 import walk = app.scripts.walk;
 
-enum string TEMPLE_SIGHT = "a temple on bottom rock";
+enum string TEMPLE_SIGHT = "Temple on the bottom rock";
 enum uint MOST_TEMPLE_CORNERS = 6561;
 
 struct Seen {

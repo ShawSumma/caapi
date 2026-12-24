@@ -15,7 +15,7 @@ import contract.content : ContentRef, Holder;
 import contract.material : Material;
 import geometry.cube : DIRECTIONS;
 import plugins.crafting.inventory : Inventory, Stack;
-import plugins.crafting.items : Item, Items, itemOf, placedBlock;
+import plugins.crafting.items : Item, itemOf, placedBlock;
 import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt;
 import plugins.game.game : Game, Held, System;
@@ -23,7 +23,7 @@ import plugins.game.names : NAME_CAPACITY;
 import plugins.game.naming : Label;
 import plugins.game.pipes : parcelAt;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signallang : FIRST_ITEM_SIGNAL, Line, LineState, Reading, Readings, Signal, assignmentOf, conditionOf, resultOf, signalName, signalOfItem;
+import plugins.game.signallang : FIRST_ITEM_SIGNAL, Line, LineState, Reading, Readings, Signal, assignmentOf, conditionOf, itemLineOf, resultOf, signalName, signalOfItem;
 import plugins.game.storage : chestAt;
 import plugins.game.turning : restingForm, targetedBy;
 
@@ -59,6 +59,8 @@ enum Reads : ubyte {
 
 enum uint TAKES_LINE = 0;
 enum uint GIVES_LINE = 1;
+enum uint ONLY_LINE = 1;
+enum uint DIGIT_LINE = 1;
 
 enum Playing : ubyte {
     loops,
@@ -85,6 +87,9 @@ struct SignalBlock {
     Readings passed;
 
     void release() {
+        foreach (ref line; lines) {
+            line.release();
+        }
         output.release();
         passed.release();
     }
@@ -212,12 +217,19 @@ bool conducts(SignalPart part) {
     }
 }
 
-void readLines(ref const Items items, ref SignalBlock block) {
+bool isNamedOnly(SignalPart part, uint line) {
+    return (part == SignalPart.conveyor || part == SignalPart.pipe) && line == ONLY_LINE;
+}
+
+void readLines(ref const Game game, ref SignalBlock block) {
     foreach (index; 0 .. PROGRAM_LINES) {
+        block.lines[index].release();
         if (block.part == SignalPart.logic) {
-            block.lines[index] = items.assignmentOf(block.text[index].slice());
+            block.lines[index] = assignmentOf(game, block.text[index].slice());
+        } else if (isNamedOnly(block.part, index)) {
+            block.lines[index] = itemLineOf(game, block.text[index].slice());
         } else {
-            block.lines[index] = items.conditionOf(block.text[index].slice());
+            block.lines[index] = conditionOf(game, block.text[index].slice());
         }
     }
 }
@@ -274,7 +286,7 @@ void checkParts(ref Game game) {
             if (shown.exists && game.tables.turning.restingForm(shown.value) != block.shown) {
                 block.shown = game.tables.turning.restingForm(shown.value);
                 block.part = partAt(game, block.at, shown.value);
-                readLines(game.crafting.items, *block);
+                readLines(game,*block);
                 game.signals.wired = false;
             }
             index += 1;
@@ -676,8 +688,8 @@ void show(ref Game game, ref SignalBlock block) {
             readingsFor(game, block, known);
             Maybe!int value = shownValue(block, known);
             uint place = 0;
-            if (block.lines[1].state == LineState.works) {
-                place = cast(uint) clamped(resultOf(block.lines[1], known), 0, MOST_DIGITS);
+            if (block.lines[DIGIT_LINE].state == LineState.works) {
+                place = cast(uint) clamped(resultOf(block.lines[DIGIT_LINE], known), 0, MOST_DIGITS);
             }
             known.release();
             if (value.exists && game.tables.signals.digitOf(value.value, place) != Material.none) {
@@ -767,13 +779,13 @@ const(char)[] signalText(ref const Game game, BlockSpot at, char[] buffer) {
             char[NAME_CAPACITY] named;
             const(char)[] name = signalName(game, reading.signal, named[]);
             if (reading.value != 0 && length + name.length + NAME_CAPACITY < buffer.length) {
-                length += printed(buffer[length .. $], "%.*s %d  ", cast(int) name.length, name.ptr, reading.value).length;
+                length += printed(buffer[length .. $], "%.*s = %d  ", cast(int) name.length, name.ptr, reading.value).length;
             }
         }
         known.release();
     }
     if (length == 0) {
-        return printed(buffer, "no signal");
+        return printed(buffer, "No signal");
     } else {
         return buffer[0 .. length];
     }
@@ -784,7 +796,7 @@ void keepLine(ref Game game, uint line, Label text) {
     if (found !is null) {
         SignalBlock* block = &game.signals.blocks.ptr[*found];
         block.text[line] = text;
-        readLines(game.crafting.items, *block);
+        readLines(game,*block);
     }
 }
 
@@ -857,7 +869,7 @@ void readSignals(ref Game game, const(ubyte)[] bytes, ref const Remap remap) {
             if (block.part > SignalPart.max) {
                 block.part = SignalPart.none;
             }
-            readLines(game.crafting.items, block);
+            readLines(game,block);
             game.signals.blockAt.insert(block.at, cast(uint) game.signals.blocks.length);
             game.signals.blocks.append(block);
         } else {

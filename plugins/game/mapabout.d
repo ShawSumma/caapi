@@ -4,36 +4,35 @@ import core.stdc.math : fabsf;
 import base.maybe : Maybe, MaybeIndex;
 import base.names : textFor;
 import base.stdio : printed;
-import base.units : Time;
 import plugins.game.altars : goToMark;
 import plugins.game.areas : AreaId, AreaKind, AreaPath, Crossing, Place, PlaceKind, areaTitle, discoveryOf, foundPathOf, isCrossed, journeyStart, otherEnd, pathText, targetArea;
 import plugins.game.beacons : BeaconSighting, sightingOfPlace;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.hud : CYAN, DIM, GOLD, Hud, LINE_CAPACITY, Panel, ROUTE_COLOR, WHITE, placeTitle;
-import plugins.game.input : ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, keyLabel;
-import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, markName, placeCode, removeMarkTwice, renameMark, showWayBack, showWayTo, toggleLead, visitHome, visitMark;
+import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, ENTER_KEY, MARK_HERE_KEY, REMOVE_KEY, RENAME_KEY, keyCap;
+import plugins.game.mapgraph : HERE_TAB, Joined, WAY_CAPACITY, areaPlace, choosePlace, markHere, markName, placeCode, renameMark, showWayBack, showWayTo, toggleLead, unmark, visitHome, visitMark;
 import plugins.game.marks : MARK_REACH, MOST_MARKS, markWithin;
+import plugins.game.names : spanText;
 import plugins.game.naming : NameOwner;
-import plugins.game.overlays : riseOf;
+import plugins.game.overlays : inBlocks, riseOf;
 import plugins.game.surroundings : surroundingRows;
 import plugins.game.ui : UiAction, UiKind;
 import plugins.game.widgets : RowButton, actOn, buttonRow, heading, isNaming, typedName;
 
-enum uint SECONDS_PER_MINUTE = 60;
-enum string PUT_HERE = "nowhere yet: you were put here";
-enum string GO_THERE = "lay the votive, go there";
-enum string LEAD_HERE = "lead here";
-enum string STOP_LEADING = "stop leading";
-enum string RENAME = "rename";
-enum string REMOVE = "remove";
-enum string REMOVE_AGAIN = "click again to remove";
-enum string GO_TO_MARK = "go to it";
-enum string MARK_HERE = "mark here";
-enum string UNMARK_HERE = "unmark here";
-enum string GO_HOME = "go home";
-enum string SHOW_WAY = "show the way here";
-enum string WAY_SHOWN = "the way here is shown";
+enum string PUT_HERE = "Nothing yet. You started here.";
+enum string GO_THERE = "Use the votive here";
+enum string LEAD_HERE = "Show the way";
+enum string STOP_LEADING = "Hide the way";
+enum string RENAME = "Rename";
+enum string REMOVE = "Remove this mark";
+enum string GO_TO_MARK = "Go there";
+enum string MARK_HERE = "Mark this place";
+enum string UNMARK_HERE = "Remove the mark here";
+enum string GO_HOME = "Go home";
+enum string SHOW_WAY = "Show the way";
+enum string WAY_SHOWN = "Showing the way";
+enum string OUTSIDE = "Outside any named place";
 
 const(char)[] timesText(uint count, char[] buffer) {
     if (count == 1) {
@@ -41,11 +40,6 @@ const(char)[] timesText(uint count, char[] buffer) {
     } else {
         return printed(buffer, "%u times", count);
     }
-}
-
-const(char)[] clockText(Time at, char[] buffer) {
-    uint seconds = cast(uint) at.value;
-    return printed(buffer, "%u:%02u", seconds / SECONDS_PER_MINUTE, seconds % SECONDS_PER_MINUTE);
 }
 
 const(char)[] wayText(const(AreaKind)[] kinds, const(AreaId)[] way, char[] buffer) {
@@ -65,19 +59,19 @@ const(char)[] wayLine(ref const Game game, const(AreaId)[] way, Joined joined, c
     Maybe!AreaId here = game.areas.current.leaf();
     Maybe!AreaId target = targetArea(game);
     if (!here.exists) {
-        return "you are in no named place, so no way is shown";
+        return "There is no known way from here. Follow the compass instead.";
     } else if (!target.exists) {
-        return "that mark lies in no named place, so no way is shown";
+        return "There is no known way to that mark. Follow the compass instead.";
     } else if (joined == Joined.joined && way.length == 1) {
-        return "you are there";
+        return "You are there.";
     } else if (joined == Joined.joined) {
         char[WAY_CAPACITY] titles;
         const(char)[] chain = wayText(game.tables.areaKinds.slice(), way, titles[]);
-        return printed(buffer, "the way, %u passages: %.*s", cast(uint)(way.length - 1), cast(int) chain.length, chain.ptr);
+        return printed(buffer, "Way there: %.*s", cast(int) chain.length, chain.ptr);
     } else {
         const(char)[] from = game.tables.areaKinds.slice().areaTitle(here.value);
         const(char)[] to = game.tables.areaKinds.slice().areaTitle(target.value);
-        return printed(buffer, "no walked way joins %.*s and %.*s: one of them was reached by being put there", cast(int) from.length, from.ptr, cast(int) to.length, to.ptr);
+        return printed(buffer, "You have not walked between %.*s and %.*s yet, so the map has no way to show.", cast(int) from.length, from.ptr, cast(int) to.length, to.ptr);
     }
 }
 
@@ -88,7 +82,7 @@ void withinRow(ref Hud hud, ref const Game game, ref Panel panel, AreaPath chain
         AreaPath outer = chain;
         outer.count -= 1;
         const(char)[] around = game.tables.areaKinds.slice().pathText(outer, buffer[]);
-        hud.row(panel, printed(named[], "in %.*s", cast(int) around.length, around.ptr), DIM);
+        hud.row(panel, printed(named[], "In: %.*s", cast(int) around.length, around.ptr), DIM);
     }
 }
 
@@ -98,8 +92,8 @@ void crossingRow(ref Hud hud, ref const Game game, ref Panel panel, ref const Cr
     char[WAY_CAPACITY] named;
     const(char)[] title = game.tables.areaKinds.slice().areaTitle(beyond);
     const(char)[] times = timesText(crossing.count, counted[]);
-    const(char)[] last = clockText(crossing.last, clock[]);
-    const(char)[] label = printed(named[], "%.*s, %.*s, last %.*s", cast(int) title.length, title.ptr, cast(int) times.length, times.ptr, cast(int) last.length, last.ptr);
+    const(char)[] last = spanText(game.time - crossing.last, clock[]);
+    const(char)[] label = printed(named[], "%.*s: %.*s, last %.*s ago", cast(int) title.length, title.ptr, cast(int) times.length, times.ptr, cast(int) last.length, last.ptr);
     if (hud.textWidth(label) > panel.width - 2 * hud.padding()) {
         label = title;
     }
@@ -113,19 +107,19 @@ void aboutArea(ref Hud hud, ref const Game game, ref Panel panel, AreaId shown) 
         heading(hud, panel, HERE_TAB);
         surroundingRows(hud, game, panel);
     }
-    heading(hud, panel, "found");
+    heading(hud, panel, "Found");
     uint found = discoveryOf(game, shown).value;
-    const(char)[] at = clockText(game.areas.found.ptr[found].at, clock[]);
+    const(char)[] at = spanText(game.areas.found.ptr[found].at, clock[]);
     if (game.areas.found.ptr[found].from.exists) {
         const(char)[] from = game.tables.areaKinds.slice().areaTitle(game.areas.found.ptr[found].from.value);
-        hud.row(panel, printed(named[], "at %.*s, from %.*s", cast(int) at.length, at.ptr, cast(int) from.length, from.ptr), WHITE);
+        hud.row(panel, printed(named[], "%.*s into this world, coming from %.*s.", cast(int) at.length, at.ptr, cast(int) from.length, from.ptr), WHITE);
     } else {
-        hud.row(panel, printed(named[], "at %.*s", cast(int) at.length, at.ptr), WHITE);
+        hud.row(panel, printed(named[], "%.*s into this world.", cast(int) at.length, at.ptr), WHITE);
     }
     if (found >= game.areas.fresh.places) {
-        hud.row(panel, "new since you last looked", CYAN);
+        hud.row(panel, "New since you last opened the map.", CYAN);
     }
-    heading(hud, panel, "walked to and from");
+    heading(hud, panel, "Connected to");
     if (!isCrossed(game, shown)) {
         hud.row(panel, PUT_HERE, DIM);
     }
@@ -146,19 +140,18 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
         heading(hud, panel, placeTitle(game, mark + 1, named[]));
     }
     Maybe!AreaId area = game.marks.ptr[mark].area;
-    const(char)[] path = "no named place";
+    const(char)[] path = OUTSIDE;
     if (area.exists) {
         AreaPath chain = foundPathOf(game, area.value);
         path = game.tables.areaKinds.slice().pathText(chain, buffer[]);
     }
     if (markName(game, mark).length > 0) {
-        hud.row(panel, printed(named[], "mark %u, in %.*s", mark + 1, cast(int) path.length, path.ptr), WHITE);
-    } else {
-        hud.row(panel, printed(named[], "in %.*s", cast(int) path.length, path.ptr), WHITE);
+        hud.row(panel, printed(named[], "Mark %u", mark + 1), WHITE);
     }
+    hud.row(panel, path, WHITE);
     BeaconSighting seen = game.sightingOfPlace(game.marks.ptr[mark].at);
     float rise = riseOf(game, seen);
-    hud.row(panel, printed(named[], "%.1f away, %.1f %s", cast(double) seen.distance.value, cast(double) fabsf(rise), textFor(rise >= 0, "up", "down")), DIM);
+    hud.row(panel, printed(named[], "%.0f blocks away, %.0f %s", game.inBlocks(seen.distance.value), game.inBlocks(fabsf(rise)), textFor(rise >= 0, "up", "down")), DIM);
     if (game.offering.exists) {
         buttonRow(hud, panel, GO_THERE, Maybe!UiAction.of(actOn(&goToMark, mark)));
     }
@@ -171,11 +164,7 @@ void aboutMark(ref Hud hud, ref const Game game, ref Panel panel, uint mark) {
     }
     buttonRow(hud, panel, leading, Maybe!UiAction.of(actOn(&toggleLead, mark)));
     buttonRow(hud, panel, RENAME, Maybe!UiAction.of(actOn(&renameMark, mark)));
-    string removing = REMOVE;
-    if (game.areas.removing == MaybeIndex!uint.of(mark)) {
-        removing = REMOVE_AGAIN;
-    }
-    buttonRow(hud, panel, removing, Maybe!UiAction.of(actOn(&removeMarkTwice, mark)));
+    buttonRow(hud, panel, REMOVE, Maybe!UiAction.of(actOn(&unmark, mark)));
 }
 
 enum uint MOST_MAP_BUTTONS = 3;
@@ -205,16 +194,17 @@ MapButtons mapButtonsOf(ref const Game game) {
         made.add(MARK_HERE, actOn(&markHere, 0));
     }
     UiAction closing = {kind: UiKind.close};
-    made.add("close", closing);
+    made.add(CLOSE_LABEL, closing);
     return made;
 }
 
 const(char)[] keysHint(char[] buffer) {
-    const(char)[] enter = keyLabel(ENTER_KEY);
-    const(char)[] mark = keyLabel(MARK_HERE_KEY);
-    const(char)[] rename = keyLabel(RENAME_KEY);
-    const(char)[] remove = keyLabel(REMOVE_KEY);
-    return printed(buffer, "move or look keys choose, %.*s leads or shows the way, %.*s marks here, %.*s renames, %.*s twice removes, drag or wheel moves the map", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr, cast(int) rename.length, rename.ptr, cast(int) remove.length, remove.ptr);
+    char[CAP_CAPACITY][4] caps;
+    const(char)[] enter = keyCap(ENTER_KEY, caps[0][]);
+    const(char)[] mark = keyCap(MARK_HERE_KEY, caps[1][]);
+    const(char)[] rename = keyCap(RENAME_KEY, caps[2][]);
+    const(char)[] remove = keyCap(REMOVE_KEY, caps[3][]);
+    return printed(buffer, "%.*s Show the way   %.*s Mark this place   %.*s Rename   %.*s Remove   Arrow keys: choose   Drag: move the map", cast(int) enter.length, enter.ptr, cast(int) mark.length, mark.ptr, cast(int) rename.length, rename.ptr, cast(int) remove.length, remove.ptr);
 }
 
 void buildAbout(ref Hud hud, ref const Game game, ref Panel panel, Maybe!Place place, const(AreaId)[] way, Joined joined) {
@@ -246,7 +236,7 @@ void wayRows(ref Hud hud, ref const Game game, ref Panel panel, Place place, con
     Maybe!AreaId start = journeyStart(game);
     if (game.areas.target.exists && start.exists) {
         const(char)[] title = game.tables.areaKinds.slice().areaTitle(start.value);
-        buttonRow(hud, panel, printed(named[], "the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayBack, 0)));
+        buttonRow(hud, panel, printed(named[], "Show the way back to %.*s", cast(int) title.length, title.ptr), Maybe!UiAction.of(actOn(&showWayBack, 0)));
     }
     uint wayColor = DIM;
     if (joined == Joined.joined) {

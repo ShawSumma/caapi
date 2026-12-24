@@ -23,6 +23,7 @@ import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
 import plugins.game.config : ClientConfig, PitchAxis;
+import plugins.game.menuscreen : DEFAULT_MOUSE_TURN;
 
 enum uint SCREENSHOT_WIDTH = 640;
 enum uint SCREENSHOT_HEIGHT = 360;
@@ -37,17 +38,23 @@ template PlaceNamesFrom(size_t index) {
 }
 
 enum string PLACE_NAMES = PlaceNamesFrom!0;
-enum string UNKNOWN_PLACE = "unknown place, the places are " ~ PLACE_NAMES ~ ", not";
-enum string USAGE = "usage: caapi [options] [view or film]\n" ~ usageOf(OPTIONS[]);
+enum string UNKNOWN_PLACE = "The places are " ~ PLACE_NAMES ~ ". Unknown place";
+enum string USAGE = "Usage: caapi [options]\n\nPlaying\n" ~ usageOf(OPTIONS[0 .. PLAY_OPTIONS]) ~ "\nDevelopment\n" ~ usageOf(OPTIONS[PLAY_OPTIONS .. $]);
+enum size_t PLAY_OPTIONS = Option.replay;
 
 enum Option : ubyte {
-    worldgen,
+    save,
+    creative,
     config,
     sensitivity,
     invertY,
     renderRadius,
+    worldgen,
     capture,
+    help,
+    showVersion,
     replay,
+    list,
     screenshot,
     film,
     drive,
@@ -63,37 +70,34 @@ enum Option : ubyte {
     renderScale,
     frames,
     output,
-    save,
-    creative,
-    help,
-    showVersion,
 }
 
 immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.worldgen: WORLDGEN_OPTION,
-    Option.config: OptionSpec("--config", "<file>", "settings file (default " ~ DEFAULT_CONFIG ~ " in the working directory)"),
-    Option.sensitivity: OptionSpec("--sensitivity", "<number>", "mouse turn in radians per count"),
-    Option.invertY: OptionSpec("--invert-y", "", "invert vertical mouse look"),
-    Option.renderRadius: OptionSpec("--render-radius", "<units>", "how far to draw"),
-    Option.capture: OptionSpec("--capture", "<file>", "capture the session as it is played, for --replay to render"),
-    Option.replay: OptionSpec("--replay", "<capture>", "render a captured session offscreen instead of a film, a numbered PNG for each thirtieth of a second, into the --film directory"),
-    Option.screenshot: OptionSpec("--screenshot", "<png>", "run the named view (app/scripts/views.d) and render it offscreen"),
-    Option.film: OptionSpec("--film", "<directory>", "render every step of the named film (app/scripts/films.d) offscreen to numbered PNGs"),
-    Option.drive: OptionSpec("--drive", "<name>", "play a drive (app/scripts/drives.d) in the window"),
-    Option.benchLoad: OptionSpec("--bench-load", "", "load and flight benchmark"),
-    Option.profile: OptionSpec("--profile", "", "sample the threads during the benchmark"),
-    Option.from: OptionSpec("--from", "<place>", "start the benchmark at one of these places instead of where the world starts: " ~ PLACE_NAMES),
-    Option.brief: OptionSpec("--brief", "", "print only the lines of the benchmark that two runs are compared by"),
-    Option.checks: OptionSpec("--checks", "", "print only the benchmark's settle times, frames over the deadline and mesh checks"),
-    Option.flightSpeed: OptionSpec("--flight-speed", "<units/s>", "how fast the benchmark flies"),
-    Option.legs: OptionSpec("--legs", "<count>", "how many legs of five seconds the benchmark flies (default 6), each reported with its frame times, memory and loaded nodes"),
-    Option.width: OptionSpec("--width", "<pixels>", "the benchmark's or screenshot's image width (default 640)"),
-    Option.height: OptionSpec("--height", "<pixels>", "the benchmark's or screenshot's image height (default 360)"),
-    Option.renderScale: OptionSpec("--render-scale", "<scale>", "the benchmark's scene pixels per image pixel along each axis (default the setting's default)"),
-    Option.frames: OptionSpec("--frames", "<prefix>", "write some of the benchmark's frames as they were shown: <prefix>-load<frame>.png at each power of two of the load's frames, <prefix>-flight<frame>.png every second of flight"),
+    Option.config: OptionSpec("--config", "<file>", "Settings file. Default: " ~ DEFAULT_CONFIG ~ " in the current folder."),
+    Option.sensitivity: OptionSpec("--sensitivity", "<percent>", "Mouse speed, in percent."),
+    Option.invertY: OptionSpec("--invert-y", "", "Invert looking up and down."),
+    Option.renderRadius: OptionSpec("--render-radius", "<distance>", "How far to draw."),
+    Option.capture: OptionSpec("--capture", "<file>", "Record the session to a file."),
+    Option.replay: OptionSpec("--replay", "<recording>", "Render a recorded session to numbered PNG files, 30 for each second, in the --film folder."),
+    Option.list: OptionSpec("--list", "", "Print the names of the views, films and drives."),
+    Option.screenshot: OptionSpec("--screenshot", "<png>", "Render a view, or with --save the view from where the save left off."),
+    Option.film: OptionSpec("--film", "<folder>", "Render a film to numbered PNG files."),
+    Option.drive: OptionSpec("--drive", "<name>", "Play a scripted drive in the window."),
+    Option.benchLoad: OptionSpec("--bench-load", "", "Benchmark loading and flying."),
+    Option.profile: OptionSpec("--profile", "", "Sample the threads during the benchmark."),
+    Option.from: OptionSpec("--from", "<place>", "Where the benchmark starts: " ~ PLACE_NAMES ~ "."),
+    Option.brief: OptionSpec("--brief", "", "Print a short benchmark report."),
+    Option.checks: OptionSpec("--checks", "", "Print only load times, slow frames and mesh checks."),
+    Option.flightSpeed: OptionSpec("--flight-speed", "<speed>", "How fast the benchmark flies."),
+    Option.legs: OptionSpec("--legs", "<count>", "How many times the benchmark flies for 5 seconds. Default: 6."),
+    Option.width: OptionSpec("--width", "<pixels>", "Width of the benchmark or screenshot. Default: 640."),
+    Option.height: OptionSpec("--height", "<pixels>", "Height of the benchmark or screenshot. Default: 360."),
+    Option.renderScale: OptionSpec("--render-scale", "<scale>", "Render scale for the benchmark. Default: the value in the settings."),
+    Option.frames: OptionSpec("--frames", "<prefix>", "Write some of the benchmark's frames to <prefix>-load<frame>.png and <prefix>-flight<frame>.png."),
     Option.output: OUTPUT_OPTION,
-    Option.save: OptionSpec("--save", "<file>", "save to this file instead of <world>-<number>.save in the user data folder; with --screenshot, render the spot and view the save holds"),
-    Option.creative: OptionSpec("--creative", "", "creative mode: take any block from the catalog, mine fast, fly, noclip, change worlds, test doses"),
+    Option.save: OptionSpec("--save", "<file>", "Play this save. A new world is saved there if the file does not exist."),
+    Option.creative: OptionSpec("--creative", "", "Start in Creative mode. You can also pick it under New world."),
     Option.help: HELP_OPTION,
     Option.showVersion: VERSION_OPTION,
 ];
@@ -102,6 +106,7 @@ enum RunKind : ubyte {
     play,
     help,
     showVersion,
+    list,
     benchLoad,
 }
 
@@ -183,6 +188,10 @@ struct Arguments {
             case Option.replay:
                 replayPath = cursor.next();
                 break;
+            case Option.list:
+                kind = RunKind.list;
+                cursor.stop();
+                break;
             case Option.screenshot:
                 screenshotPath = cursor.next();
                 break;
@@ -251,13 +260,13 @@ struct Arguments {
         if (argument[0] == '-') {
             error = StartupError(null, UNKNOWN_OPTION, argument);
         } else if (viewName !is null) {
-            error = StartupError(null, "only one view is rendered, unexpected", argument);
+            error = StartupError(null, "Give only 1 view. Remove", argument);
         } else {
             viewName = argument;
             view = named(VIEWS, sliceOf(argument));
             film = named(FILMS, sliceOf(argument));
             if (view is null && film is null) {
-                error = StartupError(null, "unknown view or film", argument);
+                error = StartupError(null, "Unknown view or film", argument);
             }
         }
     }
@@ -272,7 +281,7 @@ struct Arguments {
     void parseDrive(const(char)* text) {
         drive = named(DRIVES, sliceOf(text));
         if (drive is null) {
-            error = StartupError(null, "unknown drive", text);
+            error = StartupError(null, "Unknown drive", text);
         }
     }
 
@@ -284,8 +293,10 @@ struct Arguments {
     }
 
     void parseSensitivity(const(char)* text) {
-        sensitivity = numberIn(text);
-        if (!sensitivity.exists) {
+        Maybe!float percent = numberIn(text);
+        if (percent.exists) {
+            sensitivity = Maybe!float.of(percent.value / 100 * DEFAULT_MOUSE_TURN);
+        } else {
             error = StartupError(null, NOT_A_NUMBER, text, OPTIONS[Option.sensitivity].name);
         }
     }
@@ -295,7 +306,7 @@ struct Arguments {
         if (number.exists && number.value > 0) {
             into = number.value;
         } else {
-            error = StartupError(null, "needs a positive number, got", text, OPTIONS[option].name);
+            error = StartupError(null, "needs a number above 0, not", text, OPTIONS[option].name);
         }
     }
 
@@ -304,16 +315,16 @@ struct Arguments {
         if (number.exists && number.value >= 1 && number.value <= MOST_COUNT && cast(uint) number.value == number.value) {
             into = cast(uint) number.value;
         } else {
-            error = StartupError(null, "needs a positive whole number, got", text, OPTIONS[option].name);
+            error = StartupError(null, "needs a whole number above 0, not", text, OPTIONS[option].name);
         }
     }
 
     StartupError onlyFor(Option option, Option tool) const {
-        return StartupError(null, "is only for", OPTIONS[tool].name.ptr, OPTIONS[option].name);
+        return StartupError(null, "works only with", OPTIONS[tool].name.ptr, OPTIONS[option].name);
     }
 
     StartupError mixed(Option other) const {
-        return StartupError(null, "does not mix with", OPTIONS[other].name.ptr, OPTIONS[Option.drive].name);
+        return StartupError(null, "cannot be used with", OPTIONS[other].name.ptr, OPTIONS[Option.drive].name);
     }
 
     bool isTool() const {
@@ -321,7 +332,7 @@ struct Arguments {
     }
 
     StartupError usageError() const {
-        if (kind == RunKind.help || kind == RunKind.showVersion) {
+        if (kind == RunKind.help || kind == RunKind.showVersion || kind == RunKind.list) {
             return StartupError.init;
         } else if (profiling == Profiling.on && kind != RunKind.benchLoad) {
             return onlyFor(Option.profile, Option.benchLoad);
@@ -334,7 +345,7 @@ struct Arguments {
         } else if (flightLegs != BENCH_FLIGHT_LEGS && kind != RunKind.benchLoad) {
             return onlyFor(Option.legs, Option.benchLoad);
         } else if ((benchWidth != SCREENSHOT_WIDTH || benchHeight != SCREENSHOT_HEIGHT) && kind != RunKind.benchLoad && screenshotPath is null) {
-            return StartupError(null, "is only for --bench-load and --screenshot", null, OPTIONS[Option.width].name);
+            return StartupError(null, "works only with --bench-load and --screenshot", null, OPTIONS[Option.width].name);
         } else if (renderScale.exists && kind != RunKind.benchLoad) {
             return onlyFor(Option.renderScale, Option.benchLoad);
         } else if (framesPrefix !is null && kind != RunKind.benchLoad) {
@@ -344,23 +355,23 @@ struct Arguments {
         } else if (drive !is null && kind == RunKind.benchLoad) {
             return mixed(Option.benchLoad);
         } else if (screenshotPath !is null && view is null && savePath is null) {
-            return StartupError(null, "needs a view, or --save <file> to render the spot a save holds", null, OPTIONS[Option.screenshot].name);
+            return StartupError(null, "needs a view or --save <file>", null, OPTIONS[Option.screenshot].name);
         } else if (screenshotPath !is null && view !is null && savePath !is null) {
-            return StartupError(null, "renders a view or a save, not both:", viewName, OPTIONS[Option.screenshot].name);
+            return StartupError(null, "takes a view or --save, not both. Remove", viewName, OPTIONS[Option.screenshot].name);
         } else if (replayPath !is null && filmPath is null) {
-            return StartupError(null, "needs --film <directory> to say where its frames go", null, OPTIONS[Option.replay].name);
+            return StartupError(null, "needs --film <folder> for its frames", null, OPTIONS[Option.replay].name);
         } else if (replayPath !is null && film !is null) {
-            return StartupError(null, "renders a capture, not a named film:", viewName, OPTIONS[Option.replay].name);
+            return StartupError(null, "takes a recording, not a film. Remove", viewName, OPTIONS[Option.replay].name);
         } else if (filmPath !is null && film is null && replayPath is null) {
             return StartupError(null, "needs a film", null, OPTIONS[Option.film].name);
         } else if (screenshotPath is null && filmPath is null && viewName !is null) {
-            return StartupError(null, "nothing was asked to render this view or film", viewName);
+            return StartupError(null, "Add --screenshot or --film to render", viewName);
         } else if (!isTool() && reportPath !is null) {
-            return StartupError(null, "is only for a tool, not for playing", null, OPTIONS[Option.output].name);
+            return StartupError(null, "works only with --bench-load", null, OPTIONS[Option.output].name);
         } else if (isTool() && screenshotPath is null && savePath !is null) {
-            return StartupError(null, "is only for playing or --screenshot, not for another tool", null, OPTIONS[Option.save].name);
+            return StartupError(null, "works only for playing or with --screenshot", null, OPTIONS[Option.save].name);
         } else if (isTool() && capturePath !is null) {
-            return StartupError(null, "is only for playing, not for a tool", null, OPTIONS[Option.capture].name);
+            return StartupError(null, "works only for playing", null, OPTIONS[Option.capture].name);
         } else {
             return StartupError.init;
         }
@@ -390,6 +401,13 @@ ExitStatus runWindowed(Arguments arguments) {
     return status;
 }
 
+void printNames(Named)(string title, const(Named)[] all) {
+    printf("%.*s\n", cast(int) title.length, title.ptr);
+    foreach (ref each; all) {
+        printf("  %.*s\n", cast(int) each.name.length, each.name.ptr);
+    }
+}
+
 extern (C) int main(int argc, char** argv) {
     reportCrashes();
     Worlds* worlds = gatherWorlds(LINKED[]);
@@ -402,6 +420,11 @@ extern (C) int main(int argc, char** argv) {
         return ExitStatus.ok;
     } else if (arguments.kind == RunKind.showVersion) {
         printf("%s", VERSION_TEXT.ptr);
+        return ExitStatus.ok;
+    } else if (arguments.kind == RunKind.list) {
+        printNames("Views", VIEWS);
+        printNames("Films", FILMS);
+        printNames("Drives", DRIVES);
         return ExitStatus.ok;
     } else if (worlds.worldCount() == 0) {
         StartupError(null, NO_WORLDS).report(argv[0]);

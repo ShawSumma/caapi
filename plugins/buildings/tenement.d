@@ -1,6 +1,6 @@
 module plugins.buildings.tenement;
 
-import plugins.buildings.building : Form, Part, Spec, Tiers, Traits, chimney, enter, masonry, partOf, pickCrown, roof, shell, storefront, tiers, waterTower;
+import plugins.buildings.building : Form, Part, Spec, Tiers, Traits, chimney, dressed, enter, fireEscape, masonry, partOf, pickCrown, roof, shell, shop, storefront, tiers, waterTower;
 import plugins.turtle.turtle : Turtle;
 
 void build(Turtle site, ref const Spec spec, ref const Traits traits) {
@@ -10,7 +10,10 @@ void build(Turtle site, ref const Spec spec, ref const Traits traits) {
         masonry(part, spec.palette, shell(part, spec.palette, tier));
         roof(part, spec.palette, traits.roof, tier);
     }
+    dressed(part, spec.palette, stack.top());
+    fireEscape(part, stack.top());
     storefront(part);
+    shop(part, stack.top());
     enter(part, spec, stack.top());
     uint choice = pickCrown(site, Form.tenement);
     if (choice < 2) {

@@ -3,11 +3,14 @@ module plugins.game.session;
 import base.array : Array;
 import base.clock : nowSeconds;
 import base.maybe : Maybe, MaybeIndex;
+import base.stdio : printed;
 import client.growing : WorldStep, growthProblem;
+import client.hosting : MESSAGE_CAPACITY;
 import client.structures : StructureProblem;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.input : Request;
+import plugins.game.names : NAME_CAPACITY, shownName;
 import plugins.game.notes : NoteKind;
 import plugins.game.restart : pickWorldName, placeStructure, stepped, worldIndexNamed, worldgenOf;
 import plugins.game.save : SaveData, SaveHeader, Writer, applyEdits, applyState, entryOf, freshName, indexNamed, isSnapshot, latestOf, readGame, snapshotName, sortByRecent, writeGame;
@@ -15,6 +18,7 @@ import plugins.game.ui : Screen, UiAction, UiKind;
 import plugins.game.worldmenu : MenuStage, PickKind, SaveEntry, SaveName, Saving, WorldPick;
 
 enum double AUTOSAVE_SECONDS = 30;
+enum string NOT_SAVED = "Could not save. Check that there is free space.";
 
 enum Saved : ubyte {
     absent,
@@ -47,7 +51,11 @@ void leaveProblem(void* host, StructureProblem problem) {
 void leaveNote(void* host, NoteKind note) {
 }
 
-void leaveRefusal(void* host, const(char)* problem) {
+StructureProblem unopened(SaveName name, const(char)* problem) {
+    char[NAME_CAPACITY] named;
+    char[MESSAGE_CAPACITY] buffer;
+    const(char)[] shown = shownName(name.slice(), named[]);
+    return StructureProblem.toPlayer(printed(buffer[], "%.*s %s", cast(int) shown.length, shown.ptr, problem));
 }
 
 void leaveConfig(void* host) {
@@ -59,13 +67,13 @@ void leavePicture(void* host, ref Game game, Saved kept) {
 
 void tellSnapshot(ref Game game, Saved kept, Saved picture) {
     if (kept == Saved.present && picture == Saved.present) {
-        game.write(0, "snapshot saved: the game and a picture");
+        game.write(0, "Game saved. Screenshot saved.");
     } else if (kept == Saved.present) {
-        game.write(0, "snapshot saved: the game, no picture");
+        game.write(0, "Game saved, but the screenshot failed.");
     } else if (picture == Saved.present) {
-        game.write(0, "picture saved, the game was not");
+        game.write(0, "Screenshot saved, but the game could not be saved.");
     } else {
-        game.write(0, "the snapshot could not be saved");
+        game.write(0, NOT_SAVED);
     }
 }
 
@@ -77,7 +85,6 @@ struct SessionHooks {
     void function(void* host, NoteKind note) noted = &leaveNote;
     void function(void* host, ref const Game game) entered = &leaveSession;
     void function(void* host, StructureProblem problem) stopped = &leaveProblem;
-    void function(void* host, const(char)* problem) refused = &leaveRefusal;
     void function(void* host) configChanged = &leaveConfig;
     void function(void* host, ref Game game, Saved kept) snapshot = &leavePicture;
 }
@@ -90,6 +97,8 @@ struct WorldFlow {
     WorldPick standing;
     Rules rules;
     Rules standingRules;
+    SaveName standingName;
+    Saving standingSaving;
     double lastSave = 0;
     Saving saving;
     Standing place;
@@ -180,26 +189,39 @@ struct WorldFlow {
         }
     }
 
-    Saved loadEdits(ref Game game, ref SaveData saved) {
+    StructureProblem loadEdits(ref Game game, ref SaveData saved, ref Saved loaded) {
         if (saving != Saving.enabled) {
-            return Saved.absent;
+            return StructureProblem.init;
         } else {
             Maybe!(Array!ubyte) bytes = store.read(store.host, saveName);
             if (!bytes.exists) {
-                return Saved.absent;
+                return StructureProblem.init;
             } else {
                 const(char)* problem = readGame(bytes.value.slice(), game, saved);
                 bytes.value.release();
                 if (problem !is null) {
-                    hooks.refused(hooks.host, problem);
-                    saving = Saving.refused;
-                    return Saved.absent;
+                    return unopened(saveName, problem);
                 } else {
                     applyEdits(game, saved);
-                    return Saved.present;
+                    loaded = Saved.present;
+                    return StructureProblem.init;
                 }
             }
         }
+    }
+
+    StructureProblem fill(ref Game game) {
+        SaveData saved;
+        Saved loaded;
+        StructureProblem problem = loadEdits(game, saved, loaded);
+        if (!problem.isPresent) {
+            problem = placeStructure(game);
+        }
+        if (!problem.isPresent) {
+            settle(game, saved, loaded);
+        }
+        saved.release();
+        return problem;
     }
 
     Saved writeAs(ref const Game game, SaveName name) {
@@ -210,9 +232,9 @@ struct WorldFlow {
         return written;
     }
 
-    void writeSave(ref const Game game) {
-        if (saving == Saving.enabled && isInWorld()) {
-            writeAs(game, saveName);
+    void writeSave(ref Game game) {
+        if (saving == Saving.enabled && isInWorld() && writeAs(game, saveName) == Saved.absent) {
+            game.write(0, NOT_SAVED);
         }
         lastSave = nowSeconds();
     }
@@ -243,15 +265,20 @@ struct WorldFlow {
 
     StructureProblem startIn(ref Game game) {
         chooseSave(game);
+        return start(game);
+    }
+
+    StructureProblem startFrom(ref Game game, SaveName name) {
+        useName(name);
+        return start(game);
+    }
+
+    StructureProblem start(ref Game game) {
         standingRules = rules;
-        SaveData saved;
-        Saved loaded = loadEdits(game, saved);
-        StructureProblem problem = placeStructure(game);
+        StructureProblem problem = fill(game);
         if (!problem.isPresent) {
-            settle(game, saved, loaded);
             listSaves(game);
         }
-        saved.release();
         return problem;
     }
 
@@ -263,6 +290,8 @@ struct WorldFlow {
         game.worlds.stage = MenuStage.playing;
         standing = current;
         standingRules = rules;
+        standingName = saveName;
+        standingSaving = saving;
         hooks.entered(hooks.host, game);
     }
 
@@ -313,23 +342,31 @@ struct WorldFlow {
         game.rebuildWorld((*game.plugins).worldgenOf(current));
         game.startOver();
         game.worlds.failure = StructureProblem.init;
-        SaveData saved;
-        Saved loaded = loadEdits(game, saved);
-        StructureProblem problem = placeStructure(game);
+        StructureProblem problem = fill(game);
         if (!problem.isPresent) {
-            settle(game, saved, loaded);
             writeSave(game);
         }
-        saved.release();
         listSaves(game);
         return problem;
     }
 
     void retreat(ref Game game, StructureProblem failure) {
-        hooks.failed(hooks.host, failure);
         current = standing;
         rules = standingRules;
+        saveName = standingName;
+        saving = standingSaving;
+        enterInstead(game, failure);
+    }
+
+    void retreatHome(ref Game game, StructureProblem failure) {
+        current = WorldPick.init;
+        rules = standingRules;
         chooseSave(game);
+        enterInstead(game, failure);
+    }
+
+    void enterInstead(ref Game game, StructureProblem failure) {
+        hooks.failed(hooks.host, failure);
         StructureProblem problem = enter(game);
         if (problem.isPresent) {
             hooks.stopped(hooks.host, problem);
@@ -346,8 +383,7 @@ struct WorldFlow {
                 pause(game);
                 fail(game, grown);
             } else {
-                standing = WorldPick.init;
-                retreat(game, grown);
+                retreatHome(game, grown);
             }
         }
     }

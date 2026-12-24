@@ -14,6 +14,7 @@ enum SitePart : ubyte {
     face,
     edge,
     line,
+    side,
 }
 
 struct Site {

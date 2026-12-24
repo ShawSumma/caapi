@@ -20,6 +20,7 @@ import plugins.crafting.crafting : Recipe;
 import plugins.crafting.inventory : HOTBAR_SLOTS, Inventory, SLOT_COUNT, STACK_LIMIT, Stack;
 import plugins.crafting.items : Item, itemCount, itemOf;
 import plugins.game.bindings : Rules;
+import plugins.game.chipping : chipTimeWith;
 import plugins.game.clones : Clone, toggleRecording;
 import plugins.game.crafts : canQueue, cancelCraft, craft, craftSeveral, planOf;
 import plugins.game.dropping : DropAmount, dropHeld;
@@ -27,6 +28,7 @@ import plugins.game.game : Mineable, RouteWaypoint;
 import plugins.game.gliding : canGlide;
 import plugins.game.beacons : sightingOfPlace;
 import plugins.game.keys : Key;
+import plugins.game.mining : tierOf;
 import plugins.game.notes : NoteKind;
 import plugins.game.save : Remap, Writer;
 import plugins.game.slots : clickSlot;
@@ -441,6 +443,15 @@ void flatEquipment(ref Script world) {
     world.game.inventory.selected = 0;
     uint held = world.game.miningTier();
     world.claim(Topic.crafting, "A pickaxe mines from the tool slot or from the hand, goes into an empty tool slot by itself, and does nothing in the pack.", bare == 0 && worn == 2 && packed == 0 && held == 2, Measure.of("bare", bare), Measure.of("equipped", worn), Measure.of("in the pack", packed), Measure.of("in the hand", held));
+    world.game.inventory = Inventory.init;
+    world.game.store(Stack(pickaxe, 1));
+    world.game.store(Stack(world.game.named(IRON_PICKAXE), 1));
+    uint inHotbar = 0;
+    foreach (ref stack; world.game.inventory.slots[0 .. HOTBAR_SLOTS]) {
+        inHotbar += stack.count;
+    }
+    world.claim(Topic.crafting, "A better pickaxe takes the place of a worse one in the tool slot by itself, and the worse one goes to the pack and not the hotbar.", world.game.inventory.slots[SLOT_COUNT].item == world.game.named(IRON_PICKAXE) && world.game.inventory.countCarried(pickaxe) == 1 && inHotbar == 0, Measure.of("in the hotbar", inHotbar));
+    world.game.inventory = Inventory.init;
     world.game.carried = Stack(world.game.named("base:dirt"), 1);
     world.game.clickSlot(SLOT_COUNT, Click.primary);
     world.claim(Topic.crafting, "An equipment slot takes only what is worn there.", world.game.inventory.slots[SLOT_COUNT].isEmpty && world.game.carried.count == 1);
@@ -452,6 +463,8 @@ void flatEquipment(ref Script world) {
 
 enum string CHIPPED_ROCK = "base:granite";
 enum string CHISEL = "game:chisel";
+enum string IRON_PICKAXE = "game:iron-pickaxe";
+enum float CHIP_SPEED_AGREES = 1e-3f;
 enum double CHIP_TRIAL_SECONDS = 270;
 enum uint LEAST_CHIPS = 15;
 enum uint MOST_CHIPS = 45;
@@ -472,18 +485,24 @@ void flatChipping(ref Script world) {
     Maybe!Material aimed = world.targetMaterial();
     world.check(placed && aimed.exists && aimed.value == world.game.materialNamed(CHIPPED_ROCK), "the rock to chip was not set down in front of the body");
     if (!world.isFailed) {
-        world.hold(Key.use);
+        world.game.inventory.slots[SLOT_COUNT] = Stack.init;
+        world.hold(Key.mine);
         world.wait(CHIP_TRIAL_SECONDS);
-        world.release(Key.use);
+        world.release(Key.mine);
         uint chipped = world.game.inventory.countOf(world.game.named(CHIPPED_ROCK));
         Maybe!Material left = world.targetMaterial();
         float miningSeconds = 3.0f / (1 + 0.4f);
-        world.claim(Topic.crafting, "Holding use on bare rock with a chisel chips a piece of that rock off now and then and leaves the rock in place: about one try in nine, a try a second, so a stone takes several times as long as a wooden pickaxe.", chipped >= LEAST_CHIPS && chipped <= MOST_CHIPS && left.exists && left.value == world.game.materialNamed(CHIPPED_ROCK), Measure.of("seconds held", CHIP_TRIAL_SECONDS), Measure.of("pieces", chipped), Measure.of("seconds a piece", CHIP_TRIAL_SECONDS / higherOf(chipped, 1u)), Measure.of("seconds a stone by wooden pickaxe", miningSeconds));
+        world.claim(Topic.crafting, "Holding mine on bare rock with a chisel in hand chips a piece of that rock off now and then and leaves the rock in place: about one try in nine, a try a second, so a stone takes several times as long as a wooden pickaxe.", chipped >= LEAST_CHIPS && chipped <= MOST_CHIPS && left.exists && left.value == world.game.materialNamed(CHIPPED_ROCK), Measure.of("seconds held", CHIP_TRIAL_SECONDS), Measure.of("pieces", chipped), Measure.of("seconds a piece", CHIP_TRIAL_SECONDS / higherOf(chipped, 1u)), Measure.of("seconds a stone by wooden pickaxe", miningSeconds));
+        uint tier = world.game.tables.mining.tierOf(world.game.named(IRON_PICKAXE));
+        Material rock = world.game.materialNamed(CHIPPED_ROCK);
+        float mined = (world.game.breakTimeWith(rock, 0) / world.game.breakTimeWith(rock, tier)).value;
+        float chippedFaster = (chipTimeWith(0) / chipTimeWith(tier)).value;
+        world.claim(Topic.crafting, "A better pickaxe worn while chiseling makes the chisel faster, by half as much as it makes mining faster.", tier > 0 && fabs((chippedFaster - 1) * 2 - (mined - 1)) < CHIP_SPEED_AGREES, Measure.of("times as fast to mine with an iron pickaxe", mined), Measure.of("times as fast to chisel", chippedFaster));
         world.game.toggleRecording();
         world.game.inventory.slots[1] = Stack(world.game.named(CHISEL), 1);
-        world.hold(Key.use);
+        world.hold(Key.mine);
         world.wait(CLONE_CHIP_SECONDS);
-        world.release(Key.use);
+        world.release(Key.mine);
         world.game.toggleRecording();
         world.check(world.game.clones.length == 1, "recording made no clone");
         if (!world.isFailed) {
@@ -492,7 +511,7 @@ void flatChipping(ref Script world) {
             while ((*clone).frame + 1 < (*clone).tape.frames.length && !world.isFailed) {
                 world.step();
             }
-            Maybe!GraphCastHit seen = world.game.world.castRayFrom((*clone).camera.orientedPosition(), world.game.world.tanhReach);
+            Maybe!GraphCastHit seen = world.game.world.castRayFrom((*clone).camera.orientedPosition(), world.game.world.tanhReach, world.game.world.view.visible, (*clone).tape.body.bend);
             world.check(seen.exists, "the clone looks at nothing");
             if (!world.isFailed) {
                 world.game.world.setVoxel(seen.value.chunk, seen.value.voxelCoords, world.game.materialNamed(CHIPPED_ROCK));
@@ -500,7 +519,7 @@ void flatChipping(ref Script world) {
             world.game.storeInto((*clone).inventory, Stack(world.game.named(CHISEL), 1));
             world.wait(CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS);
             uint byClone = (*clone).inventory.countOf(world.game.named(CHIPPED_ROCK));
-            world.claim(Topic.crafting, "A clone that carries a chisel chips rock as its recording holds use on it, and one without a chisel does not.", idle == 0 && byClone > 0, Measure.of("pieces without a chisel", idle), Measure.of("pieces with one", byClone), Measure.of("seconds", CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS));
+            world.claim(Topic.crafting, "A clone that carries a chisel chips rock as its recording holds mine on it, and one without a chisel does not.", idle == 0 && byClone > 0, Measure.of("pieces without a chisel", idle), Measure.of("pieces with one", byClone), Measure.of("seconds", CLONE_CHIP_SECONDS * CLONE_CHIP_LOOPS));
         }
     }
 }
@@ -716,6 +735,33 @@ void flatWall(ref Script world) {
     world.check(motion.offGround == 0, "left the ground on %u steps walking into the wall", motion.offGround);
     walk.checkSpeedLimit(world, motion);
     walk.checkStanding(world, "against the wall");
+}
+
+enum uint SEAM_HEADINGS = 4;
+enum uint SEAM_PITCHES = 60;
+enum double SEAM_LEAST_PITCH = 25;
+enum double SEAM_ASIDE_DEGREES = 1;
+enum float SEAM_AIM_AGREES_BLOCKS = 0.01f;
+
+void flatSeams(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    float block = world.game.blockLength().value;
+    uint agreeing = 0;
+    foreach (_; 0 .. SEAM_HEADINGS) {
+        world.look(degrees(0), degrees(SEAM_LEAST_PITCH));
+        foreach (_step; 0 .. SEAM_PITCHES) {
+            Maybe!GraphCastHit along = world.game.world.castCenterRay();
+            world.look(degrees(SEAM_ASIDE_DEGREES), degrees(0));
+            Maybe!GraphCastHit aside = world.game.world.castCenterRay();
+            world.look(degrees(-SEAM_ASIDE_DEGREES), degrees(1));
+            if (along.exists && aside.exists && fabs(along.value.tanhDistance - aside.value.tanhDistance) < SEAM_AIM_AGREES_BLOCKS * block) {
+                agreeing += 1;
+            }
+        }
+        world.look(degrees(360 / SEAM_HEADINGS), degrees(-SEAM_LEAST_PITCH - SEAM_PITCHES));
+    }
+    world.claim(Topic.blocks, "Looking exactly along the seam between blocks aims at the ground there, as near as looking a degree to the side of it.", agreeing == SEAM_HEADINGS * SEAM_PITCHES, Measure.of("looks along a seam", SEAM_HEADINGS * SEAM_PITCHES), Measure.of("aimed at the ground there", agreeing));
 }
 
 enum double NEAR_WALK_SECONDS = 2;

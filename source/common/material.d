@@ -29,6 +29,7 @@ kind material {
     transmits: color light "for a clear material, the share of each colour of light left after crossing one block of it"
     refraction: number 1.. = 1 "for a clear material, its refractive index, which sets how much its surface reflects"
     glows: flag "it is lit by itself"
+    faceted: flag "its faces are cut like a gem's, and its color deepens with the way light takes inside it"
     fluid: flag "its surface ripples"
     passable: flag "a body goes through it"
     climbable: flag "a body touching it holds on instead of falling, and climbs it with the keys that jump and sink"
@@ -97,6 +98,7 @@ struct Materials {
     Array!(float[3]) blockTransmits;
     Array!float refractions;
     MaterialSet glowing;
+    MaterialSet faceted;
     MaterialSet hidden;
     MaterialSet plainSolid;
     MaterialSet fluids;
@@ -213,6 +215,7 @@ void addMaterial(ref ContentGraph graph, uint node, ref Materials made) {
         addClear(graph, node, material, made);
     }
     made.glowing = made.glowing.withTrait(graph, at, material, "glows");
+    made.faceted = made.faceted.withTrait(graph, at, material, "faceted");
     made.fluids = made.fluids.withTrait(graph, at, material, "fluid");
     made.passable = made.passable.withTrait(graph, at, material, "passable");
     made.climbable = made.climbable.withTrait(graph, at, material, "climbable");

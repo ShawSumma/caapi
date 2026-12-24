@@ -25,7 +25,7 @@ immutable Manifest MANIFEST = Manifest("staircases", FIRST_VERSION, NEEDS[], nul
 
 pragma(mangle, entryOf!__MODULE__) void plugin(const(Registry)* registry) {
     registry.declare(registry, &MANIFEST);
-    registry.addDebug(registry, "alwaysup", "The always-up loop", &rig!(alwaysUp, alwaysUpRoute));
-    registry.addDebug(registry, "threedowns", "Three downs in one hall", &rig!(threeDowns, threeDownsRoute));
-    registry.addDebug(registry, "mobius", "A Mobius walkway", &rig!(mobius, mobiusRoute));
+    registry.addDebug(registry, "alwaysup", "Endless stairs", &rig!(alwaysUp, alwaysUpRoute));
+    registry.addDebug(registry, "threedowns", "Hall with 3 gravities", &rig!(threeDowns, threeDownsRoute));
+    registry.addDebug(registry, "mobius", "Mobius walkway", &rig!(mobius, mobiusRoute));
 }

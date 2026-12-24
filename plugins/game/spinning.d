@@ -13,6 +13,7 @@ import contract.material : Material;
 import plugins.game.around : BlockSpot;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.save : Reader, Remap, Section, Writer;
 import plugins.game.ui : UiAction, UiKind;
 import plugins.game.weighing : weightText;
@@ -32,7 +33,7 @@ enum Dial : uint {
 }
 
 immutable float[Dial.max + 1] DIAL_SECONDS = [Dial.slower: COARSE_SECONDS, Dial.faster: -COARSE_SECONDS, Dial.slightlySlower: FINE_SECONDS, Dial.slightlyFaster: -FINE_SECONDS];
-immutable string[Dial.max + 1] DIAL_TITLES = [Dial.slower: "a second slower", Dial.faster: "a second faster", Dial.slightlySlower: "a tenth of a second slower", Dial.slightlyFaster: "a tenth of a second faster"];
+immutable string[Dial.max + 1] DIAL_TITLES = [Dial.slower: "1 s slower", Dial.faster: "1 s faster", Dial.slightlySlower: "0.1 s slower", Dial.slightlyFaster: "0.1 s faster"];
 
 struct SpinSetting {
     BlockSpot control;
@@ -165,13 +166,13 @@ void buildSpinControl(ref Hud hud, ref const Game game, Box area) {
     BlockSpot control = BlockSpot(game.machine, game.machineCell);
     Maybe!Material there = game.materialAt(control.chunk, control.cell);
     if (!there.exists || !game.isSpinControl(there.value)) {
-        titled(hud, area, "that control is gone", "close", closing);
+        titled(hud, area, "This control is no longer there.", CLOSE_LABEL, closing);
     } else {
-        Box content = titled(hud, area, "spin control", "close", closing);
+        Box content = titled(hud, area, "Spin control", CLOSE_LABEL, closing);
         Panel panel = hud.scrollPanel(content, Column.first);
         char[LINE_CAPACITY] buffer;
-        hud.row(panel, printed(buffer[], "this cabin turns once in %.1f s", cast(double) secondsAt(game, control, there.value)), WHITE);
-        hud.row(panel, printed(buffer[], "it was built to turn in %.0f s", cast(double) game.tables.turnSeconds.ptr[there.value.id]), DIM);
+        hud.row(panel, printed(buffer[], "This cabin turns once every %.1f s.", cast(double) secondsAt(game, control, there.value)), WHITE);
+        hud.row(panel, printed(buffer[], "The normal time is %.0f s. Turning faster makes you heavier.", cast(double) game.tables.turnSeconds.ptr[there.value.id]), DIM);
         hud.row(panel, weightText(game, control, buffer[]), WHITE);
         foreach (dial; 0 .. cast(uint) DIAL_TITLES.length) {
             buttonRow(hud, panel, DIAL_TITLES[dial], Maybe!UiAction.of(actOn(&turnDial, dial)));

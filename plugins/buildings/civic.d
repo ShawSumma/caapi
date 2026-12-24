@@ -4,22 +4,24 @@ import core.stdc.math : floor, sqrt;
 import contract.material : Material;
 import contract.site : Box, Span;
 import plugins.buildings.building : Form, Palette, Part, Spec, Tier, Tiers, Traits, along, enter, faceOf, footprint, masonry, movedOut, narrowestOf, partOf, pickCrown, pyramid, roof, setbacks, shell, strips, tiers, withAlong;
-import plugins.turtle.turtle : SIDES, STORY, Turtle, floorDiv;
+import plugins.turtle.turtle : SIDES, Turtle, floorDiv;
 
 enum int SETBACKS = 1;
 enum int COLUMN_SPACING = 3;
 
 void arcade(ref const Part part, Palette palette) {
-    Box box = footprint(part, 0, 1, STORY - 1);
+    Box box = footprint(part, 0, 1, part.story - 1);
     foreach (side; SIDES) {
-        Box face = faceOf(box, side);
-        part.tower.paint(Material.none, face);
-        foreach (column; strips(face, COLUMN_SPACING).slice()) {
-            part.tower.paint(palette.trim, column);
+        if (part.isOpen(side)) {
+            Box face = faceOf(box, side);
+            part.tower.paint(Material.none, face);
+            foreach (column; strips(face, COLUMN_SPACING).slice()) {
+                part.tower.paint(palette.trim, column);
+            }
+            Box behind = movedOut(face, side, -1);
+            Span run = along(behind, side);
+            part.tower.paint(part.materials.window, withAlong(behind, side, Span(run.low + 1, run.high - 1)));
         }
-        Box behind = movedOut(face, side, -1);
-        Span run = along(behind, side);
-        part.tower.paint(part.materials.window, withAlong(behind, side, Span(run.low + 1, run.high - 1)));
     }
 }
 

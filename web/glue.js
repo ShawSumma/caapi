@@ -1,9 +1,11 @@
-const KEY_NAMES = {Space: "space", ShiftLeft: "Shift_L", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Minus: "minus", Equal: "equal", BracketLeft: "bracketleft", BracketRight: "bracketright", Backslash: "backslash", Semicolon: "semicolon", Quote: "apostrophe", Comma: "comma", Period: "period", Slash: "slash", Backquote: "grave", Escape: "Escape", Tab: "Tab", Enter: "Return", Backspace: "BackSpace"};
+const KEY_NAMES = {Space: "space", ShiftLeft: "Shift_L", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Minus: "minus", Equal: "equal", BracketLeft: "bracketleft", BracketRight: "bracketright", Backslash: "backslash", Semicolon: "semicolon", Quote: "apostrophe", Comma: "comma", Period: "period", Slash: "slash", Backquote: "grave", Escape: "Escape", Tab: "Tab", Enter: "Return", Backspace: "BackSpace", Delete: "Delete"};
 const BUTTON_NUMBERS = [1, 2, 3];
 const WHEEL_BACK = 4;
 const WHEEL_AHEAD = 5;
 const STORAGE_PREFIX = "caapi:";
 const STORAGE_CHUNK = 8192;
+const GRAPHICS_FAILED = "The graphics could not start. Update your browser or graphics driver.";
+const GAME_STOPPED = "The game stopped because of an error. Reload the page to continue from your last save.";
 
 const keyNameOf = (code) => {
     if (code.startsWith("Key")) {
@@ -14,7 +16,7 @@ const keyNameOf = (code) => {
         return KEY_NAMES[code];
     }
 };
-const PROGRAM_UNIFORMS = [["face_texture", "exposed_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials", "clear_pass"], ["model", "low", "high"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "through_input", "land_map"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "glare_core", "glare_tail", "afterimage"], ["far_lamp_texture", "lamp_model", "lamp_reach", "lamp_window", "lamp_side", "lamp_least_angle"], ["glare_input", "glare_stage", "glare_cell"]];
+const PROGRAM_UNIFORMS = [["face_texture", "exposed_texture", "textures", "detail_texture", "grain_noise", "current_draw.transform", "current_draw.reversed", "dimension", "cell_ratio", "glowing_materials", "unseen_materials", "framed_materials", "clear_pass"], ["corners"], ["model", "low_corner", "marker_look", "high_corner", "marker_color", "marker_occlusion", "marker_material"],["depth_input", "through_input", "land_map"], ["width_over_height"], ["glyph_atlas"], ["image"], ["scene", "previous", "glare_core", "glare_tail", "afterimage"], ["far_lamp_texture", "lamp_model", "lamp_reach", "lamp_window", "lamp_side", "lamp_least_angle"], ["glare_input", "glare_stage", "glare_cell"]];
 const PROGRAM_VOXELS = 0;
 const PROGRAM_HIGHLIGHT = 1;
 const PROGRAM_MARKER = 2;
@@ -70,6 +72,7 @@ const MARKER_HIGH_WORD = 20;
 const MARKER_COLOR_WORD = 23;
 const MARKER_OCCLUSION_WORD = 24;
 const MARKER_MATERIAL_WORD = 26;
+const CUBE_CORNER_WORDS = 32;
 const CUBE_EDGE_VERTICES = 24;
 const CROSSHAIR_VERTICES = 18;
 const FULLSCREEN_VERTICES = 3;
@@ -116,12 +119,17 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         return textAt(pointer, end - pointer);
     };
 
+    const graphicsFailed = (detail) => {
+        console.error(detail);
+        showFailure(GRAPHICS_FAILED);
+    };
+
     const compile = (type, source) => {
         const shader = gl.createShader(type);
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            showFailure("a shader failed to compile: " + gl.getShaderInfoLog(shader));
+            graphicsFailed("a shader failed to compile: " + gl.getShaderInfoLog(shader));
         }
         return shader;
     };
@@ -132,7 +140,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.attachShader(made, compile(gl.FRAGMENT_SHADER, textAt(fragment, fragmentLength)));
         gl.linkProgram(made);
         if (!gl.getProgramParameter(made, gl.LINK_STATUS)) {
-            showFailure("shaders failed to link: " + gl.getProgramInfoLog(made));
+            graphicsFailed("shaders failed to link: " + gl.getProgramInfoLog(made));
         }
         const block = gl.getUniformBlockIndex(made, "Common");
         if (block !== gl.INVALID_INDEX) {
@@ -264,7 +272,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
             gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
             if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-                showFailure("a post framebuffer is incomplete");
+                graphicsFailed("a post framebuffer is incomplete");
             }
         }
         historyAt = 0;
@@ -277,7 +285,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         for (const framebuffer of glareFramebuffers) {
             gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
             if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-                showFailure("a glare framebuffer is incomplete");
+                graphicsFailed("a glare framebuffer is incomplete");
             }
         }
         gl.activeTexture(gl.TEXTURE0 + UNIT_THROUGH);
@@ -287,7 +295,7 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, geometryFramebuffer);
         gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-            showFailure("the geometry framebuffer is incomplete");
+            graphicsFailed("the geometry framebuffer is incomplete");
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, overlayFramebuffer);
         gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
@@ -533,16 +541,12 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
         }
     };
 
-    const web_gl_highlight = (model, low, high) => {
+    const web_gl_highlight = (corners) => {
         refreshViews();
         const highlight = programs[PROGRAM_HIGHLIGHT];
-        const lowAt = low >>> 2;
-        const highAt = high >>> 2;
         gl.useProgram(highlight.made);
         gl.depthMask(false);
-        gl.uniformMatrix4fv(highlight.uniforms.model, false, floats, model >>> 2, MATRIX_WORDS);
-        gl.uniform4f(highlight.uniforms.low, floats[lowAt], floats[lowAt + 1], floats[lowAt + 2], 0);
-        gl.uniform4f(highlight.uniforms.high, floats[highAt], floats[highAt + 1], floats[highAt + 2], 0);
+        gl.uniform4fv(highlight.uniforms.corners, floats, corners >>> 2, CUBE_CORNER_WORDS);
         gl.drawArrays(gl.LINES, 0, CUBE_EDGE_VERTICES);
         gl.depthMask(true);
     };
@@ -841,12 +845,13 @@ const gameOn = (canvas, gl, showStatus, showFailure) => {
 const createGame = (canvas, showStatus, showFailure, contextOptions) => {
     const gl = canvas.getContext("webgl2", contextOptions);
     if (gl === null) {
-        showFailure("this browser or machine has no WebGL2, which caapi needs to draw");
+        showFailure("Caapi needs WebGL 2, which this browser does not offer. Update it or try another browser.");
         return null;
     } else {
-        canvas.addEventListener("webglcontextlost", () => showFailure("the browser lost the WebGL context caapi draws with; reload the page to go on"));
+        canvas.addEventListener("webglcontextlost", () => showFailure("The graphics stopped. Reload the page to continue."));
         if (gl.getExtension("EXT_color_buffer_float") === null) {
-            showFailure("this browser cannot draw into float images (EXT_color_buffer_float), which caapi keeps the scene's linear light and the afterimage's last frame in");
+            console.error("no EXT_color_buffer_float");
+            showFailure("Your graphics hardware or browser is missing a feature that Caapi needs. Try another browser.");
         }
         return gameOn(canvas, gl, showStatus, showFailure);
     }
@@ -895,7 +900,7 @@ const failuresGoTo = (failure) => {
         failure.textContent = text;
         failure.hidden = false;
     };
-    window.addEventListener("error", (event) => state.show("the game stopped: " + event.message + (event.error && event.error.stack ? "\n" + event.error.stack : "")));
-    window.addEventListener("unhandledrejection", (event) => state.show("the game stopped: " + event.reason));
+    window.addEventListener("error", () => state.show(GAME_STOPPED));
+    window.addEventListener("unhandledrejection", () => state.show(GAME_STOPPED));
     return state;
 };

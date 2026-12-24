@@ -24,7 +24,7 @@ import contract.site : Site;
 import contract.tags : KindTag;
 
 enum string UNKNOWN_KIND = "names a kind of ground the world has not given";
-enum string UNKNOWN_LOOK = "names a look that no mod defines";
+enum string UNKNOWN_LOOK = "names a look that no plugin defines";
 enum string BOTTOM_UNDER_CRUST = "a ground's bottom lies below the whole of its crust: give the ground a crust first, thinner than the bottom is deep";
 enum string LAMP_TILE_IS_FUNCTION = "a lamp tile is a function";
 
@@ -320,7 +320,7 @@ void declareDress(const(Declare)* declare, KindTag tag, const(char)[] name) {
     HorosphereKind* kind = droppedOrRefuse(declare, tag);
     MaybeIndex!ubyte found = hostOf(declare).builder.graph.palette.dressNamed(name);
     if (!found.exists) {
-        hostOf(declare).refuse("names a ground dress that no mod defines");
+        hostOf(declare).refuse("names a ground dress that no plugin defines");
     } else if (kind !is null) {
         kind.dress = found;
     }

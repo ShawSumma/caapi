@@ -26,7 +26,7 @@ import client.meshpass : MeshCost, PassTally;
 import client.png : writePng;
 import client.sampler : Profiling, Sampler;
 import client.spare : spendSpare;
-import client.streaming : AwaitedTally;
+import client.streaming : AwaitedTally, LIT_MARGIN;
 import client.system : pauseFor;
 import client.tasks : usableWorkers;
 import client.world : LocalWorld, NearbyStage, NearbyStats, StepPhases;
@@ -333,7 +333,8 @@ bool isUnfinishedWithin(ref const LocalWorld world, NearbyNode node, Corner corn
     const(Graph)* graph = &world.graph;
     float middle = graph.layout.gridToCube(graph.layout.dimension * 0.5f);
     Point!float centre = (node.transform.m * (cubeToNode(corner) * Vec4!float([middle, middle, middle, 1]))).toPoint();
-    if (centre.coshDistance(camera) < coshf(radius) && world.streamer.isInRange(*graph, node, corner)) {
+    float finishable = world.streamer.lastRange.rangeAt(graph.nodeAt(node.slot).content, node.transform * Point!float.origin()) - LIT_MARGIN;
+    if (centre.coshDistance(camera) < coshf(lowerOf(radius, higherOf(finishable, 0.0f)))) {
         ChunkSlot chunk = ChunkSlot(node.slot, corner);
         const(Chunk)* held = graph.chunks.at(chunk);
         return held.state != ChunkState.populated || ((*graph).needsMesh(chunk) && !isFinished(held, finish));
@@ -412,6 +413,8 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     fprintf(report, "nearby set complete at frame %u, worldgen settled at frame %u, meshing done at frame %u\n", reachedBy(nearbyFrame, frames), reachedBy(generatedFrame, frames), frames);
     nearest.print(checks, frames);
     slowest.printSlowest(checks, "load");
+    ulong[Wake.max + 1] wokenBefore;
+    printMeshTally(checks, "load", renderer.meshes.meshTally, wokenBefore, game.world.graph.chunks.waits.requeuedBy);
     printPassTally(checks, "load", renderer.meshes.batch.tally);
     stages.print(checks, "load", renderer.meshes.batch.tally);
     fprintf(checks, "load: parallel jobs %u, main waited %.0fms for other threads to finish them; %u workers slept %.0fms in all with nothing to take\n", game.world.streamer.pool.runs, game.world.streamer.pool.waitedMs, game.world.streamer.pool.workerCount, game.world.streamer.pool.idleMilliseconds());
@@ -437,7 +440,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
     summary.loadWorst = frame.worstMs;
     fprintf(report, "step avg=%.2fms worst=%.2fms, of which main thread cpu avg=%.2fms\n", step.averageMs(), step.worstMs, stepCpu.averageMs());
     fprintf(report, "render avg=%.2fms worst=%.2fms\n", render.averageMs(), render.worstMs);
-    printLight(report, "load", game.world.graph, game.world.light);
+    printLight(checks, "load", game.world.graph, game.world.light);
     breakdown.print(report);
 }
 

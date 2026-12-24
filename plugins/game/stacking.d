@@ -16,7 +16,9 @@ import contract.material : Material;
 import plugins.game.finding : firstArrivalOf;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE, rgba;
+import plugins.game.input : CLOSE_LABEL;
 import plugins.game.marks : MOST_MARKS, Mark;
+import plugins.game.names : NAME_CAPACITY, spanText;
 import plugins.game.naming : Label;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.roles : STACK_CONSOLE_ROLE, blocksFilling;
@@ -39,10 +41,9 @@ enum ulong DRIFT_OF_FRAME_SALT = 0x4452_4946;
 enum ulong NOISE_SALT = 0x4E_4F49_5345;
 enum ulong ASTRAY_SALT = 0x41_5354_5241_59;
 enum uint STACK_CORNER_SHIFT = 32;
-enum uint SECONDS_PER_STACK_MINUTE = 60;
 enum uint FRAMES_THAT_FIND = 27;
 enum ulong FOUND_SALT = 0x46_4F55_4E44;
-enum string STACK_FOUND_NOTHING = "the plate holds a shape, and no heading you can follow";
+enum string STACK_FOUND_NOTHING = "The picture shows a place, but not where it is.";
 enum string STACKS_SECTION = "game:stacks";
 
 enum Reference : ubyte {
@@ -52,7 +53,7 @@ enum Reference : ubyte {
 }
 
 enum uint REFERENCES = Reference.max + 1;
-immutable string[REFERENCES] REFERENCE_NAMES = [Reference.notch: "the notch", Reference.guideStar: "the guide star", Reference.plateEdge: "the plate edge"];
+immutable string[REFERENCES] REFERENCE_NAMES = [Reference.notch: "notch", Reference.guideStar: "guide star", Reference.plateEdge: "plate edge"];
 
 struct Field {
     float[FIELD_CELLS] values = 0;
@@ -214,7 +215,7 @@ void markFound(ref Game game, ulong seed) {
     if (found.exists) {
         game.world.graph.reference(game.world.graph.slotOf(found.value.node).value);
         game.marks.append(Mark(found.value, labelOf(title)));
-        game.write(0, printed(buffer[], "the plate holds a shape and a heading: %.*s is marked on your map", cast(int) title.length, title.ptr));
+        game.write(0, printed(buffer[], "The picture shows a place. Now marked on your map: %.*s.", cast(int) title.length, title.ptr));
     } else {
         game.write(0, STACK_FOUND_NOTHING);
     }
@@ -236,28 +237,29 @@ void drawField(ref Hud hud, ref const Field field, Box area) {
 
 void buildStack(ref Hud hud, ref const Game game, Box area) {
     UiAction closing = {kind: UiKind.close};
-    Box content = titled(hud, area, "stacking console", "close", closing);
+    Box content = titled(hud, area, "Stacking console", CLOSE_LABEL, closing);
     float controls = (content.w - hud.padding()) / 2;
     Box left = Box(content.x, content.y, controls, content.h);
     Box right = Box(content.x + controls + hud.padding(), content.y, controls, content.h);
     Panel panel = hud.scrollPanel(left, Column.first);
     MaybeIndex!uint found = stackAt(game, game.machine, game.machineCell);
     char[LINE_CAPACITY] buffer;
+    hud.row(panel, "Choose how to line up the exposures. Only 1 of these ways gives a picture.", DIM);
     foreach (reference; 0 .. REFERENCES) {
         string name = REFERENCE_NAMES[reference];
-        buttonRow(hud, panel, printed(buffer[], "align on %.*s", cast(int) name.length, name.ptr), Maybe!UiAction.of(actOn(&chooseReference, reference)));
+        buttonRow(hud, panel, printed(buffer[], "Line up by %.*s", cast(int) name.length, name.ptr), Maybe!UiAction.of(actOn(&chooseReference, reference)));
     }
-    if (!found.exists) {
-        hud.row(panel, "pick what to align the exposures on", DIM);
-    } else {
+    if (found.exists) {
         KeptStack kept = game.stacks.ptr[found.value];
         string name = REFERENCE_NAMES[kept.reference];
-        buttonRow(hud, panel, "add an exposure", Maybe!UiAction.of(actOn(&addExposure, 0)));
-        hud.row(panel, printed(buffer[], "%u exposures on %.*s", kept.frames, cast(int) name.length, name.ptr), WHITE);
+        buttonRow(hud, panel, "Add 1 exposure", Maybe!UiAction.of(actOn(&addExposure, 0)));
+        hud.row(panel, printed(buffer[], "Exposures lined up by %.*s: %u. The picture is ready at %u.", cast(int) name.length, name.ptr, kept.frames, FRAMES_THAT_FIND), WHITE);
         if (kept.frames > 0) {
-            uint first = cast(uint) kept.first.value;
-            uint last = cast(uint) kept.last.value;
-            hud.row(panel, printed(buffer[], "from %u:%02u to %u:%02u", first / SECONDS_PER_STACK_MINUTE, first % SECONDS_PER_STACK_MINUTE, last / SECONDS_PER_STACK_MINUTE, last % SECONDS_PER_STACK_MINUTE), DIM);
+            char[NAME_CAPACITY] firstNamed;
+            char[NAME_CAPACITY] lastNamed;
+            const(char)[] first = spanText(kept.first, firstNamed[]);
+            const(char)[] last = spanText(kept.last, lastNamed[]);
+            hud.row(panel, printed(buffer[], "Taken between %.*s and %.*s into this world.", cast(int) first.length, first.ptr, cast(int) last.length, last.ptr), DIM);
             Field shown = stackedPlate(plateSeed(game.machine, game.machineCell), kept.frames, kept.reference);
             drawField(hud, shown, right);
         }

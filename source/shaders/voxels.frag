@@ -28,6 +28,27 @@ const float FRESNEL_POWER = 5.0;
 const float LEAST_SEEN = 1e-6;
 const float MOST_ABSORBED = 10.0;
 const float ABSORBED_FADES = 6.0;
+const float GRAIN_TEXEL = 1.0 / 17.0;
+const float TEXELS_PER_BLOCK = 16.0;
+const vec4 RIPPLE_HEIGHTS = vec4(0.0, 0.0, 0.005, 0.014);
+const vec4 RIPPLE_PHASES = vec4(0.0, 0.0, 3.0, 4.0);
+const vec4 RIPPLE_RATES = vec4(0.0, 0.0, 2.3, 1.4);
+const vec2 WAVER_PHASES = vec2(1.6, 2.6);
+const float WAVER_RATE = 0.8;
+const float WAVER_POWER = 3.0;
+const float WAVER_MEAN = 0.1657;
+const float WAVER_STRENGTH = 0.9;
+const float CRYSTAL_INDEX = 1.9;
+const float CRYSTAL_BASE = 0.0963;
+const float LEAST_CUT = 0.12;
+const float MOST_CUT = 0.34;
+const float LEAST_WAY = 0.6;
+const float MOST_WAY = 3.0;
+const float INNER_DEPTH = 0.55;
+const float INNER_SCALE = 1.7;
+const float RIDGE_WIDTH = 0.05;
+const float RIDGE_LIGHT = 0.35;
+const float FACETS_FADE = 0.25;
 
 STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) flat in float glowing;
@@ -42,6 +63,8 @@ STAGE_LINK(9) flat in uint water;
 STAGE_LINK(10) flat in vec4 face_normal;
 STAGE_LINK(11) flat in float water_side;
 STAGE_LINK(12) centroid in vec3 light;
+STAGE_LINK(13) flat in vec4 across_face;
+STAGE_LINK(14) flat in vec4 along_face;
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 through;
 
@@ -52,8 +75,16 @@ float hashed(vec3 seed) {
     return fract(sin(dot(seed, HASH_DIRECTION)) * HASH_SCALE);
 }
 
+uint layer_here() {
+    return uint(round(texcoords.z));
+}
+
 bool is_hazy() {
-    return is_in_set(hazy_materials[0], hazy_materials[1], uint(texcoords.z) + FIRST_SOLID_MATERIAL);
+    return is_in_set(hazy_materials[0], hazy_materials[1], layer_here() + FIRST_SOLID_MATERIAL);
+}
+
+bool is_faceted() {
+    return is_in_set(faceted_materials[0], faceted_materials[1], layer_here() + FIRST_SOLID_MATERIAL);
 }
 
 vec3 seen_with_sight(vec3 lit) {
@@ -140,11 +171,69 @@ float reflected_share(uint slot, float facing, float side) {
     }
 }
 
+vec4 toward_eye(vec4 at) {
+    vec4 toward = eye + at * minkowski(at, eye);
+    return toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
+}
+
+vec4 noise_beside(vec2 texels) {
+    return texture(grain_noise, vec3(grain_uv.xy + texels * GRAIN_TEXEL, grain_uv.z)) * 2.0 - 1.0;
+}
+
+vec2 ripple_slope() {
+    vec4 across = (noise_beside(vec2(1.0, 0.0)) - noise_beside(vec2(-1.0, 0.0))) * 0.5 * TEXELS_PER_BLOCK;
+    vec4 along = (noise_beside(vec2(0.0, 1.0)) - noise_beside(vec2(0.0, -1.0))) * 0.5 * TEXELS_PER_BLOCK;
+    vec4 swing = RIPPLE_HEIGHTS * RIPPLE_PHASES * cos(RIPPLE_RATES * warp_seconds + RIPPLE_PHASES * noise_beside(vec2(0.0)));
+    return vec2(dot(swing, across), dot(swing, along));
+}
+
+float wavering() {
+    vec4 noise = noise_beside(vec2(0.0));
+    float bright = 1.0 - abs(sin(WAVER_RATE * warp_seconds + dot(WAVER_PHASES, noise.zw)));
+    return 1.0 + WAVER_STRENGTH * (pow(bright, WAVER_POWER) - WAVER_MEAN);
+}
+
+vec4 cut_at(vec2 spot, vec3 seed) {
+    vec2 cell = floor(spot);
+    vec2 within = spot - cell;
+    vec3 key = seed + vec3(cell, 0.0) * CELL_SEED;
+    vec2 apex = vec2(0.25) + 0.5 * vec2(hashed(key), hashed(key.yzx + 1.0));
+    float rise = mix(LEAST_CUT, MOST_CUT, hashed(key.zxy + 2.0));
+    vec4 runs = vec4(apex.x, 1.0 - apex.x, apex.y, 1.0 - apex.y);
+    vec4 shares = vec4(within.x, 1.0 - within.x, within.y, 1.0 - within.y) / runs;
+    float across = min(shares.x, shares.y);
+    float along = min(shares.z, shares.w);
+    vec2 slope = vec2(0.0);
+    if (across < along) {
+        slope.x = rise * (step(shares.x, shares.y) / runs.x - step(shares.y, shares.x) / runs.y);
+    } else {
+        slope.y = rise * (step(shares.z, shares.w) / runs.z - step(shares.w, shares.z) / runs.w);
+    }
+    return vec4(normalize(vec3(-slope, 1.0)), abs(across - along));
+}
+
+vec3 cut_color(vec3 per_block) {
+    vec4 toward = toward_eye(on_hyperboloid(world_point));
+    vec3 look = normalize(vec3(minkowski(toward, across_face), minkowski(toward, along_face), abs(minkowski(toward, face_normal)) + LEAST_SEEN));
+    vec4 outer = cut_at(face_uv, sight_seed.xyz);
+    vec3 inward = refract(-look, outer.xyz, 1.0 / CRYSTAL_INDEX);
+    vec2 reached = face_uv + inward.xy / max(-inward.z, LEAST_SEEN) * INNER_DEPTH;
+    vec4 inner = cut_at(reached * INNER_SCALE, sight_seed.zxy + CELL_SEED);
+    float turned = clamp(dot(-inward, inner.xyz), 0.0, 1.0);
+    float way = mix(MOST_WAY, LEAST_WAY, turned * turned * turned);
+    float leaving = 1.0 - (CRYSTAL_BASE + (1.0 - CRYSTAL_BASE) * pow(1.0 - clamp(dot(look, outer.xyz), 0.0, 1.0), FRESNEL_POWER));
+    float texels = max(fwidth(face_uv.x), fwidth(face_uv.y));
+    float ridge = RIDGE_LIGHT * (1.0 - smoothstep(0.0, RIDGE_WIDTH + texels, outer.w));
+    vec3 cut = mix(per_block, pow(per_block, vec3(way)), leaving) + ridge * per_block;
+    return mix(cut, per_block, smoothstep(FACETS_FADE, 1.0, texels));
+}
+
 vec4 crossing_water(uint pass) {
     vec4 at = on_hyperboloid(world_point);
-    vec4 toward = eye + at * minkowski(at, eye);
-    toward = toward / sqrt(max(minkowski(toward, toward), LEAST_LEAD));
-    vec4 normal = sea_normal(at, face_normal);
+    vec4 toward = toward_eye(at);
+    vec4 still = sea_normal(at, face_normal);
+    vec2 slope = ripple_slope();
+    vec4 normal = (still - slope.x * across_face - slope.y * along_face) / sqrt(1.0 + dot(slope, slope));
     float facing = minkowski(toward, normal);
     float reflected = reflected_share(water, facing, water_side);
     vec3 kept = kept_over(water, water_crossed(water, at), water_side);
@@ -155,7 +244,12 @@ vec4 crossing_water(uint pass) {
     } else if (water_side > 0.0) {
         return vec4(seen_color(water_glow(water)) * (vec3(1.0) - seen_share(kept) * (1.0 - reflected)), 0.0);
     } else {
-        vec3 sky = sky_along(at, 2.0 * facing * normal - toward);
+        vec4 bounced = 2.0 * facing * normal - toward;
+        float leaving = minkowski(bounced, still);
+        if (leaving * minkowski(toward, still) < 0.0) {
+            bounced -= 2.0 * leaving * still;
+        }
+        vec3 sky = sky_along(at, bounced);
         return vec4((1.0 - reflected) * seen_color(water_glow(water)) + reflected * seen_color(sky), 0.0);
     }
 }
@@ -180,7 +274,7 @@ void draw_solid() {
     }
     gl_SampleMask[0] = gl_SampleMaskIn[0] & ((1 << kept) - 1);
 #endif
-    float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(texcoords.z)), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
+    float amplitude = (1.0 - texelFetch(textures, ivec3(0, 0, int(layer_here())), LAST_MIP).a) * BYTE_MOST / GRAIN_ALPHA_SPAN;
     vec3 flat_color = texel.rgb;
     if (exposed != 0u) {
         vec3 sum = vec3(0.0);
@@ -200,7 +294,14 @@ void draw_solid() {
         surface = max(surface + texture_sharpen * (surface - coarse), vec3(0.0));
     }
     surface = max(surface + recolor, vec3(0.0));
-    vec3 arriving = mix(light, vec3(1.0), glowing);
+    if (is_faceted()) {
+        surface = cut_color(surface);
+    }
+    vec3 falling = light;
+    if (water != 0u) {
+        falling *= wavering();
+    }
+    vec3 arriving = mix(falling, vec3(1.0), glowing);
     vec3 leaving = drawn_in_dark(surface * arriving, arriving);
     vec3 lit = seen_color(leaving);
     float crossed = 0.0;
@@ -219,7 +320,7 @@ void draw_solid() {
         }
     }
     if (lens_count > 0u) {
-        uint material = uint(texcoords.z) + FIRST_SOLID_MATERIAL;
+        uint material = layer_here() + FIRST_SOLID_MATERIAL;
         if (is_lens_only(material) && !is_lens_revealed(material, world_point)) {
             discard;
         }

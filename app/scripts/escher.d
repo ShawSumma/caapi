@@ -27,7 +27,7 @@ enum float BAND = 0.5f;
 enum int FLOOR_CELL = -4;
 enum int CEILING_CELL = 8;
 
-enum string ESCHER_SIGHT = "the Escher world";
+enum string ESCHER_SIGHT = "Escher";
 enum float ESCHER_PULL = 0.95f;
 
 void inWorlds(ref Script world) {

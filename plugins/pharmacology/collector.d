@@ -63,7 +63,7 @@ bool breatheMachine(ref Game game) {
             own.organism.dose(Dose(GAS_MOLECULES[gas], gathered[gas], Route.inhaled));
         }
         record.placed = game.time;
-        game.write(Told.breathed, "breathed in the collected air");
+        game.write(Told.breathed, "You breathed in the collected air.");
         return true;
     }
 }

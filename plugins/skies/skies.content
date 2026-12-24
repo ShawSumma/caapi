@@ -2,9 +2,9 @@ look terraces { glow: #ffe2bc, strength: 1.1 }
 look garden { glow: #a09cd8, strength: 0.8 }
 look trellis { glow: #bfe8dc, strength: 1.1 }
 
-area terraces-area { title: "terraces", ground: skies:terraces }
-area garden-area { title: "sky garden", ground: skies:garden }
-area trellis-area { title: "trellis", ground: skies:trellis }
+area terraces-area { title: "Terraces", ground: skies:terraces }
+area garden-area { title: "Sky garden", ground: skies:garden }
+area trellis-area { title: "Trellis", ground: skies:trellis }
 
 table connector-pair [lower: upper: straight: hall:] {
     wild-terraces [grounds:wild skies:terraces 60 40]

@@ -70,22 +70,28 @@ enum float SIDED_REACH = 0.5f;
 enum string POLE_STEP = "base:wood-planks";
 enum int POLE_LINE_EDGES = 4;
 enum string SUBWAY_RAILING = "base:steel";
-enum string SUBWAY_RIM = "base:pollen";
+enum string SUBWAY_RIM = "base:yellow-tile";
 enum int SUBWAY_RAILING_X = 3;
 enum int SUBWAY_RAILING_Z = 10;
 enum int SUBWAY_RIM_Z = 9;
-enum int SUBWAY_MIDDLE = 7;
-enum int SUBWAY_WALL_Z = 3;
-enum int SUBWAY_BED = -8;
-enum int SUBWAY_PLATFORM = -5;
+enum int SUBWAY_MIDDLE = 6;
+enum int SUBWAY_WALL_Z = 0;
+enum int SUBWAY_BED = -13;
+enum int SUBWAY_PLATFORM = -10;
+enum int SUBWAY_LOFT = -5;
+enum int SUBWAY_TRACK_Z = 10;
+enum int PIPE_X = 8;
+enum int PIPE_HEIGHT = -2;
+enum int PIPE_Z = 7;
+enum string PUMP_PIPE = "base:clay";
 enum uint MAZE_GROUND = tagNamed("lattice:maze");
 enum int MAZE_EDGES_AWAY = 5;
 enum float MAZE_ASIDE = 0.5f;
 enum float MAZE_ALONG = 8;
 enum string MAZE_DECK = "base:wood-planks";
 enum string SUBWAY_BALLAST = "base:gravel";
-enum int LOWEST_DOOR = -11;
-enum int HIGHEST_DOOR = -4;
+enum int LOWEST_DOOR = -16;
+enum int HIGHEST_DOOR = -9;
 enum int DOOR_Z = 4;
 enum int DOOR_RUN = 5;
 enum string SUBWAY_ABANDONED_WALL = "base:wet-concrete";
@@ -568,12 +574,46 @@ struct Sided {
     }
 }
 
+bool isTrack(ref Script world, Sided end) {
+    return end.holds(world, 0, SUBWAY_BED, SUBWAY_TRACK_Z, SUBWAY_BALLAST);
+}
+
+bool isPumpRoom(ref Script world, Sided end) {
+    return end.holds(world, PIPE_X, PIPE_HEIGHT, PIPE_Z, PUMP_PIPE) && !isStation(world, end);
+}
+
+bool isArcade(ref Script world, Sided end) {
+    return hasRailing(world, end) && !end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_LOFT + 2, SUBWAY_MIDDLE) && end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_PLATFORM + 2, SUBWAY_MIDDLE) && !isPumpRoom(world, end);
+}
+
+bool isPassing(ref Script world, Sided end) {
+    return isTrack(world, end) && end.isFilled(world, SUBWAY_MIDDLE, SUBWAY_BED + 1, SUBWAY_MIDDLE);
+}
+
 bool isStation(ref Script world, Sided end) {
     return end.holds(world, SUBWAY_MIDDLE, SUBWAY_PLATFORM, SUBWAY_RIM_Z, SUBWAY_RIM);
 }
 
 bool isEntrance(ref Script world, Sided end) {
-    return end.holds(world, SUBWAY_RIM_Z, SUBWAY_PLATFORM, SUBWAY_MIDDLE, SUBWAY_RIM) && end.holds(world, SUBWAY_RAILING_X, 0, SUBWAY_RAILING_Z, SUBWAY_RAILING);
+    return isStation(world, end) && hasRailing(world, end);
+}
+
+bool hasRailing(ref Script world, Sided end) {
+    return end.holds(world, SUBWAY_RAILING_X, 0, SUBWAY_RAILING_Z, SUBWAY_RAILING);
+}
+
+enum string RIVER_WATER = "base:water";
+enum string PARK_PATH = "base:sandy-loam";
+enum int RIVER_LOW = -5;
+enum int RIVER_ASIDE = 2;
+enum int PARK_EYE = 10;
+
+bool isUnderBridge(ref Script world, Sided end) {
+    return end.holds(world, RIVER_ASIDE, RIVER_LOW, SUBWAY_TRACK_Z, RIVER_WATER) && !end.holds(world, SUBWAY_TRACK_Z, RIVER_LOW, RIVER_ASIDE, RIVER_WATER);
+}
+
+bool isParkPath(ref Script world, Sided end) {
+    return end.holds(world, PARK_EYE, 0, PARK_EYE, PARK_PATH);
 }
 
 bool isAbandonedStation(ref Script world, Sided end) {

@@ -19,8 +19,9 @@ import common.neighbors : chunkNeighborId, needsMesh, neighborAxisMap, touchChun
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
 import common.content.load : Loaded;
 import common.material : MaterialSet, has, including, isGlowing, joined, without;
-import common.perception : Lenses, ViewEffects, isLens;
+import common.perception : Bend, Lenses, ViewEffects, isLens;
 import common.position : Position;
+import common.raycast.bent : bentRayCast;
 import common.raycast.graph : GraphCastHit, rayCast;
 import common.traversal : LOADING_PAINT_BATCH, LOADING_PAINT_MILLISECONDS, NearbyNode, NearbyScratch, PAINT_BATCH, PAINT_MILLISECONDS, fittedTo;
 import common.worldgen.blueprint : Under;
@@ -610,7 +611,7 @@ struct LocalWorld {
                 pendingCut = radiusCut;
                 rebuildTravel = streamer.travel;
                 nearbyStats.narrowings += 1;
-            } else if (nearbyStage == NearbyStage.published && (publishedPoint.coshDistance(camera) > coshf(NEARBY_REBUILD_DISTANCE) || publishedCut > 0 || radiusCut > 0)) {
+            } else if (nearbyStage == NearbyStage.published && (publishedPoint.coshDistance(camera) > coshf(NEARBY_REBUILD_DISTANCE) || publishedCut > 0 || radiusCut > 0 || isOutreached())) {
                 current.beginRederive(graph.slotOf(cameraPosition.node).value, camera, FULL_RADIUS + NODE_RADIUS);
                 nearbyStage = NearbyStage.rederiving;
             }
@@ -651,6 +652,10 @@ struct LocalWorld {
 
     float rebuildDistance() const {
         return loadRadius() - radiusCut + NEARBY_PADDING;
+    }
+
+    bool isOutreached() const {
+        return nearby[published].coshThreshold < coshf(rebuildDistance() + NODE_RADIUS);
     }
 
     void cutRadius(double traveled) {
@@ -720,7 +725,7 @@ struct LocalWorld {
     }
 
     bool isWorldgenSettled() const {
-        return nearbyStage != NearbyStage.initial && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.scanCursor >= cachedNodes.length && graph.isAheadSettled() && graph.chunks.isLit();
+        return nearbyStage == NearbyStage.published && !isOutreached() && !nearby[published].isBuilding() && radiusCut == 0 && publishedCut == 0 && streamer.isIdle() && streamer.waiting.length == 0 && streamer.scanCursor >= cachedNodes.length && graph.isAheadSettled() && graph.chunks.isLit();
     }
 
     Maybe!GraphCastHit castCenterRay() const {
@@ -728,11 +733,20 @@ struct LocalWorld {
     }
 
     Maybe!GraphCastHit castViewRay(float tanhDistance) const {
-        return castRayFrom(cameraPosition, tanhDistance);
+        return castRayFrom(cameraPosition, tanhDistance, view.visible, view.bend);
     }
 
-    Maybe!GraphCastHit castRayFrom(Position eye, float tanhDistance) const {
-        return graph.rayCast(eye, forwardRay(), tanhDistance, view.visible);
+    Maybe!GraphCastHit castRayFrom(Position eye, float tanhDistance, MaterialSet hits, Bend bend) const {
+        if (bend.isPlain()) {
+            return graph.rayCast(eye, forwardRay(), tanhDistance, hits);
+        } else {
+            Maybe!GraphCastHit near = graph.bentRayCast(eye, forwardRay(), lowerOf(tanhDistance, tanhReach), hits, bend);
+            if (near.exists || tanhDistance <= tanhReach) {
+                return near;
+            } else {
+                return graph.rayCast(eye, forwardRay(), tanhDistance, hits);
+            }
+        }
     }
 
     bool isEmptyAt(Placement placement) const {
@@ -763,7 +777,7 @@ struct LocalWorld {
         } else {
             Material lens = materialAtHit(first.value);
             MaterialSet through = view.visible.joined(lenses.lenses.ptr[lens.id].reveals).without(MaterialSet.init.including(lens));
-            Maybe!GraphCastHit behind = graph.rayCast(cameraPosition, forwardRay(), tanhReach, through);
+            Maybe!GraphCastHit behind = castRayFrom(cameraPosition, tanhReach, through, view.bend);
             if (behind.exists && lenses.lenses.ptr[lens.id].reveals.has(materialAtHit(behind.value))) {
                 return Maybe!Material.of(materialAtHit(behind.value));
             } else {

@@ -116,7 +116,6 @@ struct Areas {
     Arrival arrival;
     Maybe!Place chosen;
     Maybe!Place target;
-    MaybeIndex!uint removing;
     Seen seen;
     Seen fresh;
     Time shownAt;
@@ -131,7 +130,6 @@ struct Areas {
         arrival = Arrival.walked;
         chosen = Maybe!Place.init;
         target = Maybe!Place.init;
-        removing = MaybeIndex!uint.init;
     }
 
     void forget() {
@@ -144,7 +142,6 @@ struct Areas {
     void forgetMark(uint index) {
         chosen = withoutMark(chosen, index);
         target = withoutMark(target, index);
-        removing = MaybeIndex!uint.init;
     }
 
     void release() {
@@ -577,7 +574,6 @@ void openedMap(ref Game game) {
     if (game.led.exists && game.led.value > 0) {
         game.areas.target = Maybe!Place.of(Place(cast(ushort)(game.led.value - 1), PlaceKind.mark));
     }
-    game.areas.removing = MaybeIndex!uint.init;
     Maybe!AreaId here = game.areas.current.leaf();
     if (here.exists) {
         game.areas.chosen = Maybe!Place.of(Place(here.value.id, PlaceKind.area));

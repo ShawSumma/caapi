@@ -8,8 +8,6 @@ import base.maybe : Maybe;
 import base.numbers : higherOf;
 import base.parallel : Help;
 import base.units : Speed, Time;
-import base.vector3 : Vec3;
-import client.detail : FaceDetail;
 import client.drawing : CUBE_VERTICES, HudVertex, Marker, sceneScaleFor;
 import client.farlamps : FarLamp, FarLampPush;
 import client.graphics.farscene : FarScene, LandMap, RenderPace, halfTangentOf;
@@ -22,6 +20,7 @@ import client.meshing : Quad;
 import client.texels : GRAIN_MIPS, GRAIN_SIDE, GRAIN_TILES, TEXTURE_SIZE;
 import client.text : ATLAS_HEIGHT, ATLAS_WIDTH, GlyphAtlas;
 import client.world : LocalWorld;
+import common.detail : FaceDetail;
 import common.graph : NodeId;
 import common.material : MaterialSet, Materials;
 import common.node : ChunkLayout;
@@ -149,7 +148,7 @@ extern (C) nothrow @nogc {
     void web_gl_upload_details(uint offset, uint count, const(FaceDetail)* details);
     void web_gl_begin(const(CommonUniforms)* uniforms, uint bytes);
     void web_gl_voxels(const(VisibleChunk)* chunks, uint count, uint dimension, float cellRatio, const(uint)* glowing, const(uint)* unseen, const(uint)* framed, uint clearPass);
-    void web_gl_highlight(const(float)* model, const(Vec3!float)* low, const(Vec3!float)* high);
+    void web_gl_highlight(const(HighlightTarget)* target);
     void web_gl_marker(const(Marker)* marker, uint count);
     void web_gl_finish(float widthOverHeight, const(HudVertex)* hud, uint hudVertices, const(PostSettings)* settings);
     void web_gl_hud_only(const(HudVertex)* hud, uint hudVertices);
@@ -374,7 +373,8 @@ struct WebRenderer {
         web_gl_voxels(blended.ptr, cast(uint) blended.length, layout.dimension, layout.cellRatio, glowing, unseen.words.ptr, framed, ClearPass.reflecting);
         Maybe!HighlightTarget target = world.findHighlightTarget();
         if (target.exists) {
-            web_gl_highlight(target.value.model.ptr, &target.value.low, &target.value.high);
+            HighlightTarget aimed = target.value;
+            web_gl_highlight(&aimed);
         }
         foreach (ref marker; markers) {
             web_gl_marker(&marker, CUBE_VERTICES);

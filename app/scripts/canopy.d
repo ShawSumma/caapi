@@ -1212,7 +1212,7 @@ void islandShare(ref Script world) {
     world.claim(Topic.blocks, "Over a sample of canopy vertices about a third hold an island, and their tops stand at different heights.", share > ISLAND_ODDS - ODDS_SLACK && share < ISLAND_ODDS + ODDS_SLACK && highestTop > lowestTop, Measure.of("vertices", vertices), Measure.of("islands", islands), Measure.of("lowest top cell", lowestTop), Measure.of("highest top cell", highestTop));
 }
 
-enum string CANOPY_SIGHT = "the canopy";
+enum string CANOPY_SIGHT = "Canopy";
 enum float CANOPY_LEAST_EDGES = 1;
 enum float PULL_ALONG = 0.99f;
 enum double LOOK_BACK = 180;

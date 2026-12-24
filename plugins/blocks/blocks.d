@@ -10,19 +10,27 @@ import plugins.buildings.building : BuildingMaterials = Materials, Traits;
 import plugins.buildings.types : buildingsOf;
 import plugins.connector.connector : Connection;
 import plugins.connector.settings : ConnectorMaterials = Materials, connectorOf;
-import plugins.turtle.turtle : Turtle, boxOf, higherOf, mixed, ownerAround, strongestAround;
+import plugins.turtle.turtle : Turtle, boxOf, higherOf, mixed, ownerAround, roll, strongestNear;
 
 enum ulong DISTRICT_SALT = 0x7B1D0F29;
+enum ulong RIVER_SALT = 0x52495645;
 enum size_t MOST_PALETTES = 8;
 enum size_t MOST_MARKS = 8;
+enum size_t MOST_BEDS = 8;
 enum size_t MOST_TYPES = 16;
-enum size_t MOST_DISTRICTS = 8;
+enum size_t MOST_DISTRICTS = 16;
 enum uint AROUND = 4;
 enum int ROAD_HALF = 2;
 enum int SIDEWALK_WIDTH = 2;
 enum int FRONT = ROAD_HALF + SIDEWALK_WIDTH;
 
+enum Streets : ubyte {
+    paved,
+    paths,
+}
+
 struct District {
+    Streets streets;
     double streetTrees;
     double ports;
     uint parkPercent;
@@ -38,16 +46,28 @@ struct Zoning {
 }
 
 struct Tuning {
-    uint pondPercent;
     uint fountainPercent;
+    double riverOdds;
+    double lampOdds;
+    double lineOdds;
+    double arcadeOdds;
+    double plantOdds;
     double stationOdds;
     double abandonedOdds;
     double nicheOdds;
     double floodOdds;
 }
 
-const(District)* districtAt(Turtle corner, ref const Zoning zoning) {
-    return &zoning.districts.items[mixed(strongestAround(corner), DISTRICT_SALT) % zoning.districts.count];
+const(District)* districtAt(Turtle face, ref const Zoning zoning) {
+    return &zoning.districts.items[mixed(strongestNear(face), DISTRICT_SALT) % zoning.districts.count];
+}
+
+bool isRiver(Turtle along, ref const Tuning tuning) {
+    return roll(along.probeHash(SitePart.line), RIVER_SALT) < tuning.riverOdds;
+}
+
+bool isOnRiver(Turtle corner, ref const Tuning tuning) {
+    return isRiver(corner, tuning) || isRiver(corner.right(), tuning);
 }
 
 struct Materials {
@@ -78,6 +98,12 @@ struct Materials {
     Material tablet;
     Material letter;
     Material rubble;
+    Material quay;
+    Material bridge;
+    Material path;
+    Material outcrop;
+    Material pipe;
+    List!(Material, MOST_BEDS) beds;
     List!(Material, MOST_MARKS) graffiti;
     List!(StationPalette, MOST_PALETTES) palettes;
     StationPalette abandoned;
@@ -154,7 +180,9 @@ double mostPortShare(ref const Zoning zoning) {
 }
 
 bool portAt(const(Api)* api, Site vertex, double rolled, const(void)* data) {
-    return rolled < districtAt(ownerAround(Turtle(api, vertex)), dataOf!(const(Blocks)*)(data).zoning).ports;
+    const(Blocks)* blocks = dataOf!(const(Blocks)*)(data);
+    Turtle at = Turtle(api, vertex);
+    return !isOnRiver(at, blocks.tuning) && rolled < districtAt(ownerAround(at), blocks.zoning).ports;
 }
 
 bool probeRootVertex(Turtle site, ref const Root root) {

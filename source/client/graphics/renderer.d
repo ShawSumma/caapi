@@ -555,7 +555,7 @@ struct Renderer {
         recordVoxels(commands, voxels.absorbPipeline, ClearPass.absorbing, meshes.clearCommands.buffer);
         recordVoxels(commands, voxels.sheenPipeline, ClearPass.reflecting, meshes.clearCommands.buffer);
         if (target.exists) {
-            highlight.draw(commands, voxels.commonSet, target.value.model, target.value.low, target.value.high);
+            highlight.draw(commands, voxels.commonSet, target.value);
         }
         marker.draw(commands, voxels.commonSet, markers);
     }

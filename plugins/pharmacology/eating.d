@@ -14,7 +14,7 @@ import plugins.game.game : Game;
 import plugins.game.names : itemName;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.pharmacology.breeding : Habits, isDrink, isPurge, mixtureOf, productOf;
-import plugins.pharmacology.compounds : PLANT_DOSE, ROUTE_WORDS, isKnownProduct, moleculeName, tellNoGenes;
+import plugins.pharmacology.compounds : BODY_FULL, PLANT_DOSE, isKnownProduct, moleculeName, tellNoGenes;
 import plugins.pharmacology.kinetics : Route;
 import plugins.pharmacology.living : isLivingItem;
 import plugins.pharmacology.molecule : Molecule;
@@ -49,13 +49,13 @@ Maybe!Eating startEating(ref Game game, Stack food) {
     if (!food.isEmpty && (*habits).isPlainMeal(food.item)) {
         return Maybe!Eating.of(Eating(food, Time(0), game.inventory.selected));
     } else if (food.isEmpty || !game.isLivingItem(food.item)) {
-        game.write(Told.nothingToEat, "hold something living, water or sunlight to eat or drink it");
+        game.write(Told.nothingToEat, "Hold a plant, water or a sun lamp to eat or drink it.");
         return Maybe!Eating.init;
     } else if (!food.genes.exists) {
         tellNoGenes(game, food.item);
         return Maybe!Eating.init;
     } else if (!game.organism.body.hasRoomFor((*habits).productOf(food.item.block, food.genes.value))) {
-        game.write(Told.bodyFull, "your body holds too many compounds. Wait for some to clear");
+        game.write(Told.bodyFull, BODY_FULL);
         return Maybe!Eating.init;
     } else {
         return Maybe!Eating.of(Eating(food, Time(0), game.inventory.selected));
@@ -82,10 +82,10 @@ void swallow(ref Game game, Stack food) {
     game.inventory.spendFrom(game.inventory.selected);
     if (game.pharmacy.habits.isDrink(food.item.block)) {
         game.organism.drink(game.pharmacy.quenching.ptr[food.item.block.id]);
-        game.write(Told.drank, "drank the water: while it lasts your body grows used to things more slowly");
+        game.write(Told.drank, "You drank water. For a while, your receptors stay sensitive for longer.");
     } else if (game.pharmacy.habits.isPurge(food.item.block)) {
         game.organism.purge();
-        game.write(Told.purged, "ate the sunlight: everything you had taken is gone");
+        game.write(Told.purged, "You ate the sun lamp. All compounds are gone from your body.");
     } else {
         digest(game, food);
     }
@@ -101,10 +101,9 @@ void digest(ref Game game, Stack food) {
     if (isKnownProduct(game, product)) {
         char[NOTE_CAPACITY] mixed;
         const(char)[] made = mixtureText(game, eaten, mixed[]);
-        string how = ROUTE_WORDS[Route.ingested];
-        game.write(Told.ate, printed(buffer[], "ate the %.*s: %.*s, %.*s", cast(int) item.length, item.ptr, cast(int) made.length, made.ptr, cast(int) how.length, how.ptr));
+        game.write(Told.ate, printed(buffer[], "You ate the %.*s. It holds %.*s.", cast(int) item.length, item.ptr, cast(int) made.length, made.ptr));
     } else {
-        game.write(Told.ateUnknown, printed(buffer[], "ate the %.*s", cast(int) item.length, item.ptr));
+        game.write(Told.ateUnknown, printed(buffer[], "You ate the %.*s.", cast(int) item.length, item.ptr));
     }
     foreach (index; 0 .. eaten.count) {
         game.organism.dose(Dose(eaten.molecules[index], Ratio(PLANT_DOSE.value * eaten.shares[index]), Route.ingested));
@@ -115,7 +114,7 @@ const(char)[] mixtureText(ref const Game game, ref const Mixture mixture, char[]
     size_t length = 0;
     foreach (index; 0 .. mixture.count) {
         char[NAME_CAPACITY] storage;
-        const(char)[] name = "an unidentified compound";
+        const(char)[] name = "an unknown compound";
         if (isKnownProduct(game, mixture.molecules[index])) {
             name = moleculeName(mixture.molecules[index], storage[]);
         }

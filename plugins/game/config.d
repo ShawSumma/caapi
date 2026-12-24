@@ -45,10 +45,10 @@ struct SettingRange {
 }
 
 immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
-    Setting.sensitivity: SettingRange("mouse sensitivity", 0.0002f, 0.005f, SettingScale.logarithmic),
-    Setting.menuOpacity: SettingRange("menu opacity", 0.2f, 1.0f, SettingScale.linear),
-    Setting.backdropShade: SettingRange("darkening behind menus", 0.0f, 0.95f, SettingScale.linear),
-    Setting.renderScale: SettingRange("render scale", 1.0f, 2.0f, SettingScale.linear),
+    Setting.sensitivity: SettingRange("Mouse speed", 0.0002f, 0.005f, SettingScale.logarithmic),
+    Setting.menuOpacity: SettingRange("Menu opacity", 0.2f, 1.0f, SettingScale.linear),
+    Setting.backdropShade: SettingRange("Darkness behind menus", 0.0f, 0.95f, SettingScale.linear),
+    Setting.renderScale: SettingRange("Render scale", 1.0f, 2.0f, SettingScale.linear),
 ];
 
 float shareOf(Setting setting, float value) {

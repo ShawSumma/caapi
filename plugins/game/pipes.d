@@ -19,8 +19,8 @@ import plugins.game.around : BlockSpot, coordsOfBlock, spotOf;
 import plugins.game.clockworks : clockworkAt, isWantedAt;
 import plugins.game.game : Game, Held, System;
 import plugins.game.save : Reader, Remap, Section, Writer;
-import plugins.game.signallang : itemCalled;
-import plugins.game.signals : GIVES_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
+import plugins.game.signallang : Line, LineState, signalOfItem;
+import plugins.game.signals : GIVES_LINE, ONLY_LINE, SignalBlock, TAKES_LINE, allows, hasSignal, holds, notePassing;
 import plugins.game.storage : Chest, chestAt, isContainer;
 import plugins.game.turning : restingForm;
 
@@ -29,7 +29,6 @@ enum Time PIPE_STEP = Time(0.05f);
 enum uint MOST_PARCELS = 1 << 14;
 enum uint MOST_PIPE_REACH = 4096;
 enum uint MOST_PIPE_STEPS = 4;
-enum uint ONLY_LINE = 1;
 
 enum Conveys : ubyte {
     none,
@@ -171,11 +170,11 @@ bool isWorking(ref const Game game, BlockSpot at) {
 
 bool letsThrough(ref const Game game, BlockSpot at, Item item) {
     const(SignalBlock)* block = signalsOf(game, at);
-    if (block is null || block.text[ONLY_LINE].length == 0) {
+    if (block is null) {
         return true;
     } else {
-        Maybe!Item only = game.crafting.items.itemCalled(block.text[ONLY_LINE].slice());
-        return only.exists && only.value == item;
+        const(Line)* only = &block.lines[ONLY_LINE];
+        return only.state == LineState.empty || (only.state == LineState.works && only.target == signalOfItem(item));
     }
 }
 

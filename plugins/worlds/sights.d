@@ -12,8 +12,9 @@ import plugins.ship.lattice : CabinKind, HUB_FLOOR, KEEL_EDGE, Pivot, headed, ho
 import plugins.ship.ship : MIDDLE_LANE, PIVOT_ALONG, homePivotOver, trunkOf;
 import plugins.ship.trunk : LANDINGS, OUTSIDE_STOP, treadOfHeight;
 import plugins.turtle.turtle : FACE_CORNERS, Found, Turtle, aroundCorner, cornersOf, higherOf, middle, upright;
-import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, Ruin, housedUnder, ruinUnder;
+import plugins.worlds.finds : FIND_ABOVE, Find, GEODE_RADIUS, Housed, ROOM_HEIGHT, housedUnder;
 import plugins.worlds.homesteads : GROUND_EDGES, Homestead, homesteadAt, isCrownFace, isDoorCorner, isPalaceFace;
+import plugins.worlds.ruins : isRuinVertex, overRock;
 import plugins.worlds.temples : Placed, altarSpotOf, columnSpotOf, placedUnder, standOf;
 import plugins.worlds.trails : isMouthAt;
 import plugins.worlds.tuning : Land, Worlds;
@@ -31,6 +32,8 @@ enum float BESIDE_LINE = 8.5f;
 enum size_t MOST_GROUND_SIGHTS = 24;
 enum float BESIDE_GROUND = 10;
 enum float OVER_GROUND = 3;
+enum float BESIDE_RUIN = 9.5f;
+enum float RUIN_EYE = 6;
 immutable Spot GROUND_STAND = Spot(BESIDE_GROUND, BESIDE_GROUND, OVER_GROUND);
 immutable Spot GROUND_MIDDLE = Spot(0, 0, OVER_GROUND);
 
@@ -138,12 +141,12 @@ bool probeMoon(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 }
 
 void declareShips(const(Declare)* declare) {
-    seek(declare, "the Ship's trunk door", &probeShipDoor);
-    seek(declare, "the Ship's first pivot", &probeShipPivot);
+    seek(declare, "Ship entrance", &probeShipDoor);
+    seek(declare, "First hinge of the Ship", &probeShipPivot);
     CabinKind light = CabinKind.light;
     CabinKind heavy = CabinKind.heavy;
-    seek(declare, "Ochre, a moon", &probeMoon, light);
-    seek(declare, "Monu, a moon", &probeMoon, heavy);
+    seek(declare, "Ochre (moon)", &probeMoon, light);
+    seek(declare, "Monu (moon)", &probeMoon, heavy);
 }
 
 Turtle[GROUND_EDGES] quartersAt(Turtle vertex) {
@@ -234,13 +237,19 @@ bool probeFind(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
 }
 
 bool probeRuin(const(Api)* api, Site site, Sighting* seen, const(void)* data) {
-    Turtle vertex = Turtle(api, site);
-    Ruin under = ruinUnder(vertex, dataOf!(const(Worlds)*)(data).finds);
-    if (under.found != Found.some) {
+    Turtle ground = Turtle(api, site);
+    double bottom = ground.probeBottom();
+    if (!(bottom < double.infinity)) {
         return false;
     } else {
-        *seen = Sighting(upright(vertex).site, Spot(2.5f, 0.5f, under.ground + 2), Spot(0, 0, under.ground + 2));
-        return true;
+        Turtle vertex = upright(ground).forward(-cast(int) floor(bottom)).rebased();
+        if (!isRuinVertex(vertex, *dataOf!(const(Worlds)*)(data))) {
+            return false;
+        } else {
+            float height = cast(float) -overRock(vertex);
+            *seen = Sighting(vertex.site, Spot(BESIDE_RUIN, BESIDE_RUIN, height + RUIN_EYE), Spot(0, 0, height + OVER_GROUND));
+            return true;
+        }
     }
 }
 
@@ -284,12 +293,12 @@ bool probeBottomRock(const(Api)* api, Site site, Sighting* seen, const(void)* da
 
 void declareSought(const(Declare)* declare, ref const Land land) {
     const(Worlds)* worlds = land.worlds;
-    seek(declare, "a palace", &probePalace, land);
-    seek(declare, "a crown", &probeCrown, land);
-    seek(declare, "a watchtower", &probeWatchtower, land);
-    seek(declare, "a sinkhole to caves", &probeSinkhole, land);
+    seek(declare, "Palace", &probePalace, land);
+    seek(declare, "Ring of towers", &probeCrown, land);
+    seek(declare, "Watchtower", &probeWatchtower, land);
+    seek(declare, "Sinkhole", &probeSinkhole, land);
     immutable Find[3] kinds = [Find.bunker, Find.lab, Find.geode];
-    immutable string[3] titles = ["a buried bunker", "a buried lab", "a crystal geode"];
+    immutable string[3] titles = ["Buried bunker", "Buried lab", "Geode"];
     foreach (index, kind; kinds) {
         Sought sought = Sought(kind, land);
         seek(declare, titles[index], &probeFind, sought);
@@ -306,7 +315,7 @@ void declareSought(const(Declare)* declare, ref const Land land) {
         }
         from = layer.until;
     }
-    seek(declare, "a ruin on bottom rock", &probeRuin, worlds);
-    seek(declare, "a temple on bottom rock", &probeTemple, worlds);
-    seek(declare, "the bottom rock", &probeBottomRock);
+    seek(declare, "Ruin on the bottom rock", &probeRuin, worlds);
+    seek(declare, "Temple on the bottom rock", &probeTemple, worlds);
+    seek(declare, "Bottom rock", &probeBottomRock);
 }

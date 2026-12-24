@@ -121,10 +121,10 @@ Use `--compiler=ldc2` with dub.
 ```
 dub build -q -b release --compiler=ldc2
 dub build -q -b release --compiler=ldc2 -c headless
-./caapi-headless --brief tests flat/walk gene/
-./caapi-headless --brief tests
+./build/caapi-headless --brief tests flat/walk gene/
+./build/caapi-headless --brief tests
 dub build -q -b release --compiler=ldc2 :web
-./caapi --screenshot <png> <view>
+./build/caapi --screenshot <png> <view>
 ```
 
-`tests` takes name prefixes. Both native executables load the plugin libraries in `lib/`, so build and test one at a time.
+`tests` takes name prefixes. Both native executables load the plugin libraries in `build/lib/`, so build and test one at a time.

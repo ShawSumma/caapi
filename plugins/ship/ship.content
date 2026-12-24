@@ -2,29 +2,28 @@ let sea = 0
 
 area ochre-area { title: "Ochre", ground: ship:ochre }
 area monu-area { title: "Monu", ground: ship:monu }
-area toxic-area { title: "toxic moon", ground: ship:toxic }
+area toxic-area { title: "Toxic moon", ground: ship:toxic }
 area ship-area { title: "Ship" }
-area cabin-area { title: "cabin", within -> ship-area }
-area pivot-area { title: "pivot", within -> ship-area }
-area tether-area { title: "tether", within -> ship-area }
-area trunk-area { title: "trunk", within -> ship-area }
+area cabin-area { title: "Ship cabin", within -> ship-area }
+area pivot-area { title: "Ship hinge", within -> ship-area }
+area tether-area { title: "Ship cable", within -> ship-area }
+area trunk-area { title: "Ship trunk", within -> ship-area }
 
 material hull { color: #606870, grain: 0.03, unbreakable }
 
 template landfall {
+    notice: "This is one of the moons under the Ship. Ochre hangs under a cabin with low gravity and Monu under one with high gravity. Walk on both to earn a glider. It carries you to what you zoom in on, and each glide uses 1 lens."
     noticed: landing
     earns -> game:glider
 }
 
 insight ochre-landfall like landfall {
-    title: "landfall: Ochre"
-    notice: "You have walked out onto Ochre, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: a glider is yours. Equipped, it pushes you off walls you jump beside, and with a lens it carries you to what you zoom in on."
+    title: "Walking on Ochre"
     landed: ship:ochre
 }
 
 insight monu-landfall like landfall {
-    title: "landfall: Monu"
-    notice: "You have walked out onto Monu, down from the Ship. A moon hangs under a light cabin and another under a heavy one. Walk out onto both and the long way becomes short: a glider is yours. Equipped, it pushes you off walls you jump beside, and with a lens it carries you to what you zoom in on."
+    title: "Walking on Monu"
     landed: ship:monu
 }
 
@@ -58,23 +57,26 @@ air-layer toxic-air { pressure: 1.4, oxygen: 0.06, helium: 0, burn: 0.2, radiati
 material stack-console {
     color: #242c34
     unbreakable
+    title: "stacking console"
     fills -> game:stack-console-role
+    about: "Combines exposures into a picture of a place."
 }
 
 material air-board {
     color: #22282e
     unbreakable
     fills -> game:air-board-role
+    about: "Shows what the air here is made of."
 }
 
 material sulfur-crust { color: #d6c43e, grain: 0.25, break-seconds: 1.5, fumes: 0.004 }
-material vent-bloom { color: #78d2c4, grain: 0.3, break-seconds: 0.3, living, plant, thrives: arid }
+material vent-bloom { color: #78d2c4, grain: 0.3, break-seconds: 0.3, living, plant, thrives: arid, title: "vent flower", about: "A plant that grows next to the vents of the toxic moon. It likes dry ground." }
 
 recipe crush-sulfur-crust { seconds: 1, at -> game:workbench-station, produces -> base:sulfur, consumes -> sulfur-crust { count: 3 } }
 recipe sulfur-glass { seconds: 2, at -> game:furnace-station, produces -> base:glass, consumes -> [sulfur-crust { count: 3 } game:sands] }
 
-material vent-ash { color: #4a4640, grain: 0.3, break-seconds: 0.5 }
-material vent-throat { color: #e8641e, grain: 0.2, glows, fluid, break-seconds: 2, vents: 0.008 }
+material vent-ash { color: #4a4640, grain: 0.3, break-seconds: 0.5, about: "Ash from a vent. A furnace turns it into charcoal." }
+material vent-throat { color: #e8641e, grain: 0.2, glows, fluid, break-seconds: 2, vents: 0.008, title: "vent opening", about: "Gives off a vapor that builds up in your body. It cools into basalt." }
 recipe cool-vent-throat { seconds: 2, produces -> base:basalt, consumes -> vent-throat }
 recipe throat-glass { seconds: 1, at -> game:furnace-station, produces -> base:glass, consumes -> [vent-throat game:sands] }
 material salt-pan { color: #e8e2d0, grain: 0.08, break-seconds: 0.9 }
@@ -106,8 +108,8 @@ ground-dress toxic-ground {
 }
 
 insight toxic-landfall {
-    title: "landfall: the toxic moon"
-    notice: "The ground under a middle cabin's trunk is crusted in sulfur, and its vents breathe a vapor that settles in the body the longer you stay. The same vapor stands in for a reagent: at a lab here, a reaction needs no oxidizer or cleaver. Under its sky nothing wild keeps its parents' genes for long."
+    title: "Walking on the toxic moon"
+    notice: "The vents here give off a vapor that builds up in your body the longer you stay. At a lab in this air, you can change compounds without an oxidizer or a cleaver. The genes of wild plants change quickly here."
     noticed: landing { landed: ship:toxic }
 }
 
@@ -147,12 +149,12 @@ material kick-frame {
     grain: 0.05
     break-seconds: 0.7
     equips: frame { kicks }
-    about: "Equipped, it pushes you off a wall you jump beside with no movement key held."
+    about: "Put it in the frame slot. Jump next to a wall without holding a movement key to push off from it."
 }
 
 insight kick-frame-found {
-    title: "the kick-frame"
-    notice: "A light frame of struts the size of a leg, left on an Ochre roof. Equipped, it turns a jump into a push off any wall beside you: in the air next to a face, with no movement key held, jump and you go off it sideways as hard as you would jump from the ground, and the weak pull up here does the rest. Strapped into a glider, with a lens, it also carries you to what you zoom in on."
+    title: "Kick-frames"
+    notice: "Somebody left this light frame on a roof on Ochre. In the frame slot, it lets you push off walls. Next to a wall in the air, let go of the movement keys and jump. You can also make it into a glider in your inventory."
     noticed: breaking { broken -> kick-frame }
 }
 
@@ -167,7 +169,7 @@ material ring-ice {
     break-seconds: 0.8
     quenches
     quench: 3
-    about: "Ice from the rings that hang round Ochre's towers. Nothing has been dissolved in it: one piece waters the body as three drinks of water do."
+    about: "Pure ice from the rings around the towers on Ochre. Eating 1 hydrates you as much as 3 drinks of water."
 }
 
 extend group game:waters {
@@ -176,11 +178,11 @@ extend group game:waters {
 
 recipe melt-ring-ice { seconds: 1, produces -> base:water { yield: 3 }, consumes -> ring-ice }
 
-goal quest-ring-ice { topic: "Built worlds", title: "the cleanest water", text: "A ring of ice hangs round each of Ochre's towers, out of a jump's reach. Get onto one and break a piece off.", broke -> ring-ice }
+goal quest-ring-ice { topic: "Built worlds", title: "Get ring ice", text: "A ring of ice hangs around each tower on Ochre, a moon of the Ship. It is too far away to jump to. Find a way onto one and break a piece off.", broke -> ring-ice, after -> quest-cloud }
 
-goal quest-cloud { topic: "Built worlds", title: "a handful of cloud", text: "Ochre's clouds are thick enough to stand on. Climb to one and break a piece off.", broke -> cloud }
-goal quest-meteoric-iron { topic: "Built worlds", title: "metal that fell", text: "Under a Monu, in its hollows, lies iron that fell as iron. Mine a block of it.", broke -> meteoric-iron }
-goal quest-lens { topic: "Built worlds", title: "a lens cut in aurora", text: "Stand inside an aurora with an anvil beside you and cut glass into a lens.", made -> rising-lens }
+goal quest-cloud { topic: "Built worlds", title: "Get a piece of cloud", text: "The clouds of Ochre, a moon of the Ship, are thick enough to stand on. Climb to one and break a piece off.", broke -> cloud, after -> game:quest-iron-pickaxe }
+goal quest-meteoric-iron { topic: "Built worlds", title: "Mine meteoric iron", text: "It is found in the caves of Monu, a moon of the Ship. You need a copper pickaxe to mine it.", broke -> meteoric-iron, after -> game:quest-iron-pickaxe }
+goal quest-lens { topic: "Built worlds", title: "Cut a lens in an aurora", text: "Auroras hang over Monu, a moon of the Ship. Place an anvil, stand inside an aurora next to it and make a rising lens from 3 glass and 1 iron bar.", made -> rising-lens, after -> game:quest-iron-pickaxe }
 
 recipe wring-cloud { seconds: 1, produces -> base:water, consumes -> cloud { count: 3 } }
 
@@ -190,8 +192,8 @@ recipe haze-cloud { seconds: 1, produces -> cloud, consumes -> haze { count: 3 }
 recipe cloud-loam { seconds: 1, produces -> base:silty-loam, consumes -> [cloud game:sands] }
 
 insight cloud-walk {
-    title: "clouds that hold"
-    notice: "Ochre's air is so heavy that its clouds are a kind of ground. The low heaps take a step, the sheets over them take a walk, and the highest ones are walled like bowls. Something stands inside a few of those that cannot be seen from below."
+    title: "Walking on clouds"
+    notice: "The air on Ochre is so dense that you can walk on its clouds. The highest ones have walls like a bowl. A few of those hold something that you cannot see from below."
     noticed: breaking { broken -> cloud }
 }
 
@@ -286,17 +288,17 @@ caves-theme grottos {
     formations -> [limestone-columns dolomite-teeth]
 }
 
-material meteoric-iron { color: #9c988c, grain: 0.05, break-seconds: 4.5, mining-tier: 3, deflects: 0.05, shields }
+material meteoric-iron { color: #9c988c, grain: 0.05, break-seconds: 4.5, mining-tier: 3, deflects: 0.05, shields, about: "Iron that fell on Monu. A furnace makes {ship:smelt-meteoric-iron.produces.yield} iron bars from 1. It pulls compass needles toward itself and stops radiation." }
 
 insight iron-needle {
-    title: "iron that turns the needle"
-    notice: "Beside Monu's iron the compass leans toward the metal and away from where it pointed. A beacon's bearing is known whatever the needle says: use a beacon while the needle leans and the compass is trimmed against it for good."
+    title: "Iron and the compass"
+    notice: "The iron on Monu pulls the compass needles toward itself. Use a beacon while they are off, and your compass is corrected for that iron from then on."
     noticed: breaking { broken -> meteoric-iron }
 }
 
 insight three-moon-compound {
-    title: "the three-moon compound"
-    notice: "A strain harvested ripe on Ochre, its extract oxidised beside Monu's sea, the result worked once more at a lab in the toxic moon's air: the compound that comes of it is marked by all three, and no one ground could have made it."
+    title: "A compound from 3 moons"
+    notice: "You harvested a ripe plant on Ochre, oxidized its compound next to the sea on Monu and changed it once more at a lab in the air of the toxic moon. No single place could have made this compound."
     keyed
 }
 
@@ -315,8 +317,8 @@ group auroras {
 }
 
 insight aurora-light {
-    title: "aurora"
-    notice: "The curtains that sweep over Monu, and now and then over Ochre, are light you can walk through and even take a handful of. Glass cut at an anvil while you stand inside one keeps what the light does: set in a metal frame it bends the colors of whatever is seen through it, and only that. Outside the aurora the same work waits and the glass stays plain glass."
+    title: "Auroras"
+    notice: "Auroras hang over Monu, and sometimes over Ochre. You can walk through one and take pieces of it. Inside an aurora, an anvil can cut glass into lens blocks. A lens block changes the colors of what you see through it."
     noticed: breaking { broken -> auroras }
 }
 
@@ -325,16 +327,16 @@ perception-preset falling-cut { sets -> [engine:spectrum-shift { level: -1 } eng
 perception-preset fourth-cut { sets -> [engine:first-eye-red { level: -1 } engine:first-eye-fourth { level: 1 }] }
 template cut { grain: 0.02, see-through, break-seconds: 0.7 }
 
-material rising-lens like cut { color: #dcc896, lens -> rising-cut, turns -> falling-lens }
-material falling-lens like cut { color: #96bee6, lens -> falling-cut, turns -> rising-lens }
-material fourth-lens like cut { color: #c8a0dc, lens -> fourth-cut }
+material rising-lens like cut { color: #dcc896, lens -> rising-cut, turns -> falling-lens, about: "Shifts the colors of what you see through it up, from red toward blue. Use it to turn it into a falling lens." }
+material falling-lens like cut { color: #96bee6, lens -> falling-cut, turns -> rising-lens, about: "Shifts the colors of what you see through it down, from blue toward red. Use it to turn it into a rising lens." }
+material fourth-lens like cut { color: #c8a0dc, lens -> fourth-cut, about: "Shows the 4th color as red in what you see through it. Normal eyes cannot see that color." }
 recipe cut-rising-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> rising-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
 recipe cut-falling-lens { seconds: 3, at -> game:anvil-station, within -> auroras, produces -> falling-lens, consumes -> [base:glass { count: 3 } game:iron-bar] }
 recipe cut-fourth-lens { seconds: 4, at -> game:anvil-station, within -> auroras, produces -> fourth-lens, consumes -> [base:glass { count: 3 } base:steel] }
 
 insight monu-metal {
-    title: "Monu's metal"
-    notice: "Monu's hollows are veined with iron that fell as iron and never rusted: nickel runs through it, so an anvil beats {ship:forge-meteoric-steel.consumes.count} of it straight into steel without charcoal, and a furnace melts one into {ship:smelt-meteoric-iron.produces.yield} bars."
+    title: "Meteoric iron"
+    notice: "The caves of Monu hold iron that fell from the sky. An anvil makes steel from {ship:forge-meteoric-steel.consumes.count} blocks of it without charcoal. A furnace makes {ship:smelt-meteoric-iron.produces.yield} iron bars from 1 block."
     noticed: breaking { broken -> meteoric-iron }
 }
 
@@ -439,11 +441,11 @@ ground-dress monu-ground {
     fold-share: 0.3
 }
 
-material breaker-closed { color: #b02c26, unbreakable, turns -> breaker-open }
-material breaker-open { color: #e8e8e0, unbreakable, turns -> breaker-closed }
-material valve-off { color: #3a3c44, unbreakable, turns -> valve-half }
-material valve-half { color: #d68a24, unbreakable, turns -> valve-full }
-material valve-full { color: #3e9454, unbreakable, turns -> valve-off }
+material breaker-closed { title: "breaker (closed, red)", color: #b02c26, unbreakable, turns -> breaker-open }
+material breaker-open { title: "breaker (open, white)", color: #e8e8e0, unbreakable, turns -> breaker-closed }
+material valve-off { title: "valve (shut)", color: #3a3c44, unbreakable, turns -> valve-half }
+material valve-half { title: "valve (half open)", color: #d68a24, unbreakable, turns -> valve-full }
+material valve-full { title: "valve (open)", color: #3e9454, unbreakable, turns -> valve-off }
 
 template hinged { color: #8c7054, unbreakable, turns-together }
 
@@ -455,57 +457,58 @@ material weight-band {
     color: #e2e0d6
     unbreakable
     weighs
+    about: "Shows the gravity at the spot where it is."
 }
 
 template plate { color: #e4e2da, unbreakable, plate }
 
-material plate-a1 like plate { title: "breaker A-1" }
-material plate-a3 like plate { title: "breaker A-3" }
-material plate-b2 like plate { title: "breaker B-2" }
-material plate-p1 { title: "pivot feed P-1", color: #e8c434, unbreakable, plate }
+material plate-a1 like plate { title: "Breaker A-1" }
+material plate-a3 like plate { title: "Breaker A-3" }
+material plate-b2 like plate { title: "Breaker B-2" }
+material plate-p1 { title: "Pivot breaker P-1", color: #e8c434, unbreakable, plate }
 
-material handle-rest { title: "bypass handle, down", color: #d66e1e, unbreakable, turns -> handle-detent }
-material handle-detent { title: "bypass handle, at the detent", color: #e69a3c, unbreakable, turns -> handle-full, springs -> handle-rest }
-material handle-full { title: "bypass handle, full travel", color: #f0c868, unbreakable, turns -> handle-rest }
+material handle-rest { title: "bypass handle (off)", color: #d66e1e, unbreakable, turns -> handle-detent, about: "Hold use to keep it at the notch. It goes back when you let go." }
+material handle-detent { title: "bypass handle (at the notch)", color: #e69a3c, unbreakable, turns -> handle-full, springs -> handle-rest }
+material handle-full { title: "bypass handle (on)", color: #f0c868, unbreakable, turns -> handle-rest }
 
-material dead-lamp { color: #34363a, unbreakable }
-material bus-card { color: #ece6d0, unbreakable, card -> ring-a-card }
+material dead-lamp { title: "lamp without power", color: #34363a, unbreakable }
+material bus-card { title: "power card", color: #ece6d0, unbreakable, card -> ring-a-card, about: "Lists the steps that turn the lights in this part of the Ship back on." }
 
 switching-card ring-a-card {
-    title: "BUS R1-114 - LOSS OF RING A"
+    title: "No power in ring A"
     step -> [
-        { text: "Open breaker A-1. Flag shows white.", wants -> breaker-open, plate -> plate-a1 }
-        { text: "Lift bypass handle to detent. Hold.", wants -> handle-detent }
-        { text: "Close pivot feed P-1. Flag shows red.", wants -> breaker-closed, plate -> plate-p1, holding -> handle-detent }
-        { text: "Lower bypass handle through detent to full travel.", wants -> handle-full }
-        { text: "Ring B is also dark: open breaker B-2. Flag shows white.", wants -> breaker-open, plate -> plate-b2 }
+        { text: "Open breaker A-1. It turns white.", wants -> breaker-open, plate -> plate-a1 }
+        { text: "Hold the bypass handle at the notch.", wants -> handle-detent }
+        { text: "While it is held there, close pivot breaker P-1. It turns red.", wants -> breaker-closed, plate -> plate-p1, holding -> handle-detent }
+        { text: "Push the bypass handle past the notch, all the way.", wants -> handle-full }
+        { text: "Ring B has no power either. Open breaker B-2. It turns white.", wants -> breaker-open, plate -> plate-b2 }
     ]
     dark -> dead-lamp
     lit -> base:light-panel
 }
 
 material car-rail { title: "guide rail", color: #9aa0a8, see-through, passable, unbreakable }
-material car { title: "car", color: #d6a11e, unbreakable, car-speed: 12, rides -> car-rail, about: "Stand on it and hold use: it runs along its rail toward where you look." }
+material car { title: "car", color: #d6a11e, unbreakable, car-speed: 12, rides -> car-rail, about: "Stand on it and hold use. It moves along its rail, the way you look." }
 material car-dead { title: "car without power", color: #5a544a, unbreakable }
-material launch-car { title: "launch car", color: #c23a2a, unbreakable, car-speed: 60, rides -> car-rail, about: "Stand on it and hold use, looking along the rail: where the rail ends you go on at the car's speed." }
-material lift-card { color: #ece6d0, unbreakable, card -> lift-brake-card }
+material launch-car { title: "launch car", color: #c23a2a, unbreakable, car-speed: 60, rides -> car-rail, about: "Stand on it, look along the rail and hold use. At the end of the rail you fly on at the speed of the car." }
+material lift-card { title: "elevator card", color: #ece6d0, unbreakable, card -> lift-brake-card, about: "Lists the steps that release the brake of the elevator." }
 
 switching-card lift-brake-card {
-    title: "TRUNK LIFT - BRAKE HELD ON LOSS OF FEED"
+    title: "Elevator: the brake is on"
     step -> [
-        { text: "Open breaker A-3. Flag shows white.", wants -> breaker-open, plate -> plate-a3 }
-        { text: "Close breaker A-3. Flag shows red. The brake lets go.", wants -> breaker-closed, plate -> plate-a3 }
+        { text: "Open breaker A-3. It turns white.", wants -> breaker-open, plate -> plate-a3 }
+        { text: "Close breaker A-3. It turns red and the brake lets go.", wants -> breaker-closed, plate -> plate-a3 }
     ]
     dark -> car-dead
     lit -> car
 }
 
-template spin-dial { color: #2a3240, unbreakable }
+template spin-dial { title: "spin control", color: #2a3240, unbreakable, about: "Changes how fast the cabin spins. The faster it spins, the heavier you are." }
 
-material spin-control like spin-dial { title: "spin control", turn-seconds: 43 }
-material spin-control-slow like spin-dial { title: "spin control", turn-seconds: 45 }
+material spin-control like spin-dial { turn-seconds: 43 }
+material spin-control-slow like spin-dial { turn-seconds: 45 }
 
-material track { color: #d6cebc, grain: 0.04, unbreakable, conditions: 3 }
+material track { title: "running track", color: #d6cebc, grain: 0.04, unbreakable, conditions: 3, about: "On it, your body gets used to the gravity here 3 times as fast." }
 
 ship-materials materials {
     track -> track

@@ -3,6 +3,7 @@ module common.settings;
 import core.stdc.math : sqrtf;
 import base.units : Acceleration, AngularSpeed, Blocks, Length, Rate, Ratio, Speed;
 import common.material : MaterialSet;
+import common.perception : Bend;
 
 enum ubyte CHUNK_DIMENSION = 12;
 
@@ -26,6 +27,7 @@ struct CharacterConfig {
     Length height;
     Length eyeHeight;
     MaterialSet climbable;
+    Bend bend;
 
     Speed jumpSpeed() const {
         return Speed(sqrtf((gravity * jumpHeight * 2.0f).value));
