@@ -16,16 +16,28 @@ import common.worldgen.gardens : GARDEN_KINDS, GARDEN_ODDS, GARDEN_SALT, Garden,
 import common.worldgen.shell : AXIS_Y_MIX, AXIS_Z_MIX, FIRST_MIX, HEDGE_CELLS, HEDGE_RISE, LATTICE_BIAS, MAZE_GAP_SALT, MAZE_HALVES, MAZE_SALT, MOST_SHELL_REGIONS, RELIEF_OCTAVES, SALT_MIX, SECOND_MIX, SLOPE_SALT, VALUE_BITS, WARP_COMPONENTS;
 import geometry.lorentz : MATRIX_FLOATS;
 
-enum string FAR_HEADER = import("source/shaders/far.h");
-enum string FAR_STAGE = import("source/shaders/far.frag");
-enum string LAND_HEADER = import("source/shaders/land.h");
-enum string AIR_HEADER = import("source/shaders/air.h");
-enum string COMMON_HEADER = import("source/shaders/common.h");
-enum string DETAIL_HEADER = import("source/shaders/detail.h");
-enum string FACE_HEADER = import("source/shaders/face.h");
+enum string FAR_HEADER = withoutReturns(import("source/shaders/far.h"));
+enum string FAR_STAGE = withoutReturns(import("source/shaders/far.frag"));
+enum string LAND_HEADER = withoutReturns(import("source/shaders/land.h"));
+enum string AIR_HEADER = withoutReturns(import("source/shaders/air.h"));
+enum string COMMON_HEADER = withoutReturns(import("source/shaders/common.h"));
+enum string DETAIL_HEADER = withoutReturns(import("source/shaders/detail.h"));
+enum string FACE_HEADER = withoutReturns(import("source/shaders/face.h"));
 enum string DECLARED = "const ";
 enum string ASSIGNED = " = ";
 enum double COVER_SLACK = 1e-12;
+
+string withoutReturns()(string text) {
+    string made;
+    size_t start = 0;
+    foreach (index, letter; text) {
+        if (letter == '\r') {
+            made ~= text[start .. index];
+            start = index + 1;
+        }
+    }
+    return made ~ text[start .. $];
+}
 
 string valueOf()(string text, string name) {
     string found;

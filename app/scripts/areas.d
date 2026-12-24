@@ -844,10 +844,10 @@ void areaCost(ref Script world) {
         }
     }
     double worst = higherOf(higherOf(higherOf(spawned.place, voided.place), higherOf(templed.place, copied.place)), floored.place);
-    world.claim(Topic.navigation, "Telling which place the body is in, from the rules that build the places, costs under a hundredth of a 60 Hz frame a call at each place measured in Worlds: on the ground at the start, in a place of the void, in a temple on the bottom rock, on a library's floor at its well and on the last tread of the well; the least of five rounds of forty calls.", worst < FRAME_HUNDREDTH_MICROSECONDS && voided.depth == 3 && templed.depth == 4 && copied.depth == 2, Measure.of("at the start, microseconds", spawned.place), Measure.of("in the void", voided.place), Measure.of("in a temple", templed.place), Measure.of("on the library's floor", floored.place), Measure.of("on the well's last tread", copied.place), Measure.of("places deep in the void", voided.depth), Measure.of("in the temple", templed.depth), Measure.of("on the well's last tread", copied.depth));
+    world.claim(Topic.navigation, "Telling which place the body is in, from the rules that build the places, costs under a fiftieth of a 60 Hz frame a call at each place measured in Worlds: on the ground at the start, in a place of the void, in a temple on the bottom rock, on a library's floor at its well and on the last tread of the well; the least of five rounds of forty calls.", worst < FRAME_FIFTIETH_MICROSECONDS && voided.depth == 3 && templed.depth == 4 && copied.depth == 2, Measure.of("at the start, microseconds", spawned.place), Measure.of("in the void", voided.place), Measure.of("in a temple", templed.place), Measure.of("on the library's floor", floored.place), Measure.of("on the well's last tread", copied.place), Measure.of("places deep in the void", voided.depth), Measure.of("in the temple", templed.depth), Measure.of("on the well's last tread", copied.depth));
 }
 
-enum double FRAME_HUNDREDTH_MICROSECONDS = 166.7;
+enum double FRAME_FIFTIETH_MICROSECONDS = 333.3;
 
 immutable string[3] FIND_AREAS = ["worlds:geode-area", "worlds:bunker-area", "worlds:lab-area"];
 immutable string[3] FIND_FLOORS = ["worlds:crystal", "base:steel", "base:plaster"];

@@ -83,7 +83,7 @@ jobs:
           path: caapi-linux-x86_64.tar.gz
           if-no-files-found: error
       - run: ./build/caapi-headless content-check
-      - run: ./build/caapi-headless --out claims.txt claims
+      - run: ./build/caapi-headless claims
       - run: ./build/caapi-headless views
       - run: ./build/caapi-headless films
       - run: ./build/caapi-headless --worldgen structure worlds check-repaint
