@@ -45,7 +45,7 @@ const PIXEL_CHANNELS = 4;
 const TIMED_IMPORTS = ["web_gl_upload_faces", "web_gl_voxels", "web_gl_highlight", "web_gl_marker", "web_gl_finish"];
 const PERCENTILE_MEDIAN = 0.5;
 const PERCENTILE_HIGH = 0.95;
-const FRAME_REPORT_WORDS = 18;
+const FRAME_REPORT_WORDS = 20;
 const STEP_PARTS = ["integrating", "around", "near", "facts", "covering", "scanPainting", "windows", "planning", "submitting", "tasks", "exposures"];
 const STEP_PARTS_FIRST = 7;
 const REPORT_BACKLOG = 0;
@@ -55,6 +55,8 @@ const REPORT_PAINTING = 3;
 const REPORT_NEARBY = 4;
 const REPORT_STREAMING = 5;
 const REPORT_EVICTING = 6;
+const REPORT_LIGHT_QUEUED = 18;
+const REPORT_UNDRAWN_NEAR = 19;
 
 const check = () => {
     const log = document.getElementById("status");
@@ -348,6 +350,8 @@ const check = () => {
         STEP_PARTS.forEach((name, at) => samples[name].push(reported[STEP_PARTS_FIRST + at]));
         samples.updating.push(reported[REPORT_UPDATING]);
         samples.backlog.push(reported[REPORT_BACKLOG]);
+        samples.lightQueued.push(reported[REPORT_LIGHT_QUEUED]);
+        samples.undrawnNear.push(reported[REPORT_UNDRAWN_NEAR]);
         return phase.uploadCount;
     };
 
@@ -356,7 +360,7 @@ const check = () => {
         for (const name of STEP_PARTS) {
             made[name] = [];
         }
-        return {...made, updating: [], backlog: []};
+        return {...made, updating: [], backlog: [], lightQueued: [], undrawnNear: []};
     };
 
     const report = (label, samples) => {
@@ -376,7 +380,8 @@ const check = () => {
         note("world: " + worldName());
         const loading = newSamples();
         let quiet = 0;
-        while (quiet < QUIET_FRAMES && loading.total.length < MOST_LOAD_FRAMES) {
+        const mostLoadFrames = parseInt(parameters.get("load")) || MOST_LOAD_FRAMES;
+        while (quiet < QUIET_FRAMES && loading.total.length < mostLoadFrames) {
             const uploads = timedFrame(loading);
             if (uploads === 0 && loading.total[loading.total.length - 1] < QUIET_FRAME_MILLISECONDS) {
                 quiet += 1;
@@ -385,7 +390,11 @@ const check = () => {
             }
         }
         report("load until quiet", loading);
-        note("  at 60Hz this load takes " + (loading.total.reduce((sum, value) => sum + Math.max(value, FRAME_INTERVAL_MILLISECONDS), 0) / MILLISECONDS_PER_SECOND).toFixed(1) + "s");
+        const secondsOf = (totals) => (totals.reduce((sum, value) => sum + Math.max(value, FRAME_INTERVAL_MILLISECONDS), 0) / MILLISECONDS_PER_SECOND).toFixed(1) + "s";
+        note("  at 60Hz this load takes " + secondsOf(loading.total));
+        const undrawnAtEnd = loading.undrawnNear[loading.undrawnNear.length - 1];
+        const nearDrawn = loading.undrawnNear.findLastIndex((value) => value > undrawnAtEnd) + 1;
+        note("  the ground near the body is drawn after " + nearDrawn + " frames, " + secondsOf(loading.total.slice(0, nearDrawn)));
         showCanvas();
         const still = newSamples();
         for (let frame = 0; frame < BENCH_STILL_FRAMES; frame += 1) {

@@ -227,6 +227,8 @@ build/caapi --help
   falls straight down without loss (`broughtTo`, `light/shaft`). The pass
   runs in stages (room, ring, light) on the workers. A chunk is remeshed when
   its light changes, and a neighbour when the change crosses their border.
+- Light is worked out through all its stages for the player's own edits first,
+  then for the chunks nearest the camera, then farther out (`LightRank`).
 - A chunk is lit only when every chunk around it is known, so the result does
   not depend on the order of loading. Until then it is not drawn, so nothing
   shows dark for want of light (`isLightable`), but it still passes glow on.
@@ -256,6 +258,9 @@ build/caapi --help
 - `Mesher` turns a chunk into quads: `gather` copies the cells around it, then
   `meshGathered` builds. A mesh that lacks a neighbour waits for it
   (`meshpass.d`).
+- Chunks are meshed in order of their `Cause`: the player's own edits, which do
+  not wait for light, then loading by distance from the camera, then what
+  clones and machines changed (`ranks.d`). `setVoxel` is told the cause.
 - Whatever changes a chunk's cells queues it and its loaded neighbours to mesh
   again, and marks those not loaded to mesh when they return
   (`markAbsentBeside`). A dropped chunk comes back without its laid plants,

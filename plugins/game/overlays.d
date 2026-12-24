@@ -20,7 +20,7 @@ import plugins.game.beacons : BeaconSighting, sightingOf;
 import plugins.game.bindings : Action, Rules;
 import plugins.game.cheats : MODE_TITLES;
 import plugins.game.clones : Taping, cloneIndexOf;
-import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isStationReady, timeOf;
+import plugins.game.crafts : Crafting, activeCraft, craftStationOf, isPlaceReady, isStationReady, timeOf;
 import plugins.game.game : AimKind, Game, Mineable, NOTE_SECONDS;
 import plugins.game.hud : Anchor, BAR_SHARE, BLACK, Box, CYAN, DIM, GOLD, Hud, LINE_CAPACITY, MOST_NOTE_LINES, NEEDLE_THICKNESS, PANEL, Panel, RED, RIM, ROUTE_COLOR, WHITE, cloneTitle, craftLabel, faded, placeTitle, rgba, stackName, wrapLines;
 import plugins.game.input : CAP_CAPACITY, Controls, keyCap, keyLabel;
@@ -57,6 +57,9 @@ const(char)[] craftWait(ref const Game game, ref const Crafting crafting, const(
         return printed(buffer, "Go to %.*s to make %.*s", cast(int) where.length, where.ptr, cast(int) name.length, name.ptr);
     } else if (isUnlit(game, station)) {
         return printed(buffer, "%.*s: the air here cannot feed the fire of %.*s", cast(int) name.length, name.ptr, cast(int) where.length, where.ptr);
+    } else if (!game.isPlaceReady(crafting)) {
+        const(char)[] within = withArticle(displayName(game.crafting.recipes.ptr[crafting.index].withinLabel, place[]), named[]);
+        return printed(buffer, "Stand inside %.*s to make %.*s", cast(int) within.length, within.ptr, cast(int) name.length, name.ptr);
     } else {
         return printed(buffer, "%.*s: waiting for its ingredients", cast(int) name.length, name.ptr);
     }

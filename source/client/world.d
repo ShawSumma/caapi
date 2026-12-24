@@ -10,12 +10,14 @@ import base.vector3 : Vec3;
 import client.arrivals : markAbsentBeside, resolveIfExposed, resolveMaterials;
 import client.camera : CAMERA_FORWARD;
 import client.lenses : PlacedLenses;
-import client.lightpass : LightPass, lapseLight;
+import client.lightpass : LightPass, lapseLightBy;
+import client.ranks : Vantage;
 import client.streaming : Pacing, Streamer, isSamePoint;
+import common.chunks : Cause;
 import common.eviction : Evictor, Unloaded;
 import common.graph : Graph, MeshReach, Overlap, Quiet;
 import common.look : Look;
-import common.neighbors : chunkNeighborId, needsMesh, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
+import common.neighbors : chunkNeighborId, neighborAxisMap, touchChunksReading, touchChunksSurrounding;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Glow, cellIndex;
 import common.content.load : Loaded;
 import common.material : MaterialSet, has, including, isGlowing, joined, without;
@@ -218,6 +220,14 @@ struct LocalWorld {
         return nearby[published].nodes.ptr[cameraNearbyIndex().value].transform * cameraPosition.local;
     }
 
+    Vantage vantage() const {
+        if (cameraNearbyIndex().exists) {
+            return Vantage(&nearby[published], cameraInNearbyFrame() * Point!float.origin(), streamer.travel);
+        } else {
+            return Vantage(null, Point!float.origin(), streamer.travel);
+        }
+    }
+
     const(Look)* lookAtCamera() const {
         return graph.lookAt(cameraPosition);
     }
@@ -373,7 +383,7 @@ struct LocalWorld {
                 ahead = Ahead.idle;
                 planAhead();
             }
-            light.settle(graph, streamer.executor(), deadline);
+            light.settle(graph, streamer.executor(), deadline, vantage());
         }
     }
 
@@ -444,7 +454,7 @@ struct LocalWorld {
         evict();
         double swept = nowMilliseconds();
         graph.pumpAhead(streamer.executor());
-        light.settle(graph, streamer.executor(), phaseDeadline(pacing, end, LIGHT_LEAST_MILLISECONDS, &lightChecks, LIGHT_CHECKS));
+        light.settle(graph, streamer.executor(), phaseDeadline(pacing, end, LIGHT_LEAST_MILLISECONDS, &lightChecks, LIGHT_CHECKS), vantage());
         settleArrival();
         double ended = nowMilliseconds();
         phases.paint.add(painted - start + aheadMilliseconds);
@@ -789,7 +799,7 @@ struct LocalWorld {
     bool breakBlock() {
         Maybe!GraphCastHit hit = castCenterRay();
         if (hit.exists) {
-            return setVoxel(hit.value.chunk, hit.value.voxelCoords, Material.none);
+            return setVoxel(hit.value.chunk, hit.value.voxelCoords, Material.none, Cause.player);
         } else {
             return false;
         }
@@ -821,7 +831,7 @@ struct LocalWorld {
         }
     }
 
-    bool setVoxel(ChunkId chunkId, Cell coords, Material material) {
+    bool setVoxel(ChunkId chunkId, Cell coords, Material material, Cause cause = Cause.machine) {
         ubyte dimension = graph.layout.dimension;
         ChunkSlot slot = ChunkSlot(graph.slotOf(chunkId.node).value, chunkId.corner);
         if (graph.chunks.at(slot).state != ChunkState.populated) {
@@ -839,12 +849,12 @@ struct LocalWorld {
                 graph.resolveMaterials(slot);
             }
             chunk.markEdited();
-            layVoxel(slot, coords, material);
+            layVoxel(slot, coords, material, cause);
             return true;
         }
     }
 
-    void layVoxel(ChunkSlot slot, Cell coords, Material material) {
+    void layVoxel(ChunkSlot slot, Cell coords, Material material, Cause cause = Cause.machine) {
         ubyte dimension = graph.layout.dimension;
         Chunk* chunk = graph.chunks.existing(slot);
         Material[] cells = chunk.denseVoxels(dimension);
@@ -852,10 +862,8 @@ struct LocalWorld {
         if (graph.materials.isGlowing(material)) {
             chunk.glow = Glow.shown;
         }
-        graph.lapseLight(slot);
-        if (!chunk.isQueued && graph.needsMesh(slot)) {
-            graph.chunks.queueFirst(slot);
-        }
+        graph.lapseLightBy(slot, cause);
+        graph.markChangedBy(slot, cause);
         graph.markAbsentBeside(slot);
         Array!ChunkSlot holders;
         if (graph.meshReach == MeshReach.surroundings) {
@@ -864,7 +872,7 @@ struct LocalWorld {
             graph.touchChunksReading(slot, coords.as!int(), holders);
         }
         foreach (holder; holders.slice()) {
-            graph.markChanged(holder);
+            graph.markChangedBy(holder, cause);
             graph.resolveIfExposed(holder);
         }
         holders.release();

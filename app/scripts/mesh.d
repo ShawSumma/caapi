@@ -3,12 +3,17 @@ module app.scripts.mesh;
 import app.script : Script, degrees, materialNamed;
 import app.scripts.claims : Measure, Topic, claim;
 import base.array : Array;
+import base.clock : Deadline;
 import base.maybe : Maybe;
+import base.parallel : Executor, Help;
 import base.vector3 : Vec3;
 import client.meshing : Mesher, Quad, WINDOW_SHIFT;
+import client.meshpass : MeshBatch, MeshRecord;
+import client.world : LocalWorld;
 import common.neighbors : needsMesh;
 import common.graph : Graph;
 import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState, Level, cellIndex;
+import common.raycast.graph : GraphCastHit;
 import core.math : sqrt;
 import core.stdc.math : fabs;
 import core.stdc.stdlib : free, malloc;
@@ -446,6 +451,71 @@ void meshRelaid(ref Script world) {
             restoreChunk(*graph, beside.value);
             world.check(graph.chunks.at(beside.value).isQueued, "a chunk restored after a block was laid in its neighbour was not queued to mesh again");
         }
+    }
+}
+
+enum float BACKLOG_RADIUS = 3.0f;
+enum double MOST_BACKLOG_SECONDS = 60;
+enum uint BACKLOG_CHECKS = 8;
+
+void meshFrame(ref Script world, ref MeshBatch batch, Deadline deadline) {
+    LocalWorld* local = &world.game.world;
+    batch.begin(*local, 1, local.graph.layout.dimension, deadline, Help.given);
+    Executor(null).run(&batch.job);
+    batch.settle(local.graph, local.streamer, local.listVersion);
+}
+
+bool isRecorded(ref const MeshBatch batch, ChunkSlot chunk) {
+    const(MeshRecord)[] records = batch.workers.ptr[0].records.slice();
+    size_t index = 0;
+    while (index < records.length && records[index].slot != chunk) {
+        index += 1;
+    }
+    return index < records.length;
+}
+
+uint queueEverything(ref Graph graph) {
+    uint queued = 0;
+    foreach (index; 0 .. cast(size_t) graph.slotCount * CORNER_COUNT) {
+        ChunkSlot chunk = ChunkSlot.fromIndex(index);
+        if (graph.needsMesh(chunk) && graph.chunks.lightAt(chunk).isLightable()) {
+            graph.chunks.remeasureRoom(chunk);
+            graph.markChanged(chunk);
+            queued += 1;
+        }
+    }
+    return queued;
+}
+
+void meshEdited(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.world.renderRadius = BACKLOG_RADIUS;
+    world.live();
+    world.look(degrees(0), degrees(walk.STRAIGHT_DOWN_DEGREES));
+    double waited = 0;
+    world.step();
+    while (!world.isFailed && !world.game.world.isWorldgenSettled() && waited < MOST_BACKLOG_SECONDS) {
+        world.step();
+        waited += world.timestep.value;
+    }
+    world.check(world.game.world.isWorldgenSettled(), "the plane around the start did not finish loading in %.0f s of play", MOST_BACKLOG_SECONDS);
+    if (!world.isFailed) {
+        LocalWorld* local = &world.game.world;
+        MeshBatch batch;
+        meshFrame(world, batch, Deadline.init);
+        uint queued = queueEverything(local.graph);
+        Maybe!GraphCastHit hit = local.castCenterRay();
+        world.check(hit.exists && world.breakBlock(), "could not break the block under the body");
+        if (!world.isFailed) {
+            ChunkSlot broken = ChunkSlot(local.graph.slotOf(hit.value.chunk.node).value, hit.value.chunk.corner);
+            uint lightChecks = BACKLOG_CHECKS;
+            local.light.settle(local.graph, Executor(null), Deadline.counted(&lightChecks), local.vantage());
+            uint meshChecks = BACKLOG_CHECKS;
+            meshFrame(world, batch, Deadline.counted(&meshChecks));
+            world.claim(Topic.world, "A block the player breaks is gone from the picture in the next frame, however much around it still waits to be lit and drawn.", isRecorded(batch, broken) && !local.graph.chunks.at(broken).isQueued, Measure.of("chunks waiting", queued), Measure.of("chunks drawn in that frame", cast(uint) batch.workers.ptr[0].records.length));
+        }
+        batch.release();
     }
 }
 

@@ -93,6 +93,7 @@ struct Recipe {
     uint yield;
     Station station;
     MaterialSet within;
+    const(char)[] withinLabel;
 }
 
 struct StationInfo {
@@ -301,7 +302,9 @@ void buildRecipe(ref ContentGraph graph, ref CraftingTables tables, uint node, r
             recipe.station = Station(cast(ubyte) graph.ordinalOf(target));
         } else if (graph.isEdgeKind(edge, "within") && graph.isKind(target, MATERIAL_KIND)) {
             recipe.within = recipe.within.including(Material(cast(ubyte) graph.ordinalOf(target)));
+            recipe.withinLabel = labelOf(graph, target);
         } else if (graph.isEdgeKind(edge, "within")) {
+            recipe.withinLabel = labelOf(graph, target);
             foreach (member; graph.edgesFrom(target)) {
                 uint inside = graph.edges.ptr[member].to;
                 if (graph.isEdgeKind(member, "member") && graph.isKind(inside, MATERIAL_KIND)) {

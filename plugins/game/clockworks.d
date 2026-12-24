@@ -5,7 +5,7 @@ import base.numbers : lowerOf;
 import base.stdio : printed;
 import base.units : Time;
 import client.world : Placement;
-import common.material : MaterialSet, has, isEmpty, materialCount;
+import common.material : MaterialSet, has, isEmpty;
 import common.position : Position;
 import contract.material : Material;
 import geometry.cube : DIRECTIONS;
@@ -20,7 +20,7 @@ import plugins.game.crafts : noticeCrafted;
 import plugins.game.game : Game, Held, System;
 import plugins.game.hud : Box, CYAN, Column, DIM, Hud, LINE_CAPACITY, Panel, WHITE;
 import plugins.game.input : CLOSE_LABEL;
-import plugins.game.names : NAME_CAPACITY, displayName, materialName, rewardTitle, stationName;
+import plugins.game.names : NAME_CAPACITY, displayName, rewardTitle, stationName, withArticle;
 import plugins.game.notes : NOTE_CAPACITY;
 import plugins.game.pipes : ensureChest, hasRoom, isWorking;
 import plugins.game.save : Reader, Remap, Section, Writer;
@@ -230,14 +230,6 @@ void stepClockworks(ref Game game, Time dt) {
     }
 }
 
-const(char)[] withinName(ref const Game game, ref const Recipe recipe, char[] buffer) {
-    uint id = 1;
-    while (id < game.world.graph.materials.materialCount() && !recipe.within.has(Material(cast(ubyte) id))) {
-        id += 1;
-    }
-    return materialName(game, Material(cast(ubyte) id), buffer);
-}
-
 const(char)[] stateText(ref const Game game, ref const Clockwork clockwork, char[] buffer) {
     const(Recipe)[] recipes = game.crafting.recipes.slice();
     char[NAME_CAPACITY] named;
@@ -255,7 +247,8 @@ const(char)[] stateText(ref const Game game, ref const Clockwork clockwork, char
         case Waiting.signal:
             return "Waiting for a signal.";
         case Waiting.place:
-            const(char)[] place = withinName(game, recipes[clockwork.recipe.value], named[]);
+            char[NAME_CAPACITY] storage;
+            const(char)[] place = withArticle(displayName(recipes[clockwork.recipe.value].withinLabel, storage[]), named[]);
             return printed(buffer, "Needs %.*s next to the station.", cast(int) place.length, place.ptr);
         case Waiting.fire:
             return "Needs air that can feed a fire.";

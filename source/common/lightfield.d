@@ -25,6 +25,18 @@ enum LightMark : ubyte {
     relit,
 }
 
+enum LightStage : ubyte {
+    room,
+    ring,
+    light,
+}
+
+immutable LightMark[LightStage.max + 1] QUEUED_MARKS = [
+    LightStage.room: LightMark.roomQueued,
+    LightStage.ring: LightMark.ringQueued,
+    LightStage.light: LightMark.lightQueued,
+];
+
 struct ChunkLight {
     ushort* air;
     ushort* glow;
@@ -57,8 +69,12 @@ struct ChunkLight {
         return marks.has(LightMark.known) && (marks.has(LightMark.lightQueued) || (marks.has(LightMark.surrounded) && marks.has(LightMark.roomQueued)));
     }
 
+    bool isUnringed() const {
+        return marks.has(LightMark.known) && !marks.has(LightMark.surrounded) && !isSolid();
+    }
+
     bool isRingWanted() const {
-        return marks.has(LightMark.known) && !marks.has(LightMark.surrounded) && !marks.has(LightMark.ringQueued) && !isSolid();
+        return isUnringed() && !marks.has(LightMark.ringQueued);
     }
 
     bool isRingLackingAt(uint corner) const {

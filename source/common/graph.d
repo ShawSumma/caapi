@@ -12,7 +12,7 @@ import base.murmur : Hash128, murmurHash3;
 import base.parallel : Executor;
 import base.readiness : Readiness;
 import base.slab : FreeIndices, Slab;
-import common.chunks : ChunkStore, Registration, Wake, wakeOf;
+import common.chunks : Cause, ChunkStore, Registration, Wake, wakeOf;
 import common.content.load : Loaded;
 import common.material : Materials;
 import common.worldgen.palette : Palette;
@@ -495,6 +495,12 @@ struct Graph {
     void markChanged(ChunkSlot chunk) {
         if (!chunks.at(chunk).isQueued && this.needsMesh(chunk)) {
             chunks.queue(chunk);
+        }
+    }
+
+    void markChangedBy(ChunkSlot chunk, Cause cause) {
+        if (this.needsMesh(chunk)) {
+            chunks.queueFor(chunk, cause);
         }
     }
 

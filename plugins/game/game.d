@@ -19,6 +19,7 @@ import client.world : LocalWorld, Placement;
 import common.character.controller : CharacterInput, CharacterState, Footing, GravityShift, Grip, Jump, Kick, MovementMode, Mover, Shift, Slide, Stepped, movedBy, regionReach, shifted;
 import common.character.features : CellOverlap, Features, MaterialOverlap, RequiredChunks, visitCells;
 import common.character.sweep : Capsule, sectionCenters;
+import common.chunks : Cause;
 import common.content.content : contentApi, fire, keptText;
 import common.content.load : Loaded;
 import common.edits : BlockRecord;
@@ -1175,7 +1176,7 @@ struct Game {
     bool breakAt(GraphCastHit hit) {
         Material broken = world.materialAtHit(hit);
         Cell coords = hit.voxelCoords;
-        bool done = world.setVoxel(hit.chunk, coords, Material.none);
+        bool done = world.setVoxel(hit.chunk, coords, Material.none, Cause.player);
         if (done) {
             uint cell = cast(uint) cellIndex(world.graph.layout.dimension, coords.x, coords.y, coords.z);
             if (tables.mining.tierInUse(inventory) > 0) {
@@ -1258,7 +1259,7 @@ struct Game {
             USABLES[usable.value].use(this);
             noticeUsed(this, target);
             return true;
-        } else if (turn(machine, coords, target)) {
+        } else if (turn(machine, coords, target, Cause.player)) {
             pendingUse = Use.used;
             return true;
         } else {
@@ -1270,7 +1271,7 @@ struct Game {
         }
     }
 
-    bool turn(ChunkId chunk, Cell coords, Material target) {
+    bool turn(ChunkId chunk, Cell coords, Material target, Cause cause = Cause.machine) {
         if (!tables.turning.isTurnable(target)) {
             return false;
         } else {
@@ -1283,7 +1284,7 @@ struct Game {
             bool turned = !(character.solid.has(into) && isBodyInAny(leaf.slice()));
             foreach (spot; leaf.slice()) {
                 if (turned) {
-                    turned = world.setVoxel(spot.chunk, spot.coords, into);
+                    turned = world.setVoxel(spot.chunk, spot.coords, into, cause);
                 }
             }
             leaf.release();
@@ -1433,7 +1434,7 @@ struct Game {
         Stack stack = inventory.slots[inventory.selected];
         Material held = placedBlock(stack.item);
         if (placement.exists && held != Material.none && world.isEmptyAt(placement.value) && !isBodyOverlapping(ChunkSlot(world.graph.slotOf(placement.value.chunk.node).value, placement.value.chunk.corner), placement.value)) {
-            bool done = world.setVoxel(placement.value.chunk, placement.value.coords, held);
+            bool done = world.setVoxel(placement.value.chunk, placement.value.coords, held, Cause.player);
             if (done) {
                 inventory.spendHeld();
                 refillHeld(this, stack);

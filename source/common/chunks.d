@@ -5,7 +5,7 @@ import base.bits : Bits;
 import base.hashmap : HashMap;
 import base.maybe : MaybeIndex;
 import base.slab : FreeIndices, Slab;
-import common.lightfield : ChunkLight, LightMark, UNLIT;
+import common.lightfield : ChunkLight, LightMark, LightStage, QUEUED_MARKS, UNLIT;
 import common.node : AWAITED_PARTS, Awaited, Chunk, ChunkSlot, GROUND_PART;
 import geometry.honeycomb : CORNER_COUNT;
 
@@ -199,6 +199,46 @@ struct Waits {
     }
 }
 
+enum Cause : ubyte {
+    player,
+    loading,
+    machine,
+}
+
+enum LightRank : ubyte {
+    player,
+    closest,
+    close,
+    near,
+    rest,
+}
+
+struct LightWork {
+    Array!ChunkSlot[LightStage.max + 1] queues;
+
+    size_t length() const {
+        size_t total = 0;
+        foreach (ref queue; queues) {
+            total += queue.length;
+        }
+        return total;
+    }
+
+    LightStage firstStage() const {
+        LightStage stage = LightStage.room;
+        while (stage < LightStage.max && queues[stage].length == 0) {
+            stage += 1;
+        }
+        return stage;
+    }
+
+    void release() {
+        foreach (ref queue; queues) {
+            queue.release();
+        }
+    }
+}
+
 struct ChunkStore {
     Slab!Chunk records;
     Slab!ChunkLight lights;
@@ -208,13 +248,14 @@ struct ChunkStore {
     Array!ChunkSlot restores;
     Array!ChunkSlot resolves;
     Array!uint buried;
-    Array!ChunkSlot roomless;
-    Array!ChunkSlot unringed;
-    Array!ChunkSlot unlit;
+    LightWork unranked;
+    LightWork[LightRank.max + 1] ranked;
     Array!ChunkSlot relit;
+    HashMap!(ChunkSlot, Cause) causes;
     Waits waits;
     size_t changedHead;
     uint blockCount;
+    Cause lighting = Cause.loading;
 
     pragma(inline, true) MaybeIndex!uint blockOf(uint slot) const {
         return *blocks.at(slot);
@@ -250,12 +291,28 @@ struct ChunkStore {
         return lights.at(indexOf(blockOf(chunk.slot).value, chunk));
     }
 
-    void queueRoom(ChunkSlot chunk) {
+    void queueStage(ChunkSlot chunk, LightStage stage) {
         ChunkLight* light = existingLight(chunk);
-        if (!light.marks.has(LightMark.roomQueued)) {
-            light.marks.set(LightMark.roomQueued);
-            roomless.append(chunk);
+        if (lighting == Cause.player) {
+            light.marks.set(QUEUED_MARKS[stage]);
+            ranked[LightRank.player].queues[stage].append(chunk);
+        } else if (!light.marks.has(QUEUED_MARKS[stage])) {
+            light.marks.set(QUEUED_MARKS[stage]);
+            unranked.queues[stage].append(chunk);
         }
+    }
+
+    bool claimStage(ChunkSlot chunk, LightStage stage) {
+        if (has(chunk.slot) && lightAt(chunk).marks.has(QUEUED_MARKS[stage])) {
+            existingLight(chunk).marks.clear(QUEUED_MARKS[stage]);
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    void queueRoom(ChunkSlot chunk) {
+        queueStage(chunk, LightStage.room);
     }
 
     void remeasureRoom(ChunkSlot chunk) {
@@ -264,19 +321,13 @@ struct ChunkStore {
     }
 
     void queueRing(ChunkSlot chunk) {
-        ChunkLight* light = existingLight(chunk);
-        if (light.isRingWanted()) {
-            light.marks.set(LightMark.ringQueued);
-            unringed.append(chunk);
+        if (lightAt(chunk).isUnringed()) {
+            queueStage(chunk, LightStage.ring);
         }
     }
 
     void queueLight(ChunkSlot chunk) {
-        ChunkLight* light = existingLight(chunk);
-        if (!light.marks.has(LightMark.lightQueued)) {
-            light.marks.set(LightMark.lightQueued);
-            unlit.append(chunk);
-        }
+        queueStage(chunk, LightStage.light);
     }
 
     void relight(ChunkSlot chunk) {
@@ -284,8 +335,16 @@ struct ChunkStore {
         queueLight(chunk);
     }
 
+    size_t lightQueued() const {
+        size_t total = unranked.length;
+        foreach (ref work; ranked) {
+            total += work.length;
+        }
+        return total;
+    }
+
     bool isLightSettled() const {
-        return buried.length == 0 && roomless.length == 0 && unringed.length == 0 && unlit.length == 0;
+        return buried.length == 0 && lightQueued() == 0;
     }
 
     bool isLit() const {
@@ -341,18 +400,35 @@ struct ChunkStore {
         changed.append(chunk);
     }
 
-    void queueFirst(ChunkSlot chunk) {
-        if (changedHead > 0) {
-            writable(chunk).markQueued();
-            writable(chunk).unmarkFineWaiting();
-            changedHead -= 1;
-            changed.ptr[changedHead] = chunk;
-        } else {
+    void queueFor(ChunkSlot chunk, Cause cause) {
+        bool waiting = at(chunk).isQueued;
+        if (!waiting) {
             queue(chunk);
+        }
+        final switch (cause) {
+            case Cause.player:
+                causes.insert(chunk, cause);
+                break;
+            case Cause.loading:
+                break;
+            case Cause.machine:
+                if (!waiting) {
+                    causes.insert(chunk, cause);
+                }
+                break;
         }
     }
 
-    const(ChunkSlot)[] pending() const {
+    Cause causeOf(ChunkSlot chunk) const {
+        const(Cause)* found = causes.find(chunk);
+        if (found is null) {
+            return Cause.loading;
+        } else {
+            return *found;
+        }
+    }
+
+    inout(ChunkSlot)[] pending() inout {
         return changed.slice()[changedHead .. $];
     }
 
@@ -386,10 +462,12 @@ struct ChunkStore {
         restores.release();
         resolves.release();
         buried.release();
-        roomless.release();
-        unringed.release();
-        unlit.release();
+        unranked.release();
+        foreach (ref work; ranked) {
+            work.release();
+        }
         relit.release();
+        causes.release();
         waits.release();
         changedHead = 0;
         blockCount = 0;

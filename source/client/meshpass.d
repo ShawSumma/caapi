@@ -10,9 +10,10 @@ import base.parallel : Help, Pace, ParallelJob;
 import base.splitmix : SplitMix;
 import client.lightpass : LIGHT_STEP, isLightAwaited;
 import client.meshing : Blended, CORNERS_PER_FACE, Meshed, Mesher, Quad;
+import client.ranks : MACHINE_RANK, PLAYER_RANK, Ranking, Vantage, sortByRank;
 import client.streaming : Streamer;
 import client.world : LocalWorld;
-import common.chunks : Registration;
+import common.chunks : Cause, ChunkStore, Registration;
 import common.detail : DetailSampler, DetailZone, FaceDetail;
 import common.eviction : Unloaded;
 import common.graph : Graph;
@@ -172,6 +173,9 @@ struct MeshBatch {
     const(Streamer)* streamer;
     const(NearbyScratch)* nearby;
     Array!PutOff held;
+    Array!ChunkSlot caused;
+    Ranking ranking;
+    size_t playerCount;
     Bits gone;
     Deadline deadline;
     uint heldVersion;
@@ -185,8 +189,9 @@ struct MeshBatch {
     double settling = 0;
     MeshStage stage;
 
-    void begin(ref const LocalWorld world, uint workerCount, ubyte dimension, Deadline until, Help help) {
+    void begin(ref LocalWorld world, uint workerCount, ubyte dimension, Deadline until, Help help) {
         prepare(world, workerCount, dimension);
+        rank(world);
         deadline = until;
         job = ParallelJob(&meshJob, &this, until, world.graph.chunks.pending().length);
         job.help = help;
@@ -194,16 +199,45 @@ struct MeshBatch {
         stage = MeshStage.open;
     }
 
+    void rank(ref LocalWorld world) {
+        const(ChunkStore)* chunks = &world.graph.chunks;
+        Vantage vantage = world.vantage();
+        uint rankOf(ChunkSlot chunk) {
+            final switch (chunks.causeOf(chunk)) {
+                case Cause.player:
+                    return PLAYER_RANK;
+                case Cause.loading:
+                    return vantage.rankOf(chunk);
+                case Cause.machine:
+                    return MACHINE_RANK;
+            }
+        }
+        playerCount = sortByRank!rankOf(ranking, world.graph.chunks.pending());
+    }
+
+    void forgetCauses(ref Graph target) {
+        foreach (slot; caused.slice()) {
+            if (!target.chunks.has(slot.slot) || !target.chunks.at(slot).isQueued) {
+                target.chunks.causes.remove(slot);
+            }
+        }
+        caused.clear();
+    }
+
     void settle(ref Graph target, ref Streamer scanner, uint listVersion) {
         settling = nowMilliseconds();
         foreach (_; 0 .. job.count) {
-            target.chunks.takeChanged();
+            ChunkSlot taken = target.chunks.takeChanged();
+            if (target.chunks.causeOf(taken) != Cause.loading) {
+                caused.append(taken);
+            }
         }
         tallyPass(nowMilliseconds() - began);
         settleWaits(target, scanner);
         settleDeferred(target, listVersion);
         settleGlow(target);
         requeueWaiting(target);
+        forgetCauses(target);
         settling = nowMilliseconds() - settling;
         stage = MeshStage.joined;
     }
@@ -379,6 +413,8 @@ struct MeshBatch {
         }
         workers.release();
         held.release();
+        caused.release();
+        ranking.release();
         gone.release();
     }
 }
@@ -421,10 +457,11 @@ Maybe!ChunkSlot comingAmong(const(MeshBatch)* batch, const(Awaited)[] lacked) {
 
 void meshJob(void* context, size_t index, uint worker) {
     MeshBatch* batch = cast(MeshBatch*) context;
-    meshSlot(batch, batch.graph.chunks.pending()[index], worker);
+    meshSlot(batch, index, worker);
 }
 
-void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
+void meshSlot(MeshBatch* batch, size_t index, uint worker) {
+    ChunkSlot slot = batch.graph.chunks.pending()[index];
     const(Graph)* graph = batch.graph;
     const(Chunk)* chunk = graph.chunks.at(slot);
     WorkerMeshes* output = &batch.workers.ptr[worker];
@@ -439,7 +476,7 @@ void meshSlot(MeshBatch* batch, ChunkSlot slot, uint worker) {
                 output.dropped.append(neighbor.value);
             }
         }
-        if (chunk.isResolving || (*graph).isBesideUnsettled(slot) || (*graph).isLightAwaited(slot)) {
+        if (chunk.isResolving || (*graph).isBesideUnsettled(slot) || (index >= batch.playerCount && (*graph).isLightAwaited(slot))) {
             output.waiting.append(slot);
         } else if (graph.chunks.lightAt(slot).isLightable()) {
             meshChunk(batch, *output, chunk, slot);

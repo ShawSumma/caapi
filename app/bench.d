@@ -31,7 +31,7 @@ import client.system : pauseFor;
 import client.tasks : usableWorkers;
 import client.world : LocalWorld, NearbyStage, NearbyStats, StepPhases;
 import common.character.controller : MovementMode;
-import common.chunks : Wake;
+import common.chunks : Cause, Wake;
 import common.graph : Graph;
 import common.neighbors : needsMesh;
 import common.node : Chunk, ChunkId, ChunkSlot, ChunkState, Drawn, Level, cellIndex;
@@ -403,7 +403,7 @@ void measureLoad(FILE* report, FILE* checks, ref Renderer renderer, ref Game gam
             generatedFrame = Maybe!uint.of(frames);
         }
         if (frames % BENCH_PROGRESS_FRAMES == 0) {
-            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued, workers slept %.0fms so far; scanned to %u, %zu waiting on a building, light to do: room %zu ring %zu light %zu\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog(), game.world.streamer.pool.idleMilliseconds(), game.world.streamer.scanCursor, game.world.streamer.waiting.length, game.world.graph.chunks.roomless.length, game.world.graph.chunks.unringed.length, game.world.graph.chunks.unlit.length);
+            fprintf(report, "loading: frame %u at %.1fs, nearby %zu nodes, %u chunks in flight, %u meshes queued, workers slept %.0fms so far; scanned to %u, %zu waiting on a building, light to do: %zu\n", frames, nowSeconds() - start, game.world.cachedNodes.length, game.world.streamer.inFlight, renderer.meshBacklog(), game.world.streamer.pool.idleMilliseconds(), game.world.streamer.scanCursor, game.world.streamer.waiting.length, game.world.graph.chunks.lightQueued());
             fflush(report);
         }
         pauseUntilFrameEnd(game.world, frameStart);
@@ -516,9 +516,9 @@ void measureEdits(FILE* report, ref Renderer renderer, ref Game game) {
     Maybe!EditTarget target = editTargetNear(renderer, game);
     if (target.exists) {
         ChunkId chunk = ChunkId(game.world.graph.idAt(target.value.slot.slot), target.value.slot.corner);
-        game.world.setVoxel(chunk, target.value.cell, target.value.material);
+        game.world.setVoxel(chunk, target.value.cell, target.value.material, Cause.player);
         uint placed = framesUntilDrawn(renderer, game, target.value.slot);
-        game.world.setVoxel(chunk, target.value.cell, Material.none);
+        game.world.setVoxel(chunk, target.value.cell, Material.none, Cause.player);
         uint broken = framesUntilDrawn(renderer, game, target.value.slot);
         fprintf(report, "edit: a block (%.*s) placed in the open cell before a face of the drawn fine chunk nearest the camera: its chunk's new mesh drawn in frame %u after the edit; broken again: frame %u (0: not within %u frames)\n", cast(int) EDIT_LAMP.length, EDIT_LAMP.ptr, placed, broken, MOST_EDIT_FRAMES);
     } else {

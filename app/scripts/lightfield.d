@@ -34,7 +34,7 @@ enum uint MOST_DARK_SHARE = 20;
 enum uint SHAFT_DEPTH = 12;
 
 void settleLight(ref Script world) {
-    world.game.world.light.settle(world.game.world.graph, Executor(null), Deadline.init);
+    world.game.world.light.settle(world.game.world.graph, Executor(null), Deadline.init, world.game.world.vantage());
 }
 
 void litChunks(ref const Graph graph, ref Array!ChunkSlot found) {

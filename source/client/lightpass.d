@@ -10,9 +10,11 @@ import base.numbers : clamped, higherOf, lowerOf;
 import base.parallel : Executor, ParallelJob;
 import base.vector3 : Vec3;
 import client.meshing : paddedCellCount, paddedIndex;
+import client.ranks : Ranking, Vantage, sortByRank;
+import common.chunks : Cause, LightRank, LightWork;
 import common.color : srgbToLinear;
 import common.graph : Graph, NodeContent;
-import common.lightfield : ChunkLight, GLOW_CHANNELS, LightMark, MOST_LEVEL, MOST_ROOM, OPEN_LEVEL, airOf, glowIn, glowOfLevels, roomIn, skyIn;
+import common.lightfield : ChunkLight, GLOW_CHANNELS, LightMark, LightStage, MOST_LEVEL, MOST_ROOM, OPEN_LEVEL, QUEUED_MARKS, airOf, glowIn, glowOfLevels, roomIn, skyIn;
 import common.material : ByteColor, Materials, isGlowing, isSeeThrough, materialCount;
 import common.neighbors : EVERY_SIDE, acrossBorder, borderCrossed, chunkNeighborSlot, indexIn, isOutside, needsMesh, touchChunksPast;
 import common.node : Chunk, ChunkSlot, ChunkState, cellCount;
@@ -33,14 +35,9 @@ enum size_t LIGHT_BATCH = 2048;
 enum size_t LEAST_TIMED_MARKS = 64;
 enum double MOST_MARKING_SHARE = 0.5;
 enum double LEAST_MARKING_MILLISECONDS = 0.5;
+enum double RERANK_TRAVEL = 0.25;
 
 alias Emissions = ubyte[GLOW_CHANNELS][MOST_MATERIALS];
-
-enum LightStage : ubyte {
-    room,
-    ring,
-    light,
-}
 
 struct LightMade {
     ChunkSlot slot;
@@ -688,28 +685,31 @@ ChunkLight kept(ref const ChunkLight draft, ubyte dimension) {
 struct LightPass {
     Array!LightWorker workers;
     Array!ChunkSlot taken;
+    Ranking ranking;
     Emissions emissions;
     Graph* graph;
     LightStage stage;
     PhaseTimes times;
+    double rankedTravel = 0;
     double markingMs = 0;
     double msPerMarked = 0;
     ulong[LightStage.max + 1] solved;
     ulong[LightStage.max + 1] changed;
 
-    void settle(ref Graph target, Executor executor, Deadline deadline) {
+    void settle(ref Graph target, Executor executor, Deadline deadline, Vantage vantage) {
         if (!target.chunks.isLit()) {
             double start = nowMilliseconds();
             prepare(target, executor.workers());
+            unrankMoved(target, vantage.travel);
             double most = mostMarkingFrom(deadline, start);
             bool going = true;
             while (going) {
-                run(target, executor, deadline);
+                run(target, executor, deadline, vantage);
                 target.pumpAhead(executor);
                 going = !target.chunks.isLightSettled() && !deadline.hasPassed(nowMilliseconds() + lowerOf(target.chunks.relit.length * msPerMarked, most));
             }
             double spreadDone = nowMilliseconds();
-            markRelit(target, executor, markingDeadline(deadline, spreadDone));
+            markRelit(target, executor, markingDeadline(deadline, spreadDone), vantage);
             double ended = nowMilliseconds();
             markingMs += ended - spreadDone;
             times.add(ended - start);
@@ -770,27 +770,71 @@ struct LightPass {
         }
     }
 
-    void run(ref Graph target, Executor executor, Deadline deadline) {
+    void unrankMoved(ref Graph target, double travel) {
+        if (travel - rankedTravel >= RERANK_TRAVEL) {
+            foreach (ref work; target.chunks.ranked[LightRank.closest .. $]) {
+                foreach (index, ref queue; work.queues) {
+                    target.chunks.unranked.queues[index].appendAll(queue.slice());
+                    queue.clear();
+                }
+            }
+            rankedTravel = travel;
+        }
+    }
+
+    void rankWork(ref Graph target, Vantage vantage) {
+        foreach (index, ref queue; target.chunks.unranked.queues) {
+            foreach (slot; queue.slice()) {
+                target.chunks.ranked[vantage.lightRankOf(slot)].queues[index].append(slot);
+            }
+            queue.clear();
+        }
+    }
+
+    void run(ref Graph target, Executor executor, Deadline deadline, Vantage vantage) {
         settleBuried(target, executor);
-        if (target.chunks.roomless.length > 0) {
-            stage = LightStage.room;
-            work(target, target.chunks.roomless, executor, deadline);
-        } else if (target.chunks.unringed.length > 0) {
-            stage = LightStage.ring;
-            work(target, target.chunks.unringed, executor, deadline);
-        } else {
-            stage = LightStage.light;
-            work(target, target.chunks.unlit, executor, deadline);
+        rankWork(target, vantage);
+        size_t rank = 0;
+        while (rank < target.chunks.ranked.length && target.chunks.ranked[rank].length == 0) {
+            rank += 1;
+        }
+        if (rank < target.chunks.ranked.length) {
+            LightWork* first = &target.chunks.ranked[rank];
+            stage = first.firstStage();
+            if (rank == LightRank.player) {
+                target.chunks.lighting = Cause.player;
+            }
+            work(target, first.queues[stage], executor, deadline);
+            target.chunks.lighting = Cause.loading;
+        }
+    }
+
+    size_t claim(ref Graph target, ref const Array!ChunkSlot queue) {
+        size_t read = 0;
+        taken.clear();
+        while (read < queue.length && taken.length < LIGHT_BATCH) {
+            if (target.chunks.claimStage(queue.ptr[read], stage)) {
+                taken.append(queue.ptr[read]);
+            }
+            read += 1;
+        }
+        return read;
+    }
+
+    void putBack(ref Graph target, ref Array!ChunkSlot queue, size_t read, const(ChunkSlot)[] left) {
+        memmove(queue.ptr + left.length, queue.ptr + read, (queue.length - read) * ChunkSlot.sizeof);
+        queue.length = queue.length - read + left.length;
+        foreach (index, slot; left) {
+            queue.ptr[index] = slot;
+            target.chunks.existingLight(slot).marks.set(QUEUED_MARKS[stage]);
         }
     }
 
     void work(ref Graph target, ref Array!ChunkSlot queue, Executor executor, Deadline deadline) {
-        taken.clear();
-        taken.appendAll(queue.slice()[0 .. lowerOf(queue.length, LIGHT_BATCH)]);
+        size_t read = claim(target, queue);
         ParallelJob job = ParallelJob(&lightJob, &this, deadline, taken.length, LIGHT_GRAIN);
         executor.run(&job);
-        memmove(queue.ptr, queue.ptr + job.count, (queue.length - job.count) * ChunkSlot.sizeof);
-        queue.length -= job.count;
+        putBack(target, queue, read, taken.slice()[job.count .. $]);
         foreach (slot; taken.slice()[0 .. job.count]) {
             if (target.chunks.has(slot.slot)) {
                 clearMarks(*target.chunks.existingLight(slot));
@@ -817,14 +861,11 @@ struct LightPass {
     void clearMarks(ref ChunkLight light) const {
         final switch (stage) {
             case LightStage.room:
-                light.marks.clear(LightMark.roomQueued);
                 light.marks.clear(LightMark.roomLapsed);
                 break;
             case LightStage.ring:
-                light.marks.clear(LightMark.ringQueued);
                 break;
             case LightStage.light:
-                light.marks.clear(LightMark.lightQueued);
                 light.marks.clear(LightMark.lightLapsed);
                 break;
         }
@@ -898,7 +939,10 @@ struct LightPass {
         }
     }
 
-    void markRelit(ref Graph target, Executor executor, Deadline deadline) {
+    void markRelit(ref Graph target, Executor executor, Deadline deadline, Vantage vantage) {
+        uint rankOf(ChunkSlot slot) {
+            return vantage.rankOf(slot);
+        }
         double start = nowMilliseconds();
         size_t kept = 0;
         taken.clear();
@@ -913,6 +957,7 @@ struct LightPass {
             }
         }
         target.chunks.relit.length = kept;
+        sortByRank!rankOf(ranking, taken.slice());
         RelitJob context = RelitJob(&target, &this);
         ParallelJob job = ParallelJob(&relitJob, &context, deadline, taken.length, LIGHT_GRAIN);
         executor.run(&job);
@@ -937,6 +982,7 @@ struct LightPass {
         }
         workers.release();
         taken.release();
+        ranking.release();
     }
 }
 
@@ -1062,6 +1108,12 @@ void lapseLight(ref Graph graph, ChunkSlot chunk) {
     if (graph.chunks.at(chunk).isGlowing || graph.chunks.lightAt(chunk).glow !is null) {
         graph.chunks.relight(chunk);
     }
+}
+
+void lapseLightBy(ref Graph graph, ChunkSlot chunk, Cause cause) {
+    graph.chunks.lighting = cause;
+    graph.lapseLight(chunk);
+    graph.chunks.lighting = Cause.loading;
 }
 
 void queueRings(ref Graph graph, const(ChunkSlot)[] chunks) {

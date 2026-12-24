@@ -5,7 +5,7 @@ import base.array : Array;
 import base.maybe : Maybe, MaybeIndex;
 import base.numbers : higherOf, lowerOf;
 import base.stdio : printed;
-import common.material : isHidden;
+import common.material : isEmpty, isHidden;
 import plugins.crafting.crafting : HAND, Product, Recipe, Station, Taken;
 import plugins.crafting.inventory : EQUIPMENT_SLOTS, HOTBAR_SLOTS, PACK_ROWS, Stack;
 import plugins.crafting.items : Item, ItemKind, itemAt, itemCount;
@@ -19,7 +19,7 @@ import plugins.game.hud : Box, CYAN, Column, DIM, GOLD, Hud, LINE_CAPACITY, Pane
 import plugins.game.icons : Icon, TRASH_DRAWING, iconOf;
 import plugins.game.input : CAP_CAPACITY, CLOSE_LABEL, Controls;
 import plugins.game.mining : toolFor;
-import plugins.game.names : NAME_CAPACITY, displayName, itemName, stationName, toolName;
+import plugins.game.names : NAME_CAPACITY, displayName, itemName, stationName, toolName, withArticle;
 import plugins.game.overlays : craftWait;
 import plugins.game.screens : MOST_LINKED, linkLabel, openLinked;
 import plugins.game.slots : sortOf;
@@ -263,7 +263,7 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     equipmentRow(hud, game.inventory, UiKind.slot, content.x, worn + row, cell, hovered);
     trashRow(hud, game, content.x, worn + row, cell, hovered);
     Panel panel = hud.scrollPanel(crafting, Column.first);
-    buildQueue(hud, game, panel);
+    Maybe!Run queued = buildQueue(hud, game, panel);
     Maybe!uint recipe = buildRecipes(hud, game, panel, station);
     if (station == HAND) {
         hud.row(panel, "Place a workbench, furnace or anvil to see more recipes.", DIM);
@@ -271,6 +271,8 @@ void buildItems(ref Hud hud, ref const Game game, Box content, Station station) 
     hud.closeScroll(panel, crafting, Column.first);
     if (hovered.exists && !hovered.value.isEmpty) {
         stackTooltip(hud, game, hovered.value);
+    } else if (queued.exists) {
+        queueTooltip(hud, game, queued.value, game.activeCraft());
     } else if (recipe.exists) {
         recipeTooltip(hud, game, recipe.value);
     }
@@ -306,6 +308,14 @@ void recipeTooltip(ref Hud hud, ref const Game game, uint recipe) {
         count += 1;
     } else if (plan.steps > 1) {
         tips[count] = Tip(printed(planned[], "Ingredients made first: %u", plan.steps - 1), CYAN);
+        count += 1;
+    }
+    char[LINE_CAPACITY] placed;
+    if (!chosen.within.isEmpty) {
+        char[NAME_CAPACITY] storage;
+        char[NAME_CAPACITY] named;
+        const(char)[] within = withArticle(displayName(chosen.withinLabel, storage[]), named[]);
+        tips[count] = Tip(printed(placed[], "Made only while you stand inside %.*s", cast(int) within.length, within.ptr), CYAN);
         count += 1;
     }
     if (plan.shortfall.count == 0) {
@@ -418,7 +428,8 @@ Maybe!uint recipesIn(ref Hud hud, ref const Game game, ref Panel panel, const(Li
     return hovered;
 }
 
-void buildQueue(ref Hud hud, ref const Game game, ref Panel panel) {
+Maybe!Run buildQueue(ref Hud hud, ref const Game game, ref Panel panel) {
+    Maybe!Run hovered;
     if (panel.takes(1)) {
         float side = panel.row - hud.scale;
         float label = hud.columns(6);
@@ -436,13 +447,18 @@ void buildQueue(ref Hud hud, ref const Game game, ref Panel panel) {
                 panel.advance();
                 across = label;
             } else {
-                queueSlot(hud, game, Box(panel.x + across, panel.y, side, side), Run(first, length), active, near);
+                Box slot = Box(panel.x + across, panel.y, side, side);
+                queueSlot(hud, game, slot, Run(first, length), active, near);
+                if (hud.isUnderCursor(slot)) {
+                    hovered = Maybe!Run.of(Run(first, length));
+                }
                 across += side + hud.padding();
                 first += length;
             }
         }
         panel.advance();
     }
+    return hovered;
 }
 
 struct Run {
@@ -483,7 +499,6 @@ void queueSlot(ref Hud hud, ref const Game game, Box slot, Run run, MaybeIndex!u
     hud.hotspot(slot, cancel);
     if (hud.isUnderCursor(slot)) {
         hud.outline(slot, hud.scale, WHITE);
-        queueTooltip(hud, game, run, active);
     }
 }
 

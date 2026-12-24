@@ -11,7 +11,7 @@ import base.numbers : higherOf;
 import client.graphics.renderer : FrameTimes, Listing, UpdatePart;
 import client.graphics.voxels.drawlist : MeshKind, MeshTally;
 import client.growing : TileCounts, aheadTally, paintTallies, tileCounts;
-import client.lightpass : LightPass, LightStage;
+import client.lightpass : LightPass;
 import client.meshpass : PassTally;
 import client.streaming : DriveTimes;
 import client.tiles : PaintedAs;
@@ -19,6 +19,7 @@ import client.tilework : AheadStage, AheadTally;
 import client.world : LocalWorld, NearbyStats, StepPhases, StepTimes;
 import common.chunks : Wake;
 import common.graph : Graph;
+import common.lightfield : LightStage;
 import common.worldgen.blueprint : Blueprint, EdgeRecord;
 import common.worldgen.store : holdsTouch;
 

@@ -1,5 +1,6 @@
 module web.main;
 
+import core.stdc.math : coshf;
 import core.stdc.stdlib : calloc;
 import base.array : Array;
 import base.clock : FrameClock, nowMilliseconds, nowSeconds;
@@ -10,8 +11,15 @@ import base.units : Time;
 import app.linked : LINKAGE, LINKED;
 import client.plugins : Linked, Worlds, gatherWorlds;
 import client.structures : StructureProblem;
+import client.world : LocalWorld;
+import common.graph : Graph;
+import common.neighbors : needsMesh;
+import common.node : ChunkSlot, ChunkState, Drawn;
 import common.settings : CHUNK_DIMENSION;
+import common.traversal : NearbyScratch;
 import contract.flags : Flags;
+import geometry.honeycomb : CORNER_COUNT, Corner, cubeCenter;
+import geometry.lorentz : Point;
 import arbor = plugins.arbor.plugin;
 import babel = plugins.babel.plugin;
 import backrooms = plugins.backrooms.plugin;
@@ -88,6 +96,7 @@ immutable Linked[LINKED.length + WORLD_PLUGINS.length] WEB_PLUGINS = LINKED[] ~ 
 
 enum double FRAME_WORK_MILLISECONDS = 13.0;
 enum double LEAST_TASK_MILLISECONDS = 2.0;
+enum float NEAR_REACH = 1.5f;
 enum size_t NAME_CAPACITY = 32;
 enum size_t STORE_KEY_CAPACITY = 128;
 enum string CONFIG_KEY = "config";
@@ -118,6 +127,8 @@ enum FrameReport : uint {
     submitting,
     tasks,
     exposures,
+    lightQueued,
+    undrawnNear,
 }
 
 extern (C) nothrow @nogc {
@@ -423,6 +434,28 @@ struct Session {
     }
 }
 
+bool isUndrawn(ref const Graph graph, ChunkSlot chunk) {
+    return graph.chunks.at(chunk).state != ChunkState.populated || (graph.needsMesh(chunk) && graph.chunks.at(chunk).drawn == Drawn.none);
+}
+
+uint undrawnWithin(ref const LocalWorld world, float reach) {
+    const(NearbyScratch)* nearby = &world.nearby[world.published];
+    float coshReach = coshf(reach);
+    uint count = 0;
+    if (world.cameraNearbyIndex().exists) {
+        Point!float camera = world.cameraInNearbyFrame() * Point!float.origin();
+        foreach (ref node; nearby.nodes.slice()) {
+            foreach (index; 0 .. CORNER_COUNT) {
+                Corner corner = cast(Corner) index;
+                if (!(camera.coshDistance(node.transform * corner.cubeCenter) > coshReach) && isUndrawn(world.graph, ChunkSlot(node.slot, corner))) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    return count;
+}
+
 uint flagOf(bool condition) {
     if (condition) {
         return 1;
@@ -528,6 +561,8 @@ extern (C) const(double)* web_frame_report(Session* session) {
     report[FrameReport.planning] = session.game.world.streamer.times.plan;
     report[FrameReport.submitting] = session.game.world.streamer.times.submit;
     report[FrameReport.exposures] = session.game.world.streamer.times.exposures;
+    report[FrameReport.lightQueued] = session.game.world.graph.chunks.lightQueued();
+    report[FrameReport.undrawnNear] = undrawnWithin(session.game.world, NEAR_REACH);
     return session.report.ptr;
 }
 
