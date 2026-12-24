@@ -10,6 +10,7 @@ import client.farlands : FarLands, LandPlanes, settleAir;
 import client.farview : FAR_MILLISECONDS, FarStage, FarView, GroundLands, PlacedLands;
 import client.graphics.uniforms : CommonUniforms, HALF_VERTICAL_FOV, commonUniforms, waterUniforms;
 import client.graphics.voxels.drawlist : PLANES_MILLISECONDS;
+import client.texels : Subpixels;
 import client.world : LocalWorld;
 import common.material : Materials;
 
@@ -57,6 +58,7 @@ struct FarScene {
     FarLands lands;
     FarLamps lamps;
     ShellColors shellColors;
+    Subpixels subpixels;
     Maybe!uint epoch;
     double[FarPart.max + 1] partMs = 0;
 
@@ -102,7 +104,7 @@ struct FarScene {
         if (world.graph.structures.blueprint.shell.exists) {
             shellColors.settle(world.graph.structures.blueprint.shell, world.epoch, lamps.surfaces);
         }
-        uniforms = commonUniforms(world, width, height, scale, meshes.detailFill.stage, shellColors);
+        uniforms = commonUniforms(world, width, height, scale, meshes.detailFill.stage, shellColors, subpixels);
         since = nowMilliseconds();
         LandPlanes planes = meshes.settlePlanes(world, pacedDeadline(pace, PLANES_MILLISECONDS));
         since = timePart(FarPart.planes, since);

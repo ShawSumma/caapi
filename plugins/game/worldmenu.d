@@ -6,6 +6,7 @@ import base.maybe : Maybe, MaybeIndex;
 import base.numbers : lowerOf;
 import base.units : Time;
 import client.structures : StructureProblem;
+import common.node : BlockShape;
 import contract.flags : Flags;
 import contract.registry : Choices;
 import contract.sights : SightKind;
@@ -52,6 +53,7 @@ struct SaveEntry {
     double savedAt = 0;
     Rules rules;
     SaveState state;
+    BlockShape shape;
 
     const(char)[] worldName() const return {
         size_t length = 0;

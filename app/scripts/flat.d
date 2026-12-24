@@ -384,6 +384,45 @@ void flatSeveral(ref Script world) {
     world.claim(Topic.crafting, "Asking for more of a recipe when none can be paid for queues nothing and says what is missing.", world.game.crafts.length == QUEUED_BATCHES && notedSince(world, NoteKind.missingIngredients, asked), Measure.of("crafts queued", world.game.crafts.length));
 }
 
+enum string SPOOL_RECIPE = "game:make-spool";
+enum uint SPOOLS_QUEUED = 3;
+enum double SPARE_SECONDS = 15;
+
+void queueSpools(ref Script world, Item wood, Item glass) {
+    world.game.inventory = Inventory.init;
+    world.game.store(Stack(wood, SPOOLS_QUEUED));
+    world.game.store(Stack(glass, SPOOLS_QUEUED));
+    foreach (_; 0 .. SPOOLS_QUEUED) {
+        world.check(world.game.craft(world.game.recipeNamed(SPOOL_RECIPE)), "could not queue a spool");
+    }
+}
+
+void flatSpare(ref Script world) {
+    world.plane(degrees(0));
+    walk.spawn(world);
+    world.game.rules = Rules.creative;
+    Item wood = world.game.named("base:oak-wood");
+    Item glass = world.game.named("base:glass");
+    Item spool = world.game.named("game:spool");
+    uint yield = world.game.crafting.recipes.ptr[world.game.recipeNamed(SPOOL_RECIPE)].yield;
+    queueSpools(world, wood, glass);
+    size_t steps = world.game.crafts.length;
+    world.wait(SPARE_SECONDS);
+    uint made = world.game.inventory.countOf(spool);
+    world.claim(Topic.crafting, "What a queued craft makes too much of is used by the crafts queued after it: three spools, each of a plank and a lens, make planks and lenses once and not three times.", steps == SPOOLS_QUEUED + 2 && world.game.crafts.length == 0 && made == SPOOLS_QUEUED * yield && world.game.inventory.countOf(wood) == SPOOLS_QUEUED - 1 && world.game.inventory.countOf(glass) == SPOOLS_QUEUED - 1, Measure.of("steps queued", steps), Measure.of("spools made", made), Measure.of("wood left", world.game.inventory.countOf(wood)), Measure.of("glass left", world.game.inventory.countOf(glass)));
+    queueSpools(world, wood, glass);
+    world.game.cancelCraft(0);
+    size_t left = world.game.crafts.length;
+    world.wait(SPARE_SECONDS);
+    uint after = world.game.inventory.countOf(spool);
+    world.claim(Topic.crafting, "Cancelling a craft whose spare parts later ones were waiting for queues those parts again, and the later crafts are made.", left == SPOOLS_QUEUED - 1 + 2 && world.game.crafts.length == 0 && after == (SPOOLS_QUEUED - 1) * yield && world.game.inventory.countOf(wood) == SPOOLS_QUEUED - 1, Measure.of("steps after cancelling", left), Measure.of("spools made", after), Measure.of("wood left", world.game.inventory.countOf(wood)));
+    world.game.inventory = Inventory.init;
+    world.game.inventory.slots[0] = Stack(world.game.named("ship:kick-frame"), 1);
+    world.check(world.game.craft(world.game.recipeNamed("ship:strap-glider")), "could not queue a glider from a kick-frame");
+    world.wait(secondsOf(world, "ship:strap-glider") + MINING_SLACK_SECONDS);
+    world.claim(Topic.crafting, "A thing that can be worn is still an ingredient: a kick-frame in the pack is made into a glider.", world.game.crafts.length == 0 && world.game.inventory.countOf(world.game.named("game:glider")) == 1, Measure.of("steps left", world.game.crafts.length));
+}
+
 bool notedSince(ref Script world, NoteKind kind, Time since) {
     size_t index = 0;
     while (index < world.game.notes.length && !(world.game.notes.ptr[index].kind == kind && !(world.game.notes.ptr[index].at < since))) {

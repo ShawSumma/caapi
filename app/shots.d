@@ -81,6 +81,8 @@ ExitStatus withOffscreen(alias work)(Arguments arguments, uint width, uint heigh
         Renderer* renderer = cast(Renderer*) malloc(Renderer.sizeof);
         *renderer = Renderer.init;
         ClientConfig config;
+        arguments.applySettings(config);
+        renderer.far.subpixels = config.subpixels;
         renderer.swapchain.scaleSetting = config.renderScale.value;
         if (arguments.renderScale.exists) {
             renderer.swapchain.scaleSetting = arguments.renderScale.value;
@@ -102,7 +104,10 @@ ExitStatus withOffscreen(alias work)(Arguments arguments, uint width, uint heigh
 ExitStatus withOnDemandGame(alias work)(Arguments arguments, uint width, uint height) {
     ExitStatus onRenderer(FILE* report, ref Renderer renderer) {
         ClientConfig config;
-        Game game = Game.make(arguments.worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
+        arguments.applySettings(config);
+        Worldgen worldgen = arguments.worldgen;
+        worldgen.shape = config.blockShape;
+        Game game = Game.make(worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
         game.world.renderRadius = arguments.renderRadius;
         game.supply = ChunkSupply.onDemand;
         ExitStatus status = placedStatus(game, arguments);
@@ -152,7 +157,10 @@ ExitStatus renderSave(Arguments arguments, FILE* report, ref Renderer renderer, 
         return ExitStatus.failed;
     } else {
         ClientConfig config;
-        Game game = Game.make((*arguments.worlds).worldgenOf(WorldPick(world.value, PickKind.world)), config.reach, arguments.worlds, &LINKAGE, usableWorkers());
+        arguments.applySettings(config);
+        Worldgen worldgen = (*arguments.worlds).worldgenOf(WorldPick(world.value, PickKind.world));
+        worldgen.shape = entry.value.shape;
+        Game game = Game.make(worldgen, config.reach, arguments.worlds, &LINKAGE, usableWorkers());
         game.rules = entry.value.rules;
         game.world.renderRadius = arguments.renderRadius;
         game.supply = ChunkSupply.onDemand;

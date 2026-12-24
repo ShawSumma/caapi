@@ -17,7 +17,7 @@ import geometry.lorentz : Point;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.crafting.items : Item;
 import plugins.game.bindings : Rules;
-import plugins.game.config : ClientConfig;
+import plugins.game.config : ClientConfig, Setting, choicesOf;
 import plugins.game.crafts : cancelCraft, craft;
 import plugins.game.game : ChunkSupply, Game;
 import plugins.game.ui : Click, Screen, UiKind;
@@ -71,6 +71,27 @@ void saveOutrun(ref Script world) {
     }
     saved.release();
     writer.bytes.release();
+}
+
+void saveSettings(ref Script world) {
+    uint compared = 0;
+    uint kept = 0;
+    foreach (index; 0 .. Setting.max + 1) {
+        Setting setting = cast(Setting) index;
+        foreach (choice; 0 .. choicesOf(setting).length) {
+            ClientConfig config = ClientConfig.make(world.game.linkage.extras);
+            config.set(setting, choice);
+            Array!char text;
+            config.write(world.game.linkage.extras, text);
+            ClientConfig read = ClientConfig.fromText(world.game.linkage.extras, text.slice());
+            text.release();
+            compared += 1;
+            if (config.valueOf(setting) == choice && read.valueOf(setting) == choice) {
+                kept += 1;
+            }
+        }
+    }
+    world.claim(Topic.saves, "Every choice on the settings screen is still chosen when the settings are read back.", compared > 0 && kept == compared, Measure.of("choices", compared), Measure.of("read back", kept));
 }
 
 enum uint OLDER_SAVE_FORMAT = 16;

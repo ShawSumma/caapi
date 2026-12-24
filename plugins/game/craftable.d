@@ -3,7 +3,8 @@ module plugins.game.craftable;
 import base.array : Array;
 import base.units : Time;
 import plugins.crafting.crafting : Recipe, Station, canCraft;
-import plugins.game.crafts : canQueue, isRepeatedUpgrade;
+import plugins.crafting.inventory : Inventory;
+import plugins.game.crafts : canQueue, canQueueFrom, isRepeatedUpgrade, stockOf;
 import plugins.game.game : Game, System;
 import plugins.game.save : Reader, Remap, Section, Writer, putName, takeName;
 
@@ -28,9 +29,15 @@ bool hasBeenCraftable(ref const Game game, uint recipe) {
 }
 
 Craftable standingOf(ref const Game game, uint recipe) {
-    if (game.canQueue(recipe) && game.inventory.canCraft(game.crafting.recipes.ptr[recipe])) {
+    Inventory stock = stockOf(game);
+    return standingFrom(game, recipe, stock);
+}
+
+Craftable standingFrom(ref const Game game, uint recipe, ref const Inventory stock) {
+    bool queueable = game.canQueueFrom(recipe, stock);
+    if (queueable && game.inventory.canCraft(game.crafting.recipes.ptr[recipe])) {
         return Craftable.now;
-    } else if (game.canQueue(recipe)) {
+    } else if (queueable) {
         return Craftable.through;
     } else if (hasBeenCraftable(game, recipe) || game.isRepeatedUpgrade(recipe)) {
         return Craftable.lacking;
@@ -41,9 +48,10 @@ Craftable standingOf(ref const Game game, uint recipe) {
 
 Array!Listing listingsAt(ref const Game game, Station station) {
     Array!Listing found;
+    Inventory stock = stockOf(game);
     foreach (index, ref recipe; game.crafting.recipes.slice()) {
         if (recipe.station == station) {
-            found.append(Listing(cast(uint) index, standingOf(game, cast(uint) index)));
+            found.append(Listing(cast(uint) index, standingFrom(game, cast(uint) index, stock)));
         }
     }
     return found;

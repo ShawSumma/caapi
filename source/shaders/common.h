@@ -47,6 +47,9 @@ BOUND(0, 0) uniform Common {
     float shape_distance;
     float mark_rim;
     float dark_sight;
+    float subpixels;
+    uint subpixel_fit;
+    float cube_scale;
     uvec4 hazy_materials[2];
     uvec4 clear_materials[2];
     uvec4 faceted_materials[2];

@@ -8,7 +8,7 @@ import base.stdio : printed;
 import base.units : Time;
 import contract.sights : SightKind;
 import plugins.game.bindings : Bound, Extra, RULES_TITLES, Rules, boundCount, infoOf, isAllowed;
-import plugins.game.config : SETTING_RANGES, Setting, shareOf, valueAtShare;
+import plugins.game.config : SETTING_RANGES, Setting, choicesOf, shareOf, valueAtShare;
 import plugins.game.game : Game;
 import plugins.game.hud : Box, Column, DIM, GOLD, Hud, LINE_CAPACITY, Panel, RED, WHITE;
 import plugins.game.input : Controls, keyLabel;
@@ -197,6 +197,10 @@ const(char)[] settingText(Setting setting, float value, char[] buffer) {
         case Setting.backdropShade:
         case Setting.renderScale:
             return printed(buffer, "%.0f%%", cast(double)(value * 100));
+        case Setting.subpixels:
+        case Setting.subpixelFit:
+        case Setting.blockShape:
+            return choicesOf(setting)[cast(size_t) value].label;
     }
 }
 
@@ -205,7 +209,22 @@ Setting settingOf(uint index) {
 }
 
 float settingValueOf(uint index) {
-    return valueAtShare(settingOf(index), cast(float)(index % SLIDER_NOTCHES) / (SLIDER_NOTCHES - 1));
+    uint notch = index % SLIDER_NOTCHES;
+    if (choicesOf(settingOf(index)).length > 0) {
+        return notch;
+    } else {
+        return valueAtShare(settingOf(index), cast(float) notch / (SLIDER_NOTCHES - 1));
+    }
+}
+
+void settingChoices(ref Hud hud, ref Panel panel, Setting setting) {
+    uint chosen = cast(uint) hud.config.valueOf(setting);
+    Choice choiceAt(uint index, char[] buffer) {
+        UiAction choose = {kind: UiKind.setting, index: cast(uint) setting * SLIDER_NOTCHES + index};
+        return Choice(choicesOf(setting)[index].label, choose, markOf(index == chosen));
+    }
+    hud.row(panel, SETTING_RANGES[setting].label, WHITE);
+    choiceGrid(hud, panel, 0, "", cast(uint) choicesOf(setting).length, &choiceAt);
 }
 
 void sliderRow(ref Hud hud, ref Panel panel, float value, Setting setting) {
@@ -245,6 +264,11 @@ void buildSettings(ref Hud hud, Box area) {
         sliderRow(hud, panel, hud.config.valueOf(setting), setting);
     }
     hud.row(panel, "A higher render scale looks sharper but lowers the frame rate.", DIM);
+    settingChoices(hud, panel, Setting.subpixels);
+    settingChoices(hud, panel, Setting.subpixelFit);
+    hud.row(panel, "Blocks are not perfect cubes. The square shape gives their shorter sides fewer pixels.", DIM);
+    settingChoices(hud, panel, Setting.blockShape);
+    hud.row(panel, "Even volume squeezes blocks so that each holds about as much. Even edges squeezes them less, so their sides are closer in length. A saved world keeps the shape it was made with.", DIM);
     hud.closeScroll(panel, content, Column.first);
 }
 

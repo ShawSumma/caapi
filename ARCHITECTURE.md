@@ -43,6 +43,7 @@ build/caapi-headless --help                          # the other checks, censuse
 build/caapi --screenshot <png> <view>                # render a view
 build/caapi --screenshot <png> --save <file>         # render where a save stands
                                                      # both name what lies straight ahead
+                                                     # and take --set <name>=<value>
 build/caapi --film <directory> <film>                # render a film
 build/caapi --bench-load --brief [--legs N]          # load, flight and frame times
 build/caapi --help
@@ -90,6 +91,9 @@ build/caapi --help
 - A chunk's cells are spaced geometrically. Convert with `gridToCube` and
   `cubeToGrid`, and step off a chunk with `hopCell`, `acrossBorder` or
   `materialNear`.
+- `BlockShape` picks the spacing: even volume, or less squeezed so that edges
+  are nearer in length. It is part of the `Worldgen`, since the land is laid on
+  it. New worlds take it from the settings and a save keeps its own.
 
 ## Generation and threads
 
@@ -275,6 +279,10 @@ build/caapi --help
   the body stands on the plain blocks for that step (`freed`).
 - A ray through plain blocks overlaps a little at the border of a chunk
   (`SEAM_OVERLAP`), so it cannot slip between two (`flat/seams`).
+- Texture grain is noise sampled at the middle of each texture pixel, or
+  smoothly when they are off (`Subpixels`). `subpixels_on` in `voxels.vert`
+  counts them along each side of a face: the same both ways, or fitted to the
+  sides' lengths so that they come out nearly square.
 - A `faceted` material is drawn as crystal faces inside the block, taking the
   colour of the crystal around them.
 - Water is a `clear` material: absorption along the path in water, a Fresnel

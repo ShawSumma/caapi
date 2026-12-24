@@ -7,6 +7,8 @@ import base.stdio : printed;
 import client.growing : WorldStep, growthProblem;
 import client.hosting : MESSAGE_CAPACITY;
 import client.structures : StructureProblem;
+import common.node : BlockShape;
+import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
 import plugins.game.game : Game;
 import plugins.game.input : Request;
@@ -100,6 +102,9 @@ struct WorldFlow {
     SaveName standingName;
     Saving standingSaving;
     double lastSave = 0;
+    BlockShape newShape;
+    BlockShape shape;
+    BlockShape standingShape;
     Saving saving;
     Standing place;
 
@@ -180,10 +185,12 @@ struct WorldFlow {
     void chooseSave(ref const Game game) {
         const(char)[] world = (*game.plugins).pickWorldName(current);
         MaybeIndex!uint latest = latestOf(game.worlds.saves.slice(), world, rules);
+        shape = newShape;
         if (current.kind == PickKind.scene) {
             saving = Saving.scene;
         } else if (latest.exists) {
             useName(game.worlds.saves.ptr[latest.value].name);
+            shape = game.worlds.saves.ptr[latest.value].shape;
         } else {
             useName(freshName(game.worlds.saves.slice(), world));
         }
@@ -275,6 +282,11 @@ struct WorldFlow {
 
     StructureProblem start(ref Game game) {
         standingRules = rules;
+        Worldgen worldgen = game.world.graph.worldgen;
+        if (worldgen.shape != shape) {
+            worldgen.shape = shape;
+            game.rebuildWorld(worldgen);
+        }
         StructureProblem problem = fill(game);
         if (!problem.isPresent) {
             listSaves(game);
@@ -290,6 +302,7 @@ struct WorldFlow {
         game.worlds.stage = MenuStage.playing;
         standing = current;
         standingRules = rules;
+        standingShape = shape;
         standingName = saveName;
         standingSaving = saving;
         hooks.entered(hooks.host, game);
@@ -311,6 +324,7 @@ struct WorldFlow {
         } else {
             current = WorldPick(world.value, PickKind.world);
             rules = entry.rules;
+            shape = entry.shape;
             useName(openedName(game, entry));
             begin(game);
         }
@@ -319,6 +333,7 @@ struct WorldFlow {
     void enterFresh(ref Game game, WorldPick pick, Rules chosen) {
         current = pick;
         rules = chosen;
+        shape = newShape;
         if (pick.kind == PickKind.scene) {
             saving = Saving.scene;
         } else {
@@ -339,7 +354,9 @@ struct WorldFlow {
 
     StructureProblem enter(ref Game game) {
         game.rules = rules;
-        game.rebuildWorld((*game.plugins).worldgenOf(current));
+        Worldgen worldgen = (*game.plugins).worldgenOf(current);
+        worldgen.shape = shape;
+        game.rebuildWorld(worldgen);
         game.startOver();
         game.worlds.failure = StructureProblem.init;
         StructureProblem problem = fill(game);
@@ -353,6 +370,7 @@ struct WorldFlow {
     void retreat(ref Game game, StructureProblem failure) {
         current = standing;
         rules = standingRules;
+        shape = standingShape;
         saveName = standingName;
         saving = standingSaving;
         enterInstead(game, failure);
@@ -392,6 +410,7 @@ struct WorldFlow {
         store.remove(store.host, game.worlds.saves.ptr[index].name);
         if (game.worlds.current == MaybeIndex!uint.of(index)) {
             saving = Saving.enabled;
+            shape = newShape;
             begin(game);
         }
         listSaves(game);

@@ -17,8 +17,7 @@ const uint BITS_PER_WORD = 32u;
 const uint BITS_PER_VECTOR = 128u;
 const float AXIS_SEED = 0.37;
 const float FADE_STARTS = 0.75;
-const float GRAIN_INTERVALS = 16.0;
-const float GRAIN_SIDE = 17.0;
+const uint FIT_SQUARE = 1u;
 const uint CLEAR_SOLID = 0u;
 const float SOLID_OVERLAP = 0.001;
 
@@ -26,7 +25,7 @@ STAGE_LINK(0) out vec3 texcoords;
 STAGE_LINK(1) flat out float glowing;
 STAGE_LINK(2) flat out vec4 sight_seed;
 STAGE_LINK(3) out vec2 face_uv;
-STAGE_LINK(4) out vec3 grain_uv;
+STAGE_LINK(4) flat out vec3 grain_tile;
 STAGE_LINK(5) out vec3 recolor;
 STAGE_LINK(6) centroid out vec4 world_point;
 STAGE_LINK(7) flat out float clearing;
@@ -122,6 +121,24 @@ vec3 cube_of(uvec3 grid) {
     return cube_at(vec3(grid));
 }
 
+float edge_length(vec3 middle, vec3 edge) {
+    float along = dot(middle, edge);
+    return sqrt(dot(edge, edge) + along * along / (1.0 - dot(middle, middle)));
+}
+
+vec2 subpixels_on(uvec3 low, uvec3 across, uvec3 along) {
+    if (subpixel_fit != FIT_SQUARE || subpixels == 0.0) {
+        return vec2(subpixels);
+    } else {
+        vec3 near = cube_scale * cube_of(low);
+        vec3 far = cube_scale * cube_of(low + across + along);
+        vec3 middle = 0.5 * (near + far);
+        vec3 span = far - near;
+        vec2 lengths = vec2(edge_length(middle, span * vec3(across)), edge_length(middle, span * vec3(along)));
+        return max(round(subpixels * lengths / max(lengths.x, lengths.y)), vec2(1.0));
+    }
+}
+
 void main() {
     uint vertex_index = uint(VERTEX_INDEX);
     Face face = load_face(vertex_index / VERTICES_PER_FACE);
@@ -134,7 +151,7 @@ void main() {
     vec4 beyond = draw.transform * vec4(cube_of(grid + step_along(axis) * face_size(face)), 1.0);
     vec2 on_layer = vec2(corner);
     uint window = face_window(face);
-    grain_uv = vec3((0.5 + vec2(corner) * GRAIN_INTERVALS) / GRAIN_SIDE, float(window));
+    grain_tile = vec3(subpixels_on(grid, step_along((axis + 1u) % 3u) * face_size(face), step_along((axis + 2u) % 3u) * face_size(face)), float(window));
     if (((framed_materials[material / BITS_PER_WORD] >> (material % BITS_PER_WORD)) & 1u) == 0u) {
         on_layer = (vec2(corner) + vec2(window % WINDOWS_PER_SIDE, window / WINDOWS_PER_SIDE)) / float(WINDOWS_PER_SIDE);
     }

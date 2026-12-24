@@ -22,12 +22,13 @@ import client.sampler : Profiling;
 import client.world : RENDER_RADIUS;
 import common.worldgen.generation : Worldgen;
 import plugins.game.bindings : Rules;
-import plugins.game.config : ClientConfig, PitchAxis;
+import plugins.game.config : ClientConfig, ConfigEntry, PitchAxis;
 import plugins.game.menuscreen : DEFAULT_MOUSE_TURN;
 
 enum uint SCREENSHOT_WIDTH = 640;
 enum uint SCREENSHOT_HEIGHT = 360;
 enum float MOST_COUNT = 1 << 20;
+enum uint MOST_GIVEN_SETTINGS = 9;
 enum string DEFAULT_CONFIG = "caapi.cfg";
 template PlaceNamesFrom(size_t index) {
     static if (index + 1 == LOAD_PLACES.length) {
@@ -48,6 +49,7 @@ enum Option : ubyte {
     config,
     sensitivity,
     invertY,
+    setting,
     renderRadius,
     worldgen,
     capture,
@@ -77,6 +79,7 @@ immutable OptionSpec[Option.max + 1] OPTIONS = [
     Option.config: OptionSpec("--config", "<file>", "Settings file. Default: " ~ DEFAULT_CONFIG ~ " in the current folder."),
     Option.sensitivity: OptionSpec("--sensitivity", "<percent>", "Mouse speed, in percent."),
     Option.invertY: OptionSpec("--invert-y", "", "Invert looking up and down."),
+    Option.setting: OptionSpec("--set", "<name>=<value>", "Use another value for a setting, written as in the settings file. Can be given more than once."),
     Option.renderRadius: OptionSpec("--render-radius", "<distance>", "How far to draw."),
     Option.capture: OptionSpec("--capture", "<file>", "Record the session to a file."),
     Option.replay: OptionSpec("--replay", "<recording>", "Render a recorded session to numbered PNG files, 30 for each second, in the --film folder."),
@@ -145,6 +148,8 @@ struct Arguments {
     uint benchWidth = SCREENSHOT_WIDTH;
     uint benchHeight = SCREENSHOT_HEIGHT;
     Maybe!float renderScale;
+    const(char)*[MOST_GIVEN_SETTINGS] settings;
+    uint settingCount;
     PitchAxis pitchAxis;
     RunKind kind;
     Profiling profiling;
@@ -178,6 +183,9 @@ struct Arguments {
                 break;
             case Option.invertY:
                 pitchAxis = PitchAxis.inverted;
+                break;
+            case Option.setting:
+                parseSetting(cursor.next());
                 break;
             case Option.renderRadius:
                 parsePositive(renderRadius, option, cursor.next());
@@ -292,6 +300,23 @@ struct Arguments {
         }
     }
 
+    void parseSetting(const(char)* text) {
+        if (ConfigEntry.fromLine(sliceOf(text)).key.length == 0) {
+            error = StartupError(null, "needs <name>=<value>, not", text, OPTIONS[Option.setting].name);
+        } else if (settingCount == MOST_GIVEN_SETTINGS) {
+            error = StartupError(null, "was given too many times. Remove", text, OPTIONS[Option.setting].name);
+        } else {
+            settings[settingCount] = text;
+            settingCount += 1;
+        }
+    }
+
+    void applySettings(ref ClientConfig config) const {
+        foreach (text; settings[0 .. settingCount]) {
+            config.apply(LINKAGE.extras, ConfigEntry.fromLine(sliceOf(text)));
+        }
+    }
+
     void parseSensitivity(const(char)* text) {
         Maybe!float percent = numberIn(text);
         if (percent.exists) {
@@ -348,6 +373,8 @@ struct Arguments {
             return StartupError(null, "works only with --bench-load and --screenshot", null, OPTIONS[Option.width].name);
         } else if (renderScale.exists && kind != RunKind.benchLoad) {
             return onlyFor(Option.renderScale, Option.benchLoad);
+        } else if (settingCount > 0 && kind == RunKind.benchLoad) {
+            return StartupError(null, "cannot be used with --bench-load", null, OPTIONS[Option.setting].name);
         } else if (framesPrefix !is null && kind != RunKind.benchLoad) {
             return onlyFor(Option.frames, Option.benchLoad);
         } else if (drive !is null && screenshotPath !is null) {
@@ -383,6 +410,7 @@ ExitStatus runWindowed(Arguments arguments) {
     Session* session = cast(Session*) malloc(Session.sizeof);
     *session = Session.init;
     session.config = ClientConfig.fromFile(LINKAGE.extras, arguments.configPath);
+    arguments.applySettings(session.config);
     session.configPath = arguments.configPath;
     session.controls.bindings = session.config.bindings;
     session.chosenSave = arguments.savePath;

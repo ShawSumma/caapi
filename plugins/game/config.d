@@ -8,6 +8,8 @@ import base.names : textFor;
 import base.numbers : clamped;
 import base.stdio : FILE, fclose, fgets, fopen, printed;
 import base.units : Angle, AngularSpeed, Length, Ratio;
+import client.texels : SubpixelFit, Subpixels;
+import common.node : BlockShape;
 import plugins.game.bindings : BINDING_PREFIX, Bindings, Bound, Extra, boundCount, nameOf;
 
 enum size_t CONFIG_LINE_CAPACITY = 256;
@@ -30,6 +32,49 @@ enum Setting : ubyte {
     menuOpacity,
     backdropShade,
     renderScale,
+    subpixels,
+    subpixelFit,
+    blockShape,
+}
+
+struct SettingChoice {
+    string label;
+    string written;
+}
+
+immutable ubyte[5] SUBPIXEL_COUNTS = [0, 2, 4, 8, 16];
+immutable SettingChoice[SUBPIXEL_COUNTS.length] SUBPIXEL_CHOICES = [SettingChoice("Off", "off"), SettingChoice("2", "2"), SettingChoice("4", "4"), SettingChoice("8", "8"), SettingChoice("16", "16")];
+immutable SettingChoice[SubpixelFit.max + 1] FIT_CHOICES = [
+    SubpixelFit.sameCount: SettingChoice("Same count both ways", "same"),
+    SubpixelFit.square: SettingChoice("As square as they fit", "square"),
+];
+immutable SettingChoice[BlockShape.max + 1] SHAPE_CHOICES = [
+    BlockShape.evenVolume: SettingChoice("Even volume", "volume"),
+    BlockShape.evenEdges: SettingChoice("Even edges", "edges"),
+];
+
+const(SettingChoice)[] choicesOf(Setting setting) {
+    final switch (setting) {
+        case Setting.sensitivity:
+        case Setting.menuOpacity:
+        case Setting.backdropShade:
+        case Setting.renderScale:
+            return null;
+        case Setting.subpixels:
+            return SUBPIXEL_CHOICES[];
+        case Setting.subpixelFit:
+            return FIT_CHOICES[];
+        case Setting.blockShape:
+            return SHAPE_CHOICES[];
+    }
+}
+
+uint indexOfCount(ubyte count) {
+    uint index = 0;
+    while (index + 1 < SUBPIXEL_COUNTS.length && SUBPIXEL_COUNTS[index] != count) {
+        index += 1;
+    }
+    return index;
 }
 
 enum SettingScale : ubyte {
@@ -49,6 +94,9 @@ immutable SettingRange[Setting.max + 1] SETTING_RANGES = [
     Setting.menuOpacity: SettingRange("Menu opacity", 0.2f, 1.0f, SettingScale.linear),
     Setting.backdropShade: SettingRange("Darkness behind menus", 0.0f, 0.95f, SettingScale.linear),
     Setting.renderScale: SettingRange("Render scale", 1.0f, 2.0f, SettingScale.linear),
+    Setting.subpixels: SettingRange("Texture pixels along a block", 0, SUBPIXEL_CHOICES.length - 1, SettingScale.linear),
+    Setting.subpixelFit: SettingRange("Texture pixel shape", 0, FIT_CHOICES.length - 1, SettingScale.linear),
+    Setting.blockShape: SettingRange("Block shape in new worlds", 0, SHAPE_CHOICES.length - 1, SettingScale.linear),
 ];
 
 float shareOf(Setting setting, float value) {
@@ -80,6 +128,8 @@ struct ClientConfig {
     Ratio menuOpacity = Ratio(0.96f);
     Ratio backdropShade = Ratio(0.5f);
     Ratio renderScale = Ratio(2.0f);
+    Subpixels subpixels;
+    BlockShape blockShape;
     PitchAxis pitchAxis;
 
     float valueOf(Setting setting) const {
@@ -92,6 +142,24 @@ struct ClientConfig {
                 return backdropShade.value;
             case Setting.renderScale:
                 return renderScale.value;
+            case Setting.subpixels:
+                return indexOfCount(subpixels.perEdge);
+            case Setting.subpixelFit:
+                return subpixels.fit;
+            case Setting.blockShape:
+                return blockShape;
+        }
+    }
+
+    string writtenChoice(Setting setting) const {
+        return choicesOf(setting)[cast(size_t) valueOf(setting)].written;
+    }
+
+    void choose(Setting setting, const(char)[] written) {
+        foreach (index, choice; choicesOf(setting)) {
+            if (choice.written == written) {
+                set(setting, index);
+            }
         }
     }
 
@@ -110,6 +178,15 @@ struct ClientConfig {
                 break;
             case Setting.renderScale:
                 renderScale = Ratio(kept);
+                break;
+            case Setting.subpixels:
+                subpixels.perEdge = SUBPIXEL_COUNTS[cast(size_t) kept];
+                break;
+            case Setting.subpixelFit:
+                subpixels.fit = cast(SubpixelFit) kept;
+                break;
+            case Setting.blockShape:
+                blockShape = cast(BlockShape) kept;
                 break;
         }
     }
@@ -160,6 +237,9 @@ struct ClientConfig {
         text.appendAll(printed(line[], "menu_opacity = %g\n", cast(double) menuOpacity.value));
         text.appendAll(printed(line[], "backdrop_shade = %g\n", cast(double) backdropShade.value));
         text.appendAll(printed(line[], "render_scale = %g\n", cast(double) renderScale.value));
+        text.appendAll(printed(line[], "texture_pixels = %s\n", writtenChoice(Setting.subpixels).ptr));
+        text.appendAll(printed(line[], "texture_pixel_shape = %s\n", writtenChoice(Setting.subpixelFit).ptr));
+        text.appendAll(printed(line[], "block_shape = %s\n", writtenChoice(Setting.blockShape).ptr));
         text.appendAll(printed(line[], "invert_y = %s\n", textFor(pitchAxis == PitchAxis.inverted, "yes", "no")));
         foreach (id; 0 .. extras.boundCount()) {
             const(char)[] action = extras.nameOf(Bound(cast(ubyte) id));
@@ -184,6 +264,12 @@ struct ClientConfig {
             set(Setting.backdropShade, strtof(entry.value.ptr, null));
         } else if (entry.key == "render_scale") {
             set(Setting.renderScale, strtof(entry.value.ptr, null));
+        } else if (entry.key == "texture_pixels") {
+            choose(Setting.subpixels, entry.value);
+        } else if (entry.key == "texture_pixel_shape") {
+            choose(Setting.subpixelFit, entry.value);
+        } else if (entry.key == "block_shape") {
+            choose(Setting.blockShape, entry.value);
         } else if (entry.key == "invert_y") {
             pitchAxis = PitchAxis.normal;
             if (entry.value == "1" || entry.value == "true" || entry.value == "yes" || entry.value == "on") {

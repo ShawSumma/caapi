@@ -54,7 +54,7 @@ STAGE_LINK(0) in vec3 texcoords;
 STAGE_LINK(1) flat in float glowing;
 STAGE_LINK(2) flat in vec4 sight_seed;
 STAGE_LINK(3) in vec2 face_uv;
-STAGE_LINK(4) in vec3 grain_uv;
+STAGE_LINK(4) flat in vec3 grain_tile;
 STAGE_LINK(5) in vec3 recolor;
 STAGE_LINK(6) centroid in vec4 world_point;
 STAGE_LINK(7) flat in float clearing;
@@ -94,19 +94,39 @@ vec3 seen_with_sight(vec3 lit) {
     return mix(lit, vec3(grey + star), sight_seed.w);
 }
 
-vec4 grain_at(float scale, float bias) {
-    return texture(grain_noise, vec3(grain_uv.xy * scale, grain_uv.z), bias);
+vec2 grain_spot(vec2 across) {
+    return (0.5 + across * TEXELS_PER_BLOCK) * GRAIN_TEXEL;
+}
+
+vec2 subpixel_middle() {
+    vec2 counts = grain_tile.xy;
+    vec2 at = face_uv * counts - 0.5;
+    vec2 low = floor(at);
+    vec2 widths = fwidth(face_uv) * counts;
+    if (counts.x > 0.0) {
+        vec2 blended = clamp((at - low - 0.5) / max(widths, vec2(LEAST_SEEN)) + 0.5, 0.0, 1.0);
+        return grain_spot((clamp(low + blended, vec2(0.0), counts - 1.0) + 0.5) / counts);
+    } else {
+        return grain_spot(face_uv);
+    }
+}
+
+vec4 grain_at(vec2 middle, float scale, float widened) {
+    float stretch = TEXELS_PER_BLOCK * GRAIN_TEXEL * scale * widened;
+    return textureGrad(grain_noise, vec3(middle * scale, grain_tile.z), dFdx(face_uv) * stretch, dFdy(face_uv) * stretch);
 }
 
 vec4 grain_octaves(float bias) {
+    vec2 middle = subpixel_middle();
+    float widened = exp2(bias);
     if (grain_scales == vec4(1.0)) {
-        return texture(grain_noise, grain_uv, bias) * 2.0 - 1.0;
+        return grain_at(middle, 1.0, widened) * 2.0 - 1.0;
     } else {
         vec4 made = vec4(
-            grain_at(grain_scales.x, bias).x,
-            grain_at(grain_scales.y, bias).y,
-            grain_at(grain_scales.z, bias).z,
-            grain_at(grain_scales.w, bias).w
+            grain_at(middle, grain_scales.x, widened).x,
+            grain_at(middle, grain_scales.y, widened).y,
+            grain_at(middle, grain_scales.z, widened).z,
+            grain_at(middle, grain_scales.w, widened).w
         );
         return made * 2.0 - 1.0;
     }
@@ -177,7 +197,7 @@ vec4 toward_eye(vec4 at) {
 }
 
 vec4 noise_beside(vec2 texels) {
-    return texture(grain_noise, vec3(grain_uv.xy + texels * GRAIN_TEXEL, grain_uv.z)) * 2.0 - 1.0;
+    return texture(grain_noise, vec3(grain_spot(face_uv) + texels * GRAIN_TEXEL, grain_tile.z)) * 2.0 - 1.0;
 }
 
 vec2 ripple_slope() {

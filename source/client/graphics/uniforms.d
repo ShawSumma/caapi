@@ -13,7 +13,7 @@ import client.graphics.matrices : determinant, matrixMultiply;
 import client.graphics.voxels.drawlist : DetailStage, subPixelReach;
 import client.hosting : cellLengthOf;
 import client.lenses : PlacedLens;
-import client.texels : OCTAVES;
+import client.texels : OCTAVES, Subpixels;
 import client.world : LocalWorld;
 import common.character.features : CellRange, LocalFrame, visitCells;
 import common.color : BandSeeing, COLOR_CHANNELS, ColorMatrix, SEEN_CHANNELS, Seen, srgbToLinear;
@@ -26,7 +26,7 @@ import common.raycast.graph : GraphCastHit;
 import common.worldgen.generation : anchorMotionOf;
 import common.worldgen.shell : MOST_SHELL_REGIONS, NOISE_VARIANCE, WorldShell;
 import contract.material : Material;
-import geometry.honeycomb : CUBE_RADIUS, Face, cubeToNode;
+import geometry.honeycomb : CUBE_RADIUS, Face, cubeScale, cubeToNode;
 import geometry.lorentz : MATRIX_FLOATS, Mat4, Motion, Normal, Point, Vec4, flatten;
 
 enum Angle HALF_VERTICAL_FOV = Angle(cast(float)(45 * RADIANS_PER_DEGREE));
@@ -67,6 +67,9 @@ struct CommonUniforms {
     float shapeDistance;
     float markRim;
     float darkSight;
+    float subpixels;
+    uint subpixelFit;
+    float cubeScale;
     align(4 * float.sizeof) MaterialSet hazyMaterials;
     align(4 * float.sizeof) MaterialSet clearMaterials;
     align(4 * float.sizeof) MaterialSet facetedMaterials;
@@ -405,7 +408,7 @@ struct HighlightTarget {
     Vec4!float[CUBE_CORNERS] corners;
 }
 
-CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors) {
+CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint pixelsTall, float renderScale, DetailStage stage, ref const ShellColors shellColors, Subpixels subpixels) {
     float widthOverHeight = cast(float) pixelsWide / cast(float) pixelsTall;
     DetailUniforms detail = detailUniforms(world.view, stage);
     Frustum frustum = Frustum.fromVerticalTangent(tanf(HALF_VERTICAL_FOV.value) * world.view.fieldTangentScale.value, widthOverHeight);
@@ -447,6 +450,9 @@ CommonUniforms commonUniforms(ref const LocalWorld world, uint pixelsWide, uint 
         world.view.shapeSight(),
         world.view.sought.rim,
         world.view.darkSight,
+        subpixels.perEdge,
+        subpixels.fit,
+        cubeScale(),
         world.graph.materials.hazy,
         world.graph.materials.clear,
         world.graph.materials.faceted,

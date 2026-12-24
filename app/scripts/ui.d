@@ -796,7 +796,7 @@ void uiFits(ref Script world) {
     measured += 1;
     world.game.openScreen(Screen.settings);
     measureFit(world, hud, controls, broken);
-    measured += 1;
+    measured += 1 + measurePages(world, hud, controls, broken);
     world.game.chests.append(Chest(BlockSpot(world.game.machine, world.game.machineCell)));
     world.game.storeInto(world.game.chests.ptr[0].held, Stack(world.game.named("base:dirt"), STACK_LIMIT));
     foreach (station; 0 .. world.game.crafting.stations.length) {

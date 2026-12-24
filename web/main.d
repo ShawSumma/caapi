@@ -299,6 +299,12 @@ struct Session {
             config = ClientConfig.make(LINKAGE.extras);
         }
         controls.bindings = config.bindings;
+        useConfig();
+    }
+
+    void useConfig() {
+        renderer.far.subpixels = config.subpixels;
+        flow.newShape = config.blockShape;
     }
 
     void saveConfig() {
@@ -403,6 +409,7 @@ struct Session {
                 saveConfig();
             } else if (action.exists && action.value.kind == UiKind.setting) {
                 config.set(settingOf(action.value.index), settingValueOf(action.value.index));
+                useConfig();
                 saveConfig();
             } else if (action.exists) {
                 flow.takeAction(game, action.value);

@@ -11,7 +11,7 @@ import base.splitmix : SplitMix;
 import base.vector3 : Vec3;
 import common.graph : Graph, MOST_PARENTS, NodeId, ParentList;
 import common.neighbors : isInside;
-import common.node : ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
+import common.node : BlockShape, ChunkLayout, Materials, Occupancy, Voxels, cellIndex;
 import common.view : GraphView;
 import common.worldgen.building : Building;
 import common.worldgen.climate : CHANNELS, Channel, Climate, ClimateSpan, CoverShift, CubeBox, CubeClimate, LandWeights, NodeClimate, dressedAt, dressedOpenAt, ensureCubeClimate, groundAt, openAt, underAt, uniformRock;
@@ -80,6 +80,7 @@ struct Worldgen {
         StructureWorld structure;
     }
     WorldgenKind kind;
+    BlockShape shape;
 
     static Worldgen makeDefault(ref const Palette palette) {
         return Worldgen.fromStructure(StructureWorld.fromName(palette.world));

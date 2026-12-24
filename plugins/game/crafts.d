@@ -7,7 +7,7 @@ import base.readiness : Readiness;
 import base.units : Time;
 import common.material : MaterialSet, isEmpty;
 import contract.material : Material;
-import plugins.crafting.crafting : HAND, IdSet, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, planRecipe, takeIngredients;
+import plugins.crafting.crafting : HAND, IdSet, Job, Product, Recipe, Reward, Shortfall, Station, Step, Taken, Upgrade, canCraft, jobFor, planRecipe, takeIngredients;
 import plugins.crafting.inventory : Inventory, Stack;
 import plugins.game.air : isUnlit, paceOf;
 import plugins.game.beacons : Beacon, sightingOf;
@@ -89,8 +89,74 @@ IdSet usableStations(ref const Game game) {
     return usable;
 }
 
-RecipePlan planOf(ref const Game game, uint recipe) {
+struct Filled {
+    Inventory left;
+    uint lacking;
+}
+
+Filled fillJob(ref const Game game, ref Job job, ref Inventory from) {
+    Filled made = Filled(job.held);
+    foreach (ref crafting; game.crafts.slice()) {
+        if (crafting.kind == CraftKind.recipe && crafting.job == job.id) {
+            const(Recipe)* recipe = &game.crafting.recipes.ptr[crafting.index];
+            if (crafting.started == Readiness.pending) {
+                foreach (ref need; recipe.needs[0 .. recipe.needed]) {
+                    uint had = lowerOf(need.count, made.left.countAmong(need.accepted));
+                    uint moved = lowerOf(need.count - had, from.countAmong(need.accepted));
+                    made.left.spendAmong(need.accepted, had);
+                    from.moveAmong(job.held, need.accepted, moved, null);
+                    made.lacking += need.count - had - moved;
+                }
+            }
+            if (crafting.step == Step.feeding) {
+                made.left.gain(Stack(recipe.made.item, recipe.yield), null);
+            }
+        }
+    }
+    return made;
+}
+
+void gainAll(ref Inventory into, ref const Inventory from) {
+    foreach (ref stack; from.slots) {
+        if (!stack.isEmpty) {
+            into.gain(stack, null);
+        }
+    }
+}
+
+MaybeIndex!uint lackingJob(ref const Game game, ref Inventory spare) {
+    uint index = 0;
+    uint lacking = 0;
+    while (index < game.jobs.length && lacking == 0) {
+        Job trial = game.jobs.ptr[index];
+        Filled filled = fillJob(game, trial, spare);
+        lacking = filled.lacking;
+        if (lacking == 0) {
+            gainAll(spare, filled.left);
+            index += 1;
+        }
+    }
+    if (index < game.jobs.length) {
+        return MaybeIndex!uint.of(index);
+    } else {
+        return MaybeIndex!uint.init;
+    }
+}
+
+Inventory stockOf(ref const Game game) {
+    Inventory spare;
+    lackingJob(game, spare);
     Inventory stock = game.inventory;
+    gainAll(stock, spare);
+    return stock;
+}
+
+RecipePlan planOf(ref const Game game, uint recipe) {
+    Inventory stock = stockOf(game);
+    return planFrom(game, recipe, stock);
+}
+
+RecipePlan planFrom(ref const Game game, uint recipe, Inventory stock) {
     Array!uint plan;
     IdSet usable = game.usableStations();
     Shortfall shortfall = game.crafting.planRecipe(stock, recipe, 1, plan, 0, usable, game.tables.worn());
@@ -114,7 +180,7 @@ bool isRepeatedUpgrade(ref const Game game, uint recipe) {
 }
 
 bool craft(ref Game game, uint recipe) {
-    Inventory stock = game.inventory;
+    Inventory stock = stockOf(game);
     Array!uint plan;
     IdSet usable = game.usableStations();
     Shortfall shortfall = game.crafting.planRecipe(stock, recipe, 1, plan, 0, usable, game.tables.worn());
@@ -133,7 +199,12 @@ bool craft(ref Game game, uint recipe) {
 }
 
 bool canQueue(ref const Game game, uint recipe) {
-    return !game.isRepeatedUpgrade(recipe) && game.planOf(recipe).shortfall.count == 0;
+    Inventory stock = stockOf(game);
+    return canQueueFrom(game, recipe, stock);
+}
+
+bool canQueueFrom(ref const Game game, uint recipe, ref const Inventory stock) {
+    return !game.isRepeatedUpgrade(recipe) && planFrom(game, recipe, stock).shortfall.count == 0;
 }
 
 uint craftSeveral(ref Game game, uint recipe, uint wanted) {
@@ -150,7 +221,7 @@ uint craftSeveral(ref Game game, uint recipe, uint wanted) {
 
 void enqueue(ref Game game, const(uint)[] plan) {
     game.lastJob += 1;
-    game.jobs.append(game.crafting.jobFor(game.inventory, plan, game.lastJob, game.tables.worn()));
+    game.jobs.append(game.crafting.jobFor(game.inventory, plan, game.lastJob));
     foreach (at, index; plan) {
         Step step = Step.last;
         if (at + 1 < plan.length) {
@@ -195,9 +266,33 @@ void closeJob(ref Game game, uint id) {
         game.jobs.ptr[later - 1] = game.jobs.ptr[later];
     }
     game.jobs.length -= 1;
+    foreach (ref job; game.jobs.slice()) {
+        fillJob(game, job, left);
+    }
     foreach (ref stack; left.slots) {
         if (!stack.isEmpty) {
             game.store(stack);
+        }
+    }
+}
+
+uint recipeOfJob(ref const Game game, uint id) {
+    size_t index = game.crafts.length - 1;
+    while (!(game.crafts.ptr[index].kind == CraftKind.recipe && game.crafts.ptr[index].job == id && game.crafts.ptr[index].step == Step.last)) {
+        index -= 1;
+    }
+    return game.crafts.ptr[index].index;
+}
+
+void replanLacking(ref Game game) {
+    foreach (_; 0 .. game.jobs.length) {
+        Inventory spare;
+        MaybeIndex!uint lacking = lackingJob(game, spare);
+        if (lacking.exists) {
+            uint id = game.jobs.ptr[lacking.value].id;
+            uint recipe = game.recipeOfJob(id);
+            game.cancelJob(id);
+            game.craft(recipe);
         }
     }
 }
@@ -233,6 +328,7 @@ void cancelCraft(ref Game game, uint index) {
         final switch (crafting.kind) {
             case CraftKind.recipe:
                 game.cancelJob(crafting.job);
+                game.replanLacking();
                 break;
             case CraftKind.work:
                 crafting.work.cancel(game, crafting);
@@ -357,7 +453,7 @@ void finish(ref Game game, Crafting crafting) {
             const(Recipe)* recipe = &game.crafting.recipes.ptr[crafting.index];
             final switch (crafting.step) {
                 case Step.feeding:
-                    game.jobs.ptr[game.jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield), game.tables.worn());
+                    game.jobs.ptr[game.jobIndexOf(crafting.job)].held.gain(Stack(recipe.made.item, recipe.yield), null);
                     break;
                 case Step.last:
                     game.grant(recipe.made, recipe.yield);

@@ -190,7 +190,7 @@ struct Graph {
         graph.loaded = loaded;
         graph.limbo = cast(Limbo*) calloc(1, Limbo.sizeof);
         graph.bindView();
-        graph.layout = ChunkLayout.make(dimension);
+        graph.layout = ChunkLayout.make(dimension, chosen.shape);
         graph.worldgen = chosen;
         eachSlotStore!((ref store) { store.reserveFor(VIRTUAL); })(graph);
         graph.slots.admitSteppedReaders(graph.limbo);

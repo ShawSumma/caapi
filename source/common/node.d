@@ -70,14 +70,28 @@ enum Level : ubyte {
 
 enum uint COARSE_SCALE = 2;
 
+enum BlockShape : ubyte {
+    evenVolume,
+    evenEdges,
+}
+
+float cellRatioFor(BlockShape shape, ubyte dimension) {
+    final switch (shape) {
+        case BlockShape.evenVolume:
+            return powf(coshf(NODE_RADIUS), DENSITY_EXPONENT / dimension);
+        case BlockShape.evenEdges:
+            return powf(1.0f - cubeScale() * cubeScale(), 1.0f / dimension);
+    }
+}
+
 struct ChunkLayout {
     float kleinToCube;
     float cellRatio;
     float cubeSpan;
     ubyte dimension;
 
-    static ChunkLayout make(ubyte dimension) {
-        float cellRatio = powf(coshf(NODE_RADIUS), DENSITY_EXPONENT / dimension);
+    static ChunkLayout make(ubyte dimension, BlockShape shape) {
+        float cellRatio = cellRatioFor(shape, dimension);
         return ChunkLayout(1 / cubeScale(), cellRatio, 1.0f - powf(cellRatio, dimension), dimension);
     }
 

@@ -13,7 +13,7 @@ import base.vector3 : Vec3, ZERO_VECTOR;
 import common.character.controller : CharacterState;
 import common.edits : BlockRecord, ChunkEdits;
 import common.graph : Graph, NodeId, ParentList, ROOT_NODE;
-import common.node : ChunkId;
+import common.node : BlockShape, ChunkId;
 import common.position : Position;
 import contract.api : ENTRY;
 import contract.material : Material;
@@ -32,7 +32,7 @@ import plugins.game.names : worldNameOf;
 import plugins.game.worldmenu : SAVE_NAME_CAPACITY, SaveEntry, SaveName, SaveState, WORLD_NAME_CAPACITY;
 
 enum uint SAVE_MAGIC = 0x63616170;
-enum uint SAVE_FORMAT = 43;
+enum uint SAVE_FORMAT = 44;
 enum uint MOST_SAVED_NAMES = 1 << 16;
 enum uint MOST_NAME_BYTES = 1 << 10;
 enum uint WORLDGEN_VERSION = 7;
@@ -47,6 +47,7 @@ struct SaveHeader {
     char[ENTRY_CAPACITY] entry = 0;
     char[WORLD_NAME_CAPACITY] world = 0;
     Rules rules;
+    BlockShape shape;
     Time time;
     double savedAt = 0;
 }
@@ -64,6 +65,7 @@ Maybe!SaveEntry entryOf(const(char)[] name, const(ubyte)[] bytes) {
             made.time = header.time;
             made.savedAt = header.savedAt;
             made.rules = header.rules;
+            made.shape = header.shape;
             made.state = SaveState.playable;
             return Maybe!SaveEntry.of(made);
         } else {
@@ -490,6 +492,7 @@ SaveHeader headerFor(ref const Game game) {
     const(char)[] world = worldNameOf(game.world.graph.worldgen, game.loaded.palette);
     memcpy(header.world.ptr, world.ptr, lowerOf(world.length, WORLD_NAME_CAPACITY - 1));
     header.rules = game.rules;
+    header.shape = game.world.graph.worldgen.shape;
     header.time = game.time;
     header.savedAt = wallSeconds();
     return header;

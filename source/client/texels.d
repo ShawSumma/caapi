@@ -27,6 +27,16 @@ enum uint GRAIN_TILES = WINDOWS_PER_SIDE * WINDOWS_PER_SIDE;
 enum uint GRAIN_MIPS = 5;
 static assert(GRAIN_SIDE >> (GRAIN_MIPS - 1) == 1);
 
+enum SubpixelFit : ubyte {
+    sameCount,
+    square,
+}
+
+struct Subpixels {
+    ubyte perEdge = 8;
+    SubpixelFit fit;
+}
+
 struct Octave {
     uint cell;
     float weight;

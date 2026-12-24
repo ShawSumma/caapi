@@ -400,7 +400,7 @@ struct Shortfall {
     uint count;
 }
 
-Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)[] plan, uint id, const(Wears)[] worn) {
+Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)[] plan, uint id) {
     Job job = Job(id);
     Inventory coming;
     foreach (step, index; plan) {
@@ -408,10 +408,10 @@ Job jobFor(ref const CraftingTables tables, ref Inventory inventory, const(uint)
         foreach (ref need; recipe.needs[0 .. recipe.needed]) {
             uint made = lowerOf(need.count, coming.countAmong(need.accepted));
             coming.spendAmong(need.accepted, made);
-            inventory.moveAmong(job.held, need.accepted, need.count - made, worn);
+            inventory.moveAmong(job.held, need.accepted, need.count - made, null);
         }
         if (step + 1 < plan.length) {
-            coming.gain(Stack(recipe.made.item, recipe.yield), worn);
+            coming.gain(Stack(recipe.made.item, recipe.yield), null);
         }
     }
     return job;

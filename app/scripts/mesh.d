@@ -5,15 +5,20 @@ import app.scripts.claims : Measure, Topic, claim;
 import base.array : Array;
 import base.clock : Deadline;
 import base.maybe : Maybe;
+import base.numbers : higherOf, lowerOf;
 import base.parallel : Executor, Help;
+import base.units : Length;
 import base.vector3 : Vec3;
 import client.meshing : Mesher, Quad, WINDOW_SHIFT;
 import client.meshpass : MeshBatch, MeshRecord;
+import client.structures : StructureProblem;
 import client.world : LocalWorld;
+import common.character.controller : Footing;
 import common.neighbors : needsMesh;
 import common.graph : Graph;
-import common.node : Chunk, ChunkLayout, ChunkSlot, ChunkState, Level, cellIndex;
+import common.node : BlockShape, Chunk, ChunkLayout, ChunkSlot, ChunkState, Level, cellIndex;
 import common.raycast.graph : GraphCastHit;
+import common.worldgen.generation : Worldgen;
 import core.math : sqrt;
 import core.stdc.math : fabs;
 import core.stdc.stdlib : free, malloc;
@@ -23,6 +28,10 @@ import geometry.lorentz : Vec4;
 import lorentz = geometry.lorentz;
 import contract.material : Material;
 import plugins.game.around : BlockSpot, spotAt;
+import plugins.game.keys : Key;
+import plugins.game.restart : placeStructure;
+import plugins.game.save : Writer, entryOf, writeGame;
+import plugins.game.worldmenu : SaveEntry;
 import walk = app.scripts.walk;
 
 enum double GRAIN_WINDOW_SHADE = 0.002;
@@ -404,6 +413,51 @@ void meshGrain(ref Script world) {
     world.claim(Topic.perception, "Texture grain runs on across block edges: wherever two faces meet along an edge, in one plane or around a block's corner, across chunk and node borders, the grain along the edge is the same on both faces at every mip level, so no edge shows a step.", meet.edges > 0 && meet.nodes > 0 && meet.seams > 0 && meet.turned > 0 && meet.differing == 0, Measure.of("shared edges", meet.edges), Measure.of("across chunk borders", meet.chunks), Measure.of("across node borders", meet.nodes), Measure.of("across chunk borders within a node", meet.seams), Measure.of("around a block's corner", meet.turned), Measure.of("edges whose grain differs", meet.differing));
     world.claim(Topic.perception, "A face's grain is fixed by where the face lies and what it is made of: placing a block in an empty cell beside solid ones re-meshes the chunk and every face there before and after keeps its grain, and breaking the block again meshes the chunk back to the same faces with the same grain.", kept.compared > 0 && kept.changed == 0 && restored.changed == 0 && restored.unmatched == 0 && restored.compared == faced, Measure.of("faces before", faced), Measure.of("faces kept beside the placed block", kept.compared), Measure.of("of them with another grain", kept.changed), Measure.of("faces after breaking it again", restored.compared), Measure.of("of them with another grain", restored.changed), Measure.of("faces not there before", restored.unmatched));
     world.claim(Topic.perception, "Texture grain adds nothing to a material's mean colour: over all its tiles the grain's mean shade is 1 to within 0.002 of its amplitude, while one face's mean follows the grain it carries, which runs on across its edges.", shadeOff <= GRAIN_WINDOW_SHADE, Measure.of("tiles", GRAIN_TILES), Measure.of("mean grain over the tiles", cast(float) shadeOff), Measure.of("root mean square of a face's mean grain", cast(float) faceSpread), Measure.of("grass: root mean square of a face's mean shade", cast(float)(faceSpread * world.game.loaded.materials.grains.ptr[world.game.materialNamed("base:grass").id])));
+}
+
+double edgeUnevenness(BlockShape shape, ubyte dimension) {
+    import core.stdc.math : acosh;
+    CellGeometry geometry = CellGeometry.of(ChunkLayout.make(dimension, shape));
+    double shortest = double.infinity;
+    double longest = 0;
+    foreach (x; 0 .. dimension) {
+        foreach (y; 0 .. dimension + 1) {
+            foreach (z; 0 .. dimension + 1) {
+                double length = acosh(-geometry.point(Vec3!double(x, y, z)).minkowski(geometry.point(Vec3!double(x + 1, y, z))));
+                shortest = lowerOf(shortest, length);
+                longest = higherOf(longest, length);
+            }
+        }
+    }
+    return longest / shortest;
+}
+
+enum double SHAPE_WALK_SECONDS = 1;
+enum float LEAST_SHAPE_WALK = 0.1f;
+
+void meshShapes(ref Script world) {
+    world.defaultWorld();
+    Worldgen worldgen = world.game.world.graph.worldgen;
+    ubyte dimension = world.game.world.graph.layout.dimension;
+    double squeezed = edgeUnevenness(BlockShape.evenVolume, dimension);
+    double even = edgeUnevenness(BlockShape.evenEdges, dimension);
+    world.claim(Topic.world, "In a world of even edges the longest edge of a block and the shortest are nearer in length than in a world of even volume.", even < squeezed, Measure.of("longest over shortest with even volume", squeezed), Measure.of("with even edges", even));
+    worldgen.shape = BlockShape.evenEdges;
+    world.game.rebuildWorld(worldgen);
+    world.game.startOver();
+    StructureProblem placed = placeStructure(world.game);
+    world.check(!placed.isPresent, "%s", placed.text.ptr);
+    if (!world.isFailed) {
+        Length before = world.game.traveled;
+        world.press(SHAPE_WALK_SECONDS, Key.forward);
+        world.wait(SHAPE_WALK_SECONDS);
+        world.claim(Topic.world, "A body stands and walks in a world of even edges as in any other.", world.game.characterState.footing == Footing.grounded && (world.game.traveled - before).value > LEAST_SHAPE_WALK, Measure.of("walked", (world.game.traveled - before).value));
+        Writer writer;
+        writeGame(world.game, writer);
+        Maybe!SaveEntry entry = entryOf("even-1", writer.bytes.slice());
+        world.claim(Topic.saves, "A save keeps the block shape its world was made with.", entry.exists && entry.value.shape == BlockShape.evenEdges);
+        writer.bytes.release();
+    }
 }
 
 void dropChunk(ref Graph graph, ChunkSlot slot) {

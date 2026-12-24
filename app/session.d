@@ -585,6 +585,7 @@ struct Session {
             if (world.exists && arguments.worldChoice == WorldChoice.picked) {
                 arguments.worldgen = (*arguments.worlds).worldgenOf(WorldPick(world.value, PickKind.world));
             }
+            flow.shape = entry.value.shape;
             if (flow.rules == Rules.survival) {
                 flow.rules = entry.value.rules;
             }
@@ -595,6 +596,8 @@ struct Session {
         if (isDriven) {
             fprintf(drive.report, "drive: frames %s for the display\n", textFor(renderer.core.isPresentWaitable(), "wait", "cannot wait"));
         }
+        useConfig();
+        flow.shape = flow.newShape;
         if (chosenSave !is null) {
             takeChosen(arguments);
         }
@@ -637,6 +640,11 @@ struct Session {
         hud.release();
         game.release();
         return status;
+    }
+
+    void useConfig() {
+        renderer.far.subpixels = config.subpixels;
+        flow.newShape = config.blockShape;
     }
 
     void saveConfig() {
@@ -1044,6 +1052,7 @@ struct Session {
         } else if (action.value.kind == UiKind.setting) {
             config.set(settingOf(action.value.index), settingValueOf(action.value.index));
             renderer.rescale(config.renderScale.value);
+            useConfig();
             saveConfig();
         } else {
             flow.takeAction(game, action.value);
